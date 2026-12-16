@@ -1,5 +1,5 @@
 """Shared pieces of the new look: toggle rows, help buttons, folding cards, step numbers, nav icons."""
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QPushButton, QToolTip, QVBoxLayout, QWidget
 
@@ -26,12 +26,37 @@ class Toggle(QAbstractButton):
         p.drawEllipse(QRectF(self.width() - 19 if self.isChecked() else 3, 3, 16, 16))
 
 
+HELP_WIDTH = 300 + 30                      # the text width plus the tooltip's own padding
+
+
+def show_help_tip(button: QPushButton):
+    """Show the button's tooltip under it, moved left if it would stick out of the window on the right (a tooltip at the right edge)."""
+    window = button.window()
+    left = button.mapToGlobal(button.rect().bottomLeft())
+    edge = window.mapToGlobal(window.rect().topRight()).x() - 6
+    if left.x() + HELP_WIDTH > edge:
+        left.setX(max(window.mapToGlobal(window.rect().topLeft()).x(), edge - HELP_WIDTH))
+    QToolTip.showText(left, button.toolTip(), button)
+
+
+class _HelpTipFilter(QObject):
+    """Hovering does the same as clicking: our own position instead of Qt's, which does not keep it inside the window under WSLg."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.ToolTip:
+            show_help_tip(obj)
+            return True
+        return False
+
+
 def help_button(text: str) -> QPushButton:
     b = QPushButton("?")
     b.setProperty("help", True)
     b.setCursor(Qt.PointingHandCursor)
     b.setToolTip(f"<div style='width:300px'>{text}</div>")
-    b.clicked.connect(lambda: QToolTip.showText(b.mapToGlobal(b.rect().bottomLeft()), b.toolTip(), b))
+    b._tip_filter = _HelpTipFilter(b)
+    b.installEventFilter(b._tip_filter)
+    b.clicked.connect(lambda: show_help_tip(b))
     return b
 
 

@@ -319,3 +319,26 @@ def test_opengp100_live_preview_checkbox_sets_the_flag(qapp, tmp_path, dialogs, 
         assert flags is not None and bool(flags & features.NO_LIVE_PREVIEW) == (not checked)
         assert flags & features.FINE_MASTER_VOLUME          # the fine-MASTER box (default on) is unaffected
     w.close()
+
+
+@needs_official
+def test_opengp100_left_hold_tap_tempo_checkbox_sets_the_flag(qapp, tmp_path, dialogs, monkeypatch):
+    """Off by default (hold switches Patch/Stomp); ticking the box sets flag bit 3. The box only shows for builds that have the switch
+    (the marker is faked here so the test does not depend on the bundled build)."""
+    from gp100mods import features, update_file as U
+    monkeypatch.setattr(features, "supports_left_hold_tap_tempo", lambda sec0: True)
+    w = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "vreal")
+    w.settings.clear()
+    w.set_valeton(V21_FILE)
+    w.show_page(0)
+    default_ready(w)
+    page = w.og
+    assert page.left_hold_tap.isVisibleTo(page) and not page.left_hold_tap.isChecked()
+    for checked in (False, True):
+        page.left_hold_tap.setChecked(checked)
+        out = tmp_path / f"lh{checked}.bin"; save_to(monkeypatch, out)
+        page.generate_file()
+        flags = features.read(U.section0_of(out.read_bytes()))
+        assert flags is not None and bool(flags & features.LEFT_HOLD_TAP_TEMPO) == checked
+        assert flags & features.FINE_MASTER_VOLUME
+    w.close()

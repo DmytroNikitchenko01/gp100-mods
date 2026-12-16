@@ -66,7 +66,10 @@ def _param(p: dict) -> Param:
 class Catalog:
     def __init__(self, data: dict):
         self.families = [f["name"] for f in data["families"]]
-        self.cpu_budget = data.get("cpu_budget", 72)           # the pedal's limit for one chain, in the same units as Effect.cost
+        self.cpu_budget = data.get("cpu_budget", 76)           # the pedal's limit for one chain, in the same units as Effect.cost
+        self.cpu_budget_usb = data.get("cpu_budget_usb", self.cpu_budget)   # the lower limit while the computer streams audio
+        self.default_limits = (self.cpu_budget, self.cpu_budget_usb)
+        self.cpu_ref = self.cpu_budget     # 100 % in every percentage shown to people: the recommended limit, fixed even if the user lowers the limits
         self.groups = [(g["name"], [(e["family"], e["index"]) for e in g["effects"]]) for g in data.get("groups", [])]
         self._by_index, self._by_id = {}, {}
         self.cab_names = {}              # user cab slot (1-20) -> name stored on the pedal; see label()
@@ -108,8 +111,8 @@ class Catalog:
         return [e for e in self.effects(family) if (e.family, e.index) not in og or (e.family, e.index) in others]
 
     def percent(self, cost: int) -> int:
-        """A cost as a share of the chain's budget, for people (100 = the pedal is full)."""
-        return round(100 * cost / self.cpu_budget) if self.cpu_budget else 0
+        """A cost as a share of the recommended limit, for people (100 = full at the recommended limit; stays put when the user lowers the limits)."""
+        return round(100 * cost / self.cpu_ref) if self.cpu_ref else 0
 
     def chain_cost(self, effects) -> int:
         """What the pedal charges for a chain of these effects (None = an unknown effect, charged nothing here).

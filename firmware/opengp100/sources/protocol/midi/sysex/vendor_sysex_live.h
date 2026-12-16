@@ -85,6 +85,8 @@ typedef struct gp100_sysex_live_hooks {
     gp100_sysex_live_session_t *session;
     /* Author and notes reads use the exact stored slot. */
     gp100_preset_loader_t load_stored_preset;
+    /* Editor names include factory presets, but leave unused slots blank for Save as. */
+    gp100_preset_loader_t load_factory_preset;
 } gp100_sysex_live_hooks_t;
 
 void gp100_sysex_live_session_reset(

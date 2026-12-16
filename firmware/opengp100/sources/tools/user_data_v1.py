@@ -27,7 +27,7 @@ AMP_DESCRIPTOR_STORE = 0x6c0000
 AMP_BLOB_STORE = 0x6c1000
 AMP_BLOB_BYTES = 0x2000
 DEFAULT_ORDER = list(range(PRESET_COUNT))
-SETTINGS_FORMATS = ((b"OGS1", 0x84), (b"OGS2", 0x8c), (b"OGS3", 0x90))
+SETTINGS_FORMATS = ((b"OGS1", 0x84), (b"OGS2", 0x8c), (b"OGS3", 0x90), (b"OGS4", 0x93))
 LEGACY_EQ_DEFAULTS = (
     0, 0x41980000, 0x469c4200, 0x42c80000, 0x3f35c28f, 0, 0x43fa0000,
     0x3f35c28f, 0, 0x447a0000, 0x3f35c28f, 0, 0x459c4000, 0x3f35c28f, 0,
@@ -248,6 +248,8 @@ def decode_settings(image):
     settings["limiter_release_db_per_sec"] = settings["limiter_release_db_per_sec"] or 15
     settings["global_eq"] = {name: float_value(record, 0x44 + 4 * index)
                              for index, name in enumerate(EQ_FIELDS)}
+    if len(record) == 0x93:
+        settings["dsp_limits"] = list(record[0x90:])
     return settings
 
 
@@ -263,6 +265,11 @@ def encode_settings(settings):
     struct.pack_into("<H", record, 0x2c, 0x0012)
     struct.pack_into("<15I", record, 0x44, *(float_word(settings["global_eq"][name]) for name in EQ_FIELDS))
     struct.pack_into("<I", record, 0x80, crc32(record[:0x80]))
+    if "dsp_limits" in settings:
+        normal, usb, full = settings["dsp_limits"]
+        if not (8 <= usb <= normal <= 76 and full in (0, 1)):
+            raise ValueError("Invalid DSP limits")
+        return committed(record + bytes((normal, usb, full)), b"OGS4")
     return committed(record, b"OGS3")
 
 

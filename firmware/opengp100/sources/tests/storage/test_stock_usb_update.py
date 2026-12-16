@@ -122,6 +122,15 @@ class StockUpdateTest(unittest.TestCase):
         self.assertEqual(erase.call_args.args[2], b"\xff" * schema1.IMAGE_BYTES)
         start.assert_not_called()
 
+    def test_settings_backup_keeps_inactive_usb_limit(self):
+        image = bytearray(b"\xff" * schema1.IMAGE_BYTES)
+        schema1.write(image, schema1.SETTINGS_STORE, schema1.committed(bytes(0x90), b"OGS3"))
+        settings = schema1.decode_settings(image)
+        self.assertNotIn("dsp_limits", settings)
+        settings["dsp_limits"] = [61, 30, 1]
+        schema1.write(image, schema1.SETTINGS_STORE, schema1.encode_settings(settings))
+        self.assertEqual(schema1.decode_settings(image), settings)
+
     def test_user_backup_round_trip_and_corruption(self):
         empty = b"\xff" * schema1.IMAGE_BYTES
         state, assets = schema1.decode_image(empty)

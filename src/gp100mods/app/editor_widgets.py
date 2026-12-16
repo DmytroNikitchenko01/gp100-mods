@@ -492,6 +492,7 @@ class Tile(QWidget):
         super().__init__()
         self.family, self.name, self.selected, self.picture, self.position, self.exp = family, name, selected, picture, position, exp
         self.color, self.footswitch = color, footswitch
+        self.usb_off = False       # the pedal switched this block off because USB audio streams
         self._press = None
         self.setMinimumSize(self.MIN_W, self.H)
         self.setMaximumSize(self.W, self.H)
@@ -582,6 +583,20 @@ class Tile(QWidget):
         _footswitch_tags(p, self.footswitch)
         if self.exp:
             _exp_badge(p, QRectF(self.width() - 31, 50 if self.footswitch else 13, 28, 14))   # below the footswitch tags
+        if self.usb_off and on:
+            warn = QColor(C["warn"])
+            veil = QColor(C["bg"])
+            veil.setAlpha(165)
+            p.setPen(Qt.NoPen)
+            p.setBrush(veil)
+            p.drawRoundedRect(box, 10, 10)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(warn, 1.5))
+            p.drawRoundedRect(box.adjusted(1, 1, -1, -1), 9, 9)
+            f = QFont(self.font()); f.setPixelSize(11); f.setBold(True)
+            p.setFont(f)
+            p.setPen(warn)
+            p.drawText(QRectF(2, 40, self.width() - 4, 18), Qt.AlignCenter, "USB: off")
 
 
 class AddTile(QWidget):

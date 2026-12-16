@@ -35,12 +35,12 @@ def test_nam_only_in_opengp100_extras_also_elsewhere(cat):
 
 
 def test_costs_and_budget(cat):
-    assert cat.cpu_budget == 72
+    assert cat.cpu_budget == 76 and cat.cpu_budget_usb == 45
     nam = next(e for e in cat.og_effects() if e.name == "NAM")
-    assert nam.cost == 51 and cat.percent(nam.cost) == 71
+    assert nam.cost == 35 and cat.percent(nam.cost) == 46
     assert all(e.cost > 0 for e in cat.og_effects())
-    assert cat.chain_cost([nam]) == 51
-    assert cat.chain_cost([nam, nam]) == 51 + 72              # a second NAM is charged the whole budget
+    assert cat.chain_cost([nam]) == 35
+    assert cat.chain_cost([nam, nam]) == 35 + 76              # a second NAM is charged the whole budget
     assert cat.chain_cost([None]) == 0
 
 
@@ -64,11 +64,40 @@ def test_power_card(qapp, cat):
     blocks = [model.Block(0, 0, nam.id, True, [0] * 15, nam), model.Block(1, 4, cab.id, True, [0] * 15, cab)]
     card = PowerCard()
     card.set_chain(blocks, cat)
-    assert card.used.text() == f"{cat.percent(51 + cab.cost)}% used  (full at 100%)"
+    assert card.percent_used == cat.percent(35 + cab.cost)
     assert card.measured.isHidden()
     card.set_measured({"cpu_last": 78.4, "cpu_peak": 100.2})
-    assert not card.measured.isHidden() and "78%" in card.now.text() and "100%" in card.peak.text()
+    assert not card.measured.isHidden() and not card.history                    # the first answer covers more than a second: no point
+    card.set_measured({"cpu_last": 60.0, "cpu_peak": 62.0})
+    card.set_measured({"cpu_last": 60.0, "cpu_peak": 90.4})
+    assert list(card.history) == [(62.0, False), (90.4, False)] and "highest 90%" in card.summary.text()
     card.set_measured(None)
-    assert card.measured.isHidden()
+    assert card.measured.isHidden() and not card.history
+    # NAM + cabinet (52) is over the USB audio limit (45): the card says so, and says what the pedal does when it streams
+    assert "Above the USB line" in card.usb_note.text()
+    card.set_measured({"cpu_last": 50.0, "cpu_peak": 60.0, "usb_audio": True, "usb_shed": 1})
+    assert "USB audio is on: 1 effect is switched off" in card.usb_note.text()
+    card.set_measured(None)
+    card.set_chain(blocks[:1], cat)                           # NAM alone (35) fits
+    assert card.usb_note.text() == "OK with USB audio"
+    card.set_chain(blocks, cat)
+    card.set_mode("fullpower")
+    assert card.bar.usb_budget == card.bar.budget and "Full power" in card.usb_note.text()
+    card.set_mode("auto")
+    assert card.bar.usb_budget < card.bar.budget
     card.set_chain(blocks + [blocks[0]], cat)                 # two NAMs: over the limit
-    assert int(card.used.text().split("%")[0]) > 100
+    assert card.percent_used > 100
+
+
+def test_bar_scale_is_fixed_when_the_limit_is_lowered(qapp, cat):
+    cat.cpu_budget, cat.cpu_budget_usb = 61, 30                # the user lowered the limits (80 % and 39 % of 76)
+    try:
+        card = PowerCard()
+        nam = next(e for e in cat.og_effects() if e.name == "NAM")
+        blocks = [model.Block(0, 0, nam.id, True, [0] * 15, nam)]
+        card.set_chain(blocks, cat)
+        assert card.percent_used == round(100 * 35 / 76) == cat.percent(35)             # 100 % is still 76 units
+        assert card.bar.ref == 76 and card.bar.budget == 61 and card.bar.usb_budget == 30
+        card.grab()
+    finally:
+        cat.cpu_budget, cat.cpu_budget_usb = cat.cpu_ref, 45

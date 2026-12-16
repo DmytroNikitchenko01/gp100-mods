@@ -117,6 +117,7 @@ static usb_device_class_struct_t s_playbackClass = {
 };
 
 static usb_device_handle s_deviceHandle;
+static volatile bool s_audioRefused;   /* the user's USB sound card switch; survives bus resets */
 static gp100_usb_device_state_t s_deviceState;
 static gp100_usb_control_state_t s_controls;
 GP100_SDRAM_BSS_SECTION_ALIGN(
@@ -565,6 +566,7 @@ static usb_status_t GP100_USB_DeviceCallback(
         uint8_t speed;
 
         gp100_usb_device_state_reset(&s_deviceState);
+        s_deviceState.audio_refused = s_audioRefused;
         memset(s_controls.mute, 0, sizeof(s_controls.mute));
         memset(s_controls.volume, 0, sizeof(s_controls.volume));
         gp100_usb_capture_clear_buffer(&s_captureRing);
@@ -703,6 +705,7 @@ bool GP100_USB_DeviceInitialize(void)
     memset(&s_controls, 0, sizeof(s_controls));
     s_controls.clock_valid = 1u;
     gp100_usb_device_state_reset(&s_deviceState);
+    s_deviceState.audio_refused = s_audioRefused;
     gp100_usb_capture_reset(&s_captureRing);
     gp100_usb_playback_reset(&s_playbackRing);
     gp100_usb_audio_schedule_reset(&s_captureSchedule);
@@ -758,6 +761,11 @@ void GP100_USB_DeviceGetStatus(gp100_usb_device_status_t *status)
     }
     interruptMask = DisableGlobalIRQ();
     memcpy(status, (const void *)&s_status, sizeof(*status));
+    status->audio_refused = s_deviceState.audio_refused;
+    status->audio_streaming = s_status.attached &&
+        s_deviceState.configuration == GP100_USB_CONFIGURATION_ACTIVE &&
+        (s_deviceState.alternate[GP100_USB_INTERFACE_CAPTURE] != 0u ||
+         s_deviceState.alternate[GP100_USB_INTERFACE_PLAYBACK] != 0u);
     EnableGlobalIRQ(interruptMask);
 }
 
@@ -777,6 +785,15 @@ bool GP100_USB_SetAudioLevels(
     __DMB();
     EnableGlobalIRQ(interruptMask);
     return true;
+}
+
+void GP100_USB_SetAudioRefused(bool refused)
+{
+    const uint32_t interruptMask = DisableGlobalIRQ();
+    s_audioRefused = refused;
+    s_deviceState.audio_refused = refused;
+    __DMB();
+    EnableGlobalIRQ(interruptMask);
 }
 
 void GP100_USB_SetAudioActive(bool active)

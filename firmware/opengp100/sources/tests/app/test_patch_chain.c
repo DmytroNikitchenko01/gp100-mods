@@ -1558,6 +1558,143 @@ static void test_expression_assignment(void)
     assert(gp100_patch_block_at(&saved, 0u, &second) && second.footswitches == 0u);
 }
 
+
+/* The DSP limit follows USB audio: much lower while the host streams. */
+static void test_usb_audio_budget(void)
+{
+    gp100_preset_record_t preset;
+    const unsigned default_usb = gp100_patch_cpu_budget_usb_audio();
+    assert(default_usb < gp100_patch_cpu_budget_standalone());
+    assert(gp100_patch_set_budgets(gp100_patch_cpu_budget_standalone(), 36u));       /* the numbers below assume a 36 unit USB limit */
+    gp100_patch_set_usb_audio(false);
+    assert(gp100_patch_cpu_budget() == gp100_patch_cpu_budget_standalone());
+    empty_patch(&preset);
+    /* Amp 12 + cabinet 17 + delay 9 + reverb 7 = 45: fine standalone, over the USB audio limit. */
+    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_AMPLIFIER, 0u) == GP100_PATCH_OK);
+    assert(gp100_patch_insert(&preset, 1u, GP100_EFFECT_CABINET, 0u) == GP100_PATCH_OK);
+    assert(gp100_patch_insert(&preset, 2u, GP100_EFFECT_DELAY, 0u) == GP100_PATCH_OK);
+    assert(gp100_patch_insert(&preset, 3u, GP100_EFFECT_REVERB, 0u) == GP100_PATCH_OK);
+    assert(gp100_patch_chain_cpu(&preset) == 45u && gp100_patch_validate(&preset));
+    gp100_patch_set_usb_audio(true);
+    assert(gp100_patch_cpu_budget() == gp100_patch_cpu_budget_usb_audio());
+    /* The preset itself stays loadable and editable (a stored preset is never refused or changed because of USB). */
+    assert(!gp100_patch_validate(&preset) && gp100_patch_validate_stored(&preset));
+    const gp100_preset_record_t before = preset;
+    assert(gp100_patch_insert(&preset, 4u, GP100_EFFECT_EQUALIZER, 0u) == GP100_PATCH_CPU_LIMIT);
+    assert(memcmp(&preset, &before, sizeof(preset)) == 0);
+    assert(gp100_patch_remove(&preset, 1u));            /* the cabinet */
+    assert(gp100_patch_chain_cpu(&preset) == 28u && gp100_patch_validate(&preset));
+    assert(gp100_patch_insert(&preset, 1u, GP100_EFFECT_CABINET, 0u) == GP100_PATCH_CPU_LIMIT);
+    gp100_patch_set_usb_audio(false);
+    assert(gp100_patch_insert(&preset, 1u, GP100_EFFECT_CABINET, 0u) == GP100_PATCH_OK);
+    assert(gp100_patch_set_budgets(gp100_patch_cpu_budget_standalone(), default_usb));
+}
+
+/* The limits can be changed for experiments, and always come back to the defaults when the test is done. */
+static void test_experimental_limits(void)
+{
+    gp100_preset_record_t preset;
+    const unsigned standalone = gp100_patch_cpu_budget_standalone();
+    const unsigned usb = gp100_patch_cpu_budget_usb_audio();
+    gp100_patch_set_usb_audio(false);
+    assert(!gp100_patch_set_budgets(7u, 7u) && !gp100_patch_set_budgets(201u, 40u) && !gp100_patch_set_budgets(50u, 60u));
+    assert(gp100_patch_cpu_budget_standalone() == standalone && gp100_patch_cpu_budget_usb_audio() == usb);
+    empty_patch(&preset);
+    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_AMPLIFIER, 0u) == GP100_PATCH_OK);          /* 12 */
+    assert(gp100_patch_insert(&preset, 1u, GP100_EFFECT_CABINET, 0u) == GP100_PATCH_OK);            /* 29 */
+    assert(gp100_patch_set_budgets(28u, 20u));
+    assert(gp100_patch_cpu_budget() == 28u && gp100_patch_chain_cpu(&preset) == 29u);
+    assert(!gp100_patch_validate(&preset) && gp100_patch_validate_stored(&preset));                 /* over the new limit */
+    assert(gp100_patch_set_budgets(30u, 20u) && gp100_patch_validate(&preset));
+    gp100_patch_set_usb_audio(true);
+    assert(gp100_patch_cpu_budget() == 20u);
+    gp100_patch_set_usb_audio(false);
+    assert(gp100_patch_set_budgets(standalone, usb));
+}
+
+static void set_slot(gp100_effect_slot_state_t *slot, gp100_effect_family_t family, uint16_t algorithm, bool enabled)
+{
+    memset(slot, 0, sizeof(*slot));
+    slot->family = family;
+    slot->algorithm_index = algorithm;
+    slot->algorithm_loaded = true;
+    slot->enabled = enabled;
+}
+
+static unsigned enabled_cost(const gp100_effect_slot_state_t *slots)
+{
+    unsigned total = 0;
+    for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i) {
+        if (slots[i].enabled && slots[i].algorithm_loaded) {
+            total += gp100_patch_effect_cpu_cost(slots[i].family, slots[i].algorithm_index);
+        }
+    }
+    return total;
+}
+
+/* The running chain never exceeds the limit of the moment, whatever was stored or switched on afterwards: this is what
+ * keeps a heavy standalone preset from freezing the pedal when USB audio starts. */
+static void test_shed_keeps_the_pedal_alive(void)
+{
+    gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS];
+    const unsigned usb = gp100_patch_cpu_budget_usb_audio();
+    const unsigned standalone = gp100_patch_cpu_budget_standalone();
+
+    /* NAM (35) + cabinet (17) = 52: over the USB limit; the cabinet alone is enough, so the NAM stays. */
+    memset(slots, 0, sizeof(slots));
+    set_slot(&slots[0], GP100_EFFECT_PRE_FX, GP100_PRE_FX_NAM, true);
+    set_slot(&slots[1], GP100_EFFECT_CABINET, 0u, true);
+    assert(gp100_patch_shed_slots(slots, standalone) == 0u && slots[0].enabled && slots[1].enabled);
+    assert(gp100_patch_shed_slots(slots, usb) == 1u && slots[0].enabled && !slots[1].enabled);
+
+    /* The 7 block chain of the pedal calibration (67 units, froze the UI with USB audio): fits afterwards. */
+    memset(slots, 0, sizeof(slots));
+    set_slot(&slots[0], GP100_EFFECT_NOISE_REDUCTION, 0u, true);
+    set_slot(&slots[1], GP100_EFFECT_PRE_FX, 0u, true);
+    set_slot(&slots[2], GP100_EFFECT_DISTORTION, 0u, true);
+    set_slot(&slots[3], GP100_EFFECT_AMPLIFIER, 0u, true);
+    set_slot(&slots[4], GP100_EFFECT_CABINET, 0u, true);
+    set_slot(&slots[5], GP100_EFFECT_EQUALIZER, 0u, true);
+    set_slot(&slots[6], GP100_EFFECT_MODULATION, 0u, true);
+    assert(enabled_cost(slots) == 67u);
+    assert(gp100_patch_shed_slots(slots, standalone) == 0u);
+    assert(gp100_patch_shed_slots(slots, usb) > 0u && enabled_cost(slots) <= usb);
+
+    /* Property: for any mix of blocks and on/off states, the result fits, only "enabled" changes, and a block that
+     * was off never comes on. */
+    uint32_t seed = 12345u;
+    for (unsigned round = 0; round < 2000u; ++round) {
+        gp100_effect_slot_state_t before[GP100_PATCH_MAX_BLOCKS];
+        memset(slots, 0, sizeof(slots));
+        for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            const gp100_effect_family_t family = (gp100_effect_family_t)((seed >> 8) % GP100_EFFECT_FAMILY_COUNT);
+            seed = seed * 1664525u + 1013904223u;
+            uint16_t algorithm = (uint16_t)((seed >> 8) % 12u);
+            if (!gp100_effect_available(family, algorithm)) {
+                algorithm = 0u;
+            }
+            set_slot(&slots[i], family, algorithm, ((seed >> 4) & 3u) != 0u);
+            slots[i].algorithm_loaded = ((seed >> 6) & 7u) != 0u;
+        }
+        memcpy(before, slots, sizeof(before));
+        const unsigned budget = (round & 1u) ? usb : standalone;
+        const size_t shed = gp100_patch_shed_slots(slots, budget);
+        assert(enabled_cost(slots) <= budget);
+        size_t changed = 0;
+        for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i) {
+            assert(slots[i].family == before[i].family && slots[i].algorithm_index == before[i].algorithm_index &&
+                   slots[i].algorithm_loaded == before[i].algorithm_loaded);
+            assert(!slots[i].enabled || before[i].enabled);
+            changed += slots[i].enabled != before[i].enabled;
+        }
+        assert(changed == shed);
+        if (enabled_cost(before) <= budget) {
+            assert(shed == 0u);
+        }
+    }
+}
+
 int main(void)
 {
     test_front_panel();
@@ -1580,6 +1717,9 @@ int main(void)
     test_hint_chips();
     test_stomp_thumbnails();
     test_limits();
+    test_usb_audio_budget();
+    test_experimental_limits();
+    test_shed_keeps_the_pedal_alive();
     test_independent_processors();
     test_limitter_chain();
     test_expression_assignment();

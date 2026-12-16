@@ -35,9 +35,11 @@ preset's NAM block silent (it passes the audio through) until you pick another.
 
 ## Things to know
 
-* **CPU:** one NAM block uses about 58 % of the processor in its worst block (measured on the pedal while it was used as a USB
-  audio interface; a cabinet is about 20 %, a high-gain amp 15 to 40 %). It is charged 51 of the preset's 72 processing units,
-  so NAM + cabinet fits with room for one or two light effects (a gate, an EQ or a compressor); the pedal refuses an effect that does not fit.
+* **CPU:** one NAM block uses about 45 % of the processor on its own (a cabinet is about 20 %, a high-gain amp 15 to 40 %). It is
+  charged 35 of the preset's 76 processing units, so NAM + cabinet fits with room for a few light effects (a gate, an EQ or a
+  compressor); the pedal refuses an effect that does not fit. While your computer plays audio through the pedal (USB audio) the limit
+  is lower (45), and NAM + cabinet does not fit: the pedal switches the cabinet off (the screen says "USB -1") and switches it back on when
+  USB audio stops.
 * **One NAM block per preset.** Its ring buffers (111 KB) take most of the processor's fast on-chip memory, and two networks would need
   more than the whole processing budget. The pedal refuses a second NAM block.
 * **Safety net:** if NAM is running and the audio uses all of its time for six blocks in a row, NAM switches itself off (the

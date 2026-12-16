@@ -16,6 +16,8 @@ STARTER_PRESET = 1 << 0                         # offer the built-in "Starter" p
 FINE_MASTER_VOLUME = 1 << 1                     # finer steps at the quiet end of MASTER  (audio_output.c)
 NO_LIVE_PREVIEW = 1 << 2                        # the effect picker does not play the highlighted effect while browsing (feature_flags.c)
 
+LEFT_HOLD_TAP_TEMPO = 1 << 3                    # holding the left footswitch in Play starts tap tempo (stock); off: it switches Patch/Stomp
+
 
 def build_block(flags: int) -> bytes:
     flags &= 0xFFFFFFFF
@@ -53,3 +55,8 @@ def supports_fine_master(section0: bytes) -> bool:
 def supports_live_preview_switch(section0: bytes) -> bool:
     """True if this OpenGP100 build has the live-preview switch (app/feature_flags.c carries this marker string)."""
     return b"GP100-LIVE-PREVIEW-1" in section0[:REL]
+
+
+def supports_left_hold_tap_tempo(section0: bytes) -> bool:
+    """True if this OpenGP100 build has the left-hold tap tempo switch (app/feature_flags.c carries this marker string)."""
+    return b"GP100-LEFT-HOLD-TAP-1" in section0[:REL]

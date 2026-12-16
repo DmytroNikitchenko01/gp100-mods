@@ -9,6 +9,10 @@ typedef struct gp100_usb_device_status {
     bool initialized;
     bool attached;
     bool audio_active;
+    /* The host has opened an audio stream (an audio interface is on its streaming alternate setting). Costs about a
+     * quarter of the pedal's cycles in USB interrupts; the DSP limit follows this. */
+    bool audio_streaming;
+    bool audio_refused;      /* the USB sound card is switched off (see GP100_USB_SetAudioRefused) */
     uint8_t configuration;
     uint8_t speed;
     uint32_t bus_resets;
@@ -28,6 +32,10 @@ void GP100_USB_DeviceGetStatus(gp100_usb_device_status_t *status);
  * (-20..+20 dB). */
 bool GP100_USB_SetAudioLevels(
     int16_t monitorLevelDb, int16_t recordLevelDb);
+
+/* Switch the pedal's USB sound card off (true) or on: while off, the host's request to start an audio stream is refused.
+ * A stream that is already running keeps going until the host closes it. Not stored: the app sends it when it connects. */
+void GP100_USB_SetAudioRefused(bool refused);
 
 /* Mirror the factory audio-runtime flag used by both isochronous callbacks.
  * Inactive capture sends silence; inactive playback publishes silence so the

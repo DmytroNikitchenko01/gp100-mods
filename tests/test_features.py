@@ -23,3 +23,12 @@ def test_live_preview_switch_is_its_own_bit_and_needs_the_marker():
     sec0 = bytearray(features.REL + 64)
     sec0[100:100 + 20] = b"GP100-LIVE-PREVIEW-1"
     assert features.supports_live_preview_switch(bytes(sec0))
+
+
+def test_left_hold_tap_tempo_is_its_own_bit_and_needs_the_marker():
+    assert features.LEFT_HOLD_TAP_TEMPO == 1 << 3
+    assert features.parse_block(features.build_block(features.LEFT_HOLD_TAP_TEMPO)) == features.LEFT_HOLD_TAP_TEMPO
+    assert not features.supports_left_hold_tap_tempo(bytes(features.REL + 64))
+    sec0 = bytearray(features.REL + 64)
+    sec0[100:100 + 21] = b"GP100-LEFT-HOLD-TAP-1"
+    assert features.supports_left_hold_tap_tempo(bytes(sec0))

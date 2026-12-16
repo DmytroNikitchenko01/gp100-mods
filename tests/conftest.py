@@ -88,6 +88,20 @@ def official(tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_settings(tmp_path):
+    """The app keeps its settings (QSettings) in the user's config folder: every test gets its own empty one, so tests never see each
+    other's settings (for example the USB mode) and never touch the user's real ones."""
+    try:
+        from PySide6.QtCore import QSettings
+    except ImportError:
+        yield
+        return
+    QSettings.setDefaultFormat(QSettings.IniFormat)          # not NativeFormat: that is the registry on Windows
+    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path / "qsettings"))
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _stop_editor_threads():
     """Every Editor page owns a USB thread; a test that built a whole window must not leave it running (it aborts the interpreter at exit)."""
     yield
@@ -100,3 +114,13 @@ def _stop_editor_threads():
     for widget in QApplication.allWidgets():
         if isinstance(widget, EditorPage):
             widget.shutdown()
+
+
+@pytest.fixture(autouse=True)
+def _keep_catalog_limits():
+    """The Editor changes the shared catalog's limits when it sends them to the (fake) pedal: give the next test the original numbers."""
+    from gp100mods.editor import model
+    cat = model.catalog()
+    saved = (cat.cpu_budget, cat.cpu_budget_usb)
+    yield
+    cat.cpu_budget, cat.cpu_budget_usb = saved

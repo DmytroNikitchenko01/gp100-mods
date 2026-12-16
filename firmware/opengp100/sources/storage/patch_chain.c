@@ -26,7 +26,12 @@ enum {
     EXP_TOE = 8,
     COMMON_FIELDS_START = 0x272,
     CHAIN_MAGIC = 0x308,
-    CPU_BUDGET = 72,
+    /* Limits in the same units as the charges. Standalone: the chain may fill most of the block. While the host streams USB
+     * audio the pedal loses about a quarter of its cycles to the USB interrupts, so the limit is much lower (see
+     * notes/DSP_LIMIT_EXPERIMENT_2026-12-07.md). */
+    CPU_BUDGET_STANDALONE = 76,        /* default and maximum saved limit */
+    CPU_BUDGET_USB_AUDIO = 45,
+    CPU_NEVER_FITS = 255,              /* charge of a block that must never fit (a second NAM, an unknown effect) */
 };
 
 _Static_assert(CHAIN_ORDER + GP100_PATCH_MAX_BLOCKS <= BLOCK_START,
@@ -258,10 +263,10 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
  * at default settings. The budget leaves room for transport and variation.
  * Cabinet uses its measured cost in a stacked chain. User amp profiles
  * use a fixed conservative charge. Envelope and Studio Comp use estimates. NAM (tone3000 float kernel): the owner measured
- * 58 % of a block (the worst block, About page) with the pedal used as a USB audio interface, which is the normal way
- * to use it; 58 % of 87 units is 51. NAM + cabinet then comes to 68 units = 78 %, which is what the About page showed
- * (70-80 % last block) with no crackling. Only one NAM block per chain: its ring buffers (111 KB) fill most of the
- * free cacheable OCRAM (192 KB), and two networks would need 102 units, more than the whole budget. */
+ * 42.7 % of a block last, 46.7 % peak on the pedal without USB audio (base load 9 % included): 35 units. The charge is
+ * the standalone cost; the USB audio limit is lower because of the USB interrupts, which is why NAM + cabinet (52) does
+ * not fit while the host streams audio (the pedal measured 94 % peak and late blocks). Only one NAM block per chain: its
+ * ring buffers (111 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 70 units. */
 static unsigned cpu_cost(const gp100_patch_block_t *block)
 {
 #if defined(GP100_NAM_UNLIMITED)
@@ -274,7 +279,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         9, 8, 4, 2, [GP100_PRE_FX_LIMITTER] = 5, [GP100_PRE_FX_OCTB] = 4,
         [GP100_PRE_FX_BALLS] = 7, [GP100_PRE_FX_ENVELOPE] = 3,
         [GP100_PRE_FX_STUDIO_COMP] = 6,
-        [GP100_PRE_FX_NAM] = 51,
+        [GP100_PRE_FX_NAM] = 35,
     };
     static const uint8_t distortion[] = {
         24, 12, 8, 11, 14, 12, 14, 11, 14, 15, 18, 5,
@@ -327,18 +332,68 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         return 35u;
     }
     return block->algorithm < profiles[block->family].count
-        ? profiles[block->family].costs[block->algorithm] : CPU_BUDGET;
+        ? profiles[block->family].costs[block->algorithm] : (unsigned)CPU_NEVER_FITS;
+}
+
+static bool s_usb_audio;
+static unsigned s_budget_standalone = CPU_BUDGET_STANDALONE;
+static unsigned s_budget_usb_audio = CPU_BUDGET_USB_AUDIO;
+
+bool gp100_patch_set_budgets(unsigned standalone, unsigned usb_audio)
+{
+    if (standalone < 8u || standalone > 200u || usb_audio < 8u || usb_audio > standalone) {
+        return false;
+    }
+    s_budget_standalone = standalone;
+    s_budget_usb_audio = usb_audio;
+    return true;
+}
+
+bool gp100_patch_limits_valid(const uint8_t *limits)
+{
+    /* Never persist the higher experimental budgets. */
+    return limits[0] <= CPU_BUDGET_STANDALONE && limits[1] >= 8u &&
+           limits[1] <= limits[0] && limits[2] <= 1u;
+}
+
+void gp100_patch_restore_limits(const uint8_t *limits)
+{
+    if (gp100_patch_limits_valid(limits)) {
+        (void)gp100_patch_set_budgets(limits[0], limits[2] ? limits[0] : limits[1]);
+    } else {
+        (void)gp100_patch_set_budgets(CPU_BUDGET_STANDALONE, CPU_BUDGET_USB_AUDIO);
+    }
+}
+
+void gp100_patch_set_usb_audio(bool streaming)
+{
+    s_usb_audio = streaming;
+}
+
+bool gp100_patch_usb_audio(void)
+{
+    return s_usb_audio;
 }
 
 unsigned gp100_patch_cpu_budget(void)
 {
-    return CPU_BUDGET;
+    return s_usb_audio ? s_budget_usb_audio : s_budget_standalone;
+}
+
+unsigned gp100_patch_cpu_budget_standalone(void)
+{
+    return s_budget_standalone;
+}
+
+unsigned gp100_patch_cpu_budget_usb_audio(void)
+{
+    return s_budget_usb_audio;
 }
 
 unsigned gp100_patch_effect_cpu_cost(gp100_effect_family_t family, size_t algorithm)
 {
     const gp100_patch_block_t block = {.family = family, .algorithm = (uint16_t)algorithm};
-    return (unsigned)family < GP100_EFFECT_FAMILY_COUNT ? cpu_cost(&block) : (unsigned)CPU_BUDGET;
+    return (unsigned)family < GP100_EFFECT_FAMILY_COUNT ? cpu_cost(&block) : (unsigned)CPU_NEVER_FITS;
 }
 
 static bool is_nam(const gp100_patch_block_t *block)
@@ -347,9 +402,9 @@ static bool is_nam(const gp100_patch_block_t *block)
 }
 
 /* Total CPU charge of the chain (0 for a chain that cannot be read). Only one NAM block can run (its ring buffers
- * need most of the fast memory, see nam.h), so every further NAM block is charged the whole budget: the chain then counts
+ * need most of the fast memory, see nam.h), so every further NAM block is charged more than any budget: the chain then counts
  * as over budget and no edit may add another one. */
-static unsigned chain_cpu(const gp100_preset_record_t *preset)
+unsigned gp100_patch_chain_cpu(const gp100_preset_record_t *preset)
 {
     unsigned cpu = 0;
     bool nam_seen = false;
@@ -362,12 +417,54 @@ static unsigned chain_cpu(const gp100_preset_record_t *preset)
 #if defined(GP100_NAM_UNLIMITED)
             cpu += cpu_cost(&block);
 #else
-            cpu += is_nam(&block) && nam_seen ? (unsigned)CPU_BUDGET : cpu_cost(&block);
+            cpu += is_nam(&block) && nam_seen ? (unsigned)CPU_NEVER_FITS : cpu_cost(&block);
 #endif
             nam_seen |= is_nam(&block);
         }
     }
     return cpu;
+}
+
+size_t gp100_patch_shed_slots(gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS], unsigned budget)
+{
+    size_t shed = 0;
+    for (;;) {
+        unsigned total = 0;
+        unsigned cost[GP100_PATCH_MAX_BLOCKS] = {0};
+        for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i) {
+            if (slots[i].enabled && slots[i].algorithm_loaded) {
+                cost[i] = gp100_patch_effect_cpu_cost(slots[i].family, slots[i].algorithm_index);
+                total += cost[i];
+            }
+        }
+        if (total <= budget) {
+            return shed;
+        }
+        /* Switch off the cheapest block that is enough on its own; if none is, the heaviest and look again. A tie
+         * switches off the later block. */
+        const unsigned excess = total - budget;
+        size_t pick = GP100_PATCH_MAX_BLOCKS;
+        size_t heaviest = GP100_PATCH_MAX_BLOCKS;
+        for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i) {
+            if (cost[i] == 0u) {
+                continue;
+            }
+            if (heaviest == GP100_PATCH_MAX_BLOCKS || cost[i] >= cost[heaviest]) {
+                heaviest = i;
+            }
+            if (cost[i] >= excess && (pick == GP100_PATCH_MAX_BLOCKS || cost[i] <= cost[pick])) {
+                pick = i;
+            }
+        }
+        if (pick == GP100_PATCH_MAX_BLOCKS) {
+            pick = heaviest;
+        }
+        if (pick == GP100_PATCH_MAX_BLOCKS) {
+            return shed;   /* nothing left that costs anything */
+        }
+        slots[pick].enabled = false;
+        ++shed;
+    }
 }
 
 static gp100_patch_result_t validate_chain(const gp100_preset_record_t *preset)
@@ -390,7 +487,7 @@ static gp100_patch_result_t validate_chain(const gp100_preset_record_t *preset)
             memory += gp100_patch_state_bytes(block.family, block.algorithm);
         }
     }
-    const unsigned cpu = chain_cpu(preset);
+    const unsigned cpu = gp100_patch_chain_cpu(preset);
     for (size_t id = 0; id < GP100_PATCH_MAX_BLOCKS; ++id) {
         if ((preset->bytes[block_offset(id)] != 0u) !=
             ((seen & (1u << id)) != 0u)) {
@@ -400,7 +497,7 @@ static gp100_patch_result_t validate_chain(const gp100_preset_record_t *preset)
     if (memory > GP100_PATCH_DSP_BYTES) {
         return GP100_PATCH_MEMORY_LIMIT;
     }
-    return cpu > CPU_BUDGET ? GP100_PATCH_CPU_LIMIT : GP100_PATCH_OK;
+    return cpu > gp100_patch_cpu_budget() ? GP100_PATCH_CPU_LIMIT : GP100_PATCH_OK;
 }
 
 bool gp100_patch_validate(const gp100_preset_record_t *preset)
@@ -444,7 +541,7 @@ static gp100_patch_result_t commit_candidate(gp100_preset_record_t *preset,
     gp100_patch_result_t result = validate_chain(candidate);
     /* An edit that does not make an over-budget chain more expensive (turning a knob, switching a block off,
      * removing one) is allowed. */
-    if (result == GP100_PATCH_CPU_LIMIT && chain_cpu(candidate) <= chain_cpu(preset)) {
+    if (result == GP100_PATCH_CPU_LIMIT && gp100_patch_chain_cpu(candidate) <= gp100_patch_chain_cpu(preset)) {
         result = GP100_PATCH_OK;
     }
     if (result == GP100_PATCH_OK) {

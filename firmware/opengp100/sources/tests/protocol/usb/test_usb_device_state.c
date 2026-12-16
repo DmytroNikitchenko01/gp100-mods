@@ -92,9 +92,47 @@ static int test_sample_rates(void)
     return 0;
 }
 
+/* The USB sound card switch: audio streams are refused, MIDI and stopping a stream still work. */
+static int test_audio_refused(void)
+{
+    gp100_usb_device_state_t state;
+    uint32_t changes;
+
+    gp100_usb_device_state_reset(&state);
+    if (!gp100_usb_device_set_configuration(&state, 1u, &changes)) {
+        return 1;
+    }
+    state.audio_refused = true;
+    if (gp100_usb_device_set_interface(&state, GP100_USB_INTERFACE_CAPTURE, 1u, &changes) ||
+        gp100_usb_device_set_interface(&state, GP100_USB_INTERFACE_PLAYBACK, 2u, &changes) ||
+        state.alternate[GP100_USB_INTERFACE_CAPTURE] != 0u || state.alternate[GP100_USB_INTERFACE_PLAYBACK] != 0u ||
+        !gp100_usb_device_set_interface(&state, GP100_USB_INTERFACE_CAPTURE, 0u, &changes) ||
+        !gp100_usb_device_set_interface(&state, GP100_USB_INTERFACE_MIDI, 0u, &changes)) {
+        return 2;
+    }
+    state.audio_refused = false;                       /* allowed again: a stream starts */
+    if (!gp100_usb_device_set_interface(&state, GP100_USB_INTERFACE_CAPTURE, 1u, &changes) ||
+        changes != GP100_USB_ENDPOINT_CAPTURE_START) {
+        return 3;
+    }
+    state.audio_refused = true;                        /* a running stream is not touched, and can be closed */
+    if (state.alternate[GP100_USB_INTERFACE_CAPTURE] != 1u ||
+        !gp100_usb_device_set_interface(&state, GP100_USB_INTERFACE_CAPTURE, 0u, &changes) ||
+        changes != GP100_USB_ENDPOINT_CAPTURE_STOP) {
+        return 4;
+    }
+    return 0;
+}
+
 int main(void)
 {
-    int result = test_reset_and_configuration();
+    int result = test_audio_refused();
+
+    if (result != 0) {
+        fprintf(stderr, "audio refused test failed: %d\n", result);
+        return 40 + result;
+    }
+    result = test_reset_and_configuration();
 
     if (result != 0) {
         fprintf(stderr, "configuration test failed: %d\n", result);

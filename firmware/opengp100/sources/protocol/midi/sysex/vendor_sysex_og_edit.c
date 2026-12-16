@@ -44,6 +44,7 @@ static gp100_og_edit_result_t done(uint32_t address, gp100_og_edit_status_t stat
 }
 
 static gp100_og_edit_diagnostics_reader_t s_diagnostics_reader;
+static gp100_og_edit_usb_audio_handler_t s_usb_audio_handler;
 static gp100_og_edit_capture_reader_t s_capture_reader;
 
 void gp100_og_edit_set_capture_reader(gp100_og_edit_capture_reader_t reader)
@@ -167,6 +168,11 @@ static gp100_og_edit_result_t handle_capture(
     return GP100_OG_EDIT_UNHANDLED;
 }
 
+void gp100_og_edit_set_usb_audio_handler(gp100_og_edit_usb_audio_handler_t handler)
+{
+    s_usb_audio_handler = handler;
+}
+
 void gp100_og_edit_set_diagnostics_reader(gp100_og_edit_diagnostics_reader_t reader)
 {
     s_diagnostics_reader = reader;
@@ -229,6 +235,7 @@ static gp100_og_edit_status_t set_parameter(
 gp100_og_edit_result_t gp100_og_edit_handle(
     const gp100_sysex_view_t *request,
     gp100_preset_record_t *preset,
+    const gp100_settings_record_t *settings,
     uint16_t current_position,
     bool preset_modified,
     gp100_og_edit_effect_t *effect,
@@ -261,7 +268,12 @@ gp100_og_edit_result_t gp100_og_edit_handle(
             out[4] = GP100_OG_EDIT_CHUNK_COUNT;
             out[5] = (uint8_t)(GP100_PRESET_RECORD_SIZE & 0xffu);
             out[6] = (uint8_t)(GP100_PRESET_RECORD_SIZE >> 8);
-            return reply(address, out, 7u, response, capacity, length)
+            const uint8_t *limits = &settings->bytes[GP100_SETTINGS_DSP_OFFSET];
+            memset(out + 7, 0, GP100_SETTINGS_DSP_BYTES);
+            if (gp100_patch_limits_valid(limits)) {
+                memcpy(out + 7, limits, GP100_SETTINGS_DSP_BYTES);
+            }
+            return reply(address, out, 7u + GP100_SETTINGS_DSP_BYTES, response, capacity, length)
                 ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
         }
         if (address == GP100_OG_EDIT_STATUS && raw_length == 0u) {
@@ -305,6 +317,27 @@ gp100_og_edit_result_t gp100_og_edit_handle(
         effect->recall_requested = true;
         effect->recall_position = raw[0];
         return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+    }
+    if (address == GP100_OG_EDIT_SET_USB_AUDIO) {
+        if (raw_length != 1u || raw[0] > 1u || s_usb_audio_handler == NULL) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        s_usb_audio_handler(raw[0] == 1u);
+        return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+    }
+    if (address == GP100_OG_EDIT_SET_DSP_LIMIT) {
+        if (raw_length == GP100_SETTINGS_DSP_BYTES) {
+            if (!gp100_patch_limits_valid(raw)) {
+                return done(address, GP100_OG_EDIT_BAD_PARAMETER, response, capacity, length);
+            }
+            memcpy(effect->saved_limits, raw, GP100_SETTINGS_DSP_BYTES);
+            return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+        }
+        if (raw_length != 2u) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        return done(address, gp100_patch_set_budgets(raw[0], raw[1]) ? GP100_OG_EDIT_OK : GP100_OG_EDIT_BAD_PARAMETER,
+                    response, capacity, length);
     }
     if (address == GP100_OG_EDIT_NEW_PATCH) {
         if (raw_length != 0u) {

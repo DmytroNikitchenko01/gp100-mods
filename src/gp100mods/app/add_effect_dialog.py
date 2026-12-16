@@ -6,7 +6,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout)
 
 from . import effect_icons
-from .power import LEGEND, usage_pixmap
+from .power import usage_pixmap
 from .theme import C
 
 
@@ -56,9 +56,6 @@ class AddEffectDialog(QDialog):
         row.addWidget(self.groups)
         row.addWidget(self.effects, 1)
         outer.addLayout(row, 1)
-        legend = QLabel(LEGEND)
-        legend.setProperty("role", "small")
-        outer.addWidget(legend)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
         self.add_btn = self.buttons.addButton("Add", QDialogButtonBox.AcceptRole)
         self.add_btn.setProperty("primary", True)

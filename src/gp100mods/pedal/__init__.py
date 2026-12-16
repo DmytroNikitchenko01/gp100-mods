@@ -45,7 +45,7 @@ def updater():
                 sys.path.append(str(tools))
         import stock_usb_update
         from . import portable                       # the same USB/MIDI code on Windows, macOS and Linux
-        portable.install(stock_usb_update)
+        portable.install(stock_usb_update, _simulator_system())
         from . import official_transfer
         official_transfer.install(stock_usb_update)
         _updater = stock_usb_update
@@ -87,6 +87,17 @@ def _opengp100_state(u, device):
         return None
     _versions[key] = OPENGP100 if reply[:1] == b"\x01" else OPENGP100_NO_RECOVERY
     return _versions[key]
+
+
+def _simulator_system():
+    """Dev only: with GP100_EDITOR_CONNECTOR=module:function set and that module offering system() (the PC simulator), the updater
+    talks to the simulated pedal's USB identity instead of real USB."""
+    name = os.environ.get("GP100_EDITOR_CONNECTOR")
+    if not name:
+        return None
+    import importlib
+    module = importlib.import_module(name.partition(":")[0])
+    return module.system() if hasattr(module, "system") else None
 
 
 def status() -> tuple:

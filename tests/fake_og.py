@@ -31,6 +31,9 @@ class FakeOg:
                                                       (2, amp.id, True, {0: 50, 1: 50, 2: 50})])] + [bytes(model.RECORD_BYTES)] * 98
         self.record = bytearray(self.stored[0])
         self.position, self.modified, self.calls, self.protocol, self.cpu_limit = 0, False, [], 5, None
+        self.usb_allowed = True
+        self.limits = None
+        self.saved_limits = None
         self.load = None                         # (last, peak) cycles out of a budget of 1000, or None = no diagnostics
         self.captures = [None] * 10          # slot -> capture file bytes
         self._stage = None                   # (slot, length, bytearray)
@@ -123,7 +126,10 @@ class FakeOg:
         if P.CAPTURE_LIST <= address <= P.CAPTURE_DELETE:
             return self._capture(address, raw)
         if address == P.HELLO:
-            return bytes([0, self.protocol, 8, 96, 9]) + struct.pack("<H", model.RECORD_BYTES)
+            hello = bytes([0, self.protocol, 8, 96, 9]) + struct.pack("<H", model.RECORD_BYTES)
+            if self.protocol >= P.SAVED_LIMITS_PROTOCOL:
+                hello += bytes(self.saved_limits or (0, 0, 0))
+            return hello
         if address == P.STATUS:
             return bytes([0]) + struct.pack("<H", self.position) + bytes([int(self.modified), self.record[15]])
         if address == P.READ_PATCH:
@@ -131,7 +137,8 @@ class FakeOg:
             return bytes([0, c]) + bytes(self.record[c * 96:(c + 1) * 96]) if c < 9 else bytes([1])
         if address == P.READ_NAMES:
             s, n = raw
-            names = [bytes(self.stored[s + i][2:14]).split(b"\0")[0] for i in range(n)]
+            names = [bytes((self.record if i == self.position else self.stored[i])[2:14]).split(b"\0")[0]
+                     for i in range(s, s + n)]
             return bytes([0, s, n]) + b"".join(x.ljust(12, b"\0") for x in names)
         if address == P.SET_PARAM:
             block = self._block(raw[0])
@@ -284,6 +291,23 @@ class FakeOg:
             copy = bytearray(self.record)
             copy[2:14] = name
             self.stored[raw[0]] = bytes(copy)         # the working copy and its unsaved mark are left alone
+            return bytes([0])
+        if address == P.SET_USB_AUDIO:
+            if self.protocol < P.USB_AUDIO_PROTOCOL or len(raw) != 1 or raw[0] > 1:
+                return bytes([1])
+            self.usb_allowed = bool(raw[0])
+            return bytes([0])
+        if address == P.SET_DSP_LIMIT:
+            if self.protocol >= P.SAVED_LIMITS_PROTOCOL and len(raw) == 3:
+                normal, usb, full = raw
+                if not (8 <= usb <= normal <= 76 and full <= 1):
+                    return bytes([4])
+                self.saved_limits = (normal, usb, bool(full))
+                self.limits = (normal, normal if full else usb)
+                return bytes([0])
+            if self.protocol < P.LIMITS_PROTOCOL or len(raw) != 2 or not (8 <= raw[0] <= 200 and 8 <= raw[1] <= raw[0]):
+                return bytes([4])
+            self.limits = (raw[0], raw[1])
             return bytes([0])
         if address == P.RECALL:
             self.position, self.record, self.modified = raw[0], bytearray(self.stored[raw[0]]), False

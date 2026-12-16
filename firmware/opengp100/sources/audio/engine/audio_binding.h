@@ -9,6 +9,8 @@
 typedef struct gp100_audio_binding_status {
     bool initialized;
     bool running;
+    uint8_t shed_mask;     /* bit n = the block with id n is one of them */
+    uint8_t shed_blocks;   /* blocks switched off in what runs because the chain is over the current CPU limit */
     uint32_t processed_blocks;
     uint32_t processing_errors;
     uint32_t clipped_samples;

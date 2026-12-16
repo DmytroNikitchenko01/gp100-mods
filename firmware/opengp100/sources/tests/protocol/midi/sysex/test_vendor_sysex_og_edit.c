@@ -53,6 +53,9 @@ static gp100_sysex_live_status_t send(
     return status;
 }
 
+static bool g_usb_allowed;
+static void fake_usb_audio(bool allowed) { g_usb_allowed = allowed; }
+
 static uint32_t f2u(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 
 static bool g_diag_reset;
@@ -173,6 +176,18 @@ static void test_capture_commands(gp100_firmware_runtime_t *rt)
     gp100_nam_set_user_capture_reader(NULL);
 }
 
+static bool load_user(void *context, uint16_t slot, gp100_preset_record_t *preset)
+{
+    (void)context;
+    return slot == 1u && gp100_make_development_preset(preset, "User");
+}
+
+static bool load_factory(void *context, uint16_t slot, gp100_preset_record_t *preset)
+{
+    (void)context;
+    return slot <= 2u && gp100_make_development_preset(preset, "Factory");
+}
+
 int main(void)
 {
     static gp100_firmware_runtime_t rt;
@@ -188,10 +203,21 @@ int main(void)
     init(&rt);
     test_capture_commands(&rt);
 
+    /* First list read, before any recall: user overrides factory, unused stays available. */
+    const gp100_sysex_live_hooks_t hooks = {
+        .load_stored_preset = load_user, .load_factory_preset = load_factory
+    };
+    const uint8_t range[] = {1u, 3u};
+    assert(send(&rt, &hooks, 0x11, GP100_OG_EDIT_READ_NAMES, range, 2u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && len == 3u + 3u * GP100_OG_EDIT_NAME_BYTES);
+    assert(memcmp(reply + 3, "User", 4) == 0);
+    assert(memcmp(reply + 3 + GP100_OG_EDIT_NAME_BYTES, "Factory", 7) == 0);
+    assert(reply[3 + 2 * GP100_OG_EDIT_NAME_BYTES] == 0u);
+
     /* HELLO + STATUS */
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE);
-    assert(len == 7u && reply[0] == 0u && reply[1] == GP100_OG_EDIT_PROTOCOL_VERSION &&
+    assert(len == 10u && reply[7] == 0u && reply[0] == 0u && reply[1] == GP100_OG_EDIT_PROTOCOL_VERSION &&
            reply[2] == 8u && reply[4] == GP100_OG_EDIT_CHUNK_COUNT);
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_STATUS, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE);
@@ -461,6 +487,61 @@ int main(void)
         assert(send(&old, NULL, 0x12, GP100_OG_EDIT_NEW_PATCH, NULL, 0u, reply, &len, &res) ==
                GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);
         assert(gp100_patch_is_native(&old.preset) && gp100_patch_count(&old.preset) == 0u);
+    }
+    /* USB sound card switch (protocol 7): reaches the firmware's handler, works with any preset, rejects bad values */
+    {
+        gp100_firmware_runtime_t rt;
+        uint8_t reply[256];
+        size_t len = 0u;
+        gp100_sysex_live_result_t res;
+        init(&rt);
+        gp100_og_edit_set_usb_audio_handler(fake_usb_audio);
+        g_usb_allowed = true;
+        const uint8_t off = 0u, on = 1u, bad = 2u;
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_USB_AUDIO, &off, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK && !g_usb_allowed);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_USB_AUDIO, &on, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK && g_usb_allowed);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_USB_AUDIO, &bad, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST && g_usb_allowed);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_USB_AUDIO, NULL, 0u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+        gp100_og_edit_set_usb_audio_handler(NULL);
+    }
+    /* DSP limits for experiments (protocol 8) */
+    {
+        gp100_firmware_runtime_t rt;
+        uint8_t reply[256];
+        size_t len = 0u;
+        gp100_sysex_live_result_t res;
+        init(&rt);
+        const unsigned standalone = gp100_patch_cpu_budget_standalone(), usb = gp100_patch_cpu_budget_usb_audio();
+        const uint8_t ok[2] = {90u, 40u}, bad[2] = {30u, 40u}, one[1] = {90u};
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_DSP_LIMIT, ok, 2u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK);
+        assert(gp100_patch_cpu_budget_standalone() == 90u && gp100_patch_cpu_budget_usb_audio() == 40u);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_DSP_LIMIT, bad, 2u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_PARAMETER);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_DSP_LIMIT, one, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+        assert(gp100_patch_cpu_budget_standalone() == 90u);
+        const uint8_t full[] = {61u, 30u, 1u}, automatic[] = {61u, 30u, 0u};
+        const uint8_t invalid[][3] = {{90u, 40u, 1u}, {60u, 61u, 1u}, {61u, 30u, 2u}};
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_DSP_LIMIT, full, 3u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u && res.settings_changed && !res.preset_changed);
+        assert(gp100_patch_cpu_budget_standalone() == 61u && gp100_patch_cpu_budget_usb_audio() == 61u);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_DSP_LIMIT, full, 3u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && !res.settings_changed);
+        for (size_t i = 0; i < 3u; ++i) {
+            assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_DSP_LIMIT, invalid[i], 3u, reply, &len, &res) ==
+                   GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_PARAMETER && !res.settings_changed);
+        }
+        assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && len == 10u && memcmp(reply + 7, full, 3u) == 0);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_DSP_LIMIT, automatic, 3u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && res.settings_changed);
+        assert(gp100_patch_cpu_budget_usb_audio() == 30u);
+        assert(gp100_patch_set_budgets(standalone, usb));
     }
     puts("og edit ok");
     return 0;

@@ -333,7 +333,14 @@ static void test_settings(void)
     expect_settings(&current);
 
     const size_t slots = GP100_SETTINGS_STORE_BYTES / GP100_SETTINGS_STORE_SLOT_BYTES;
-    for (size_t slot = 3u; slot < slots; ++slot) {
+    const gp100_settings_record_t routing_only = current;
+    const uint8_t limits[] = {61u, 30u, 1u};
+    memcpy(current.bytes + GP100_SETTINGS_DSP_OFFSET, limits, sizeof(limits));
+    assert(!gp100_settings_equal(&current, &routing_only));
+    cut_settings_save(&routing_only, &current, 0u);
+    expect_settings(&current);
+
+    for (size_t slot = 4u; slot < slots; ++slot) {
         set_preset_selection(&current, (int16_t)(slot + 4u));
         reset_controller(0u, CUT_BEFORE);
         assert(write_settings(&current) == GP100_SETTINGS_WRITER_WRITTEN);

@@ -34,6 +34,10 @@ typedef struct gp100_usb_device_state {
     uint32_t sample_rate;
     uint8_t configuration;
     uint8_t alternate[GP100_USB_INTERFACE_COUNT];
+    /* The user switched the pedal's USB sound card off: the host's request to start an audio stream is refused (the
+     * MIDI interface and an audio stream that is already running are not touched). Reset clears it; the adapter sets it
+     * again after a reset. */
+    bool audio_refused;
 } gp100_usb_device_state_t;
 
 void gp100_usb_device_state_reset(

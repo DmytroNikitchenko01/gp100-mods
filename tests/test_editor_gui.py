@@ -179,6 +179,8 @@ def test_expression_link_heel_toe_and_clear(page, qapp):
 
 
 def test_empty_slot_can_be_started(page, qapp):
+    assert not page.names[5]  # still available for Save as
+    assert page.preset_list.item(5).text() == "06    Empty"
     page._recall.emit(5)                                                  # a slot that holds nothing
     assert wait_for(lambda: page.patch is None and page.position == 5, qapp)
     assert page.empty_btn.isVisibleTo(page)
@@ -694,8 +696,9 @@ def test_pedal_power_strip(qapp):
     try:
         assert wait_for(lambda: p.patch is not None, qapp)
         assert wait_for(lambda: not p.power.measured.isHidden(), qapp)
-        assert "78%" in p.power.now.text() and "100%" in p.power.peak.text()
-        assert p.power.used.text().endswith("% used  (full at 100%)")
+        assert wait_for(lambda: "highest 100%" in p.power.summary.text(), qapp, 4000)      # from the second answer on: a graph point per second
+        assert len(p.power.history) >= 1
+        assert p.power.percent_used > 0
         p._select(0)
         assert p.effect_title.text() in {"PRE FX", "DISTORTION", "AMPLIFIER"} or p.effect_title.text()
     finally:
@@ -728,3 +731,208 @@ def test_poll_answer_older_than_our_own_edit_is_ignored(page, qapp):
     page._toggle(block, False)                                       # we switch it off ...
     page._on_state_poll(bytes(page.fake.record), {"position": page.position, "modified": True, "blocks": 3})
     assert not page.patch.blocks[0].enabled                          # ... a poll answer from just before must not flip it back
+
+
+# ------------------------------------------------------------------ USB audio mode (settings window, first-run card) and the safety net's marks
+def _settings():
+    from gp100mods.app.widgets import app_settings
+    return app_settings()                                          # an empty file per test (conftest `_isolated_settings`)
+
+
+def _open(qapp, protocol, fake=None):
+    fake = fake or FakeOg()
+    fake.protocol = protocol
+    p = EditorPage(connector=fake.connector)
+    p.show()
+    assert wait_for(lambda: p.patch is not None, qapp)
+    return fake, p
+
+
+def test_usb_mode_older_pedal_has_no_gear(qapp):
+    fake, p = _open(qapp, 5)
+    try:
+        assert not p.gear.isVisible() and not hasattr(p, "_first_run")
+    finally:
+        p.shutdown(); p.close()
+
+
+def test_usb_mode_first_run_then_settings(qapp):
+    st = _settings()
+    fake, p = _open(qapp, 8)
+    try:
+        assert p.gear.isVisible() and p._first_run.isVisible()             # asked once, Full power until answered
+        assert p._first_run.mode() == "fullpower" and p.usb_mode() == "fullpower"
+        assert list(p._first_run.picker.buttons) == ["fullpower", "auto"]
+        p._first_run.picker.buttons["auto"].setChecked(True)
+        p._first_run.accept()                                              # the user picks Auto
+        assert wait_for(lambda: fake.limits == p.default_limits, qapp)
+        assert st.value("editor/usb_mode", "", type=str) == "auto"
+        p._open_settings()                                                 # the gear: the same choice
+        assert p._settings.picker.mode() == "auto"
+        p._settings.picker.buttons["fullpower"].setChecked(True)
+        p._settings.accept()
+        assert wait_for(lambda: fake.limits == (76, 76), qapp)     # the normal limit for both
+    finally:
+        p.shutdown(); p.close()
+    fake2, p = _open(qapp, 8)                                              # next session: remembered, not asked again
+    try:
+        assert p.usb_mode() == "fullpower" and not hasattr(p, "_first_run")
+        assert wait_for(lambda: fake2.limits == (76, 76), qapp)
+    finally:
+        p.shutdown(); p.close()
+
+
+def test_pedal_remembers_mode_and_both_limits(qapp):
+    from gp100mods.editor.protocol import SET_DSP_LIMIT
+    st = _settings()
+    fake, p = _open(qapp, 9)
+    try:
+        p._first_run.accept()  # explicitly choosing the default also saves it
+        assert wait_for(lambda: fake.saved_limits == (*p.default_limits, True), qapp)
+        p._open_settings()
+        p._settings.normal.slider.setValue(80)
+        p._settings.usb.slider.setValue(40)
+        p._settings.accept()
+        assert wait_for(lambda: fake.saved_limits == (61, 30, True), qapp)
+        assert fake.limits == (61, 61)
+    finally:
+        p.shutdown(); p.close()
+
+    st.clear()
+    st.setValue("editor/usb_mode", "auto")
+    fake.calls.clear()
+    fake, p = _open(qapp, 9, fake)
+    try:
+        assert not hasattr(p, "_first_run") and p.usb_mode() == "fullpower"
+        assert not any(addr == SET_DSP_LIMIT for addr, _, _ in fake.calls)
+        p._open_settings()
+        assert p._settings.limits() == (61, 30)
+        p._settings.picker.buttons["auto"].setChecked(True)
+        p._settings.accept()
+        assert wait_for(lambda: fake.saved_limits == (61, 30, False), qapp)
+        assert fake.limits == (61, 30)
+    finally:
+        p.cat.cpu_budget, p.cat.cpu_budget_usb = p.default_limits
+        p.shutdown(); p.close()
+
+
+def test_unconfigured_pedal_imports_previous_editor_settings(qapp):
+    st = _settings()
+    st.setValue("editor/usb_mode_asked", True)
+    st.setValue("editor/usb_mode", "auto")
+    st.setValue("editor/limit_standalone", 65)
+    st.setValue("editor/limit_usb", 37)
+    fake, p = _open(qapp, 9)
+    try:
+        assert wait_for(lambda: fake.saved_limits == (65, 37, False), qapp)
+    finally:
+        p.cat.cpu_budget, p.cat.cpu_budget_usb = p.default_limits
+        p.shutdown(); p.close()
+
+
+def test_advanced_limits(qapp):
+    _settings()
+    fake, p = _open(qapp, 8)
+    try:
+        p._first_run.picker.buttons["auto"].setChecked(True)
+        p._first_run.accept()
+        assert wait_for(lambda: fake.limits == p.default_limits, qapp)      # the recommended numbers in Auto
+        p._open_settings()
+        dlg = p._settings
+        assert (dlg.normal.slider.maximum(), dlg.normal.slider.value()) == (100, 100)   # never above the recommended limit
+        assert dlg.limits() == p.default_limits
+        dlg.normal.slider.setValue(80)
+        assert dlg.usb.slider.maximum() == 80
+        dlg.usb.slider.setValue(40)
+        dlg.accept()
+        assert wait_for(lambda: fake.limits == (61, 30), qapp)
+        assert p.power.bar.ref == 76 and wait_for(lambda: p.cat.cpu_budget == 61, qapp)
+        p._open_settings()                                                  # remembered, and the USB limit follows the normal one down
+        p._settings.normal.slider.setValue(30)                              # the slider stops at 60 %
+        assert p._settings.normal.slider.value() == 60 and p._settings.usb.slider.maximum() == 60
+        p._settings.normal.reset.click()
+        p._settings.usb.reset.click()
+        p._settings.accept()
+        assert wait_for(lambda: fake.limits == p.default_limits, qapp)
+    finally:
+        p.cat.cpu_budget, p.cat.cpu_budget_usb = p.default_limits
+        p.shutdown(); p.close()
+
+
+def test_blocks_switched_off_over_usb_audio_are_marked(page, qapp):
+    page._on_diagnostics({"cpu_last": 50.0, "cpu_peak": 60.0, "usb_audio": True, "usb_shed": 1, "usb_shed_ids": [page.patch.blocks[0].id]})
+    assert page.chain.tiles[0].usb_off and "switched off" in page.power.usb_note.text()
+    page._on_diagnostics({"cpu_last": 50.0, "cpu_peak": 60.0, "usb_audio": False, "usb_shed": 0, "usb_shed_ids": []})
+    assert not page.chain.tiles[0].usb_off
+    page._on_diagnostics({"cpu_last": 10.0, "cpu_peak": 20.0, "usb_audio": False, "usb_refused": True})
+    assert "USB audio is off" in page.power.usb_note.text()
+
+
+def test_saved_slot_keeps_name_and_requires_overwrite_confirmation(page, qapp, monkeypatch):
+    page._recall.emit(5)
+    assert wait_for(lambda: page.position == 5, qapp)
+    page.empty_btn.click()
+    assert wait_for(lambda: page.patch is not None, qapp)
+    page.name_edit.setText("Fresh")
+    page.name_edit.textEdited.emit("Fresh")
+    assert wait_for(lambda: page.fake.modified and page.patch.name == "Fresh", qapp)
+    page.save_btn.click()
+    assert wait_for(lambda: not page.modified, qapp)
+    page._recall.emit(0)
+    assert wait_for(lambda: page.position == 0, qapp)
+    assert page.preset_list.item(5).text().endswith("Fresh")
+
+    def choose(dialog):
+        slots = dialog.findChild(editor_page.QComboBox)
+        assert slots.currentData() != 5
+        slots.setCurrentIndex(slots.findData(5))
+        return editor_page.QDialog.Accepted
+
+    prompts = []
+    monkeypatch.setattr(editor_page.QDialog, "exec", choose)
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: prompts.append(box.text()) or QMessageBox.Cancel)
+    page.save_as_btn.click()
+    assert prompts and "Fresh" in prompts[0]
+
+
+def test_save_as_rechecks_an_apparently_empty_destination(page, qapp, monkeypatch):
+    def choose(dialog):
+        assert dialog.findChild(editor_page.QComboBox).currentData() == 1
+        page.fake.stored[1] = make_record("Other", [])
+        return editor_page.QDialog.Accepted
+
+    monkeypatch.setattr(editor_page.QDialog, "exec", choose)
+    page.save_as_btn.click()
+    assert wait_for(lambda: "Nothing was written" in page.message.text(), qapp)
+    assert page.names[1] == "Other"
+    assert page.fake.stored[1] == make_record("Other", [])
+
+
+def test_refresh_during_rename_then_discard(page, qapp):
+    page.name_edit.setText("Temp")
+    page.name_edit.textEdited.emit("Temp")
+    assert wait_for(lambda: page.fake.modified, qapp)
+    page.refresh_btn.click()
+    assert wait_for(lambda: page.names[0] == "Temp", qapp)
+    page.discard_btn.click()
+    assert wait_for(lambda: not page.modified, qapp)
+    page._recall.emit(1)
+    assert wait_for(lambda: page.position == 1, qapp)
+    assert page.preset_list.item(0).text().endswith("WAH")
+
+
+def test_preset_arrow_keys_recall_and_respect_cancel(page, qapp, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    page.fake.stored[1] = make_record("Other", [])
+    QTest.keyClick(page.preset_list, Qt.Key_Down)
+    assert wait_for(lambda: page.position == 1, qapp)
+    assert page.patch.name == "Other" and page.preset_list.currentRow() == 1
+    page.modified = True
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: QMessageBox.Cancel)
+    QTest.keyClick(page.preset_list, Qt.Key_Up)
+    lst = page.preset_list
+    assert wait_for(lambda: lst.currentRow() == 1, qapp)
+    QTest.mouseClick(lst.viewport(), Qt.LeftButton, pos=lst.visualItemRect(lst.item(0)).center())
+    assert wait_for(lambda: lst.selectedItems() == [lst.item(1)], qapp)
+    assert page.position == lst.currentRow() == page.fake.position == 1

@@ -2,6 +2,7 @@
 #define GP100_PATCH_CHAIN_H
 
 #include "preset_record.h"
+#include "audio/effects/effect_runtime.h"
 
 #define GP100_PATCH_MAX_BLOCKS 8u
 #define GP100_PATCH_UNKNOWN_ALGORITHM UINT16_MAX
@@ -53,8 +54,24 @@ bool gp100_patch_expression_set(gp100_preset_record_t *preset,
 /* Update the active mode and flip the linked pedal when its footswitch is EXP. */
 bool gp100_patch_expression_set_mode(gp100_preset_record_t *preset,
                                       gp100_expression_pedal_target_t mode);
-/* The CPU budget of a chain and what one effect is charged against it (units of 10,000 cycles per 64-frame block). */
-unsigned gp100_patch_cpu_budget(void);
+/* The CPU budget of a chain and what one effect is charged against it (units of 10,000 cycles per 64-frame block).
+ * The budget depends on whether the host is streaming USB audio (the application tells us each main-loop pass): the USB
+ * interrupts take about a quarter of the cycles, so that limit is much lower. Edits are checked against the current one. */
+void gp100_patch_set_usb_audio(bool streaming);
+bool gp100_patch_usb_audio(void);
+/* Saved editor configuration. Full power uses the standalone budget for both paths. */
+bool gp100_patch_limits_valid(const uint8_t *limits);
+void gp100_patch_restore_limits(const uint8_t *limits);
+/* Experiments: change both limits until power-off (standalone 8..200, USB audio 8..standalone). False = refused. */
+bool gp100_patch_set_budgets(unsigned standalone, unsigned usb_audio);
+unsigned gp100_patch_cpu_budget(void);              /* the current limit */
+unsigned gp100_patch_cpu_budget_standalone(void);
+unsigned gp100_patch_cpu_budget_usb_audio(void);
+unsigned gp100_patch_chain_cpu(const gp100_preset_record_t *preset);
+/* Safety net for what actually runs: switch off enabled blocks of a copy of the running slots (the cheapest one that is
+ * enough, else the heaviest) until the charge fits the budget. Returns how many were switched off. The stored preset is never changed by this, so a heavy
+ * standalone preset cannot freeze the pedal when USB audio starts (and it comes back when streaming stops). */
+size_t gp100_patch_shed_slots(gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS], unsigned budget);
 unsigned gp100_patch_effect_cpu_cost(gp100_effect_family_t family, size_t algorithm);
 size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm);
 

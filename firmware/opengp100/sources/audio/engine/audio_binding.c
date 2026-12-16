@@ -687,6 +687,21 @@ static bool GP100_AudioBindingSyncRuntime(
     }
     patch.chain = runtime->chain;
     patch.effects = runtime->effects;
+    /* Whatever the stored preset says, what runs never exceeds the CPU limit of the moment (USB audio or not). */
+    {
+        bool wasOn[GP100_PATCH_MAX_BLOCKS];
+        uint8_t mask = 0u;
+        for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
+        {
+            wasOn[i] = patch.effects.slots[i].enabled;
+        }
+        s_status.shed_blocks = (uint8_t)gp100_patch_shed_slots(patch.effects.slots, gp100_patch_cpu_budget());
+        for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
+        {
+            mask |= (uint8_t)((wasOn[i] && !patch.effects.slots[i].enabled) ? (1u << i) : 0u);
+        }
+        s_status.shed_mask = mask;
+    }
     patch.tempoBpm = gp100_preset_tempo_bpm(&runtime->preset);
     patch.volumePedalPercent = runtime->volume_pedal_percent;
     patch.volumePedalPosition = runtime->volume_pedal_position;

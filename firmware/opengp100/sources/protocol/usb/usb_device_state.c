@@ -79,6 +79,11 @@ bool gp100_usb_device_set_interface(
         !alternate_valid(interface_number, alternate_setting)) {
         return false;
     }
+    if (state->audio_refused && alternate_setting != 0u &&
+        (interface_number == GP100_USB_INTERFACE_CAPTURE ||
+         interface_number == GP100_USB_INTERFACE_PLAYBACK)) {
+        return false;   /* the host gets a STALL: it cannot start the stream */
+    }
     previous = state->alternate[interface_number];
     if (previous == alternate_setting) {
         *endpoint_changes = changes;

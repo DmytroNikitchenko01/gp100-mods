@@ -25,6 +25,8 @@
 
 #define GP100_FEATURE_NO_LIVE_PREVIEW    (1u << 2)   /* the effect picker does not play the highlighted effect while browsing */
 
+#define GP100_FEATURE_LEFT_HOLD_TAP_TEMPO (1u << 3)  /* holding the LEFT footswitch in Play toggles tap tempo (stock); off: it switches Patch/Stomp like the right one */
+
 /* Parse a block. Returns the flags, or 0 if the block is missing or invalid. */
 uint32_t gp100_feature_flags_parse(const uint8_t *block, size_t bytes);
 

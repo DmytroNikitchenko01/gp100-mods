@@ -7,11 +7,11 @@ from dataclasses import replace
 
 from PySide6.QtCore import QSize, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QIcon
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
 from gp100mods.editor import model
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, LIMITS_PROTOCOL, SAVED_LIMITS_PROTOCOL, USB_AUDIO_PROTOCOL
 
 from . import effect_icons
 from .look import nav_icon
@@ -21,12 +21,14 @@ from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainSt
                              Tile, make_control, release_focus)
 from .editor_worker import EditorWorker, real_connector
 from .power import PowerCard
-from .widgets import Card, label
+from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog, SettingsDialog
+from .widgets import Card, app_settings, label
 
 SEND_INTERVAL_MS = 25          # knob changes are merged and sent at most this often
 STATE_MS = 1000                # how often the pedal's on/off states are read back
-POWER_MS = 3000                # how often the measured load is asked for
+POWER_MS = 1000                # how often the measured load is asked for (one point of the load graph)
 RETRY_MS = 1500                # while the pedal is not found, look again this often
+
 
 
 class EditorPage(QWidget):
@@ -37,7 +39,7 @@ class EditorPage(QWidget):
     _setEnabled = Signal(int, bool)
     _replace = Signal(int, int, int)
     _save = Signal()
-    _saveAs = Signal(int, str)
+    _saveAs = Signal(int, int, str, str)
     _recall = Signal(int)
     _insert = Signal(int, int, int)
     _remove = Signal(int)
@@ -48,6 +50,7 @@ class EditorPage(QWidget):
     _setFootswitch = Signal(int, int)
     _loadCaptures = Signal()
     _loadDiagnostics = Signal()
+    _setLimits = Signal(object)
     _pollState = Signal()
     _addCapture = Signal(int, str, str)
     _deleteCapture = Signal(int)
@@ -72,6 +75,9 @@ class EditorPage(QWidget):
         self.pending_exp = None
         self.exp_knobs = ()
         self.capture_names = None           # the pedal's 10 NAM capture slots: name or None (None list = not read yet)
+        self.default_limits = self.cat.default_limits
+        self._pedal_config = None
+        self.usb_off_ids = set()             # ids of the blocks the pedal has switched off because USB audio streams
 
         # -- thread
         self.thread = QThread(self)
@@ -84,7 +90,7 @@ class EditorPage(QWidget):
                           (self._insert, self.worker.insert_block), (self._remove, self.worker.remove_block),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
-                          (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._pollState, self.worker.poll_state),
+                          (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
                           (self._addCapture, self.worker.add_capture), (self._deleteCapture, self.worker.delete_capture),
                           (self._loadCabs, self.worker.load_cabs), (self._addCab, self.worker.add_cab), (self._renameCab, self.worker.rename_cab)):
             sig.connect(slot)
@@ -99,8 +105,9 @@ class EditorPage(QWidget):
         w.unavailable.connect(self._on_unavailable)
         w.patchLoaded.connect(self._on_patch)
         w.namesLoaded.connect(self._on_names)
+        w.slotNameLoaded.connect(self._on_slot_name)
         w.applied.connect(self._on_applied)
-        w.failed.connect(lambda m: self._say(m, bad=True))
+        w.failed.connect(self._on_failed)
         w.saved.connect(lambda: self._say("Saved to the pedal."))
         w.savedAs.connect(lambda slot, name: self._say(
             f"Saved a copy as \u201c{name}\u201d in slot {slot + 1:02d}." + (" This preset still has unsaved changes." if self.modified else "")))
@@ -115,7 +122,7 @@ class EditorPage(QWidget):
         self.state_timer.timeout.connect(self._poll_state)
         self.poll_sent = 0.0                                 # when the last poll was asked for and not yet answered (0 = none)
         self.last_edit = 0.0                                 # when this page last sent a change (a poll answer from before it is stale)
-        self.power_timer = QTimer(self)                      # the pedal's measured load, read every few seconds while connected
+        self.power_timer = QTimer(self)                      # the pedal's measured load, read every second while connected
         self.power_timer.setInterval(POWER_MS)
         self.power_timer.timeout.connect(self._loadDiagnostics)
         self.retry_timer = QTimer(self)
@@ -174,6 +181,13 @@ class EditorPage(QWidget):
         self.live = QLabel("")
         self.live.setObjectName("pill")
         head.addWidget(self.live)
+        self.gear = QPushButton("⚙")                       # settings (for now: USB audio)
+        self.gear.setObjectName("gear")
+        self.gear.setFixedSize(38, 36)
+        self.gear.setToolTip("Settings")
+        self.gear.setVisible(False)                         # until the pedal says it can (protocol 7)
+        self.gear.clicked.connect(self._open_settings)
+        head.addWidget(self.gear)
         self.connect_btn = QPushButton("Try now")
         self.connect_btn.clicked.connect(self._try_now)
         head.addWidget(self.connect_btn)
@@ -202,7 +216,7 @@ class EditorPage(QWidget):
         presets.setFixedWidth(184)
         presets.layout().setContentsMargins(10, 14, 6, 10)
         self.preset_list = QListWidget()
-        self.preset_list.itemClicked.connect(self._preset_clicked)
+        self.preset_list.currentItemChanged.connect(self._preset_clicked)
         presets.body.addWidget(self.preset_list)
         body.addWidget(presets)
 
@@ -219,6 +233,7 @@ class EditorPage(QWidget):
         right.addWidget(chain_card)
         self.power = PowerCard()                             # what the chain uses of the pedal's power, between chain and knobs
         right.addWidget(self.power)
+        self.power.set_mode(self.usb_mode())
         self.empty_btn = QPushButton("Start an empty OpenGP100 preset in this slot")
         self.empty_btn.setToolTip("Replaces the working copy of this slot (nothing is stored until you press Save to pedal)")
         self.empty_btn.clicked.connect(self._start_empty)
@@ -383,6 +398,14 @@ class EditorPage(QWidget):
         self.captures_btn.setEnabled(self.protocol >= CAPTURE_PROTOCOL)
         self.captures_btn.setToolTip("Load your own Neural Amp Modeler captures (.nam files) onto the pedal" if self.protocol >= CAPTURE_PROTOCOL
                                      else "Needs the newest OpenGP100 firmware (Update pedal tab)")
+        self.gear.setVisible(self.protocol >= USB_AUDIO_PROTOCOL)
+        self._pedal_config = hello.get("saved_limits")
+        # A configured pedal wins over this computer. Migrate existing preferences once on an unconfigured pedal.
+        ask = (self.protocol >= USB_AUDIO_PROTOCOL and not self._pedal_config
+               and not app_settings().value("editor/usb_mode_asked", False, type=bool))
+        self._apply_usb_config(send=not self._pedal_config, temporary=ask)
+        if ask:
+            self._ask_usb_mode()
         self.capture_names = None
         self.cat.cab_names = {}
         self._loadCabs.emit()
@@ -393,6 +416,69 @@ class EditorPage(QWidget):
             self._loadCaptures.emit()
 
         self._say("")
+
+    # ---- the USB audio mode and the two DSP limits (settings window).
+    def _saved_limits(self):
+        """(standalone, usb) in pedal units; never above the recommended standalone limit, and the USB one never above the other."""
+        if self._pedal_config:
+            return self._pedal_config[:2]
+        s = app_settings()
+        top = self.default_limits[0]
+        standalone = min(top, s.value("editor/limit_standalone", self.default_limits[0], type=int))
+        return standalone, min(standalone, s.value("editor/limit_usb", self.default_limits[1], type=int))
+
+    def usb_mode(self) -> str:
+        """How the pedal behaves while the computer plays audio through it: auto / fullpower (settings window)."""
+        if self._pedal_config:
+            return FULLPOWER if self._pedal_config[2] else AUTO
+        st = app_settings()
+        mode = st.value("editor/usb_mode", "", type=str)
+        return mode if mode in (AUTO, FULLPOWER) else DEFAULT_MODE
+
+    def _apply_usb_config(self, *, send=True, temporary=False):
+        mode = self.usb_mode()
+        self.power.set_mode(mode)
+        if self.protocol < LIMITS_PROTOCOL:
+            return
+        standalone, usb = self._saved_limits()
+        active = (standalone, standalone if mode == FULLPOWER else usb)
+        if send:
+            if self.protocol >= SAVED_LIMITS_PROTOCOL and not temporary:
+                self._pedal_config = (standalone, usb, mode == FULLPOWER)
+                self._setLimits.emit(self._pedal_config)
+            else:
+                self._setLimits.emit(active)
+        self.cat.cpu_budget, self.cat.cpu_budget_usb = active
+        if self.patch is not None:
+            self.power.set_chain(self.patch.blocks, self.cat)
+
+    def _ask_usb_mode(self):
+        """First time: a card that explains the choice. Until it is answered the pedal runs Full power."""
+        app_settings().setValue("editor/usb_mode_asked", True)
+        dlg = FirstRunDialog(self)
+        dlg.accepted.connect(lambda: self._set_usb_mode(dlg.mode()))
+        self._first_run = dlg
+        dlg.open()
+
+    def _open_settings(self):
+        dlg = SettingsDialog(self.usb_mode(), self._saved_limits(), self.default_limits, self)
+        dlg.accepted.connect(lambda: self._set_settings(dlg.mode(), *dlg.limits()))
+        self._settings = dlg
+        dlg.open()
+
+    def _set_usb_mode(self, mode):
+        self._set_settings(mode, *self._saved_limits())
+
+    def _set_settings(self, mode, standalone, usb):
+        s = app_settings()
+        changed = (mode, standalone, usb) != (self.usb_mode(), *self._saved_limits())
+        s.setValue("editor/usb_mode", mode)
+        s.setValue("editor/limit_standalone", standalone)
+        s.setValue("editor/limit_usb", usb)
+        self.power.set_mode(mode)
+        if self.connected_ok and (changed or (self.protocol >= SAVED_LIMITS_PROTOCOL and not self._pedal_config)):
+            self._pedal_config = None
+            self._apply_usb_config()
 
     def _on_disconnected(self, why):
         self.trying = False
@@ -469,11 +555,28 @@ class EditorPage(QWidget):
             self.modified = status["modified"]
             self._update_state()
 
+    def _mark_usb_off(self):
+        """Dim the blocks the pedal switched off because USB audio streams (the preset itself is unchanged)."""
+        ids = self.usb_off_ids if self.patch is not None else set()
+        for b, tile in zip(self.patch.blocks if self.patch is not None else [], self.chain.tiles):
+            off = b.id in ids
+            if tile.usb_off != off:
+                tile.usb_off = off
+                tile.update()
+
     def _on_diagnostics(self, info):
         """The pedal's own load numbers (None: this firmware does not have them, so stop asking)."""
         if info is None:
             self.power_timer.stop()
         self.power.set_measured(info)
+        if info and "limit_standalone" in info and (info["limit_standalone"], info["limit_usb"]) != (self.cat.cpu_budget, self.cat.cpu_budget_usb):
+            self.cat.cpu_budget, self.cat.cpu_budget_usb = info["limit_standalone"], info["limit_usb"]     # what the pedal really uses now
+            if self.patch is not None:
+                self.power.set_chain(self.patch.blocks, self.cat)
+        ids = set(info.get("usb_shed_ids", ())) if info and info.get("usb_audio") else set()
+        if ids != self.usb_off_ids:
+            self.usb_off_ids = ids
+            self._mark_usb_off()
 
     def captures_changed(self, slots):
         """The pedal's capture slots were read: the NAM block's Capture knob shows their names."""
@@ -493,6 +596,23 @@ class EditorPage(QWidget):
         self.names = names
         self._fill_presets()
 
+    def _on_failed(self, message):
+        self._say(message, bad=True)
+        self._restore_selection()
+
+    def _restore_selection(self):
+        if 0 <= self.position < self.preset_list.count():
+            self.preset_list.blockSignals(True)
+            self.preset_list.setCurrentRow(self.position)
+            self.preset_list.item(self.position).setSelected(True)
+            self.preset_list.blockSignals(False)
+
+    def _on_slot_name(self, position, name):
+        if position < len(self.names):
+            self.names[position] = name
+            if position != self.position:
+                self._fill_presets()
+
     def _fill_presets(self):
         self.preset_list.blockSignals(True)
         if self.preset_list.count() != len(self.names):     # keep the items otherwise: a new list scrolls back to the top
@@ -502,9 +622,9 @@ class EditorPage(QWidget):
                 item.setData(Qt.UserRole, i)
                 self.preset_list.addItem(item)
         for i, n in enumerate(self.names):
-            name = (self.patch.name if self.patch and i == self.position else n) or "(empty)"
-            empty = name == "(empty)"
-            self.preset_list.item(i).setText(f"{i + 1:02d}    {'—' if empty else name}")
+            name = self.patch.name if self.patch and i == self.position else n
+            empty = not name
+            self.preset_list.item(i).setText(f"{i + 1:02d}    {name or 'Empty'}")
             self.preset_list.item(i).setForeground(QColor("#4d5463" if empty else C["text"]))
         if 0 <= self.position < self.preset_list.count() and self.preset_list.currentRow() != self.position:
             self.preset_list.setCurrentRow(self.position)   # scrolls to it: only when the preset really changed
@@ -574,6 +694,7 @@ class EditorPage(QWidget):
         if len(self.patch.blocks) >= 8:
             add.hide()      # only after it has its parent: showing a widget without one opens a window for a moment
         self.chain.finish()
+        self._mark_usb_off()
         self._show_footswitches()
         self._show_block()
 
@@ -756,6 +877,7 @@ class EditorPage(QWidget):
         """Copy the working preset into another slot, under another name. This preset stays open and keeps its unsaved changes."""
         if not self.patch:
             return
+        source, names = self.position, self.names.copy()
         dialog = QDialog(self)
         dialog.setWindowTitle("Save as")
         lay = QVBoxLayout(dialog)
@@ -763,12 +885,12 @@ class EditorPage(QWidget):
         name = QLineEdit(self.patch.name)
         name.setMaxLength(11)
         slots = QComboBox()
-        for i, n in enumerate(self.names):
-            if i != self.position:
+        for i, n in enumerate(names):
+            if i != source:
                 slots.addItem(f"{i + 1:02d}    {n or '(empty)'}", i)
         # the first empty slot after this one is a good default
-        empties = [r for r in range(slots.count()) if not self.names[slots.itemData(r)]]
-        later = [r for r in empties if slots.itemData(r) > self.position]
+        empties = [r for r in range(slots.count()) if not names[slots.itemData(r)]]
+        later = [r for r in empties if slots.itemData(r) > source]
         if later or empties:
             slots.setCurrentIndex((later or empties)[0])
         lay.addWidget(QLabel("Name"))
@@ -785,13 +907,13 @@ class EditorPage(QWidget):
         if not text or slot is None:
             self._say("Give the copy a name (1 to 11 characters).", bad=True)
             return
-        if self.names[slot]:
+        if names[slot]:
             ask = QMessageBox(QMessageBox.Question, "Overwrite preset",
-                              f"Slot {slot + 1:02d} holds \u201c{self.names[slot]}\u201d. Replace it with this copy?",
+                              f"Slot {slot + 1:02d} holds \u201c{names[slot]}\u201d. Replace it with this copy?",
                               QMessageBox.Yes | QMessageBox.Cancel, self)
             if ask.exec() != QMessageBox.Yes:
                 return
-        self._saveAs.emit(slot, text)
+        self._saveAs.emit(source, slot, text, names[slot])
 
     def _confirm_discard(self) -> bool:
         if not self.modified:
@@ -802,11 +924,14 @@ class EditorPage(QWidget):
         return box.exec() == QMessageBox.Discard
 
     def _preset_clicked(self, item):
+        if item is None or not self.connected_ok:
+            return
         position = item.data(Qt.UserRole)
         if position == self.position:
             return
         if not self._confirm_discard():
-            self.preset_list.setCurrentRow(self.position)
+            # Qt finishes applying the mouse selection after currentItemChanged.
+            QTimer.singleShot(0, self._restore_selection)
             return
         self.selected = 0
         self._recall.emit(position)

@@ -18,7 +18,8 @@ static const struct {
 } settings_formats[] = {
     {GP100_SETTINGS_RECORD_SIZE,          UINT32_C(0x3153474f)}, /* OGS1 */
     {GP100_SETTINGS_LIMITER_RECORD_SIZE,  UINT32_C(0x3253474f)}, /* OGS2 */
-    {GP100_SETTINGS_EXTENDED_RECORD_SIZE, UINT32_C(0x3353474f)}  /* OGS3 */
+    {GP100_SETTINGS_OUTPUT_RECORD_SIZE,   UINT32_C(0x3353474f)}, /* OGS3 */
+    {GP100_SETTINGS_EXTENDED_RECORD_SIZE, UINT32_C(0x3453474f)}  /* OGS4 */
 };
 
 #define SETTINGS_FORMAT_COUNT (sizeof(settings_formats) / sizeof(settings_formats[0]))

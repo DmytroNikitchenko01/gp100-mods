@@ -22,6 +22,10 @@ class Unavailable(ConnectionError):
 
 def real_connector():
     """Find the pedal by its USB product string (never by the MIDI port name), open its MIDI port. Runs in the worker thread."""
+    if os.environ.get("GP100_EDITOR_CONNECTOR"):               # dev only: "module:function" returning (Client, close), e.g. the PC simulator
+        import importlib
+        module, _, name = os.environ["GP100_EDITOR_CONNECTOR"].partition(":")
+        return getattr(importlib.import_module(module), name)()
     from gp100mods import pedal
     u = pedal.updater()
     devices = u.discover()
@@ -54,6 +58,7 @@ class EditorWorker(QObject):
     unavailable = Signal(str)             # not connected, trying again will not help
     patchLoaded = Signal(bytes, object)   # record, status dict
     namesLoaded = Signal(object)          # list of 99 names
+    slotNameLoaded = Signal(int, str)
     applied = Signal(int, int, float)     # block id, parameter index, value the pedal applied
     saved = Signal()
     savedAs = Signal(int, str)
@@ -67,6 +72,7 @@ class EditorWorker(QObject):
 
     def __init__(self, connector=real_connector):
         super().__init__()
+        self._position = None
         self.connector, self.client, self._close = connector, None, None
 
     # -- helpers
@@ -81,6 +87,7 @@ class EditorWorker(QObject):
             except Exception:                                  # noqa: BLE001
                 pass
         self.client = self._close = None
+        self._position = None
 
     def _run(self, fn):
         """Run one pedal call; report a pedal refusal or a lost connection. Returns True if it worked."""
@@ -95,10 +102,17 @@ class EditorWorker(QObject):
             self._lost(e)
         return False
 
+    def _read_patch(self):
+        record, status = self.client.read_patch(), self.client.status()
+        # READ_NAMES returns the live edit for the active slot. Only after leaving
+        # can we distinguish its saved name from a discarded edit or an empty slot.
+        if self._position is not None and self._position != status["position"]:
+            self.slotNameLoaded.emit(self._position, self.client.names(self._position, 1)[0])
+        self._position = status["position"]
+        return record, status
+
     def _send_patch(self):
-        def go():
-            self.patchLoaded.emit(self.client.read_patch(), self.client.status())
-        return self._run(go)
+        return self._run(lambda: self.patchLoaded.emit(*self._read_patch()))
 
     # -- slots
     @Slot()
@@ -179,13 +193,23 @@ class EditorWorker(QObject):
             self._send_patch()
             self.saved.emit()
 
-    @Slot(int, str)
-    def save_as(self, slot, name):
-        """A copy goes to another slot; the working copy stays as it is (still unsaved)."""
-        if self._run(lambda: self.client.save_as(slot, name)):
+    @Slot(int, int, str, str)
+    def save_as(self, source, slot, name, expected):
+        """Only write the copy if the dialog still describes the pedal."""
+        def go():
+            if self.client.status()["position"] != source:
+                self.failed.emit("The active preset changed. Open Save as again.")
+                return
+            actual = self.client.names(slot, 1)[0]
+            if actual != expected:
+                self.slotNameLoaded.emit(slot, actual)
+                self.failed.emit(f"Slot {slot + 1:02d} changed. Nothing was written. Open Save as again.")
+                return
+            self.client.save_as(slot, name)
             time.sleep(0.4)                    # the pedal writes its flash after answering
-            self._run(lambda: self.namesLoaded.emit(self.client.names(0, 99)))
+            self.namesLoaded.emit(self.client.names(0, 99))
             self.savedAs.emit(slot, name)
+        self._run(go)
 
     @Slot()
     def poll_state(self):
@@ -193,7 +217,7 @@ class EditorWorker(QObject):
         if self.client is None:
             return
         try:
-            self.stateLoaded.emit(self.client.read_patch(), self.client.status())
+            self.stateLoaded.emit(*self._read_patch())
         except protocol.PedalError:
             pass
         except (TimeoutError, OSError, RuntimeError) as e:
@@ -205,7 +229,7 @@ class EditorWorker(QObject):
         if self.client is None:
             return
         try:
-            self.diagnosticsLoaded.emit(self.client.diagnostics())
+            self.diagnosticsLoaded.emit(self.client.diagnostics(reset_peaks=True))      # peak = the busiest block since the last question
         except protocol.PedalError:
             self.diagnosticsLoaded.emit(None)
         except (TimeoutError, OSError, RuntimeError) as e:
@@ -280,6 +304,10 @@ class EditorWorker(QObject):
             self.cabsLoaded.emit([i if i["name"] else None for i in self.client.cabs()])
         self._run(go)
         self.captureFinished.emit()
+
+    @Slot(object)
+    def set_dsp_limits(self, limits):
+        self._run(lambda: self.client.set_dsp_limits(*limits))
 
     @Slot(int)
     def recall(self, position):

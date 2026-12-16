@@ -392,9 +392,12 @@ static gp100_sysex_live_status_t handle_read(
             for (uint8_t i = 0u; i < raw[1]; ++i) {
                 gp100_preset_record_t stored;
                 char name[GP100_PRESET_NAME_SIZE + 1u];
-                if (raw[0] + i == runtime->ui.logical_preset) {
+                const uint16_t position = (uint16_t)(raw[0] + i);
+                if (position == runtime->ui.logical_preset) {
                     stored = runtime->preset;
-                } else if (!loader(hooks->context, (uint16_t)(raw[0] + i), &stored)) {
+                } else if (!loader(hooks->context, position, &stored) &&
+                           (hooks->load_factory_preset == NULL ||
+                            !hooks->load_factory_preset(hooks->context, position, &stored))) {
                     continue;
                 }
                 gp100_preset_name(&stored, name);
@@ -409,7 +412,7 @@ static gp100_sysex_live_status_t handle_read(
         {
             gp100_preset_record_t copy = runtime->preset;
             return gp100_og_edit_handle(
-                       request, &copy, runtime->ui.logical_preset,
+                       request, &copy, &runtime->settings, runtime->ui.logical_preset,
                        runtime->preset_modified, &effect, response,
                        response_capacity, response_length) ==
                     GP100_OG_EDIT_RESPONSE
@@ -741,11 +744,21 @@ static gp100_sysex_live_status_t handle_write(
         gp100_og_edit_effect_t effect;
 
         if (gp100_og_edit_handle(
-                request, &next.preset, runtime->ui.logical_preset,
+                request, &next.preset, &next.settings, runtime->ui.logical_preset,
                 runtime->preset_modified, &effect, response,
                 response_capacity, response_length) !=
             GP100_OG_EDIT_RESPONSE)
             return GP100_SYSEX_LIVE_UNHANDLED;
+        if (effect.saved_limits[0] != 0u) {
+            uint8_t *stored = &runtime->settings.bytes[GP100_SETTINGS_DSP_OFFSET];
+            gp100_patch_restore_limits(effect.saved_limits);
+            if (memcmp(stored, effect.saved_limits, GP100_SETTINGS_DSP_BYTES) != 0) {
+                memcpy(stored, effect.saved_limits, GP100_SETTINGS_DSP_BYTES);
+                runtime->settings_dirty = true;
+                result->settings_changed = true;
+            }
+            return GP100_SYSEX_LIVE_RESPONSE;
+        }
         if (effect.recall_requested) {
             if (hooks == NULL || hooks->load_preset == NULL ||
                 !recall_stored_preset(

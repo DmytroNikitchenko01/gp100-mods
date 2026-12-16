@@ -351,6 +351,13 @@ gp100_play_action_result_t gp100_play_footswitch(
     return GP100_PLAY_ACTION_PRESET_CHANGED;
 }
 
+static bool s_leftHoldTapTempo;
+
+void gp100_play_set_left_hold_tap_tempo(bool enabled)
+{
+    s_leftHoldTapTempo = enabled;
+}
+
 gp100_play_action_result_t gp100_play_footswitch_hold(
     gp100_settings_record_t *settings,
     bool *tap_tempo_enabled,
@@ -366,7 +373,14 @@ gp100_play_action_result_t gp100_play_footswitch_hold(
         footswitch >= GP100_PLAY_STOMP_SWITCH_COUNT) {
         return GP100_PLAY_ACTION_INVALID;
     }
-    /* Holding either footswitch switches Patch/Stomp. The only exception is a tap-tempo mode that is
+    /* Build option (stock behaviour): holding the left footswitch toggles tap tempo. */
+    if (s_leftHoldTapTempo && footswitch == 0u) {
+        *tap_tempo_enabled = !*tap_tempo_enabled;
+        *tap_count = 0u;
+        *last_tap_tick = event_tick;
+        return GP100_PLAY_ACTION_TAP_TEMPO_TOGGLED;
+    }
+    /* Otherwise holding either footswitch switches Patch/Stomp. The only exception is a tap-tempo mode that is
      * already active: then a hold (either switch) just leaves it. */
     if (*tap_tempo_enabled) {
         *tap_tempo_enabled = false;
@@ -976,6 +990,18 @@ static bool draw_lock_notice(gp100_display_canvas_t *canvas,
                         "Hold PARA to unlock", "footswitches still work");
 }
 
+/* Shown for a moment when the DSP safety net switches blocks off because USB audio started. */
+static bool draw_usb_notice(gp100_display_canvas_t *canvas, const gp100_play_screen_snapshot_t *snapshot,
+                            const gp100_play_screen_theme_t *theme)
+{
+    char count[24] = "1 effect is off";
+    if (snapshot->usb_shed > 1u) {
+        count[0] = (char)('0' + (snapshot->usb_shed > 9u ? 9u : snapshot->usb_shed));
+        memcpy(&count[1], " effects are off", sizeof(" effects are off"));
+    }
+    return draw_overlay(canvas, theme, GP100_UI_DANGER, "USB AUDIO", count, "back when audio stops");
+}
+
 /* A padlock, 9 x 11 pixels: shackle on top, body with a keyhole below. */
 static void draw_padlock(gp100_display_canvas_t *canvas, int32_t x, int32_t y,
                          uint16_t colour, uint16_t keyhole)
@@ -1099,6 +1125,15 @@ bool gp100_play_screen_render(
                    theme->accent_rgb565, theme->top_rgb565)) {
         return false;
     }
+    if (snapshot->usb_shed != 0u) {
+        char tag[12] = "USB -";
+        tag[5] = (char)('0' + (snapshot->usb_shed > 9u ? 9u : snapshot->usb_shed));
+        tag[6] = '\0';
+        if (!draw_text(canvas, theme->small_font, 120, 13, tag, GP100_TEXT_ALIGN_LEFT,
+                       GP100_UI_DANGER, theme->top_rgb565)) {
+            return false;
+        }
+    }
     if (snapshot->footswitch_mode == GP100_FOOTSWITCH_MODE_PATCH) {
         if (!draw_patch_mode(canvas, theme)) {
             return false;
@@ -1111,6 +1146,9 @@ bool gp100_play_screen_render(
             return false;
         }
     }
+    if (snapshot->usb_notice && !snapshot->lock_notice && !draw_usb_notice(canvas, snapshot, theme)) {
+        return false;
+    }
     if (snapshot->locked && !draw_lock_tag(canvas, snapshot, theme)) {
         return false;
     }
@@ -1118,5 +1156,5 @@ bool gp100_play_screen_render(
         return false;
     }
     /* The unsaved-changes box covers the controls, so it is drawn after them (never together with the lock notice). */
-    return snapshot->lock_notice || !snapshot->unsaved_warning || draw_unsaved_warning(canvas, theme);
+    return snapshot->lock_notice || snapshot->usb_notice || !snapshot->unsaved_warning || draw_unsaved_warning(canvas, theme);
 }

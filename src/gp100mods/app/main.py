@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, QThreadPool, QTimer, Qt
+from PySide6.QtCore import QSize, QThreadPool, QTimer, Qt
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
@@ -18,7 +18,7 @@ from .look import app_icon, help_button, nav_icon
 from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
 from .update_page import UpdatePage
-from .widgets import Card, label
+from .widgets import Card, app_settings, label
 
 _ARGV: list = []
 SHOW_STOCK_MODS = False        # the "Original firmware + mods" page (pages.StockPage) is hidden; True brings it back
@@ -32,7 +32,7 @@ class MainWindow(QMainWindow):
         self.valeton_dir, self.profile = valeton_dir, profile
         self.setWindowTitle("GP-100 Firmware Builder")
         self.setAcceptDrops(True)
-        self.settings = QSettings("gp100-mods", "firmware-builder")
+        self.settings = app_settings()
         self.firmwares = load_manifest() if firmwares is None else firmwares
         self.valeton_parts = valeton.load(self.valeton_dir, self.profile)
 

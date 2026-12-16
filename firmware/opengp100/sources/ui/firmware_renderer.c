@@ -75,6 +75,8 @@ static bool render_play(
                &runtime->preset, &runtime->settings,
                runtime->preset_modified, runtime->ui.drum_enabled);
     snapshot.unsaved_warning = runtime->ui.unsaved_warning && runtime->preset_modified;
+    snapshot.usb_shed = runtime->ui.usb_shed;
+    snapshot.usb_notice = runtime->ui.usb_notice && runtime->ui.usb_shed != 0u && !runtime->ui.lock_notice;
     snapshot.locked = runtime->ui.locked;
     snapshot.lock_notice = runtime->ui.locked && runtime->ui.lock_notice;
     snapshot.lock_progress = runtime->ui.lock_progress;
@@ -286,6 +288,14 @@ bool gp100_firmware_renderer_render(
     }
     /* The editor draws its own chip (it also names the picker and menu states). */
     if (runtime->ui.mode == GP100_UI_MODE_EDIT || runtime->ui.mode == GP100_UI_MODE_CONSTRUCT) {
+        /* Blocks switched off because USB audio streams: the same red tag as on Play, under the chip. */
+        if (runtime->ui.usb_shed != 0u) {
+            char tag[8] = "USB -";
+            tag[5] = (char)('0' + (runtime->ui.usb_shed > 9u ? 9u : runtime->ui.usb_shed));
+            tag[6] = '\0';
+            const gp100_text_style_t style = {GP100_UI_DANGER, renderer->global.background_rgb565, GP100_TEXT_ALIGN_LEFT, true};
+            return gp100_display_draw_text(canvas, renderer->global.small_font, 120, 13, tag, &style);
+        }
         return true;
     }
     const char *label = gp100_mode_chip_label(runtime->ui.mode);

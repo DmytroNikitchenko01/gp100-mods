@@ -19,21 +19,25 @@ SET_PARAM, SET_ENABLED, REPLACE_BLOCK = BASE + 0x20, BASE + 0x21, BASE + 0x30
 SET_FOOTSWITCH = BASE + 0x22
 INSERT_BLOCK, REMOVE_BLOCK, MOVE_BLOCK, NEW_PATCH = BASE + 0x31, BASE + 0x32, BASE + 0x33, BASE + 0x34
 SET_EXPRESSION, SET_FIELDS = BASE + 0x40, BASE + 0x41
+SET_USB_AUDIO, SET_DSP_LIMIT = BASE + 0x50, BASE + 0x51
 SAVE, SAVE_AS, RECALL = BASE + 0x60, BASE + 0x61, BASE + 0x62
 CAPTURE_LIST, CAPTURE_BEGIN, CAPTURE_DATA = BASE + 0x70, BASE + 0x71, BASE + 0x72
 CAPTURE_COMMIT, CAPTURE_DELETE = BASE + 0x73, BASE + 0x74
 CAPTURE_SLOTS, CAPTURE_PIECE = 10, 64      # user capture slots on the pedal; bytes per CAPTURE_DATA message
 CAPTURE_PROTOCOL = 6                       # the first protocol that has capture commands
+USB_AUDIO_PROTOCOL = 7                     # the first protocol that can switch the USB sound card off
+LIMITS_PROTOCOL = 8                        # the first protocol that can change the DSP limits (experiments)
+SAVED_LIMITS_PROTOCOL = 9                  # the pedal stores both limits and the USB mode
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 6          # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
-                              # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) or 6 (+ NAM captures)
+PROTOCOL_VERSION = 9          # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+                              # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch) or 8 (+ DSP limits)
 NAME_BYTES, NAMES_MAX = 12, 8
 # Valeton's own user cab commands (class 0x12 = write, 0x11 = read); payloads are raw, not nibble coded here
 CAB_RENAME, CAB_RESET, CAB_DATA = 0x12001000, 0x12001001, 0x12001002
 CAB_SLOTS, CAB_RECORD, CAB_CHUNKS, CAB_CHUNK_NIBBLES = 20, 0x1020, 295, 28
 
 STATUS_TEXT = {10: "the pedal did not accept the impulse response (try again)", 1: "bad request", 2: "this preset is not a native OpenGP100 patch", 3: "no such block",
-               4: "no such parameter or bad value", 5: "the pedal does not have enough processing power for that effect in this preset. Remove or change another effect first",
+               4: "no such parameter or bad value", 5: "the pedal does not have enough processing power for that effect in this preset. Remove or change another effect first (the limit is lower while your computer plays audio through the pedal)",
                9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "a preset holds at most 8 effects", 8: "the pedal refused it"}
 
 
@@ -77,8 +81,12 @@ class Client:
         if cached and getattr(self, "_hello", None):
             return self._hello
         r = self._call(HELLO, READ)
+        if len(r) < 6 or (r[0] == SAVED_LIMITS_PROTOCOL and len(r) < 9):
+            raise PedalError(1)
         version, blocks, chunk, chunks, size = r[0], r[1], r[2], r[3], struct.unpack("<H", r[4:6])[0]
         self._hello = {"protocol": version, "max_blocks": blocks, "chunk_bytes": chunk, "chunks": chunks, "record_bytes": size}
+        if version >= SAVED_LIMITS_PROTOCOL and len(r) >= 9 and r[6]:
+            self._hello["saved_limits"] = (r[6], r[7], bool(r[8]))
         return self._hello
 
     def status(self) -> dict:
@@ -105,6 +113,14 @@ class Client:
             out.update({"peripheral_errors": hex(errors), "fault": fault, "initialized": hex(init),
                         "app_audio_running": bool(r[65]), "binding_running": bool(r[66]), "mpu_regions": r[67],
                         "mpu_r8_rasr": hex(struct.unpack_from("<I", r, 68)[0])})
+        if len(r) >= 74:     # firmware with the USB-aware DSP limit
+            out.update({"usb_audio": bool(r[72]), "usb_shed": r[73]})
+        if len(r) >= 75:     # firmware with the USB sound card switch
+            out["usb_refused"] = bool(r[74])
+        if len(r) >= 78:
+            out["limit_standalone"], out["limit_usb"] = r[76], r[77]       # the pedal's DSP limits now (charge units)
+        if len(r) >= 76:
+            out["usb_shed_ids"] = [i for i in range(8) if r[75] >> i & 1]      # ids of the blocks that are off over USB audio
         return out
 
     def read_patch(self) -> bytes:
@@ -138,6 +154,20 @@ class Client:
 
     def set_enabled(self, block_id: int, on: bool):
         self._call(SET_ENABLED, WRITE, [block_id, 1 if on else 0])
+
+    def set_usb_audio(self, allowed: bool):
+        """Protocol 7. False: the pedal refuses to start USB audio streams (a stream that already runs is not stopped).
+        The pedal forgets it when it powers off, so the app sends it again whenever it connects."""
+        self._call(SET_USB_AUDIO, WRITE, [1 if allowed else 0])
+
+    def set_dsp_limits(self, standalone: int, usb: int, full_power: bool | None = None):
+        """Two values are temporary (protocol 8). Include the mode to save both slider values (protocol 9)."""
+        raw = [standalone, usb]
+        if full_power is not None:
+            raw.append(int(full_power))
+        self._call(SET_DSP_LIMIT, WRITE, raw)
+        if full_power is not None and getattr(self, "_hello", None):
+            self._hello["saved_limits"] = (standalone, usb, full_power)
 
     def set_footswitch(self, block_id: int, value: int):
         """model.FS_*: none, -, +, both, or the toe switch (only for the block the expression pedal is linked to)."""

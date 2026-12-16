@@ -11,13 +11,14 @@
 #include <stdint.h>
 
 #include "storage/preset_record.h"
+#include "storage/settings_record.h"
 #include "vendor_sysex.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define GP100_OG_EDIT_PROTOCOL_VERSION 6u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 9u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 #define GP100_OG_EDIT_STATUS UINT32_C(0x4f470001)       /* read */
@@ -38,6 +39,12 @@ extern "C" {
 #define GP100_OG_EDIT_NEW_PATCH UINT32_C(0x4f470034)    /* write, no payload: empty native chain (name/levels kept) */
 #define GP100_OG_EDIT_SET_EXPRESSION UINT32_C(0x4f470040) /* write, raw [block id, parameter, heel f32, toe f32] or [0xff] = clear */
 #define GP100_OG_EDIT_SET_FIELDS UINT32_C(0x4f470041)   /* write, raw [name 12 bytes NUL padded, level u16 le, tempo u16 le] */
+/* write, raw [allowed 0/1] (protocol 7): 0 = the pedal refuses to start USB audio streams (sound card off), 1 = allowed
+ * (the default after power-up). Works with any preset. */
+#define GP100_OG_EDIT_SET_USB_AUDIO UINT32_C(0x4f470050)
+/* Protocol 8: [standalone, USB] changes RAM only. Protocol 9: [standalone, Auto USB, Full power]
+ * persists all three. HELLO appends those three bytes, or zeros if unconfigured. */
+#define GP100_OG_EDIT_SET_DSP_LIMIT UINT32_C(0x4f470051)
 #define GP100_OG_EDIT_SAVE UINT32_C(0x4f470060)         /* write, no payload: save current preset in place */
 /* write, raw [slot, name 12 bytes NUL padded]: store a COPY of the edit buffer under that name in another slot; the edit
  * buffer, its name and its unsaved mark are left as they are (protocol 5) */
@@ -84,6 +91,7 @@ typedef enum gp100_og_edit_result {
 } gp100_og_edit_result_t;
 
 typedef struct gp100_og_edit_effect {
+    uint8_t saved_limits[GP100_SETTINGS_DSP_BYTES]; /* zero if unchanged */
     bool preset_changed;   /* edit buffer was modified: rebuild audio */
     bool save_requested;
     bool save_as_requested;
@@ -114,11 +122,16 @@ void gp100_og_edit_set_capture_reader(gp100_og_edit_capture_reader_t reader);
 typedef size_t (*gp100_og_edit_diagnostics_reader_t)(uint8_t *out, size_t capacity, bool reset_peaks);
 void gp100_og_edit_set_diagnostics_reader(gp100_og_edit_diagnostics_reader_t reader);
 
+/* Called with true/false when the PC app allows or refuses USB audio streams (SET_USB_AUDIO); set by the application. */
+typedef void (*gp100_og_edit_usb_audio_handler_t)(bool allowed);
+void gp100_og_edit_set_usb_audio_handler(gp100_og_edit_usb_audio_handler_t handler);
+
 /* Handles every command that needs only the edit buffer. `preset` is edited
  * in place (pass a copy); `effect` tells the caller what else to do. */
 gp100_og_edit_result_t gp100_og_edit_handle(
     const gp100_sysex_view_t *request,
     gp100_preset_record_t *preset,
+    const gp100_settings_record_t *settings,
     uint16_t current_position,
     bool preset_modified,
     gp100_og_edit_effect_t *effect,

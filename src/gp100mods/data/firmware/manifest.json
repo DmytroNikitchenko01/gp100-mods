@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.5.0",
+      "id": "opengp100-0.5.1",
       "label": "OpenGP100",
-      "version": "0.5.0",
-      "file": "opengp100-0.5.0.sec0",
-      "sha256": "57a7ee3be14f1eaa2ea4548c1bc58ed44834906bf2e173e40e374e790c0eaf43",
-      "notes": "NAM amp captures: load your own .nam files in the Editor. New OG100 group with the extra effects. Hold PARA in Play to lock the knobs. Editor: Save as, and a Pedal power strip. Holding either footswitch switches Patch/Stomp.",
+      "version": "0.5.1",
+      "file": "opengp100-0.5.1.sec0",
+      "sha256": "14f12c6867be21b3754809b8cd10fa9bf5e15351a008cbc4c8daec152316f16e",
+      "notes": "Full power and Auto USB modes, adjustable DSP limits saved on the pedal, a live load graph, and optional left-footswitch tap tempo. Factory preset names now appear on connection.",
       "features": [],
       "fills": [
         {

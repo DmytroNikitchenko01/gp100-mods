@@ -85,6 +85,8 @@ typedef struct gp100_play_screen_snapshot {
     bool preset_modified;
     bool drum_enabled;
     bool unsaved_warning;      /* runtime state: shown over the footswitch area */
+    bool usb_notice;           /* runtime state: the "USB AUDIO" notice over the footswitch area */
+    uint8_t usb_shed;          /* runtime state: this many blocks are off because USB audio is streaming */
     bool locked;               /* runtime state: knob lock is on ("LOCKED" tag) */
     bool lock_progress;        /* runtime state: the whole screen is the LOCKING / UNLOCKING progress screen */
     uint8_t lock_progress_percent;   /* 0..100 */
@@ -134,7 +136,11 @@ gp100_play_action_result_t gp100_play_footswitch(
     uint16_t *logical_preset,
     size_t footswitch);
 
-/* Handle HOLD: minus toggles Tap Tempo, plus toggles PATCH/STOMP. */
+/* Build option: when true, holding the LEFT footswitch toggles Tap Tempo (stock behaviour).
+ * Default false: either footswitch hold toggles PATCH/STOMP. */
+void gp100_play_set_left_hold_tap_tempo(bool enabled);
+
+/* Handle HOLD: left toggles Tap Tempo if enabled above, otherwise either switch toggles PATCH/STOMP. */
 gp100_play_action_result_t gp100_play_footswitch_hold(
     gp100_settings_record_t *settings,
     bool *tap_tempo_enabled,

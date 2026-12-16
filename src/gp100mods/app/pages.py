@@ -482,9 +482,14 @@ class OpenGP100Page(BasePage):
         self.new_drums = ToggleRow("New drum sounds", "CrocellKit by Lars Muldjord (CC BY 4.0).",
                                    "A new set of drum sounds; the rhythms stay Valeton's. Turn off to keep the original Valeton "
                                    "drum sounds.")
+        self.left_hold_tap = ToggleRow("Hold left footswitch for tap tempo", "Off: holding it switches Patch/Stomp mode.",
+                                       "Off, holding either footswitch switches between Patch and Stomp mode. On, holding the left "
+                                       "footswitch starts tap tempo instead, like the stock firmware; hold again to leave it.")
         for row in (self.fine_master, self.live_preview, self.new_drums):
             row.setChecked(True)
             self.options_card.body.addWidget(row)
+        self.left_hold_tap.setChecked(False)
+        self.options_card.body.addWidget(self.left_hold_tap)
         self.fine_master_note, self.live_preview_note, self.new_drums_note = self.fine_master, self.live_preview, self.new_drums
 
         self.presets_card = Card("Presets")
@@ -538,8 +543,8 @@ class OpenGP100Page(BasePage):
         self.new_drums.setEnabled(has_drums)
         self.new_drums.setVisible(has_drums)
         self.new_drums_note.setVisible(has_drums)
-        while self.options_card.body.count() > 3:           # keep the fixed checkboxes (fine MASTER, live preview, new drums) and their notes
-            it = self.options_card.body.takeAt(3)
+        while self.options_card.body.count() > 4:           # keep the fixed checkboxes (fine MASTER, live preview, new drums, left-hold tap tempo) and their notes
+            it = self.options_card.body.takeAt(4)
             if it.widget():
                 it.widget().deleteLater()
         has_fine = features.supports_fine_master(fw.load())
@@ -548,13 +553,15 @@ class OpenGP100Page(BasePage):
         has_preview = features.supports_live_preview_switch(fw.load())
         self.live_preview.setVisible(has_preview)
         self.live_preview_note.setVisible(has_preview)
+        has_left_hold = features.supports_left_hold_tap_tempo(fw.load())
+        self.left_hold_tap.setVisible(has_left_hold)
         self.feature_boxes = {}
         for ft in fw.features:
             row = ToggleRow(ft.label, ft.description or "")
             row.setChecked(ft.default)
             self.options_card.body.addWidget(row)
             self.feature_boxes[ft.id] = row
-        self.options_card.setVisible(bool(fw.features) or has_fine or has_preview)
+        self.options_card.setVisible(bool(fw.features) or has_fine or has_preview or has_left_hold)
         self.presets_card.setVisible(features.supports_presets(fw.load()))
         self.refresh()
 
@@ -631,6 +638,8 @@ class OpenGP100Page(BasePage):
                 flags = (flags | features.FINE_MASTER_VOLUME) if self.fine_master.isChecked() else (flags & ~features.FINE_MASTER_VOLUME)
             if features.supports_live_preview_switch(sec0):       # the flag turns the preview OFF; it is on unless unticked
                 flags = (flags & ~features.NO_LIVE_PREVIEW) if self.live_preview.isChecked() else (flags | features.NO_LIVE_PREVIEW)
+            if features.supports_left_hold_tap_tempo(sec0):
+                flags = (flags | features.LEFT_HOLD_TAP_TEMPO) if self.left_hold_tap.isChecked() else (flags & ~features.LEFT_HOLD_TAP_TEMPO)
         kit = drums.load_kit() if self.new_drums.isEnabled() and self.new_drums.isChecked() else None
         return update_file.compose(sec0, self.get_parts(), self.media.animation, self.selected_patches(),
                                    flags=flags, fills=fw.fills, presets=recs, drums=kit)

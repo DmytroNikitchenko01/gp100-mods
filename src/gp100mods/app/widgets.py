@@ -1,10 +1,7 @@
 """Small reusable pieces: cards, the pedal-screen preview, form rows."""
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
-
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QBuffer, QIODevice, QSettings, QSize, Qt
 from PySide6.QtGui import QMovie
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -57,6 +54,12 @@ def form_row(text: str, widget: QWidget, width: int = 120) -> QWidget:
     return row
 
 
+def app_settings() -> QSettings:
+    """The app's settings (Windows: the registry). The format is named explicitly so the tests can switch to files: the registry
+    cannot be redirected to a test folder."""
+    return QSettings(QSettings.defaultFormat(), QSettings.UserScope, "gp100-mods", "firmware-builder")
+
+
 class PreviewScreen(QLabel):
     """The animation at 2x inside a dark bezel, like the pedal's display."""
 
@@ -66,7 +69,6 @@ class PreviewScreen(QLabel):
         self.setAlignment(Qt.AlignCenter)
         self.setStyleSheet("background:#050607; border:2px solid #2f3440; border-radius:14px; color:#5b6272;")
         self.movie = None
-        self._tmp = None
         self.show_text("No animation")
 
     def show_text(self, text):
@@ -81,11 +83,11 @@ class PreviewScreen(QLabel):
 
     def play(self, gif_bytes: bytes):
         self._stop()
-        if self._tmp is None:
-            self._tmp = tempfile.TemporaryDirectory(prefix="gp100mods-")
-        path = Path(self._tmp.name) / "preview.gif"
-        path.write_bytes(gif_bytes)
-        self.movie = QMovie(str(path))
+        self.movie = QMovie(self)
+        data = QBuffer(self.movie)                  # from memory: a temp file stays locked on Windows while the movie has it open
+        data.setData(gif_bytes)
+        data.open(QIODevice.ReadOnly)
+        self.movie.setDevice(data)
         self.movie.setScaledSize(QSize(F.WIDTH * 2, F.HEIGHT * 2))
         self.setMovie(self.movie)
         self.movie.start()

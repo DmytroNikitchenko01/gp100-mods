@@ -26,6 +26,7 @@
 #include "input/expression_runtime.h"
 #include "storage/capture_store.h"
 #include "storage/flash_update.h"
+#include "protocol/usb/usb_device_adapter.h"
 #include "storage/patch_chain.h"
 #include "storage/preset_order.h"
 #include "storage/preset_store.h"
@@ -50,6 +51,7 @@
 
 static uint32_t GP100_ApplicationReadCycles(void);
 static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bool resetPeaks);
+static void GP100_ApplicationSetUsbAudioAllowed(bool allowed);
 #define GP100_EXPRESSION_FALLBACK_HEEL 0u
 #define GP100_EXPRESSION_FALLBACK_TOE 239u
 #define GP100_EXPRESSION_FALLBACK_TRIGGER 240u
@@ -172,6 +174,19 @@ static bool GP100_LoadStoredPreset(void *context,
         s_presetOrder.slots[logicalPreset], preset);
 }
 
+static bool GP100_LoadFactoryPreset(void *context, uint16_t position, gp100_preset_record_t *preset)
+{
+    (void)context;
+    if (position >= GP100_PRESETS_PER_BANK)
+    {
+        return false;
+    }
+    const uint16_t slot = s_presetOrder.slots[position];
+    return gp100_factory_preset_load(slot, preset) ||
+           (slot == 0u && gp100_feature_enabled(GP100_FEATURE_STARTER_PRESET) &&
+            gp100_make_starter_preset(preset));
+}
+
 static bool GP100_LoadPreset(void *context,
                              uint16_t logicalPreset,
                              gp100_preset_record_t *preset)
@@ -185,10 +200,7 @@ static bool GP100_LoadPreset(void *context,
     {
         /* Nothing saved here: use the factory preset the update file carries for this slot (see factory_presets.h), else for
          * slot P01 the legacy built-in "Starter" (flag in the update file), else an empty preset. */
-        const uint16_t slot = s_presetOrder.slots[logicalPreset];
-        if (!gp100_factory_preset_load(slot, preset) &&
-            !(slot == 0u && gp100_feature_enabled(GP100_FEATURE_STARTER_PRESET) &&
-              gp100_make_starter_preset(preset)))
+        if (!GP100_LoadFactoryPreset(context, logicalPreset, preset))
         {
             if (!gp100_make_development_preset(preset, "Empty")) {
                 return false;
@@ -547,7 +559,8 @@ static bool GP100_ApplicationHandleSysEx(
         .load_user_amp = GP100_LoadUserAmp,
         .context = NULL,
         .session = &s_sysexSession,
-        .load_stored_preset = GP100_LoadStoredPreset
+        .load_stored_preset = GP100_LoadStoredPreset,
+        .load_factory_preset = GP100_LoadFactoryPreset
     };
     gp100_sysex_live_result_t result;
     gp100_sysex_live_status_t status;
@@ -848,6 +861,7 @@ bool GP100_ApplicationInitialize(void)
     memset(&s_runtime, 0, sizeof(s_runtime));
     gp100_nam_set_cycle_counter(GP100_ApplicationReadCycles);
     gp100_og_edit_set_diagnostics_reader(GP100_ApplicationReadDiagnostics);
+    gp100_og_edit_set_usb_audio_handler(GP100_ApplicationSetUsbAudioAllowed);
     gp100_og_edit_set_capture_reader(GP100_CaptureSlotReader);
     gp100_nam_set_user_capture_reader(GP100_CaptureSlotReader);
     s_settingsWriter = (gp100_settings_writer_t){0};
@@ -872,6 +886,7 @@ bool GP100_ApplicationInitialize(void)
     {
         return false;
     }
+    gp100_patch_restore_limits(&settings.bytes[GP100_SETTINGS_DSP_OFFSET]);
     initialPreset = GP100_CurrentPresetFromSettings(&settings);
     (void)gp100_settings_set_i16(&settings, GP100_SETTINGS_CURRENT_PRESET, (int16_t)initialPreset);
     gp100_settings_update_crc(&settings);
@@ -892,6 +907,7 @@ bool GP100_ApplicationInitialize(void)
         return false;
     }
     s_runtime.ui.patch_editor.live_preview = !gp100_feature_enabled(GP100_FEATURE_NO_LIVE_PREVIEW);
+    gp100_play_set_left_hold_tap_tempo(gp100_feature_enabled(GP100_FEATURE_LEFT_HOLD_TAP_TEMPO));
     s_previewWaiting = false;
     if (settingsRepairs != GP100_SETTINGS_REPAIR_NONE)
     {
@@ -959,8 +975,7 @@ static void GP100_LoadPresetName(uint16_t position, char name[GP100_PRESET_NAME_
     }
     memcpy(name, "Empty", sizeof("Empty"));
     if (GP100_LoadStoredPreset(NULL, position, &preset) ||
-        (position < GP100_PRESETS_PER_BANK &&
-         gp100_factory_preset_load(s_presetOrder.slots[position], &preset)))
+        GP100_LoadFactoryPreset(NULL, position, &preset))
     {
         gp100_preset_name(&preset, name);
     }
@@ -998,6 +1013,11 @@ static void GP100_ApplicationPutU32(uint8_t *out, uint32_t value)
     out[3] = (uint8_t)(value >> 24);
 }
 
+static void GP100_ApplicationSetUsbAudioAllowed(bool allowed)
+{
+    GP100_USB_SetAudioRefused(!allowed);
+}
+
 /* OG edit DIAGNOSTICS (read-only, for test tools and the PC app). Layout version 1, little-endian:
  *  0 layout (1)    1 audio block budget (cycles)   5 last block   9 peak block   13 NAM peak (cycles)
  * 17 over-budget blocks   21 late TX blocks   25 milliseconds since start   29 main loop passes
@@ -1005,13 +1025,17 @@ static void GP100_ApplicationPutU32(uint8_t *out, uint32_t value)
  * 41 NAM guard tripped (0/1)   42 load (percent) when it tripped   43 NAM blocks loaded   44 NAM ran in the last block
  * 45 NAM input peak (f32)   49 NAM output peak (f32; 1.0 = chain full scale); all peaks restart with reset
  * 53 board peripheral_errors   57 board fault   61 board initialized flags   65 application audio running
- * 66 audio binding running   67 MPU regions   68 MPU region 8 RASR (cacheable OCRAM) */
+ * 66 audio binding running   67 MPU regions   68 MPU region 8 RASR (cacheable OCRAM)
+ * 72 host streams USB audio (the lower DSP limit is in force)   73 blocks switched off in what runs (over the limit)
+ * 74 the USB sound card is switched off (the app asked the pedal to refuse audio streams)
+ * 75 bit mask of the block ids switched off in what runs (bit n = block id n)
+ * 76 DSP limit standalone   77 DSP limit while USB audio streams (charge units; the app can change them) */
 static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bool resetPeaks)
 {
     gp100_audio_load_t load;
     gp100_audio_binding_status_t audio;
 
-    if (capacity < 72u)
+    if (capacity < 78u)
     {
         return 0u;
     }
@@ -1059,7 +1083,17 @@ static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bo
         GP100_AudioTransportResetPeak();
         gp100_nam_reset_peak();
     }
-    return 72u;
+    out[72] = gp100_patch_usb_audio() ? 1u : 0u;
+    out[73] = audio.shed_blocks;
+    {
+        gp100_usb_device_status_t usb;
+        GP100_USB_DeviceGetStatus(&usb);
+        out[74] = usb.audio_refused ? 1u : 0u;
+    }
+    out[75] = audio.shed_mask;
+    out[76] = (uint8_t)gp100_patch_cpu_budget_standalone();
+    out[77] = (uint8_t)gp100_patch_cpu_budget_usb_audio();
+    return 78u;
 }
 
 bool GP100_ApplicationRender(void)
@@ -1735,6 +1769,21 @@ static void GP100_ApplicationSaveChangedDrumSettings(void)
     }
 }
 
+/* The number of blocks the DSP safety net has switched off (0 = none). More than before: the Play screen says so for a moment. */
+static void GP100_ApplicationSetUsbShed(uint8_t count)
+{
+    if (count > s_runtime.ui.usb_shed)
+    {
+        s_runtime.ui.usb_notice = true;
+        s_runtime.ui.usb_notice_ms = g_gp100_board_state.milliseconds;
+    }
+    else if (count == 0u)
+    {
+        s_runtime.ui.usb_notice = false;
+    }
+    s_runtime.ui.usb_shed = count;
+}
+
 static bool GP100_ApplicationSyncAudio(bool presetRecalled, bool presetEdited)
 {
     if ((presetRecalled || (presetEdited && gp100_patch_is_native(&s_runtime.preset))) &&
@@ -1751,6 +1800,9 @@ static bool GP100_ApplicationSyncAudio(bool presetRecalled, bool presetEdited)
                                        : GP100_AudioBindingSync(&s_runtime);
     if (synced)
     {
+        gp100_audio_binding_status_t audio;
+        GP100_AudioBindingGetStatus(&audio);
+        GP100_ApplicationSetUsbShed(gp100_patch_usb_audio() ? audio.shed_blocks : 0u);
         s_audioRhythmEnabled = s_runtime.rhythm.enabled;
         if (rhythmChanged && !s_audioRhythmEnabled)
         {
@@ -1758,6 +1810,31 @@ static bool GP100_ApplicationSyncAudio(bool presetRecalled, bool presetEdited)
         }
     }
     return synced;
+}
+
+/* The DSP limit depends on whether the host streams USB audio. When that changes, publish the chain again: the audio
+ * binding switches off the heaviest blocks of what runs if the chain is over the new limit (and switches them back on
+ * when streaming stops). The stored preset is not touched. Called every main loop pass; cheap. */
+static bool GP100_ApplicationServiceUsbAudio(void)
+{
+    static unsigned lastBudget;
+    gp100_usb_device_status_t usb;
+    gp100_audio_binding_status_t audio;
+
+    GP100_USB_DeviceGetStatus(&usb);
+    /* A changed limit needs the same republishing as a change of USB state. */
+    const unsigned budget = gp100_patch_cpu_budget();
+    if (usb.audio_streaming == gp100_patch_usb_audio() && budget == lastBudget)
+    {
+        return false;
+    }
+    lastBudget = budget;
+    gp100_patch_set_usb_audio(usb.audio_streaming);
+    (void)GP100_ApplicationSyncAudio(false, false);
+    GP100_AudioBindingGetStatus(&audio);
+    GP100_ApplicationSetUsbShed(gp100_patch_usb_audio() ? audio.shed_blocks : 0u);
+    (void)GP100_ApplicationRender();
+    return true;
 }
 
 static bool GP100_ApplicationPreviewPending(void)
@@ -2240,6 +2317,16 @@ bool GP100_ApplicationService(void)
             (void)GP100_ApplicationRender();
         }
     }
+    if (s_runtime.ui.usb_notice &&
+        (uint32_t)(g_gp100_board_state.milliseconds - s_runtime.ui.usb_notice_ms) >= GP100_LOCK_NOTICE_MS)
+    {
+        s_runtime.ui.usb_notice = false;
+        sawEvent = true;
+        if (s_status.display_initialized)
+        {
+            (void)GP100_ApplicationRender();
+        }
+    }
     if (s_runtime.ui.lock_notice &&
         (uint32_t)(g_gp100_board_state.milliseconds - s_runtime.ui.lock_notice_ms) >= GP100_LOCK_NOTICE_MS)
     {
@@ -2270,6 +2357,10 @@ bool GP100_ApplicationService(void)
     if (GP100_UserDataTransferActive())
     {
         return sawEvent;
+    }
+    if (GP100_ApplicationServiceUsbAudio())
+    {
+        sawEvent = true;
     }
     if (GP100_AudioBindingService())
     {

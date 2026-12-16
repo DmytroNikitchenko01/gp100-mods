@@ -533,6 +533,43 @@ int main(void)
             GP100_PLAY_EVENT_UNHANDLED) {
         return 34;
     }
+    /* Build option "left hold = tap tempo" (stock behaviour): left hold enters tap mode, right hold still switches Patch/Stomp. */
+    gp100_play_set_left_hold_tap_tempo(true);
+    tap_tempo_enabled = false;
+    footswitch_release_pending = false;
+    event.code = gp100_button_event_code(
+        GP100_BUTTON_FOOTSWITCH_MINUS, GP100_BUTTON_HOLD);
+    if (gp100_play_handle_event(
+            &settings, &preset, &logical_preset, &drum_enabled,
+            &tap_tempo_enabled, &footswitch_release_pending,
+            &tap_count, &last_tap_tick, &event, &next_mode) !=
+            GP100_PLAY_EVENT_TAP_TEMPO_TOGGLED ||
+        !tap_tempo_enabled || !footswitch_release_pending) {
+        return 35;
+    }
+    event.code = gp100_button_event_code(
+        GP100_BUTTON_FOOTSWITCH_MINUS, GP100_BUTTON_HOLD);
+    if (gp100_play_handle_event(
+            &settings, &preset, &logical_preset, &drum_enabled,
+            &tap_tempo_enabled, &footswitch_release_pending,
+            &tap_count, &last_tap_tick, &event, &next_mode) !=
+            GP100_PLAY_EVENT_TAP_TEMPO_TOGGLED ||
+        tap_tempo_enabled) {
+        return 36;
+    }
+    footswitch_release_pending = false;
+    event.code = gp100_button_event_code(
+        GP100_BUTTON_FOOTSWITCH_PLUS, GP100_BUTTON_HOLD);
+    if (gp100_play_handle_event(
+            &settings, &preset, &logical_preset, &drum_enabled,
+            &tap_tempo_enabled, &footswitch_release_pending,
+            &tap_count, &last_tap_tick, &event, &next_mode) !=
+            GP100_PLAY_EVENT_SETTINGS_CHANGED ||
+        tap_tempo_enabled) {
+        return 37;
+    }
+    gp100_play_set_left_hold_tap_tempo(false);
+    footswitch_release_pending = false;
     event.code = gp100_button_event_code(
         GP100_BUTTON_SAVE, GP100_BUTTON_RELEASE);
     if (gp100_play_handle_event(

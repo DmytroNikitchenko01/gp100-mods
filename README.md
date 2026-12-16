@@ -60,7 +60,7 @@ from source or [build it yourself](#building-the-app-on-macos). macOS is unteste
 
 1. On first run, give it your copy of Valeton's official **GP-100 Firmware V2.1**. It checks
    the SHA-256, refuses anything else and keeps a local copy. Nothing is uploaded.
-2. On the **OpenGP100** tab you can tick **Finer MASTER volume steps**, keep or untick **live preview** of effects while browsing the effect list, keep or untick the **new drum sounds**
+2. On the **OpenGP100** tab you can tick **Finer MASTER volume steps**, keep or untick **live preview** of effects while browsing the effect list, keep or untick the **new drum sounds**, and tick **Hold left footswitch for tap tempo** if you want the stock hold behavior back (off: holding either footswitch switches Patch/Stomp)
    (on by default; untick for Valeton's original drum sounds; the rhythms are always Valeton's), add `.prst` presets (installed in P01, P02, ...)
    and choose a boot animation.
 3. Click **Generate firmware**, then install the file (below).
