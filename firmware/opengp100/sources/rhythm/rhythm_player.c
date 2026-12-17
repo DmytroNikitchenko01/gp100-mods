@@ -7,6 +7,17 @@
 #define RHYTHM_EVENT_RESTART UINT16_C(0xffff)
 #define RHYTHM_TRIGGER_VALUE_MASK UINT16_C(0x7fff)
 #define RHYTHM_TRIGGER_GAIN_MASK UINT16_C(0x007f)
+/* Our own control events (inside the factory's 0xf000..0xfffe control range). */
+#define RHYTHM_EVENT_COUNT_IN_BEAT UINT16_C(0xf0b0)   /* + beat number 1..4 */
+#define RHYTHM_EVENT_COUNT_IN_END UINT16_C(0xf0c0)
+/* Sample slots (0-based): metronome accent and tick. 11 = ride bell (no factory
+ * pattern uses it), 6 = closed hi-hat. 2 is the factory metronome accent. */
+#define RHYTHM_SLOT_FACTORY_ACCENT 2u
+#define RHYTHM_SLOT_ACCENT 11u
+#define RHYTHM_SLOT_TICK 6u
+#define RHYTHM_ACCENT_GAIN 110u
+#define RHYTHM_TICK_GAIN 100u
+#define RHYTHM_TRIGGER(slot, gain) ((uint16_t)(RHYTHM_EVENT_TRIGGER_FIRST | ((slot) << 8) | (gain)))
 
 static void stop_clock(gp100_rhythm_player_t *player)
 {
@@ -20,6 +31,72 @@ static void reset_sequencer(gp100_rhythm_player_t *player)
     player->event_index = 0u;
     player->delay_ticks = 0u;
     player->surplus_ticks = 0u;
+    player->quarter_tick = 0u;
+    player->pattern_position = 0u;
+    player->count_in_beat = 0u;
+}
+
+static uint32_t measure_pattern(const uint16_t *events)
+{
+    uint32_t ticks = 0u;
+
+    for (size_t i = 0u; i < GP100_RHYTHM_PATTERN_EVENTS; ++i) {
+        if (events[i] < RHYTHM_EVENT_TRIGGER_FIRST) {
+            ticks += events[i];
+        } else if (events[i] == RHYTHM_EVENT_RESTART) {
+            break;
+        }
+    }
+    return ticks;
+}
+
+static void load_pattern(gp100_rhythm_player_t *player)
+{
+    memcpy(player->pattern, player->patterns[player->current_pattern].events,
+           sizeof(player->pattern));
+    player->pattern_ticks = measure_pattern(player->pattern);
+    player->pattern_is_count_in = false;
+}
+
+static void load_count_in(gp100_rhythm_player_t *player)
+{
+    size_t n = 0u;
+
+    for (uint16_t beat = 1u; beat <= GP100_RHYTHM_COUNT_IN_BEATS; ++beat) {
+        player->pattern[n++] = (uint16_t)(RHYTHM_EVENT_COUNT_IN_BEAT + beat);
+        player->pattern[n++] = beat == 1u
+            ? RHYTHM_TRIGGER(RHYTHM_SLOT_ACCENT, RHYTHM_ACCENT_GAIN)
+            : RHYTHM_TRIGGER(RHYTHM_SLOT_TICK, RHYTHM_TICK_GAIN);
+        player->pattern[n++] = GP100_RHYTHM_TICKS_PER_QUARTER;
+    }
+    player->pattern[n++] = RHYTHM_EVENT_COUNT_IN_END;
+    player->pattern[n] = RHYTHM_EVENT_RESTART;
+    player->pattern_is_count_in = true;
+}
+
+/* The metronome styles play beat 1 on the factory accent slot, which sounds
+ * dull; use the ride bell, a bit louder, instead. */
+static uint16_t metronome_trigger(const gp100_rhythm_player_t *player, uint16_t trigger)
+{
+    if (!player->pattern_is_count_in &&
+        player->current_pattern >= GP100_RHYTHM_FIRST_METRONOME_STYLE &&
+        (trigger >> 8) == RHYTHM_SLOT_FACTORY_ACCENT &&
+        RHYTHM_SLOT_ACCENT < player->sample_count) {
+        return (uint16_t)((RHYTHM_SLOT_ACCENT << 8) | RHYTHM_ACCENT_GAIN);
+    }
+    return trigger;
+}
+
+void gp100_rhythm_player_request_count_in(gp100_rhythm_player_t *player, uint8_t kind)
+{
+    if (player != NULL) {
+        if (player->enabled && player->pattern_is_count_in) {
+            /* Keep the current click phase when drums are toggled. */
+            player->count_in_then_pattern = kind == GP100_RHYTHM_COUNT_IN_THEN_PATTERN;
+        } else {
+            player->count_in_request = kind;
+        }
+    }
 }
 
 static bool assets_are_valid(
@@ -158,12 +235,32 @@ bool gp100_rhythm_player_advance(
         }
         if (event <= RHYTHM_EVENT_TRIGGER_LAST) {
             (void)gp100_rhythm_player_trigger(
-                player, event & RHYTHM_TRIGGER_VALUE_MASK);
+                player, metronome_trigger(player, event & RHYTHM_TRIGGER_VALUE_MASK));
             continue;
         }
         if (event == RHYTHM_EVENT_RESTART) {
             player->event_index = 0u;
             continue;
+        }
+        if (player->pattern_is_count_in) {
+            if (event > RHYTHM_EVENT_COUNT_IN_BEAT &&
+                event <= RHYTHM_EVENT_COUNT_IN_BEAT + GP100_RHYTHM_COUNT_IN_BEATS) {
+                player->count_in_beat = (uint8_t)(event - RHYTHM_EVENT_COUNT_IN_BEAT);
+                continue;
+            }
+            if (event == RHYTHM_EVENT_COUNT_IN_END) {
+                player->count_in_beat = 0u;
+                player->count_in_done = true;
+                if (player->count_in_then_pattern) {
+                    /* Seamless: the pattern's beat 1 lands one beat after the last click. */
+                    load_pattern(player);
+                    player->event_index = 0u;
+                    player->pattern_position = 0u;
+                    continue;
+                }
+                player->event_index--;           /* stay here until the caller stops us */
+                return true;
+            }
         }
 
         /* Factory values 0xf000..0xfffe end this update without installing a
@@ -199,20 +296,40 @@ bool gp100_rhythm_player_update(
                 return false;
             }
             player->enabled = true;
+            reset_sequencer(player);
+            if (player->current_pattern == UINT16_MAX) {
+                /* nothing loaded yet: the pattern change below stops us again */
+            } else if (player->count_in_request != GP100_RHYTHM_COUNT_IN_NONE) {
+                player->count_in_then_pattern =
+                    player->count_in_request == GP100_RHYTHM_COUNT_IN_THEN_PATTERN;
+                load_count_in(player);
+            } else if (player->pattern_is_count_in) {
+                load_pattern(player);
+            }
+            player->count_in_request = GP100_RHYTHM_COUNT_IN_NONE;
+            player->count_in_done = false;
         } else {
             stop_clock(player);
             player->enabled = false;
             reset_sequencer(player);
+            if (player->pattern_is_count_in && player->current_pattern != UINT16_MAX) {
+                load_pattern(player);
+            }
         }
     }
 
+    /* The clicks live in RAM. Select the next style without replacing them. */
+    if (player->pattern_is_count_in) {
+        player->current_pattern = pattern_index;
+    }
     if (pattern_index != player->current_pattern) {
         stop_clock(player);
         player->enabled = false;
         reset_sequencer(player);
-        memcpy(player->pattern, player->patterns[pattern_index].events,
-               sizeof(player->pattern));
         player->current_pattern = pattern_index;
+        load_pattern(player);
+        player->count_in_request = GP100_RHYTHM_COUNT_IN_NONE;
+        player->count_in_done = false;
         return true;
     }
 
@@ -230,6 +347,11 @@ bool gp100_rhythm_player_update(
     }
     if (player->clock.drain_pending != NULL) {
         pending = player->clock.drain_pending(player->clock.context);
+    }
+    player->quarter_tick = (player->quarter_tick + pending) %
+                           GP100_RHYTHM_TICKS_PER_QUARTER;
+    if (!player->pattern_is_count_in && player->pattern_ticks != 0u) {
+        player->pattern_position = (player->pattern_position + pending) % player->pattern_ticks;
     }
     return gp100_rhythm_player_advance(player, pending);
 }

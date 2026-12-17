@@ -121,6 +121,7 @@ add_library(gp100_core STATIC
     ui/screens/language_screen.c
     looper/looper_engine.c
     ui/screens/looper_screen.c
+    ui/screens/loop_drums_menu.c
     looper/looper_state.c
     audio/effects/amp/lstar_cl_amplifier.c
     audio/effects/amp/lstar_od_amplifier.c

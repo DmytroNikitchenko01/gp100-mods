@@ -1,7 +1,6 @@
-# OpenGP100 on the pedal: how to use the editor
+# Using OpenGP100 on the pedal
 
-Our build of OpenGP100 reworks the buttons of the Edit and Signal Chain screens. This page is the same text as the on-pedal
-guide (**GLOBAL > Guide**, or hold GLOBAL on any screen to open the page for the screen you are on).
+The pedal also has a built-in guide: hold **GLOBAL** on any screen to see help for that screen.
 
 <p>
   <img src="img/screen-edit.png" height="170" alt="Edit">
@@ -11,102 +10,59 @@ guide (**GLOBAL > Guide**, or hold GLOBAL on any screen to open the page for the
   <img src="img/screen-guide.png" height="170" alt="On-pedal guide">
 </p>
 
-## Modes
+## Basics
 
-Every screen shows its mode as a colored tag in the top right corner:
+* Every screen shows its mode as a colored tag in the top right (PLAY green, EDIT blue, SIGNAL CHAIN orange, effect list purple).
+* The three knobs under the screen are **Q1, Q2, Q3**. The boxes above them on screen say what each does. The bottom line lists the buttons.
+* **EXIT** goes back one step and never keeps a change. **PARA** turn moves, **PARA** press confirms.
+* **Hold a footswitch** to switch between PATCH and STOMP.
+* **Hold PARA** switches between Edit and Signal Chain. In Play it locks the knobs and buttons (footswitches and the expression pedal keep working). Hold PARA again to unlock.
+* A **\*** next to the preset number means unsaved edits. Turning PARA in Play then shows **UNSAVED CHANGES**: turn again to continue (edits are lost) or press SAVE.
+  The footswitches never ask. You can switch the warning off in **GLOBAL > Editing**.
 
-| Tag | Color | Where |
-| --- | --- | --- |
-| PLAY | green | normal playing |
-| EDIT | blue | edit one effect |
-| SIGNAL CHAIN | orange | add / remove / reorder effects |
-| CHAIN MENU, ASSIGN EXP | orange | the EDIT menu of the chain, expression-pedal assignment |
-| ADD EFFECT, CHANGE EFFECT | purple | the effect list |
-| SAVE, GLOBAL, TUNER, DRUM, LOOPER | red, grey, yellow, pink, teal | the other screens |
+## Change an effect
 
-The line at the bottom always lists what the knobs and buttons do right now.
+1. Turn PARA to the effect and press **EDIT**. The effect list opens.
+2. Turn PARA to browse. The highlighted effect plays while you scroll (live preview, Q3 turns it off). Q1 jumps between groups.
+3. **PARA** keeps the effect, **EXIT** puts the old one back.
 
-## The knobs: Q1, Q2, Q3
+Press PARA on the Edit screen for the next parameter page.
 
-Under the screen are three identical knobs. We call them **Q1, Q2, Q3** (the Quick knobs), left to right. Whatever a knob does is shown
-in the box above it: the **left box is Q1, the middle box is Q2, the right box is Q3**. Each box has three small circles; the filled one
-shows which knob it is. A knob with nothing to do on a screen has no box. In the chain, the selected effect has a red frame and all
-other effects have the same grey frame; a bypassed effect is darker. Buttons (PARA, EDIT, EXIT) are never shown in those boxes: they
-appear as white chips on the bottom line, for example `[PARA] keep  [EXIT] cancel`.
+## Save
 
-## Rules
-
-* **EXIT** goes back one step (effect list > signal chain > edit > play). It never keeps a change.
-* **PARA press** confirms or acts on the selection. **PARA turn** moves the selection.
-* **Hold either footswitch** switches between PATCH and STOMP.
-* **Hold PARA** switches between Edit and Signal Chain. **Hold GLOBAL** opens the guide for the current screen.
-* A **\*** next to the preset number means unsaved edits. In Play, turning PARA with unsaved edits first shows **UNSAVED CHANGES**;
-  turn PARA again to go on (the edits are lost) or press SAVE to keep them. The footswitches never ask, so switching presets on
-  stage is always instant. The warning can be switched off in **GLOBAL > Editing** (Quick 3, "Unsaved": WARN / NO WARN).
-* Playing is not editing: switching effects on and off with the footswitches, the expression pedal's toe switch, tap tempo and
-  the same controls sent over MIDI do not count as unsaved edits. SAVE still stores the state you see.
-* On the Edit and Signal Chain screens the bottom line alternates between two hints every second or two (for example `[HOLD PARA] signal chain`).
-  Touch any control and the first hint comes back.
-
-## Knob lock (Play)
-
-**Hold PARA in Play** to lock the pedal. A padlock and **LOCKED** then appear in the top left corner.
-
-* While locked, **PARA** (turn and press), the **Q1 to Q3** knobs and **every button** (EDIT, EXIT, SAVE, GLOBAL, DRUM) do nothing.
-* Touching any of them shows **LOCKED, Hold PARA to unlock** for a moment.
-* The **footswitches** and the **expression pedal** keep working, so you can still change presets or stomp effects.
-* **Hold PARA again** to unlock: the same screen says **UNLOCKING**. The lock is not saved: the pedal starts unlocked after a power cycle.
-* A "hold" that the push-encoder reports while you are turning PARA is ignored, so turning the knob never locks the pedal by accident.
-
-## Change an effect (Edit screen)
-
-1. Turn PARA to select the effect in the chain.
-2. Press **EDIT**. The effect list opens on the current effect.
-3. Turn PARA to browse. The three boxes show **Group** (Q1: jumps to the next or previous group),
-   **Effect** (Q2: steps through the effects of the group, same as turning PARA, with the position, e.g. `3 / 9`) and **Preview**
-   (Q3: turn left for off, right for on). Turning past the last effect of a group goes back to the first one of the same group;
-   Q1 is what changes the group.
-4. The highlighted effect **plays while you scroll** (live preview). **PARA** keeps it, **EXIT** puts the old one back. Preview off
-   (Q3) goes back to the sound from before and loads nothing while you browse; PARA still keeps the highlighted effect.
-
-Cabinets **User 01** to **User 20** show the name of the impulse response you loaded from the app ([cab IRs](user-irs.md)).
-
-Parameters: press **PARA** for the next page (`PAGE 1/2`), turn Q1 to Q3 to change values.
+Press **SAVE**, turn PARA to pick a slot, edit the name with Q1 (letter) and Q2 (cursor), press **SAVE** again.
+If the slot is taken you are asked to confirm. Saving to another slot keeps the original active.
 
 ## Signal Chain
 
-Hold PARA in Edit. Turn PARA to select a slot. Signal Chain is for the structure of the preset; changing an effect is done in Edit.
+Hold PARA in Edit. Turn PARA to a slot.
 
-* **PARA on [+]** adds an effect (same effect list, with live preview). **PARA on an effect** does nothing.
-* **Q1** (Footsw.) footswitch assignment, **Q3** (Order) move the effect. Q2 is not used here.
-* **EDIT** opens a menu: Insert before, Remove, Assign EXP, **Clear preset**.
-* **EXIT** goes back to Edit.
+* **PARA on [+]** adds an effect. **EXIT** asks before discarding it.
+* **Q1** sets the footswitch, **Q3** moves the effect.
+* **EDIT** opens a menu: Insert before, Remove, Assign EXP, Clear preset.
+* After Remove or Clear preset, turn **Q2** to undo.
+* **GLOBAL > Editing > Remove** set to Hold lets you remove an effect by holding EDIT.
 
-### Clear preset (start from scratch)
+## Looper and drums
 
-EDIT > **Clear preset** asks "Clear preset? Removes all N effects". **PARA** clears, **EXIT** cancels. Every effect goes, together with its
-footswitch and expression-pedal assignments; the name, tempo and preset volume stay. Right afterwards the bottom line says
-"Cleared - EXIT undo": EXIT brings everything back until you do something else. Nothing is saved until you press SAVE.
+Press **EDIT** in the Looper or Drum screen for the **LOOP + DRUMS** menu: tempo (patch or drums), count-in, what happens after recording, sync (1/4, 1/8, 1/16) and edit tone.
 
-An empty preset points you here: the Edit screen says "Hold PARA to add effects" (effects are added in Signal Chain; EDIT in Edit only
-replaces the selected effect).
+* **REC** starts the drums with the take, **STOP** and **PLAY** stop and start both, **CLEAR** leaves both stopped.
+* **DRUM** in the Looper takes the drums out of the loop and back in. Hold it for the Drum screen.
+* Settings save by themselves.
 
-### Removing
+## Tuner
 
-Removing with the menu, or (if enabled) by holding EDIT, shows "Removed - EXIT to undo". EXIT right after restores the effect with
-its settings; any other action makes the removal final.
+The tuner shows the note, the direction to turn and a needle. Choose from 12 tunings (including Drop D, DADGAD, 7-string and bass); the footswitches pick the string.
+Press **EDIT** for tuning, string, output and reference pitch. The tuning is remembered.
 
-**GLOBAL > Editing > Hold EDIT** (off by default) lets you remove the selected effect in the Signal Chain by holding EDIT.
-The same page has **Unsaved** (on by default): the "UNSAVED CHANGES" warning in Play when you turn PARA with unsaved edits.
+## Presets and outputs (GLOBAL)
 
-## Reorder presets and route the outputs
-
-* **GLOBAL > Presets:** turn PARA to a preset, press PARA to pick it up, turn to move it, press again to save the new order.
-  EXIT cancels a move.
-* **GLOBAL > I/O**, press PARA for page 2: **Left Out** (Q1) and **Right Out** (Q3) each play Chain + Drums, Chain, or Drums.
+* **Presets:** press PARA on a preset to pick it up, turn to move it, press again to drop it. EXIT cancels.
+* **I/O:** input gain and cabinet bypass per side; on page 2, what each output plays (FX + drums, chain, or drums).
+* **Output Limiter:** on/off, threshold and ceiling.
 
 ## Live preview
 
-While you browse the effect list, the highlighted effect is loaded once the PARA knob has been still for a moment (so fast turning
-does not load every effect). If you dislike a sound change or small click while scrolling, untick **live preview** in the
-GP-100 Firmware Builder when you make the update file: effects then load only when you press PARA.
+Effects load when the PARA knob stops. If you hear clicks while scrolling, untick **live preview** in the app when you generate the firmware.
+Effects then load when you press PARA or SAVE.

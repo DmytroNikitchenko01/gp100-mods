@@ -38,6 +38,8 @@ typedef struct gp100_ui_runtime {
     uint16_t logical_preset;
     bool drum_enabled;
     bool drum_release_guard;
+    gp100_loop_drums_menu_t loop_drums_menu; /* LOOP + DRUMS menu (EDIT on the Drum and Looper screens) */
+    uint8_t looper_drum_follow;   /* looper state + 1 last seen by the drums-follow-the-loop check */
     bool tap_tempo_enabled;
     bool play_footswitch_release_pending;
     bool usb_notice;               /* Play: "USB AUDIO, N effects switched off" is on screen for a moment */

@@ -6,6 +6,8 @@
 #include "rhythm/rhythm_player.h"
 #include "protocol/midi/sysex/vendor_sysex_performance.h"
 
+#include "ui/render/knob_ui.h"
+
 #include <stddef.h>
 
 static const char *const genre_names[GP100_DRUM_GENRE_COUNT] = {
@@ -88,6 +90,13 @@ bool gp100_drum_screen_snapshot_from_settings(
                      &snapshot->volume)) {
         return false;
     }
+    uint16_t from_patch = 0u;
+    (void)get_setting(settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &from_patch);
+    snapshot->bpm_from_patch = from_patch == 1u;
+    snapshot->shown_tempo = 0u;
+    snapshot->count_in_beat = 0u;
+    snapshot->waiting = false;
+    snapshot->menu = (gp100_loop_drums_menu_view_t){0};
     snapshot->enabled = enabled;
     return snapshot_is_valid(snapshot);
 }
@@ -225,17 +234,53 @@ gp100_drum_event_result_t gp100_drum_handle_event(
     uint16_t *logical_preset,
     bool *enabled,
     bool *drum_release_guard,
+    gp100_loop_drums_menu_t *menu,
     const gp100_event_t *event,
     gp100_ui_mode_t *next_mode)
 {
     gp100_ui_control_event_t decoded;
     gp100_ui_mode_t target;
+    int16_t from_patch = 0;
 
     if (settings == NULL || preset == NULL || logical_preset == NULL ||
-        enabled == NULL || drum_release_guard == NULL || event == NULL ||
-        next_mode == NULL ||
+        enabled == NULL || drum_release_guard == NULL || menu == NULL ||
+        event == NULL || next_mode == NULL ||
         !gp100_decode_ui_control_event(event, &decoded)) {
         return GP100_DRUM_EVENT_INVALID;
+    }
+    if (menu->open) {
+        /* LOOP + DRUMS menu; the footswitches and the other buttons keep working. */
+        switch (gp100_loop_drums_menu_handle(menu, settings, &decoded)) {
+        case GP100_LOOP_DRUMS_MENU_INVALID: return GP100_DRUM_EVENT_INVALID;
+        case GP100_LOOP_DRUMS_MENU_SWALLOWED: return GP100_DRUM_EVENT_UNHANDLED;
+        case GP100_LOOP_DRUMS_MENU_VIEW: return GP100_DRUM_EVENT_MENU_CHANGED;
+        case GP100_LOOP_DRUMS_MENU_SETTINGS: return GP100_DRUM_EVENT_SETTINGS_CHANGED;
+        case GP100_LOOP_DRUMS_MENU_EDIT_TONE:
+            *next_mode = GP100_UI_MODE_EDIT;
+            return GP100_DRUM_EVENT_MODE_CHANGED;
+        default: break;
+        }
+    } else if (decoded.kind == GP100_UI_CONTROL_BUTTON && decoded.action == GP100_BUTTON_RELEASE &&
+               decoded.control == GP100_BUTTON_EDIT) {
+        menu->open = true;
+        return GP100_DRUM_EVENT_MENU_CHANGED;
+    }
+    /* BPM from patch: the BPM knob changes the patch's tempo (drums and delays together). */
+    if (decoded.kind == GP100_UI_CONTROL_ENCODER &&
+        decoded.control == (uint8_t)GP100_DRUM_CONTROL_TEMPO &&
+        gp100_settings_get_i16(settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &from_patch) &&
+        from_patch == 1) {
+        const uint16_t previous = gp100_preset_tempo_bpm(preset);
+        const uint16_t adjusted = clamp_step(previous, 40u, 250u,
+                                             decoded.action == GP100_BUTTON_PRESS);
+        if (adjusted == previous) {
+            return GP100_DRUM_EVENT_UNHANDLED;
+        }
+        if (!gp100_preset_set_tempo_bpm(preset, adjusted)) {
+            return GP100_DRUM_EVENT_INVALID;
+        }
+        gp100_preset_update_crc(preset);
+        return GP100_DRUM_EVENT_PRESET_CHANGED;
     }
     if (decoded.kind == GP100_UI_CONTROL_ENCODER) {
         if (decoded.control > GP100_ENCODER_PARA ||
@@ -308,6 +353,7 @@ gp100_drum_event_result_t gp100_drum_handle_event(
     default:
         return GP100_DRUM_EVENT_UNHANDLED;
     }
+    menu->open = false;
     *next_mode = target;
     return GP100_DRUM_EVENT_MODE_CHANGED;
 }
@@ -458,7 +504,14 @@ static bool draw_bottom(gp100_display_canvas_t *canvas,
          GP100_RHYTHM_MIN_TEMPO_BPM));
     uint16_t volume_width = (uint16_t)((snapshot->volume * 42u) / 99u);
 
-    format_unsigned(tempo, snapshot->tempo_bpm);
+    const uint16_t shown_tempo = snapshot->bpm_from_patch && snapshot->shown_tempo != 0u
+                                     ? snapshot->shown_tempo : snapshot->tempo_bpm;
+    if (shown_tempo != snapshot->tempo_bpm && shown_tempo >= GP100_RHYTHM_MIN_TEMPO_BPM &&
+        shown_tempo <= GP100_RHYTHM_MAX_TEMPO_BPM) {
+        tempo_width = (uint16_t)(((uint32_t)(shown_tempo - GP100_RHYTHM_MIN_TEMPO_BPM) * 42u) /
+                                 (GP100_RHYTHM_MAX_TEMPO_BPM - GP100_RHYTHM_MIN_TEMPO_BPM));
+    }
+    format_unsigned(tempo, shown_tempo);
     format_unsigned(volume, snapshot->volume);
     (void)gp100_display_fill_rect(canvas, 0, 94, 160u, 34u,
                                        theme->panel_rgb565);
@@ -476,8 +529,10 @@ static bool draw_bottom(gp100_display_canvas_t *canvas,
     return draw_text(canvas, theme->small_font, 29, 97, "Style",
                      GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565,
                      theme->panel_rgb565) &&
-           draw_text(canvas, theme->small_font, 81, 97, "BPM",
-                     GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565,
+           draw_text(canvas, theme->small_font, 81, 97,
+                     snapshot->bpm_from_patch ? "PATCH" : "BPM",
+                     GP100_TEXT_ALIGN_CENTER,
+                     snapshot->bpm_from_patch ? GP100_UI_MODE_DRUM_COLOR : theme->foreground_rgb565,
                      theme->panel_rgb565) &&
            draw_text(canvas, theme->small_font, 134, 97, "VOL",
                      GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565,
@@ -492,6 +547,18 @@ static bool draw_bottom(gp100_display_canvas_t *canvas,
            draw_text(canvas, theme->regular_font, 134, 115, volume,
                      GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565,
                      theme->panel_rgb565);
+}
+
+static bool draw_loop_drums_menu(gp100_display_canvas_t *canvas,
+                                 const gp100_drum_screen_snapshot_t *snapshot,
+                                 const gp100_drum_screen_theme_t *theme)
+{
+    const gp100_loop_drums_menu_theme_t menu_theme = {
+        theme->regular_font, theme->small_font, theme->background_rgb565,
+        theme->foreground_rgb565, theme->panel_rgb565, theme->control_rgb565,
+        theme->accent_rgb565, GP100_UI_MODE_DRUM_COLOR};
+
+    return gp100_loop_drums_menu_draw(canvas, &snapshot->menu, &menu_theme);
 }
 
 /* GP100_UI_ASSET_REPLACEMENT: screen composition and widget geometry. */
@@ -509,7 +576,11 @@ bool gp100_drum_screen_render(
         canvas->height < GP100_UI_LOGICAL_HEIGHT) {
         return false;
     }
-    enabled_text = snapshot->enabled ? "ON" : "OFF";
+    static const char *const counting[] = {"COUNT 1", "COUNT 2", "COUNT 3", "COUNT 4"};
+    enabled_text = snapshot->count_in_beat >= 1u && snapshot->count_in_beat <= 4u
+                       ? counting[snapshot->count_in_beat - 1u]
+                   : snapshot->waiting ? "WAIT"
+                   : snapshot->enabled ? "ON" : "OFF";
     enabled_color = snapshot->enabled ? theme->accent_rgb565
                                       : theme->foreground_rgb565;
     (void)gp100_display_fill_rect(canvas, 0, 0, 160u, 128u,
@@ -522,5 +593,6 @@ bool gp100_drum_screen_render(
                      GP100_TEXT_ALIGN_CENTER, enabled_color,
                      theme->background_rgb565) &&
            draw_genres(canvas, snapshot, theme) &&
-           draw_bottom(canvas, snapshot, theme);
+           draw_bottom(canvas, snapshot, theme) &&
+           (!snapshot->menu.open || draw_loop_drums_menu(canvas, snapshot, theme));
 }

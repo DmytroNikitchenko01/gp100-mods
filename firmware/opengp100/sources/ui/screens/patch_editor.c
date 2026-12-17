@@ -174,7 +174,8 @@ bool gp100_patch_editor_cancel(gp100_patch_editor_t *editor, gp100_preset_record
     if (editor == NULL || preset == NULL) {
         return false;
     }
-    if (editor->picker == GP100_PATCH_PICK_EFFECT || editor->undo_available) {
+    editor->confirm_discard = false;
+    if (editor->picker == GP100_PATCH_PICK_EFFECT) {
         changed = memcmp(preset, &editor->backup, sizeof(*preset)) != 0;
         *preset = editor->backup;
         editor->restore_clean = true;
@@ -194,9 +195,11 @@ static gp100_edit_event_result_t confirm_picker(gp100_patch_editor_t *editor,
     const bool changed = memcmp(&before, preset, sizeof(before)) != 0;
 
     editor->result = result;
+    editor->confirm_discard = false;
     editor->preview_pending = false;
     editor->preview_applied = false;
     if (result == GP100_PATCH_OK) {
+        editor->added = !editor->replacing;
         editor->picker = GP100_PATCH_PICK_NONE;
         editor->page = 0u;
         if (memcmp(preset, &editor->backup, sizeof(*preset)) == 0) {
@@ -206,7 +209,7 @@ static gp100_edit_event_result_t confirm_picker(gp100_patch_editor_t *editor,
     return changed ? GP100_EDIT_EVENT_PRESET_CHANGED : GP100_EDIT_EVENT_NAVIGATED;
 }
 
-/* Remove the selected effect; EXIT brings it back until something else is pressed. */
+/* Remove the selected effect; Quick 2 brings it back until something else is pressed. */
 static gp100_edit_event_result_t remove_selected(gp100_patch_editor_t *editor,
                                                  gp100_preset_record_t *preset)
 {
@@ -225,7 +228,7 @@ static gp100_edit_event_result_t remove_selected(gp100_patch_editor_t *editor,
 }
 
 /* "Clear preset": remove every effect (and with them the footswitch and expression assignments).
- * Name, tempo and preset volume stay. EXIT right afterwards brings everything back. */
+ * Name, tempo and preset volume stay. Quick 2 right afterwards brings everything back. */
 static gp100_edit_event_result_t clear_preset(gp100_patch_editor_t *editor,
                                               gp100_preset_record_t *preset)
 {
@@ -440,14 +443,25 @@ gp100_edit_event_result_t gp100_patch_editor_handle(
         return GP100_EDIT_EVENT_UNHANDLED;
     }
     if (gp100_ui_control_is_user_input(&decoded)) {
+        editor->added = false;
         editor->hint_alt = false;   /* a touch on a control brings the first hint back */
     }
-    /* A pending undo only lives until the next real action. */
-    if (editor->undo_available &&
-        !(decoded.kind == GP100_UI_CONTROL_BUTTON &&
-          (decoded.action == GP100_BUTTON_PRESS || decoded.control == GP100_BUTTON_EXIT ||
-           (decoded.control == GP100_BUTTON_EDIT && editor->edit_held)))) {
-        editor->undo_available = false;
+    if (editor->confirm_discard && decoded.kind == GP100_UI_CONTROL_ENCODER) {
+        return GP100_EDIT_EVENT_UNHANDLED; /* keep the choice fixed while asking */
+    }
+    if (editor->undo_available && gp100_ui_control_is_user_input(&decoded)) {
+        if (decoded.kind == GP100_UI_CONTROL_ENCODER && decoded.control == GP100_ENCODER_QUICK_2) {
+            *preset = editor->backup;
+            editor->undo_available = false;
+            editor->restore_clean = true;
+            return GP100_EDIT_EVENT_PRESET_CHANGED;
+        }
+        /* Ignore the release of the hold that removed the block. */
+        if (decoded.kind != GP100_UI_CONTROL_BUTTON ||
+            (decoded.action != GP100_BUTTON_PRESS &&
+             !(decoded.control == GP100_BUTTON_EDIT && editor->edit_held))) {
+            editor->undo_available = false;
+        }
     }
     const size_t last = last_position(preset, construct);
     if (editor->position > last) {
@@ -550,8 +564,19 @@ gp100_edit_event_result_t gp100_patch_editor_handle(
     }
     if (editor->picker != GP100_PATCH_PICK_NONE) {
         if (decoded.control == GP100_BUTTON_EXIT) {
+            if (editor->picker == GP100_PATCH_PICK_EFFECT && !editor->replacing &&
+                !editor->confirm_discard && editor->result == GP100_PATCH_OK) {
+                editor->confirm_discard = true;
+                return GP100_EDIT_EVENT_NAVIGATED;
+            }
             const bool changed = gp100_patch_editor_cancel(editor, preset);
             return changed ? GP100_EDIT_EVENT_PRESET_CHANGED : GP100_EDIT_EVENT_NAVIGATED;
+        }
+        if (decoded.control == GP100_BUTTON_SAVE && editor->picker == GP100_PATCH_PICK_EFFECT) {
+            /* Apply even a muted or still-debouncing choice before opening Save. */
+            const gp100_edit_event_result_t result = confirm_picker(editor, preset);
+            if (editor->result == GP100_PATCH_OK) *next_mode = GP100_UI_MODE_SAVE;
+            return result;
         }
         if (decoded.control != GP100_BUTTON_PARA) {
             return GP100_EDIT_EVENT_UNHANDLED;
@@ -594,13 +619,6 @@ gp100_edit_event_result_t gp100_patch_editor_handle(
         editor->page = (uint8_t)step(editor->page, parameter_page_count(&block), true);
         return GP100_EDIT_EVENT_NAVIGATED;
     case GP100_BUTTON_EXIT:
-        if (editor->undo_available) {
-            const gp100_preset_record_t restored = editor->backup;
-            editor->undo_available = false;
-            editor->restore_clean = true;
-            *preset = restored;
-            return GP100_EDIT_EVENT_PRESET_CHANGED;
-        }
         *next_mode = construct ? GP100_UI_MODE_EDIT : GP100_UI_MODE_PLAY;
         return GP100_EDIT_EVENT_MODE_CHANGED;
     case GP100_BUTTON_SAVE:
@@ -833,7 +851,13 @@ bool gp100_patch_editor_render(
         set_slot(&screen.slots[1], GP100_EDIT_SLOT_ALGORITHM, "Effect", position);
         set_slot(&screen.slots[2], GP100_EDIT_SLOT_ALGORITHM, "Preview",
                  preview_wanted(editor) ? "ON" : "OFF");
-        screen.hint = "[PARA] keep  [EXIT] cancel";
+        if (editor->confirm_discard) {
+            screen.panel_title = "Discard this effect?";
+            screen.panel_value = screen.selection_label;
+            screen.hint = "[PARA] keep  [EXIT] discard";
+        } else {
+            screen.hint = "[PARA] keep  [EXIT] cancel";
+        }
     } else if (!gp100_patch_block_at(preset, screen.selected_position, &selected)) {
         screen.panel_title = construct ? "Empty slot" : "No effects in this preset";
         /* Effects are added in Signal Chain (EDIT in Edit only replaces an effect), so Edit points there. */
@@ -869,7 +893,12 @@ bool gp100_patch_editor_render(
         }
     }
     if (construct && editor->undo_available && picker == GP100_PATCH_PICK_NONE) {
-        screen.hint = editor->undo_cleared ? "Cleared - [EXIT] undo" : "Removed - [EXIT] undo";
+        screen.panel_title = NULL; /* also show Undo on the empty [+] slot */
+        set_slot(&screen.slots[1], GP100_EDIT_SLOT_ALGORITHM, "Undo", "Turn");
+        screen.hint = editor->undo_cleared ? "Cleared   [EXIT] back" : "Removed   [EXIT] back";
+    }
+    if (editor->added && picker == GP100_PATCH_PICK_NONE) {
+        screen.hint = "Effect added  [EXIT] back";
     }
     if (warning != NULL) {
         screen.hint = warning;
@@ -897,6 +926,10 @@ bool gp100_patch_editor_hint_swap(gp100_patch_editor_t *editor, gp100_ui_mode_t 
     if (!gp100_patch_block_at(preset, position, &block) ||
         (!construct && !gp100_effect_available(block.family, block.algorithm))) {
         return false;   /* empty slot or unavailable effect: one hint only */
+    }
+    if (editor->added) {
+        editor->added = false;
+        return true;
     }
     editor->hint_alt = !editor->hint_alt;
     return true;

@@ -55,8 +55,8 @@ static void GP100_ApplicationSetUsbAudioAllowed(bool allowed);
 #define GP100_EXPRESSION_FALLBACK_HEEL 0u
 #define GP100_EXPRESSION_FALLBACK_TOE 239u
 #define GP100_EXPRESSION_FALLBACK_TRIGGER 240u
-#define GP100_TUNER_SIGNAL_WINDOW_MS 150u
-#define GP100_TUNER_SIGNAL_MINIMUM_EDGES 6u
+/* The tuner screen redraws when what it shows changes, at most this often. */
+#define GP100_TUNER_REDRAW_MS 50u
 #define GP100_DISPLAY_RETRY_DELAY_MS 20u
 #define GP100_BOOT_LOGO_FADE_STEPS 32u
 #define GP100_BOOT_LOGO_FRAME_MS 40u
@@ -122,11 +122,17 @@ static uint32_t s_tunerTickMs;
 static uint32_t s_tunerSignalWindowMs;
 static uint32_t s_tunerSignalWindowSequence;
 static bool s_tunerSignalPresent;
+static uint32_t s_tunerRenderMs;
+static bool s_tunerRenderPending;
 static uint16_t s_hardwareTestPedalValue;
 static uint32_t s_hardwareTestTickMs;
 /* Effect preview debounce: the picker loads the highlighted effect once the PARA knob has been still. */
 static bool s_previewWaiting;
 static uint32_t s_previewDeadlineMs;
+static gp100_looper_state_t s_renderedLooperState;
+static uint32_t s_looperRenderMs;
+static uint16_t s_renderedDrumStatus;
+#define GP100_LOOPER_REFRESH_MS 100u
 static uint32_t s_hintDeadlineMs;     /* next swap of the two hints on the Edit / Signal Chain screens */
 #define GP100_PREVIEW_DEBOUNCE_MS 140u
 #define GP100_HINT_SWAP_MS 1500u
@@ -1106,6 +1112,7 @@ bool GP100_ApplicationRender(void)
         return false;
     }
     s_displayRetryPending = false;
+    s_renderedLooperState = s_runtime.looper.state;
     memcpy(destinationName, "", sizeof(""));
     if (s_runtime.ui.mode == GP100_UI_MODE_SAVE)
     {
@@ -1852,6 +1859,19 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     const bool wasCalibrating = s_runtime.ui.mode == GP100_UI_MODE_GLOBAL &&
         s_runtime.ui.global.view == GP100_GLOBAL_VIEW_EXPRESSION_CALIBRATION;
 
+    /* Check actual occupancy before committing, including factory slots and presets named "Empty". */
+    gp100_ui_control_event_t key;
+    if (s_runtime.ui.mode == GP100_UI_MODE_SAVE &&
+        s_runtime.ui.save.destination != s_runtime.ui.save.source &&
+        gp100_decode_ui_control_event(event, &key) && key.kind == GP100_UI_CONTROL_BUTTON &&
+        key.action == GP100_BUTTON_RELEASE &&
+        (key.control == GP100_BUTTON_SAVE || key.control == GP100_BUTTON_PARA))
+    {
+        gp100_preset_record_t existing;
+        const uint16_t slot = s_runtime.ui.save.destination;
+        s_runtime.ui.save.destination_empty = !GP100_LoadStoredPreset(NULL, slot, &existing) &&
+                                              !GP100_LoadFactoryPreset(NULL, slot, &existing);
+    }
     /* The audio ISR advances the same Looper object. Keep its control-state
      * transitions atomic with respect to one 64-frame processing block. */
     s_runtime.clock_ms = g_gp100_board_state.milliseconds;
@@ -1863,6 +1883,11 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     {
         ++s_status.event_errors;
         return false;
+    }
+    if (s_runtime.ui.save.notice && (result.live.ui_updates & GP100_UI_UPDATE_REDRAW) != 0u &&
+        gp100_decode_ui_control_event(event, &key) && gp100_ui_control_is_user_input(&key))
+    {
+        s_runtime.ui.save.notice = false;
     }
     ++s_status.events_handled;
     s_status.last_ui_updates = result.live.ui_updates;
@@ -1894,7 +1919,10 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     }
     if ((result.live.ui_updates & GP100_UI_UPDATE_SAVE_COMMIT) != 0u)
     {
-        (void)GP100_ApplicationSavePreset(&result);
+        s_runtime.ui.save.failed = !GP100_ApplicationSavePreset(&result);
+        s_runtime.ui.save.notice = s_runtime.ui.save.failed ||
+                                   s_runtime.ui.save.destination != s_runtime.ui.logical_preset;
+        s_runtime.ui.save.notice_ms = g_gp100_board_state.milliseconds;
     }
     if ((result.live.ui_updates & GP100_UI_UPDATE_PRESET_ORDER_COMMIT) != 0u)
     {
@@ -2128,11 +2156,17 @@ static bool GP100_ApplicationServiceMidi(void)
     return sawInput;
 }
 
+static int GP100_TunerRoundedCents(float cents)
+{
+    return (int)(cents < 0.0f ? cents - 0.5f : cents + 0.5f);
+}
+
 static bool GP100_ApplicationServiceTuner(void)
 {
     uint32_t intervals[GP100_TUNER_FACTORY_INTERVAL_COUNT];
     gp100_tuner_model_t *model = &s_runtime.ui.tuner;
     gp100_tuner_reading_t previous;
+    uint8_t previousTuned;
     const uint32_t now = g_gp100_board_state.milliseconds;
     const uint32_t elapsed = now - s_tunerTickMs;
     uint32_t sequence;
@@ -2143,26 +2177,17 @@ static bool GP100_ApplicationServiceTuner(void)
         return false;
     }
     previous = model->reading;
+    previousTuned = model->tuned_mask;
     s_tunerTickMs = now;
     ready = GP100_TunerCaptureReadIntervals(intervals, &sequence);
-    if (ready && s_tunerSignalPresent)
+    const bool fresh = ready && s_tunerSignalPresent && sequence != model->capture_sequence;
+    const bool accepted = gp100_tuner_track_capture(model, ready && s_tunerSignalPresent ? intervals : NULL,
+                                                     sequence, now);
+    if (fresh)
     {
-        uint32_t updates = elapsed < GP100_TUNER_HISTORY_LENGTH
-            ? elapsed : GP100_TUNER_HISTORY_LENGTH;
-
-        /* During a blocking LCD transfer, use the newest available window for
-         * the elapsed service ticks. A complete history caps the catch-up. */
-        s_status.tuner_windows += updates;
-        while (updates != 0u)
-        {
-            if (!gp100_tuner_update_factory_intervals(model, intervals, NULL))
-            {
-                s_status.tuner_rejected_windows += updates;
-                break;
-            }
-            ++s_status.tuner_readings;
-            --updates;
-        }
+        ++s_status.tuner_windows;
+        if (accepted) ++s_status.tuner_readings;
+        else ++s_status.tuner_rejected_windows;
     }
     if (now - s_tunerSignalWindowMs >= GP100_TUNER_SIGNAL_WINDOW_MS)
     {
@@ -2171,20 +2196,27 @@ static bool GP100_ApplicationServiceTuner(void)
 
         if (!signalPresent && s_tunerSignalPresent)
         {
-            memset(model->detune_half_cents_history, 0,
-                   sizeof(model->detune_half_cents_history));
+            gp100_tuner_clear_history(model);
         }
         s_tunerSignalPresent = signalPresent;
         s_tunerSignalWindowSequence = sequence;
         s_tunerSignalWindowMs = now;
     }
-    if (s_status.display_initialized && s_runtime.ui.mode == GP100_UI_MODE_TUNER &&
-        (previous.valid != model->reading.valid ||
-         previous.note_letter != model->reading.note_letter ||
-         previous.sharp != model->reading.sharp ||
-         previous.octave != model->reading.octave ||
-         previous.needle_step != model->reading.needle_step))
+    if (previous.valid != model->reading.valid ||
+        previous.stable_note_index != model->reading.stable_note_index ||
+        previous.target_note_index != model->reading.target_note_index ||
+        previous.target_string != model->reading.target_string ||
+        GP100_TunerRoundedCents(previous.target_cents) !=
+            GP100_TunerRoundedCents(model->reading.target_cents) ||
+        previousTuned != model->tuned_mask)
     {
+        s_tunerRenderPending = true;
+    }
+    if (s_status.display_initialized && s_runtime.ui.mode == GP100_UI_MODE_TUNER &&
+        s_tunerRenderPending && now - s_tunerRenderMs >= GP100_TUNER_REDRAW_MS)
+    {
+        s_tunerRenderPending = false;
+        s_tunerRenderMs = now;
         (void)GP100_ApplicationRender();
     }
     return true;
@@ -2309,6 +2341,43 @@ bool GP100_ApplicationService(void)
             (void)GP100_ApplicationRender();
         }
     }
+    /* A quantized close can complete in the audio ISR after the button event;
+     * the time, the bars and the count-in move on their own: redraw every 100 ms
+     * while something on the Looper screen is moving. The Drum screen shows the
+     * count-in beat and the wait for the loop. */
+    if (s_status.display_initialized)
+    {
+        const gp100_looper_engine_t *looper = &s_runtime.looper;
+        const uint32_t now = g_gp100_board_state.milliseconds;
+        const uint16_t drumStatus = (uint16_t)(looper->count_in_beat | (looper->drum_waiting ? 0x100u : 0u) |
+                                               (looper->count_in_wait ? 0x200u : 0u) |
+                                               (looper->drum_pattern_ticks != 0u ? 0x400u : 0u));
+        const bool moving = looper->state == GP100_LOOPER_RECORDING ||
+                            looper->state == GP100_LOOPER_PLAYING ||
+                            looper->state == GP100_LOOPER_OVERDUBBING ||
+                            looper->drum_pattern_ticks != 0u || drumStatus != 0u;
+
+        /* A loop that stops on its own (end of a synced take): let the drums follow it,
+         * with one tick per state change. */
+        static uint8_t s_followTickState;
+        if ((uint8_t)(looper->state + 1) != s_runtime.ui.looper_drum_follow &&
+            (uint8_t)(looper->state + 1) != s_followTickState)
+        {
+            const gp100_event_t tick = {.code = GP100_UI_TICK_EVENT_CODE};
+            s_followTickState = (uint8_t)(looper->state + 1);
+            (void)GP100_ApplicationHandleEvent(&tick);
+        }
+        /* Also once when the drums stop or a count-in ends, so no stale beats stay on screen. */
+        if ((s_runtime.ui.mode == GP100_UI_MODE_LOOPER &&
+             (s_renderedLooperState != looper->state || drumStatus != s_renderedDrumStatus ||
+              (moving && now - s_looperRenderMs >= GP100_LOOPER_REFRESH_MS))) ||
+            (s_runtime.ui.mode == GP100_UI_MODE_DRUM && drumStatus != s_renderedDrumStatus))
+        {
+            s_looperRenderMs = now;
+            s_renderedDrumStatus = drumStatus;
+            (void)GP100_ApplicationRender();
+        }
+    }
     if (gp100_firmware_runtime_lock_tick(&s_runtime, g_gp100_board_state.milliseconds))
     {
         sawEvent = true;
@@ -2316,6 +2385,13 @@ bool GP100_ApplicationService(void)
         {
             (void)GP100_ApplicationRender();
         }
+    }
+    if (s_runtime.ui.save.notice &&
+        (uint32_t)(g_gp100_board_state.milliseconds - s_runtime.ui.save.notice_ms) >= GP100_LOCK_NOTICE_MS)
+    {
+        s_runtime.ui.save.notice = false;
+        sawEvent = true;
+        if (s_status.display_initialized) (void)GP100_ApplicationRender();
     }
     if (s_runtime.ui.usb_notice &&
         (uint32_t)(g_gp100_board_state.milliseconds - s_runtime.ui.usb_notice_ms) >= GP100_LOCK_NOTICE_MS)

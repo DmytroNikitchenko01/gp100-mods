@@ -344,7 +344,7 @@ class ButtonsControl(ChoiceControl):
         self._paint_label(p)
 
 
-class _ListBox(QComboBox):
+class NoWheelComboBox(QComboBox):
     def wheelEvent(self, e):
         e.ignore()                        # scrolling the panel must not change a value on the way past
 
@@ -354,7 +354,7 @@ class ListControl(ChoiceControl):
 
     def __init__(self, name: str, choices: tuple, minimum: float, default: float):
         super().__init__(name, choices, minimum, default)
-        self.box = _ListBox(self)
+        self.box = NoWheelComboBox(self)
         self.box.addItems(list(self.choices))
         self.box.setMaxVisibleItems(len(self.choices))
         self.box.setContextMenuPolicy(Qt.NoContextMenu)          # right-click reaches this control's menu

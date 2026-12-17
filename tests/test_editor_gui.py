@@ -936,3 +936,103 @@ def test_preset_arrow_keys_recall_and_respect_cancel(page, qapp, monkeypatch):
     QTest.mouseClick(lst.viewport(), Qt.LeftButton, pos=lst.visualItemRect(lst.item(0)).center())
     assert wait_for(lambda: lst.selectedItems() == [lst.item(1)], qapp)
     assert page.position == lst.currentRow() == page.fake.position == 1
+
+
+def test_effect_title_ignores_wheel(page, qapp):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    box = page.effect_combo
+    before = box.currentIndex()
+    step = -120 if before + 1 < box.count() else 120
+    activated = []
+    box.activated.connect(activated.append)
+    pos = box.rect().center()
+    qapp.sendEvent(box, QWheelEvent(QPointF(pos), QPointF(box.mapToGlobal(pos)), QPoint(), QPoint(0, step),
+                                    Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False))
+    assert box.currentIndex() == before and not activated
+
+
+def test_replace_flushes_old_knob_first(page, qapp):
+    from gp100mods.editor import protocol
+    box = page.effect_combo
+    other = next(i for i in range(box.count()) if i != box.currentIndex())
+    algorithm = box.itemData(other)
+    start = len(page.fake.calls)
+    page.knobs[0]._user_set(73)
+    page._effect_chosen(other)
+    assert not page.pending
+    assert wait_for(lambda: page.patch.blocks[0].effect.index == algorithm, qapp)
+    commands = [c[0] for c in page.fake.calls[start:]]
+    assert commands.index(protocol.SET_PARAM) < commands.index(protocol.REPLACE_BLOCK)
+
+
+def test_save_immediately_includes_fields_and_knob(page, qapp):
+    page.level_spin.setValue(17)
+    assert page.save_btn.isEnabled()
+    page.tempo_spin.setValue(90)
+    page.knobs[0]._user_set(73)
+    page.save_btn.click()
+    assert wait_for(lambda: not page.modified, qapp)
+    stored = model.parse_record(page.fake.stored[0], page.cat)
+    assert (stored.level, stored.tempo, stored.blocks[0].values[0]) == (17, 90, 73)
+    assert not page.fields_timer.isActive() and not page.timer.isActive()
+
+
+def test_selection_keeps_pending_level(page, qapp):
+    page.level_spin.setValue(17)
+    page._select(1)
+    assert page.level_spin.value() == 17
+    assert wait_for(lambda: model.parse_record(page.fake.record, page.cat).level == 17, qapp)
+
+
+def test_pending_append_guards_recall_and_keeps_valid_selection(page, qapp, monkeypatch):
+    prompts = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: prompts.append(box.windowTitle()) or QMessageBox.Cancel)
+    page._insert_block(2, 3, page.cat.effects(3)[0].index)
+    page._on_applied(0, 0, 12)
+    page._preset_clicked(page.preset_list.item(1))
+    assert prompts == ["Unsaved changes"]
+    assert wait_for(lambda: page.selected == 2 and page.modified, qapp)
+    assert page.position == 0 and len(page.patch.blocks) == 3
+
+
+def test_rejected_append_restores_clean_state(page, qapp):
+    page.fake.cpu_limit = 2
+    page._insert_block(2, 3, page.cat.effects(3)[0].index)
+    assert wait_for(lambda: "processing power" in page.message.text() and not page.save_btn.isEnabled(), qapp)
+    assert page.selected == 0 and not page._has_changes()
+
+
+def test_move_across_selection_follows_block_id(page, qapp):
+    selected = page.patch.blocks[0].id
+    page.chain.moveRequested.emit(1, 0)
+    assert wait_for(lambda: page.patch.blocks[1].id == selected, qapp)
+    assert page.selected == 1
+    page.chain.moveRequested.emit(0, 1)
+    assert wait_for(lambda: page.patch.blocks[0].id == selected, qapp)
+    assert page.selected == 0
+
+
+def test_delayed_echo_cannot_change_replacement_knob(page, qapp):
+    from PySide6.QtTest import QTest
+    box = page.effect_combo
+    other = next(i for i in range(box.count()) if i != box.currentIndex())
+    algorithm = box.itemData(other)
+    page.knobs[0]._user_set(73)
+    page._flush()
+    page._on_applied(0, 0, 12)  # echo while the old knob is still busy
+    page._effect_chosen(other)
+    assert wait_for(lambda: page.patch.blocks[0].effect.index == algorithm, qapp)
+    expected = page.knobs[0].value()
+    assert expected != 12
+    QTest.qWait(450)
+    assert page.knobs[0].value() == expected
+
+
+def test_discard_cancels_pending_edits(page, qapp):
+    page.knobs[0]._user_set(73)
+    page.level_spin.setValue(17)
+    page.discard_btn.click()
+    assert not page.pending and not page.fields_timer.isActive()
+    assert wait_for(lambda: not page.modified, qapp)
+    assert page.level_spin.value() == 50 and page.knobs[0].value() == 99

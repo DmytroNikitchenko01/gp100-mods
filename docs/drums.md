@@ -22,7 +22,7 @@ This is an inference, not documentation:
 | 04, 05 | toms (fills) | 06 | snare (beats 2 and 4) |
 | 07 | closed hi-hat | | |
 
-The metronome rhythms (91-100) use slot 03 for the accent and slot 07 for the tick.
+The metronome rhythms (91-100) and the looper count-in use the ride bell (slot 12) for beat 1 and slot 07 for the tick.
 
 The kit's sounds are level-matched to Valeton's original samples per slot, so the rhythms keep their balance and cannot clip the mixer.
 

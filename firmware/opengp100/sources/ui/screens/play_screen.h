@@ -85,6 +85,10 @@ typedef struct gp100_play_screen_snapshot {
     bool preset_modified;
     bool drum_enabled;
     bool unsaved_warning;      /* runtime state: shown over the footswitch area */
+    const char *io_warning;
+    bool save_notice;
+    bool save_failed;
+    uint16_t save_destination;
     bool usb_notice;           /* runtime state: the "USB AUDIO" notice over the footswitch area */
     uint8_t usb_shed;          /* runtime state: this many blocks are off because USB audio is streaming */
     bool locked;               /* runtime state: knob lock is on ("LOCKED" tag) */

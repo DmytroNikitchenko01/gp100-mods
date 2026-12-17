@@ -1,4 +1,5 @@
 #include "firmware_renderer.h"
+#include "audio/engine/audio_output.h"
 
 #include "ui/render/mode_chip.h"
 #include "ui/screens/guide_screen.h"
@@ -63,6 +64,26 @@ bool gp100_firmware_renderer_init_with_fonts(
     return true;
 }
 
+/* Prioritize missing guitar, then cabinet bypass, split routing and gain. */
+static const char *io_warning(const gp100_settings_record_t *settings)
+{
+    int16_t left, right, cab_l, cab_r, gain;
+    if (!gp100_settings_get_i16(settings, GP100_SETTINGS_OUTPUT_LEFT, &left) ||
+        !gp100_settings_get_i16(settings, GP100_SETTINGS_OUTPUT_RIGHT, &right) ||
+        !gp100_settings_get_i16(settings, GP100_SETTINGS_NO_CAB_LEFT, &cab_l) ||
+        !gp100_settings_get_i16(settings, GP100_SETTINGS_NO_CAB_RIGHT, &cab_r) ||
+        !gp100_settings_get_i16(settings, GP100_SETTINGS_INPUT_LEVEL_DB, &gain)) return NULL;
+    if (left == GP100_OUTPUT_DRUMS && right == GP100_OUTPUT_DRUMS) return "L+R drums only";
+    if (left == GP100_OUTPUT_DRUMS) return "L drums only";
+    if (right == GP100_OUTPUT_DRUMS) return "R drums only";
+    if (cab_l && cab_r) return "Cab L+R off";
+    if (cab_l || cab_r) return cab_l ? "Cab L off" : "Cab R off";
+    if (left == GP100_OUTPUT_CHAIN && right == GP100_OUTPUT_CHAIN) return "L+R FX only";
+    if (left == GP100_OUTPUT_CHAIN) return "L FX only";
+    if (right == GP100_OUTPUT_CHAIN) return "R FX only";
+    return gain ? "Input gain changed" : NULL;
+}
+
 static bool render_play(
     const gp100_firmware_renderer_t *renderer,
     gp100_display_canvas_t *canvas,
@@ -74,6 +95,10 @@ static bool render_play(
                &snapshot, runtime->ui.logical_preset,
                &runtime->preset, &runtime->settings,
                runtime->preset_modified, runtime->ui.drum_enabled);
+    snapshot.io_warning = io_warning(&runtime->settings);
+    snapshot.save_notice = runtime->ui.save.notice;
+    snapshot.save_failed = runtime->ui.save.failed;
+    snapshot.save_destination = runtime->ui.save.destination;
     snapshot.unsaved_warning = runtime->ui.unsaved_warning && runtime->preset_modified;
     snapshot.usb_shed = runtime->ui.usb_shed;
     snapshot.usb_notice = runtime->ui.usb_notice && runtime->ui.usb_shed != 0u && !runtime->ui.lock_notice;
@@ -83,9 +108,10 @@ static bool render_play(
     snapshot.lock_progress_percent = (uint8_t)(runtime->ui.lock_progress_ms >= GP100_LOCK_HOLD_MS
                                                    ? 100u
                                                    : runtime->ui.lock_progress_ms * 100u / GP100_LOCK_HOLD_MS);
-    return built &&
-           gp100_play_screen_render(
-               canvas, &snapshot, &renderer->play);
+    if (!built || !gp100_play_screen_render(canvas, &snapshot, &renderer->play)) return false;
+    return !snapshot.io_warning || snapshot.lock_progress ||
+           gp100_mode_chip_draw(canvas, renderer->global.small_font, "I/O", GP100_UI_ACCENT,
+                                GP100_UI_PANEL, 107, 1);
 }
 
 static bool render_drum(
@@ -95,11 +121,21 @@ static bool render_drum(
 {
     gp100_drum_screen_snapshot_t snapshot;
 
-    return gp100_drum_screen_snapshot_from_settings(
-               &snapshot, &runtime->settings,
-               runtime->ui.drum_enabled) &&
-           gp100_drum_screen_render(
-               canvas, &snapshot, &renderer->drum);
+    if (!gp100_drum_screen_snapshot_from_settings(
+            &snapshot, &runtime->settings, runtime->ui.drum_enabled)) {
+        return false;
+    }
+    /* What the drums actually do (the audio callback reports it through the looper). */
+    snapshot.shown_tempo = runtime->looper.drum_tempo != 0u
+                               ? runtime->looper.drum_tempo
+                               : gp100_preset_tempo_bpm(&runtime->preset);
+    snapshot.count_in_beat = runtime->looper.count_in_wait ? 0u : runtime->looper.count_in_beat;
+    snapshot.waiting = runtime->looper.drum_waiting;
+    gp100_loop_drums_menu_view_from_settings(&snapshot.menu, &runtime->ui.loop_drums_menu,
+                                             &runtime->settings,
+                                             gp100_preset_tempo_bpm(&runtime->preset),
+                                             gp100_looper_drums_in(&runtime->settings));
+    return gp100_drum_screen_render(canvas, &snapshot, &renderer->drum);
 }
 
 static bool render_looper(
@@ -109,12 +145,32 @@ static bool render_looper(
 {
     char preset_name[GP100_PRESET_NAME_SIZE + 1u];
     gp100_looper_screen_snapshot_t snapshot = {
-        &runtime->looper,
-        preset_name,
-        runtime->ui.logical_preset,
-        runtime->ui.looper_clear_feedback,
+        .engine = &runtime->looper,
+        .preset_name = preset_name,
+        .logical_preset_index = runtime->ui.logical_preset,
+        .clear_feedback = runtime->ui.looper_clear_feedback,
     };
 
+    int16_t value = 0;
+    const uint16_t patch_bpm = gp100_preset_tempo_bpm(&runtime->preset);
+
+    snapshot.drum_bar = gp100_settings_get_i16(&runtime->settings,
+                                               GP100_SETTINGS_LOOPER_DRUM_BAR, &value) &&
+                                value >= 0 && value <= 2
+                            ? (uint8_t)value : 0u;
+    snapshot.drums_on = runtime->ui.drum_enabled;
+    snapshot.drums_in = gp100_looper_drums_in(&runtime->settings);
+    snapshot.tempo_from_patch = gp100_settings_get_i16(&runtime->settings,
+                                                       GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &value) &&
+                                value == 1;
+    /* What the drums play at (the audio callback reports it, also while they are off). */
+    snapshot.tempo_bpm = runtime->looper.drum_tempo != 0u ? runtime->looper.drum_tempo
+                         : snapshot.tempo_from_patch ? patch_bpm
+                         : gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_TEMPO, &value) &&
+                                   value > 0 ? (uint16_t)value : 0u;
+    gp100_loop_drums_menu_view_from_settings(&snapshot.menu, &runtime->ui.loop_drums_menu,
+                                             &runtime->settings, patch_bpm,
+                                             gp100_looper_drums_in(&runtime->settings));
     gp100_preset_name(&runtime->preset, preset_name);
     return gp100_looper_screen_render(
         canvas, &snapshot, &renderer->looper);
@@ -288,6 +344,9 @@ bool gp100_firmware_renderer_render(
     }
     /* The editor draws its own chip (it also names the picker and menu states). */
     if (runtime->ui.mode == GP100_UI_MODE_EDIT || runtime->ui.mode == GP100_UI_MODE_CONSTRUCT) {
+        if (io_warning(&runtime->settings) != NULL &&
+            !gp100_mode_chip_draw(canvas, renderer->global.small_font, "I/O", GP100_UI_ACCENT,
+                                  GP100_UI_BACKGROUND, 96, 14)) return false;
         /* Blocks switched off because USB audio streams: the same red tag as on Play, under the chip. */
         if (runtime->ui.usb_shed != 0u) {
             char tag[8] = "USB -";
@@ -298,7 +357,12 @@ bool gp100_firmware_renderer_render(
         }
         return true;
     }
-    const char *label = gp100_mode_chip_label(runtime->ui.mode);
+    const bool loop_drums = (runtime->ui.mode == GP100_UI_MODE_DRUM ||
+                             runtime->ui.mode == GP100_UI_MODE_LOOPER) &&
+                            runtime->ui.loop_drums_menu.open;
+    const char *label = loop_drums ? "LOOP + DRUMS"
+                        : runtime->ui.mode == GP100_UI_MODE_TUNER && runtime->ui.tuner.menu_open
+                            ? "TUNER MENU" : gp100_mode_chip_label(runtime->ui.mode);
     return label == NULL ||
            gp100_mode_chip_draw(canvas, renderer->global.small_font, label,
                                 gp100_mode_chip_color(runtime->ui.mode),

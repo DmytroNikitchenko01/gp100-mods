@@ -83,9 +83,11 @@ static void test_front_panel(void)
     knob(&fixture, GP100_ENCODER_QUICK_1, true);
     knob(&fixture, GP100_ENCODER_PARA, true);
     assert(runtime->ui.patch_editor.position == 1u);
-    /* PARA on "+" opens the picker, EXIT cancels it and EXIT again goes back to Edit. */
+    /* PARA on "+" opens the picker, two EXIT presses cancel, then EXIT goes back to Edit. */
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->ui.patch_editor.picker == GP100_PATCH_PICK_EFFECT);
+    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+    assert(runtime->ui.patch_editor.confirm_discard);
     button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT && runtime->chain.count == 1u);
     button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
@@ -189,6 +191,8 @@ static void test_front_panel(void)
     button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->ui.patch_editor.picker == GP100_PATCH_PICK_EFFECT && !runtime->ui.patch_editor.replacing);
+    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+    assert(runtime->ui.patch_editor.confirm_discard);
     button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
     assert(runtime->ui.patch_editor.picker == GP100_PATCH_PICK_NONE);
     assert(runtime->chain.count == 2u);
@@ -913,9 +917,38 @@ static void test_live_preview(void)
     tick(&fixture);
     assert(runtime->chain.count == 2u);
     button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+    assert(runtime->ui.patch_editor.confirm_discard);
+    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
     assert(runtime->chain.count == 1u && memcmp(&runtime->preset, &before_add, sizeof(before_add)) == 0);
     assert(runtime->preset_modified == modified_before_add);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT);
+
+    /* The other branch keeps a pending add. Turning while asked cannot change it. */
+    button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
+    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+    const uint16_t choice = runtime->ui.patch_editor.choice;
+    knob(&fixture, GP100_ENCODER_PARA, true);
+    assert(runtime->ui.patch_editor.choice == choice);
+    button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
+    assert(runtime->chain.count == 2u && runtime->ui.patch_editor.added);
+    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+    assert(runtime->ui.mode == GP100_UI_MODE_EDIT && runtime->chain.count == 2u);
+
+    /* SAVE accepts the highlighted choice before the preview tick without writing flash. */
+    start_runtime(&fixture, 1u, true);
+    button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
+    button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
+    knob(&fixture, GP100_ENCODER_PARA, true);
+    button(&fixture, GP100_BUTTON_SAVE, GP100_BUTTON_RELEASE);
+    assert(runtime->ui.mode == GP100_UI_MODE_SAVE && runtime->preset_modified);
+    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == 1u);
+    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+    hold_para_for_chain(&fixture);
+    knob(&fixture, GP100_ENCODER_PARA, true);
+    button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
+    knob(&fixture, GP100_ENCODER_QUICK_3, false);
+    button(&fixture, GP100_BUTTON_SAVE, GP100_BUTTON_RELEASE);
+    assert(runtime->ui.mode == GP100_UI_MODE_SAVE && runtime->chain.count == 2u);
 
     /* Without the feature there is no preview: the preset only changes when PARA confirms. */
     start_runtime(&fixture, 1u, false);
@@ -982,7 +1015,7 @@ static void test_picker_navigation(void)
     assert(runtime->chain.count == 1u);
 }
 
-/* Chain menu > Clear preset: question, then all effects gone (name/volume stay), EXIT undoes. */
+/* Chain menu > Clear preset: question, then all effects gone (name/volume stay), Quick 2 undoes. */
 static void test_clear_preset(void)
 {
     patch_fixture_t fixture = {0};
@@ -1023,7 +1056,7 @@ static void test_clear_preset(void)
     gp100_patch_expression_t expression;
     assert(!gp100_patch_expression_get(&runtime->preset, &expression, NULL));
 
-    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);       /* undo */
+    knob(&fixture, GP100_ENCODER_QUICK_2, false);                    /* undo */
     assert(memcmp(&original, &runtime->preset, sizeof(original)) == 0 && runtime->chain.count == 4u);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT && !editor->undo_available);
 }
@@ -1055,8 +1088,7 @@ static void test_quick_remove_and_undo(void)
     button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);          /* releasing after the hold opens no menu */
     assert(runtime->ui.patch_editor.picker == GP100_PATCH_PICK_NONE && runtime->ui.patch_editor.undo_available);
     assert(runtime->preset_modified);
-    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_PRESS);
-    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);          /* EXIT = undo, stays in Signal Chain */
+    knob(&fixture, GP100_ENCODER_QUICK_2, true);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT && runtime->chain.count == 3u);
     assert(memcmp(&runtime->preset, &original, sizeof(original)) == 0 && !runtime->preset_modified);
     assert(!runtime->ui.patch_editor.undo_available);
@@ -1077,8 +1109,14 @@ static void test_quick_remove_and_undo(void)
     assert(runtime->ui.patch_editor.action == GP100_PATCH_ACTION_REMOVE);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->chain.count == 1u && runtime->ui.patch_editor.undo_available);
-    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+    button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
+    assert(runtime->ui.patch_editor.undo_available);
+    knob(&fixture, GP100_ENCODER_QUICK_2, false);
     assert(runtime->chain.count == 2u && runtime->ui.mode == GP100_UI_MODE_CONSTRUCT);
+    button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_HOLD);
+    button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
+    button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+    assert(runtime->chain.count == 1u && runtime->ui.mode == GP100_UI_MODE_EDIT);
 }
 
 static void test_guide_and_help(void)
@@ -1097,6 +1135,8 @@ static void test_guide_and_help(void)
     }
     assert(runtime->ui.global.menu_item == GP100_GLOBAL_EDITING);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
+    assert(gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_QUICK_REMOVE, &value) && value == 0);
+    knob(&fixture, GP100_ENCODER_QUICK_2, true);
     assert(gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_QUICK_REMOVE, &value) && value == 1);
     knob(&fixture, GP100_ENCODER_QUICK_2, false);
     assert(gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_QUICK_REMOVE, &value) && value == 0);
@@ -1265,6 +1305,7 @@ static void test_knob_columns(void)
     /* Edit page, Signal Chain, effect list and expression assignment all use the same three columns. */
     for (int screen = 0; screen < 4; ++screen) {
         button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);          /* normalise: back to Play */
+        button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
         button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
         button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
         assert(runtime->ui.mode == GP100_UI_MODE_PLAY);

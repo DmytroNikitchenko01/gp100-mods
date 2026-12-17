@@ -6,6 +6,7 @@
 #include "storage/settings_record.h"
 #include "ui/ui_geometry.h"
 #include "ui/ui_model.h"
+#include "ui/screens/loop_drums_menu.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -33,8 +34,11 @@ typedef enum gp100_drum_event_result {
     GP100_DRUM_EVENT_RELEASE_GUARDED,
     GP100_DRUM_EVENT_PRESET_CHANGED,
     GP100_DRUM_EVENT_PRESET_SELECTED,
-    GP100_DRUM_EVENT_MODE_CHANGED
+    GP100_DRUM_EVENT_MODE_CHANGED,
+    GP100_DRUM_EVENT_MENU_CHANGED     /* the EDIT menu opened, closed or moved: redraw only */
 } gp100_drum_event_result_t;
+
+/* The Drum screen's EDIT menu: BPM from, Start, Count-in. */
 
 typedef struct gp100_drum_screen_snapshot {
     bool enabled;
@@ -43,6 +47,12 @@ typedef struct gp100_drum_screen_snapshot {
     uint16_t style_in_genre;
     uint16_t tempo_bpm;
     uint16_t volume;
+    bool bpm_from_patch;     /* LOOP + DRUMS Tempo: Patch */
+    /* Live state, filled in by the caller (zero = nothing to show). */
+    uint16_t shown_tempo;    /* BPM from patch: the tempo the drums play at */
+    uint8_t count_in_beat;   /* 1..4 while the count-in plays */
+    bool waiting;            /* waiting for the loop's beat 1 */
+    gp100_loop_drums_menu_view_t menu;   /* the LOOP + DRUMS menu (EDIT) */
 } gp100_drum_screen_snapshot_t;
 
 typedef struct gp100_drum_screen_theme {
@@ -78,6 +88,7 @@ gp100_drum_event_result_t gp100_drum_handle_event(
     uint16_t *logical_preset,
     bool *enabled,
     bool *drum_release_guard,
+    gp100_loop_drums_menu_t *menu,
     const gp100_event_t *event,
     gp100_ui_mode_t *next_mode);
 

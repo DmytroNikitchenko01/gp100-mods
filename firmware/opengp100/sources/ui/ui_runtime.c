@@ -12,6 +12,8 @@ static bool valid_mode(gp100_ui_mode_t mode)
 static void reset_editor_state(gp100_patch_editor_t *editor)
 {
     editor->picker = GP100_PATCH_PICK_NONE;
+    editor->confirm_discard = false;
+    editor->added = false;
     editor->preview_pending = false;
     editor->preview_applied = false;
     editor->undo_available = false;
@@ -122,6 +124,7 @@ static bool enter_mode(
     if (next_mode == runtime->mode) {
         return true;
     }
+    runtime->loop_drums_menu.open = false;   /* shared by two screens: never carry it over */
     if (!gp100_ui_runtime_set_mode(
             runtime, next_mode, preset, settings)) {
         return false;
@@ -178,6 +181,11 @@ bool gp100_ui_runtime_handle_event(
         return false;
     }
     next_mode = runtime->mode;
+    /* Drums follow the loop (also below, after the event): catch a change the audio made. */
+    if (gp100_looper_screen_follow_drums(looper, settings, &runtime->looper_drum_follow,
+                                         &runtime->drum_enabled)) {
+        next_updates |= GP100_UI_UPDATE_DRUM | GP100_UI_UPDATE_REDRAW;
+    }
     if (help_requested(runtime, event)) {
         const gp100_ui_mode_t context = runtime->mode;
         const bool editor_mode = context == GP100_UI_MODE_EDIT || context == GP100_UI_MODE_CONSTRUCT;
@@ -231,17 +239,21 @@ bool gp100_ui_runtime_handle_event(
         if (result == GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED)
             next_updates |= GP100_UI_UPDATE_SETTINGS |
                             GP100_UI_UPDATE_REDRAW;
+        if (result == GP100_TUNER_SCREEN_EVENT_VIEW_CHANGED)
+            next_updates |= GP100_UI_UPDATE_REDRAW;
         break;
     }
     case GP100_UI_MODE_DRUM: {
         gp100_drum_event_result_t result = gp100_drum_handle_event(
             settings, preset, &runtime->logical_preset,
             &runtime->drum_enabled, &runtime->drum_release_guard,
-            event, &next_mode);
+            &runtime->loop_drums_menu, event, &next_mode);
 
         if (result == GP100_DRUM_EVENT_INVALID) return false;
-        if (result == GP100_DRUM_EVENT_SETTINGS_CHANGED)
+        if (result == GP100_DRUM_EVENT_SETTINGS_CHANGED) {
+            gp100_looper_screen_apply_settings(looper, settings);   /* Sync, from the menu */
             next_updates |= GP100_UI_UPDATE_SETTINGS;
+        }
         if (result == GP100_DRUM_EVENT_PLAYBACK_TOGGLED)
             next_updates |= GP100_UI_UPDATE_DRUM;
         if (result == GP100_DRUM_EVENT_PRESET_CHANGED)
@@ -256,7 +268,7 @@ bool gp100_ui_runtime_handle_event(
         gp100_looper_event_result_t result =
             gp100_looper_screen_handle_event(
                 looper, settings, &runtime->logical_preset,
-                &runtime->drum_enabled, event,
+                &runtime->drum_enabled, &runtime->loop_drums_menu, event,
                 &runtime->looper_pair_release_guard,
                 &runtime->looper_clear_feedback, &next_mode);
 
@@ -267,8 +279,8 @@ bool gp100_ui_runtime_handle_event(
             next_updates |= GP100_UI_UPDATE_PRESET_LOAD;
         if (result == GP100_LOOPER_EVENT_ENGINE_ACTION)
             next_updates |= GP100_UI_UPDATE_LOOPER;
-        if (result == GP100_LOOPER_EVENT_DRUM_TOGGLED)
-            next_updates |= GP100_UI_UPDATE_DRUM;
+        if (result == GP100_LOOPER_EVENT_DRUM_TOGGLED)   /* DRUM in/out of the loop is saved */
+            next_updates |= GP100_UI_UPDATE_DRUM | GP100_UI_UPDATE_SETTINGS;
         if (result != GP100_LOOPER_EVENT_UNHANDLED)
             next_updates |= GP100_UI_UPDATE_REDRAW;
         break;
@@ -277,9 +289,14 @@ bool gp100_ui_runtime_handle_event(
     case GP100_UI_MODE_EDIT: {
         gp100_edit_event_result_t result;
         if (gp100_patch_is_native(preset)) {
+            const bool could_undo = runtime->patch_editor.undo_available;
             result = gp100_patch_editor_handle(
                 &runtime->patch_editor, runtime->mode, preset, settings,
                 &runtime->logical_preset, &runtime->drum_enabled, event, &next_mode);
+            /* A no-op (e.g. moving past the end) must not silently disable the visible Undo knob. */
+            if (could_undo && result == GP100_EDIT_EVENT_UNHANDLED) {
+                runtime->patch_editor.undo_available = true;
+            }
         } else {
             gp100_footswitch_mode_t mode;
             if (!footswitch_mode(settings, &mode)) return false;
@@ -374,6 +391,12 @@ bool gp100_ui_runtime_handle_event(
     if (!enter_mode(
             runtime, next_mode, preset, settings, &next_updates)) {
         return false;
+    }
+    /* The drums follow the loop's REC / STOP / PLAY / CLEAR, wherever the event came from
+     * (the app also sends a tick when the loop changes state on its own). */
+    if (gp100_looper_screen_follow_drums(looper, settings, &runtime->looper_drum_follow,
+                                         &runtime->drum_enabled)) {
+        next_updates |= GP100_UI_UPDATE_DRUM | GP100_UI_UPDATE_REDRAW;
     }
     *updates = next_updates;
     return true;

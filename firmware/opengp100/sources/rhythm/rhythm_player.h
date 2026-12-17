@@ -56,6 +56,14 @@ typedef struct gp100_rhythm_player {
     bool enabled;
     uint32_t delay_ticks;
     uint32_t surplus_ticks;
+    uint16_t quarter_tick;
+    uint32_t pattern_ticks;     /* length of one pass of the current pattern (0 = unknown) */
+    uint32_t pattern_position;  /* ticks into the current pass */
+    uint8_t count_in_request;   /* GP100_RHYTHM_COUNT_IN_*: applied when playback starts */
+    uint8_t count_in_beat;      /* 1..4 while the count-in plays, else 0 */
+    bool count_in_then_pattern; /* the pattern follows the count-in (else the player goes quiet) */
+    bool count_in_done;         /* four clicks completed; reset on the next start */
+    bool pattern_is_count_in;   /* pattern[] holds the count-in, not the selected pattern */
 
     uint16_t trigger_queue[GP100_RHYTHM_TRIGGER_QUEUE_LENGTH];
     uint8_t trigger_read;
@@ -74,6 +82,17 @@ bool gp100_rhythm_player_init(
     const gp100_rhythm_clock_t *clock);
 
 void gp100_rhythm_player_reset(gp100_rhythm_player_t *player);
+
+#define GP100_RHYTHM_COUNT_IN_NONE 0u
+#define GP100_RHYTHM_COUNT_IN_THEN_PATTERN 1u /* four clicks, then the pattern */
+#define GP100_RHYTHM_COUNT_IN_ONLY 2u         /* four clicks, then quiet (count_in_done is set) */
+#define GP100_RHYTHM_COUNT_IN_BEATS 4u
+/* First style of the metronome genre: these get a sharp accent on beat 1. */
+#define GP100_RHYTHM_FIRST_METRONOME_STYLE 90u
+
+/* Request a count-in in the block that starts playback. During an active
+ * count-in this changes what follows the clicks without restarting them. */
+void gp100_rhythm_player_request_count_in(gp100_rhythm_player_t *player, uint8_t kind);
 
 /* These two functions match gp100_rhythm_hooks_t and can be assigned
  * directly to update_sequencer and render_voices. */

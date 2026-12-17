@@ -100,7 +100,18 @@ typedef enum gp100_settings_field {
     GP100_SETTINGS_LIMITER_CEILING_DB = 0x88,
     GP100_SETTINGS_LIMITER_RELEASE_DB_PER_SEC = 0x8a,
     GP100_SETTINGS_OUTPUT_LEFT = 0x8c,
-    GP100_SETTINGS_OUTPUT_RIGHT = 0x8e
+    GP100_SETTINGS_OUTPUT_RIGHT = 0x8e,
+    /* Drum menu options (0/1). They reuse tap-sync flag words of effects that have no tempo:
+     * nothing reads those, and they are already stored and repaired as 0/1. */
+    GP100_SETTINGS_DRUM_BPM_FROM_PATCH = GP100_SETTINGS_TAP_SYNC_WAH,
+    GP100_SETTINGS_LOOPER_DRUMS_OUT = GP100_SETTINGS_TAP_SYNC_DISTORTION,   /* DRUM in the Looper: 0 = drums play with the loop, 1 = out
+                                                                             * (was "Start with loop"; drums now always join at the loop start) */
+    GP100_SETTINGS_DRUM_COUNT_IN = GP100_SETTINGS_TAP_SYNC_AMPLIFIER,
+    /* Looper menu options, in three more unused tap-sync words. Sync and Drum bar go above 1,
+     * so the repair allows them their own range. */
+    GP100_SETTINGS_LOOPER_DUB_AFTER_REC = GP100_SETTINGS_TAP_SYNC_NOISE_GATE, /* 0 play, 1 overdub */
+    GP100_SETTINGS_LOOPER_SYNC = GP100_SETTINGS_TAP_SYNC_CABINET,             /* 0 off, 1..3 = 1/4, 1/8, 1/16 */
+    GP100_SETTINGS_LOOPER_DRUM_BAR = GP100_SETTINGS_TAP_SYNC_REVERB           /* 2 = hide, else show (0 and 1 were Auto/Show) */
 } gp100_settings_field_t;
 
 uint32_t gp100_settings_stored_crc(

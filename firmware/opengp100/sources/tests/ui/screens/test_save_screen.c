@@ -199,5 +199,31 @@ int main(void)
         strcmp(state.name, "A \\") != 0) {
         return 18;
     }
+    if (!gp100_save_screen_init(&state, 0u, &current) ||
+        !gp100_save_screen_select_destination(&state, 1)) return 19;
+    next_mode = GP100_UI_MODE_SAVE;
+    memcpy(state.name, "ABC", 4);
+    event.code = gp100_encoder_event_code(GP100_ENCODER_QUICK_3, true, 1u);
+    if (gp100_save_screen_handle_event(&state, &drum_enabled, &event, &next_mode) !=
+        GP100_SAVE_EVENT_UNHANDLED || strcmp(state.name, "ABC")) return 20;
+    event.code = gp100_button_event_code(GP100_BUTTON_EDIT, GP100_BUTTON_HOLD);
+    if (gp100_save_screen_handle_event(&state, &drum_enabled, &event, &next_mode) !=
+        GP100_SAVE_EVENT_STATE_CHANGED || strcmp(state.name, "BC")) return 21;
+    event.code = gp100_button_event_code(GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
+    if (gp100_save_screen_handle_event(&state, &drum_enabled, &event, &next_mode) !=
+        GP100_SAVE_EVENT_UNHANDLED || next_mode != GP100_UI_MODE_SAVE) return 22;
+    event.code = gp100_button_event_code(GP100_BUTTON_SAVE, GP100_BUTTON_RELEASE);
+    if (gp100_save_screen_handle_event(&state, &drum_enabled, &event, &next_mode) !=
+        GP100_SAVE_EVENT_STATE_CHANGED || !state.confirming) return 23;
+    event.code = gp100_button_event_code(GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
+    if (gp100_save_screen_handle_event(&state, &drum_enabled, &event, &next_mode) !=
+        GP100_SAVE_EVENT_UNHANDLED || !state.confirming) return 24;
+    event.code = gp100_button_event_code(GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+    if (gp100_save_screen_handle_event(&state, &drum_enabled, &event, &next_mode) !=
+        GP100_SAVE_EVENT_STATE_CHANGED || state.confirming || next_mode != GP100_UI_MODE_SAVE) return 25;
+    state.destination_empty = true;
+    event.code = gp100_button_event_code(GP100_BUTTON_SAVE, GP100_BUTTON_RELEASE);
+    if (gp100_save_screen_handle_event(&state, &drum_enabled, &event, &next_mode) !=
+        GP100_SAVE_EVENT_COMMIT_REQUEST || next_mode != GP100_UI_MODE_PLAY) return 26;
     return 0;
 }

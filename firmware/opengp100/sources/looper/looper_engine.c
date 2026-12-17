@@ -87,6 +87,15 @@ static int32_t overdub_add(int32_t loop, int32_t live)
 
 static void clear_loop(gp100_looper_engine_t *engine)
 {
+    engine->history_samples = 0u;
+    engine->eighth_start = engine->sixteenth_start = 0u;
+    engine->loop_start = 0u;
+    engine->end_samples = 0u;
+    engine->waiting_for_grid = false;
+    engine->stop_at_end = false;
+    engine->dub_at_end = false;
+    engine->synced_loop = false;
+    engine->count_in_wait = false;
     engine->recorded_samples = 0u;
     engine->playback_position = 0u;
     engine->state = GP100_LOOPER_IDLE;
@@ -301,6 +310,81 @@ static void request_clear(gp100_looper_engine_t *engine)
     }
 }
 
+void gp100_looper_count_in_done(gp100_looper_engine_t *e, bool drums_follow)
+{
+    if (!e || !e->count_in_wait) return;
+    e->count_in_wait = false;
+    e->recording_preroll_blocks = 0u;
+    if (e->state != GP100_LOOPER_RECORDING) return;
+    /* Start clean at beat 1: drop what a synced press may have taken from the history. */
+    e->recorded_samples = 0u;
+    e->loop_start = 0u;
+    e->history_samples = 0u;
+    e->waiting_for_grid = false;
+    e->synced_loop = drums_follow && e->sync_grid != 0u;
+}
+
+/* Drum ticks are drained after the looper in each audio callback. Keep
+ * the phase of the actual sequencer, independent of the patch tempo. */
+void gp100_looper_drum_clock(gp100_looper_engine_t *e, uint16_t bpm,
+                             uint16_t tick, uint16_t ticks_per_quarter,
+                             uint32_t timer_hz)
+{
+    if (!e || ticks_per_quarter < 4u || !timer_hz) return;
+    uint8_t grid = bpm ? e->sync_grid : 0u;
+    if (bpm != e->drum_bpm || tick < e->grid_tick) {
+        e->history_samples = 0u;
+        e->eighth_start = e->sixteenth_start = 0u;
+        e->waiting_for_grid = false;
+    }
+    if (grid != e->active_grid || bpm != e->drum_bpm) {
+        e->active_grid = grid;
+        e->drum_bpm = bpm;
+        if (grid) {
+            /* Match both integer divisions in the pedal QTMR driver. */
+            uint32_t us = 60000000u / (bpm * ticks_per_quarter);
+            uint64_t counts = (uint64_t)us * timer_hz / 1000000u;
+            uint32_t ticks = ticks_per_quarter >> (grid - 1u);
+            e->grid_frames_q12 = (counts * ticks * e->sample_rate_hz * 4096u +
+                                  timer_hz / 2u) / timer_hz;
+        }
+    }
+    if (tick != e->grid_tick && bpm) {
+        unsigned eighth = ticks_per_quarter / 2u;
+        unsigned sixteenth = ticks_per_quarter / 4u;
+        if (tick / eighth != e->grid_tick / eighth) {
+            e->eighth_start = e->history_samples;
+            if (grid == 2u) e->waiting_for_grid = false;
+        }
+        if (tick / sixteenth != e->grid_tick / sixteenth) {
+            e->sixteenth_start = e->history_samples;
+            if (grid == 3u) e->waiting_for_grid = false;
+        }
+    }
+    e->grid_tick = tick;
+}
+
+static size_t grid_frames(const gp100_looper_engine_t *e, size_t frames)
+{
+    /* Round the whole phrase once, even at fractional frames per beat. */
+    uint32_t period = e->grid_frames_q12;
+    uint64_t steps = ((uint64_t)frames * 4096u + period / 2u) / period;
+    if (!steps) steps = 1u;
+    return (size_t)((steps * period + 2048u) / 4096u);
+}
+
+static void finish_synced_loop(gp100_looper_engine_t *e)
+{
+    /* For a late press, join playback at the current drum phase. */
+    e->playback_position = (e->recorded_samples - e->end_samples) % e->end_samples;
+    e->recorded_samples = e->end_samples;
+    e->end_samples = 0u;
+    e->state = e->stop_at_end ? GP100_LOOPER_STOPPED : GP100_LOOPER_PLAYING;
+    if (!e->stop_at_end) begin_playback_gain(e);
+    if (e->stop_at_end) e->dub_at_end = false;
+    e->stop_at_end = false;
+}
+
 bool gp100_looper_handle_event(
     gp100_looper_engine_t *engine,
     gp100_looper_event_t event,
@@ -314,6 +398,15 @@ bool gp100_looper_handle_event(
         return false;
     }
     previous = engine->state;
+    engine->dub_at_end = false;
+    if (engine->count_in_wait) {
+        /* Any footswitch during the count-in cancels it: back to an empty looper. */
+        clear_loop(engine);
+        if (changed != NULL) {
+            *changed = true;
+        }
+        return true;
+    }
     if (event == GP100_LOOPER_CLEAR) {
         had_recording = engine->recorded_samples != 0u;
         request_clear(engine);
@@ -336,18 +429,45 @@ bool gp100_looper_handle_event(
         engine->playback_position = 0u;
         engine->recording_from_factory_blocks = false;
         engine->recording_preroll_blocks = RECORDING_PREROLL_BLOCKS;
+        if (engine->active_grid) {
+            size_t channels = engine->position == GP100_LOOPER_PRE_EFFECTS ? 1u : 2u;
+            engine->synced_loop = true;
+            size_t start = engine->active_grid == 3u ? engine->sixteenth_start :
+                           engine->active_grid == 2u ? engine->eighth_start : 0u;
+            size_t history = engine->history_samples - start;
+            engine->waiting_for_grid = history * 2u >
+                grid_frames(engine, 0u) * channels;
+            if (!engine->waiting_for_grid) {
+                engine->loop_start = start;
+                engine->recorded_samples = history;
+            }
+            engine->recording_preroll_blocks = 0u;
+        }
         engine->recording_exit_blocks = 0u;
     } else if (next == GP100_LOOPER_PLAYING &&
                (previous == GP100_LOOPER_RECORDING ||
                 previous == GP100_LOOPER_STOPPED)) {
         if (previous == GP100_LOOPER_RECORDING) {
+            if (engine->synced_loop && engine->active_grid) {
+                size_t channels = engine->position == GP100_LOOPER_PRE_EFFECTS ? 1u : 2u;
+                if (!engine->end_samples) {
+                    size_t end = grid_frames(engine, engine->recorded_samples / channels) * channels;
+                    if (end <= engine->storage_capacity_samples) engine->end_samples = end;
+                }
+                if (engine->end_samples) {
+                    if (engine->recorded_samples >= engine->end_samples)
+                        finish_synced_loop(engine);
+                    if (changed) *changed = true;
+                    return true;
+                }
+            }
             if (engine->recording_from_factory_blocks) {
                 reserve_recording_tail(engine);
             }
             engine->playback_entry_blocks =
                 engine->recording_exit_blocks != 0u ? 1u : 0u;
             engine->recording_from_factory_blocks = false;
-            extend_recording_to_beat(engine);
+            if (!engine->synced_loop) extend_recording_to_beat(engine);
         } else {
             engine->playback_entry_blocks = PLAYBACK_ENTRY_BLOCKS;
         }
@@ -383,6 +503,16 @@ bool gp100_looper_handle_event(
     return true;
 }
 
+/* A subdivision may start partway through the retained quarter. Rotate
+ * indices instead of copying up to several seconds of audio in the ISR. */
+static size_t storage_index(const gp100_looper_engine_t *engine, size_t index)
+{
+    index += engine->loop_start;
+    if (index >= engine->storage_capacity_samples)
+        index -= engine->storage_capacity_samples;
+    return index;
+}
+
 static bool append_recording_sample(
     gp100_looper_engine_t *engine,
     int32_t sample)
@@ -390,7 +520,7 @@ static bool append_recording_sample(
     if (engine->recorded_samples >= engine->storage_capacity_samples) {
         return false;
     }
-    engine->storage[engine->recorded_samples++] = sample;
+    engine->storage[storage_index(engine, engine->recorded_samples++)] = sample;
     return true;
 }
 
@@ -489,7 +619,7 @@ static int32_t next_playback_sample(
         engine->playback_position = 0u;
         *wrapped = true;
     }
-    sample = engine->storage[engine->playback_position++];
+    sample = engine->storage[storage_index(engine, engine->playback_position++)];
     if (engine->playback_position >= engine->recorded_samples) {
         if (!factory_block) {
             engine->playback_position = 0u;
@@ -872,10 +1002,10 @@ static bool process_frames(
                     record_right = apply_block_transition(
                         record_right, frame * 2u + 1u, record_transition_blocks);
                 }
-                engine->storage[stored_left_position] =
+                engine->storage[storage_index(engine, stored_left_position)] =
                     overdub_add(loop_left, record_left);
                 if (engine->position == GP100_LOOPER_POST_EFFECTS) {
-                    engine->storage[stored_right_position] =
+                    engine->storage[storage_index(engine, stored_right_position)] =
                         overdub_add(loop_right, record_right);
                 }
             }
@@ -990,6 +1120,46 @@ bool gp100_looper_process_factory_block(
     int32_t interleaved_stereo[GP100_LOOPER_FACTORY_BLOCK_FRAMES * 2u],
     gp100_looper_process_result_t *result)
 {
+    if (engine && engine->dub_at_end && engine->state == GP100_LOOPER_PLAYING &&
+        !engine->end_samples && engine->recording_exit_blocks == 0u &&
+        engine->playback_entry_blocks == 0u) {
+        /* After rec: Overdub, once the first take's ending fade is done (clears the flag). */
+        (void)gp100_looper_handle_event(engine, GP100_LOOPER_RECORD_OR_OVERDUB, NULL);
+    }
+    if (engine && interleaved_stereo && result && engine->count_in_wait &&
+        engine->state == GP100_LOOPER_RECORDING) {
+        /* Recording starts when the count-in ends; until then the signal passes untouched. */
+        memset(result, 0, sizeof(*result));
+        result->frames_processed = GP100_LOOPER_FACTORY_BLOCK_FRAMES;
+        return true;
+    }
+    if (engine && interleaved_stereo && result && !engine->clear_blocks) {
+        if (engine->state == GP100_LOOPER_IDLE && engine->drum_bpm) {
+            /* Retain the current quarter so changing grid mid-beat works. */
+            size_t stride = engine->position == GP100_LOOPER_PRE_EFFECTS ? 2u : 1u;
+            for (size_t i = 0; i < GP100_LOOPER_FACTORY_BLOCK_FRAMES * 2u &&
+                 engine->history_samples < engine->storage_capacity_samples; i += stride) {
+                engine->storage[engine->history_samples++] =
+                    scale_sample(interleaved_stereo[i], engine->record_level);
+            }
+        }
+        if (engine->synced_loop) {
+            if (engine->waiting_for_grid) {
+                memset(result, 0, sizeof(*result));
+                result->frames_processed = GP100_LOOPER_FACTORY_BLOCK_FRAMES;
+                return true;
+            }
+            /* Continuous playback wraps mid-block without inserting silence. */
+            if (!process_frames(engine, interleaved_stereo,
+                                GP100_LOOPER_FACTORY_BLOCK_FRAMES, false, result))
+                return false;
+            if (engine->end_samples && engine->recorded_samples >= engine->end_samples) {
+                finish_synced_loop(engine);
+                result->state_changed = true;
+            }
+            return true;
+        }
+    }
     return process_frames(
         engine, interleaved_stereo, GP100_LOOPER_FACTORY_BLOCK_FRAMES,
         true, result);

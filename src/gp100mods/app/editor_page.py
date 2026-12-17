@@ -18,7 +18,7 @@ from .look import nav_icon
 from .theme import C, family_color
 from .add_effect_dialog import AddEffectDialog
 from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainStrip, ExpressionBox, FootswitchLine, KnobGrid,
-                             Tile, make_control, release_focus)
+                             NoWheelComboBox, Tile, make_control, release_focus)
 from .editor_worker import EditorWorker, real_connector
 from .power import PowerCard
 from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog, SettingsDialog
@@ -67,6 +67,7 @@ class EditorPage(QWidget):
         self.connected_ok = False
         self.selected = 0
         self.names = []
+        self.pending_inserts = 0
         self.pending = {}
         self.knobs = {}                     # parameter index -> knob, switch or list (of the selected block)
         self.protocol = 0                   # what the pedal speaks (2 = chain + expression editing)
@@ -104,6 +105,7 @@ class EditorPage(QWidget):
         w.searching.connect(self._on_searching)
         w.unavailable.connect(self._on_unavailable)
         w.patchLoaded.connect(self._on_patch)
+        w.insertFinished.connect(self._insert_finished)
         w.namesLoaded.connect(self._on_names)
         w.slotNameLoaded.connect(self._on_slot_name)
         w.applied.connect(self._on_applied)
@@ -170,10 +172,10 @@ class EditorPage(QWidget):
         self.fields_timer.setSingleShot(True)
         self.fields_timer.setInterval(400)
         self.fields_timer.timeout.connect(self._send_fields)
-        self.name_edit.textEdited.connect(lambda _: self.fields_timer.start())
+        self.name_edit.textEdited.connect(self._fields_changed)
         self.name_edit.editingFinished.connect(self._send_fields_now)
         self.level_spin.valueChanged.connect(self._level_changed)
-        self.tempo_spin.valueChanged.connect(lambda _: self.fields_timer.start())
+        self.tempo_spin.valueChanged.connect(self._fields_changed)
         self.fields_row.hide()
         head.addWidget(self.title)
         head.addWidget(self.fields_row, 1)
@@ -246,7 +248,7 @@ class EditorPage(QWidget):
         head_col.setSpacing(4)
         self.effect_title = label("", role="caps", wrap=False)
         head_col.addWidget(self.effect_title)
-        self.effect_combo = QComboBox()
+        self.effect_combo = NoWheelComboBox()
         self.effect_combo.setObjectName("effectTitle")
         self.effect_combo.setIconSize(QSize(30, 28))
         self.effect_combo.setMinimumWidth(230)
@@ -291,12 +293,12 @@ class EditorPage(QWidget):
         self.state_label = QLabel("")
         self.refresh_btn = QPushButton("Refresh")
         self.refresh_btn.setToolTip("Read everything from the pedal again (use it after turning knobs on the pedal itself)")
-        self.refresh_btn.clicked.connect(self._refresh.emit)
+        self.refresh_btn.clicked.connect(self._refresh_current)
         self.discard_btn = QPushButton("Discard changes")
-        self.discard_btn.clicked.connect(lambda: self._recall.emit(self.position))
+        self.discard_btn.clicked.connect(lambda: self._discard_and_recall(self.position))
         self.save_btn = QPushButton("Save to pedal")
         self.save_btn.setProperty("primary", True)
-        self.save_btn.clicked.connect(self._save.emit)
+        self.save_btn.clicked.connect(self._save_current)
         self.captures_btn = QPushButton("NAM captures…")
         self.captures_btn.setToolTip("Load your own Neural Amp Modeler captures (.nam files) onto the pedal")
         self.captures_btn.clicked.connect(self._open_captures)
@@ -484,6 +486,8 @@ class EditorPage(QWidget):
         self.trying = False
         self._set_connected(False)
         self.pending.clear()
+        self.pending_exp = None
+        self.fields_timer.stop()
         if why:
             self._say(why, bad=True)
             self.retry = True                # lost the pedal (unplugged?): the timer looks for it again
@@ -532,7 +536,8 @@ class EditorPage(QWidget):
         """The pedal's patch as it is now. Footswitch presses change a block's on/off state on the pedal alone: show it. If the
         pedal switched to another preset or changed the chain, load it as a whole."""
         self.poll_sent = 0.0
-        if self.patch is None or self.pending or time.monotonic() - self.last_edit < 1.5:
+        if (self.patch is None or self.pending or self.pending_exp or self.pending_inserts
+                or self.fields_timer.isActive() or time.monotonic() - self.last_edit < 1.5):
             return                                           # an answer that may predate our own change
         try:
             now = model.parse_record(record, self.cat)
@@ -630,7 +635,10 @@ class EditorPage(QWidget):
             self.preset_list.setCurrentRow(self.position)   # scrolls to it: only when the preset really changed
         self.preset_list.blockSignals(False)
 
-    def _on_patch(self, record, status):
+    def _on_patch(self, record, status, inserted=None):
+        selected_id = None
+        if self.patch and self.patch.blocks and self.position == status["position"]:
+            selected_id = self.patch.blocks[self.selected].id
         self.position, self.modified = status["position"], status["modified"]
         try:
             self.patch = model.parse_record(record, self.cat)
@@ -644,18 +652,25 @@ class EditorPage(QWidget):
             self._say("")
         self.pending.clear()
         if self.patch:
-            self.selected = min(self.selected, max(0, len(self.patch.blocks) - 1))
+            # Positions shift on move/remove. Only a successful insert selects a new block.
+            fallback = min(self.selected, max(0, len(self.patch.blocks) - 1))
+            self.selected = (inserted if inserted is not None and 0 <= inserted < len(self.patch.blocks)
+                             else next((i for i, b in enumerate(self.patch.blocks) if b.id == selected_id), fallback))
         self._rebuild()
         self._update_state()
         if self.names:
             self._fill_presets()
 
+    def _has_changes(self):
+        return self.modified or bool(self.pending_inserts) or self.fields_timer.isActive()
+
     def _update_state(self):
-        self.state_label.setText(f'<span style="color:{C["warn"]}">● Unsaved changes</span>' if self.modified
+        dirty = self._has_changes()
+        self.state_label.setText(f'<span style="color:{C["warn"]}">● Unsaved changes</span>' if dirty
                                  else f'<span style="color:{C["muted"]}">All changes saved</span>')
-        self.save_btn.setEnabled(self.connected_ok and self.patch is not None and self.modified)
+        self.save_btn.setEnabled(self.connected_ok and self.patch is not None and dirty)
         self.save_as_btn.setEnabled(self.connected_ok and self.patch is not None and self.protocol >= self.SAVE_AS_PROTOCOL)
-        self.discard_btn.setEnabled(self.connected_ok and self.modified)
+        self.discard_btn.setEnabled(self.connected_ok and dirty)
 
     # ---------------------------------------------------------------- drawing the patch
     @property
@@ -729,7 +744,11 @@ class EditorPage(QWidget):
         if value > 99:                                      # the pedal's P-VOL knob stops working at 100, so 99 is the top
             self.level_spin.setValue(99)                    # (re-enters here with 99)
             return
+        self._fields_changed()
+
+    def _fields_changed(self):
         self.fields_timer.start()
+        self._update_state()
 
     def _send_fields_now(self):
         if self.fields_timer.isActive():
@@ -741,7 +760,9 @@ class EditorPage(QWidget):
             return
         name, level, tempo = self.name_edit.text().strip(), self.level_spin.value(), self.tempo_spin.value()
         if (name, level, tempo) == (self.patch.name, self.patch.level, self.patch.tempo):
+            self._update_state()
             return
+        self._flush()
         self.patch.name, self.patch.level, self.patch.tempo = name, level, tempo
         self.modified = True
         self._update_state()
@@ -817,6 +838,7 @@ class EditorPage(QWidget):
     # ---------------------------------------------------------------- user actions
     def _select(self, i):
         if self.patch and i != self.selected:
+            self._finish_edits()
             self.selected = i
             self._rebuild()
 
@@ -835,7 +857,21 @@ class EditorPage(QWidget):
             self._show_block()
             self.knobs[param.index].setFocus()              # the panel was rebuilt: keep the keyboard on the switch
 
+    def _save_current(self):
+        self._finish_edits()
+        self._save.emit()
+
+    def _refresh_current(self):
+        self._finish_edits()
+        self._refresh.emit()
+
+    def _finish_edits(self):
+        # Queue all deferred writes before the next worker command.
+        self._flush()
+        self._send_fields_now()
+
     def _flush(self):
+        self.timer.stop()
         self.last_edit = time.monotonic()
         if self.pending_exp:
             link, self.pending_exp = self.pending_exp, None
@@ -853,12 +889,17 @@ class EditorPage(QWidget):
         knob = self.knobs.get(index)
         if block and block.id == block_id and knob and abs(knob.value() - value) > 1e-6:
             if knob.busy():       # being dragged: an old echo would pull it back (jerky); show the final one afterwards
-                QTimer.singleShot(350, lambda: self._on_applied(block_id, index, value))
+                # Replacement can reuse both the block ID and the parameter index.
+                def retry():
+                    if self.knobs.get(index) is knob:
+                        self._on_applied(block_id, index, value)
+
+                QTimer.singleShot(350, retry)
                 return
             knob.set_value(value)
 
     def _toggle(self, block, on):
-        self.last_edit = time.monotonic()
+        self._finish_edits()
         block.enabled = on
         self.modified = True
         self._update_state()
@@ -869,6 +910,7 @@ class EditorPage(QWidget):
         algorithm = self.effect_combo.itemData(row)
         if block.effect and algorithm == block.effect.index:
             return
+        self._finish_edits()
         self._replace.emit(self.selected, block.family, algorithm)
 
     SAVE_AS_PROTOCOL = 5
@@ -877,6 +919,7 @@ class EditorPage(QWidget):
         """Copy the working preset into another slot, under another name. This preset stays open and keeps its unsaved changes."""
         if not self.patch:
             return
+        self._finish_edits()
         source, names = self.position, self.names.copy()
         dialog = QDialog(self)
         dialog.setWindowTitle("Save as")
@@ -916,7 +959,7 @@ class EditorPage(QWidget):
         self._saveAs.emit(source, slot, text, names[slot])
 
     def _confirm_discard(self) -> bool:
-        if not self.modified:
+        if not self._has_changes():
             return True
         box = QMessageBox(QMessageBox.Question, "Unsaved changes",
                           "This preset has changes that are not saved on the pedal. Switching presets throws them away.",
@@ -934,6 +977,13 @@ class EditorPage(QWidget):
             QTimer.singleShot(0, self._restore_selection)
             return
         self.selected = 0
+        self._discard_and_recall(position)
+
+    def _discard_and_recall(self, position):
+        self.timer.stop()
+        self.pending.clear()
+        self.pending_exp = None
+        self.fields_timer.stop()
         self._recall.emit(position)
 
     # ---------------------------------------------------------------- chain editing
@@ -955,8 +1005,17 @@ class EditorPage(QWidget):
     def _insert_block(self, position, family, algorithm):
         if not self._need_chain():
             return
-        self.selected = position
+        self._finish_edits()
+        self.pending_inserts += 1
+        self._update_state()
         self._insert.emit(position, family, algorithm)
+
+    def _insert_finished(self, position, result):
+        self.pending_inserts -= 1
+        if result is None:
+            self._update_state()
+        else:
+            self._on_patch(*result, inserted=position)
 
     def _tile_menu(self, i, pos):
         if not self.patch:
@@ -978,14 +1037,12 @@ class EditorPage(QWidget):
 
     def _move_block(self, source, target):
         if self._need_chain() and self.patch and 0 <= target < len(self.patch.blocks):
-            self._flush()
-            self.selected = target if source == self.selected else self.selected
+            self._finish_edits()
             self._move.emit(source, target)
 
     def _remove_block(self, i):
         if self._need_chain():
-            self._flush()
-            self.selected = max(0, min(self.selected, len(self.patch.blocks) - 2))
+            self._finish_edits()
             self._remove.emit(i)
 
     def _start_empty(self):
@@ -1028,7 +1085,7 @@ class EditorPage(QWidget):
             self._say(self.OLD_NOTE_3, bad=True)
             return
         if value != block.footswitch:
-            self._flush()
+            self._finish_edits()
             self._setFootswitch.emit(block.id, value)
 
     # ---------------------------------------------------------------- expression pedal
@@ -1052,7 +1109,7 @@ class EditorPage(QWidget):
     def _expression_toggled(self, block, param, on):
         if not self._need_chain():
             return
-        self._flush()
+        self._finish_edits()
         view = block.view(param)
         self._setExpression.emit((block.id, param.index, view.min, view.max) if on else None, True)
 

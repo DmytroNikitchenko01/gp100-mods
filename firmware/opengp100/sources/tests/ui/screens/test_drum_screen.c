@@ -24,8 +24,10 @@ int main(void)
     gp100_display_canvas_t canvas;
     gp100_drum_screen_theme_t theme;
     gp100_drum_screen_snapshot_t snapshot = {
-        true, 3u, 48u, 0u, 120u, 90u
+        .enabled = true, .genre = 3u, .absolute_style = 48u,
+        .style_in_genre = 0u, .tempo_bpm = 120u, .volume = 90u
     };
+    gp100_loop_drums_menu_t menu = {false, 0u};
     gp100_settings_record_t settings;
     gp100_preset_record_t preset;
     uint16_t logical_preset = 0u;
@@ -145,7 +147,7 @@ int main(void)
         GP100_ENCODER_QUICK_2, false, 1u);
     if (gp100_drum_handle_event(
             &settings, &preset, &logical_preset,
-            &snapshot.enabled, &drum_release_guard, &event, &next_mode) !=
+            &snapshot.enabled, &drum_release_guard, &menu, &event, &next_mode) !=
             GP100_DRUM_EVENT_SETTINGS_CHANGED ||
         !read_setting(&settings, GP100_SETTINGS_DRUM_TEMPO, 249u)) {
         return 9;
@@ -154,7 +156,7 @@ int main(void)
         GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     if (gp100_drum_handle_event(
             &settings, &preset, &logical_preset,
-            &snapshot.enabled, &drum_release_guard, &event, &next_mode) !=
+            &snapshot.enabled, &drum_release_guard, &menu, &event, &next_mode) !=
             GP100_DRUM_EVENT_PLAYBACK_TOGGLED || snapshot.enabled) {
         return 10;
     }
@@ -163,12 +165,12 @@ int main(void)
         GP100_BUTTON_DRUM, GP100_BUTTON_RELEASE);
     if (gp100_drum_handle_event(
             &settings, &preset, &logical_preset,
-            &snapshot.enabled, &drum_release_guard, &event, &next_mode) !=
+            &snapshot.enabled, &drum_release_guard, &menu, &event, &next_mode) !=
             GP100_DRUM_EVENT_RELEASE_GUARDED ||
         drum_release_guard || snapshot.enabled ||
         gp100_drum_handle_event(
             &settings, &preset, &logical_preset,
-            &snapshot.enabled, &drum_release_guard, &event, &next_mode) !=
+            &snapshot.enabled, &drum_release_guard, &menu, &event, &next_mode) !=
             GP100_DRUM_EVENT_PLAYBACK_TOGGLED ||
         !snapshot.enabled) {
         return 10;
@@ -177,7 +179,7 @@ int main(void)
         GP100_BUTTON_GLOBAL, GP100_BUTTON_RELEASE);
     if (gp100_drum_handle_event(
             &settings, &preset, &logical_preset,
-            &snapshot.enabled, &drum_release_guard, &event, &next_mode) !=
+            &snapshot.enabled, &drum_release_guard, &menu, &event, &next_mode) !=
             GP100_DRUM_EVENT_MODE_CHANGED ||
         next_mode != GP100_UI_MODE_GLOBAL) {
         return 11;
@@ -186,7 +188,7 @@ int main(void)
         GP100_BUTTON_FOOTSWITCH_MINUS, GP100_BUTTON_RELEASE);
     if (gp100_drum_handle_event(
             &settings, &preset, &logical_preset,
-            &snapshot.enabled, &drum_release_guard, &event, &next_mode) !=
+            &snapshot.enabled, &drum_release_guard, &menu, &event, &next_mode) !=
             GP100_DRUM_EVENT_PRESET_SELECTED ||
         logical_preset != GP100_TOTAL_LOGICAL_PRESETS - 1u) {
         return 12;
@@ -195,12 +197,12 @@ int main(void)
         GP100_BUTTON_FOOTSWITCH_PLUS, GP100_BUTTON_REPEAT);
     if (gp100_drum_handle_event(
             &settings, &preset, &logical_preset,
-            &snapshot.enabled, &drum_release_guard, &event, &next_mode) !=
+            &snapshot.enabled, &drum_release_guard, &menu, &event, &next_mode) !=
             GP100_DRUM_EVENT_PRESET_SELECTED ||
         logical_preset != 0u ||
         gp100_drum_handle_event(
             NULL, &preset, &logical_preset,
-            &snapshot.enabled, &drum_release_guard, &event, &next_mode) !=
+            &snapshot.enabled, &drum_release_guard, &menu, &event, &next_mode) !=
             GP100_DRUM_EVENT_INVALID) {
         return 14;
     }
@@ -225,6 +227,53 @@ int main(void)
             &settings, (gp100_drum_control_t)4, true) ||
         gp100_drum_toggle_playback(NULL)) {
         return 17;
+    }
+
+    /* EDIT opens the LOOP + DRUMS menu; PARA turn picks a row, PARA press steps it,
+     * a quick knob steps it both ways, EXIT closes. */
+    snapshot.genre = 3u;
+    event.code = gp100_button_event_code(GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
+    if (gp100_drum_handle_event(&settings, &preset, &logical_preset, &snapshot.enabled,
+                                &drum_release_guard, &menu, &event, &next_mode) !=
+            GP100_DRUM_EVENT_MENU_CHANGED || !menu.open || menu.selected != 0u) {
+        return 18;
+    }
+    event.code = gp100_encoder_event_code(GP100_ENCODER_PARA, true, 4u);
+    for (int turn = 0; turn < 4; ++turn) {
+        if (gp100_drum_handle_event(&settings, &preset, &logical_preset, &snapshot.enabled,
+                                    &drum_release_guard, &menu, &event, &next_mode) !=
+                GP100_DRUM_EVENT_MENU_CHANGED) {
+            return 19;
+        }
+    }
+    if (menu.selected != GP100_LOOP_DRUMS_ROW_DRUM_BAR) {
+        return 19;
+    }
+    event.code = gp100_encoder_event_code(GP100_ENCODER_QUICK_1, true, 1u);
+    if (!gp100_settings_set_i16(&settings, GP100_SETTINGS_LOOPER_DRUM_BAR, 0) ||
+        gp100_drum_handle_event(&settings, &preset, &logical_preset, &snapshot.enabled,
+                                &drum_release_guard, &menu, &event, &next_mode) !=
+            GP100_DRUM_EVENT_SETTINGS_CHANGED ||
+        !read_setting(&settings, GP100_SETTINGS_LOOPER_DRUM_BAR, 2u)) {
+        return 20;
+    }
+    event.code = gp100_button_event_code(GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
+    if (gp100_drum_handle_event(&settings, &preset, &logical_preset, &snapshot.enabled,
+                                &drum_release_guard, &menu, &event, &next_mode) !=
+            GP100_DRUM_EVENT_SETTINGS_CHANGED ||
+        !read_setting(&settings, GP100_SETTINGS_LOOPER_DRUM_BAR, 0u) ||
+        !gp100_drum_screen_snapshot_from_settings(&snapshot, &settings, true)) {
+        return 21;
+    }
+    gp100_loop_drums_menu_view_from_settings(&snapshot.menu, &menu, &settings, 120u, true);
+    if (!snapshot.menu.open || !gp100_drum_screen_render(&canvas, &snapshot, &theme)) {
+        return 22;
+    }
+    event.code = gp100_button_event_code(GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+    if (gp100_drum_handle_event(&settings, &preset, &logical_preset, &snapshot.enabled,
+                                &drum_release_guard, &menu, &event, &next_mode) !=
+            GP100_DRUM_EVENT_MENU_CHANGED || menu.open) {
+        return 23;
     }
     return 0;
 }

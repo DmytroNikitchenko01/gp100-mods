@@ -82,9 +82,9 @@ static int test_factory_period_conversion(void)
         absolute_value(a4 - 440.0f) > 0.01f ||
         !gp100_tuner_update_factory_period(
             &model, 109091u, &reading) ||
-        reading.current_note_index != 53u || reading.note_letter != 'E' ||
-        reading.sharp || reading.octave != 0u ||
-        absolute_value(reading.cents) > 0.01f ||
+        reading.current_note_index != 53u || reading.note_letter != 'A' ||
+        reading.sharp || reading.octave != 4u ||
+        absolute_value(reading.cents) > 0.5f ||
         gp100_tuner_update_factory_period(&model, 0u, &reading)) {
         return 1;
     }
@@ -205,8 +205,8 @@ static int test_factory_interval_reducer(void)
     gp100_tuner_reset(&model);
     if (!gp100_tuner_update_factory_intervals(
             &model, single, &reading) ||
-        reading.current_note_index != 53u || reading.note_letter != 'E' ||
-        reading.sharp || reading.octave != 0u ||
+        reading.current_note_index != 53u || reading.note_letter != 'A' ||
+        reading.sharp || reading.octave != 4u ||
         gp100_tuner_update_factory_intervals(
             &model, first_interval_out_of_range, &reading) ||
         model.history_count != 1u) {
@@ -223,7 +223,8 @@ static int test_factory_midpoint_and_stabilizer(void)
 
     gp100_tuner_reset(&model);
     if (!gp100_tuner_update_factory_period(&model, 106028u, &reading) ||
-        reading.current_note_index != 54u || reading.cents != -1.0f ||
+        reading.current_note_index != 54u ||
+        absolute_value(reading.cents + 50.0f) > 0.5f ||
         !gp100_tuner_update_factory_period(&model, 106029u, &reading) ||
         reading.current_note_index != 53u) {
         return 1;
@@ -233,15 +234,13 @@ static int test_factory_midpoint_and_stabilizer(void)
         reading.cents != -0.5f) {
         return 2;
     }
+    /* A steady pitch shows its note and cents from the first reading on. */
     gp100_tuner_reset(&model);
     for (count = 1u; count <= 64u; ++count) {
-        uint8_t displayed_note = count <= 32u ? 0u : 53u;
-        float cents = (float)((count * 40u) / 64u) * 0.5f;
-
         if (!gp100_tuner_update_factory_period(&model, 107838u, &reading) ||
             reading.current_note_index != 53u ||
-            reading.stable_note_index != displayed_note || reading.cents != cents ||
-            reading.octave != (count <= 32u ? 0u : 4u)) {
+            reading.stable_note_index != 53u || reading.cents != 20.0f ||
+            reading.octave != 4u) {
             return 3;
         }
     }
@@ -334,10 +333,214 @@ static int test_stable_note_vote_threshold(void)
     return 0;
 }
 
+/* Pitch jittering around a quarter tone (A4 -47 / -53 cents) must not look in tune. */
+static int test_quarter_tone_is_not_in_tune(void)
+{
+    gp100_tuner_model_t model;
+    gp100_tuner_reading_t reading;
+    unsigned count;
+
+    gp100_tuner_reset(&model);
+    for (count = 0u; count < 64u; ++count) {
+        if (!gp100_tuner_update_factory_period(
+                &model, count % 2u ? 112482u : 112093u, &reading)) {
+            return 1;
+        }
+    }
+    if (absolute_value(reading.cents) < 40.0f ||
+        (reading.needle_step < 4 && reading.needle_step > -4) ||
+        (reading.cents < 0.0f) != (reading.needle_step < 0)) {
+        fprintf(stderr, "quarter tone: note %u cents %.1f step %d\n",
+                (unsigned)reading.stable_note_index, (double)reading.cents,
+                (int)reading.needle_step);
+        return 2;
+    }
+    return 0;
+}
+
+/* A new string: once its note wins the vote, the old string's readings do not pull the cents. */
+static int test_new_string_ignores_old_readings(void)
+{
+    gp100_tuner_model_t model;
+    gp100_tuner_reading_t reading;
+    unsigned count;
+
+    gp100_tuner_reset(&model);
+    for (count = 0u; count < 64u; ++count) {
+        (void)gp100_tuner_update_factory_period(&model, 109091u, &reading);
+    }
+    /* 40 of the 64 readings are now E: E wins the vote, 24 A readings are still in the history. */
+    for (count = 0u; count < 40u; ++count) {
+        if (!gp100_tuner_update_factory_period(&model, 144780u, &reading)) {
+            return 1;
+        }
+    }
+    if (reading.note_letter != 'E' || reading.octave != 4u ||
+        absolute_value(reading.cents - 10.0f) > 1.0f) {
+        fprintf(stderr, "new string: %c%u cents %.1f\n", reading.note_letter,
+                (unsigned)reading.octave, (double)reading.cents);
+        return 2;
+    }
+    return 0;
+}
+
+/* After the signal drops, the next pluck starts fresh instead of averaging with old readings. */
+static int test_clear_history_starts_fresh(void)
+{
+    gp100_tuner_model_t model;
+    gp100_tuner_reading_t reading;
+    unsigned count;
+
+    gp100_tuner_reset(&model);
+    for (count = 0u; count < 64u; ++count) {
+        (void)gp100_tuner_update_factory_period(&model, 110358u, &reading);
+    }
+    if (reading.cents > -19.0f || reading.needle_step >= 0) {
+        return 1;
+    }
+    gp100_tuner_clear_history(&model);
+    if (model.history_count != 0u ||
+        !gp100_tuner_update_factory_period(&model, 107838u, &reading) ||
+        reading.cents != 20.0f || reading.needle_step <= 0) {
+        return 2;
+    }
+    return 0;
+}
+
+/* Drop D: E2 played on the low string targets D2 (+200 c); A2 targets the A string, gets marked
+ * after enough in-tune readings; FS steps switch to a manual string. */
+static int test_tuning_targets(void)
+{
+    gp100_tuner_model_t model;
+    gp100_tuner_reading_t reading;
+    unsigned count;
+
+    gp100_tuner_reset(&model);
+    if (!gp100_tuner_set_tuning(&model, 3u) || gp100_tuner_set_tuning(&model, GP100_TUNER_TUNING_COUNT) ||
+        gp100_tuner_tuning(3u)->string_count != 6u ||
+        !gp100_tuner_update_factory_period(&model, 582476u, &reading) ||
+        reading.target_string != 0u || reading.target_note_index != 22u ||
+        absolute_value(reading.target_cents - 200.0f) > 1.0f || model.tuned_mask != 0u) {
+        return 1;
+    }
+    gp100_tuner_clear_history(&model);
+    for (count = 0u; count < GP100_TUNER_TUNED_READINGS; ++count) {
+        if (!gp100_tuner_update_factory_period(&model, 436364u, &reading)) {
+            return 2;
+        }
+        if (count + 1u < GP100_TUNER_TUNED_READINGS && model.tuned_mask != 0u) {
+            return 3;
+        }
+    }
+    if (reading.target_string != 1u || absolute_value(reading.target_cents) > 1.0f ||
+        model.tuned_mask != 2u) {
+        return 4;
+    }
+    if (!gp100_tuner_step_string(&model, 1) || !model.string_manual ||
+        model.reading.target_string != 2u ||
+        absolute_value(model.reading.target_cents + 500.0f) > 1.0f ||
+        !gp100_tuner_step_string(&model, -1) || !gp100_tuner_step_string(&model, -1) ||
+        !gp100_tuner_step_string(&model, -1) || model.reading.target_string != 5u) {
+        return 5;
+    }
+    gp100_tuner_set_string_manual(&model, false);
+    if (!gp100_tuner_update_factory_period(&model, 436364u, &reading) ||
+        reading.target_string != 1u ||
+        !gp100_tuner_set_tuning(&model, GP100_TUNER_TUNING_CHROMATIC) ||
+        gp100_tuner_step_string(&model, 1)) {
+        return 6;
+    }
+    return 0;
+}
+
+static int test_fading_string(void)
+{
+    gp100_tuner_model_t model;
+    uint32_t d[12], e[12], noisy[12], rejected[12] = {0};
+    for (unsigned i = 0; i < 12; ++i) {
+        d[i] = 326902u; /* D3 */
+        e[i] = 291238u; /* E3 */
+        /* Uneven crossings with a three-cycle pattern. The average is D3. */
+        noisy[i] = i % 3 == 0 ? 350902u : 314902u;
+    }
+    gp100_tuner_reset(&model);
+    gp100_tuner_set_tuning(&model, 1u);
+    for (unsigned i = 1; i <= 20; ++i) gp100_tuner_track_capture(&model, d, i, 7u * i);
+    if (!model.reading.valid || model.reading.note_letter != 'D' || model.reading.octave != 3u)
+        return 1;
+
+    /* A stalled edge window, even across a display transfer, is only one observation. */
+    for (unsigned ms = 141; ms < 221; ++ms) {
+        if (gp100_tuner_track_capture(&model, e, 21u, ms) ||
+            model.reading.note_letter != 'D' || model.tuned_mask) return 2;
+    }
+    for (unsigned i = 0; i < 80; ++i) {
+        if (!gp100_tuner_track_capture(&model, noisy, 22u + i, 221u + 7u * i) ||
+            model.reading.note_letter != 'D' || model.reading.octave != 3u ||
+            absolute_value(model.reading.cents) > 1.0f) return 3;
+    }
+    if (model.tuned_mask != 4u) return 4;
+
+    /* A real whole-step change persists, and should settle without old D cents. */
+    for (unsigned i = 0; i < 12; ++i) gp100_tuner_track_capture(&model, e, 102u + i, 781u + 6u * i);
+    if (model.reading.note_letter != 'E' || model.reading.octave != 3u ||
+        absolute_value(model.reading.cents) > 1.0f) return 5;
+    for (unsigned i = 0; i < 40; ++i)
+        gp100_tuner_track_capture(&model, rejected, 114u + i, 854u + 7u * i);
+    if (model.reading.valid || model.tuned_mask != 4u) return 6;
+
+    /* Low B has only one new observation every 32 ms. Cover clock rollover too. */
+    gp100_tuner_reset(&model);
+    for (unsigned i = 0; i < 12; ++i) d[i] = 1555021u;
+    for (unsigned i = 0; i < 4; ++i)
+        gp100_tuner_track_capture(&model, d, i + 1u, UINT32_MAX - 45u + i * 32u);
+    if (!model.reading.valid || model.reading.note_letter != 'B' || model.reading.octave != 0u)
+        return 7;
+    gp100_tuner_track_capture(&model, NULL, 4u, 350u);
+    return model.reading.valid ? 8 : 0;
+}
+
 int main(void)
 {
     int result;
 
+    gp100_tuner_model_t model;
+    int failures = 0;
+
+    /* A clean Bass 5 B0 supplies one falling edge per cycle. Test the
+     * least favorable window alignment and the lowest reference. */
+    gp100_tuner_reset(&model);
+    gp100_tuner_set_tuning(&model, 11u);
+    gp100_tuner_set_reference(&model, GP100_TUNER_REFERENCE_MIN_HZ);
+    float low_b = gp100_tuner_note_frequency(model.reference_hz, 7u);
+    if ((unsigned)(low_b * GP100_TUNER_SIGNAL_WINDOW_MS / 1000.0f) <
+            GP100_TUNER_SIGNAL_MINIMUM_EDGES ||
+        !gp100_tuner_update_factory_period(&model,
+            (uint32_t)(GP100_TUNER_FACTORY_PERIOD_CLOCK_HZ / low_b), NULL) ||
+        model.reading.target_note_index != 7u || absolute_value(model.reading.target_cents) > 1.0f) {
+        fprintf(stderr, "Bass 5 low B rejected\n");
+        ++failures;
+    }
+
+    gp100_tuner_reset(&model);
+    gp100_tuner_set_tuning(&model, 1u);
+    for (unsigned i = 0; i < GP100_TUNER_TUNED_READINGS; ++i) {
+        gp100_tuner_update_frequency(&model, 110.0f, NULL);
+    }
+    if (model.tuned_mask != 2u || !gp100_tuner_set_reference(&model, 445u) ||
+        model.tuned_mask || model.reading.valid || model.in_tune_readings ||
+        !gp100_tuner_update_frequency(&model, 110.0f, NULL) ||
+        model.reading.target_cents > -18.0f) {
+        fprintf(stderr, "stale reading after reference change\n");
+        ++failures;
+    }
+    if (failures) return failures;
+
+    result = test_fading_string();
+    if (result != 0) {
+        fprintf(stderr, "fading string test failed: %d\n", result);
+        return 90 + result;
+    }
     result = test_defaults_and_controls();
     if (result != 0) {
         fprintf(stderr, "tuner controls test failed: %d\n", result);
@@ -377,6 +580,26 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "tuner vote test failed: %d\n", result);
         return 50 + result;
+    }
+    result = test_quarter_tone_is_not_in_tune();
+    if (result != 0) {
+        fprintf(stderr, "tuner quarter tone test failed: %d\n", result);
+        return 70 + result;
+    }
+    result = test_new_string_ignores_old_readings();
+    if (result != 0) {
+        fprintf(stderr, "tuner new string test failed: %d\n", result);
+        return 73 + result;
+    }
+    result = test_clear_history_starts_fresh();
+    if (result != 0) {
+        fprintf(stderr, "tuner clear history test failed: %d\n", result);
+        return 76 + result;
+    }
+    result = test_tuning_targets();
+    if (result != 0) {
+        fprintf(stderr, "tuner tuning target test failed: %d\n", result);
+        return 80 + result;
     }
     return 0;
 }

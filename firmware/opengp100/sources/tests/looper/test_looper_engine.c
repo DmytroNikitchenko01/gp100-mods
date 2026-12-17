@@ -893,10 +893,93 @@ static int test_factory_clear_transition(void)
     return 0;
 }
 
+static int test_drum_grid(void)
+{
+    static int32_t storage[100000];
+    gp100_looper_engine_t e;
+    gp100_looper_process_result_t r;
+    int32_t block[128] = {12345};
+    for (unsigned grid = 1; grid <= 3; ++grid) {
+        for (unsigned channels = 1; channels <= 2; ++channels) {
+            unsigned ticks = 120u >> (grid - 1u);
+            /* 120 BPM with the 234375 Hz timer gives 976 counts per tick. */
+            size_t frames = (976ull * ticks * 44100u + 117187u) / 234375u;
+            if (!gp100_looper_init(&e, storage, 100000u,
+                    channels == 1 ? GP100_LOOPER_PRE_EFFECTS : GP100_LOOPER_POST_EFFECTS,
+                    100, 100)) return 1;
+            e.sync_grid = grid;
+            block[0] = 12345;
+            gp100_looper_drum_clock(&e, 120, 0, 120, 234375);
+            gp100_looper_process_factory_block(&e, block, &r);
+            gp100_looper_handle_event(&e, GP100_LOOPER_RECORD_OR_OVERDUB, NULL);
+            if (e.recorded_samples != 64 * channels || storage[0] != 12345) return 2;
+            while (e.recorded_samples < (frames - 256) * channels)
+                gp100_looper_process_factory_block(&e, block, &r);
+            gp100_looper_handle_event(&e, GP100_LOOPER_PLAY, NULL);
+            if (e.state != GP100_LOOPER_RECORDING || e.end_samples != frames * channels)
+                return 3;
+            for (unsigned i = 0; i < 5; ++i)
+                gp100_looper_process_factory_block(&e, block, &r);
+            if (e.state != GP100_LOOPER_PLAYING || e.recorded_samples != frames * channels)
+                return 4;
+            size_t pos = e.playback_position;
+            for (unsigned i = 0; i < 800; ++i)
+                gp100_looper_process_factory_block(&e, block, &r);
+            if (e.playback_position != (pos + 800 * 64 * channels) % e.recorded_samples)
+                return 5;
+            gp100_looper_handle_event(&e, GP100_LOOPER_CLEAR, NULL);
+            gp100_looper_drum_clock(&e, 120, ticks - 1, 120, 234375);
+            for (size_t i = 0; i < frames - 128; i += 64)
+                gp100_looper_process_factory_block(&e, block, &r);
+            gp100_looper_handle_event(&e, GP100_LOOPER_RECORD_OR_OVERDUB, NULL);
+            gp100_looper_process_factory_block(&e, block, &r);
+            if (!e.waiting_for_grid || e.recorded_samples) return 6;
+            gp100_looper_drum_clock(&e, 120, 0, 120, 234375);
+            size_t total = 0;
+            while (total < frames + 128) {
+                gp100_looper_process_factory_block(&e, block, &r);
+                total += 64;
+            }
+            gp100_looper_handle_event(&e, GP100_LOOPER_PLAY, NULL);
+            if (e.state != GP100_LOOPER_PLAYING || e.recorded_samples != frames * channels ||
+                e.playback_position != (total - frames) * channels) return 7;
+            gp100_looper_handle_event(&e, GP100_LOOPER_CLEAR, NULL);
+            gp100_looper_drum_clock(&e, 0, 0, 120, 234375);
+            gp100_looper_handle_event(&e, GP100_LOOPER_RECORD_OR_OVERDUB, NULL);
+            if (e.synced_loop || e.waiting_for_grid) return 8;
+        }
+    }
+    /* Select sixteenths after the beat began. The downbeat audio before
+     * the selected subdivision must stay outside the loop. */
+    if (!gp100_looper_init(&e, storage, 6000, GP100_LOOPER_PRE_EFFECTS,
+                           100, 100)) return 9;
+    gp100_looper_drum_clock(&e, 120, 0, 120, 234375);
+    for (unsigned i = 0; i < 86; ++i)
+        gp100_looper_process_factory_block(&e, block, &r);
+    gp100_looper_drum_clock(&e, 120, 30, 120, 234375);
+    block[0] = 1234;
+    gp100_looper_process_factory_block(&e, block, &r);
+    e.sync_grid = 3;
+    gp100_looper_drum_clock(&e, 120, 31, 120, 234375);
+    gp100_looper_handle_event(&e, GP100_LOOPER_RECORD_OR_OVERDUB, NULL);
+    if (e.recorded_samples != 64 || e.loop_start != 5504) return 10;
+    for (unsigned i = 0; i < 86; ++i)
+        gp100_looper_process_factory_block(&e, block, &r);
+    gp100_looper_handle_event(&e, GP100_LOOPER_PLAY, NULL);
+    if (e.state != GP100_LOOPER_PLAYING || storage[5504] != 1234 ||
+        storage[(5504 + 512) % 6000] != 1234) return 11;
+    return 0;
+}
+
 int main(void)
 {
     int result;
 
+    result = test_drum_grid();
+    if (result) {
+        fprintf(stderr, "drum grid failed: %d\n", result);
+        return result;
+    }
     result = test_post_record_play_and_clear();
     if (result != 0) {
         fprintf(stderr, "post record/play test failed: %d\n", result);

@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#define GP100_GUIDE_PAGE_COUNT 8u
+#define GP100_GUIDE_PAGE_COUNT 9u
 #define GP100_GUIDE_MAX_LINES 8u
 
 size_t gp100_guide_page_for_mode(gp100_ui_mode_t mode, bool picker_open);

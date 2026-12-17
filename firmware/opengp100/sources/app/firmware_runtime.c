@@ -31,14 +31,15 @@ static const setting_default_t common_setting_defaults[] = {
     {GP100_SETTINGS_DATA_REVISION,
      (int16_t)GP100_SETTINGS_V210_DATA_REVISION},
     {GP100_SETTINGS_TAP_SYNC_PRE, 0},
-    {GP100_SETTINGS_TAP_SYNC_WAH, 0},
-    {GP100_SETTINGS_TAP_SYNC_DISTORTION, 0},
-    {GP100_SETTINGS_TAP_SYNC_AMPLIFIER, 0},
-    {GP100_SETTINGS_TAP_SYNC_NOISE_GATE, 0},
-    {GP100_SETTINGS_TAP_SYNC_CABINET, 0},
+    /* LOOP + DRUMS menu defaults for a new install (the tap-sync words hold them). */
+    {GP100_SETTINGS_DRUM_BPM_FROM_PATCH, 1},     /* Tempo: the patch BPM */
+    {GP100_SETTINGS_LOOPER_DRUMS_OUT, 0},        /* DRUM: drums play with the loop */
+    {GP100_SETTINGS_DRUM_COUNT_IN, 1},           /* Count-in: 1 bar */
+    {GP100_SETTINGS_LOOPER_DUB_AFTER_REC, 0},    /* After rec: Play */
+    {GP100_SETTINGS_LOOPER_SYNC, 1},             /* Sync: 1/4 */
     {GP100_SETTINGS_TAP_SYNC_MODULATION, 0},
     {GP100_SETTINGS_TAP_SYNC_DELAY, 0},
-    {GP100_SETTINGS_TAP_SYNC_REVERB, 0},
+    {GP100_SETTINGS_LOOPER_DRUM_BAR, 0},         /* Drum bar: Show */
     {GP100_SETTINGS_NO_CAB_LEFT, 0},
     {GP100_SETTINGS_NO_CAB_RIGHT, 0}
 };
@@ -283,6 +284,7 @@ bool gp100_firmware_runtime_init(
             &next.chain, &next.effects, &next.output, &recall)) {
         return false;
     }
+    gp100_looper_screen_apply_settings(&next.looper, &next.settings);
     *runtime = next;
     return true;
 }

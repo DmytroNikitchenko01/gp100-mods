@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.5.1",
+      "id": "opengp100-0.5.2",
       "label": "OpenGP100",
-      "version": "0.5.1",
-      "file": "opengp100-0.5.1.sec0",
-      "sha256": "14f12c6867be21b3754809b8cd10fa9bf5e15351a008cbc4c8daec152316f16e",
-      "notes": "Full power and Auto USB modes, adjustable DSP limits saved on the pedal, a live load graph, and optional left-footswitch tap tempo. Factory preset names now appear on connection.",
+      "version": "0.5.2",
+      "file": "opengp100-0.5.2.sec0",
+      "sha256": "e8af5b3395983392d43fdcb70ee16f2d8b5917d2e75609f61a79c87deb4d773f",
+      "notes": "Looper and drums work together (count-in, 1/4 to 1/16 sync, drums follow the loop). New tuner with 12 tunings and better accuracy. Improved Save screen, undo and pedal menus, plus fixes.",
       "features": [],
       "fills": [
         {

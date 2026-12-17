@@ -31,6 +31,8 @@ typedef struct gp100_patch_editor {
     bool para_held;
     bool edit_held;
     bool replacing;
+    bool confirm_discard;         /* EXIT in Add asks before dropping the choice */
+    bool added;                   /* short confirmation until the next hint or action */
     gp100_patch_action_t action;
     gp100_patch_expression_t expression;
 
@@ -40,7 +42,7 @@ typedef struct gp100_patch_editor {
     bool preview_pending;         /* the highlighted effect is not applied yet (debounce) */
     bool preview_applied;         /* the preset currently differs from `backup` because of the preview */
     bool preview_muted;           /* Quick 3 in the effect list switched the preview off for this picker */
-    bool undo_available;          /* `backup` holds the preset from before a removal; EXIT restores it */
+    bool undo_available;          /* `backup` holds the preset from before a removal; Quick 2 restores it */
     bool undo_cleared;            /* the pending undo is for "Clear preset" (wording of the hint) */
     bool restore_clean;           /* runtime: the preset is back to its state before the picker/removal */
     bool hint_alt;                /* the second of two hints that take turns is showing */

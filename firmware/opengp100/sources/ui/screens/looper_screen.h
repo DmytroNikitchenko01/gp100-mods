@@ -3,6 +3,7 @@
 
 #include "ui/render/display_text.h"
 #include "looper/looper_engine.h"
+#include "ui/screens/loop_drums_menu.h"
 #include "storage/settings_record.h"
 #include "ui/ui_geometry.h"
 #include "ui/ui_model.h"
@@ -14,11 +15,24 @@
 extern "C" {
 #endif
 
+typedef enum gp100_looper_drum_bar {
+    GP100_LOOPER_DRUM_BAR_AUTO = 0,   /* old value, shown like Show */
+    GP100_LOOPER_DRUM_BAR_SHOW,
+    GP100_LOOPER_DRUM_BAR_HIDE
+} gp100_looper_drum_bar_t;
+
 typedef struct gp100_looper_screen_snapshot {
     const gp100_looper_engine_t *engine;
     const char *preset_name;
     uint16_t logical_preset_index;
     bool clear_feedback;
+    /* From the settings and the UI (zero = bar Auto, no tempo shown, menu closed). */
+    uint8_t drum_bar;           /* gp100_looper_drum_bar_t */
+    bool drums_on;
+    bool drums_in;              /* DRUM: the drums are part of the loop */
+    uint16_t tempo_bpm;         /* the drums' tempo, shown on the preset line (0 = none) */
+    bool tempo_from_patch;      /* orange = the patch BPM, pink = the drums' own */
+    gp100_loop_drums_menu_view_t menu;   /* the LOOP + DRUMS menu */
 } gp100_looper_screen_snapshot_t;
 
 /* Factory encoder order: Quick 1..3 followed by PARA. */
@@ -42,7 +56,8 @@ typedef enum gp100_looper_event_result {
     GP100_LOOPER_EVENT_ENGINE_ACTION,
     GP100_LOOPER_EVENT_PAIR_RELEASE_GUARDED,
     GP100_LOOPER_EVENT_DRUM_TOGGLED,
-    GP100_LOOPER_EVENT_MODE_CHANGED
+    GP100_LOOPER_EVENT_MODE_CHANGED,
+    GP100_LOOPER_EVENT_MENU_CHANGED   /* the EDIT menu opened, closed or moved: redraw only */
 } gp100_looper_event_result_t;
 
 typedef struct gp100_looper_screen_theme {
@@ -93,10 +108,28 @@ gp100_looper_event_result_t gp100_looper_screen_handle_event(
     gp100_settings_record_t *settings,
     uint16_t *logical_preset_index,
     bool *drum_enabled,
+    gp100_loop_drums_menu_t *menu,
     const gp100_event_t *event,
     bool *pair_release_guard,
     bool *clear_feedback,
     gp100_ui_mode_t *next_mode);
+
+/* Copy the stored LOOP + DRUMS options the engine needs (Sync). Call after loading or changing the settings. */
+void gp100_looper_screen_apply_settings(
+    gp100_looper_engine_t *engine,
+    const gp100_settings_record_t *settings);
+
+/* DRUM in the Looper: true while the drums are part of the loop (saved setting). */
+bool gp100_looper_drums_in(const gp100_settings_record_t *settings);
+
+/* Drums follow the loop (like a Boss looper): a new take switches them on (if they are in the
+ * loop), STOP / CLEAR / a cancelled count-in off, PLAY from stopped back on. Call after every
+ * event and when the looper state may have changed on its own. *last_state is the caller's
+ * memory (0 = nothing seen yet). Returns true when *drum_enabled changed. */
+bool gp100_looper_screen_follow_drums(const gp100_looper_engine_t *engine,
+                                      const gp100_settings_record_t *settings,
+                                      uint8_t *last_state,
+                                      bool *drum_enabled);
 
 bool gp100_looper_screen_render(
     gp100_display_canvas_t *canvas,

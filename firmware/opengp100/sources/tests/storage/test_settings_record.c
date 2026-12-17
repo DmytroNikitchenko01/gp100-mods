@@ -379,6 +379,24 @@ static int test_normalization_boundaries(void)
         expect_i16(&record, GP100_SETTINGS_LIMITER_RELEASE_DB_PER_SEC, 15)) {
         return 6;
     }
+    /* Looper menu words: Sync keeps 0..3, Drum bar 0..2, After rec 0..1. */
+    write_test_i16(&record, GP100_SETTINGS_LOOPER_SYNC, 3);
+    write_test_i16(&record, GP100_SETTINGS_LOOPER_DRUM_BAR, 2);
+    write_test_i16(&record, GP100_SETTINGS_LOOPER_DUB_AFTER_REC, 1);
+    if (gp100_settings_normalize(&record, 9u) != GP100_SETTINGS_REPAIR_NONE ||
+        expect_i16(&record, GP100_SETTINGS_LOOPER_SYNC, 3) ||
+        expect_i16(&record, GP100_SETTINGS_LOOPER_DRUM_BAR, 2)) {
+        return 7;
+    }
+    write_test_i16(&record, GP100_SETTINGS_LOOPER_SYNC, 4);
+    write_test_i16(&record, GP100_SETTINGS_LOOPER_DRUM_BAR, 3);
+    write_test_i16(&record, GP100_SETTINGS_LOOPER_DUB_AFTER_REC, 2);
+    if (gp100_settings_normalize(&record, 9u) != GP100_SETTINGS_REPAIR_TAP_SYNC ||
+        expect_i16(&record, GP100_SETTINGS_LOOPER_SYNC, 0) ||
+        expect_i16(&record, GP100_SETTINGS_LOOPER_DRUM_BAR, 0) ||
+        expect_i16(&record, GP100_SETTINGS_LOOPER_DUB_AFTER_REC, 0)) {
+        return 8;
+    }
     write_test_i16(&record, GP100_SETTINGS_DRUM_GENRE, 5);
     write_test_i16(&record, GP100_SETTINGS_DRUM_STYLE_IN_GENRE, 22);
     write_test_i16(&record, GP100_SETTINGS_DRUM_TEMPO, 250);

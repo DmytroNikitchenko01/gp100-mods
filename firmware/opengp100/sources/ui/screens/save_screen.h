@@ -20,6 +20,13 @@ typedef struct gp100_save_screen_state {
     char name[GP100_SAVE_NAME_CHARACTERS + 1u];
     uint8_t cursor;
     uint16_t destination;
+    uint16_t source;
+    bool destination_empty;
+    bool confirming;
+    bool edit_held;
+    bool notice;
+    bool failed;
+    uint32_t notice_ms;
     gp100_ui_mode_t return_mode;
 } gp100_save_screen_state_t;
 

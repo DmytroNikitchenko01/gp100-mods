@@ -194,6 +194,136 @@ static int test_validation_and_malformed_pattern(void)
     return 0;
 }
 
+static uint16_t last_trigger(const gp100_rhythm_player_t *player)
+{
+    return player->trigger_queue[(player->trigger_write + GP100_RHYTHM_TRIGGER_QUEUE_LENGTH - 1u) %
+                                 GP100_RHYTHM_TRIGGER_QUEUE_LENGTH];
+}
+
+/* Count-in: four clicks (ride bell, then hi-hat) one beat apart, then the
+ * pattern starts on the next beat, or the player reports done. Metronome
+ * styles get the ride bell as accent. */
+static int test_count_in_and_metronome_accent(void)
+{
+    static uint16_t events[GP100_RHYTHM_PATTERN_EVENTS];
+    static gp100_rhythm_pattern_t patterns[91];
+    static int16_t pcm[GP100_RHYTHM_BLOCK_SAMPLES];
+    static gp100_rhythm_sample_t samples[13];
+    gp100_rhythm_player_t player;
+    clock_log_t log = {0};
+    const gp100_rhythm_clock_t clock = {
+        clock_start, clock_stop, clock_set_tempo, clock_drain, &log
+    };
+    const uint16_t bell = (uint16_t)((11u << 8) | 110u);
+    const uint16_t hat = (uint16_t)((6u << 8) | 100u);
+
+    fill_pattern(events, UINT16_C(0xffff));
+    events[0] = UINT16_C(0x8000) | (2u << 8) | 70u;   /* factory metronome accent */
+    events[1] = 120u;
+    events[2] = UINT16_C(0x8000) | (6u << 8) | 100u;
+    events[3] = 120u;
+    for (size_t i = 0u; i < 91u; ++i) {
+        patterns[i].events = events;
+        patterns[i].event_count = GP100_RHYTHM_PATTERN_EVENTS;
+    }
+    for (size_t i = 0u; i < 13u; ++i) {
+        samples[i].pcm = pcm;
+        samples[i].block_count = 1u;
+    }
+    if (!gp100_rhythm_player_init(&player, patterns, 91u, samples, 13u, &clock) ||
+        !gp100_rhythm_player_update(&player, 0u, false, 120u) ||
+        player.pattern_ticks != 240u) {
+        return 1;
+    }
+    gp100_rhythm_player_request_count_in(&player, GP100_RHYTHM_COUNT_IN_THEN_PATTERN);
+    if (!gp100_rhythm_player_update(&player, 0u, true, 120u) ||
+        !player.pattern_is_count_in || player.count_in_beat != 1u ||
+        last_trigger(&player) != bell) {
+        return 2;
+    }
+    for (uint8_t beat = 2u; beat <= 4u; ++beat) {
+        log.pending = 120u;
+        if (!gp100_rhythm_player_update(&player, 0u, true, 120u) ||
+            player.count_in_beat != beat || last_trigger(&player) != hat) {
+            return 3;
+        }
+    }
+    log.pending = 120u;
+    if (!gp100_rhythm_player_update(&player, 0u, true, 120u) ||
+        player.pattern_is_count_in || player.count_in_beat != 0u ||
+        last_trigger(&player) != (uint16_t)((2u << 8) | 70u)) {   /* not a metronome style: unchanged */
+        return 4;
+    }
+
+    /* Count-in only (Looper recording with the drums off). */
+    player.trigger_count = 0u;
+    if (!gp100_rhythm_player_update(&player, 0u, false, 120u)) {
+        return 5;
+    }
+    gp100_rhythm_player_request_count_in(&player, GP100_RHYTHM_COUNT_IN_ONLY);
+    if (!gp100_rhythm_player_update(&player, 0u, true, 120u)) {
+        return 6;
+    }
+    for (int i = 0; i < 4; ++i) {
+        log.pending = 120u;
+        player.trigger_count = 0u;
+        if (!gp100_rhythm_player_update(&player, 0u, true, 120u)) {
+            return 7;
+        }
+    }
+    if (!player.count_in_done || player.trigger_count != 0u) {
+        return 8;
+    }
+    if (!gp100_rhythm_player_update(&player, 0u, false, 120u) || player.pattern_is_count_in) {
+        return 9;
+    }
+
+    /* Each change must preserve the remaining clicks and finish on beat 1. */
+    const char *cases[] = {"style change", "drums enabled", "drums enabled then disabled"};
+    int failures = 0;
+    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+        bool ok = gp100_rhythm_player_update(&player, 0u, false, 120u);
+        gp100_rhythm_player_request_count_in(&player, GP100_RHYTHM_COUNT_IN_ONLY);
+        ok &= gp100_rhythm_player_update(&player, 0u, true, 120u);
+        for (unsigned beat = 1u; beat <= 4u; ++beat) {
+            uint16_t style = scenario == 0 && beat >= 2u ? 90u : 0u;
+            if (beat == 2u && scenario != 0) {
+                gp100_rhythm_player_request_count_in(&player, GP100_RHYTHM_COUNT_IN_THEN_PATTERN);
+            } else if (beat == 3u && scenario == 2) {
+                gp100_rhythm_player_request_count_in(&player, GP100_RHYTHM_COUNT_IN_ONLY);
+            }
+            player.trigger_count = 0u;
+            log.pending = 120u;
+            ok &= gp100_rhythm_player_update(&player, style, true, 120u);
+            if (beat < 4u) {
+                ok &= !player.count_in_done && player.count_in_beat == beat + 1u &&
+                      player.trigger_count == 1u && last_trigger(&player) == hat;
+            }
+        }
+        if (scenario == 1) {
+            ok &= !player.pattern_is_count_in && player.trigger_count == 1u &&
+                  last_trigger(&player) == ((2u << 8) | 70u);
+        } else {
+            ok &= player.trigger_count == 0u && player.current_pattern == (scenario == 0 ? 90u : 0u);
+        }
+        if (!ok || !player.count_in_done) {
+            fprintf(stderr, "recording count-in failed after %s\n", cases[scenario]);
+            ++failures;
+        }
+    }
+    if (failures != 0) {
+        return 11;
+    }
+
+    /* A metronome style: beat 1 plays on the ride bell. */
+    if (!gp100_rhythm_player_update(&player, 90u, false, 120u) ||
+        !gp100_rhythm_player_update(&player, 90u, true, 120u) ||
+        last_trigger(&player) != bell) {
+        return 10;
+    }
+    return 0;
+}
+
 int main(void)
 {
     int result = test_sequencer_and_voice_pipeline();
@@ -211,6 +341,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "validation test failed: %d\n", result);
         return 30 + result;
+    }
+    result = test_count_in_and_metronome_accent();
+    if (result != 0) {
+        fprintf(stderr, "count-in test failed: %d\n", result);
+        return 40 + result;
     }
     return 0;
 }

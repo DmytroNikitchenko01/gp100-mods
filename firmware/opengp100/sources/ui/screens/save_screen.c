@@ -47,6 +47,7 @@ bool gp100_save_screen_init(
     gp100_preset_name(current_preset, name);
     copy_save_name(state->name, name);
     state->destination = current_logical_preset % GP100_PRESETS_PER_BANK;
+    state->source = state->destination;
     state->return_mode = GP100_UI_MODE_PLAY;
     return true;
 }
@@ -130,6 +131,7 @@ bool gp100_save_screen_select_destination(
     if (!valid_state(state)) {
         return false;
     }
+    state->destination_empty = false;
     state->destination = wrapped_index(
         (uint8_t)state->destination, step, GP100_PRESETS_PER_BANK);
     return true;
@@ -178,6 +180,18 @@ gp100_save_event_result_t gp100_save_screen_handle_event(
         !gp100_decode_ui_control_event(event, &decoded)) {
         return GP100_SAVE_EVENT_INVALID;
     }
+    if (state->confirming) {
+        if (decoded.kind != GP100_UI_CONTROL_BUTTON || decoded.action != GP100_BUTTON_RELEASE)
+            return GP100_SAVE_EVENT_UNHANDLED;
+        if (decoded.control == GP100_BUTTON_EXIT) {
+            state->confirming = false;
+            return GP100_SAVE_EVENT_STATE_CHANGED;
+        }
+        if (decoded.control != GP100_BUTTON_SAVE) return GP100_SAVE_EVENT_UNHANDLED;
+        state->confirming = false;
+        *next_mode = GP100_UI_MODE_PLAY;
+        return GP100_SAVE_EVENT_COMMIT_REQUEST;
+    }
     if (decoded.kind == GP100_UI_CONTROL_ENCODER) {
         step = decoded.action == GP100_BUTTON_PRESS ? 1 : -1;
         switch ((gp100_encoder_id_t)decoded.control) {
@@ -188,8 +202,7 @@ gp100_save_event_result_t gp100_save_screen_handle_event(
             changed = gp100_save_screen_move_cursor(state, step);
             break;
         case GP100_ENCODER_QUICK_3:
-            changed = gp100_save_screen_delete(state, step);
-            break;
+            return GP100_SAVE_EVENT_UNHANDLED;
         case GP100_ENCODER_PARA:
             changed = gp100_save_screen_select_destination(state, step);
             break;
@@ -202,9 +215,27 @@ gp100_save_event_result_t gp100_save_screen_handle_event(
     if (decoded.kind != GP100_UI_CONTROL_BUTTON) {
         return GP100_SAVE_EVENT_UNHANDLED;
     }
+    if (decoded.control == GP100_BUTTON_EDIT) {
+        if (decoded.action == GP100_BUTTON_HOLD) {
+            state->edit_held = true;
+            if (state->cursor < strlen(state->name)) {
+                memmove(state->name + state->cursor, state->name + state->cursor + 1u,
+                        strlen(state->name) - state->cursor);
+            }
+            return GP100_SAVE_EVENT_STATE_CHANGED;
+        }
+        if (decoded.action == GP100_BUTTON_RELEASE && state->edit_held) {
+            state->edit_held = false;
+            return GP100_SAVE_EVENT_UNHANDLED;
+        }
+    }
     if ((decoded.control == GP100_BUTTON_PARA ||
          decoded.control == GP100_BUTTON_SAVE) &&
         decoded.action == GP100_BUTTON_RELEASE) {
+        if (state->destination != state->source && !state->destination_empty) {
+            state->confirming = true;
+            return GP100_SAVE_EVENT_STATE_CHANGED;
+        }
         *next_mode = GP100_UI_MODE_PLAY;
         return GP100_SAVE_EVENT_COMMIT_REQUEST;
     }
@@ -292,7 +323,7 @@ bool gp100_save_screen_render(
 {
     static const int32_t panel_left[3] = {3, 57, 111};
     static const int32_t panel_center[3] = {26, 80, 134};
-    static const char *const panel_label[3] = {"Letter", "Cursor", "Delete"};
+    static const char *const panel_label[3] = {"Letter", "Cursor", "EDIT del"};
     char code[4];
     char prefix[GP100_SAVE_NAME_CHARACTERS + 1u];
     int32_t cursor_x;
@@ -312,6 +343,16 @@ bool gp100_save_screen_render(
     (void)gp100_display_fill_rect(
         canvas, 0, 0, GP100_UI_LOGICAL_WIDTH,
         GP100_UI_LOGICAL_HEIGHT, theme->background_rgb565);
+    if (state->confirming) {
+        const char *lines[] = {"Overwrite slot?", code, destination_name, "Replace with", state->name,
+                               "SAVE overwrite", "EXIT back"};
+        for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i) {
+            if (!draw_text(canvas, theme->regular_font, 80, 14 + (int32_t)i * 16, lines[i],
+                           GP100_TEXT_ALIGN_CENTER, i == 0 || i == 5 ? theme->delete_rgb565 :
+                           theme->foreground_rgb565, theme->background_rgb565)) return false;
+        }
+        return true;
+    }
     if (!draw_text(canvas, theme->large_font, 4, 3, "SAVE",
                    GP100_TEXT_ALIGN_LEFT, theme->foreground_rgb565,
                    theme->background_rgb565) ||
@@ -350,7 +391,11 @@ bool gp100_save_screen_render(
                                : theme->foreground_rgb565;
         (void)gp100_display_fill_rect(
             canvas, panel_left[index], 94, 49u, 34u, theme->panel_rgb565);
-        if (!draw_text(canvas, theme->regular_font, panel_center[index], 106,
+        if (index == 2u && !draw_text(canvas, theme->small_font, panel_center[index], 99, "Hold",
+                                      GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565,
+                                      theme->panel_rgb565)) return false;
+        if (!draw_text(canvas, index == 2u ? theme->small_font : theme->regular_font,
+                       panel_center[index], index == 2u ? 112 : 106,
                        panel_label[index], GP100_TEXT_ALIGN_CENTER,
                        label_color, theme->panel_rgb565)) {
             return false;

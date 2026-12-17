@@ -1,5 +1,7 @@
 #include "settings_record.h"
 
+#include "tuner/tuner_model.h"
+
 #include "audio/effects/dynamics/output_limiter.h"
 #include "audio/engine/audio_output.h"
 #include "preset_record.h"
@@ -254,6 +256,22 @@ static bool replace_i16(uint8_t *bytes, size_t offset, int16_t replacement)
     return true;
 }
 
+/* Tuner word: output mode (0-2) in the low byte, tuning (OpenGP100) in the high byte. */
+static bool repair_tuner_mode(uint8_t *bytes)
+{
+    const uint16_t value = read_u16_le(bytes + GP100_SETTINGS_TUNER_MODE);
+    uint16_t mode = value & 0xffu;
+    uint16_t tuning = value >> 8;
+
+    if (mode > 2u) {
+        mode = 0u;
+    }
+    if (tuning >= GP100_TUNER_TUNING_COUNT) {
+        tuning = 0u;
+    }
+    return replace_i16(bytes, GP100_SETTINGS_TUNER_MODE, (int16_t)(mode | (tuning << 8)));
+}
+
 static bool repair_i16_above(uint8_t *bytes, size_t offset,
                              int16_t maximum, int16_t replacement)
 {
@@ -391,8 +409,7 @@ uint32_t gp100_settings_normalize(
     changed = repair_i16_range(
         record->bytes, GP100_SETTINGS_TUNER_REFERENCE_HZ,
         432u, 447u, 440);
-    changed |= repair_i16_above(
-        record->bytes, GP100_SETTINGS_TUNER_MODE, 2, 0);
+    changed |= repair_tuner_mode(record->bytes);
     if (changed) {
         repairs |= GP100_SETTINGS_REPAIR_TUNER;
     }
@@ -436,7 +453,10 @@ uint32_t gp100_settings_normalize(
     }
     for (offset = GP100_SETTINGS_TAP_SYNC_PRE;
          offset <= GP100_SETTINGS_TAP_SYNC_REVERB; offset += 2u) {
-        if (repair_u16_boolean(record->bytes, offset)) {
+        const uint16_t maximum = offset == GP100_SETTINGS_LOOPER_SYNC ? 3u
+                                 : offset == GP100_SETTINGS_LOOPER_DRUM_BAR ? 2u : 1u;
+        if (read_u16_le(record->bytes + offset) > maximum &&
+            replace_i16(record->bytes, offset, 0)) {
             repairs |= GP100_SETTINGS_REPAIR_TAP_SYNC;
         }
     }

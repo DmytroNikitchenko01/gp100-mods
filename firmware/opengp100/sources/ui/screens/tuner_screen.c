@@ -1,31 +1,57 @@
 #include "tuner_screen.h"
 
 #include "ui/ui_palette.h"
+#include "ui/render/knob_ui.h"
+
+#include <stdio.h>
+#include <string.h>
 
 #include <stddef.h>
+
+/* The tuner settings word: output mode in the low byte, tuning in the high byte. */
+static bool save_tuner_word(const gp100_tuner_model_t *model,
+                            gp100_settings_record_t *settings)
+{
+    if (!gp100_settings_set_i16(
+            settings, GP100_SETTINGS_TUNER_MODE,
+            (int16_t)((uint16_t)model->output_mode | ((uint16_t)model->tuning << 8)))) {
+        return false;
+    }
+    gp100_settings_update_crc(settings);
+    return true;
+}
 
 bool gp100_tuner_screen_load_settings(
     gp100_tuner_model_t *model,
     const gp100_settings_record_t *settings)
 {
-    int16_t output_mode;
+    int16_t word;
     int16_t reference_hz;
+    int output_mode;
+    int tuning;
 
     if (model == NULL || settings == NULL ||
         !gp100_settings_get_i16(
-            settings, GP100_SETTINGS_TUNER_MODE, &output_mode) ||
+            settings, GP100_SETTINGS_TUNER_MODE, &word) ||
         !gp100_settings_get_i16(
             settings, GP100_SETTINGS_TUNER_REFERENCE_HZ,
-            &reference_hz) ||
-        output_mode < GP100_TUNER_OUTPUT_MUTE ||
-        output_mode > GP100_TUNER_OUTPUT_BYPASS ||
+            &reference_hz)) {
+        return false;
+    }
+    output_mode = (uint16_t)word & 0xffu;
+    tuning = (uint16_t)word >> 8;
+    if (output_mode > GP100_TUNER_OUTPUT_BYPASS ||
+        tuning >= (int)GP100_TUNER_TUNING_COUNT ||
         reference_hz < (int16_t)GP100_TUNER_REFERENCE_MIN_HZ ||
         reference_hz > (int16_t)GP100_TUNER_REFERENCE_MAX_HZ) {
         return false;
     }
+    model->menu_open = false;
+    model->menu_row = 0u;
     return gp100_tuner_set_output_mode(
                model, (gp100_tuner_output_mode_t)output_mode) &&
-           gp100_tuner_set_reference(model, (uint16_t)reference_hz);
+           gp100_tuner_set_reference(model, (uint16_t)reference_hz) &&
+           gp100_tuner_set_tuning(model, (uint8_t)tuning);
 }
 
 bool gp100_tuner_screen_adjust(
@@ -35,8 +61,6 @@ bool gp100_tuner_screen_adjust(
     bool increase)
 {
     int value;
-    gp100_settings_field_t field;
-    bool changed;
 
     if (model == NULL || settings == NULL) {
         return false;
@@ -50,10 +74,9 @@ bool gp100_tuner_screen_adjust(
         } else if (value > GP100_TUNER_OUTPUT_BYPASS) {
             value = GP100_TUNER_OUTPUT_BYPASS;
         }
-        changed = gp100_tuner_set_output_mode(
-            model, (gp100_tuner_output_mode_t)value);
-        field = GP100_SETTINGS_TUNER_MODE;
-        break;
+        return gp100_tuner_set_output_mode(
+                   model, (gp100_tuner_output_mode_t)value) &&
+               save_tuner_word(model, settings);
     case GP100_TUNER_SCREEN_REFERENCE_HZ:
         value = model->reference_hz;
         value += increase ? 1 : -1;
@@ -62,18 +85,16 @@ bool gp100_tuner_screen_adjust(
         } else if (value > (int)GP100_TUNER_REFERENCE_MAX_HZ) {
             value = GP100_TUNER_REFERENCE_MAX_HZ;
         }
-        changed = gp100_tuner_set_reference(model, (uint16_t)value);
-        field = GP100_SETTINGS_TUNER_REFERENCE_HZ;
-        break;
+        if (!gp100_tuner_set_reference(model, (uint16_t)value) ||
+            !gp100_settings_set_i16(
+                settings, GP100_SETTINGS_TUNER_REFERENCE_HZ, (int16_t)value)) {
+            return false;
+        }
+        gp100_settings_update_crc(settings);
+        return true;
     default:
         return false;
     }
-    if (!changed ||
-        !gp100_settings_set_i16(settings, field, (int16_t)value)) {
-        return false;
-    }
-    gp100_settings_update_crc(settings);
-    return true;
 }
 
 gp100_tuner_screen_mode_result_t
@@ -99,6 +120,74 @@ gp100_tuner_screen_handle_mode_event(
     return GP100_TUNER_SCREEN_MODE_UNHANDLED;
 }
 
+/* Step a value by one: PARA press wraps round, the knobs stop at the ends. */
+static int step_value(int value, int count, int direction, bool wrap)
+{
+    value += direction;
+    if (value < 0) {
+        return wrap ? count - 1 : 0;
+    }
+    if (value >= count) {
+        return wrap ? 0 : count - 1;
+    }
+    return value;
+}
+
+/* Change the selected menu row: PARA press = next value (wrapping), a quick knob = up or down. */
+static gp100_tuner_screen_event_result_t change_menu_row(
+    gp100_tuner_model_t *model,
+    gp100_settings_record_t *settings,
+    int direction,
+    bool wrap)
+{
+    int value;
+
+    switch (model->menu_row) {
+    case 0u:
+        value = step_value(model->tuning, (int)GP100_TUNER_TUNING_COUNT, direction, wrap);
+        if (value == model->tuning) {
+            return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
+        }
+        return gp100_tuner_set_tuning(model, (uint8_t)value) &&
+                   save_tuner_word(model, settings)
+            ? GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED
+            : GP100_TUNER_SCREEN_EVENT_INVALID;
+    case 1u:
+        if (model->tuning == GP100_TUNER_TUNING_CHROMATIC) {
+            return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
+        }
+        value = step_value(model->string_manual ? 1 : 0, 2, direction, wrap);
+        if ((value == 1) == model->string_manual) {
+            return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
+        }
+        gp100_tuner_set_string_manual(model, value == 1);
+        return GP100_TUNER_SCREEN_EVENT_VIEW_CHANGED;
+    case 2u:
+        value = step_value((int)model->output_mode, 3, direction, wrap);
+        if (value == (int)model->output_mode) {
+            return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
+        }
+        return gp100_tuner_set_output_mode(model, (gp100_tuner_output_mode_t)value) &&
+                   save_tuner_word(model, settings)
+            ? GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED
+            : GP100_TUNER_SCREEN_EVENT_INVALID;
+    default:
+        value = GP100_TUNER_REFERENCE_MIN_HZ +
+                step_value((int)model->reference_hz - (int)GP100_TUNER_REFERENCE_MIN_HZ,
+                           (int)(GP100_TUNER_REFERENCE_MAX_HZ - GP100_TUNER_REFERENCE_MIN_HZ + 1u),
+                           direction, wrap);
+        if (value == (int)model->reference_hz) {
+            return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
+        }
+        if (!gp100_tuner_set_reference(model, (uint16_t)value) ||
+            !gp100_settings_set_i16(settings, GP100_SETTINGS_TUNER_REFERENCE_HZ, (int16_t)value)) {
+            return GP100_TUNER_SCREEN_EVENT_INVALID;
+        }
+        gp100_settings_update_crc(settings);
+        return GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED;
+    }
+}
+
 gp100_tuner_screen_event_result_t
 gp100_tuner_screen_handle_event(
     gp100_tuner_model_t *model,
@@ -109,6 +198,7 @@ gp100_tuner_screen_handle_event(
     gp100_ui_control_event_t decoded;
     gp100_tuner_screen_mode_result_t mode;
     gp100_tuner_screen_control_t control;
+    const gp100_tuner_tuning_t *tuning;
 
     if (model == NULL || settings == NULL || event == NULL ||
         next_mode == NULL ||
@@ -116,6 +206,19 @@ gp100_tuner_screen_handle_event(
         return GP100_TUNER_SCREEN_EVENT_INVALID;
     }
     if (decoded.kind == GP100_UI_CONTROL_ENCODER) {
+        if (model->menu_open && decoded.control == GP100_ENCODER_PARA) {
+            if (decoded.action == GP100_BUTTON_PRESS) {
+                if (model->menu_row + 1u < GP100_TUNER_MENU_ROWS) ++model->menu_row;
+            } else if (model->menu_row > 0u) {
+                --model->menu_row;
+            }
+            return GP100_TUNER_SCREEN_EVENT_VIEW_CHANGED;
+        }
+        if (model->menu_open) {
+            /* Any quick knob changes the selected row, both ways. */
+            return change_menu_row(model, settings,
+                                   decoded.action == GP100_BUTTON_PRESS ? 1 : -1, false);
+        }
         if (decoded.control == GP100_ENCODER_QUICK_1) {
             control = GP100_TUNER_SCREEN_OUTPUT_MODE;
         } else if (decoded.control == GP100_ENCODER_QUICK_3) {
@@ -129,6 +232,32 @@ gp100_tuner_screen_handle_event(
             ? GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED
             : GP100_TUNER_SCREEN_EVENT_INVALID;
     }
+    if (decoded.kind == GP100_UI_CONTROL_BUTTON &&
+        decoded.action == GP100_BUTTON_RELEASE) {
+        if (decoded.control == GP100_BUTTON_EDIT) {
+            model->menu_open = !model->menu_open;
+            return GP100_TUNER_SCREEN_EVENT_VIEW_CHANGED;
+        }
+        if (model->menu_open) {
+            if (decoded.control == GP100_BUTTON_PARA) {
+                return change_menu_row(model, settings, 1, true);
+            }
+            if (decoded.control == GP100_BUTTON_EXIT) {
+                model->menu_open = false;
+                return GP100_TUNER_SCREEN_EVENT_VIEW_CHANGED;
+            }
+            return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
+        }
+        tuning = gp100_tuner_tuning(model->tuning);
+        if ((decoded.control == GP100_BUTTON_FOOTSWITCH_MINUS ||
+             decoded.control == GP100_BUTTON_FOOTSWITCH_PLUS) &&
+            tuning != NULL && tuning->string_count != 0u) {
+            return gp100_tuner_step_string(
+                       model, decoded.control == GP100_BUTTON_FOOTSWITCH_MINUS ? -1 : 1)
+                ? GP100_TUNER_SCREEN_EVENT_VIEW_CHANGED
+                : GP100_TUNER_SCREEN_EVENT_INVALID;
+        }
+    }
     mode = gp100_tuner_screen_handle_mode_event(event, next_mode);
     if (mode == GP100_TUNER_SCREEN_MODE_CHANGED) {
         return GP100_TUNER_SCREEN_EVENT_MODE_CHANGED;
@@ -139,14 +268,9 @@ gp100_tuner_screen_handle_event(
     return GP100_TUNER_SCREEN_EVENT_INVALID;
 }
 
-typedef struct tuner_point {
-    int32_t x;
-    int32_t y;
-} tuner_point_t;
-
 static const char *output_mode_name(gp100_tuner_output_mode_t mode)
 {
-    static const char *const names[] = {"MUTE", "THRU", "BYPASS"};
+    static const char *const names[] = {"Mute", "Thru", "Bypass"};
     uint32_t index = (uint32_t)mode;
 
     return index <= (uint32_t)GP100_TUNER_OUTPUT_BYPASS
@@ -175,84 +299,6 @@ bool gp100_tuner_screen_default_theme(
     return true;
 }
 
-static void draw_quad(gp100_display_canvas_t *canvas,
-                      const tuner_point_t points[4],
-                      uint16_t color,
-                      bool filled)
-{
-    if (filled) {
-        (void)gp100_display_fill_triangle(
-            canvas, points[0].x, points[0].y, points[1].x, points[1].y,
-            points[2].x, points[2].y, color);
-        (void)gp100_display_fill_triangle(
-            canvas, points[0].x, points[0].y, points[2].x, points[2].y,
-            points[3].x, points[3].y, color);
-    } else {
-        for (size_t index = 0u; index < 4u; ++index) {
-            size_t next = (index + 1u) % 4u;
-            (void)gp100_display_draw_line(
-                canvas, points[index].x, points[index].y,
-                points[next].x, points[next].y, color);
-        }
-    }
-}
-
-static void marker_points(size_t index,
-                          bool right,
-                          tuner_point_t points[4])
-{
-    int32_t inner_x = right ? 99 + (int32_t)index * 12
-                            : 61 - (int32_t)index * 12;
-    int32_t outer_x = right ? 109 + (int32_t)index * 22
-                            : 51 - (int32_t)index * 22;
-    int32_t top_inner = 42 + (int32_t)index * 4;
-    int32_t top_outer = 45 + (int32_t)index * 7;
-
-    points[0].x = inner_x;
-    points[0].y = top_inner;
-    points[1].x = outer_x;
-    points[1].y = top_outer;
-    points[2].x = outer_x;
-    points[2].y = 76;
-    points[3].x = inner_x;
-    points[3].y = 76;
-}
-
-/* GP100_UI_ASSET_REPLACEMENT: tuning indicators. */
-static void draw_markers(gp100_display_canvas_t *canvas,
-                         const gp100_tuner_reading_t *reading,
-                         const gp100_tuner_screen_theme_t *theme)
-{
-    int32_t magnitude = reading->needle_step < 0
-                            ? -(int32_t)reading->needle_step
-                            : (int32_t)reading->needle_step;
-
-    for (size_t index = 0u; index < 5u; ++index) {
-        tuner_point_t left[4];
-        tuner_point_t right[4];
-        uint16_t active = index < 3u ? theme->near_marker_rgb565
-                                     : theme->far_marker_rgb565;
-        bool left_active = reading->valid && reading->needle_step < 0 &&
-                           (int32_t)index < magnitude;
-        bool right_active = reading->valid && reading->needle_step > 0 &&
-                            (int32_t)index < magnitude;
-        bool centered = reading->valid && reading->needle_step == 0;
-
-        marker_points(index, false, left);
-        marker_points(index, true, right);
-        draw_quad(canvas, left,
-                  centered ? theme->in_tune_rgb565
-                           : (left_active ? active
-                                          : theme->foreground_rgb565),
-                  centered || left_active);
-        draw_quad(canvas, right,
-                  centered ? theme->in_tune_rgb565
-                           : (right_active ? active
-                                           : theme->foreground_rgb565),
-                  centered || right_active);
-    }
-}
-
 static bool draw_text(gp100_display_canvas_t *canvas,
                       const gp100_bitmap_font_t *font,
                       int32_t x,
@@ -272,12 +318,238 @@ static bool draw_text(gp100_display_canvas_t *canvas,
     return gp100_display_draw_text(canvas, font, x, y, text, &style);
 }
 
-static void format_reference(uint16_t reference_hz, char buffer[4])
+/* GP100_UI_ASSET_REPLACEMENT: tuner geometry and colours. */
+#define TUNER_GREEN_ZONE GP100_UI_RGB565(34, 70, 48)
+#define TUNER_METER_PIXELS_PER_CENT 1.4f
+#define TUNER_NOTE_SCALE 3
+
+static float magnitude(float value)
 {
-    buffer[0] = (char)('0' + (reference_hz / 100u) % 10u);
-    buffer[1] = (char)('0' + (reference_hz / 10u) % 10u);
-    buffer[2] = (char)('0' + reference_hz % 10u);
-    buffer[3] = '\0';
+    return value < 0.0f ? -value : value;
+}
+
+static uint16_t cents_colour(const gp100_tuner_screen_theme_t *theme, float cents)
+{
+    float size = magnitude(cents);
+
+    return size <= GP100_TUNER_IN_TUNE_CENTS ? theme->in_tune_rgb565
+         : size <= 15.0f                     ? theme->near_marker_rgb565
+                                             : theme->far_marker_rgb565;
+}
+
+/* One glyph drawn TUNER_NOTE_SCALE times bigger: a square per glyph pixel (1 bpp, MSB first). */
+static int32_t draw_big_glyph(gp100_display_canvas_t *canvas,
+                              const gp100_bitmap_font_t *font,
+                              int32_t x, int32_t y, char character,
+                              int32_t scale, uint16_t colour, bool draw)
+{
+    const gp100_bitmap_glyph_t *glyph = gp100_bitmap_font_find(font, (uint8_t)character);
+
+    if (glyph == NULL) {
+        return (int32_t)font->default_advance * scale;
+    }
+    if (draw && glyph->bitmap != NULL) {
+        for (uint8_t row = 0u; row < glyph->height; ++row) {
+            for (uint8_t column = 0u; column < glyph->width; ++column) {
+                if ((glyph->bitmap[row * glyph->row_bytes + column / 8u] >>
+                     (7u - column % 8u)) & 1u) {
+                    (void)gp100_display_fill_rect(
+                        canvas, x + (glyph->x_offset + column) * scale,
+                        y + (glyph->y_offset + row) * scale,
+                        (uint16_t)scale, (uint16_t)scale, colour);
+                }
+            }
+        }
+    }
+    return (int32_t)glyph->advance * scale;
+}
+
+/* Big note letter centred on x, '#' and octave beside it. */
+static void draw_note(gp100_display_canvas_t *canvas,
+                      const gp100_tuner_screen_theme_t *theme,
+                      int32_t center_x, int32_t y, uint8_t note_index,
+                      bool show_octave, uint16_t colour)
+{
+    char name[3];
+    int32_t width;
+    int32_t left;
+
+    gp100_tuner_note_name(note_index, name);
+    width = draw_big_glyph(canvas, theme->large_font, 0, 0, name[0], TUNER_NOTE_SCALE, colour, false);
+    left = center_x - width / 2;
+    (void)draw_big_glyph(canvas, theme->large_font, left, y, name[0], TUNER_NOTE_SCALE, colour, true);
+    if (name[1] == '#') {
+        (void)draw_text(canvas, theme->large_font, left + width + 2, y - 1, "#",
+                        GP100_TEXT_ALIGN_LEFT, colour, theme->background_rgb565);
+    }
+    if (show_octave) {
+        char octave[2] = {(char)('0' + (note_index + 4u) / 12u), '\0'};
+        (void)draw_text(canvas, theme->regular_font, left + width + 3, y + 34, octave,
+                        GP100_TEXT_ALIGN_LEFT, GP100_UI_MUTED, theme->background_rgb565);
+    }
+}
+
+/* Arrows beside the note: the left one lights when flat (tune up), the right one when sharp; both green in tune. */
+static void draw_arrows(gp100_display_canvas_t *canvas,
+                        const gp100_tuner_screen_theme_t *theme,
+                        int32_t center_y, float cents)
+{
+    const bool in_tune = magnitude(cents) <= GP100_TUNER_IN_TUNE_CENTS;
+    const uint16_t lit = cents_colour(theme, cents);
+    const uint16_t left = in_tune || cents < 0.0f ? lit : theme->control_background_rgb565;
+    const uint16_t right = in_tune || cents > 0.0f ? lit : theme->control_background_rgb565;
+
+    (void)gp100_display_fill_triangle(canvas, 37, center_y - 9, 37, center_y + 9, 46, center_y, left);
+    (void)gp100_display_fill_triangle(canvas, 123, center_y - 9, 123, center_y + 9, 114, center_y, right);
+}
+
+/* Cents scale -50..+50 over x 10..150 (ticks every 10); past the ends the needle stays at the end. */
+static void draw_meter(gp100_display_canvas_t *canvas,
+                       const gp100_tuner_screen_theme_t *theme,
+                       int32_t y, bool show_needle, float cents)
+{
+    (void)gp100_display_fill_rect(canvas, 76, y, 9u, 15u, TUNER_GREEN_ZONE);
+    (void)gp100_display_fill_rect(canvas, 10, y + 14, 141u, 1u, GP100_UI_TRACK);
+    for (int32_t mark = -50; mark <= 50; mark += 10) {
+        const int32_t x = 80 + (int32_t)((float)mark * TUNER_METER_PIXELS_PER_CENT);
+        const int32_t height = mark == 0 ? 15 : (mark == -50 || mark == 50) ? 7 : 4;
+
+        (void)gp100_display_fill_rect(canvas, x, y + 15 - height, 1u, (uint16_t)height,
+                                      mark == 0 ? theme->in_tune_rgb565 : GP100_UI_MUTED);
+    }
+    if (show_needle) {
+        const float shown = cents < -52.0f ? -52.0f : cents > 52.0f ? 52.0f : cents;
+        const int32_t x = 80 + (int32_t)(shown * TUNER_METER_PIXELS_PER_CENT +
+                                         (shown < 0.0f ? -0.5f : 0.5f));
+        const uint16_t colour = cents_colour(theme, cents);
+
+        (void)gp100_display_fill_rect(canvas, x - 1, y - 2, 3u, 19u, colour);
+        (void)gp100_display_fill_triangle(canvas, x - 4, y - 6, x + 4, y - 6, x, y - 2, colour);
+    }
+}
+
+static int rounded(float value)
+{
+    return (int)(value < 0.0f ? value - 0.5f : value + 0.5f);
+}
+
+/* "-12 cents", "0 cents". */
+static void format_cents(char *text, size_t size, float cents)
+{
+    const int value = rounded(cents);
+
+    if (value == 0) {
+        (void)snprintf(text, size, "0 cents");
+    } else {
+        (void)snprintf(text, size, "%+d cents", value);
+    }
+}
+
+/* One box per string, lowest first: the target outlined in amber, tuned strings underlined green. */
+static void draw_strings(gp100_display_canvas_t *canvas,
+                         const gp100_tuner_model_t *model,
+                         const gp100_tuner_tuning_t *tuning,
+                         const gp100_tuner_screen_theme_t *theme,
+                         int32_t y)
+{
+    const uint8_t count = tuning->string_count;
+    const int32_t pitch = 156 / count;
+    const int32_t width = pitch - 2;
+    const int32_t left = 2 + (156 - pitch * count) / 2;
+
+    for (uint8_t string = 0u; string < count; ++string) {
+        const int32_t x = left + string * pitch;
+        const bool target = string == model->reading.target_string;
+        const bool tuned = (model->tuned_mask >> string) & 1u;
+        char name[3];
+
+        gp100_tuner_note_name(tuning->notes[string], name);
+        (void)gp100_display_fill_rect(canvas, x, y, (uint16_t)width, 15u,
+                                      target ? theme->control_background_rgb565
+                                             : theme->status_background_rgb565);
+        if (target) {
+            (void)gp100_display_fill_rect(canvas, x, y, (uint16_t)width, 1u, theme->control_foreground_rgb565);
+            (void)gp100_display_fill_rect(canvas, x, y + 14, (uint16_t)width, 1u,
+                                          theme->control_foreground_rgb565);
+        }
+        if (tuned) {
+            (void)gp100_display_fill_rect(canvas, x + 2, y + 11, (uint16_t)(width - 4), 2u,
+                                          theme->in_tune_rgb565);
+        }
+        (void)draw_text(canvas, theme->regular_font, x + width / 2, y + 3, name,
+                        GP100_TEXT_ALIGN_CENTER,
+                        target ? theme->control_foreground_rgb565
+                               : tuned ? theme->in_tune_rgb565 : theme->foreground_rgb565,
+                        theme->background_rgb565);
+    }
+}
+
+/* The EDIT menu: a card over the screen like the drum menu. */
+static bool draw_menu(gp100_display_canvas_t *canvas,
+                      const gp100_tuner_model_t *model,
+                      const gp100_tuner_screen_theme_t *theme)
+{
+    static const char *const names[GP100_TUNER_MENU_ROWS] = {"Tuning", "String", "Output", "Reference"};
+    static const char *const output_help[3] = {
+        "No sound while tuning", "Effects stay on", "Dry guitar passes"};
+    const gp100_tuner_tuning_t *tuning = gp100_tuner_tuning(model->tuning);
+    const bool chromatic = tuning == NULL || tuning->string_count == 0u;
+    const uint8_t selected = model->menu_row < GP100_TUNER_MENU_ROWS ? model->menu_row : 0u;
+    char reference[16];
+    char strings[3u * GP100_TUNER_MAX_STRINGS + 1u];
+    const char *values[GP100_TUNER_MENU_ROWS];
+    const char *help;
+
+    (void)snprintf(reference, sizeof(reference), "%u Hz", (unsigned)model->reference_hz);
+    values[0] = tuning != NULL ? tuning->name : "?";
+    values[1] = chromatic ? "-" : model->string_manual ? "Manual" : "Auto";
+    values[2] = output_mode_name(model->output_mode);
+    values[3] = reference;
+    strings[0] = '\0';
+    if (!chromatic) {
+        size_t length = 0u;
+        for (uint8_t string = 0u; string < tuning->string_count; ++string) {
+            char name[3];
+            gp100_tuner_note_name(tuning->notes[string], name);
+            length += (size_t)snprintf(strings + length, sizeof(strings) - length, "%s%s",
+                                       string == 0u ? "" : " ", name);
+        }
+    }
+    switch (selected) {
+    case 0u: help = chromatic ? "Any note" : strings; break;
+    case 1u: help = chromatic ? "Pick a tuning first"
+                  : model->string_manual ? "FS - and + pick it" : "Nearest string";
+        break;
+    case 2u: help = output_help[model->output_mode <= GP100_TUNER_OUTPUT_BYPASS ? model->output_mode : 0]; break;
+    default: help = "Pitch of A"; break;
+    }
+
+    (void)gp100_display_fill_rect(canvas, 0, 14, 160u, 114u, theme->background_rgb565);
+    (void)gp100_display_fill_rect(canvas, 2, 17, 156u, 99u, theme->status_background_rgb565);
+    (void)gp100_display_fill_rect(canvas, 2, 17, 156u, 2u, GP100_UI_MODE_TUNER_COLOR);
+    for (uint8_t row = 0u; row < GP100_TUNER_MENU_ROWS; ++row) {
+        const int32_t y = 26 + (int32_t)row * 16;
+        const bool current = row == selected;
+        const uint16_t background = current ? theme->control_background_rgb565
+                                             : theme->status_background_rgb565;
+
+        if (current) {
+            (void)gp100_display_fill_rect(canvas, 5, y - 3, 150u, 14u, theme->control_background_rgb565);
+        }
+        if (values[row] == NULL ||
+            !draw_text(canvas, theme->regular_font, 9, y, names[row], GP100_TEXT_ALIGN_LEFT,
+                       current ? theme->control_foreground_rgb565 : theme->foreground_rgb565,
+                       background) ||
+            !draw_text(canvas, theme->regular_font, 151, y, values[row], GP100_TEXT_ALIGN_RIGHT,
+                       current ? theme->control_foreground_rgb565 : GP100_UI_MUTED, background)) {
+            return false;
+        }
+    }
+    return draw_text(canvas, theme->regular_font, 80, 98, help, GP100_TEXT_ALIGN_CENTER,
+                     GP100_UI_MUTED, theme->status_background_rgb565) &&
+           gp100_hint_draw(canvas, theme->regular_font, 3, 120, 154u, "Knobs +/-  [EXIT] back",
+                           theme->foreground_rgb565, theme->background_rgb565, GP100_UI_MUTED,
+                           theme->background_rgb565);
 }
 
 /* GP100_UI_ASSET_REPLACEMENT: screen composition and widget geometry. */
@@ -286,83 +558,91 @@ bool gp100_tuner_screen_render(
     const gp100_tuner_model_t *model,
     const gp100_tuner_screen_theme_t *theme)
 {
-    char reference[4];
-    char note[2];
-    const char *mode_name;
+    const gp100_tuner_reading_t *reading;
+    const gp100_tuner_tuning_t *tuning;
+    bool strings;
+    int32_t note_y;
+    int32_t meter_y;
+    char line[40];
 
     if (canvas == NULL || model == NULL || theme == NULL ||
         theme->regular_font == NULL || theme->large_font == NULL ||
         canvas->width < GP100_UI_LOGICAL_WIDTH ||
         canvas->height < GP100_UI_LOGICAL_HEIGHT ||
         model->reference_hz < GP100_TUNER_REFERENCE_MIN_HZ ||
-        model->reference_hz > GP100_TUNER_REFERENCE_MAX_HZ) {
+        model->reference_hz > GP100_TUNER_REFERENCE_MAX_HZ ||
+        output_mode_name(model->output_mode) == NULL ||
+        (tuning = gp100_tuner_tuning(model->tuning)) == NULL) {
         return false;
     }
-    mode_name = output_mode_name(model->output_mode);
-    if (mode_name == NULL) {
-        return false;
+    reading = &model->reading;
+    strings = tuning->string_count != 0u;
+    note_y = strings ? 14 : 16;
+    meter_y = strings ? 72 : 86;
+
+    (void)gp100_display_fill_rect(canvas, 0, 0, GP100_UI_LOGICAL_WIDTH,
+                                  GP100_UI_LOGICAL_HEIGHT, theme->background_rgb565);
+    if (model->menu_open) {
+        return draw_text(canvas, theme->regular_font, 4, 4, "TUNER", GP100_TEXT_ALIGN_LEFT,
+                         theme->foreground_rgb565, theme->background_rgb565) &&
+               draw_menu(canvas, model, theme);
     }
-
-    (void)gp100_display_fill_rect(
-        canvas, 0, 0, GP100_UI_LOGICAL_WIDTH,
-        GP100_UI_LOGICAL_HEIGHT, theme->background_rgb565);
-    (void)gp100_display_fill_rect(
-        canvas, 0, 92, GP100_UI_LOGICAL_WIDTH, 36u,
-        theme->status_background_rgb565);
-    if (!draw_text(canvas, theme->large_font, 80, 12, "TUNER",
-                   GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565,
-                   theme->background_rgb565)) {
-        return false;
-    }
-
-    draw_markers(canvas, &model->reading, theme);
-    (void)gp100_display_draw_line(
-        canvas, 80, 38, 80, 44, theme->foreground_rgb565);
-    (void)gp100_display_draw_line(
-        canvas, 80, 73, 80, 82, theme->foreground_rgb565);
-
-    if (model->reading.valid) {
-        note[0] = model->reading.note_letter;
-        note[1] = '\0';
-        if (!draw_text(canvas, theme->large_font, 80, 56, note,
-                       GP100_TEXT_ALIGN_CENTER,
-                       theme->foreground_rgb565,
-                       theme->background_rgb565) ||
-            (model->reading.sharp &&
-             !draw_text(canvas, theme->regular_font, 89, 49, "#",
-                        GP100_TEXT_ALIGN_LEFT,
-                        theme->foreground_rgb565,
-                        theme->background_rgb565))) {
-            return false;
+    if (strings) {
+        (void)draw_text(canvas, theme->regular_font, 4, 4, tuning->name, GP100_TEXT_ALIGN_LEFT,
+                        GP100_UI_MODE_TUNER_COLOR, theme->background_rgb565);
+        if (model->string_manual) {
+            (void)draw_text(canvas, theme->regular_font, 4 + 6 * (int32_t)strlen(tuning->name) + 6, 4,
+                            "manual", GP100_TEXT_ALIGN_LEFT, GP100_UI_MUTED, theme->background_rgb565);
         }
+    } else {
+        (void)draw_text(canvas, theme->regular_font, 4, 4, "TUNER", GP100_TEXT_ALIGN_LEFT,
+                        theme->foreground_rgb565, theme->background_rgb565);
     }
 
-    (void)gp100_display_fill_rect(
-        canvas, 3, 110, 50u, 14u, theme->control_background_rgb565);
-    (void)gp100_display_fill_rect(
-        canvas, 110, 110, 50u, 14u, theme->control_background_rgb565);
-    format_reference(model->reference_hz, reference);
-    if (!draw_text(canvas, theme->regular_font, 28, 95, "OUTPUT",
-                   GP100_TEXT_ALIGN_CENTER,
-                   theme->foreground_rgb565,
-                   theme->status_background_rgb565) ||
-        !draw_text(canvas, theme->regular_font, 135, 95, "REFERENCE",
-                   GP100_TEXT_ALIGN_CENTER,
-                   theme->foreground_rgb565,
-                   theme->status_background_rgb565) ||
-        !draw_text(canvas, theme->regular_font, 28, 113, mode_name,
-                   GP100_TEXT_ALIGN_CENTER,
-                   theme->control_foreground_rgb565,
-                   theme->control_background_rgb565) ||
-        !draw_text(canvas, theme->regular_font, 136, 113, reference,
-                   GP100_TEXT_ALIGN_RIGHT,
-                   theme->control_foreground_rgb565,
-                   theme->control_background_rgb565) ||
-        !draw_text(canvas, theme->regular_font, 139, 113, "Hz",
-                   GP100_TEXT_ALIGN_LEFT,
-                   theme->control_foreground_rgb565,
-                   theme->control_background_rgb565)) {
-        return false;
+    if (!reading->valid) {
+        if (strings) {
+            draw_note(canvas, theme, 80, note_y, reading->target_note_index, false,
+                      theme->control_background_rgb565);
+        } else {
+            (void)gp100_display_fill_rect(canvas, 65, note_y + 18, 30u, 6u,
+                                          theme->control_background_rgb565);
+        }
+        (void)draw_text(canvas, theme->regular_font, 80, meter_y - 13, "Play a string",
+                        GP100_TEXT_ALIGN_CENTER, GP100_UI_MUTED, theme->background_rgb565);
+        draw_meter(canvas, theme, meter_y, false, 0.0f);
+    } else {
+        const float cents = reading->target_cents;
+        const bool far = magnitude(cents) > 50.0f;
+
+        draw_note(canvas, theme, 80, note_y, reading->target_note_index, !strings,
+                  magnitude(cents) <= GP100_TUNER_IN_TUNE_CENTS ? theme->in_tune_rgb565
+                                                                : theme->foreground_rgb565);
+        draw_arrows(canvas, theme, note_y + 20, cents);
+        if (far) {
+            char playing[3];
+            gp100_tuner_note_name(reading->stable_note_index, playing);
+            (void)snprintf(line, sizeof(line), "Playing %s - tune %s", playing,
+                           cents > 0.0f ? "down" : "up");
+        } else {
+            format_cents(line, sizeof(line), cents);
+        }
+        (void)draw_text(canvas, theme->regular_font, 80, strings ? 57 : 62, line, GP100_TEXT_ALIGN_CENTER,
+                        far ? theme->far_marker_rgb565 : cents_colour(theme, cents),
+                        theme->background_rgb565);
+        draw_meter(canvas, theme, meter_y, true, cents);
     }
-    return true;
+
+    if (strings) {
+        draw_strings(canvas, model, tuning, theme, 100);
+        return gp100_hint_draw(canvas, theme->regular_font, 3, 119, 154u, "[FS] string  [EDIT] menu",
+                               theme->foreground_rgb565, theme->background_rgb565, GP100_UI_MUTED,
+                               theme->background_rgb565);
+    }
+    (void)snprintf(line, sizeof(line), "%s  %u Hz", output_mode_name(model->output_mode),
+                   (unsigned)model->reference_hz);
+    return draw_text(canvas, theme->regular_font, 156, 120, line, GP100_TEXT_ALIGN_RIGHT,
+                     GP100_UI_MUTED, theme->background_rgb565) &&
+           gp100_hint_draw(canvas, theme->regular_font, 3, 119, 80u, "[EDIT] menu",
+                           theme->foreground_rgb565, theme->background_rgb565, GP100_UI_MUTED,
+                           theme->background_rgb565);
 }

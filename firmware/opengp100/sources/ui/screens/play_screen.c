@@ -1094,7 +1094,10 @@ bool gp100_play_screen_render(
     (void)gp100_display_fill_rect(
         canvas, 0, 0, GP100_UI_LOGICAL_WIDTH, kTopHeight,
         theme->top_rgb565);
-    if (snapshot->unavailable_effects) {
+    if (snapshot->io_warning && !snapshot->unavailable_effects) {
+        if (!draw_text(canvas, theme->small_font, 80, 47, snapshot->io_warning,
+                       GP100_TEXT_ALIGN_CENTER, theme->accent_rgb565, theme->top_rgb565)) return false;
+    } else if (snapshot->unavailable_effects) {
         if (!draw_text(canvas, theme->small_font, 80, 47, "Unavailable FX",
                        GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565, theme->top_rgb565)) {
             return false;
@@ -1140,6 +1143,14 @@ bool gp100_play_screen_render(
         }
     } else if (!draw_stomp_mode(canvas, snapshot, theme)) {
         return false;
+    }
+    if (snapshot->save_notice) {
+        char saved[4];
+        char playing[] = "Playing P00";
+        memcpy(playing + 8, patch_code, sizeof(patch_code));
+        if (!gp100_play_screen_patch_code(snapshot->save_destination, saved) ||
+            !draw_overlay(canvas, theme, snapshot->save_failed ? GP100_UI_DANGER : theme->accent_rgb565,
+                          snapshot->save_failed ? "SAVE FAILED" : "SAVED TO", saved, playing)) return false;
     }
     if (snapshot->lock_notice) {
         if (!draw_lock_notice(canvas, theme)) {

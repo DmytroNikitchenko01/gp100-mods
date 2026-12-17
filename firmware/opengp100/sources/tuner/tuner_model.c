@@ -44,6 +44,22 @@ static const float factory_detune_thresholds[] = {
     0.972362936f, 0.972082019f, 0.971801221f, 0.971520483f,
 };
 
+/* E0 = 0: C2 20, D2 22, E2 24, G2 27, A2 29, D3 34, G3 39, B3 43, E4 48; bass E1 12, B0 7. */
+static const gp100_tuner_tuning_t tunings[GP100_TUNER_TUNING_COUNT] = {
+    {"Chromatic", 0u, {0u}},
+    {"Standard", 6u, {24u, 29u, 34u, 39u, 43u, 48u}},
+    {"Half down", 6u, {23u, 28u, 33u, 38u, 42u, 47u}},
+    {"Drop D", 6u, {22u, 29u, 34u, 39u, 43u, 48u}},
+    {"D standard", 6u, {22u, 27u, 32u, 37u, 41u, 46u}},
+    {"Drop C", 6u, {20u, 27u, 32u, 37u, 41u, 46u}},
+    {"Open G", 6u, {22u, 27u, 34u, 39u, 43u, 46u}},
+    {"Open D", 6u, {22u, 29u, 34u, 38u, 41u, 46u}},
+    {"DADGAD", 6u, {22u, 29u, 34u, 39u, 41u, 46u}},
+    {"7-string", 7u, {19u, 24u, 29u, 34u, 39u, 43u, 48u}},
+    {"Bass 4", 4u, {12u, 17u, 22u, 27u}},
+    {"Bass 5", 5u, {7u, 12u, 17u, 22u, 27u}},
+};
+
 static float absolute_value(float value)
 {
     return value < 0.0f ? -value : value;
@@ -205,19 +221,18 @@ static uint8_t closest_note(
     return GP100_TUNER_NOTE_COUNT - 1u;
 }
 
-static uint8_t update_stable_note(
-    gp100_tuner_model_t *model,
-    uint8_t current_note,
-    bool factory_window)
+/*
+ * The shown note: the first reading after a (re)start, then whichever note has
+ * at least GP100_TUNER_STABLE_VOTES readings in the history.
+ */
+static void update_stable_note(gp100_tuner_model_t *model, uint8_t current_note)
 {
     uint8_t votes[GP100_TUNER_NOTE_COUNT] = {0};
     size_t index;
     uint8_t best_note = current_note;
     uint8_t best_votes = 0u;
-    size_t window = factory_window ? GP100_TUNER_HISTORY_LENGTH
-                                   : model->history_count;
 
-    for (index = 0u; index < window; ++index) {
+    for (index = 0u; index < model->history_count; ++index) {
         ++votes[model->note_history[index]];
     }
     for (index = 0u; index < GP100_TUNER_NOTE_COUNT; ++index) {
@@ -226,30 +241,44 @@ static uint8_t update_stable_note(
             best_note = (uint8_t)index;
         }
     }
-    if ((!factory_window && model->history_count == 1u) ||
-        best_votes >= GP100_TUNER_STABLE_VOTES) {
+    if (model->history_count == 1u || best_votes >= GP100_TUNER_STABLE_VOTES) {
         model->stable_note_index = best_note;
     }
-    return factory_window && best_votes >= GP100_TUNER_STABLE_VOTES
-        ? best_note : current_note;
 }
 
-static float average_cents(const gp100_tuner_model_t *model, bool factory_window)
+/*
+ * Cents of the shown note. The history holds absolute pitch (note * 200 +
+ * half-cents), so every reading is measured against the same note here.
+ * Readings more than a semitone away (the previous string) are left out;
+ * readings either side of a note boundary keep their sign instead of
+ * cancelling out.
+ */
+static float average_cents(const gp100_tuner_model_t *model, int16_t latest_pitch)
 {
-    size_t index;
+    const int32_t base = (int32_t)model->stable_note_index * GP100_TUNER_HALF_CENTS_PER_NOTE;
     int32_t sum = 0;
+    int32_t relative;
+    size_t used = 0u;
+    size_t index;
 
     for (index = 0u; index < model->history_count; ++index) {
-        sum += model->detune_half_cents_history[index];
+        relative = (int32_t)model->pitch_half_cents_history[index] - base;
+        if (relative >= -GP100_TUNER_HALF_CENTS_PER_NOTE &&
+            relative <= GP100_TUNER_HALF_CENTS_PER_NOTE) {
+            sum += relative;
+            ++used;
+        }
     }
-    if (factory_window) {
-        /* The factory biases each signed half-cent value before dividing. */
-        int32_t half_cents = (sum + 100 * (int32_t)GP100_TUNER_HISTORY_LENGTH) /
-                             (int32_t)GP100_TUNER_HISTORY_LENGTH - 100;
-
-        return 0.5f * (float)half_cents;
+    if (used == 0u) {
+        relative = (int32_t)latest_pitch - base;
+        if (relative < -GP100_TUNER_HALF_CENTS_PER_NOTE) {
+            relative = -GP100_TUNER_HALF_CENTS_PER_NOTE;
+        } else if (relative > GP100_TUNER_HALF_CENTS_PER_NOTE) {
+            relative = GP100_TUNER_HALF_CENTS_PER_NOTE;
+        }
+        return 0.5f * (float)relative;
     }
-    return 0.5f * (float)sum / (float)model->history_count;
+    return 0.5f * (float)sum / (float)used;
 }
 
 static void update_needle(gp100_tuner_model_t *model, float cents, bool factory_window)
@@ -257,7 +286,7 @@ static void update_needle(gp100_tuner_model_t *model, float cents, bool factory_
     float units_per_cent = factory_window ? 2.0f : 1.0f;
     float change_threshold = absolute_value(cents * units_per_cent) < 8.0f ? 5.0f : 10.0f;
 
-    if ((!factory_window && !model->needle_initialized) ||
+    if (!model->needle_initialized ||
         absolute_value(model->needle_cents - cents) * units_per_cent >= change_threshold) {
         model->needle_cents = cents;
     }
@@ -265,34 +294,165 @@ static void update_needle(gp100_tuner_model_t *model, float cents, bool factory_
     model->reading.needle_step = needle_step_from_cents(model->needle_cents * units_per_cent);
 }
 
+/* Target string (nearest, or the manual choice), cents from it and the "tuned" marks. */
+static void update_target(gp100_tuner_model_t *model, unsigned samples)
+{
+    const gp100_tuner_tuning_t *tuning = gp100_tuner_tuning(model->tuning);
+    gp100_tuner_reading_t *r = &model->reading;
+    uint8_t string = 0u;
+    uint8_t index;
+
+    r->pitch_cents = (float)model->stable_note_index * 100.0f + r->cents;
+    if (tuning == NULL || tuning->string_count == 0u) {
+        r->target_note_index = model->stable_note_index;
+        r->target_string = 0u;
+        r->target_cents = r->cents;
+        return;
+    }
+    if (model->string_manual && model->manual_string < tuning->string_count) {
+        string = model->manual_string;
+    } else {
+        float best = 1.0e9f;
+        for (index = 0u; index < tuning->string_count; ++index) {
+            float distance = absolute_value(r->pitch_cents - (float)tuning->notes[index] * 100.0f);
+            if (distance < best) {
+                best = distance;
+                string = index;
+            }
+        }
+    }
+    if (string != r->target_string) {
+        model->in_tune_readings = 0u;
+    }
+    r->target_string = string;
+    r->target_note_index = tuning->notes[string];
+    r->target_cents = r->pitch_cents - (float)r->target_note_index * 100.0f;
+    if (absolute_value(r->target_cents) <= GP100_TUNER_IN_TUNE_CENTS) {
+        if (model->in_tune_readings < GP100_TUNER_TUNED_READINGS) {
+            const unsigned total = model->in_tune_readings + samples;
+            model->in_tune_readings = total < GP100_TUNER_TUNED_READINGS
+                ? (uint16_t)total : GP100_TUNER_TUNED_READINGS;
+        }
+        if (model->in_tune_readings >= GP100_TUNER_TUNED_READINGS) {
+            model->tuned_mask |= (uint8_t)(1u << string);
+        }
+    } else {
+        model->in_tune_readings = 0u;
+    }
+}
+
 static void update_reading(
     gp100_tuner_model_t *model,
     uint8_t current_note,
     int16_t half_cents,
-    bool factory_window,
+    bool factory_window, unsigned samples,
     gp100_tuner_reading_t *reading)
 {
-    size_t slot = model->history_position;
-    uint8_t octave_note;
+    const int16_t pitch = (int16_t)((int32_t)current_note * GP100_TUNER_HALF_CENTS_PER_NOTE + half_cents);
 
-    model->note_history[slot] = current_note;
-    model->detune_half_cents_history[slot] = half_cents;
-    model->history_position = (slot + 1u) % GP100_TUNER_HISTORY_LENGTH;
-    if (model->history_count < GP100_TUNER_HISTORY_LENGTH) {
-        ++model->history_count;
+    /* Weight accepted pitches by time so the history spans the same duration on bass and treble. */
+    for (unsigned i = 0; i < samples; ++i) {
+        size_t slot = model->history_position;
+        model->note_history[slot] = current_note;
+        model->pitch_half_cents_history[slot] = pitch;
+        model->history_position = (slot + 1u) % GP100_TUNER_HISTORY_LENGTH;
+        if (model->history_count < GP100_TUNER_HISTORY_LENGTH) ++model->history_count;
     }
-    octave_note = update_stable_note(model, current_note, factory_window);
+    update_stable_note(model, current_note);
     model->reading.valid = true;
     model->reading.current_note_index = current_note;
     model->reading.stable_note_index = model->stable_note_index;
     model->reading.note_letter = note_letter(model->stable_note_index);
     model->reading.sharp = note_is_sharp(model->stable_note_index);
-    model->reading.octave = note_octave(octave_note);
-    model->reading.cents = average_cents(model, factory_window);
+    model->reading.octave = note_octave(model->stable_note_index);
+    model->reading.cents = average_cents(model, pitch);
     update_needle(model, model->reading.cents, factory_window);
+    update_target(model, samples);
     if (reading != NULL) {
         *reading = model->reading;
     }
+}
+
+const gp100_tuner_tuning_t *gp100_tuner_tuning(uint8_t index)
+{
+    return index < GP100_TUNER_TUNING_COUNT ? &tunings[index] : NULL;
+}
+
+bool gp100_tuner_set_tuning(gp100_tuner_model_t *model, uint8_t index)
+{
+    if (model == NULL || index >= GP100_TUNER_TUNING_COUNT) {
+        return false;
+    }
+    model->tuning = index;
+    model->string_manual = false;
+    model->manual_string = 0u;
+    model->tuned_mask = 0u;
+    model->in_tune_readings = 0u;
+    gp100_tuner_clear_history(model);
+    model->reading.target_string = 0u;
+    if (tunings[index].string_count != 0u) {
+        model->reading.target_note_index = tunings[index].notes[0];
+    }
+    return true;
+}
+
+bool gp100_tuner_step_string(gp100_tuner_model_t *model, int direction)
+{
+    const gp100_tuner_tuning_t *tuning;
+    uint8_t count;
+    uint8_t current;
+
+    if (model == NULL || (tuning = gp100_tuner_tuning(model->tuning)) == NULL ||
+        tuning->string_count == 0u) {
+        return false;
+    }
+    count = tuning->string_count;
+    current = model->string_manual ? model->manual_string : model->reading.target_string;
+    if (current >= count) {
+        current = 0u;
+    }
+    model->manual_string = direction < 0 ? (uint8_t)((current + count - 1u) % count)
+                                         : (uint8_t)((current + 1u) % count);
+    model->string_manual = true;
+    model->in_tune_readings = 0u;
+    if (model->reading.valid) {
+        update_target(model, 0u);
+    } else {
+        model->reading.target_string = model->manual_string;
+        model->reading.target_note_index = tuning->notes[model->manual_string];
+    }
+    return true;
+}
+
+void gp100_tuner_set_string_manual(gp100_tuner_model_t *model, bool manual)
+{
+    if (model == NULL) {
+        return;
+    }
+    model->string_manual = manual;
+    model->manual_string = model->reading.target_string;
+    model->in_tune_readings = 0u;
+}
+
+void gp100_tuner_note_name(uint8_t note_index, char name[3])
+{
+    name[0] = note_letter(note_index);
+    name[1] = note_is_sharp(note_index) ? '#' : '\0';
+    name[2] = '\0';
+}
+
+void gp100_tuner_clear_history(gp100_tuner_model_t *model)
+{
+    if (model == NULL) {
+        return;
+    }
+    model->reading.valid = false;
+    model->tracked_period = 0u;
+    model->candidate_count = 0u;
+    model->in_tune_readings = 0u;
+    model->history_position = 0u;
+    model->history_count = 0u;
+    model->needle_initialized = false;
 }
 
 void gp100_tuner_reset(gp100_tuner_model_t *model)
@@ -312,7 +472,11 @@ bool gp100_tuner_set_reference(
     if (model == NULL || !reference_is_valid(reference_hz)) {
         return false;
     }
-    model->reference_hz = reference_hz;
+    if (model->reference_hz != reference_hz) {
+        gp100_tuner_clear_history(model);
+        model->tuned_mask = 0u;
+        model->reference_hz = reference_hz;
+    }
     return true;
 }
 
@@ -445,7 +609,7 @@ bool gp100_tuner_update_factory_period(
         return false;
     }
     note = closest_factory_note(model->reference_hz, normalized_period, &target);
-    update_reading(model, note, factory_half_cents(normalized_period, target), true, reading);
+    update_reading(model, note, factory_half_cents(normalized_period, target), true, 1u, reading);
     return true;
 }
 
@@ -591,6 +755,69 @@ bool gp100_tuner_update_factory_intervals(
         model, result.normalized_period, reading);
 }
 
+/* A noisy threshold crossing lengthens one cycle and shortens the next.
+ * Average the full span before trying groups of two, three or four, which
+ * can mistake that pattern for a lower note. Allow more scatter only when
+ * the mean still agrees with an already established pitch. */
+static uint32_t capture_period(const gp100_tuner_model_t *model, const uint32_t *intervals)
+{
+    if (!factory_period_in_range(model->reference_hz, intervals[0])) return 0u;
+    const uint32_t mean = sum_intervals(intervals, 0u, GP100_TUNER_FACTORY_INTERVAL_COUNT) /
+                          GP100_TUNER_FACTORY_INTERVAL_COUNT;
+    const bool tracking = unsigned_similarity(mean, model->tracked_period) >= 0.985f;
+    const float minimum = tracking ? 0.88f : 0.98f;
+    size_t i = 0u;
+    while (i < GP100_TUNER_FACTORY_INTERVAL_COUNT &&
+           unsigned_similarity(intervals[i], mean) >= minimum) ++i;
+    if (i == GP100_TUNER_FACTORY_INTERVAL_COUNT) return mean;
+
+    gp100_tuner_period_result_t result;
+    return gp100_tuner_reduce_factory_intervals(intervals, &result) ? result.normalized_period : 0u;
+}
+
+bool gp100_tuner_track_capture(gp100_tuner_model_t *model, const uint32_t *intervals,
+                               uint32_t sequence, uint32_t now_ms)
+{
+    if (!model_is_valid(model)) return false;
+    const uint32_t elapsed = now_ms - model->tracked_ms;
+    /* Edges from noise can continue indefinitely after a string goes quiet. */
+    if (model->tracked_period && elapsed >= 240u) gp100_tuner_clear_history(model);
+    if (!intervals || sequence == model->capture_sequence) return false;
+    model->capture_sequence = sequence;
+    const uint32_t period = capture_period(model, intervals);
+    if (!factory_period_in_range(model->reference_hz, period)) return false;
+
+    unsigned samples = elapsed;
+    if (!model->tracked_period || unsigned_similarity(period, model->tracked_period) < 0.985f) {
+        /* Require several fresh, mutually consistent measurements for a jump.
+         * Acquire the first note faster than a change away from a held note. */
+        if (!model->candidate_count || now_ms - model->candidate_last_ms > 60u ||
+            unsigned_similarity(period, model->candidate_period) < 0.99f) {
+            model->candidate_period = period;
+            model->candidate_start_ms = now_ms;
+            model->candidate_count = 0u;
+        }
+        model->candidate_last_ms = now_ms;
+        ++model->candidate_count;
+        const uint32_t settle_ms = model->tracked_period ? 55u : 18u;
+        if (model->candidate_count < 3u || now_ms - model->candidate_start_ms < settle_ms)
+            return false;
+        gp100_tuner_clear_history(model);
+        samples = 1u;
+    } else if (samples > 50u) {
+        /* Don't count a dropout as time spent in tune. */
+        model->in_tune_readings = 0u;
+        samples = 1u;
+    }
+    model->candidate_count = 0u;
+    model->tracked_period = period;
+    model->tracked_ms = now_ms;
+    uint32_t target;
+    const uint8_t note = closest_factory_note(model->reference_hz, period, &target);
+    update_reading(model, note, factory_half_cents(period, target), true, samples ? samples : 1u, NULL);
+    return true;
+}
+
 bool gp100_tuner_update_frequency(
     gp100_tuner_model_t *model,
     float frequency_hz,
@@ -618,6 +845,6 @@ bool gp100_tuner_update_frequency(
     cents = CENTS_PER_OCTAVE * INVERSE_LN_2 *
             natural_log_near_one(ratio);
 
-    update_reading(model, current_note, (int16_t)(2 * rounded_cents(cents)), false, reading);
+    update_reading(model, current_note, (int16_t)(2 * rounded_cents(cents)), false, 1u, reading);
     return true;
 }

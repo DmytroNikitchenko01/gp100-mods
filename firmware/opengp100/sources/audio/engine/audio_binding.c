@@ -69,6 +69,19 @@ static gp100_rhythm_settings_t s_rhythmSettings;
 static gp100_rhythm_hooks_t s_rhythmHooks;
 static int32_t s_rhythmMono[GP100_RHYTHM_BLOCK_SAMPLES];
 static gp100_looper_engine_t *s_looper;
+/* Drum menu options (written in Sync, read by the audio callback) and their callback state. */
+static bool s_drumBpmFromPatch;
+static bool s_looperDrumsIn;         /* DRUM in the Looper: the drums play with the loop */
+static bool s_drumCountIn;
+static uint16_t s_patchTempoBpm = 120u;
+static uint16_t s_drumLockedTempo;   /* tempo kept while a loop exists (BPM from patch) */
+static bool s_drumUiEnabled;         /* drums on as the UI last asked */
+static bool s_drumWaitLoop;          /* started: waiting for the loop's beat 1 */
+static bool s_looperCountIn;         /* the count-in for a recording is playing */
+static bool s_looperWrapped;         /* the loop passed its end in this block */
+static bool s_looperStartNow;        /* no count-in: the take starts with the drums' first block */
+static bool s_drumRestart;           /* stop the running drums for one block so they start from the top */
+static bool s_drumMuted;             /* drums taken out during a synced first take: silent, still counting */
 static int32_t s_looperInputPcm[GP100_AUDIO_BLOCK_SAMPLES];
 static int32_t s_looperWetPcm[GP100_AUDIO_BLOCK_SAMPLES];
 GP100_SDRAM_BSS_SECTION_ALIGN(
@@ -222,6 +235,7 @@ static bool GP100_AudioBindingProcessLooper(const float *interleavedStereo)
         s_looperWetPcm[sample] -= s_looperInputPcm[sample];
     }
     ++s_status.looper_blocks;
+    s_looperWrapped = result.loop_wrapped;
     if (result.loop_wrapped)
     {
         ++s_status.looper_wraps;
@@ -268,15 +282,155 @@ static bool GP100_AudioBindingReadAsset(
     return true;
 }
 
+/* Drum menu behaviour, once per block before the drums run: tempo from the
+ * patch (kept while a loop exists), starting on the loop's beat 1, and the
+ * count-ins (before the pattern, or before a Looper recording with the drums off). */
+static void GP100_AudioBindingDrumControl(gp100_rhythm_settings_t *rhythm)
+{
+    const bool uiEnabled = rhythm->enabled;
+    const bool loopExists = s_looper != NULL &&
+        (s_looper->recorded_samples != 0u || s_looper->state == GP100_LOOPER_RECORDING);
+    const bool loopPlaying = s_looper != NULL && s_looper->recorded_samples != 0u &&
+        (s_looper->state == GP100_LOOPER_PLAYING || s_looper->state == GP100_LOOPER_OVERDUBBING);
+
+    if (s_drumBpmFromPatch)
+    {
+        if (!loopExists || s_drumLockedTempo == 0u)
+        {
+            s_drumLockedTempo = s_patchTempoBpm;
+        }
+        rhythm->tempo_bpm = s_drumLockedTempo;
+    }
+    else
+    {
+        s_drumLockedTempo = 0u;
+    }
+
+    if (s_looperCountIn && uiEnabled != s_drumUiEnabled)
+    {
+        gp100_rhythm_player_request_count_in(&s_rhythmPlayer, uiEnabled
+            ? GP100_RHYTHM_COUNT_IN_THEN_PATTERN : GP100_RHYTHM_COUNT_IN_ONLY);
+    }
+    else if (uiEnabled && !s_drumUiEnabled)
+    {
+        if (loopPlaying)
+        {
+            /* The drums join the loop at its start; right after PLAY that is now. */
+            const size_t channels = s_looper->position == GP100_LOOPER_PRE_EFFECTS ? 1u : 2u;
+            if (s_looper->playback_position > (GP100_AUDIO_SAMPLE_RATE_HZ / 10u) * channels)
+            {
+                s_drumWaitLoop = true;
+            }
+        }
+        else if (s_drumCountIn && (s_looper == NULL || !s_looper->count_in_wait))
+        {
+            gp100_rhythm_player_request_count_in(&s_rhythmPlayer, GP100_RHYTHM_COUNT_IN_THEN_PATTERN);
+        }
+    }
+    s_drumUiEnabled = uiEnabled;
+    if (!uiEnabled)
+    {
+        s_drumWaitLoop = false;
+    }
+    if (s_drumWaitLoop)
+    {
+        if (s_looperWrapped || !loopPlaying)
+        {
+            s_drumWaitLoop = false;
+        }
+        else
+        {
+            rhythm->enabled = false;
+        }
+    }
+
+    if (s_looper != NULL && s_looper->count_in_wait)
+    {
+        if (!s_looperCountIn && !s_looperStartNow)
+        {
+            /* A new take (Boss style): the drums start from the top with it. Running drums
+             * stop for one block first; the count-in, if on, plays before them. */
+            s_drumRestart = s_rhythmPlayer.enabled && !s_rhythmPlayer.pattern_is_count_in;
+            s_rhythmPlayer.count_in_done = false;  /* a stale flag from an earlier count-in */
+            if (s_drumCountIn)
+            {
+                gp100_rhythm_player_request_count_in(&s_rhythmPlayer, s_looperDrumsIn
+                    ? GP100_RHYTHM_COUNT_IN_THEN_PATTERN : GP100_RHYTHM_COUNT_IN_ONLY);
+                s_looperCountIn = true;
+            }
+            else if (s_looperDrumsIn)
+            {
+                s_looperStartNow = true;
+            }
+            else
+            {
+                gp100_looper_count_in_done(s_looper, false);
+            }
+        }
+        if (s_looperCountIn || s_looperStartNow)
+        {
+            rhythm->enabled = !s_drumRestart;
+        }
+        s_drumRestart = false;
+    }
+    else
+    {
+        s_looperCountIn = false;                   /* done, or cancelled with a footswitch */
+        s_looperStartNow = false;
+    }
+
+    /* Drums taken out during a synced first take: keep their clock running, silently, so the
+     * take still ends on the grid. */
+    s_drumMuted = !rhythm->enabled && s_looper != NULL && s_rhythmPlayer.enabled &&
+                  s_looper->state == GP100_LOOPER_RECORDING && s_looper->synced_loop &&
+                  !s_looper->count_in_wait;
+    if (s_drumMuted)
+    {
+        rhythm->enabled = true;
+    }
+}
+
 static void GP100_AudioBindingMixOutputs(
     float *interleavedStereo,
     size_t frameCount,
     float gain)
 {
+    gp100_rhythm_settings_t rhythm = s_rhythmSettings;
+    GP100_AudioBindingDrumControl(&rhythm);
+    s_looperWrapped = false;
     const bool rhythmReady = frameCount == GP100_RHYTHM_BLOCK_SAMPLES &&
         gp100_rhythm_process_block(
-            &s_rhythmState, &s_rhythmSettings, &s_rhythmHooks,
+            &s_rhythmState, &rhythm, &s_rhythmHooks,
             s_rhythmMono, GP100_RHYTHM_BLOCK_SAMPLES);
+    if (s_looperCountIn && s_rhythmPlayer.count_in_done)
+    {
+        /* The count-in ended on this beat: record from the next block, with no pre-roll. */
+        s_looperCountIn = false;
+        gp100_looper_count_in_done(s_looper, s_rhythmPlayer.count_in_then_pattern);
+    }
+    else if (s_looperStartNow && rhythmReady && s_rhythmPlayer.enabled &&
+             !s_rhythmPlayer.pattern_is_count_in)
+    {
+        /* The pattern started from the top in this block: record from the next one. */
+        s_looperStartNow = false;
+        gp100_looper_count_in_done(s_looper, true);
+    }
+    if (s_looper != NULL)
+    {
+        const bool playing = rhythmReady && s_rhythmPlayer.enabled && !s_rhythmPlayer.pattern_is_count_in;
+        s_looper->drum_pattern_ticks = playing ? s_rhythmPlayer.pattern_ticks : 0u;
+        s_looper->drum_pattern_position = s_rhythmPlayer.pattern_position;
+        s_looper->drum_tempo = rhythm.tempo_bpm;
+        s_looper->count_in_beat = s_rhythmPlayer.count_in_beat;
+        s_looper->drum_waiting = s_drumWaitLoop;
+    }
+    if (s_looper != NULL) {
+        gp100_looper_drum_clock(s_looper,
+            rhythmReady && s_rhythmPlayer.enabled && !s_rhythmPlayer.pattern_is_count_in
+                ? s_rhythmPlayer.tempo_bpm : 0u,
+            s_rhythmPlayer.quarter_tick, GP100_RHYTHM_TICKS_PER_QUARTER,
+            GP100_RhythmClockTimerHz());
+    }
     if (!rhythmReady)
     {
         ++s_status.rhythm_errors;
@@ -289,7 +443,7 @@ static void GP100_AudioBindingMixOutputs(
     }
     if (gain != 0.0f)
     {
-        gp100_audio_mix_output(interleavedStereo, rhythmReady ? s_rhythmMono : NULL,
+        gp100_audio_mix_output(interleavedStereo, rhythmReady && !s_drumMuted ? s_rhythmMono : NULL,
                                frameCount, gain / GP100_PCM24_SCALE,
                                s_outputLeft, s_outputRight);
     }
@@ -714,8 +868,18 @@ static bool GP100_AudioBindingSyncRuntime(
     }
     gp100_output_limiter_configure(&limiterConfiguration, limiterEnabled != 0,
                                    limiterThreshold, limiterCeiling, limiterRelease, 1.0f);
+    int16_t drumFromPatch = 0;
+    int16_t drumsOut = 0;
+    int16_t drumCountIn = 0;
+    (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &drumFromPatch);
+    (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_LOOPER_DRUMS_OUT, &drumsOut);
+    (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_COUNT_IN, &drumCountIn);
     interruptMask = DisableGlobalIRQ();
     s_rhythmSettings = runtime->rhythm;
+    s_drumBpmFromPatch = drumFromPatch == 1;
+    s_looperDrumsIn = drumsOut != 1;
+    s_drumCountIn = drumCountIn == 1;
+    s_patchTempoBpm = patch.tempoBpm;
     s_usbRecordLeft = (gp100_usb_record_source_t)usbRecordLeft;
     s_usbRecordRight = (gp100_usb_record_source_t)usbRecordRight;
     if (!GP100_USB_SetAudioLevels(usbMonitorLevel, usbRecordLevel))

@@ -21,33 +21,39 @@ static const guide_page_t pages[GP100_GUIDE_PAGE_COUNT] = {
      {"In EDIT press EDIT.", "Turn PARA to browse: the",
       "effect plays while you", "scroll.",
       "{1}group  {2}effect", "{3}preview on / off",
-      "PARA keeps the effect,", "EXIT puts the old one back"}},
+      "PARA keeps. EXIT cancels.", "SAVE keeps and opens Save"}},
     {"Signal chain",
      {"Hold PARA in EDIT.", "Turn PARA: select a slot",
       "PARA on [+]: add effect", "{1}footswitch  {3}move",
       "EDIT: insert, remove, EXP", "or clear the whole preset",
-      "Change an effect in EDIT", "Hold PARA: back to EDIT"}},
+      "Adding: EXIT twice drops", "the preview. PARA keeps."}},
     {"Remove an effect",
-     {"Signal chain: EDIT, then", "Remove. EXIT right after",
-      "undoes it.", "",
+     {"Signal chain: EDIT, then", "Remove. Turn the middle",
+      "knob right away to undo.", "EXIT goes back.",
       "Global > Editing: hold", "EDIT to remove at once.",
       NULL, NULL}},
     {"Saving",
      {"Press SAVE. Choose the", "slot with PARA.",
-      "{1}letter  {2}cursor", "{3}delete",
-      "Press SAVE again to", "store it. EXIT cancels.",
-      "* = unsaved: PARA in Play", "asks before dropping it"}},
+      "{1}letter  {2}cursor", "Hold EDIT: delete letter",
+      "SAVE stores. Another used", "slot asks before writing.",
+      "SAVE confirms. EXIT backs", "out. * = unsaved changes"}},
     {"Footswitches",
      {"Global > Footswitch Mode:", "PATCH: -/+ change preset",
       "STOMP: -/+ switch effects", "(set in the signal chain",
       "with {1})", "Hold both: looper", NULL, NULL}},
     {"Drums",
-     {"DRUM: drums on / off", "Hold DRUM: drum settings",
-      "EXIT: back to playing", NULL, NULL, NULL, NULL, NULL}},
+     {"DRUM: drums on / off", "In the Looper DRUM puts",
+      "the drums in or out of", "the loop; they start and",
+      "stop with the loop.", "Hold DRUM: drum settings",
+      "EDIT: LOOP + DRUMS menu", "EXIT: back to playing"}},
     {"Knob lock",
      {"Hold PARA in Play to lock", "the knobs and buttons.",
       "Hold PARA again to unlock.", "",
-      "Footswitches still work.", NULL, NULL, NULL}}
+      "Footswitches still work.", NULL, NULL, NULL}},
+    {"Play",
+     {"PARA turn: preset", "PARA press: edit", "Hold PARA: lock / unlock",
+      "{1}Master  {2}BPM", "{3}Preset volume", "SAVE: store preset",
+      "GLOBAL: settings", "I/O: check Global > I/O"}}
 };
 
 size_t gp100_guide_page_for_mode(gp100_ui_mode_t mode, bool picker_open)
@@ -56,6 +62,7 @@ size_t gp100_guide_page_for_mode(gp100_ui_mode_t mode, bool picker_open)
         return 1u;
     }
     switch (mode) {
+    case GP100_UI_MODE_PLAY: return 8u;
     case GP100_UI_MODE_EDIT: return 1u;
     case GP100_UI_MODE_CONSTRUCT: return 2u;
     case GP100_UI_MODE_SAVE: return 4u;

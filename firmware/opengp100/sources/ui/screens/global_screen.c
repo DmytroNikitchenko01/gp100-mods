@@ -195,6 +195,7 @@ gp100_global_navigation_result_t gp100_global_controller_activate(
             controller->expression_item = GP100_EXPRESSION_VOLUME_RANGE;
             return GP100_GLOBAL_NAVIGATION_UPDATED;
         case GP100_GLOBAL_USB_AUDIO:
+        case GP100_GLOBAL_OUTPUT_LIMITER:
         case GP100_GLOBAL_IO:
             controller->page_index = (controller->page_index + 1u) % 2u;
             return GP100_GLOBAL_NAVIGATION_UPDATED;
@@ -495,9 +496,10 @@ bool gp100_global_adjust_equalizer(
 }
 
 static gp100_global_event_result_t adjust_limiter(
-    gp100_settings_record_t *settings, const gp100_ui_control_event_t *event)
+    gp100_settings_record_t *settings, const gp100_ui_control_event_t *event, size_t page)
 {
-    const struct limiter_control *control = &limiter_controls[event->control];
+    /* Page one: switch, threshold, ceiling. Page two: release. */
+    const struct limiter_control *control = &limiter_controls[page == 0u ? event->control - 1u : 2u];
     const int step = event->amount != 0u ? (int)event->amount : 1;
     int16_t value;
     if (!gp100_settings_get_i16(settings, control->field, &value)) {
@@ -864,7 +866,12 @@ gp100_global_event_result_t gp100_global_controller_handle_event(
             return GP100_GLOBAL_EVENT_UNHANDLED;
         }
         if (controller->menu_item == GP100_GLOBAL_OUTPUT_LIMITER) {
-            return adjust_limiter(settings, &decoded);
+            if (controller->page_index == 0u && decoded.control == GP100_ENCODER_QUICK_1) {
+                return set_boolean_setting(settings, GP100_SETTINGS_LIMITER_ENABLED,
+                                           decoded.action == GP100_BUTTON_PRESS)
+                    ? GP100_GLOBAL_EVENT_SETTINGS_CHANGED : GP100_GLOBAL_EVENT_UNHANDLED;
+            }
+            return adjust_limiter(settings, &decoded, controller->page_index);
         }
         if (controller->menu_item == GP100_GLOBAL_EQ) {
             adjusted = gp100_global_adjust_equalizer(
@@ -885,25 +892,6 @@ gp100_global_event_result_t gp100_global_controller_handle_event(
         return GP100_GLOBAL_EVENT_UNHANDLED;
     }
     if (decoded.control == GP100_BUTTON_PARA) {
-        if (controller->view == GP100_GLOBAL_VIEW_MENU &&
-            controller->menu_item == GP100_GLOBAL_OUTPUT_LIMITER) {
-            int16_t enabled;
-            if (!gp100_settings_get_i16(settings, GP100_SETTINGS_LIMITER_ENABLED, &enabled) ||
-                !set_boolean_setting(settings, GP100_SETTINGS_LIMITER_ENABLED, enabled == 0)) {
-                return GP100_GLOBAL_EVENT_INVALID;
-            }
-            return GP100_GLOBAL_EVENT_SETTINGS_CHANGED;
-        }
-        if (controller->view == GP100_GLOBAL_VIEW_MENU &&
-            controller->menu_item == GP100_GLOBAL_EDITING) {
-            int16_t enabled;
-            if (!gp100_settings_get_i16(settings, GP100_SETTINGS_QUICK_REMOVE, &enabled) ||
-                !gp100_global_adjust_panel_setting(settings, GP100_GLOBAL_EDITING, 0u, 1u,
-                                                   enabled == 0)) {
-                return GP100_GLOBAL_EVENT_INVALID;
-            }
-            return GP100_GLOBAL_EVENT_SETTINGS_CHANGED;
-        }
         navigation = gp100_global_controller_activate(controller);
     } else if (decoded.control == GP100_BUTTON_EXIT) {
         navigation = gp100_global_controller_exit(controller);
@@ -1080,7 +1068,7 @@ static bool fill_output_routing(gp100_global_screen_snapshot_t *snapshot,
                                 const gp100_settings_record_t *settings)
 {
     static const char *const sources[] = {
-        [GP100_OUTPUT_CHAIN_AND_DRUMS] = "Chain\n+ Drums",
+        [GP100_OUTPUT_CHAIN_AND_DRUMS] = "FX+Drum",
         [GP100_OUTPUT_CHAIN] = "Chain",
         [GP100_OUTPUT_DRUMS] = "Drums"
     };
@@ -1093,9 +1081,9 @@ static bool fill_output_routing(gp100_global_screen_snapshot_t *snapshot,
         right < GP100_OUTPUT_CHAIN_AND_DRUMS || right > GP100_OUTPUT_DRUMS) {
         return false;
     }
-    return set_control(&snapshot->controls[0], "Left Out", sources[left],
+    return set_control(&snapshot->controls[0], "Out L", sources[left],
                        (float)left, GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS) &&
-           set_control(&snapshot->controls[2], "Right Out", sources[right],
+           set_control(&snapshot->controls[2], "Out R", sources[right],
                        (float)right, GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS);
 }
 
@@ -1114,7 +1102,7 @@ static bool fill_tap(gp100_global_screen_snapshot_t *snapshot,
         int16_t value;
         if (!read_setting(settings, fields[index], &value) ||
             !set_control(&snapshot->controls[index], labels[index],
-                         value != 0 ? "OPEN" : "CLOSE",
+                         value != 0 ? "ON" : "OFF",
                          (float)(value != 0), 0.0f, 1.0f)) {
             return false;
         }
@@ -1219,7 +1207,10 @@ static bool fill_limiter(gp100_global_screen_snapshot_t *snapshot,
         return false;
     }
     snapshot->limiter_enabled = enabled != 0;
-    for (size_t index = 0u; index < GP100_GLOBAL_CONTROL_SLOTS; ++index) {
+    const bool first = snapshot->page_index == 0u;
+    if (first && !set_control(&snapshot->controls[0], "Limiter", enabled ? "ON" : "OFF",
+                              (float)enabled, 0.0f, 1.0f)) return false;
+    for (size_t index = first ? 0u : 2u; index < (first ? 2u : 3u); ++index) {
         const struct limiter_control *control = &limiter_controls[index];
         int16_t value;
         char text[12];
@@ -1235,7 +1226,7 @@ static bool fill_limiter(gp100_global_screen_snapshot_t *snapshot,
         } else {
             format_db(text, sizeof(text), value);
         }
-        if (!set_control(&snapshot->controls[index], control->label, text,
+        if (!set_control(&snapshot->controls[first ? index + 1u : 0u], control->label, text,
                          (float)value, (float)control->minimum, (float)control->maximum)) {
             return false;
         }
@@ -1260,6 +1251,7 @@ bool gp100_global_screen_snapshot_from_settings(
     memset(&next, 0, sizeof(next));
     next.selected_item = selected_item;
     next.page_count = (selected_item == GP100_GLOBAL_IO ||
+                       selected_item == GP100_GLOBAL_OUTPUT_LIMITER ||
                        selected_item == GP100_GLOBAL_USB_AUDIO)
                           ? 2u
                           : selected_item == GP100_GLOBAL_EQ ? 5u : 1u;
@@ -1315,8 +1307,8 @@ bool gp100_global_screen_snapshot_from_settings(
         break;
     case GP100_GLOBAL_EDITING:
         if (!read_setting(settings, GP100_SETTINGS_QUICK_REMOVE, &value) ||
-            !set_control(&next.controls[1], "Hold EDIT",
-                         value == 1 ? "REMOVE" : "OFF",
+            !set_control(&next.controls[1], "Remove",
+                         value == 1 ? "Hold" : "Menu",
                          (float)value, 0.0f, 1.0f)) return false;
         if (!read_setting(settings, GP100_SETTINGS_UNSAVED_WARNING_OFF, &value) ||
             !set_control(&next.controls[2], "Unsaved",
@@ -1416,7 +1408,7 @@ bool gp100_global_screen_render(
     }
     if (snapshot->page_count > 1u) {
         format_page(page, snapshot->page_index, snapshot->page_count);
-        if (!draw_text(canvas, theme->small_font, 157, 8, page,
+        if (!draw_text(canvas, theme->small_font, 108, 5, page,
                        GP100_TEXT_ALIGN_RIGHT,
                        theme->foreground_rgb565, theme->background_rgb565)) {
             return false;
@@ -1452,9 +1444,8 @@ bool gp100_global_screen_render(
     (void)gp100_display_fill_rect(
         canvas, 0, 81, GP100_UI_LOGICAL_WIDTH, 47u,
         theme->panel_rgb565);
-    const bool limiter = snapshot->selected_item == GP100_GLOBAL_OUTPUT_LIMITER;
-    if (limiter && !draw_text(canvas, theme->small_font, 157, 82,
-                              snapshot->limiter_enabled ? "PARA ON" : "PARA OFF",
+    if (snapshot->page_count > 1u && !draw_text(canvas, theme->small_font, 157, 81,
+                              "PARA next",
                               GP100_TEXT_ALIGN_RIGHT, theme->foreground_rgb565,
                               theme->panel_rgb565)) {
         return false;

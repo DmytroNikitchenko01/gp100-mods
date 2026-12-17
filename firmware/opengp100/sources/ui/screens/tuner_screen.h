@@ -42,10 +42,14 @@ typedef enum gp100_tuner_screen_event_result {
     GP100_TUNER_SCREEN_EVENT_INVALID = -1,
     GP100_TUNER_SCREEN_EVENT_UNHANDLED = 0,
     GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED,
-    GP100_TUNER_SCREEN_EVENT_MODE_CHANGED
+    GP100_TUNER_SCREEN_EVENT_MODE_CHANGED,
+    GP100_TUNER_SCREEN_EVENT_VIEW_CHANGED /* menu or string choice changed: redraw only */
 } gp100_tuner_screen_event_result_t;
 
-/* Load the two persistent tuner controls without disturbing detector history. */
+#define GP100_TUNER_MENU_ROWS 4u
+
+/* Load output mode, tuning and reference without disturbing detector history; close the menu and
+ * go back to the nearest string (called when the tuner opens). */
 bool gp100_tuner_screen_load_settings(
     gp100_tuner_model_t *model,
     const gp100_settings_record_t *settings);
@@ -63,7 +67,9 @@ gp100_tuner_screen_handle_mode_event(
     const gp100_event_t *event,
     gp100_ui_mode_t *next_mode);
 
-/* Apply one packed Tuner event to settings/model state or screen mode. */
+/* Apply one packed Tuner event: EDIT opens/closes the menu (PARA turns to a row, PARA press
+ * steps it forward, any quick knob turns it up/down, EXIT closes), FS - / FS + pick a string when a tuning is set, Quick 1 / Quick 3
+ * change output / reference, other buttons and the footswitch pair go back to Play. */
 gp100_tuner_screen_event_result_t
 gp100_tuner_screen_handle_event(
     gp100_tuner_model_t *model,

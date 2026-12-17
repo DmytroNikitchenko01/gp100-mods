@@ -61,6 +61,31 @@ typedef struct gp100_looper_engine {
     uint16_t tempo_bpm;
     bool beat_extension_enabled;
     size_t beat_extension_samples;
+    uint8_t sync_grid; /* 0 = free, 1..3 = quarter, eighth, sixteenth */
+    uint8_t active_grid;
+    uint16_t drum_bpm;
+    uint16_t grid_tick;
+    uint32_t grid_frames_q12;
+    size_t history_samples;
+    size_t eighth_start;
+    size_t sixteenth_start;
+    size_t loop_start;
+    size_t end_samples;
+    bool waiting_for_grid;
+    bool stop_at_end;
+    /* After rec: Overdub. Set by the Looper screen when the first take ends; the audio callback
+     * starts the overdub once the take has ended and its fade has run. Any event clears it. */
+    bool dub_at_end;
+    bool synced_loop;
+    /* Recording waits for the count-in or the drums' next beat 1 (set by the Looper screen,
+     * cleared by the audio callback through gp100_looper_count_in_done). */
+    bool count_in_wait;
+    /* Drum status for the screens, written by the audio callback each block. */
+    uint32_t drum_pattern_ticks;    /* one pass of the drum pattern, 0 = drums not playing */
+    uint32_t drum_pattern_position; /* ticks into the pass */
+    uint16_t drum_tempo;            /* tempo the drums play at */
+    uint8_t count_in_beat;          /* 1..4 while a count-in plays */
+    bool drum_waiting;              /* drums wait for the loop's beat 1 */
 } gp100_looper_engine_t;
 
 typedef struct gp100_looper_process_result {
@@ -70,6 +95,15 @@ typedef struct gp100_looper_process_result {
     bool state_changed;
     bool seam_smoothed;
 } gp100_looper_process_result_t;
+
+/* The wait before a new take is over (count-in done, or the drums started from the top):
+ * record from the next block. With the drums playing on and Sync set, the take is a synced
+ * one (its length snaps to the grid). */
+void gp100_looper_count_in_done(gp100_looper_engine_t *engine, bool drums_follow);
+
+void gp100_looper_drum_clock(gp100_looper_engine_t *engine, uint16_t bpm,
+                             uint16_t tick, uint16_t ticks_per_quarter,
+                             uint32_t timer_hz);
 
 bool gp100_looper_init(
     gp100_looper_engine_t *engine,

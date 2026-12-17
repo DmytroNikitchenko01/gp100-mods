@@ -57,6 +57,7 @@ class EditorWorker(QObject):
     searching = Signal(str)               # not connected yet, still trying (text for the user)
     unavailable = Signal(str)             # not connected, trying again will not help
     patchLoaded = Signal(bytes, object)   # record, status dict
+    insertFinished = Signal(int, object)  # requested position, (record, status) or None on failure
     namesLoaded = Signal(object)          # list of 99 names
     slotNameLoaded = Signal(int, str)
     applied = Signal(int, int, float)     # block id, parameter index, value the pedal applied
@@ -316,8 +317,15 @@ class EditorWorker(QObject):
 
     @Slot(int, int, int)
     def insert_block(self, position, family, algorithm):
-        if self._run(lambda: self.client.insert_block(position, family, algorithm)):
-            self._send_patch()
+        result = None
+
+        def insert():
+            nonlocal result
+            self.client.insert_block(position, family, algorithm)
+            result = self._read_patch()
+
+        self._run(insert)
+        self.insertFinished.emit(position, result)
 
     @Slot(int)
     def remove_block(self, position):

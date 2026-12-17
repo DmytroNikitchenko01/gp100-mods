@@ -262,6 +262,12 @@ int main(void)
     memcpy(ui.save.name, "Live Copy  ", 11u);
     ui.save.name[11] = '\0';
     ui.save.destination = 4u;
+    event.code = gp100_button_event_code(GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
+    if (!gp100_ui_live_handle_event(
+            &ui, &preset, &settings, &looper, &chain, &effects,
+            &output, &rhythm, 10u, 210u, &event, &result) ||
+        result.save_record_ready || !ui.save.confirming || ui.mode != GP100_UI_MODE_SAVE ||
+        (result.ui_updates & GP100_UI_UPDATE_SAVE_COMMIT) != 0u) return 31;
     event.code = gp100_button_event_code(
         GP100_BUTTON_SAVE, GP100_BUTTON_RELEASE);
     if (!gp100_ui_live_handle_event(
