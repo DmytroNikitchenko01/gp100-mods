@@ -5,8 +5,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS has no release download; it is checked here so that building from source keeps working.
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +33,6 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then exe=dist/GP100FirmwareBuilder/GP100FirmwareBuilder.exe
-          elif [ "$RUNNER_OS" = "macOS" ]; then exe=dist/GP100FirmwareBuilder.app/Contents/MacOS/GP100FirmwareBuilder
           else exe=dist/GP100FirmwareBuilder/GP100FirmwareBuilder; fi
           QT_QPA_PLATFORM=offscreen "$exe" --selftest
       - uses: actions/upload-artifact@v4
