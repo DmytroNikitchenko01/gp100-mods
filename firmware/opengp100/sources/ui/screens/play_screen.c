@@ -420,14 +420,26 @@ gp100_play_action_result_t gp100_play_tap_tempo(
         *tap_count = 1u;
     } else {
         interval_ms = event_tick - *last_tap_tick;
-        if (interval_ms > 3000u) {
+        if (interval_ms > 2000u) {
             *last_tap_tick = event_tick;
+            *tap_count = 1u; /* a pause starts a fresh run: do not blend with the old tempo */
             return GP100_PLAY_ACTION_TAP_TEMPO_ARMED;
         }
         if (interval_ms < 240u) {
             interval_ms = 240u;
         } else if (interval_ms > 1500u) {
             interval_ms = 1500u;
+        }
+        /* Smooth over the taps so far: blend with the interval of the tempo set by the previous taps
+         * (the first interval after the arming tap is used as is). */
+        if (*tap_count >= 2u) {
+            const uint32_t previous_bpm = gp100_preset_tempo_bpm(preset);
+            if (previous_bpm >= 40u) {
+                interval_ms = (interval_ms + 60000u / previous_bpm + 1u) / 2u;
+            }
+        }
+        if (*tap_count < 0xFFFFu) {
+            ++*tap_count;
         }
     }
     *last_tap_tick = event_tick;
@@ -912,12 +924,15 @@ static bool draw_controls(
     draw_control_bar(canvas, 57, (uint16_t)(snapshot->tempo_bpm - 40u),
                      210u, theme);
     draw_control_bar(canvas, 111, snapshot->preset_volume, 100u, theme);
+    /* Tap-tempo mode: the BPM label becomes "TAP" and flashes on the beat. */
+    const uint16_t bpm_fg = snapshot->tap_mode
+                                ? (snapshot->tap_flash ? GP100_UI_DANGER : theme->accent_rgb565)
+                                : theme->foreground_rgb565;
     return draw_text(canvas, theme->small_font, 25, 97, "Master",
                      GP100_TEXT_ALIGN_CENTER,
                      theme->foreground_rgb565, theme->bottom_rgb565) &&
-           draw_text(canvas, theme->small_font, 80, 97, "BPM",
-                     GP100_TEXT_ALIGN_CENTER,
-                     theme->foreground_rgb565, theme->bottom_rgb565) &&
+           draw_text(canvas, theme->small_font, 80, 97, snapshot->tap_mode ? "TAP" : "BPM",
+                     GP100_TEXT_ALIGN_CENTER, bpm_fg, theme->bottom_rgb565) &&
            draw_text(canvas, theme->small_font, 133, 97, "P-VOL",
                      GP100_TEXT_ALIGN_CENTER,
                      theme->foreground_rgb565, theme->bottom_rgb565) &&
@@ -1157,6 +1172,11 @@ bool gp100_play_screen_render(
             return false;
         }
     }
+    if (snapshot->tap_mode && !snapshot->save_notice && !snapshot->lock_notice && !snapshot->usb_notice &&
+        !draw_overlay(canvas, theme, snapshot->tap_flash ? GP100_UI_DANGER : theme->accent_rgb565,
+                      "TAP TEMPO", "tap a switch", "hold to exit")) {
+        return false;
+    }
     if (snapshot->usb_notice && !snapshot->lock_notice && !draw_usb_notice(canvas, snapshot, theme)) {
         return false;
     }
@@ -1167,5 +1187,5 @@ bool gp100_play_screen_render(
         return false;
     }
     /* The unsaved-changes box covers the controls, so it is drawn after them (never together with the lock notice). */
-    return snapshot->lock_notice || snapshot->usb_notice || !snapshot->unsaved_warning || draw_unsaved_warning(canvas, theme);
+    return snapshot->lock_notice || snapshot->usb_notice || snapshot->tap_mode || !snapshot->unsaved_warning || draw_unsaved_warning(canvas, theme);
 }

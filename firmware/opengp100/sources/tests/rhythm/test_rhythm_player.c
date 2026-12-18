@@ -324,6 +324,110 @@ static int test_count_in_and_metronome_accent(void)
     return 0;
 }
 
+/* The count-in is one bar of the selected pattern: 3/4 -> 3 quarters,
+ * 6/8 -> 6 eighths, anything without a meter -> 4 quarters. */
+static int test_count_in_follows_meter(void)
+{
+    static uint16_t events[GP100_RHYTHM_PATTERN_EVENTS];
+    static gp100_rhythm_pattern_t patterns[100];
+    static int16_t pcm[GP100_RHYTHM_BLOCK_SAMPLES];
+    static gp100_rhythm_sample_t samples[13];
+    static const struct { uint16_t pattern; uint8_t beats; uint32_t step; } cases[] = {
+        {92u, 3u, 120u}, {97u, 6u, 60u}, {99u, 9u, 60u}, {93u, 4u, 120u}, {5u, 4u, 120u},
+    };
+    gp100_rhythm_player_t player;
+    clock_log_t log = {0};
+    const gp100_rhythm_clock_t clock = {
+        clock_start, clock_stop, clock_set_tempo, clock_drain, &log
+    };
+
+    fill_pattern(events, UINT16_C(0xffff));
+    events[0] = UINT16_C(0x8000) | (6u << 8) | 100u;
+    events[1] = 120u;
+    for (size_t i = 0u; i < 100u; ++i) {
+        patterns[i].events = events;
+        patterns[i].event_count = GP100_RHYTHM_PATTERN_EVENTS;
+    }
+    for (size_t i = 0u; i < 13u; ++i) {
+        samples[i].pcm = pcm;
+        samples[i].block_count = 1u;
+    }
+    if (!gp100_rhythm_player_init(&player, patterns, 100u, samples, 13u, &clock)) {
+        return 1;
+    }
+    player.meters = gp100_rhythm_factory_meters;
+    gp100_rhythm_player_reset(&player);
+    if (player.meters != gp100_rhythm_factory_meters) {
+        return 2;
+    }
+    for (size_t c = 0u; c < sizeof(cases) / sizeof(cases[0]); ++c) {
+        if (!gp100_rhythm_player_update(&player, cases[c].pattern, false, 120u)) {
+            return 3;
+        }
+        gp100_rhythm_player_request_count_in(&player, GP100_RHYTHM_COUNT_IN_ONLY);
+        log.pending = 0u;
+        if (!gp100_rhythm_player_update(&player, cases[c].pattern, true, 120u) ||
+            player.count_in_beats != cases[c].beats || player.count_in_beat != 1u) {
+            return 4;
+        }
+        for (uint8_t beat = 2u; beat <= cases[c].beats; ++beat) {
+            log.pending = cases[c].step - 1u;   /* one tick short: still on the beat before */
+            if (!gp100_rhythm_player_update(&player, cases[c].pattern, true, 120u) ||
+                player.count_in_beat != beat - 1u) {
+                return 5;
+            }
+            log.pending = 1u;
+            if (!gp100_rhythm_player_update(&player, cases[c].pattern, true, 120u) ||
+                player.count_in_beat != beat) {
+                return 6;
+            }
+        }
+        log.pending = cases[c].step;
+        if (!gp100_rhythm_player_update(&player, cases[c].pattern, true, 120u) ||
+            !player.count_in_done) {
+            return 7;
+        }
+        if (!gp100_rhythm_player_update(&player, cases[c].pattern, false, 120u)) {
+            return 8;
+        }
+    }
+    return 0;
+}
+
+/* Frame clock: ticks follow audio frames exactly, with no drift over a long
+ * run, and hand out the previous block's ticks (none right after start). */
+static int test_frame_clock(void)
+{
+    static const uint16_t tempos[] = {120u, 113u, 97u, 250u, 10u};
+    gp100_rhythm_frame_clock_t fc;
+    gp100_rhythm_clock_t clock;
+
+    gp100_rhythm_frame_clock_bind(&fc, &clock);
+    for (size_t t = 0u; t < sizeof(tempos) / sizeof(tempos[0]); ++t) {
+        const uint64_t blocks = 41344u * 10u;   /* about ten minutes */
+        uint64_t total = 0u;
+
+        if (!clock.set_tempo_bpm(clock.context, tempos[t]) || !clock.start(clock.context) ||
+            clock.drain_pending(clock.context) != 0u) {
+            return 1;
+        }
+        for (uint64_t b = 1u; b < blocks; ++b) {
+            total += clock.drain_pending(clock.context);
+        }
+        /* Ticks of the first (blocks - 1) blocks, rounded down, exactly. */
+        if (total != (blocks - 1u) * 64u * tempos[t] * 120u / (60u * 44100u)) {
+            fprintf(stderr, "frame clock at %u BPM: %llu ticks\n", tempos[t],
+                    (unsigned long long)total);
+            return 2;
+        }
+        clock.stop(clock.context);
+        if (clock.drain_pending(clock.context) > 1u || clock.drain_pending(clock.context) != 0u) {
+            return 3;
+        }
+    }
+    return clock.set_tempo_bpm(clock.context, 9u) ? 4 : 0;
+}
+
 int main(void)
 {
     int result = test_sequencer_and_voice_pipeline();
@@ -346,6 +450,16 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "count-in test failed: %d\n", result);
         return 40 + result;
+    }
+    result = test_count_in_follows_meter();
+    if (result != 0) {
+        fprintf(stderr, "count-in meter test failed: %d\n", result);
+        return 60 + result;
+    }
+    result = test_frame_clock();
+    if (result != 0) {
+        fprintf(stderr, "frame clock test failed: %d\n", result);
+        return 50 + result;
     }
     return 0;
 }

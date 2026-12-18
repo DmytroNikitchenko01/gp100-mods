@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.5.2",
+      "id": "opengp100-0.5.3",
       "label": "OpenGP100",
-      "version": "0.5.2",
-      "file": "opengp100-0.5.2.sec0",
-      "sha256": "e8af5b3395983392d43fdcb70ee16f2d8b5917d2e75609f61a79c87deb4d773f",
-      "notes": "Looper and drums work together (count-in, 1/4 to 1/16 sync, drums follow the loop). New tuner with 12 tunings and better accuracy. Improved Save screen, undo and pedal menus, plus fixes.",
+      "version": "0.5.3",
+      "file": "opengp100-0.5.3.sec0",
+      "sha256": "c2354bdb660e434e488ce4c311c07ce0ad9897d1a893b8b2b1bde9457a6f59d3",
+      "notes": "Drums stay in sync with the looper (no drift over time). Count-in follows the drum pattern's time signature. EXIT from Drums returns to the Looper. The app shows when a newer release is available.",
       "features": [],
       "fills": [
         {

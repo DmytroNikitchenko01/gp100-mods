@@ -440,6 +440,22 @@ int main(void)
         gp100_preset_tempo_bpm(&preset) != 100u) {
         return 27;
     }
+    /* Averaging: the next tap (500 ms) is blended with the 100 BPM from the taps before: 550 ms = 109 BPM. */
+    {
+        static const uint32_t ticks[] = {6101u, 11000u, 11500u};
+        static const uint16_t expected_bpm[] = {109u, 0u, 120u};
+        for (size_t i = 0u; i < 3u; ++i) {
+            event.value = ticks[i];
+            const gp100_play_event_result_t r = gp100_play_handle_event(
+                &settings, &preset, &logical_preset, &drum_enabled,
+                &tap_tempo_enabled, &footswitch_release_pending,
+                &tap_count, &last_tap_tick, &event, &next_mode);
+            if (r != (i == 1u ? GP100_PLAY_EVENT_TAP_TEMPO_ARMED : GP100_PLAY_EVENT_TAP_TEMPO_APPLIED) ||
+                (expected_bpm[i] != 0u && gp100_preset_tempo_bpm(&preset) != expected_bpm[i])) {
+                return 40; /* after a pause the next interval must not be blended with the old tempo */
+            }
+        }
+    }
     tap_tempo_enabled = false;
     event.code = gp100_button_event_code(
         GP100_BUTTON_FOOTSWITCH_PLUS, GP100_BUTTON_HOLD);
@@ -462,7 +478,7 @@ int main(void)
             &settings, &preset, &logical_preset, &drum_enabled,
             &tap_tempo_enabled, &footswitch_release_pending,
             &tap_count, &last_tap_tick, &event, &next_mode) != GP100_PLAY_EVENT_UNHANDLED ||
-        footswitch_release_pending || last_tap_tick != 5601u) {
+        footswitch_release_pending || last_tap_tick != 11500u) {
         return 24;
     }
     /* Bug: in Stomp, holding LEFT used to start tap tempo (BPM changes) instead of switching to Patch.

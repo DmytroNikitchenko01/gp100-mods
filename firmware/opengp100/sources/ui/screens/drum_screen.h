@@ -50,7 +50,7 @@ typedef struct gp100_drum_screen_snapshot {
     bool bpm_from_patch;     /* LOOP + DRUMS Tempo: Patch */
     /* Live state, filled in by the caller (zero = nothing to show). */
     uint16_t shown_tempo;    /* BPM from patch: the tempo the drums play at */
-    uint8_t count_in_beat;   /* 1..4 while the count-in plays */
+    uint8_t count_in_beat;   /* 1..9 while the count-in plays */
     bool waiting;            /* waiting for the loop's beat 1 */
     gp100_loop_drums_menu_view_t menu;   /* the LOOP + DRUMS menu (EDIT) */
 } gp100_drum_screen_snapshot_t;

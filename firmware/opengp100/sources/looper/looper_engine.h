@@ -84,7 +84,8 @@ typedef struct gp100_looper_engine {
     uint32_t drum_pattern_ticks;    /* one pass of the drum pattern, 0 = drums not playing */
     uint32_t drum_pattern_position; /* ticks into the pass */
     uint16_t drum_tempo;            /* tempo the drums play at */
-    uint8_t count_in_beat;          /* 1..4 while a count-in plays */
+    uint8_t count_in_beat;          /* 1..count_in_beats while a count-in plays */
+    uint8_t count_in_beats;         /* clicks in the count-in (one bar of the drum pattern) */
     bool drum_waiting;              /* drums wait for the loop's beat 1 */
 } gp100_looper_engine_t;
 
@@ -102,8 +103,7 @@ typedef struct gp100_looper_process_result {
 void gp100_looper_count_in_done(gp100_looper_engine_t *engine, bool drums_follow);
 
 void gp100_looper_drum_clock(gp100_looper_engine_t *engine, uint16_t bpm,
-                             uint16_t tick, uint16_t ticks_per_quarter,
-                             uint32_t timer_hz);
+                             uint16_t tick, uint16_t ticks_per_quarter);
 
 bool gp100_looper_init(
     gp100_looper_engine_t *engine,

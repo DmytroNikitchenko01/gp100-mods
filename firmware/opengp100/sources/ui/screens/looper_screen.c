@@ -541,7 +541,7 @@ static size_t format_tenths(char *out, size_t frames, uint32_t rate)
 }
 
 /* Recording: "2.6/45s" (so far / the most this Mode can hold).
- * A loop: "1.2/3.7s" (position / length). Count-in: "2/4". */
+ * A loop: "1.2/3.7s" (position / length). Count-in: "2/4" (beat / beats in the bar). */
 static void format_time(char *out, const gp100_looper_engine_t *engine)
 {
     const uint32_t rate = engine->sample_rate_hz;
@@ -551,7 +551,8 @@ static void format_time(char *out, const gp100_looper_engine_t *engine)
     if (engine->count_in_wait) {
         out[0] = (char)('0' + (engine->count_in_beat != 0u ? engine->count_in_beat : 1u));
         out[1] = '/';
-        out[2] = '4';
+        out[2] = (char)('0' + (engine->count_in_beats >= 2u && engine->count_in_beats <= 9u
+                               ? engine->count_in_beats : 4u));
         out[3] = '\0';
         return;
     }
@@ -767,10 +768,13 @@ bool gp100_looper_screen_render(
             return false;
         }
         if (counting) {
-            /* Four beat blocks, lit up to the current beat. */
-            for (uint16_t beat = 0u; beat < 4u; ++beat) {
+            /* One block per beat of the bar, lit up to the current beat. */
+            const uint16_t beats = engine->count_in_beats >= 2u && engine->count_in_beats <= 9u
+                                       ? engine->count_in_beats : 4u;
+            const uint16_t step = (uint16_t)(kBarWidth / beats);
+            for (uint16_t beat = 0u; beat < beats; ++beat) {
                 (void)gp100_display_fill_rect(
-                    canvas, kBarX + (int32_t)beat * 32, kDrumRowY + 2, 28u, 3u,
+                    canvas, kBarX + (int32_t)beat * step, kDrumRowY + 2, (uint16_t)(step - 4u), 3u,
                     beat < engine->count_in_beat ? GP100_UI_MODE_DRUM_COLOR : theme->track_rgb565);
             }
         } else if (!hide_drum && drum_note != NULL) {

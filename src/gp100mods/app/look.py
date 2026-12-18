@@ -224,3 +224,18 @@ def app_icon() -> QIcon:
         p.end()
         icon.addPixmap(pm)
     return icon
+
+
+def update_icon() -> QIcon:
+    """Up-arrow in a circle, green: a newer release exists."""
+    pm = QPixmap(40, 40)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(2, 2)
+    p.setPen(QPen(QColor(C["ok"]), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.drawEllipse(QPointF(10, 10), 8, 8)
+    p.drawLine(QPointF(10, 14), QPointF(10, 6))
+    p.drawPolyline([QPointF(6.5, 9), QPointF(10, 5.5), QPointF(13.5, 9)])
+    p.end()
+    return QIcon(pm)

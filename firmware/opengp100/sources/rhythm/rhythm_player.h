@@ -60,7 +60,9 @@ typedef struct gp100_rhythm_player {
     uint32_t pattern_ticks;     /* length of one pass of the current pattern (0 = unknown) */
     uint32_t pattern_position;  /* ticks into the current pass */
     uint8_t count_in_request;   /* GP100_RHYTHM_COUNT_IN_*: applied when playback starts */
-    uint8_t count_in_beat;      /* 1..4 while the count-in plays, else 0 */
+    uint8_t count_in_beat;      /* 1..count_in_beats while the count-in plays, else 0 */
+    uint8_t count_in_beats;     /* clicks in the current count-in (one bar of the pattern) */
+    const uint8_t *meters;      /* per pattern: GP100_RHYTHM_METER(); NULL = 4 quarters for all */
     bool count_in_then_pattern; /* the pattern follows the count-in (else the player goes quiet) */
     bool count_in_done;         /* four clicks completed; reset on the next start */
     bool pattern_is_count_in;   /* pattern[] holds the count-in, not the selected pattern */
@@ -83,10 +85,29 @@ bool gp100_rhythm_player_init(
 
 void gp100_rhythm_player_reset(gp100_rhythm_player_t *player);
 
+/* Drum clock counted in audio frames, so the drums and the looper run on one
+ * clock and cannot drift apart. The player drains it once per audio block. */
+#define GP100_RHYTHM_SAMPLE_RATE_HZ 44100u
+typedef struct gp100_rhythm_frame_clock {
+    uint32_t remainder;  /* fraction of a tick, in 1/(60 * sample rate) */
+    uint32_t pending;    /* ticks of the block before, given out by the next drain */
+    uint16_t tempo_bpm;
+    bool running;
+} gp100_rhythm_frame_clock_t;
+
+/* Fill a player clock table that runs on the given frame clock. */
+void gp100_rhythm_frame_clock_bind(gp100_rhythm_frame_clock_t *frame_clock,
+                                   gp100_rhythm_clock_t *clock);
+
 #define GP100_RHYTHM_COUNT_IN_NONE 0u
-#define GP100_RHYTHM_COUNT_IN_THEN_PATTERN 1u /* four clicks, then the pattern */
-#define GP100_RHYTHM_COUNT_IN_ONLY 2u         /* four clicks, then quiet (count_in_done is set) */
-#define GP100_RHYTHM_COUNT_IN_BEATS 4u
+#define GP100_RHYTHM_COUNT_IN_THEN_PATTERN 1u /* one bar of clicks, then the pattern */
+#define GP100_RHYTHM_COUNT_IN_ONLY 2u         /* one bar of clicks, then quiet (count_in_done is set) */
+#define GP100_RHYTHM_COUNT_IN_MAX_BEATS 9u
+/* A pattern's bar for the count-in: number of clicks, on quarters or on eighths. */
+#define GP100_RHYTHM_METER_EIGHTHS 0x80u
+#define GP100_RHYTHM_METER(beats, eighths) ((uint8_t)((beats) | ((eighths) ? GP100_RHYTHM_METER_EIGHTHS : 0u)))
+/* The bar of each factory pattern (the patterns themselves do not say). */
+extern const uint8_t gp100_rhythm_factory_meters[100];
 /* First style of the metronome genre: these get a sharp accent on beat 1. */
 #define GP100_RHYTHM_FIRST_METRONOME_STYLE 90u
 

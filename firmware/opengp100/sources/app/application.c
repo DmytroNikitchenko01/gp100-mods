@@ -2413,6 +2413,23 @@ bool GP100_ApplicationService(void)
             (void)GP100_ApplicationRender();
         }
     }
+    if (s_runtime.ui.tap_tempo_enabled || s_runtime.ui.tap_flash)
+    {
+        /* Flash the BPM block at the tempo: lit for the first half of every beat. */
+        const uint32_t bpm = gp100_preset_tempo_bpm(&s_runtime.preset);
+        const uint32_t beat_ms = bpm >= 40u ? 60000u / bpm : 500u;
+        const bool lit = s_runtime.ui.tap_tempo_enabled &&
+                         (g_gp100_board_state.milliseconds % beat_ms) < beat_ms / 2u;
+        if (lit != s_runtime.ui.tap_flash)
+        {
+            s_runtime.ui.tap_flash = lit;
+            sawEvent = true;
+            if (s_status.display_initialized && s_runtime.ui.mode == GP100_UI_MODE_PLAY)
+            {
+                (void)GP100_ApplicationRender();
+            }
+        }
+    }
     if (s_runtime.ui.mode == GP100_UI_MODE_HARDWARE_TEST &&
         s_hardwareTestTickMs != g_gp100_board_state.milliseconds)
     {

@@ -104,6 +104,8 @@ static bool render_play(
     snapshot.usb_notice = runtime->ui.usb_notice && runtime->ui.usb_shed != 0u && !runtime->ui.lock_notice;
     snapshot.locked = runtime->ui.locked;
     snapshot.lock_notice = runtime->ui.locked && runtime->ui.lock_notice;
+    snapshot.tap_mode = runtime->ui.tap_tempo_enabled;
+    snapshot.tap_flash = runtime->ui.tap_tempo_enabled && runtime->ui.tap_flash;
     snapshot.lock_progress = runtime->ui.lock_progress;
     snapshot.lock_progress_percent = (uint8_t)(runtime->ui.lock_progress_ms >= GP100_LOCK_HOLD_MS
                                                    ? 100u

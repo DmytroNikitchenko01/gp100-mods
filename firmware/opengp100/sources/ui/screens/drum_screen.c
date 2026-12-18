@@ -576,9 +576,10 @@ bool gp100_drum_screen_render(
         canvas->height < GP100_UI_LOGICAL_HEIGHT) {
         return false;
     }
-    static const char *const counting[] = {"COUNT 1", "COUNT 2", "COUNT 3", "COUNT 4"};
-    enabled_text = snapshot->count_in_beat >= 1u && snapshot->count_in_beat <= 4u
-                       ? counting[snapshot->count_in_beat - 1u]
+    char counting[] = "COUNT 1";
+    counting[6] = (char)('0' + snapshot->count_in_beat % 10u);
+    enabled_text = snapshot->count_in_beat >= 1u && snapshot->count_in_beat <= GP100_RHYTHM_COUNT_IN_MAX_BEATS
+                       ? counting
                    : snapshot->waiting ? "WAIT"
                    : snapshot->enabled ? "ON" : "OFF";
     enabled_color = snapshot->enabled ? theme->accent_rgb565

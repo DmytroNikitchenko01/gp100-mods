@@ -79,6 +79,47 @@ static bool test_preset_reorder(gp100_preset_record_t *preset,
            memcmp(settings, &settings_before, sizeof(settings_before)) == 0;
 }
 
+/* EXIT on the Drum screen goes back to the Looper when it was opened from there
+ * (also after a trip to Save), and to Play otherwise. */
+static int test_drum_exit_returns(gp100_preset_record_t *preset,
+                                  gp100_settings_record_t *settings,
+                                  gp100_looper_engine_t *looper)
+{
+    static const gp100_ui_mode_t from[] = {GP100_UI_MODE_LOOPER, GP100_UI_MODE_PLAY};
+    gp100_ui_runtime_t runtime;
+    gp100_event_t event = {0u, 0u};
+    uint32_t updates;
+
+    for (unsigned i = 0u; i < 2u; ++i) {
+        if (!gp100_ui_runtime_init(&runtime, from[i], 0u, false, true, preset, settings)) {
+            return 1;
+        }
+        event.code = gp100_button_event_code(GP100_BUTTON_DRUM, GP100_BUTTON_HOLD);
+        if (!gp100_ui_runtime_handle_event(&runtime, preset, settings, looper, &event, &updates) ||
+            runtime.mode != GP100_UI_MODE_DRUM) {
+            return 2;
+        }
+        if (i == 0u && (!gp100_ui_runtime_set_mode(&runtime, GP100_UI_MODE_SAVE, preset, settings) ||
+                        !gp100_ui_runtime_set_mode(&runtime, GP100_UI_MODE_DRUM, preset, settings))) {
+            return 3;
+        }
+        event.code = gp100_button_event_code(GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+        if (!gp100_ui_runtime_handle_event(&runtime, preset, settings, looper, &event, &updates) ||
+            runtime.mode != (i == 0u ? GP100_UI_MODE_LOOPER : GP100_UI_MODE_PLAY)) {
+            return 4;
+        }
+    }
+    /* Looper -> Drum -> Play -> Drum: EXIT goes to Play again. */
+    if (!gp100_ui_runtime_set_mode(&runtime, GP100_UI_MODE_DRUM, preset, settings) ||
+        !gp100_ui_runtime_set_mode(&runtime, GP100_UI_MODE_PLAY, preset, settings) ||
+        !gp100_ui_runtime_set_mode(&runtime, GP100_UI_MODE_DRUM, preset, settings) ||
+        !gp100_ui_runtime_handle_event(&runtime, preset, settings, looper, &event, &updates) ||
+        runtime.mode != GP100_UI_MODE_PLAY) {
+        return 5;
+    }
+    return 0;
+}
+
 int main(void)
 {
     static int32_t looper_storage[1024];
@@ -381,6 +422,9 @@ int main(void)
     }
     if (!test_preset_reorder(&preset, &settings, &looper)) {
         return 33;
+    }
+    if (test_drum_exit_returns(&preset, &settings, &looper) != 0) {
+        return 34;
     }
     return 0;
 }

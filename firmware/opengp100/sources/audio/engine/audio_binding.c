@@ -422,14 +422,14 @@ static void GP100_AudioBindingMixOutputs(
         s_looper->drum_pattern_position = s_rhythmPlayer.pattern_position;
         s_looper->drum_tempo = rhythm.tempo_bpm;
         s_looper->count_in_beat = s_rhythmPlayer.count_in_beat;
+        s_looper->count_in_beats = s_rhythmPlayer.count_in_beats;
         s_looper->drum_waiting = s_drumWaitLoop;
     }
     if (s_looper != NULL) {
         gp100_looper_drum_clock(s_looper,
             rhythmReady && s_rhythmPlayer.enabled && !s_rhythmPlayer.pattern_is_count_in
                 ? s_rhythmPlayer.tempo_bpm : 0u,
-            s_rhythmPlayer.quarter_tick, GP100_RHYTHM_TICKS_PER_QUARTER,
-            GP100_RhythmClockTimerHz());
+            s_rhythmPlayer.quarter_tick, GP100_RHYTHM_TICKS_PER_QUARTER);
     }
     if (!rhythmReady)
     {
@@ -1058,6 +1058,7 @@ bool GP100_AudioBindingInitialize(
     {
         return false;
     }
+    s_rhythmPlayer.meters = gp100_rhythm_factory_meters;   /* count-in = one bar of the pattern */
     gp100_rhythm_reset(&s_rhythmState);
     s_rhythmHooks.update_sequencer = gp100_rhythm_player_update;
     s_rhythmHooks.render_voices = gp100_rhythm_player_render;

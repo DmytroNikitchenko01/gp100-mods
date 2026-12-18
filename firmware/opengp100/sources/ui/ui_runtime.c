@@ -39,6 +39,10 @@ bool gp100_ui_runtime_set_mode(
         break;
     case GP100_UI_MODE_DRUM:
         runtime->drum_release_guard = true;
+        /* Coming back from Save or the guide keeps where the Drum screen came from. */
+        runtime->drum_from_looper = runtime->mode == GP100_UI_MODE_LOOPER ||
+            (runtime->drum_from_looper && (runtime->mode == GP100_UI_MODE_SAVE ||
+                                           runtime->mode == GP100_UI_MODE_GLOBAL));
         break;
     case GP100_UI_MODE_TUNER:
         if (!gp100_tuner_screen_load_settings(
@@ -250,6 +254,9 @@ bool gp100_ui_runtime_handle_event(
             &runtime->loop_drums_menu, event, &next_mode);
 
         if (result == GP100_DRUM_EVENT_INVALID) return false;
+        if (result == GP100_DRUM_EVENT_MODE_CHANGED && next_mode == GP100_UI_MODE_PLAY &&
+            runtime->drum_from_looper)
+            next_mode = GP100_UI_MODE_LOOPER;   /* EXIT: back to the Looper it was opened from */
         if (result == GP100_DRUM_EVENT_SETTINGS_CHANGED) {
             gp100_looper_screen_apply_settings(looper, settings);   /* Sync, from the menu */
             next_updates |= GP100_UI_UPDATE_SETTINGS;

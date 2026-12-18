@@ -168,8 +168,10 @@ void TMR2_IRQHandler(void)
     {
         s_buttonDivider = 0u;
         ++s_buttonTick;
+        /* Stamp button events with the SysTick clock, not a count of this timer's interrupts: heavy audio
+         * interrupts delay this timer and lose counts, which made tap-tempo intervals far too short. */
         (void)gp100_scan_buttons(&s_buttonScanner, gpio1, gpio3,
-                                      s_buttonTick, GP100_ControlEmit,
+                                      g_gp100_board_state.milliseconds, GP100_ControlEmit,
                                       &s_eventQueue);
     }
 }

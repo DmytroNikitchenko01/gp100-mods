@@ -325,12 +325,12 @@ void gp100_looper_count_in_done(gp100_looper_engine_t *e, bool drums_follow)
 }
 
 /* Drum ticks are drained after the looper in each audio callback. Keep
- * the phase of the actual sequencer, independent of the patch tempo. */
+ * the phase of the actual sequencer, independent of the patch tempo. The drums
+ * count audio frames (rhythm frame clock), so the grid is exact in frames. */
 void gp100_looper_drum_clock(gp100_looper_engine_t *e, uint16_t bpm,
-                             uint16_t tick, uint16_t ticks_per_quarter,
-                             uint32_t timer_hz)
+                             uint16_t tick, uint16_t ticks_per_quarter)
 {
-    if (!e || ticks_per_quarter < 4u || !timer_hz) return;
+    if (!e || ticks_per_quarter < 4u) return;
     uint8_t grid = bpm ? e->sync_grid : 0u;
     if (bpm != e->drum_bpm || tick < e->grid_tick) {
         e->history_samples = 0u;
@@ -341,12 +341,10 @@ void gp100_looper_drum_clock(gp100_looper_engine_t *e, uint16_t bpm,
         e->active_grid = grid;
         e->drum_bpm = bpm;
         if (grid) {
-            /* Match both integer divisions in the pedal QTMR driver. */
-            uint32_t us = 60000000u / (bpm * ticks_per_quarter);
-            uint64_t counts = (uint64_t)us * timer_hz / 1000000u;
-            uint32_t ticks = ticks_per_quarter >> (grid - 1u);
-            e->grid_frames_q12 = (counts * ticks * e->sample_rate_hz * 4096u +
-                                  timer_hz / 2u) / timer_hz;
+            uint64_t ticks = ticks_per_quarter >> (grid - 1u);
+            uint64_t per_minute = (uint64_t)bpm * ticks_per_quarter;
+            e->grid_frames_q12 = (uint32_t)((ticks * 60u * e->sample_rate_hz * 4096u +
+                                             per_minute / 2u) / per_minute);
         }
     }
     if (tick != e->grid_tick && bpm) {

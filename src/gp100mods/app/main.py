@@ -6,19 +6,21 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QThreadPool, QTimer, Qt
+from PySide6.QtCore import QSize, QThreadPool, QTimer, Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from gp100mods import __version__, pedal, valeton
+from gp100mods import __version__, pedal, update_check, valeton
 from gp100mods.bundle import load_manifest
 
 from . import theme
-from .look import app_icon, help_button, nav_icon
+from .look import app_icon, help_button, nav_icon, update_icon
 from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
 from .update_page import UpdatePage
 from .widgets import Card, app_settings, label
+from .workers import Job
 
 _ARGV: list = []
 SHOW_STOCK_MODS = False        # the "Original firmware + mods" page (pages.StockPage) is hidden; True brings it back
@@ -79,6 +81,15 @@ class MainWindow(QMainWindow):
         self.change.clicked.connect(self.pick_valeton)
         sv.addWidget(self.change)
         sv.addWidget(label(f"Version {__version__}", role="small"))
+        self.update_link = QPushButton(" ")             # shown only when GitHub has a newer release (see _check_for_update)
+        self.update_link.setObjectName("updateLink")
+        self.update_link.setIcon(update_icon())
+        self.update_link.setIconSize(QSize(18, 18))
+        self.update_link.setCursor(Qt.PointingHandCursor)
+        self.update_link.setToolTip("Open the latest release on GitHub")
+        self.update_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(update_check.RELEASES_URL)))
+        self.update_link.hide()
+        sv.addWidget(self.update_link)
         outer.addWidget(side)
 
         # ---- content
@@ -124,6 +135,19 @@ class MainWindow(QMainWindow):
         self._refresh_valeton()
         self.resize(1080, 780)
         self.setMinimumSize(1040, 680)
+        self._check_for_update()
+
+    def _check_for_update(self):
+        """One quiet background check; the button appears only if there is something newer."""
+        job = Job(0, lambda _progress: update_check.latest_newer(__version__))
+        job.signals.done.connect(self._update_found)
+        self._update_job = job                           # keeps the signal object alive until it reports
+        QThreadPool.globalInstance().start(job)
+
+    def _update_found(self, _job_id, tag):
+        if tag:
+            self.update_link.setText(f" {tag} available")
+            self.update_link.show()
 
     def show_page(self, i):
         hidden = i == STOCK_PAGE and not SHOW_STOCK_MODS     # also a page remembered from an older version

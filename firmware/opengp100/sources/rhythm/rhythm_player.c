@@ -8,7 +8,7 @@
 #define RHYTHM_TRIGGER_VALUE_MASK UINT16_C(0x7fff)
 #define RHYTHM_TRIGGER_GAIN_MASK UINT16_C(0x007f)
 /* Our own control events (inside the factory's 0xf000..0xfffe control range). */
-#define RHYTHM_EVENT_COUNT_IN_BEAT UINT16_C(0xf0b0)   /* + beat number 1..4 */
+#define RHYTHM_EVENT_COUNT_IN_BEAT UINT16_C(0xf0b0)   /* + beat number 1..9 */
 #define RHYTHM_EVENT_COUNT_IN_END UINT16_C(0xf0c0)
 /* Sample slots (0-based): metronome accent and tick. 11 = ride bell (no factory
  * pattern uses it), 6 = closed hi-hat. 2 is the factory metronome accent. */
@@ -58,19 +58,52 @@ static void load_pattern(gp100_rhythm_player_t *player)
     player->pattern_is_count_in = false;
 }
 
+/* Factory patterns carry no time signature. Worked out from their length and
+ * where kick and snare fall (and the metronome names); everything else is 4/4. */
+const uint8_t gp100_rhythm_factory_meters[100] = {
+    [0] = GP100_RHYTHM_METER(3, false),   /* D&B: repeats every 3 quarters */
+    [19] = GP100_RHYTHM_METER(3, false),  /* SF3/4 */
+    [20] = GP100_RHYTHM_METER(5, false),  /* Rock5/4 */
+    [67] = GP100_RHYTHM_METER(3, false),  /* Mazurka */
+    [71] = GP100_RHYTHM_METER(6, true),   /* March 2: 6/8 */
+    [72] = GP100_RHYTHM_METER(3, false),  /* Musette */
+    [78] = GP100_RHYTHM_METER(3, false),  /* Waltz */
+    [91] = GP100_RHYTHM_METER(2, false),  /* metronome 2/4 */
+    [92] = GP100_RHYTHM_METER(3, false),
+    [94] = GP100_RHYTHM_METER(5, false),
+    [95] = GP100_RHYTHM_METER(6, false),
+    [96] = GP100_RHYTHM_METER(7, false),
+    [97] = GP100_RHYTHM_METER(6, true),   /* 6/8 */
+    [98] = GP100_RHYTHM_METER(7, true),
+    [99] = GP100_RHYTHM_METER(9, true),
+};
+
+/* One bar of the current pattern: accent on beat 1, then ticks. */
 static void load_count_in(gp100_rhythm_player_t *player)
 {
+    uint8_t meter = 0u;
     size_t n = 0u;
 
-    for (uint16_t beat = 1u; beat <= GP100_RHYTHM_COUNT_IN_BEATS; ++beat) {
+    if (player->meters != NULL && player->current_pattern < player->pattern_count &&
+        player->current_pattern < 100u) {
+        meter = player->meters[player->current_pattern];
+    }
+    uint8_t beats = (uint8_t)(meter & ~GP100_RHYTHM_METER_EIGHTHS);
+    const uint16_t step = (meter & GP100_RHYTHM_METER_EIGHTHS) != 0u
+        ? GP100_RHYTHM_TICKS_PER_QUARTER / 2u : GP100_RHYTHM_TICKS_PER_QUARTER;
+    if (beats < 2u || beats > GP100_RHYTHM_COUNT_IN_MAX_BEATS) {
+        beats = 4u;
+    }
+    for (uint16_t beat = 1u; beat <= beats; ++beat) {
         player->pattern[n++] = (uint16_t)(RHYTHM_EVENT_COUNT_IN_BEAT + beat);
         player->pattern[n++] = beat == 1u
             ? RHYTHM_TRIGGER(RHYTHM_SLOT_ACCENT, RHYTHM_ACCENT_GAIN)
             : RHYTHM_TRIGGER(RHYTHM_SLOT_TICK, RHYTHM_TICK_GAIN);
-        player->pattern[n++] = GP100_RHYTHM_TICKS_PER_QUARTER;
+        player->pattern[n++] = step;
     }
     player->pattern[n++] = RHYTHM_EVENT_COUNT_IN_END;
     player->pattern[n] = RHYTHM_EVENT_RESTART;
+    player->count_in_beats = beats;
     player->pattern_is_count_in = true;
 }
 
@@ -161,10 +194,12 @@ void gp100_rhythm_player_reset(gp100_rhythm_player_t *player)
     size_t pattern_count;
     size_t sample_count;
     gp100_rhythm_clock_t clock;
+    const uint8_t *meters;
 
     if (player == NULL) {
         return;
     }
+    meters = player->meters;
     patterns = player->patterns;
     pattern_count = player->pattern_count;
     samples = player->samples;
@@ -177,6 +212,7 @@ void gp100_rhythm_player_reset(gp100_rhythm_player_t *player)
     player->samples = samples;
     player->sample_count = sample_count;
     player->clock = clock;
+    player->meters = meters;
     player->current_pattern = UINT16_MAX;
     player->tempo_bpm = UINT16_MAX;
 }
@@ -244,7 +280,7 @@ bool gp100_rhythm_player_advance(
         }
         if (player->pattern_is_count_in) {
             if (event > RHYTHM_EVENT_COUNT_IN_BEAT &&
-                event <= RHYTHM_EVENT_COUNT_IN_BEAT + GP100_RHYTHM_COUNT_IN_BEATS) {
+                event <= RHYTHM_EVENT_COUNT_IN_BEAT + GP100_RHYTHM_COUNT_IN_MAX_BEATS) {
                 player->count_in_beat = (uint8_t)(event - RHYTHM_EVENT_COUNT_IN_BEAT);
                 continue;
             }
@@ -458,6 +494,62 @@ bool gp100_rhythm_player_render(
         }
     }
     return true;
+}
+
+#define FRAME_CLOCK_UNITS_PER_TICK (60u * GP100_RHYTHM_SAMPLE_RATE_HZ)
+
+static bool frame_clock_start(void *context)
+{
+    gp100_rhythm_frame_clock_t *fc = (gp100_rhythm_frame_clock_t *)context;
+    fc->remainder = 0u;
+    fc->pending = 0u;
+    fc->running = true;
+    return true;
+}
+
+static void frame_clock_stop(void *context)
+{
+    ((gp100_rhythm_frame_clock_t *)context)->running = false;
+}
+
+static bool frame_clock_set_tempo(void *context, uint16_t tempo_bpm)
+{
+    if (tempo_bpm < GP100_RHYTHM_MIN_TEMPO_BPM || tempo_bpm > GP100_RHYTHM_MAX_TEMPO_BPM) {
+        return false;
+    }
+    ((gp100_rhythm_frame_clock_t *)context)->tempo_bpm = tempo_bpm;
+    return true;
+}
+
+/* Like the old timer interrupt count: hand out the ticks of the previous block
+ * (none right after start), then count this block's. Exact integer phase. */
+static uint32_t frame_clock_drain(void *context)
+{
+    gp100_rhythm_frame_clock_t *fc = (gp100_rhythm_frame_clock_t *)context;
+    uint32_t ticks = fc->pending;
+
+    fc->pending = 0u;
+    if (fc->running) {
+        fc->remainder += GP100_RHYTHM_BLOCK_SAMPLES * (uint32_t)fc->tempo_bpm *
+                         GP100_RHYTHM_TICKS_PER_QUARTER;
+        fc->pending = fc->remainder / FRAME_CLOCK_UNITS_PER_TICK;
+        fc->remainder %= FRAME_CLOCK_UNITS_PER_TICK;
+    }
+    return ticks;
+}
+
+void gp100_rhythm_frame_clock_bind(gp100_rhythm_frame_clock_t *frame_clock,
+                                   gp100_rhythm_clock_t *clock)
+{
+    if (frame_clock == NULL || clock == NULL) {
+        return;
+    }
+    memset(frame_clock, 0, sizeof(*frame_clock));
+    clock->start = frame_clock_start;
+    clock->stop = frame_clock_stop;
+    clock->set_tempo_bpm = frame_clock_set_tempo;
+    clock->drain_pending = frame_clock_drain;
+    clock->context = frame_clock;
 }
 
 uint32_t gp100_rhythm_player_dropped_triggers(

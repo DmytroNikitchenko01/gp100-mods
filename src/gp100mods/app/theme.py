@@ -72,6 +72,8 @@ QPushButton[primary="true"] {{ background: {C['accent']}; border-color: {C['acce
 QPushButton[primary="true"]:hover {{ background: {C['accent_hover']}; }}
 QPushButton[primary="true"]:disabled {{ background: #3a2b22; border-color: #3a2b22; color: #8c7364; }}
 QPushButton[link="true"] {{ background: transparent; border: none; color: {C['accent']}; padding: 2px 0; text-align: left; }}
+QPushButton#updateLink {{ background: {C['raised']}; border: 1px solid {C['ok']}; border-radius: 8px; color: {C['ok']}; padding: 6px 8px; text-align: left; font-weight: 600; }}
+QPushButton#updateLink:hover {{ background: {C['button_hover']}; }}
 QPushButton[link="true"]:hover {{ color: {C['accent_hover']}; }}
 QPushButton[fold="true"] {{ background: transparent; border: none; padding: 0; text-align: left; font-weight: 600; }}
 QPushButton[help="true"] {{ background: transparent; border: 1px solid {C['border']}; border-radius: 10px; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; padding: 0; color: {C['muted']}; font-size: 11px; font-weight: 700; }}
