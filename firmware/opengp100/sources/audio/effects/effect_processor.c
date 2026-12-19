@@ -92,9 +92,59 @@ static bool parameter_value(gp100_effect_family_t family,
     return true;
 }
 
+_Static_assert(sizeof(gp100_psyche_delay_t) <= sizeof(gp100_m_echo_t),
+               "Psyche must fit in the space the other delays take");
+_Static_assert(sizeof(gp100_c_wah2_t) <= sizeof(gp100_pitch_shifter_t),
+               "C-Wah2 must fit in the space the other Pre FX take");
+_Static_assert(sizeof(gp100_rotary_t) <= sizeof(gp100_flanger_t),
+               "Rotary must fit in the space the other modulations take");
+
+/* Rotary: parameter[0] Speed (Slow/Fast), then Mix, Balance, Distance, Spread, H-Slow, H-Fast, D-Slow, D-Fast,
+ * Accel, all 0..99. Floats are used as they are so an expression pedal moves them smoothly. */
+static gp100_rotary_params_t rotary_params(const float *parameter)
+{
+    gp100_rotary_params_t p;
+
+    p.fast = control_bool(parameter[0]);
+    p.mix = parameter[1] / 99.0f;
+    p.balance = parameter[2] / 99.0f;
+    p.distance = parameter[3] / 99.0f;
+    p.spread = parameter[4] / 99.0f;
+    p.horn_slow = parameter[5] / 99.0f;
+    p.horn_fast = parameter[6] / 99.0f;
+    p.drum_slow = parameter[7] / 99.0f;
+    p.drum_fast = parameter[8] / 99.0f;
+    p.accel = parameter[9] / 99.0f;
+    return p;
+}
+
+/* parameter[9] = Sync: Time is then a note value (0..10) of the patch tempo. */
+static gp100_psyche_params_t psyche_params(const float *parameter, uint16_t period_ms)
+{
+    gp100_psyche_params_t p;
+    float time = parameter[1];
+
+    p.mix = (float)control_u8(parameter[0]) / 99.0f;
+    if (control_bool(parameter[9])) {
+        time = (float)period_ms * gp100_effect_tempo_beats_for_rate(time);
+    }
+    p.time_ms = time < GP100_PSYCHE_DELAY_MIN_TIME_MS ? GP100_PSYCHE_DELAY_MIN_TIME_MS
+              : time > GP100_PSYCHE_DELAY_MAX_TIME_MS ? GP100_PSYCHE_DELAY_MAX_TIME_MS
+              : time;
+    p.feedback = (float)control_u8(parameter[2]) / 99.0f;
+    p.cross = (float)control_u8(parameter[3]) / 99.0f;
+    p.pitch = (int)control_i8(parameter[4]);
+    p.detune = (float)control_i8(parameter[5]) * 0.01f;
+    p.reverse = control_bool(parameter[6]);
+    p.spread = (float)control_u8(parameter[7]) / 99.0f;
+    p.stereo_reverse = ((unsigned)control_u8(parameter[8]) & 1u) != 0u;
+    p.stereo_detune = ((unsigned)control_u8(parameter[8]) & 2u) != 0u;
+    return p;
+}
+
 static bool reset_delay(gp100_effect_processor_t *processor,
                         const gp100_effect_slot_state_t *slot,
-                        const float parameter[9])
+                        const float parameter[GP100_EFFECT_MAX_PARAMETERS])
 {
     switch (slot->algorithm_index) {
     GP100_EFFECT_CASE(DELAY, 0u)
@@ -159,6 +209,12 @@ static bool reset_delay(gp100_effect_processor_t *processor,
             control_u8(parameter[1]), parameter[2], control_u8(parameter[3]),
             control_u8(parameter[4]), parameter[5], control_bool(parameter[6]),
             control_bool(parameter[7]), control_bool(parameter[8]));
+    GP100_EFFECT_CASE(DELAY, 12u)
+        {
+            const gp100_psyche_params_t psyche =
+                psyche_params(parameter, processor->tempo_period_ms);
+            return gp100_psyche_delay_reset(&processor->delay->psyche, &psyche);
+        }
     default:
         return false;
     }
@@ -166,7 +222,7 @@ static bool reset_delay(gp100_effect_processor_t *processor,
 
 static bool process_delay(gp100_effect_processor_t *processor,
                           const gp100_effect_slot_state_t *slot,
-                          const float parameter[9],
+                          const float parameter[GP100_EFFECT_MAX_PARAMETERS],
                           float *samples,
                           size_t frame_count)
 {
@@ -240,6 +296,12 @@ static bool process_delay(gp100_effect_processor_t *processor,
             control_u8(parameter[4]), parameter[5], control_bool(parameter[6]),
             control_bool(parameter[7]), control_bool(parameter[8]), period,
             samples, frame_count, enabled);
+    GP100_EFFECT_CASE(DELAY, 12u)
+        {
+            const gp100_psyche_params_t psyche = psyche_params(parameter, period);
+            return gp100_psyche_delay_process(&processor->delay->psyche, &psyche,
+                                              samples, frame_count, enabled);
+        }
     default:
         return false;
     }
@@ -247,7 +309,7 @@ static bool process_delay(gp100_effect_processor_t *processor,
 
 static bool reset_reverb(gp100_effect_processor_t *processor,
                          const gp100_effect_slot_state_t *slot,
-                         const float parameter[9])
+                         const float parameter[GP100_EFFECT_MAX_PARAMETERS])
 {
     memset(processor->reverb, 0, sizeof(*processor->reverb));
     switch (slot->algorithm_index) {
@@ -307,7 +369,7 @@ static bool reset_reverb(gp100_effect_processor_t *processor,
 
 static bool process_reverb(gp100_effect_processor_t *processor,
                            const gp100_effect_slot_state_t *slot,
-                           const float parameter[9],
+                           const float parameter[GP100_EFFECT_MAX_PARAMETERS],
                            float *samples,
                            size_t frame_count)
 {
@@ -379,7 +441,7 @@ static int16_t limitter_control(float value, int16_t minimum, int16_t maximum)
 }
 
 static void configure_limitter(gp100_pre_fx_processor_state_t *pre_fx,
-                               bool enabled, const float parameter[9])
+                               bool enabled, const float parameter[GP100_EFFECT_MAX_PARAMETERS])
 {
     gp100_output_limiter_configure(
         &pre_fx->limitter.config, enabled,
@@ -392,7 +454,7 @@ static void configure_limitter(gp100_pre_fx_processor_state_t *pre_fx,
 
 static bool reset_pre_fx(gp100_effect_processor_t *processor,
                          const gp100_effect_slot_state_t *slot,
-                         const float parameter[9])
+                         const float parameter[GP100_EFFECT_MAX_PARAMETERS])
 {
     if (GP100_EFFECT_INCLUDED(PRE_FX, 4u) && slot->algorithm_index == 4u) {
         gp100_ac_sim_t *simulator = &processor->pre_fx->ac_sim;
@@ -501,6 +563,9 @@ static bool reset_pre_fx(gp100_effect_processor_t *processor,
         /* No usable capture is not an error: the block just passes the audio through. */
         (void)gp100_nam_reset(nam_state(processor), parameter);
         return true;
+    GP100_EFFECT_CASE(PRE_FX, GP100_PRE_FX_C_WAH2)
+        gp100_c_wah2_reset(&processor->pre_fx->c_wah2, parameter[0]);
+        return true;
     default:
         return false;
     }
@@ -508,7 +573,7 @@ static bool reset_pre_fx(gp100_effect_processor_t *processor,
 
 static bool process_pre_fx(gp100_effect_processor_t *processor,
                            const gp100_effect_slot_state_t *slot,
-                           const float parameter[9],
+                           const float parameter[GP100_EFFECT_MAX_PARAMETERS],
                            float *samples,
                            size_t frame_count)
 {
@@ -623,6 +688,10 @@ static bool process_pre_fx(gp100_effect_processor_t *processor,
     GP100_EFFECT_CASE(PRE_FX, GP100_PRE_FX_NAM)
         gp100_nam_process(nam_state(processor), parameter, samples, frame_count, enabled);
         return true;
+    GP100_EFFECT_CASE(PRE_FX, GP100_PRE_FX_C_WAH2)
+        gp100_c_wah2_process(&processor->pre_fx->c_wah2, parameter[0], parameter[1],
+                             samples, frame_count, enabled);
+        return true;
     default:
         return false;
     }
@@ -631,7 +700,7 @@ static bool process_pre_fx(gp100_effect_processor_t *processor,
 static bool reset_noise_reduction(
     gp100_effect_processor_t *processor,
     const gp100_effect_slot_state_t *slot,
-    const float parameter[9])
+    const float parameter[GP100_EFFECT_MAX_PARAMETERS])
 {
     if (slot->algorithm_index > 1u) return false;
     return gp100_noise_gate_reset(
@@ -643,7 +712,7 @@ static bool reset_noise_reduction(
 static bool process_noise_reduction(
     gp100_effect_processor_t *processor,
     const gp100_effect_slot_state_t *slot,
-    const float parameter[9],
+    const float parameter[GP100_EFFECT_MAX_PARAMETERS],
     float *samples,
     size_t frame_count)
 {
@@ -656,7 +725,7 @@ static bool process_noise_reduction(
 
 static bool reset_equalizer(gp100_effect_processor_t *processor,
                             const gp100_effect_slot_state_t *slot,
-                            const float parameter[9])
+                            const float parameter[GP100_EFFECT_MAX_PARAMETERS])
 {
     if (slot->algorithm_index > 2u) return false;
     return gp100_equalizer_reset(
@@ -667,7 +736,7 @@ static bool reset_equalizer(gp100_effect_processor_t *processor,
 
 static bool process_equalizer(gp100_effect_processor_t *processor,
                               const gp100_effect_slot_state_t *slot,
-                              const float parameter[9],
+                              const float parameter[GP100_EFFECT_MAX_PARAMETERS],
                               float *samples,
                               size_t frame_count)
 {
@@ -677,7 +746,7 @@ static bool process_equalizer(gp100_effect_processor_t *processor,
 
 static bool reset_distortion(gp100_effect_processor_t *processor,
                              const gp100_effect_slot_state_t *slot,
-                             const float parameter[9])
+                             const float parameter[GP100_EFFECT_MAX_PARAMETERS])
 {
     memset(processor->distortion, 0, sizeof(*processor->distortion));
     switch (slot->algorithm_index) {
@@ -752,7 +821,7 @@ static bool reset_distortion(gp100_effect_processor_t *processor,
 
 static bool process_distortion(gp100_effect_processor_t *processor,
                                const gp100_effect_slot_state_t *slot,
-                               const float parameter[9],
+                               const float parameter[GP100_EFFECT_MAX_PARAMETERS],
                                float *samples,
                                size_t frames)
 {
@@ -844,7 +913,7 @@ static bool process_distortion(gp100_effect_processor_t *processor,
 static bool reset_amplifier(
     gp100_effect_processor_t *processor,
     const gp100_effect_slot_state_t *slot,
-    const float parameter[9],
+    const float parameter[GP100_EFFECT_MAX_PARAMETERS],
     bool reuse_asset)
 {
     if ((GP100_PROFILE_AMPLIFIER >> 46u) != 0u && slot->algorithm_index >= 46u) {
@@ -1006,7 +1075,7 @@ static bool reset_amplifier(
 static bool process_amplifier(
     gp100_effect_processor_t *processor,
     const gp100_effect_slot_state_t *slot,
-    const float parameter[9],
+    const float parameter[GP100_EFFECT_MAX_PARAMETERS],
     float *samples,
     size_t frame_count)
 {
@@ -1306,6 +1375,11 @@ static bool reset_modulation(gp100_effect_processor_t *processor,
             &processor->modulation->bias_trem, control_u8(parameter[0]),
             parameter[1], control_u8(parameter[2]),
             control_bool(parameter[3]), control_u8(parameter[4]));
+    GP100_EFFECT_CASE(MODULATION, GP100_MODULATION_ROTARY) {
+        const gp100_rotary_params_t p = rotary_params(parameter);
+        gp100_rotary_reset(&processor->modulation->rotary, &p);
+        return true;
+    }
     default:
         return false;
     }
@@ -1382,6 +1456,11 @@ static bool process_modulation(gp100_effect_processor_t *processor,
             parameter[1], control_u8(parameter[2]),
             control_bool(parameter[3]), control_u8(parameter[4]), period,
             samples, frame_count, enabled);
+    GP100_EFFECT_CASE(MODULATION, GP100_MODULATION_ROTARY) {
+        const gp100_rotary_params_t p = rotary_params(parameter);
+        gp100_rotary_process(&processor->modulation->rotary, &p, samples, frame_count, enabled);
+        return true;
+    }
     default:
         return false;
     }
@@ -1562,7 +1641,7 @@ static gp100_effect_processor_result_t process_slot(
     size_t frame_count,
     bool prepare_only)
 {
-    float parameter[9] = {0.0f};
+    float parameter[GP100_EFFECT_MAX_PARAMETERS] = {0.0f};
     size_t parameter_count;
     size_t index;
     bool reset_required;
@@ -1614,7 +1693,7 @@ static gp100_effect_processor_result_t process_slot(
     }
     parameter_count = gp100_effect_parameter_count(
         family, slot->algorithm_index);
-    if (parameter_count == 0u || parameter_count > 9u) {
+    if (parameter_count == 0u || parameter_count > GP100_EFFECT_MAX_PARAMETERS) {
         ++processor->processing_errors;
         return GP100_EFFECT_PROCESSOR_ERROR;
     }

@@ -650,3 +650,16 @@ def test_pedal_that_comes_back_on_another_usb_port_is_found(u, monkeypatch):
     portable._system.usb = lambda: [portable.UsbPedal(p.pid, p.product, "port-2", p.session) for p in moved()]   # a VM attaches it anew
     device = u.wait_for_device(previous, "0022", timeout=5)
     assert device.pid == "0022" and device.port == "port-2"
+
+
+def test_backup_keeps_the_global_tempo_and_dsp_limits(monkeypatch):
+    """A settings record from the pedal (OGS5) survives decode + encode: global tempo and USB limits are not dropped."""
+    monkeypatch.syspath_prepend(str(TOOLS))
+    ud = importlib.import_module("user_data_v1")
+    settings = {name: 0 for name in ud.SETTINGS_FIELDS.values() if name}
+    settings.update(limiter_release_db_per_sec=15, global_eq={name: 0.0 for name in ud.EQ_FIELDS},
+                    dsp_limits=[76, 45, 1], tempo=[1, 133])
+    image = bytearray(b"\xff" * ud.IMAGE_BYTES)
+    ud.write(image, ud.SETTINGS_STORE, ud.encode_settings(settings))
+    back = ud.decode_settings(bytes(image))
+    assert back["tempo"] == [1, 133] and back["dsp_limits"] == [76, 45, 1]

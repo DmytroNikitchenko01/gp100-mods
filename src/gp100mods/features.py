@@ -17,6 +17,7 @@ FINE_MASTER_VOLUME = 1 << 1                     # finer steps at the quiet end o
 NO_LIVE_PREVIEW = 1 << 2                        # the effect picker does not play the highlighted effect while browsing (feature_flags.c)
 
 LEFT_HOLD_TAP_TEMPO = 1 << 3                    # holding the left footswitch in Play starts tap tempo (stock); off: it switches Patch/Stomp
+PATCH_BPM_DEFAULT = 1 << 4                      # a new install starts with Global BPM off; without it Global BPM starts on (application.c)
 
 
 def build_block(flags: int) -> bytes:
@@ -60,3 +61,8 @@ def supports_live_preview_switch(section0: bytes) -> bool:
 def supports_left_hold_tap_tempo(section0: bytes) -> bool:
     """True if this OpenGP100 build has the left-hold tap tempo switch (app/feature_flags.c carries this marker string)."""
     return b"GP100-LEFT-HOLD-TAP-1" in section0[:REL]
+
+
+def supports_global_bpm_default(section0: bytes) -> bool:
+    """True if this OpenGP100 build has the Global BPM default switch (app/feature_flags.c carries this marker string)."""
+    return b"GP100-GLOBAL-BPM-DEFAULT-1" in section0[:REL]

@@ -876,7 +876,9 @@ static bool GP100_AudioBindingSyncRuntime(
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_COUNT_IN, &drumCountIn);
     interruptMask = DisableGlobalIRQ();
     s_rhythmSettings = runtime->rhythm;
-    s_drumBpmFromPatch = drumFromPatch == 1;
+    int16_t globalTempo = 0;
+    (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_TEMPO_SOURCE, &globalTempo);
+    s_drumBpmFromPatch = drumFromPatch == 1 || globalTempo == 1;
     s_looperDrumsIn = drumsOut != 1;
     s_drumCountIn = drumCountIn == 1;
     s_patchTempoBpm = patch.tempoBpm;

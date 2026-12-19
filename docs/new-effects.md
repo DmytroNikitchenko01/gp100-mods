@@ -1,6 +1,6 @@
 # New effects in OpenGP100
 
-Seven effects were added to the stock list. They are in the effect list on the pedal
+Ten effects were added to the stock list. They are in the effect list on the pedal
 under the group shown in the table. Descriptions follow the OpenGP100 author's documentation.
 
 | Effect | Group | What it is |
@@ -11,9 +11,12 @@ under the group shown in the table. Descriptions follow the OpenGP100 author's d
 | [OCTB](#octb) | Pitch | Analog-style single-note octaver |
 | [Balls](#balls) | Wah | Clean twin envelope filter |
 | [Envelope](#envelope) | Wah | M82-inspired envelope filter |
+| [C-Wah2](#c-wah2) | Wah | Vocal wah |
+| [Rotary](#rotary) | Modulation | Rotating speaker (horn and drum) |
+| [Psyche](#psyche) | Delay | Stereo delay whose feedback shifts pitch, with Sync and tap tempo |
 | [NAM](nam.md) | OG100 | Plays your own Neural Amp Modeler amp captures |
 
-All of them are together in their own group: **OG100** on the pedal, **OpenGP100** in the app's Add screen. The six non-NAM effects stay in
+All of them are together in their own group: **OG100** on the pedal, **OpenGP100** in the app's Add screen. The other effects stay in
 the groups above as well.
 
 In the app, each effect in the Add screen shows how much of the pedal's processing power it uses ("light · 8%"), and the Editor has a
@@ -74,3 +77,23 @@ An envelope filter inspired by the M82.
 **Dry** and **FX** set the direct and filtered levels, **Decay** sets where the sweep settles, **Q** shapes the resonance and **Sens**
 adjusts how easily playing opens the filter. The model sweeps from 76 Hz to 3.2 kHz, with a decay stop frequency of 76 Hz to 1.3 kHz.
 Its envelope timing and sensitivity are estimates, not measured values.
+
+## C-Wah2
+
+A vocal wah. Compared with C-Wah it has a narrower, more vocal peak, sweeps from about 460 Hz to
+2.2 kHz, and mixes in less dry signal. **Range** is the pedal position: assign it to the EXP pedal. **VOL** sets the level.
+The old C-Wah is still there.
+
+## Rotary
+
+A stereo rotating speaker. The horn (treble) and the drum (bass) spin separately.
+**Speed** switches between Slow and Fast (you can assign it to the EXP pedal); **Accel** sets how quickly the rotors speed up and slow down.
+**Balance** mixes horn and drum, **MicDist** moves the mics away (less throb), **Spread** sets the stereo width.
+**H-Slow**, **H-Fast**, **D-Slow** and **D-Fast** set each rotor's two speeds; a Slow speed of 0 stops that rotor.
+
+## Psyche
+
+A stereo delay where every repeat is shifted in pitch, so the echoes climb, fall or play backwards.
+**Time** is up to 2 s, or switch **Sync** on to set it as a note value that follows the BPM (tap tempo works too). **Cross** moves the repeats
+between the two sides (ping-pong at the top). **Pitch** shifts each repeat by up to 12 semitones either way and **Detune** adds up to half a semitone.
+**Reverse** plays the repeats backwards, **Spread** offsets the right delay from the left, and **Stereo** lets Reverse and Detune act oppositely on the two sides.

@@ -140,6 +140,9 @@ bool gp100_audio_volume_pedal_apply(
     return apply_integer_gain(pedal, interleaved_stereo, frame_count, UINT8_MAX);
 }
 
+/* Largest |pcm| whose product with gain 255 still fits in int32_t. */
+#define GP100_PCM_GAIN_SAFE_MAX INT32_C(8421504)
+
 bool gp100_audio_volume_pedal_apply_pcm(
     gp100_audio_volume_pedal_t *pedal,
     float *interleaved_stereo,
@@ -160,12 +163,16 @@ bool gp100_audio_volume_pedal_apply_pcm(
         } else {
             pcm = (int32_t)scaled;
         }
-        /* The Cortex-M MUL keeps the low 32 bits. Apply the signed division
-         * to that bit pattern without relying on signed overflow in C. */
-        const uint32_t bits = (uint32_t)pcm * pedal->current_gain;
-        const int32_t product = bits <= INT32_MAX ? (int32_t)bits
-            : INT32_MIN + (int32_t)(bits - UINT32_C(0x80000000));
-        interleaved_stereo[sample] = (float)(product / 255) * 0x1p-23f;
+        if (pcm > GP100_PCM_GAIN_SAFE_MAX || pcm < -GP100_PCM_GAIN_SAFE_MAX) {
+            /* pcm * 255 would overflow 32 bits: the stock MUL wrapped these hot
+             * samples into noise (hard picks into a hot chain). Scale in float. */
+            interleaved_stereo[sample] = (float)pcm * 0x1p-23f *
+                ((float)pedal->current_gain / 255.0f);
+        } else {
+            /* In range: the stock integer result (32-bit, hardware divide). */
+            interleaved_stereo[sample] =
+                (float)((pcm * (int32_t)pedal->current_gain) / 255) * 0x1p-23f;
+        }
     }
     return true;
 }

@@ -170,16 +170,67 @@ static int test_sustained_expression_press(void)
         router.expression_activation_event_count != 1u) {
         return 4;
     }
+    /* A hard press wobbling back down to the toe stays latched. */
     context.control_value = 95u;
     if (gp100_dispatch_pending_events(&router, start + 103u, &hooks) != 1u ||
-        router.expression_activation_latched) {
+        !router.expression_activation_latched) {
         return 5;
     }
     context.control_value = 120u;
     if (gp100_dispatch_pending_events(&router, start + 104u, &hooks) != 1u ||
-        gp100_dispatch_pending_events(&router, start + 154u, &hooks) != 1u ||
-        router.expression_activation_event_count != 2u) {
+        gp100_dispatch_pending_events(&router, start + 154u, &hooks) != 0u ||
+        router.expression_activation_event_count != 1u) {
         return 6;
+    }
+    /* Rocking back off the toe re-arms; a second press toggles again. */
+    context.control_value = 89u;
+    if (gp100_dispatch_pending_events(&router, start + 400u, &hooks) != 1u ||
+        router.expression_activation_latched) {
+        return 7;
+    }
+    context.control_value = 120u;
+    if (gp100_dispatch_pending_events(&router, start + 401u, &hooks) != 1u ||
+        gp100_dispatch_pending_events(&router, start + 451u, &hooks) != 1u ||
+        router.expression_activation_event_count != 2u) {
+        return 8;
+    }
+    return 0;
+}
+
+static unsigned press_pattern(gp100_event_router_t *router, uint32_t now,
+                              uint16_t low, unsigned spells)
+{
+    gp100_event_t event;
+    unsigned i;
+
+    /* alternate hard (250) and low, 60 ms each */
+    for (i = 0u; i < spells; ++i) {
+        const uint16_t value = (i % 2u) ? low : 250u;
+        (void)gp100_event_router_sample_expression(router, value, now, &event);
+        (void)gp100_event_router_sample_expression(router, value, now + 60u, &event);
+        now += 60u;
+    }
+    return (unsigned)router->expression_activation_event_count;
+}
+
+/* A shaky hard press toggles once (the original code re-armed at the toe). */
+static int test_wobbling_press_toggles_once(void)
+{
+    gp100_event_router_t router = {
+        .expression_toe = 180u,
+        .expression_activation_threshold = 215u,
+        .previous_expression_value = 180u
+    };
+
+    /* dips down to the toe for 2 s: one toggle */
+    if (press_pattern(&router, 1000u, 178u, 34u) != 1u) {
+        return 1;
+    }
+    /* dips a little past the re-arm point still need 300 ms between toggles */
+    router.expression_activation_event_count = 0u;
+    router.expression_activation_latched = false;
+    if (press_pattern(&router, 10000u, 170u, 4u) != 1u) {
+        return 2;
     }
     return 0;
 }
@@ -316,6 +367,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "startup release test failed: %d\n", result);
         return 50 + result;
+    }
+    result = test_wobbling_press_toggles_once();
+    if (result != 0) {
+        fprintf(stderr, "wobbling press test failed: %d\n", result);
+        return 60 + result;
     }
     return 0;
 }

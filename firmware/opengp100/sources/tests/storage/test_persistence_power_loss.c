@@ -297,14 +297,22 @@ static void test_settings(void)
     memcpy(at(GP100_SETTINGS_FLASH_BASE) +
                (GP100_SETTINGS_SLOT_COUNT - 1u) * GP100_SETTINGS_RECORD_SIZE,
            legacy.bytes, GP100_SETTINGS_RECORD_SIZE);
-    expect_settings(&legacy);
+    {
+        /* Stock settings only = a new install: Global BPM starts on, everything else is kept. */
+        gp100_settings_record_t first_install = legacy;
+        assert(gp100_settings_set_i16(&first_install, GP100_SETTINGS_TEMPO_SOURCE, 1));
+        gp100_settings_update_crc(&first_install);
+        expect_settings(&first_install);
+        assert(!gp100_settings_store_has_record(at(GP100_SETTINGS_STORE_BASE)));
+    }
 
-    /* Simulate an OpenGP100 journal created before the limiter existed. */
+    /* Simulate an OpenGP100 journal created before the limiter existed (an upgrade: Global BPM stays off). */
     reset_controller(0u, CUT_BEFORE);
     set_preset_selection(&legacy, 4);
     assert(gp100_flash_commit_write(&hooks, GP100_SETTINGS_STORE_BASE, legacy.bytes,
            GP100_SETTINGS_RECORD_SIZE, UINT32_C(0x3153474f), 1u));
     expect_settings(&legacy);
+    assert(gp100_settings_store_has_record(at(GP100_SETTINGS_STORE_BASE)));
 
     current = legacy;
     assert(gp100_settings_set_i16(&current, GP100_SETTINGS_LIMITER_ENABLED, 1));
@@ -340,7 +348,25 @@ static void test_settings(void)
     cut_settings_save(&routing_only, &current, 0u);
     expect_settings(&current);
 
-    for (size_t slot = 4u; slot < slots; ++slot) {
+    /* OGS5: the global tempo (source + BPM) is kept across power cycles. */
+    const gp100_settings_record_t dsp_only = current;
+    assert(gp100_settings_set_i16(&current, GP100_SETTINGS_TEMPO_SOURCE, 1));
+    assert(gp100_settings_set_i16(&current, GP100_SETTINGS_GLOBAL_BPM, 87));
+    assert(!gp100_settings_equal(&current, &dsp_only));
+    cut_settings_save(&dsp_only, &current, 0u);
+    uint8_t *tempo_byte = at(GP100_SETTINGS_STORE_BASE + 4u * GP100_SETTINGS_STORE_SLOT_BYTES +
+                             GP100_SETTINGS_GLOBAL_BPM);
+    *tempo_byte ^= 1u;                       /* a torn extension is rejected: the older record wins */
+    expect_settings(&dsp_only);
+    *tempo_byte ^= 1u;
+    expect_settings(&current);
+    {
+        int16_t source = 0, bpm = 0;
+        assert(gp100_settings_get_i16(&current, GP100_SETTINGS_TEMPO_SOURCE, &source) && source == 1);
+        assert(gp100_settings_get_i16(&current, GP100_SETTINGS_GLOBAL_BPM, &bpm) && bpm == 87);
+    }
+
+    for (size_t slot = 5u; slot < slots; ++slot) {
         set_preset_selection(&current, (int16_t)(slot + 4u));
         reset_controller(0u, CUT_BEFORE);
         assert(write_settings(&current) == GP100_SETTINGS_WRITER_WRITTEN);

@@ -11,12 +11,14 @@
 #include "audio/effects/drive/booster.h"
 #include "audio/effects/cab/cabinet.h"
 #include "audio/effects/wah/classic_wah.h"
+#include "audio/effects/wah/c_wah2.h"
 #include "audio/effects/reverb/church_reverb.h"
 #include "audio/effects/reverb/clear_sky_reverb.h"
 #include "audio/effects/reverb/deep_sea_reverb.h"
 #include "audio/effects/dynamics/compressor.h"
 #include "audio/effects/pitch/detune.h"
 #include "audio/effects/delay/dual_echo.h"
+#include "audio/effects/delay/psyche_delay.h"
 #include "audio/effects/delay/echo_999.h"
 #include "audio/effects/wah/envelope.h"
 #include "audio/effects/tone/equalizer.h"
@@ -42,6 +44,7 @@
 #include "audio/effects/delay/rev_echo.h"
 #include "audio/effects/reverb/room_reverb.h"
 #include "audio/effects/modulation/ring_modulator.h"
+#include "audio/effects/modulation/rotary.h"
 #include "audio/effects/drive/saturate.h"
 #include "audio/effects/reverb/shimmer_reverb.h"
 #include "audio/effects/modulation/sine_trem.h"
@@ -172,6 +175,7 @@ typedef union gp100_pre_fx_processor_state {
     gp100_studio_comp_t studio_comp;
     gp100_vintage_wah_t vintage_wah;
     gp100_classic_wah_t classic_wah;
+    gp100_c_wah2_t c_wah2;
     gp100_octaver_t octaver;
     gp100_octb_t octb;
     gp100_pitch_shifter_t pitch_shifter;
@@ -272,6 +276,7 @@ typedef union gp100_modulation_processor_state {
     gp100_sine_trem_t sine_trem;
     gp100_triangle_trem_t triangle_trem;
     gp100_bias_trem_t bias_trem;
+    gp100_rotary_t rotary;
 } gp100_modulation_processor_state_t;
 
 typedef union gp100_delay_processor_state {
@@ -287,6 +292,7 @@ typedef union gp100_delay_processor_state {
     gp100_ping_pong_t ping_pong;
     gp100_m_echo2_t m_echo2;
     gp100_dual_echo_t dual_echo;
+    gp100_psyche_delay_t psyche;
 } gp100_delay_processor_state_t;
 
 typedef struct gp100_effect_processor_storage {

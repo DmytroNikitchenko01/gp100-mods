@@ -27,6 +27,8 @@
 
 #define GP100_FEATURE_LEFT_HOLD_TAP_TEMPO (1u << 3)  /* holding the LEFT footswitch in Play toggles tap tempo (stock); off: it switches Patch/Stomp like the right one */
 
+#define GP100_FEATURE_PATCH_BPM_DEFAULT  (1u << 4)   /* a new install starts with Global BPM off (each patch its own BPM); without it Global BPM starts on */
+
 /* Parse a block. Returns the flags, or 0 if the block is missing or invalid. */
 uint32_t gp100_feature_flags_parse(const uint8_t *block, size_t bytes);
 

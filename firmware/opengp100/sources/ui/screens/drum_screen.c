@@ -92,7 +92,10 @@ bool gp100_drum_screen_snapshot_from_settings(
     }
     uint16_t from_patch = 0u;
     (void)get_setting(settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &from_patch);
-    snapshot->bpm_from_patch = from_patch == 1u;
+    uint16_t global_tempo = 0u;
+    (void)get_setting(settings, GP100_SETTINGS_TEMPO_SOURCE, &global_tempo);
+    /* Global tempo overrides "Drums own": the drums always follow it. */
+    snapshot->bpm_from_patch = from_patch == 1u || global_tempo == 1u;
     snapshot->shown_tempo = 0u;
     snapshot->count_in_beat = 0u;
     snapshot->waiting = false;
@@ -228,6 +231,12 @@ bool gp100_drum_toggle_playback(bool *enabled)
     return true;
 }
 
+static bool drum_global_tempo(const gp100_settings_record_t *settings)
+{
+    int16_t source = 0;
+    return gp100_settings_get_i16(settings, GP100_SETTINGS_TEMPO_SOURCE, &source) && source == 1;
+}
+
 gp100_drum_event_result_t gp100_drum_handle_event(
     gp100_settings_record_t *settings,
     gp100_preset_record_t *preset,
@@ -269,7 +278,7 @@ gp100_drum_event_result_t gp100_drum_handle_event(
     if (decoded.kind == GP100_UI_CONTROL_ENCODER &&
         decoded.control == (uint8_t)GP100_DRUM_CONTROL_TEMPO &&
         gp100_settings_get_i16(settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &from_patch) &&
-        from_patch == 1) {
+        (from_patch == 1 || drum_global_tempo(settings))) {
         const uint16_t previous = gp100_preset_tempo_bpm(preset);
         const uint16_t adjusted = clamp_step(previous, 40u, 250u,
                                              decoded.action == GP100_BUTTON_PRESS);
@@ -530,9 +539,9 @@ static bool draw_bottom(gp100_display_canvas_t *canvas,
                      GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565,
                      theme->panel_rgb565) &&
            draw_text(canvas, theme->small_font, 81, 97,
-                     snapshot->bpm_from_patch ? "PATCH" : "BPM",
+                     snapshot->bpm_from_patch ? (snapshot->tempo_global ? "G BPM" : "PATCH") : "BPM",
                      GP100_TEXT_ALIGN_CENTER,
-                     snapshot->bpm_from_patch ? GP100_UI_MODE_DRUM_COLOR : theme->foreground_rgb565,
+                     snapshot->bpm_from_patch ? (snapshot->tempo_global ? GP100_UI_MODE_LOOPER_COLOR : GP100_UI_MODE_DRUM_COLOR) : theme->foreground_rgb565,
                      theme->panel_rgb565) &&
            draw_text(canvas, theme->small_font, 134, 97, "VOL",
                      GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565,
@@ -542,7 +551,9 @@ static bool draw_bottom(gp100_display_canvas_t *canvas,
                      GP100_TEXT_ALIGN_CENTER, theme->accent_rgb565,
                      theme->control_rgb565) &&
            draw_text(canvas, theme->regular_font, 81, 115, tempo,
-                     GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565,
+                     GP100_TEXT_ALIGN_CENTER,
+                     snapshot->bpm_from_patch && snapshot->tempo_global ? GP100_UI_MODE_LOOPER_COLOR
+                                                                        : theme->foreground_rgb565,
                      theme->panel_rgb565) &&
            draw_text(canvas, theme->regular_font, 134, 115, volume,
                      GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565,

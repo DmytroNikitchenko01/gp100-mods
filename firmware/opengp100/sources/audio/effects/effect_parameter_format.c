@@ -138,6 +138,8 @@ int gp100_effect_format_parameter_value(
         "Normal", "Scoop", "Edge"
     };
     static const char *const temperature_modes[] = {"Cool", "Hot"};
+    static const char *const psyche_stereo[] = {"Off", "Rev", "Det", "Both"};
+    static const char *const rotary_speeds[] = {"Slow", "Fast"};
     static const char *const mid_ranges[] = {
         "220Hz", "450Hz", "800Hz", "1.6kHz", "3kHz"
     };
@@ -212,6 +214,14 @@ int gp100_effect_format_parameter_value(
                               sizeof(temperature_modes) /
                                   sizeof(temperature_modes[0]),
                               value);
+    } else if (family == GP100_EFFECT_DELAY &&
+               algorithm_index == 12u && parameter_index == 8u) {
+        label = indexed_label(psyche_stereo,
+                              sizeof(psyche_stereo) / sizeof(psyche_stereo[0]),
+                              value);
+    } else if (family == GP100_EFFECT_MODULATION &&
+               algorithm_index == GP100_MODULATION_ROTARY && parameter_index == 0u) {
+        label = indexed_label(rotary_speeds, 2u, value);
     } else if (family == GP100_EFFECT_AMPLIFIER &&
                algorithm_index == 40u && parameter_index == 3u) {
         label = indexed_label(mid_ranges,

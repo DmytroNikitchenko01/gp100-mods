@@ -148,6 +148,17 @@ static void pre_fx(const effect_art_t *art, unsigned model)
         dial(art, 13, 19);
         return;
     }
+    if (model == GP100_PRE_FX_C_WAH2) {
+        /* Wah rocker with a resonance peak on the tread. */
+        box(art, 6, 1, 15, 23);
+        rect(art, 9, 6, 9, 14, art->ink);
+        line(art, 10, 17, 12, 16, art->highlight);
+        line(art, 12, 16, 13, 9, art->highlight);
+        line(art, 13, 9, 14, 16, art->highlight);
+        line(art, 14, 16, 16, 17, art->highlight);
+        rect(art, 12, 21, 3, 1, art->highlight);
+        return;
+    }
     if (model >= 5u && model <= 8u) {
         box(art, 6, 1, 15, 23);
         rect(art, 9, 6, 9, 14, art->ink);
@@ -265,6 +276,19 @@ static void pedals(const effect_art_t *art, gp100_effect_family_t family,
         rect(art, 21, 11, 2, 3, art->ink);
         break;
     case GP100_EFFECT_MODULATION:
+        if (model == GP100_MODULATION_ROTARY) {
+            /* Rotary cabinet: horn on top, drum below. */
+            box(art, 4, 1, 19, 23);
+            rect(art, 6, 3, 15, 7, art->ink);
+            line(art, 7, 6, 12, 6, art->highlight);
+            line(art, 7, 5, 7, 7, art->highlight);
+            line(art, 14, 6, 19, 6, art->highlight);
+            line(art, 19, 5, 19, 7, art->highlight);
+            rect(art, 12, 5, 3, 3, art->edge);
+            speaker(art, 13, 16, 9);
+            rect(art, 6, 22, 15, 1, art->edge);
+            break;
+        }
         stompbox(art, model, model < 4u);
         if (model == 6u) {
             speaker(art, 13, 12, 9);
@@ -276,6 +300,22 @@ static void pedals(const effect_art_t *art, gp100_effect_family_t family,
         }
         break;
     case GP100_EFFECT_DELAY:
+        if (model == GP100_DELAY_PSYCHE) {
+            /* Echoes that climb in pitch and fade. */
+            box(art, 3, 1, 21, 23);
+            dial(art, 8, 5);
+            dial(art, 13, 5);
+            dial(art, 18, 5);
+            for (int i = 0; i < 4; ++i) {
+                const int x = 6 + i * 4;
+                const int y = 15 - i * 2;
+                rect(art, x, y, 3, 4 - (i + 1) / 2, art->ink);
+                rect(art, x, y, 3, 1, art->highlight);
+            }
+            rect(art, 12, 19, 3, 3, art->ink);
+            rect(art, 13, 19, 1, 1, art->highlight);
+            break;
+        }
         stompbox(art, model, false);
         if (model == 2u || model == 3u || model == 7u) {
             speaker(art, 8, 12, 5);
@@ -369,6 +409,12 @@ void gp100_effect_art_draw(gp100_display_canvas_t *canvas, int32_t x, int32_t y,
     } else if (family == GP100_EFFECT_PRE_FX && model == GP100_PRE_FX_ENVELOPE) {
         accent = GP100_UI_RGB565(191, 150, 232);
 #endif
+    } else if (family == GP100_EFFECT_DELAY && model == GP100_DELAY_PSYCHE) {
+        accent = GP100_UI_RGB565(226, 112, 206);
+    } else if (family == GP100_EFFECT_PRE_FX && model == GP100_PRE_FX_C_WAH2) {
+        accent = GP100_UI_RGB565(214, 92, 84);
+    } else if (family == GP100_EFFECT_MODULATION && model == GP100_MODULATION_ROTARY) {
+        accent = GP100_UI_RGB565(196, 140, 86);
     }
     /* Distinguish the named drive voicings and fuzz within the same family. */
     if (family == GP100_EFFECT_DISTORTION) {

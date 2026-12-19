@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.5.3",
+      "id": "opengp100-0.5.4",
       "label": "OpenGP100",
-      "version": "0.5.3",
-      "file": "opengp100-0.5.3.sec0",
-      "sha256": "c2354bdb660e434e488ce4c311c07ce0ad9897d1a893b8b2b1bde9457a6f59d3",
-      "notes": "Drums stay in sync with the looper (no drift over time). Count-in follows the drum pattern's time signature. EXIT from Drums returns to the Looper. The app shows when a newer release is available.",
+      "version": "0.5.4",
+      "file": "opengp100-0.5.4.sec0",
+      "sha256": "cfa0e4656ed676f06fc6c52980c81a5a751f07bf2a4455fcb12899cf75937974",
+      "notes": "Global BPM: one tempo for every patch, saved, with G BPM shown on Play, Drums and Looper. New effects: Psyche delay, C-Wah2 (wah) and Rotary (rotating speaker).",
       "features": [],
       "fills": [
         {

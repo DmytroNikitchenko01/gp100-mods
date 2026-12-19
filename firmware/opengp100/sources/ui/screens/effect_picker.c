@@ -32,7 +32,8 @@ static const effect_span_t wah[] = {
     {GP100_EFFECT_PRE_FX, 5, 4},
     {GP100_EFFECT_PRE_FX, 14, 1},                   /* Step Filter */
     {GP100_EFFECT_PRE_FX, GP100_PRE_FX_BALLS, 1},
-    {GP100_EFFECT_PRE_FX, GP100_PRE_FX_ENVELOPE, 1}
+    {GP100_EFFECT_PRE_FX, GP100_PRE_FX_ENVELOPE, 1},
+    {GP100_EFFECT_PRE_FX, GP100_PRE_FX_C_WAH2, 1}
 };
 static const effect_span_t pitch[] = {
     {GP100_EFFECT_PRE_FX, 9, 4},                    /* OCTA through Hammy */
@@ -46,6 +47,7 @@ static const effect_span_t tone[] = {
 static const effect_span_t modulation[] = {
     {GP100_EFFECT_MODULATION, 0, 3},                /* Choruses */
     {GP100_EFFECT_MODULATION, 4, 8},                /* Flanger through Bias Trem */
+    {GP100_EFFECT_MODULATION, GP100_MODULATION_ROTARY, 1},
     {GP100_EFFECT_PRE_FX, 15, 1}                    /* Ring Mod */
 };
 static const effect_span_t amp[] = {{GP100_EFFECT_AMPLIFIER, 0, 0}};
@@ -58,7 +60,10 @@ static const effect_span_t og100[] = {
     {GP100_EFFECT_PRE_FX, GP100_PRE_FX_OCTB, 1},
     {GP100_EFFECT_PRE_FX, GP100_PRE_FX_BALLS, 1},
     {GP100_EFFECT_PRE_FX, GP100_PRE_FX_ENVELOPE, 1},
-    {GP100_EFFECT_DISTORTION, GP100_DISTORTION_MUFF, 1}
+    {GP100_EFFECT_DISTORTION, GP100_DISTORTION_MUFF, 1},
+    {GP100_EFFECT_DELAY, GP100_DELAY_PSYCHE, 1},
+    {GP100_EFFECT_PRE_FX, GP100_PRE_FX_C_WAH2, 1},
+    {GP100_EFFECT_MODULATION, GP100_MODULATION_ROTARY, 1}
 };
 static const effect_span_t cab[] = {{GP100_EFFECT_CABINET, 0, 0}};
 static const effect_span_t delay[] = {{GP100_EFFECT_DELAY, 0, 0}};
@@ -81,7 +86,7 @@ static const effect_group_t groups[GP100_EFFECT_GROUP_COUNT] = {
 #undef GROUP
 
 /* Every algorithm once, plus the OG100 extras that are listed a second time. */
-#define OG100_REPEATS 8u
+#define OG100_REPEATS 10u
 static gp100_picker_effect_t choices[GP100_TOTAL_EFFECT_ALGORITHMS + OG100_REPEATS];
 static size_t group_offsets[GP100_EFFECT_GROUP_COUNT + 1u];
 static bool choices_ready;
@@ -181,15 +186,20 @@ bool gp100_effect_picker_find(gp100_picker_effect_t effect,
         effect = (gp100_picker_effect_t){GP100_EFFECT_PRE_FX, (uint16_t)(effect.algorithm - 15u)};
     }
     prepare_choices();
+    /* An effect's own group wins over OG100, which lists the extras a second time (NAM is only there). */
+    bool found = false;
     for (size_t g = 0u; g < GP100_EFFECT_GROUP_COUNT; ++g) {
         const size_t first = group_offsets[g];
         for (size_t i = first; i < group_offsets[g + 1u]; ++i) {
             if (effect.family == choices[i].family && effect.algorithm == choices[i].algorithm) {
                 *group = (gp100_effect_group_t)g;
                 *index = (uint16_t)(i - first);
-                return true;
+                if (g != GP100_EFFECT_GROUP_OG100) {
+                    return true;
+                }
+                found = true;
             }
         }
     }
-    return false;
+    return found;
 }

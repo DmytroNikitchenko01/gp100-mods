@@ -114,6 +114,7 @@ bool gp100_play_screen_snapshot_from_records(
     next.logical_preset = logical_preset;
     gp100_preset_name(preset, next.preset_name);
     next.tempo_bpm = gp100_preset_tempo_bpm(preset);
+    next.tempo_global = gp100_settings_get_i16(settings, GP100_SETTINGS_TEMPO_SOURCE, &setting) && setting == 1;
     next.preset_volume = gp100_preset_level(preset);
     if (!gp100_settings_get_i16(
             settings, GP100_SETTINGS_FOOTSWITCH_MODE, &setting) ||
@@ -927,11 +928,11 @@ static bool draw_controls(
     /* Tap-tempo mode: the BPM label becomes "TAP" and flashes on the beat. */
     const uint16_t bpm_fg = snapshot->tap_mode
                                 ? (snapshot->tap_flash ? GP100_UI_DANGER : theme->accent_rgb565)
-                                : theme->foreground_rgb565;
+                                : snapshot->tempo_global ? GP100_UI_MODE_LOOPER_COLOR : theme->foreground_rgb565;
     return draw_text(canvas, theme->small_font, 25, 97, "Master",
                      GP100_TEXT_ALIGN_CENTER,
                      theme->foreground_rgb565, theme->bottom_rgb565) &&
-           draw_text(canvas, theme->small_font, 80, 97, snapshot->tap_mode ? "TAP" : "BPM",
+           draw_text(canvas, theme->small_font, 80, 97, snapshot->tap_mode ? (snapshot->tempo_global ? "G TAP" : "TAP") : snapshot->tempo_global ? "G BPM" : "BPM",
                      GP100_TEXT_ALIGN_CENTER, bpm_fg, theme->bottom_rgb565) &&
            draw_text(canvas, theme->small_font, 133, 97, "P-VOL",
                      GP100_TEXT_ALIGN_CENTER,
@@ -941,7 +942,8 @@ static bool draw_controls(
                      theme->foreground_rgb565, theme->bottom_rgb565) &&
            draw_text(canvas, theme->regular_font, 80, 116, tempo,
                      GP100_TEXT_ALIGN_CENTER,
-                     theme->foreground_rgb565, theme->bottom_rgb565) &&
+                     snapshot->tempo_global ? GP100_UI_MODE_LOOPER_COLOR : theme->foreground_rgb565,
+                     theme->bottom_rgb565) &&
            draw_text(canvas, theme->regular_font, 133, 116, volume,
                      GP100_TEXT_ALIGN_CENTER,
                      theme->foreground_rgb565, theme->bottom_rgb565);

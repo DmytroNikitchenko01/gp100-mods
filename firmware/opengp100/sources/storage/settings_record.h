@@ -22,6 +22,11 @@ extern "C" {
 #define GP100_SETTINGS_DSP_OFFSET GP100_SETTINGS_OUTPUT_RECORD_SIZE
 #define GP100_SETTINGS_DSP_BYTES 3u
 #define GP100_SETTINGS_EXTENDED_RECORD_SIZE (GP100_SETTINGS_DSP_OFFSET + GP100_SETTINGS_DSP_BYTES)
+/* OGS5 appends the global tempo: Tempo source word (0 patch, 1 global) and the global BPM word (0 = not set yet,
+ * else 40..250). All zero = every patch plays its own tempo. */
+#define GP100_SETTINGS_TEMPO_OFFSET GP100_SETTINGS_EXTENDED_RECORD_SIZE
+#define GP100_SETTINGS_TEMPO_BYTES 4u
+#define GP100_SETTINGS_TEMPO_RECORD_SIZE (GP100_SETTINGS_TEMPO_OFFSET + GP100_SETTINGS_TEMPO_BYTES)
 #define GP100_SETTINGS_PAYLOAD_SIZE 0x80u
 #define GP100_SETTINGS_CRC_OFFSET 0x80u
 #define GP100_SETTINGS_SLOT_COUNT 279u
@@ -57,7 +62,7 @@ typedef enum gp100_settings_format {
 } gp100_settings_format_t;
 
 typedef struct gp100_settings_record {
-    uint8_t bytes[GP100_SETTINGS_EXTENDED_RECORD_SIZE];
+    uint8_t bytes[GP100_SETTINGS_TEMPO_RECORD_SIZE];
 } gp100_settings_record_t;
 
 typedef enum gp100_settings_field {
@@ -101,6 +106,8 @@ typedef enum gp100_settings_field {
     GP100_SETTINGS_LIMITER_RELEASE_DB_PER_SEC = 0x8a,
     GP100_SETTINGS_OUTPUT_LEFT = 0x8c,
     GP100_SETTINGS_OUTPUT_RIGHT = 0x8e,
+    GP100_SETTINGS_TEMPO_SOURCE = GP100_SETTINGS_TEMPO_OFFSET,        /* 0 = each patch's tempo, 1 = one global tempo */
+    GP100_SETTINGS_GLOBAL_BPM = GP100_SETTINGS_TEMPO_OFFSET + 2,      /* the global tempo; 0 = never set */
     /* Drum menu options (0/1). They reuse tap-sync flag words of effects that have no tempo:
      * nothing reads those, and they are already stored and repaired as 0/1. */
     GP100_SETTINGS_DRUM_BPM_FROM_PATCH = GP100_SETTINGS_TAP_SYNC_WAH,

@@ -25,6 +25,8 @@ typedef enum gp100_settings_writer_result {
 
 bool gp100_settings_store_load(const uint8_t *region, const uint8_t *legacy,
                                gp100_settings_record_t *record);
+/* True once OpenGP100 has stored its own settings; false on a new install (first boot after stock, or after a factory reset). */
+bool gp100_settings_store_has_record(const uint8_t *region);
 void gp100_settings_writer_mark_dirty(gp100_settings_writer_t *writer);
 gp100_settings_writer_result_t gp100_settings_writer_service(
     gp100_settings_writer_t *writer, gp100_settings_record_t *record,

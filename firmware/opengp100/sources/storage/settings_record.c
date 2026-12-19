@@ -100,6 +100,8 @@ static bool field_is_known(gp100_settings_field_t field)
     case GP100_SETTINGS_LIMITER_RELEASE_DB_PER_SEC:
     case GP100_SETTINGS_OUTPUT_LEFT:
     case GP100_SETTINGS_OUTPUT_RIGHT:
+    case GP100_SETTINGS_TEMPO_SOURCE:
+    case GP100_SETTINGS_GLOBAL_BPM:
         return true;
     default:
         return false;
@@ -142,7 +144,7 @@ bool gp100_settings_equal(const gp100_settings_record_t *left,
     return memcmp(left->bytes, right->bytes, GP100_SETTINGS_PAYLOAD_SIZE) == 0 &&
            memcmp(left->bytes + GP100_SETTINGS_RECORD_SIZE,
                   right->bytes + GP100_SETTINGS_RECORD_SIZE,
-                  GP100_SETTINGS_EXTENDED_RECORD_SIZE - GP100_SETTINGS_RECORD_SIZE) == 0;
+                  GP100_SETTINGS_TEMPO_RECORD_SIZE - GP100_SETTINGS_RECORD_SIZE) == 0;
 }
 
 bool gp100_settings_get_i16(

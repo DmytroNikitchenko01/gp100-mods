@@ -485,11 +485,13 @@ class OpenGP100Page(BasePage):
         self.left_hold_tap = ToggleRow("Hold left footswitch for tap tempo", "Off: holding it switches Patch/Stomp mode.",
                                        "Off, holding either footswitch switches between Patch and Stomp mode. On, holding the left "
                                        "footswitch starts tap tempo instead, like the stock firmware; hold again to leave it.")
-        for row in (self.fine_master, self.live_preview, self.new_drums):
-            row.setChecked(True)
+        self.global_bpm = ToggleRow("Global BPM", "One BPM for all patches. Change it on the pedal: Global > Global BPM.",
+                                    "On: every patch plays one shared BPM. Off: each patch keeps its own BPM. This only sets the "
+                                    "start on a new install or after a factory reset; an updated pedal keeps its setting. You can "
+                                    "change it any time on the pedal: Global > Global BPM.")
+        for row in (self.fine_master, self.live_preview, self.new_drums, self.left_hold_tap, self.global_bpm):
+            row.setChecked(True)                            # every option is on by default
             self.options_card.body.addWidget(row)
-        self.left_hold_tap.setChecked(False)
-        self.options_card.body.addWidget(self.left_hold_tap)
         self.fine_master_note, self.live_preview_note, self.new_drums_note = self.fine_master, self.live_preview, self.new_drums
 
         self.presets_card = Card("Presets")
@@ -543,8 +545,8 @@ class OpenGP100Page(BasePage):
         self.new_drums.setEnabled(has_drums)
         self.new_drums.setVisible(has_drums)
         self.new_drums_note.setVisible(has_drums)
-        while self.options_card.body.count() > 4:           # keep the fixed checkboxes (fine MASTER, live preview, new drums, left-hold tap tempo) and their notes
-            it = self.options_card.body.takeAt(4)
+        while self.options_card.body.count() > 5:           # keep the fixed checkboxes (fine MASTER, live preview, new drums, left-hold tap tempo, Global BPM)
+            it = self.options_card.body.takeAt(5)
             if it.widget():
                 it.widget().deleteLater()
         has_fine = features.supports_fine_master(fw.load())
@@ -555,13 +557,15 @@ class OpenGP100Page(BasePage):
         self.live_preview_note.setVisible(has_preview)
         has_left_hold = features.supports_left_hold_tap_tempo(fw.load())
         self.left_hold_tap.setVisible(has_left_hold)
+        has_global_bpm = features.supports_global_bpm_default(fw.load())
+        self.global_bpm.setVisible(has_global_bpm)
         self.feature_boxes = {}
         for ft in fw.features:
             row = ToggleRow(ft.label, ft.description or "")
             row.setChecked(ft.default)
             self.options_card.body.addWidget(row)
             self.feature_boxes[ft.id] = row
-        self.options_card.setVisible(bool(fw.features) or has_fine or has_preview or has_left_hold)
+        self.options_card.setVisible(bool(fw.features) or has_fine or has_preview or has_left_hold or has_global_bpm)
         self.presets_card.setVisible(features.supports_presets(fw.load()))
         self.refresh()
 
@@ -640,6 +644,8 @@ class OpenGP100Page(BasePage):
                 flags = (flags & ~features.NO_LIVE_PREVIEW) if self.live_preview.isChecked() else (flags | features.NO_LIVE_PREVIEW)
             if features.supports_left_hold_tap_tempo(sec0):
                 flags = (flags | features.LEFT_HOLD_TAP_TEMPO) if self.left_hold_tap.isChecked() else (flags & ~features.LEFT_HOLD_TAP_TEMPO)
+            if features.supports_global_bpm_default(sec0):        # the flag turns Global BPM OFF; it is on unless unticked
+                flags = (flags & ~features.PATCH_BPM_DEFAULT) if self.global_bpm.isChecked() else (flags | features.PATCH_BPM_DEFAULT)
         kit = drums.load_kit() if self.new_drums.isEnabled() and self.new_drums.isChecked() else None
         return update_file.compose(sec0, self.get_parts(), self.media.animation, self.selected_patches(),
                                    flags=flags, fills=fw.fills, presets=recs, drums=kit)

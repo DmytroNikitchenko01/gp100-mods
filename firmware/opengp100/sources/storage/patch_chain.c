@@ -262,7 +262,8 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
  * board. The per-model values are rounded up from single-block benchmarks
  * at default settings. The budget leaves room for transport and variation.
  * Cabinet uses its measured cost in a stacked chain. User amp profiles
- * use a fixed conservative charge. Envelope and Studio Comp use estimates. NAM (tone3000 float kernel): the owner measured
+ * use a fixed conservative charge. Envelope and Studio Comp use estimates; C-Wah2 and Rotary use the sim/perf_emu
+ * profile plus the same margin as their neighbours. NAM (tone3000 float kernel): the owner measured
  * 42.7 % of a block last, 46.7 % peak on the pedal without USB audio (base load 9 % included): 35 units. The charge is
  * the standalone cost; the USB audio limit is lower because of the USB interrupts, which is why NAM + cabinet (52) does
  * not fit while the host streams audio (the pedal measured 94 % peak and late blocks). Only one NAM block per chain: its
@@ -279,7 +280,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         9, 8, 4, 2, [GP100_PRE_FX_LIMITTER] = 5, [GP100_PRE_FX_OCTB] = 4,
         [GP100_PRE_FX_BALLS] = 7, [GP100_PRE_FX_ENVELOPE] = 3,
         [GP100_PRE_FX_STUDIO_COMP] = 6,
-        [GP100_PRE_FX_NAM] = 35,
+        [GP100_PRE_FX_NAM] = 35, [GP100_PRE_FX_C_WAH2] = 3,
     };
     static const uint8_t distortion[] = {
         24, 12, 8, 11, 14, 12, 14, 11, 14, 15, 18, 5,
@@ -301,10 +302,10 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         3, 3, 3,
     };
     static const uint8_t modulation[] = {
-        6, 6, 5, 3, 3, 4, 4, 5, 4, 3, 5, 3,
+        6, 6, 5, 3, 3, 4, 4, 5, 4, 3, 5, 3, 7,
     };
     static const uint8_t delay[] = {
-        9, 2, 5, 3, 3, 4, 3, 4, 6, 3, 5, 2,
+        9, 2, 5, 3, 3, 4, 3, 4, 6, 3, 5, 2, 16,
     };
     static const uint8_t reverb[] = {
         7, 6, 7, 6, 6, 6, 6, 6, 6, 9,

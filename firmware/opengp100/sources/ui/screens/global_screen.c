@@ -12,6 +12,7 @@
 static const char *const menu_names[GP100_GLOBAL_MENU_ITEMS] = {
     "I/O",
     "Tap Tempo Mode",
+    "Global BPM",
     "EXP Setting",
     "USB Audio",
     "Footswitch Mode",
@@ -405,6 +406,20 @@ bool gp100_global_adjust_panel_setting(
             return false;
         }
         break;
+    case GP100_GLOBAL_TEMPO_SOURCE: {
+        int16_t source = 0;
+        if (page_index != 0u || control > 1u) {
+            return false;
+        }
+        if (control == 0u) {
+            adjusted = set_boolean_setting(settings, GP100_SETTINGS_TEMPO_SOURCE, increase);
+        } else if (gp100_settings_get_i16(settings, GP100_SETTINGS_TEMPO_SOURCE, &source) && source == 1) {
+            adjusted = adjust_integer_setting(settings, GP100_SETTINGS_GLOBAL_BPM, 40, 250, increase);
+        } else {
+            return false;
+        }
+        break;
+    }
     case GP100_GLOBAL_FOOTSWITCH_MODE:
         if (page_index != 0u || control != 1u) {
             return false;
@@ -1275,6 +1290,19 @@ bool gp100_global_screen_snapshot_from_settings(
         break;
     case GP100_GLOBAL_TAP_TEMPO_MODE:
         if (!fill_tap(&next, settings)) return false;
+        break;
+    case GP100_GLOBAL_TEMPO_SOURCE:
+        if (!read_setting(settings, GP100_SETTINGS_TEMPO_SOURCE, &value) ||
+            !set_control(&next.controls[0], "Use", value == 1 ? "ON" : "OFF",
+                         (float)value, 0.0f, 1.0f)) return false;
+        if (value == 1) {
+            char text[8];
+            int16_t bpm = 0;
+            if (!read_setting(settings, GP100_SETTINGS_GLOBAL_BPM, &bpm)) return false;
+            if (bpm < 40 || bpm > 250) bpm = 120;
+            format_unsigned(text, sizeof(text), (unsigned)bpm);
+            if (!set_control(&next.controls[1], "BPM", text, (float)(bpm - 40), 0.0f, 210.0f)) return false;
+        }
         break;
     case GP100_GLOBAL_EXPRESSION_SETTING:
         (void)copy_text(next.detail, sizeof(next.detail), "Enter Setting");

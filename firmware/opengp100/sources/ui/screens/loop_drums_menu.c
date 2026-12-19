@@ -128,6 +128,9 @@ void gp100_loop_drums_menu_view_from_settings(
     view->drum_bpm = gp100_settings_get_i16(settings, GP100_SETTINGS_DRUM_TEMPO, &drum_bpm) &&
                              drum_bpm > 0 ? (uint16_t)drum_bpm : 0u;
     view->drums_on = drums_on;
+    int16_t source = 0;
+    view->tempo_global = gp100_settings_get_i16(settings, GP100_SETTINGS_TEMPO_SOURCE, &source) &&
+                         source == 1;
 }
 
 static bool draw_text(gp100_display_canvas_t *canvas, const gp100_bitmap_font_t *font,
@@ -140,9 +143,9 @@ static bool draw_text(gp100_display_canvas_t *canvas, const gp100_bitmap_font_t 
 }
 
 /* "Patch 120" / "Drums 100" */
-static void tempo_text(char out[12], bool patch, uint16_t bpm)
+static void tempo_text(char out[12], bool patch, bool global, uint16_t bpm)
 {
-    const char *word = patch ? "Patch " : "Drums ";
+    const char *word = global ? "Global " : patch ? "Patch " : "Drums ";
     size_t length = 0u;
 
     while (word[length] != '\0') {
@@ -172,7 +175,7 @@ bool gp100_loop_drums_menu_draw(gp100_display_canvas_t *canvas,
         return false;
     }
     const uint8_t *v = view->value;
-    const bool from_patch = v[GP100_LOOP_DRUMS_ROW_TEMPO] == 1u;
+    const bool from_patch = v[GP100_LOOP_DRUMS_ROW_TEMPO] == 1u || view->tempo_global;
     const bool count_in = v[GP100_LOOP_DRUMS_ROW_COUNT_IN] == 1u;
     const uint8_t grid = v[GP100_LOOP_DRUMS_ROW_SYNC];
     /* Sync needs the drums' beat. */
@@ -180,14 +183,14 @@ bool gp100_loop_drums_menu_draw(gp100_display_canvas_t *canvas,
     const uint8_t selected = view->selected < GP100_LOOP_DRUMS_ROWS ? view->selected : 0u;
     const char *help;
 
-    tempo_text(tempo, from_patch, from_patch ? view->patch_bpm : view->drum_bpm);
+    tempo_text(tempo, from_patch, view->tempo_global, from_patch ? view->patch_bpm : view->drum_bpm);
     const char *values[GP100_LOOP_DRUMS_ROWS] = {
         tempo, count[count_in ? 1 : 0], after[v[GP100_LOOP_DRUMS_ROW_AFTER_REC] & 1u],
         sync[grid & 3u], bar[v[GP100_LOOP_DRUMS_ROW_DRUM_BAR] & 1u], ">"};
 
     switch (selected) {
     case GP100_LOOP_DRUMS_ROW_TEMPO:
-        help = from_patch ? "Drums + FX share BPM" : "Drums ignore patch BPM"; break;
+        help = view->tempo_global ? "Global BPM (Global menu)" : from_patch ? "Drums + FX share BPM" : "Drums ignore patch BPM"; break;
     case GP100_LOOP_DRUMS_ROW_COUNT_IN:
         help = count_in ? "One bar of clicks first" : "Rec starts at once"; break;
     case GP100_LOOP_DRUMS_ROW_AFTER_REC:

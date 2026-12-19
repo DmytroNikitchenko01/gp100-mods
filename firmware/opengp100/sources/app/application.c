@@ -276,6 +276,7 @@ static bool GP100_ApplicationSaveSysExPreset(uint16_t userIndex)
         return false;
     }
     record = s_runtime.preset;
+    gp100_firmware_runtime_restore_patch_tempo(&s_runtime, &record);
     if (s_sysexSaveCopy)
     {
         if (!gp100_preset_set_name(&record, s_sysexSaveCopyName))
@@ -711,25 +712,39 @@ static bool GP100_ApplicationHandleSysEx(
     return false;
 }
 
+/* A new install (no OpenGP100 settings stored yet) starts with Global BPM on, as the stored defaults say; the app's
+ * build option (GP100_FEATURE_PATCH_BPM_DEFAULT) makes it start off. Upgrades keep their own record. */
+static void GP100_ApplyNewInstallDefaults(gp100_settings_record_t *settings, bool newInstall)
+{
+    if (newInstall && gp100_feature_enabled(GP100_FEATURE_PATCH_BPM_DEFAULT))
+    {
+        (void)gp100_settings_set_i16(settings, GP100_SETTINGS_TEMPO_SOURCE, 0);
+        gp100_settings_update_crc(settings);
+    }
+}
+
 static bool GP100_LoadSettings(gp100_settings_record_t *settings,
                                uint32_t *repairs)
 {
+    const uint8_t *store = GP100_FlashPointer(GP100_SETTINGS_STORE_BASE, GP100_SETTINGS_STORE_BYTES);
+    const bool newInstall = !gp100_settings_store_has_record(store);
+
     if (gp100_settings_store_load(
-            GP100_FlashPointer(GP100_SETTINGS_STORE_BASE, GP100_SETTINGS_STORE_BYTES),
+            store,
             GP100_FlashPointer(GP100_SETTINGS_FLASH_BASE, GP100_SETTINGS_FLASH_BYTES),
             settings))
     {
         s_status.settings_source = kGP100_ApplicationSourceFlash;
-        *repairs = gp100_settings_normalize(
-            settings, GP100_LANGUAGE_COUNT);
-        s_status.settings_repairs = *repairs;
-        return true;
     }
-    s_status.settings_source = kGP100_ApplicationSourceFactoryFallback;
-    if (!gp100_make_factory_settings(settings))
+    else
     {
-        return false;
+        s_status.settings_source = kGP100_ApplicationSourceFactoryFallback;
+        if (!gp100_make_factory_settings(settings))
+        {
+            return false;
+        }
     }
+    GP100_ApplyNewInstallDefaults(settings, newInstall);
     *repairs = gp100_settings_normalize(
         settings, GP100_LANGUAGE_COUNT);
     s_status.settings_repairs = *repairs;
@@ -1666,14 +1681,14 @@ static bool GP100_ApplicationSavePreset(
     {
         return false;
     }
-    if (!GP100_ApplicationWritePreset(result->live.save_flash_address,
-                                      &result->live.save_record))
+    gp100_preset_record_t record = result->live.save_record;
+    gp100_firmware_runtime_restore_patch_tempo(&s_runtime, &record);   /* never store the global BPM in a patch */
+    if (!GP100_ApplicationWritePreset(result->live.save_flash_address, &record))
     {
         ++s_status.persistence_errors;
         return false;
     }
-    gp100_firmware_runtime_mark_preset_saved(
-        &s_runtime, result->live.save_flash_address, &result->live.save_record);
+    gp100_firmware_runtime_mark_preset_saved(&s_runtime, result->live.save_flash_address, &record);
     ++s_status.preset_writes;
     return true;
 }
@@ -2011,6 +2026,12 @@ static void GP100_ApplicationApplyMidiResult(
     if (result->settings_changed)
     {
         s_runtime.settings_dirty = true;
+    }
+    /* Tempo source: a MIDI tempo, an Editor edit or a loaded patch is mapped onto Patch/Global tempo. */
+    if (gp100_firmware_runtime_sync_tempo(&s_runtime,
+            (updates & GP100_UI_UPDATE_PRESET_LOAD) != 0u, s_runtime.preset_modified))
+    {
+        updates |= GP100_UI_UPDATE_SETTINGS;
     }
     if ((updates & (GP100_UI_UPDATE_PRESET |
                     GP100_UI_UPDATE_PRESET_LOAD)) != 0u &&

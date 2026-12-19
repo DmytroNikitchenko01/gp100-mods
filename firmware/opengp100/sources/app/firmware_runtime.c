@@ -57,7 +57,8 @@ static const setting_default_t factory_setting_defaults[] = {
     {GP100_SETTINGS_LOOP_RECORD_VOLUME, 99},
     {GP100_SETTINGS_LOOP_PLAYBACK_VOLUME, 99},
     {GP100_SETTINGS_USB_RECORD_SOURCE_LEFT, 1},
-    {GP100_SETTINGS_USB_RECORD_SOURCE_RIGHT, 1}
+    {GP100_SETTINGS_USB_RECORD_SOURCE_RIGHT, 1},
+    {GP100_SETTINGS_TEMPO_SOURCE, 1}   /* new installs play one global BPM; upgrades keep their record */
 };
 
 bool gp100_make_development_preset(
@@ -286,6 +287,7 @@ bool gp100_firmware_runtime_init(
     }
     gp100_looper_screen_apply_settings(&next.looper, &next.settings);
     *runtime = next;
+    (void)gp100_firmware_runtime_sync_tempo(runtime, true, false);   /* Global tempo: the global BPM plays from boot */
     return true;
 }
 
@@ -368,6 +370,88 @@ bool gp100_firmware_runtime_lock_tick(gp100_firmware_runtime_t *runtime, uint32_
         return true;
     }
     return false;
+}
+
+static uint16_t global_bpm_setting(const gp100_settings_record_t *settings)
+{
+    int16_t value = 0;
+    if (!gp100_settings_get_i16(settings, GP100_SETTINGS_GLOBAL_BPM, &value) || value < 40 || value > 250) {
+        return 0u;
+    }
+    return (uint16_t)value;
+}
+
+static bool set_working_tempo(gp100_firmware_runtime_t *runtime, uint16_t bpm)
+{
+    if (!gp100_preset_set_tempo_bpm(&runtime->preset, bpm)) {
+        return false;
+    }
+    gp100_preset_update_crc(&runtime->preset);
+    (void)gp100_looper_set_tempo(&runtime->looper, runtime->looper.sample_rate_hz, bpm);
+    return true;
+}
+
+bool gp100_firmware_runtime_sync_tempo(gp100_firmware_runtime_t *runtime, bool preset_loaded,
+                                       bool was_modified)
+{
+    int16_t source = 0;
+    bool settings_changed = false;
+
+    if (runtime == NULL) {
+        return false;
+    }
+    (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_TEMPO_SOURCE, &source);
+    const uint16_t current = gp100_preset_tempo_bpm(&runtime->preset);
+    if (source != 1) {
+        if (runtime->tempo_overlay) {              /* back to Patch: the patch's own tempo returns */
+            runtime->tempo_overlay = false;
+            if (runtime->patch_tempo >= 40u && runtime->patch_tempo != current) {
+                (void)set_working_tempo(runtime, runtime->patch_tempo);
+            }
+        }
+        return false;
+    }
+    uint16_t global = global_bpm_setting(&runtime->settings);
+    if (!runtime->tempo_overlay || preset_loaded) {
+        /* Just switched to Global, or a new patch arrived: its own tempo is remembered, the global BPM plays. */
+        runtime->patch_tempo = current;
+        runtime->tempo_overlay = true;
+        if (global == 0u) {                        /* first time ever: start from this patch's tempo */
+            global = current;
+            settings_changed = true;
+        }
+        if (current != global) {
+            (void)set_working_tempo(runtime, global);
+        }
+        runtime->tempo_synced = global;
+    } else if (global != runtime->tempo_synced && global != 0u) {
+        /* The global BPM was edited in the Global menu: the working preset follows. */
+        runtime->tempo_synced = global;
+        if (current != global) {
+            (void)set_working_tempo(runtime, global);
+        }
+    } else if (current != global) {
+        /* The player (or the Editor, or MIDI) changed the tempo: that is the new global BPM, not an edit of the patch. */
+        global = current;
+        runtime->tempo_synced = global;
+        settings_changed = true;
+        runtime->preset_modified = was_modified;
+    }
+    if (settings_changed) {
+        (void)gp100_settings_set_i16(&runtime->settings, GP100_SETTINGS_GLOBAL_BPM, (int16_t)global);
+        gp100_settings_update_crc(&runtime->settings);
+        runtime->settings_dirty = true;
+    }
+    return settings_changed;
+}
+
+void gp100_firmware_runtime_restore_patch_tempo(const gp100_firmware_runtime_t *runtime,
+                                                gp100_preset_record_t *record)
+{
+    if (runtime->tempo_overlay && runtime->patch_tempo >= 40u &&
+        gp100_preset_set_tempo_bpm(record, runtime->patch_tempo)) {
+        gp100_preset_update_crc(record);
+    }
 }
 
 bool gp100_firmware_runtime_handle_event(
@@ -470,6 +554,9 @@ bool gp100_firmware_runtime_handle_event(
     if ((next_result.live.ui_updates & GP100_UI_UPDATE_SETTINGS) != 0u) {
         runtime->settings_dirty = true;
     }
+    if (gp100_firmware_runtime_sync_tempo(runtime, next_result.live.preset_loaded, was_preset_modified)) {
+        next_result.live.ui_updates |= GP100_UI_UPDATE_SETTINGS | GP100_UI_UPDATE_REDRAW;
+    }
     if (warning_was_shown && !runtime->ui.unsaved_warning) {
         next_result.live.ui_updates |= GP100_UI_UPDATE_REDRAW;   /* take the warning off the screen */
     }
@@ -512,6 +599,14 @@ void gp100_firmware_runtime_mark_preset_saved(
         active_address == flash_address) {
         runtime->preset = *saved_preset;
         runtime->preset_modified = false;
+        if (runtime->tempo_overlay) {              /* the saved record has the patch's own tempo: global BPM stays on top */
+            runtime->patch_tempo = gp100_preset_tempo_bpm(saved_preset);
+            const uint16_t global = global_bpm_setting(&runtime->settings);
+            if (global >= 40u && global != runtime->patch_tempo) {
+                (void)gp100_preset_set_tempo_bpm(&runtime->preset, global);
+                gp100_preset_update_crc(&runtime->preset);
+            }
+        }
     }
 }
 

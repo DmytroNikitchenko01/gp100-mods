@@ -309,7 +309,7 @@ static void test_effect_picker_groups(void)
             assert((found_group == group && found_index == i) || group == GP100_EFFECT_GROUP_OG100);
         }
     }
-    assert(choices == GP100_TOTAL_EFFECT_ALGORITHMS - 2u + 6u);   /* two boosts shared, six extras listed twice */
+    assert(choices == GP100_TOTAL_EFFECT_ALGORITHMS - 2u + 9u);   /* two boosts shared, nine extras listed twice */
     for (gp100_effect_family_t family = 0; family < GP100_EFFECT_FAMILY_COUNT; ++family) {
         for (size_t i = 0u; i < gp100_effect_algorithm_count(family); ++i) {
             gp100_effect_group_t group;

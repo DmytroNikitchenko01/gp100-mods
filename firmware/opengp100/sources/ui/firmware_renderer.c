@@ -131,6 +131,7 @@ static bool render_drum(
     snapshot.shown_tempo = runtime->looper.drum_tempo != 0u
                                ? runtime->looper.drum_tempo
                                : gp100_preset_tempo_bpm(&runtime->preset);
+    snapshot.tempo_global = runtime->tempo_overlay;
     snapshot.count_in_beat = runtime->looper.count_in_wait ? 0u : runtime->looper.count_in_beat;
     snapshot.waiting = runtime->looper.drum_waiting;
     gp100_loop_drums_menu_view_from_settings(&snapshot.menu, &runtime->ui.loop_drums_menu,
@@ -160,11 +161,12 @@ static bool render_looper(
                                                GP100_SETTINGS_LOOPER_DRUM_BAR, &value) &&
                                 value >= 0 && value <= 2
                             ? (uint8_t)value : 0u;
+    snapshot.tempo_global = runtime->tempo_overlay;
     snapshot.drums_on = runtime->ui.drum_enabled;
     snapshot.drums_in = gp100_looper_drums_in(&runtime->settings);
     snapshot.tempo_from_patch = gp100_settings_get_i16(&runtime->settings,
                                                        GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &value) &&
-                                value == 1;
+                                (value == 1 || runtime->tempo_overlay);
     /* What the drums play at (the audio callback reports it, also while they are off). */
     snapshot.tempo_bpm = runtime->looper.drum_tempo != 0u ? runtime->looper.drum_tempo
                          : snapshot.tempo_from_patch ? patch_bpm

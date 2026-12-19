@@ -32,6 +32,11 @@ typedef struct gp100_firmware_runtime {
     uint16_t calibration_toe;
     bool preset_modified;
     bool settings_dirty;
+    /* Global tempo (settings TEMPO_SOURCE = 1): while active the working preset carries the global BPM, and the
+     * patch's own stored tempo waits in patch_tempo so a save never writes the global BPM into the patch. */
+    bool tempo_overlay;
+    uint16_t patch_tempo;
+    uint16_t tempo_synced;   /* the global BPM the working preset and the setting last agreed on */
     uint32_t clock_ms;      /* millisecond clock, kept current by the application before each event */
 } gp100_firmware_runtime_t;
 
@@ -96,6 +101,19 @@ bool gp100_firmware_runtime_set_volume_pedal(
     gp100_firmware_runtime_t *runtime,
     float percent,
     gp100_volume_pedal_position_t position);
+
+/* Keep the tempo in step with the Tempo source setting. Call after anything that can change the working preset's
+ * tempo or the setting: events, MIDI, SysEx. preset_loaded says a new patch was just put in the working copy.
+ * Global: a patch load keeps the global BPM (the patch's own tempo is remembered for saving); a tempo change
+ * (knob, tap, MIDI, Editor) becomes the new global BPM and does not make the patch "unsaved".
+ * Patch: the patch's own tempo comes back. Returns true when settings changed (the caller marks them dirty). */
+bool gp100_firmware_runtime_sync_tempo(gp100_firmware_runtime_t *runtime, bool preset_loaded,
+                                       bool was_modified);
+
+/* Before a preset record is written to flash: put the patch's own tempo back while Global is active, so the
+ * global BPM is never stored in a patch. */
+void gp100_firmware_runtime_restore_patch_tempo(const gp100_firmware_runtime_t *runtime,
+                                                gp100_preset_record_t *record);
 
 /* Publish a durably saved record when it belongs to the active slot. */
 void gp100_firmware_runtime_mark_preset_saved(

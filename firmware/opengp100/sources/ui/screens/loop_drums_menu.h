@@ -48,6 +48,7 @@ typedef struct gp100_loop_drums_menu_view {
     uint16_t patch_bpm;
     uint16_t drum_bpm;      /* the drums' own BPM setting */
     bool drums_on;
+    bool tempo_global;      /* Global tempo is on: the drums always follow it */
 } gp100_loop_drums_menu_view_t;
 
 typedef struct gp100_loop_drums_menu_theme {

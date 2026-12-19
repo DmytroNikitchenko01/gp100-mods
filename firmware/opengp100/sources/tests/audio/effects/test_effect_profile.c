@@ -24,8 +24,11 @@ static void verify_picker(void)
             gp100_picker_effect_t effect;
             assert(gp100_effect_picker_at(group, i, &effect));
             assert(gp100_effect_available(effect.family, effect.algorithm));
-            assert(!listed[effect.family][effect.algorithm] || group == GP100_EFFECT_GROUP_OG100);
-            listed[effect.family][effect.algorithm] = true;
+            /* Only OG100 may repeat an effect listed in another group. */
+            if (group != GP100_EFFECT_GROUP_OG100) {
+                assert(!listed[effect.family][effect.algorithm]);
+                listed[effect.family][effect.algorithm] = true;
+            }
 
             char user_name[GP100_EDIT_SCREEN_USER_NAME_BYTES];
             const char *name = gp100_edit_screen_model_name(

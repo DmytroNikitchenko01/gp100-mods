@@ -147,12 +147,25 @@ static bool test_volume_pedal_pcm(void)
 {
     gp100_audio_volume_pedal_t pedal = {255u, 100u};
     const float unit = 0x1p-23f;
-    float samples[4] = {8421504 * unit, -8421504 * unit,
-                        8421505 * unit, -8421505 * unit};
+    /* 8421505 * 255 overflowed the stock 32-bit product and wrapped the sign;
+     * hot samples must now pass through (later stages limit/saturate them). */
+    float samples[6] = {8421504 * unit, -8421504 * unit,
+                        8421505 * unit, -8421505 * unit,
+                        3.0f, -3.0f};
+    gp100_audio_volume_pedal_t half = {128u, 50u};
+    float quiet[4] = {2.0f, -2.0f, 0.5f, -0.5f};
 
-    return gp100_audio_volume_pedal_apply_pcm(&pedal, samples, 2u) &&
+    return gp100_audio_volume_pedal_apply_pcm(&pedal, samples, 3u) &&
            samples[0] == 8421504 * unit && samples[1] == -8421504 * unit &&
-           samples[2] == -8421504 * unit && samples[3] == 8421504 * unit;
+           samples[2] == 8421505 * unit && samples[3] == -8421505 * unit &&
+           samples[4] == 3.0f && samples[5] == -3.0f &&
+           gp100_audio_volume_pedal_apply_pcm(&half, quiet, 2u) &&
+           half.current_gain == 127u &&
+           fabsf(quiet[0] - 2.0f * 127.0f / 255.0f) < 1e-6f &&
+           quiet[1] == -quiet[0] &&
+           /* in range: the stock integer result, bit for bit */
+           quiet[2] == (float)((4194304 * 127) / 255) * unit &&
+           quiet[3] == (float)((-4194304 * 127) / 255) * unit;
 }
 
 int main(void)
@@ -186,7 +199,7 @@ int main(void)
         return 50;
     }
     if (!test_volume_pedal_pcm()) {
-        fprintf(stderr, "expression PCM gain did not wrap at signed 32-bit limits\n");
+        fprintf(stderr, "expression PCM gain wrapped or changed in-range samples\n");
         return 60;
     }
     return 0;

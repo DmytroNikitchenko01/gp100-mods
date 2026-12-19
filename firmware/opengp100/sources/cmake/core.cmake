@@ -38,6 +38,9 @@ add_library(gp100_core STATIC
     assets/ui/development_font.c
     storage/device_identity.c
     audio/effects/delay/dual_echo.c
+    audio/effects/delay/psyche_delay.c
+    audio/effects/wah/c_wah2.c
+    audio/effects/modulation/rotary.c
     ui/screens/drum_screen.c
     ui/render/display_canvas.c
     ui/render/display_framebuffer.c

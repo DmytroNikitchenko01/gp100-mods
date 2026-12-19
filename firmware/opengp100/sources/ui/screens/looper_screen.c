@@ -809,7 +809,9 @@ bool gp100_looper_screen_render(
         char bpm[12];
         size_t length = 0u;
         const uint16_t tempo = snapshot->tempo_bpm;
+        const bool global = snapshot->tempo_from_patch && snapshot->tempo_global;
 
+        if (global) append_text(bpm, sizeof(bpm), &length, "G ");
         if (tempo >= 100u) bpm[length++] = (char)('0' + tempo / 100u % 10u);
         if (tempo >= 10u) bpm[length++] = (char)('0' + tempo / 10u % 10u);
         bpm[length++] = (char)('0' + tempo % 10u);
@@ -817,7 +819,8 @@ bool gp100_looper_screen_render(
         if (!draw_text(canvas, theme->regular_font, 5, 54, preset, GP100_TEXT_ALIGN_LEFT,
                        theme->foreground_rgb565, theme->background_rgb565) ||
             !draw_text(canvas, theme->regular_font, 155, 54, bpm, GP100_TEXT_ALIGN_RIGHT,
-                       snapshot->tempo_from_patch ? theme->accent_rgb565 : GP100_UI_MODE_DRUM_COLOR,
+                       global ? GP100_UI_MODE_LOOPER_COLOR
+                       : snapshot->tempo_from_patch ? theme->accent_rgb565 : GP100_UI_MODE_DRUM_COLOR,
                        theme->background_rgb565)) {
             return false;
         }

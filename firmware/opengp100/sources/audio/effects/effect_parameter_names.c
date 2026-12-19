@@ -18,7 +18,9 @@ static const char *const parameter_names[] = {
     "Time A", "Mix B", "FdBk B", "Time B", "Sync A", "Sync B",
     "Decay", "H-Damp", "Lo End", "Hi End", "Threshold", "Ceiling", "Release",
     "Direct", "Oct 1", "Oct 2", "Volume", "Response", "FX", "Sens",
-    "Ratio", "Knee", "Capture", "Input"
+    "Ratio", "Knee", "Capture", "Input", "Cross", "Pitch", "Reverse",
+    "Spread", "Stereo", "Speed", "MicDist", "H-Slow", "H-Fast", "D-Slow",
+    "D-Fast", "Accel"
 };
 
 static const uint8_t pre_fx_parameter_name_codes[] = {
@@ -43,7 +45,8 @@ static const uint8_t pre_fx_parameter_name_codes[] = {
     107, /* Balls */
     21, 108, 96, 12, 109, /* Envelope */
     26, 21, 100, 2, 102, 110, 111, /* Studio Comp */
-    112, 113, 1 /* NAM: Capture, Input, Output */
+    112, 113, 1, /* NAM: Capture, Input, Output */
+    11, 8 /* C-Wah2: Range, VOL */
 };
 
 static const uint8_t distortion_parameter_name_codes[] = {
@@ -155,7 +158,8 @@ static const uint8_t modulation_parameter_name_codes[] = {
     14, 15, 18, /* algorithm 8 */
     14, 15, 8, 18, /* algorithm 9 */
     14, 15, 8, 18, /* algorithm 10 */
-    14, 15, 8, 18, 80 /* algorithm 11 */
+    14, 15, 8, 18, 80, /* algorithm 11 */
+    119, 13, 56, 120, 117, 121, 122, 123, 124, 125 /* algorithm 12: Rotary */
 };
 
 static const uint8_t delay_parameter_name_codes[] = {
@@ -170,7 +174,8 @@ static const uint8_t delay_parameter_name_codes[] = {
     13, 79, 81, 84, 85, 86, 87, 82, /* algorithm 8 */
     13, 79, 81, 18, 82, /* algorithm 9 */
     13, 81, 79, 36, 18, 82, /* algorithm 10 */
-    88, 89, 90, 91, 92, 93, 94, 95, 82 /* algorithm 11 */
+    88, 89, 90, 91, 92, 93, 94, 95, 82, /* algorithm 11 */
+    13, 81, 79, 114, 115, 77, 116, 117, 118, 18 /* algorithm 12: Psyche */
 };
 
 static const uint8_t reverb_parameter_name_codes[] = {
@@ -188,9 +193,9 @@ static const uint8_t reverb_parameter_name_codes[] = {
 
 #define ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
-_Static_assert(ARRAY_COUNT(parameter_names) == 114u,
+_Static_assert(ARRAY_COUNT(parameter_names) == 126u,
                "parameter name dictionary must be complete");
-_Static_assert(ARRAY_COUNT(pre_fx_parameter_name_codes) == 85u,
+_Static_assert(ARRAY_COUNT(pre_fx_parameter_name_codes) == 87u,
                "Pre FX parameter names must be complete");
 _Static_assert(ARRAY_COUNT(distortion_parameter_name_codes) == 64u,
                "distortion parameter names must be complete");
@@ -202,9 +207,9 @@ _Static_assert(ARRAY_COUNT(cabinet_parameter_name_codes) == 60u,
                "cabinet parameter names must be complete");
 _Static_assert(ARRAY_COUNT(equalizer_parameter_name_codes) == 17u,
                "equalizer parameter names must be complete");
-_Static_assert(ARRAY_COUNT(modulation_parameter_name_codes) == 44u,
+_Static_assert(ARRAY_COUNT(modulation_parameter_name_codes) == 54u,
                "modulation parameter names must be complete");
-_Static_assert(ARRAY_COUNT(delay_parameter_name_codes) == 69u,
+_Static_assert(ARRAY_COUNT(delay_parameter_name_codes) == 79u,
                "delay parameter names must be complete");
 _Static_assert(ARRAY_COUNT(reverb_parameter_name_codes) == 41u,
                "reverb parameter names must be complete");

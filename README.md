@@ -36,7 +36,7 @@ the original firmware it has:
 * **A new tuner** with 12 tunings and better accuracy.
 * **NAM amp captures.** Load your own `.nam` captures from the app and play them before a cabinet. See [NAM](docs/nam.md).
 * **A free signal chain.** Any effect in any position (even the same one twice), any preset in any slot.
-* **Six new effects** (Studio Comp, Limitter, Muff, OCTB, Balls, Envelope) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).
+* **Nine new effects** (Studio Comp, Limitter, Muff, OCTB, Balls, Envelope, C-Wah2, Rotary, Psyche delay) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).
 * **Preset reordering** and separate left/right output routing.
 * **USB updates and backups** from this app. You need Valeton firmware V2.1 installed first; get it from Valeton's site.
 * **Live editing** in the app's **Editor** tab, with a **Pedal power** bar showing how much of the pedal's processing power your chain uses.

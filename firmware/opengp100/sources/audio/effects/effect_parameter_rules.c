@@ -71,7 +71,11 @@ static const parameter_range_t parameter_ranges[] = {
     {0.0f, GP100_OCTB_MAX_LEVEL, 20.0f},                               /* 41 */
     {1.0f, (float)(GP100_NAM_CAPTURE_COUNT - 1u), 1.0f},               /* 42 NAM capture */
     {GP100_NAM_MIN_INPUT_DB, GP100_NAM_MAX_INPUT_DB, 0.0f},            /* 43 NAM input */
-    {GP100_NAM_MIN_OUTPUT_DB, GP100_NAM_MAX_OUTPUT_DB, 0.0f}           /* 44 NAM output */
+    {GP100_NAM_MIN_OUTPUT_DB, GP100_NAM_MAX_OUTPUT_DB, 0.0f},          /* 44 NAM output */
+    {10.0f, 2000.0f, 400.0f},                                          /* 45 Psyche time */
+    {-12.0f, 12.0f, 0.0f},                                             /* 46 Psyche pitch */
+    {0.0f, 3.0f, 0.0f},                                                /* 47 Psyche stereo */
+    {0.0f, 99.0f, 45.0f}                                               /* 48 Rotary drum fast */
 };
 
 static const uint8_t pre_fx_rule_codes[] = {
@@ -96,7 +100,8 @@ static const uint8_t pre_fx_rule_codes[] = {
     2, /* Balls */
     1, 1, 1, 1, 1, /* Envelope */
     32, 33, 34, 35, 36, 37, 38, /* Studio Comp */
-    42, 43, 44 /* NAM */
+    42, 43, 44, /* NAM */
+    1, 1 /* C-Wah2: Range, VOL */
 };
 
 static const uint8_t distortion_rule_codes[] = {
@@ -208,7 +213,8 @@ static const uint8_t modulation_rule_codes[] = {
     1, 6, 4, /* algorithm 8 */
     1, 6, 1, 4, /* algorithm 9 */
     1, 6, 1, 4, /* algorithm 10 */
-    1, 6, 1, 4, 1 /* algorithm 11 */
+    1, 6, 1, 4, 1, /* algorithm 11 */
+    4, 14, 1, 1, 1, 17, 1, 1, 48, 1 /* algorithm 12: Rotary */
 };
 
 static const uint8_t delay_rule_codes[] = {
@@ -223,7 +229,8 @@ static const uint8_t delay_rule_codes[] = {
     0, 1, 25, 1, 1, 4, 4, 4, /* algorithm 8 */
     0, 1, 25, 4, 4, /* algorithm 9 */
     0, 25, 16, 1, 4, 4, /* algorithm 10 */
-    0, 1, 25, 0, 1, 27, 4, 4, 4 /* algorithm 11 */
+    0, 1, 25, 0, 1, 27, 4, 4, 4, /* algorithm 11 */
+    1, 45, 1, 15, 46, 19, 4, 15, 47, 4 /* algorithm 12: Psyche */
 };
 
 static const uint8_t reverb_rule_codes[] = {
@@ -241,9 +248,9 @@ static const uint8_t reverb_rule_codes[] = {
 
 #define ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
-_Static_assert(ARRAY_COUNT(parameter_ranges) == 45u,
+_Static_assert(ARRAY_COUNT(parameter_ranges) == 49u,
                "parameter range dictionary must be complete");
-_Static_assert(ARRAY_COUNT(pre_fx_rule_codes) == 85u,
+_Static_assert(ARRAY_COUNT(pre_fx_rule_codes) == 87u,
                "Pre FX rule table must be complete");
 _Static_assert(ARRAY_COUNT(distortion_rule_codes) == 64u,
                "distortion rule table must be complete");
@@ -255,13 +262,13 @@ _Static_assert(ARRAY_COUNT(cabinet_rule_codes) == 60u,
                "cabinet rule table must be complete");
 _Static_assert(ARRAY_COUNT(equalizer_rule_codes) == 17u,
                "equalizer rule table must be complete");
-_Static_assert(ARRAY_COUNT(modulation_rule_codes) == 44u,
+_Static_assert(ARRAY_COUNT(modulation_rule_codes) == 54u,
                "modulation rule table must be complete");
-_Static_assert(ARRAY_COUNT(delay_rule_codes) == 69u,
+_Static_assert(ARRAY_COUNT(delay_rule_codes) == 79u,
                "delay rule table must be complete");
 _Static_assert(ARRAY_COUNT(reverb_rule_codes) == 41u,
                "reverb rule table must be complete");
-_Static_assert(85u + 64u + 281u + 4u + 60u + 17u + 44u + 69u + 41u ==
+_Static_assert(87u + 64u + 281u + 4u + 60u + 17u + 54u + 79u + 41u ==
                    GP100_TOTAL_EFFECT_PARAMETERS,
                "all logical parameters must have a rule");
 
@@ -309,7 +316,8 @@ static const tempo_sync_rule_t tempo_sync_rules[] = {
     {GP100_EFFECT_DELAY, 9u, 2u, 3u},
     {GP100_EFFECT_DELAY, 10u, 1u, 5u},
     {GP100_EFFECT_DELAY, 11u, 2u, 6u},
-    {GP100_EFFECT_DELAY, 11u, 5u, 7u}
+    {GP100_EFFECT_DELAY, 11u, 5u, 7u},
+    {GP100_EFFECT_DELAY, GP100_DELAY_PSYCHE, 1u, 9u}
 };
 
 float gp100_effect_tempo_beats(size_t selector)

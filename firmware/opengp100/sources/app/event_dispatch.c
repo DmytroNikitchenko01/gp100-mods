@@ -38,12 +38,18 @@ gp100_event_router_sample_expression(
         router->expression_toe >= router->expression_activation_threshold) {
         return GP100_EXPRESSION_ROUTE_INVALID;
     }
+    const uint16_t rearm = router->expression_toe > GP100_EXPRESSION_REARM_MARGIN
+        ? (uint16_t)(router->expression_toe - GP100_EXPRESSION_REARM_MARGIN)
+        : 0u;
     if (expression_value < router->expression_activation_threshold) {
         router->expression_activation_pending = false;
-        if (expression_value <= router->expression_toe) {
+        if (expression_value <= rearm) {
             router->expression_activation_latched = false;
         }
-    } else if (!router->expression_activation_latched) {
+    } else if (!router->expression_activation_latched &&
+               (router->expression_activation_event_count == 0u ||
+                now_ms - router->expression_activation_fired_ms >=
+                    GP100_EXPRESSION_REARM_MIN_MS)) {
         if (!router->expression_activation_pending) {
             router->expression_activation_pending = true;
             router->expression_activation_started_ms = now_ms;
@@ -51,6 +57,7 @@ gp100_event_router_sample_expression(
                    GP100_EXPRESSION_ACTIVATION_HOLD_MS) {
             router->expression_activation_pending = false;
             router->expression_activation_latched = true;
+            router->expression_activation_fired_ms = now_ms;
             router->previous_expression_value = expression_value;
             event->value = 1u;
             event->code = GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX | expression_value;

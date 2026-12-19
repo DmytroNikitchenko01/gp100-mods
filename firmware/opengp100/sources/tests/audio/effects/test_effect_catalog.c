@@ -22,7 +22,7 @@ static uint16_t read_u16(const uint8_t bytes[2])
 static int test_family_inventory(void)
 {
     static const size_t expected_counts[GP100_EFFECT_FAMILY_COUNT] = {
-        22u, 20u, 51u, 2u, 60u, 3u, 12u, 12u, 10u
+        23u, 20u, 51u, 2u, 60u, 3u, 13u, 13u, 10u
     };
     size_t family_index;
     size_t total = 0u;
@@ -108,7 +108,7 @@ static int test_family_inventory(void)
     }
     return total == GP100_TOTAL_EFFECT_ALGORITHMS &&
            total_parameters == GP100_TOTAL_EFFECT_PARAMETERS &&
-           built_in_names == 167u && user_slots == 25u &&
+           built_in_names == 170u && user_slots == 25u &&
            unnamed_parameters == 25u ? 0 : 3;
 }
 
@@ -504,6 +504,12 @@ static size_t factory_algorithm_count(gp100_effect_family_t family)
     }
     if (family == GP100_EFFECT_DISTORTION) {
         return GP100_DISTORTION_MUFF;
+    }
+    if (family == GP100_EFFECT_DELAY) {
+        return 12u;   /* Psyche is not in the stock firmware */
+    }
+    if (family == GP100_EFFECT_MODULATION) {
+        return GP100_MODULATION_ROTARY;   /* Rotary is not in the stock firmware */
     }
     return gp100_effect_algorithm_count(family);
 }

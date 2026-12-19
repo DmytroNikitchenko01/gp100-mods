@@ -32,6 +32,7 @@ typedef struct gp100_looper_screen_snapshot {
     bool drums_in;              /* DRUM: the drums are part of the loop */
     uint16_t tempo_bpm;         /* the drums' tempo, shown on the preset line (0 = none) */
     bool tempo_from_patch;      /* orange = the patch BPM, pink = the drums' own */
+    bool tempo_global;          /* the patch BPM is the global tempo: teal, with a G */
     gp100_loop_drums_menu_view_t menu;   /* the LOOP + DRUMS menu */
 } gp100_looper_screen_snapshot_t;
 

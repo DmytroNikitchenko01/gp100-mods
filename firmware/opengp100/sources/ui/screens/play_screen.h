@@ -95,6 +95,7 @@ typedef struct gp100_play_screen_snapshot {
     bool lock_progress;        /* runtime state: the whole screen is the LOCKING / UNLOCKING progress screen */
     uint8_t lock_progress_percent;   /* 0..100 */
     bool lock_notice;          /* runtime state: "hold PARA to unlock" over the footswitch area */
+    bool tempo_global;         /* the BPM is the global tempo (Global > Global BPM): the label reads "G BPM" */
     bool tap_mode;             /* runtime state: tap-tempo mode is on */
     bool tap_flash;            /* runtime state: beat flash phase while tap-tempo mode is on */
 } gp100_play_screen_snapshot_t;

@@ -11,15 +11,20 @@
 extern "C" {
 #endif
 
-#define GP100_TOTAL_EFFECT_ALGORITHMS 192u
-#define GP100_TOTAL_EFFECT_PARAMETERS 665u
+#define GP100_TOTAL_EFFECT_ALGORITHMS 195u
+#define GP100_TOTAL_EFFECT_PARAMETERS 687u
+/* Most parameters one algorithm has (Psyche: 10). */
+#define GP100_EFFECT_MAX_PARAMETERS 10u
 #define GP100_PRE_FX_LIMITTER 16u
 #define GP100_PRE_FX_OCTB 17u
 #define GP100_PRE_FX_BALLS 18u
 #define GP100_PRE_FX_ENVELOPE 19u
 #define GP100_PRE_FX_STUDIO_COMP 20u
 #define GP100_PRE_FX_NAM 21u
+#define GP100_PRE_FX_C_WAH2 22u
 #define GP100_DISTORTION_MUFF 19u
+#define GP100_DELAY_PSYCHE 12u
+#define GP100_MODULATION_ROTARY 12u
 
 const char *gp100_effect_family_name(
     gp100_effect_family_t family);

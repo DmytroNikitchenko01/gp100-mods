@@ -179,7 +179,7 @@ static void test_catalog_entry(void)
     assert(gp100_effect_picker_find((gp100_picker_effect_t){family, model}, &group, &index));
     assert(group == GP100_EFFECT_GROUP_OG100);
     assert(strcmp(gp100_effect_picker_group_name(group), "OG100") == 0);
-    assert(gp100_effect_picker_count(GP100_EFFECT_GROUP_OG100) == 7u);
+    assert(gp100_effect_picker_count(GP100_EFFECT_GROUP_OG100) == 10u);
     assert(strcmp(gp100_effect_algorithm_name(family, model), "NAM") == 0);
     assert(gp100_effect_parameter_count(family, model) == GP100_NAM_CONTROL_COUNT);
     for (size_t i = 0; i < GP100_NAM_CONTROL_COUNT; ++i) {

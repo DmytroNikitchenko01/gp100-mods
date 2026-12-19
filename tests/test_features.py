@@ -32,3 +32,12 @@ def test_left_hold_tap_tempo_is_its_own_bit_and_needs_the_marker():
     sec0 = bytearray(features.REL + 64)
     sec0[100:100 + 21] = b"GP100-LEFT-HOLD-TAP-1"
     assert features.supports_left_hold_tap_tempo(bytes(sec0))
+
+
+def test_global_bpm_default_is_its_own_bit_and_needs_the_marker():
+    assert features.PATCH_BPM_DEFAULT == 1 << 4
+    assert features.parse_block(features.build_block(features.PATCH_BPM_DEFAULT)) == features.PATCH_BPM_DEFAULT
+    assert not features.supports_global_bpm_default(bytes(features.REL + 64))
+    sec0 = bytearray(features.REL + 64)
+    sec0[100:100 + 26] = b"GP100-GLOBAL-BPM-DEFAULT-1"
+    assert features.supports_global_bpm_default(bytes(sec0))

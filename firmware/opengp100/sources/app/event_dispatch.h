@@ -13,6 +13,11 @@ extern "C" {
 #define GP100_EXPRESSION_POSITION_EVENT_PREFIX UINT32_C(0x11000000)
 #define GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX UINT32_C(0x61000000)
 #define GP100_EXPRESSION_ACTIVATION_HOLD_MS 50u
+/* The toe switch re-arms only once the pedal rocks back this far below the
+ * calibrated toe (0-255 scale) and this long after the last toggle: a hard
+ * press wobbles down to the toe and must not toggle again. */
+#define GP100_EXPRESSION_REARM_MARGIN 6u
+#define GP100_EXPRESSION_REARM_MIN_MS 300u
 
 /* Low word first, matching the little-endian stack object passed by V2.1.0. */
 typedef struct gp100_event {
@@ -43,6 +48,7 @@ typedef struct gp100_event_router {
     bool expression_activation_pending;
     bool expression_activation_latched;
     uint32_t expression_activation_started_ms;
+    uint32_t expression_activation_fired_ms;
     uint32_t last_dispatched_tick;
     uint32_t expression_position_event_count;
     uint32_t expression_activation_event_count;

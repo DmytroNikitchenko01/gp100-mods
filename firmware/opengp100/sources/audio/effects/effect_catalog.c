@@ -27,7 +27,8 @@ static const uint32_t pre_fx_algorithms[] = {
     [GP100_PRE_FX_BALLS] = UINT32_C(0x4f470004),
     [GP100_PRE_FX_ENVELOPE] = UINT32_C(0x4f470005),
     [GP100_PRE_FX_STUDIO_COMP] = UINT32_C(0x4f470006),
-    [GP100_PRE_FX_NAM] = UINT32_C(0x4f470007)
+    [GP100_PRE_FX_NAM] = UINT32_C(0x4f470007),
+    [GP100_PRE_FX_C_WAH2] = UINT32_C(0x4f470008)
 };
 
 static const uint32_t distortion_algorithms[] = {
@@ -120,7 +121,8 @@ static const uint32_t modulation_algorithms[] = {
     UINT32_C(0x04000011), UINT32_C(0x04000015),
     UINT32_C(0x04000019), UINT32_C(0x0400001f),
     UINT32_C(0x04000021), UINT32_C(0x04000026),
-    UINT32_C(0x04000027), UINT32_C(0x04000028)
+    UINT32_C(0x04000027), UINT32_C(0x04000028),
+    UINT32_C(0x4f470009)
 };
 
 static const uint32_t delay_algorithms[] = {
@@ -129,7 +131,8 @@ static const uint32_t delay_algorithms[] = {
     UINT32_C(0x0b000012), UINT32_C(0x0b000013),
     UINT32_C(0x0b000005), UINT32_C(0x0b000014),
     UINT32_C(0x0b000006), UINT32_C(0x0b000004),
-    UINT32_C(0x0b00000c), UINT32_C(0x0b000003)
+    UINT32_C(0x0b00000c), UINT32_C(0x0b000003),
+    UINT32_C(0x0b000015)
 };
 
 static const uint32_t reverb_algorithms[] = {
@@ -147,7 +150,8 @@ static const char *const pre_fx_names[] = {
     [GP100_PRE_FX_OCTB] = "OCTB", [GP100_PRE_FX_BALLS] = "Balls",
     [GP100_PRE_FX_ENVELOPE] = "Envelope",
     [GP100_PRE_FX_STUDIO_COMP] = "Studio Comp",
-    [GP100_PRE_FX_NAM] = "NAM"
+    [GP100_PRE_FX_NAM] = "NAM",
+    [GP100_PRE_FX_C_WAH2] = "C-Wah2"
 };
 
 static const char *const distortion_names[] = {
@@ -189,12 +193,13 @@ static const char *const equalizer_names[] = {"EQ 1", "EQ 2", "Mess EQ"};
 
 static const char *const modulation_names[] = {
     "A-Chorus", "G-Chorus", "B-Chorus", "Detune", "Flanger", "Vibrato",
-    "Phaser", "Vibe", "Opto Trem", "Sine Trem", "Triangle Trem", "Bias Trem"
+    "Phaser", "Vibe", "Opto Trem", "Sine Trem", "Triangle Trem", "Bias Trem",
+    "Rotary"
 };
 
 static const char *const delay_names[] = {
     "Sweet", "P-Echo", "M-Echo", "T-Echo", "999 Echo", "Rev Echo",
-    "Slapbk", "Vin-Rack", "Swp Echo", "Ping Pong", "M-Echo2", "Dual Echo"
+    "Slapbk", "Vin-Rack", "Swp Echo", "Ping Pong", "M-Echo2", "Dual Echo", "Psyche"
 };
 
 static const char *const reverb_names[] = {
@@ -211,7 +216,8 @@ static const uint8_t pre_fx_parameter_counts[] = {
     [GP100_PRE_FX_OCTB] = 4u, [GP100_PRE_FX_BALLS] = 1u,
     [GP100_PRE_FX_ENVELOPE] = 5u,
     [GP100_PRE_FX_STUDIO_COMP] = GP100_STUDIO_COMP_CONTROL_COUNT,
-    [GP100_PRE_FX_NAM] = GP100_NAM_CONTROL_COUNT
+    [GP100_PRE_FX_NAM] = GP100_NAM_CONTROL_COUNT,
+    [GP100_PRE_FX_C_WAH2] = 2u
 };
 
 static const uint8_t distortion_parameter_counts[] = {
@@ -242,11 +248,11 @@ static const uint8_t cabinet_parameter_counts[] = {
 static const uint8_t equalizer_parameter_counts[] = {6u, 6u, 5u};
 
 static const uint8_t modulation_parameter_counts[] = {
-    4u, 4u, 4u, 3u, 5u, 3u, 2u, 3u, 3u, 4u, 4u, 5u
+    4u, 4u, 4u, 3u, 5u, 3u, 2u, 3u, 3u, 4u, 4u, 5u, 10u
 };
 
 static const uint8_t delay_parameter_counts[] = {
-    5u, 5u, 5u, 5u, 5u, 5u, 4u, 7u, 8u, 5u, 6u, 9u
+    5u, 5u, 5u, 5u, 5u, 5u, 4u, 7u, 8u, 5u, 6u, 9u, 10u
 };
 
 static const uint8_t reverb_parameter_counts[] = {
