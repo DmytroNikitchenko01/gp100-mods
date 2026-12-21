@@ -40,7 +40,9 @@ typedef struct gp100_penesas {
     float gain;
     float gain_target;
     float tone;
+    float tone_target;
     float output_level;
+    float output_level_target;
     bool configured;
 } gp100_penesas_t;
 
