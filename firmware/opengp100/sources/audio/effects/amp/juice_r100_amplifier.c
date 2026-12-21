@@ -165,22 +165,17 @@ static void interpolate(gp100_juice_r100_amplifier_t *amplifier,
 static float delayed_decimator(gp100_juice_r100_amplifier_t *amplifier,
                                const float phase[8])
 {
-    const float *h = &amplifier->nonlinear_history
-                          .data[amplifier->nonlinear_history.position];
+    const float *h;
     float output = 0.f;
     float shaped[8];
     size_t i;
 
-    /* The sum runs before this sample's values are stored: it reads the
-     * previous newest eight twice and not the oldest eight, as the shifted
-     * history did. */
-    for (i = 0; i < 8; ++i)
-        output += (h[i] + h[31 - i]) * half_fir[i];
-    for (; i < 20; ++i)
-        output += (h[i - 8] + h[31 - i]) * half_fir[i];
     for (i = 0; i < 8; ++i)
         shaped[i] = saturate(phase[i]);
-    gp100_fir40_push_eight(&amplifier->nonlinear_history, shaped);
+    h = gp100_fir40_push_eight(&amplifier->nonlinear_history, shaped);
+#pragma GCC unroll 20
+    for (i = 0; i < 20; ++i)
+        output += (h[i] + h[39 - i]) * half_fir[i];
     return output;
 }
 
