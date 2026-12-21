@@ -229,7 +229,8 @@ add_library(gp100_core STATIC
     audio/effects/modulation/vibe.c
     audio/effects/modulation/vibrato.c
     audio/effects/delay/vin_rack.c
-    audio/effects/drive/yellow_overdrive.c)
+    audio/effects/drive/yellow_overdrive.c
+    audio/effects/effect_transition.c)
 
 target_include_directories(gp100_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${GP100_GENERATED_DIR}")
 
@@ -270,6 +271,11 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
                                 audio/effects/amp/mini_bass_amplifier.c
                                 audio/effects/amp/z38_od_amplifier.c
         PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+endif()
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    # Its copy loops must not become calls to newlib-nano's memcpy, which copies a byte at a time.
+    set_source_files_properties(audio/effects/effect_transition.c
+        PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 endif()
 
 if(CMAKE_CROSSCOMPILING)
