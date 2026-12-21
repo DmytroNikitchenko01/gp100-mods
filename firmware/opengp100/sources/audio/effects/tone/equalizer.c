@@ -9,6 +9,10 @@
 /* One-pole glides, one step per 64-frame block: 1 - exp(-64 / (T * 44100)). */
 #define GP100_EQ_BAND_GLIDE 0.0922f  /* band amplitude, T = 15 ms */
 #define GP100_EQ_LEVEL_GLIDE 0.0356f /* output level, T = 40 ms */
+/* After the last stereo block the right channel keeps its own histories for
+ * 0.74 s: what still rings in it dies away first. The slowest band (Mess EQ
+ * 31 Hz at -15 dB, time constant 56 ms) falls 100 dB in 28,300 frames. */
+#define GP100_EQ_RIGHT_HOLD_FRAMES 32768u
 
 #define GP100_EQ_1_INCLUDED ((GP100_PROFILE_EQUALIZER & 1u) != 0u)
 #define GP100_EQ_2_INCLUDED ((GP100_PROFILE_EQUALIZER & 2u) != 0u)
@@ -353,7 +357,12 @@ bool gp100_equalizer_process(
         float *left = interleaved_stereo;
         float *right = interleaved_stereo + 1;
 
-        if (is_dual_mono(interleaved_stereo, frame_count)) {
+        const bool dual_mono = is_dual_mono(interleaved_stereo, frame_count);
+
+        if (!dual_mono) {
+            equalizer->right_hold = GP100_EQ_RIGHT_HOLD_FRAMES;
+        }
+        if (equalizer->right_hold == 0u) {
             /* the factory's route: filter the left channel, copy it */
             run_bands(equalizer->bands, false, left, right,
                       frame_count, gain_before, gain_step);
@@ -362,11 +371,17 @@ bool gp100_equalizer_process(
                     equalizer->bands[band].state;
             }
         } else {
-            /* after a stereo effect: keep the image */
+            /* after a stereo effect: keep the image. When the input turns
+             * dual mono, the right channel still rings with its own signal;
+             * taking the left histories at once would be a click. */
             run_bands(equalizer->bands, false, left, left,
                       frame_count, gain_before, gain_step);
             run_bands(equalizer->bands, true, right, right,
                       frame_count, gain_before, gain_step);
+            if (dual_mono) {
+                equalizer->right_hold = equalizer->right_hold > frame_count
+                    ? equalizer->right_hold - (uint32_t)frame_count : 0u;
+            }
         }
     }
     return true;
