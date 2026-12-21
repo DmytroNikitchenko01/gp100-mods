@@ -6,8 +6,8 @@ import os
 import re
 import urllib.request
 
-API = "https://api.github.com/repos/JonSnow1337/gp100-mods/releases/latest"   # skips drafts and pre-releases
-RELEASES_URL = "https://github.com/JonSnow1337/gp100-mods/releases/latest"    # always redirects to the newest release
+API = "https://api.github.com/repos/DmytroNikitchenko01/gp100-mods/releases/latest"   # skips drafts and pre-releases
+RELEASES_URL = "https://github.com/DmytroNikitchenko01/gp100-mods/releases/latest"    # always redirects to the newest release
 
 
 def _parse(tag: str):

@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.5.4",
+      "id": "opengp100-0.6.0",
       "label": "OpenGP100",
-      "version": "0.5.4",
-      "file": "opengp100-0.5.4.sec0",
-      "sha256": "cfa0e4656ed676f06fc6c52980c81a5a751f07bf2a4455fcb12899cf75937974",
-      "notes": "Global BPM: one tempo for every patch, saved, with G BPM shown on Play, Drums and Looper. New effects: Psyche delay, C-Wah2 (wah) and Rotary (rotating speaker).",
+      "version": "0.6.0",
+      "file": "opengp100-0.6.0.sec0",
+      "sha256": "957dae775274f7eb51fe8114535e95895c08f396794c9c7894351253694aec3c",
+      "notes": "Much lower CPU use: more effects fit in a preset, and knob moves no longer drop audio. Better Pitch, Hammy and P-Bend, smoother knobs, no clicks when an effect is switched, and many effect fixes.",
       "features": [],
       "fills": [
         {
