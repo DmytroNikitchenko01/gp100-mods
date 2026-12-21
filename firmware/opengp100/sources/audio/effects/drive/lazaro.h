@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_lazaro_filter { float x1, x2, y1, y2; }
     gp100_lazaro_filter_t;
 
@@ -13,7 +15,7 @@ typedef struct gp100_lazaro {
     gp100_lazaro_filter_t gain_filter;
     gp100_lazaro_filter_t nonlinear_filter[2];
     gp100_lazaro_filter_t tone_filter;
-    float oversample_history[2][40];
+    gp100_fir40_ring_t oversample_history[2];
     float previous_clip_input[2];
     float volume;
     float volume_target;

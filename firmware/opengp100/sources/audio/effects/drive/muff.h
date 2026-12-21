@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_muff_stage {
     float input_cap;
     float feedback_cap;
@@ -13,7 +15,7 @@ typedef struct gp100_muff_stage {
 
 typedef struct gp100_muff {
     gp100_muff_stage_t stage[3];
-    float decimator[40];
+    gp100_fir40_ring_t decimator;
     float previous_input;
     float sustain_cap;
     float tone_high_cap;

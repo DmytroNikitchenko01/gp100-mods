@@ -101,7 +101,7 @@ static float hard_clip_stage(gp100_darktale_t *effect, float input)
     for (i = 0u; i < 4u; ++i)
         samples[i] = fmaxf(-9.0f, fminf(9.0f, samples[i]));
     effect->previous_stage_input[0] = input;
-    return gp100_decimate_four(effect->oversample_history[0], samples);
+    return gp100_decimate_four_ring(&effect->oversample_history[0], samples);
 }
 
 static float slew_stage(gp100_darktale_t *effect, float input)
@@ -117,7 +117,7 @@ static float slew_stage(gp100_darktale_t *effect, float input)
                      fmaxf(-limit, fminf(limit, delta));
     }
     effect->previous_stage_input[1] = input;
-    return gp100_decimate_four(effect->oversample_history[1], samples);
+    return gp100_decimate_four_ring(&effect->oversample_history[1], samples);
 }
 
 static float rational_shape(float input)
@@ -138,7 +138,7 @@ static float rational_stage(gp100_darktale_t *effect, float input)
     interpolate(effect->previous_stage_input[2], input, samples);
     for (i = 0u; i < 4u; ++i) samples[i] = rational_shape(samples[i]);
     effect->previous_stage_input[2] = input;
-    return gp100_decimate_four(effect->oversample_history[2], samples);
+    return gp100_decimate_four_ring(&effect->oversample_history[2], samples);
 }
 
 static float glide(float current, float target)

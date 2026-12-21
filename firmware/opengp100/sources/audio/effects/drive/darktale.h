@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_darktale_filter {
     float x1, x2, x3;
     float y1, y2, y3;
@@ -15,7 +17,7 @@ typedef struct gp100_darktale {
     gp100_darktale_filter_t post_slew_filter;
     gp100_darktale_filter_t reconstruction_filter;
     gp100_darktale_filter_t tone_filter;
-    float oversample_history[3][40];
+    gp100_fir40_ring_t oversample_history[3];
     float previous_stage_input[3];
     float volume, volume_target;
     bool configured;

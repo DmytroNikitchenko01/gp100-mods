@@ -141,7 +141,7 @@ static float oversampled_clip(gp100_tube_clipper_t *effect, float input)
         shaped[index] = tube_shape(effect->previous_clip_input +
                                    step * (float)index);
     effect->previous_clip_input = input;
-    return gp100_decimate_four(effect->oversample_history, shaped);
+    return gp100_decimate_four_ring(&effect->oversample_history, shaped);
 }
 
 static tube_tone_coefficients_t tone_coefficients(float bass, float treble)

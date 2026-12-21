@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_la_charger_filter {
     float x1, x2;
     float y1, y2;
@@ -14,7 +16,7 @@ typedef struct gp100_la_charger {
     gp100_la_charger_filter_t gain_filter[2];
     gp100_la_charger_filter_t post_filter[3];
     gp100_la_charger_filter_t tone_filter;
-    float oversample_history[40];
+    gp100_fir40_ring_t oversample_history;
     float previous_clip_input;
     bool configured;
 } gp100_la_charger_t;

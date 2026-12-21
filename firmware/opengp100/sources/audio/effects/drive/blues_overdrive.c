@@ -94,7 +94,7 @@ static float clip_stage(gp100_blues_overdrive_t *e, float input,
                                  : fmaxf(-4.0f, fminf(4.0f, x));
     }
     e->previous_clip_input[stage] = input;
-    return gp100_decimate_four(e->oversample_history[stage], samples);
+    return gp100_decimate_four_ring(&e->oversample_history[stage], samples);
 }
 
 bool gp100_blues_overdrive_reset(gp100_blues_overdrive_t *e,

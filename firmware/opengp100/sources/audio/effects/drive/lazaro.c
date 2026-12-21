@@ -53,7 +53,7 @@ static float clipped_sample(gp100_lazaro_t *effect, float input,
         samples[i] = lazaro_blended_nonlinearity(
             effect->previous_clip_input[stage] + step * (float)i, blend);
     effect->previous_clip_input[stage] = input;
-    return gp100_decimate_four(effect->oversample_history[stage], samples);
+    return gp100_decimate_four_ring(&effect->oversample_history[stage], samples);
 }
 
 static lazaro_coefficients_t tone_coefficients(uint8_t raw)

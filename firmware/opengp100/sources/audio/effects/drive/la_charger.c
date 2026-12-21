@@ -62,7 +62,7 @@ static float nonlinear_stage(gp100_la_charger_t *effect, float input)
         shaped[i] = rational_shape(effect->previous_clip_input +
                                    step * (float)i);
     effect->previous_clip_input = input;
-    return gp100_decimate_four(effect->oversample_history, shaped);
+    return gp100_decimate_four_ring(&effect->oversample_history, shaped);
 }
 
 bool gp100_la_charger_reset(gp100_la_charger_t *effect,

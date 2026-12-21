@@ -117,7 +117,7 @@ static float hard_clip_stage(gp100_plustortion_t *effect, float input)
         samples[index] = fmaxf(-2.0f, fminf(2.0f, value));
     }
     effect->previous_clip_input[0] = input;
-    return gp100_decimate_four(effect->clip_history[0], samples);
+    return gp100_decimate_four_ring(&effect->clip_history[0], samples);
 }
 
 static float germanium_shape(float input)
@@ -147,7 +147,7 @@ static float soft_clip_stage(gp100_plustortion_t *effect, float input)
         samples[index] = germanium_shape(effect->previous_clip_input[1] +
                                          step * (float)index);
     effect->previous_clip_input[1] = input;
-    return gp100_decimate_four(effect->clip_history[1], samples);
+    return gp100_decimate_four_ring(&effect->clip_history[1], samples);
 }
 
 static unsigned gain_index(uint8_t gain)

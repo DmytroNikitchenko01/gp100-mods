@@ -140,7 +140,7 @@ bool gp100_boost_process(gp100_boost_t *booster,
         shaped[3] = boost_shape(booster->oversample_previous + step * 3.0f);
         booster->oversample_previous = filtered;
 
-        fir_output = -gp100_decimate_four(booster->fir_history, shaped);
+        fir_output = -gp100_decimate_four_ring(&booster->fir_history, shaped);
         output = process_first_order(&booster->bright_state,
                                      &booster->bright_filter, fir_output);
         output = process_first_order(&booster->output_state,
