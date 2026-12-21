@@ -569,10 +569,11 @@ int main(void)
         assert(processor.recall_initialize_mask == 0u);
     }
 
-    /* Swp Echo's editor dependencies and its DSP sync inputs are crossed. */
+    /* Swp Echo: TimeSync (slot 6) syncs Time (slot 2), SwpSync (slot 5)
+     * syncs SwpRate (slot 4), as the parameter rules and the catalog say. */
     load_defaults(GP100_EFFECT_DELAY, &slot, 8u);
-    slot.parameters[5] = 1.0f;
-    slot.parameters[4] = 4.0f;
+    slot.parameters[6] = 1.0f;
+    slot.parameters[2] = 4.0f;
     fill_signal(samples, 64u);
     assert(gp100_effect_processor_process(
                &processor, GP100_EFFECT_DELAY, &slot,
@@ -581,16 +582,16 @@ int main(void)
     assert(!processor.delay->sweep_echo.sweep_sync);
     assert(processor.delay->sweep_echo.target_delay_samples == 22050.0f);
 
-    slot.parameters[5] = 0.0f;
-    slot.parameters[6] = 1.0f;
-    slot.parameters[2] = 4.0f;
-    slot.parameters[4] = 52.0f;
+    slot.parameters[6] = 0.0f;
+    slot.parameters[2] = 100.0f;
+    slot.parameters[5] = 1.0f;
+    slot.parameters[4] = 4.0f;
     assert(gp100_effect_processor_process(
                &processor, GP100_EFFECT_DELAY, &slot,
                samples, 64u) == GP100_EFFECT_PROCESSOR_PROCESSED);
     assert(!processor.delay->sweep_echo.time_sync);
     assert(processor.delay->sweep_echo.sweep_sync);
-    assert(processor.delay->sweep_echo.target_delay_samples == 882.0f);
+    assert(processor.delay->sweep_echo.target_delay_samples == 4410.0f);
     assert(processor.delay->sweep_echo.target_sweep_step == 1.0f / 22050.0f);
 
     load_defaults(GP100_EFFECT_DELAY, &slot, 10u);
