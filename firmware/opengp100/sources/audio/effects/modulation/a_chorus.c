@@ -1,5 +1,6 @@
 #include "a_chorus.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -8,8 +9,6 @@
 #define A_CHORUS_SAMPLE_RATE 44100.0f
 #define A_CHORUS_CONTROL_SCALE 0.01f
 #define A_CHORUS_CONTROL_GLIDE 0x1.db8cdap-13f
-#define A_CHORUS_FOUR_PI 12.566371f
-#define A_CHORUS_TWO_OVER_PI 0.63661975f
 
 typedef struct a_chorus_iir2_coefficients {
     float b[3];
@@ -161,10 +160,16 @@ static float iir4(gp100_a_chorus_iir4_t *state,
     return output;
 }
 
-static float delay_sample(gp100_a_chorus_t *chorus,
-                          size_t channel,
-                          float input,
-                          float delay_samples)
+static void delay_write(gp100_a_chorus_t *chorus, float input)
+{
+    chorus->delay[chorus->write_index] = input;
+    chorus->write_index++;
+    if (chorus->write_index == GP100_A_CHORUS_DELAY_SAMPLES) {
+        chorus->write_index = 0u;
+    }
+}
+
+static float delay_read(const gp100_a_chorus_t *chorus, float delay_samples)
 {
     size_t integer_delay = (size_t)delay_samples;
     float fraction = delay_samples - (float)integer_delay;
@@ -173,27 +178,22 @@ static float delay_sample(gp100_a_chorus_t *chorus,
     float newer;
     float older;
 
-    chorus->delay[channel][chorus->write_index[channel]] = input;
-    chorus->write_index[channel]++;
-    if (chorus->write_index[channel] == GP100_A_CHORUS_DELAY_SAMPLES) {
-        chorus->write_index[channel] = 0u;
-    }
-    index = (chorus->write_index[channel] +
+    index = (chorus->write_index +
              GP100_A_CHORUS_DELAY_SAMPLES - integer_delay) %
             GP100_A_CHORUS_DELAY_SAMPLES;
     previous = index == 0u ? GP100_A_CHORUS_DELAY_SAMPLES - 1u
                            : index - 1u;
-    newer = chorus->delay[channel][index];
-    older = chorus->delay[channel][previous];
+    newer = chorus->delay[index];
+    older = chorus->delay[previous];
     return older * fraction + newer * (1.0f - fraction);
 }
 
 static void process_sample(gp100_a_chorus_t *chorus,
+                           const a_chorus_iir2_coefficients_t *tone,
                            float input,
                            float *left,
                            float *right)
 {
-    a_chorus_iir2_coefficients_t tone = tone_coefficients(chorus->tone);
     float filtered;
     float center;
     float delayed_source;
@@ -204,7 +204,7 @@ static void process_sample(gp100_a_chorus_t *chorus,
     float wet_right;
 
     filtered = iir2(&chorus->input_filter, &input_coefficients, input);
-    filtered = iir2(&chorus->tone_filter, &tone, filtered);
+    filtered = iir2(&chorus->tone_filter, tone, filtered);
     filtered = iir2(&chorus->pre_delay_filter,
                     &pre_delay_coefficients, filtered);
     center = iir2(&chorus->center_filter, &center_coefficients, filtered);
@@ -212,20 +212,15 @@ static void process_sample(gp100_a_chorus_t *chorus,
                           &feedback_coefficients,
                           filtered + chorus->feedback_left * 0.35f);
 
-    triangle = asinf(sinf(chorus->current_rate_step * A_CHORUS_FOUR_PI *
-                          (float)chorus->lfo_sample)) *
-               A_CHORUS_TWO_OVER_PI;
-    chorus->lfo_sample++;
-    if (chorus->current_rate_step > 0.0f &&
-        (float)chorus->lfo_sample >= 1.0f / chorus->current_rate_step) {
-        chorus->lfo_sample = 0u;
-    }
+    triangle = gp100_lfo_triangle(chorus->lfo_phase);
+    chorus->lfo_phase += gp100_lfo_increment(chorus->current_rate_step);
     left_delay = 2.0f + 255.0f * (triangle + 1.0f) * 0.5f *
                  chorus->current_depth;
     right_delay = 2.0f + 255.0f * (1.0f - triangle) * 0.5f *
                   chorus->current_depth;
-    wet_left = delay_sample(chorus, 0u, delayed_source, left_delay);
-    wet_right = delay_sample(chorus, 1u, delayed_source, right_delay);
+    delay_write(chorus, delayed_source);
+    wet_left = delay_read(chorus, left_delay);
+    wet_right = delay_read(chorus, right_delay);
     wet_left = iir3(&chorus->delay_filter[0], &delay_coefficients, wet_left);
     wet_right = iir3(&chorus->delay_filter[1], &delay_coefficients, wet_right);
     wet_left = iir3(&chorus->output_filter[0], &output_coefficients, wet_left);
@@ -264,12 +259,13 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
                                  uint8_t tone,
                                  bool tempo_sync,
                                  uint16_t tempo_period_ms,
-                                 float *interleaved_stereo,
+                                 float *restrict interleaved_stereo,
                                  size_t frame_count,
                                  bool enabled)
 {
     float depth_delta;
     float rate_delta;
+    a_chorus_iir2_coefficients_t tone_filter;
     size_t frame;
 
     if (chorus == NULL || !chorus->configured ||
@@ -287,6 +283,7 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
                   A_CHORUS_CONTROL_GLIDE;
     rate_delta = (chorus->target_rate_step - chorus->current_rate_step) *
                  A_CHORUS_CONTROL_GLIDE;
+    tone_filter = tone_coefficients(chorus->tone);
 
     for (frame = 0u; frame < frame_count; ++frame) {
         float left;
@@ -297,7 +294,7 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
         }
         chorus->current_depth += depth_delta;
         chorus->current_rate_step += rate_delta;
-        process_sample(chorus, interleaved_stereo[frame * 2u],
+        process_sample(chorus, &tone_filter, interleaved_stereo[frame * 2u],
                        &left, &right);
         interleaved_stereo[frame * 2u] = left;
         interleaved_stereo[frame * 2u + 1u] = right;

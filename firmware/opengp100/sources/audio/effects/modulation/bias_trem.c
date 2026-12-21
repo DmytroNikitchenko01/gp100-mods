@@ -1,5 +1,6 @@
 #include "bias_trem.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,7 +8,6 @@
 
 #define BIAS_TREM_SAMPLE_RATE 44100.0f
 #define BIAS_TREM_CONTROL_GLIDE 0x1.db8cdap-13f
-#define BIAS_TREM_TWO_PI 6.2831855f
 
 static bool parameters_valid(uint8_t depth,
                              float rate,
@@ -35,25 +35,10 @@ static float rate_step(float rate,
     return rate / BIAS_TREM_SAMPLE_RATE;
 }
 
-static float output_filter(gp100_bias_trem_filter_t *filter,
-                           float input)
+/* Bias 0..99 clips the LFO at 1..0.2575 and scales it back to +-1. */
+static float inverse_limit(uint8_t bias)
 {
-    const float b0 = 0x1.0774e4p+1f;
-    const float b1 = -0x1.da4f5p+1f;
-    const float b2 = 0x1.aa2b04p+0f;
-    const float a0 = -0x1.0774e6p+1f;
-    const float a1 = 0x1.da4f5p+1f;
-    const float a2 = -0x1.aa2b04p+0f;
-    float output = (input * b0 + filter->previous_input[0] * b1 +
-                    filter->previous_input[1] * b2 -
-                    filter->previous_output[0] * a1 -
-                    filter->previous_output[1] * a2) / a0;
-
-    filter->previous_input[1] = filter->previous_input[0];
-    filter->previous_input[0] = input;
-    filter->previous_output[1] = filter->previous_output[0];
-    filter->previous_output[0] = output;
-    return output;
+    return 1.0f / ((1.0f - (float)bias * 0.01f) * 0.75f + 0.25f);
 }
 
 bool gp100_bias_trem_reset(gp100_bias_trem_t *tremolo,
@@ -72,7 +57,8 @@ bool gp100_bias_trem_reset(gp100_bias_trem_t *tremolo,
     tremolo->current_depth = tremolo->target_depth;
     tremolo->target_level = (float)level * 0.01f;
     tremolo->current_level = tremolo->target_level;
-    tremolo->lfo_limit = (1.0f - (float)bias * 0.01f) * 0.75f + 0.25f;
+    tremolo->target_inverse_limit = inverse_limit(bias);
+    tremolo->current_inverse_limit = tremolo->target_inverse_limit;
     tremolo->rate_selector = (uint8_t)rate;
     tremolo->tempo_sync = tempo_sync;
     tremolo->configured = true;
@@ -86,13 +72,14 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
                                   bool tempo_sync,
                                   uint8_t bias,
                                   uint16_t tempo_period_ms,
-                                  float *interleaved_stereo,
+                                  float *restrict interleaved_stereo,
                                   size_t frame_count,
                                   bool enabled)
 {
     float depth_delta;
     float rate_delta;
     float level_delta;
+    float limit_delta;
     size_t frame;
 
     if (tremolo == NULL || !tremolo->configured ||
@@ -105,7 +92,7 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
     tremolo->target_depth = (float)depth * 0.01f;
     tremolo->target_rate_step = rate_step(rate, tempo_sync, tempo_period_ms);
     tremolo->target_level = (float)level * 0.01f;
-    tremolo->lfo_limit = (1.0f - (float)bias * 0.01f) * 0.75f + 0.25f;
+    tremolo->target_inverse_limit = inverse_limit(bias);
     tremolo->rate_selector = (uint8_t)rate;
     tremolo->tempo_sync = tempo_sync;
     depth_delta = (tremolo->target_depth - tremolo->current_depth) *
@@ -114,11 +101,14 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
                  BIAS_TREM_CONTROL_GLIDE;
     level_delta = (tremolo->target_level - tremolo->current_level) *
                   BIAS_TREM_CONTROL_GLIDE;
+    limit_delta = (tremolo->target_inverse_limit -
+                   tremolo->current_inverse_limit) * BIAS_TREM_CONTROL_GLIDE;
 
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
         float lfo;
         float modulated;
+        float output;
 
         if (!enabled) {
             continue;
@@ -126,9 +116,10 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
         tremolo->current_depth += depth_delta;
         tremolo->current_rate_step += rate_delta;
         tremolo->current_level += level_delta;
+        tremolo->current_inverse_limit += limit_delta;
         input = interleaved_stereo[frame * 2u];
-        lfo = sinf(tremolo->current_rate_step * BIAS_TREM_TWO_PI *
-                    tremolo->lfo_sample) > 0.0f ? 1.0f : -1.0f;
+        /* a square wave: the sign of sin(2 pi phase) */
+        lfo = (int32_t)tremolo->lfo_phase > 0 ? 1.0f : -1.0f;
         tremolo->square_sum +=
             lfo - tremolo->square_history[tremolo->square_index];
         tremolo->square_history[tremolo->square_index] = lfo;
@@ -136,25 +127,23 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
         if (tremolo->square_index == 50u) {
             tremolo->square_index = 0u;
         }
-        lfo = tremolo->square_sum / 50.0f;
-        tremolo->lfo_sample += 1.0f;
-        if (tremolo->current_rate_step > 0.0f &&
-            tremolo->lfo_sample >= 1.0f / tremolo->current_rate_step) {
-            tremolo->lfo_sample = 0.0f;
+        /* clip at +-limit and scale back to +-1 */
+        lfo = tremolo->square_sum * 0.02f * tremolo->current_inverse_limit;
+        tremolo->lfo_phase +=
+            gp100_lfo_increment(tremolo->current_rate_step);
+        if (lfo > 1.0f) {
+            lfo = 1.0f;
+        } else if (lfo < -1.0f) {
+            lfo = -1.0f;
         }
-        if (lfo > tremolo->lfo_limit) {
-            lfo = tremolo->lfo_limit;
-        } else if (lfo < -tremolo->lfo_limit) {
-            lfo = -tremolo->lfo_limit;
-        }
-        lfo /= tremolo->lfo_limit;
         modulated = ((1.0f - tremolo->current_depth) * input +
                      input * (lfo + 1.0f) * 0.5f *
                          tremolo->current_depth) * tremolo->current_level;
-        interleaved_stereo[frame * 2u] =
-            output_filter(&tremolo->output_filter[0], modulated) * 2.0f;
-        interleaved_stereo[frame * 2u + 1u] =
-            output_filter(&tremolo->output_filter[1], modulated) * 2.0f;
+        /* The old output biquad (b = -a but for one coefficient) was -1
+         * within 1.4e-5 at every frequency. */
+        output = modulated * -2.0f;
+        interleaved_stereo[frame * 2u] = output;
+        interleaved_stereo[frame * 2u + 1u] = output;
     }
     return true;
 }

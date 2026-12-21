@@ -9,13 +9,7 @@
 extern "C" {
 #endif
 
-typedef struct gp100_bias_trem_filter {
-    float previous_input[2];
-    float previous_output[2];
-} gp100_bias_trem_filter_t;
-
 typedef struct gp100_bias_trem {
-    gp100_bias_trem_filter_t output_filter[2];
     float target_depth;
     float current_depth;
     float target_rate_step;
@@ -24,8 +18,9 @@ typedef struct gp100_bias_trem {
     float current_level;
     float square_history[50];
     float square_sum;
-    float lfo_limit;
-    float lfo_sample;
+    float target_inverse_limit;   /* 1 / the LFO clip level that Bias sets */
+    float current_inverse_limit;  /* glides to the target like Depth */
+    uint32_t lfo_phase;  /* 2^32 = one LFO cycle */
     size_t square_index;
     uint8_t rate_selector;
     bool tempo_sync;

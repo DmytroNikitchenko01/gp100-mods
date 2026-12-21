@@ -9,20 +9,14 @@
 extern "C" {
 #endif
 
-typedef struct gp100_sine_trem_filter {
-    float previous_input[2];
-    float previous_output[2];
-} gp100_sine_trem_filter_t;
-
 typedef struct gp100_sine_trem {
-    gp100_sine_trem_filter_t output_filter[2];
     float target_depth;
     float current_depth;
     float target_rate_step;
     float current_rate_step;
     float target_level;
     float current_level;
-    float lfo_sample;
+    uint32_t lfo_phase;  /* 2^32 = one LFO cycle */
     uint8_t rate_selector;
     bool tempo_sync;
     bool configured;

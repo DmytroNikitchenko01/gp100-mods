@@ -1,5 +1,6 @@
 #include "flanger.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,7 +8,6 @@
 
 #define FLANGER_SAMPLE_RATE 44100.0f
 #define FLANGER_CONTROL_GLIDE 0x1.db8cdap-13f
-#define FLANGER_TWO_PI 6.2831855f
 
 static bool parameters_valid(uint8_t depth,
                              float rate,
@@ -64,18 +64,13 @@ static void process_sample(gp100_flanger_t *flanger,
                            float *left,
                            float *right)
 {
-    float sine = sinf(flanger->current_rate_step * FLANGER_TWO_PI *
-                      (float)flanger->lfo_sample);
+    float sine = gp100_lfo_sine(flanger->lfo_phase);
     float base_delay = 5.0f + flanger->current_feedback * 105.0f;
     float sweep = 13.0f + flanger->current_depth * 119.0f;
     float delay_left = base_delay + sweep * (sine + 1.0f) * 0.5f;
     float delay_right = base_delay + sweep * (1.0f - sine) * 0.5f;
 
-    flanger->lfo_sample++;
-    if (flanger->current_rate_step > 0.0f &&
-        (float)flanger->lfo_sample >= 1.0f / flanger->current_rate_step) {
-        flanger->lfo_sample = 0u;
-    }
+    flanger->lfo_phase += gp100_lfo_increment(flanger->current_rate_step);
     flanger->last_tap[0] = delay_sample(
         flanger, 0u,
         input + flanger->last_tap[0] * flanger->current_bias,
@@ -119,7 +114,7 @@ bool gp100_flanger_process(gp100_flanger_t *flanger,
                                 uint8_t bias,
                                 bool tempo_sync,
                                 uint16_t tempo_period_ms,
-                                float *interleaved_stereo,
+                                float *restrict interleaved_stereo,
                                 size_t frame_count,
                                 bool enabled)
 {

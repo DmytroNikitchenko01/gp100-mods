@@ -262,6 +262,7 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
  * board. The per-model values are rounded up from single-block benchmarks
  * at default settings. The budget leaves room for transport and variation.
  * Reverbs: ceil(max(cold median, glide max)) from hwbench on the pedal.
+ * Modulation: ceil(max(cold median, glide max)) from hwbench on the pedal.
  * Cabinet uses its measured cost in a stacked chain. User amp profiles
  * Cabinet: 14, from hwbench on the pedal (cabinet 0: cold median 13.2 units, warm 3.5; an IR that keeps all 16
  * partitions costs 2.4 % more). User amp profiles
@@ -305,7 +306,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         3, 3, 3,
     };
     static const uint8_t modulation[] = {
-        6, 6, 5, 3, 3, 4, 4, 5, 4, 3, 5, 3, 7,
+        5, 4, 3, 3, 3, 4, 3, 3, 2, 2, 2, 2, 6,
     };
     static const uint8_t delay[] = {
         9, 2, 5, 3, 3, 4, 3, 4, 6, 3, 5, 2, 16,

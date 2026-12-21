@@ -1,5 +1,6 @@
 #include "vibe.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,9 +8,9 @@
 
 #define VIBE_SAMPLE_RATE 44100.0f
 #define VIBE_CONTROL_GLIDE 0x1.db8cdap-13f
-#define VIBE_TWO_PI 6.2831855f
 #define VIBE_SWEEP_OFFSET 0x1.35b4eep-6f
 #define VIBE_FEEDBACK 0x1.eb851ep-4f
+#define VIBE_BIQUAD_A0_OFFSET 0x1.8c4988p-10f
 
 static bool parameters_valid(uint8_t depth,
                              float rate,
@@ -37,22 +38,21 @@ static float rate_step(float rate,
 
 static float input_biquad(gp100_vibe_biquad_t *state,
                           float input,
-                          float sweep)
+                          float sweep,
+                          float inverse_a0)
 {
     const float c0 = 0x1.5c9976p-9f;
     const float c1 = 0x1.ece5dcp-3f;
     const float c2 = 0x1.2ce962p-10f;
     const float c3 = 0x1.84c68ap-1f;
     const float c4 = 0x1.5c9976p-10f;
-    const float c5 = 0x1.8c4988p-10f;
     float b0 = sweep - c4;
     float b1 = -sweep * c1 - c0;
     float b2 = -sweep * c3 - c4;
-    float a0 = sweep + c5;
     float a1 = c0 - sweep * c1;
     float a2 = c2 - sweep * c3;
     float output = (input * b0 + state->x[0] * b1 + state->x[1] * b2 -
-                    state->y[0] * a1 - state->y[1] * a2) / a0;
+                    state->y[0] * a1 - state->y[1] * a2) * inverse_a0;
 
     state->x[1] = state->x[0];
     state->x[0] = input;
@@ -61,17 +61,14 @@ static float input_biquad(gp100_vibe_biquad_t *state,
     return output;
 }
 
+/* The first-order all-pass in canonical form: y = k (x + y1) - x1 with
+ * k = (s - o) / (s + o). */
 static float all_pass(gp100_vibe_all_pass_t *state,
                       float input,
-                      float sweep,
-                      float offset)
+                      float k)
 {
-    float b0 = sweep - offset;
-    float b1 = -sweep - offset;
-    float a0 = sweep + offset;
-    float a1 = offset - sweep;
-    float output = (input * b0 + state->previous_input * b1 -
-                    state->previous_output * a1) / a0;
+    float output = k * (input + state->previous_output) -
+                   state->previous_input;
 
     state->previous_input = input;
     state->previous_output = output;
@@ -86,15 +83,28 @@ static float process_path(gp100_vibe_t *vibe,
     static const float offsets[GP100_VIBE_ALL_PASS_STAGES] = {
         0x1.b0502ep-14f, 0x1.8b3bb8p-5f, 0x1.3c2fc6p-8f
     };
+    /* The four denominators (the biquad's a0, the all-passes' s + o),
+     * inverted with one division. */
+    const float d0 = sweep + VIBE_BIQUAD_A0_OFFSET;
+    const float d1 = sweep + offsets[0];
+    const float d2 = sweep + offsets[1];
+    const float d3 = sweep + offsets[2];
+    const float d01 = d0 * d1;
+    const float d23 = d2 * d3;
+    const float r = 1.0f / (d01 * d23);
+    const float k[GP100_VIBE_ALL_PASS_STAGES] = {
+        (sweep - offsets[0]) * (r * d23 * d0),
+        (sweep - offsets[1]) * (r * d01 * d3),
+        (sweep - offsets[2]) * (r * d01 * d2)
+    };
     float output = input_biquad(&vibe->input_filter[channel],
                                 input + vibe->last_wet[channel] *
                                     VIBE_FEEDBACK,
-                                sweep);
+                                sweep, r * d23 * d1);
     size_t index;
 
     for (index = 0u; index < GP100_VIBE_ALL_PASS_STAGES; ++index) {
-        output = all_pass(&vibe->stage[channel][index], output,
-                          sweep, offsets[index]);
+        output = all_pass(&vibe->stage[channel][index], output, k[index]);
     }
     vibe->last_wet[channel] = output;
     return input + output;
@@ -105,18 +115,13 @@ static void process_sample(gp100_vibe_t *vibe,
                            float *left,
                            float *right)
 {
-    float sine = sinf(vibe->current_rate_step * VIBE_TWO_PI *
-                      (float)vibe->lfo_sample);
+    float sine = gp100_lfo_sine(vibe->lfo_phase);
     float sweep[2] = {
         (sine + 1.0f) * 0.5f * vibe->current_depth + VIBE_SWEEP_OFFSET,
         (1.0f - sine) * 0.5f * vibe->current_depth + VIBE_SWEEP_OFFSET
     };
 
-    vibe->lfo_sample++;
-    if (vibe->current_rate_step > 0.0f &&
-        (float)vibe->lfo_sample >= 1.0f / vibe->current_rate_step) {
-        vibe->lfo_sample = 0u;
-    }
+    vibe->lfo_phase += gp100_lfo_increment(vibe->current_rate_step);
     *left = process_path(vibe, 0u, input, sweep[0]);
     *right = process_path(vibe, 1u, input, sweep[1]);
 }
@@ -144,7 +149,7 @@ bool gp100_vibe_process(gp100_vibe_t *vibe,
                              float rate,
                              bool tempo_sync,
                              uint16_t tempo_period_ms,
-                             float *interleaved_stereo,
+                             float *restrict interleaved_stereo,
                              size_t frame_count,
                              bool enabled)
 {
