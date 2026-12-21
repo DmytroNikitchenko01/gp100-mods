@@ -188,6 +188,9 @@ static float rational_stage(gp100_bass_distortion_t *effect,
     return reconstruct(&effect->oversample_history[1], samples);
 }
 
+/* Bass: a full turn in 28 ms (Treble keeps its 0.0001 a sample, 227 ms). */
+#define BASS_DISTORTION_BASS_STEP 0.0008f
+
 static float glide(float current, float target, float step)
 {
     if (current < target) return fminf(current + step, target);
@@ -245,8 +248,8 @@ bool gp100_bass_distortion_process(
     }
     if (frames == 0u) return true;
 
-    /* Gain latches at the start of the block. Bass and Treble glide 0.0001 a sample, and the tone filter
-     * is redone only while one of them moves. */
+    /* Gain latches at the start of the block. Bass glides 0.0008 a sample and Treble 0.0001, and the tone
+     * filter is redone only while one of them moves. */
     const bass_distortion_coefficients_t dry_c = input_coefficients(0u, gain_target);
     const bass_distortion_coefficients_t wet_c = input_coefficients(1u, gain_target);
     bass_distortion_coefficients_t tone_c =
@@ -255,7 +258,7 @@ bool gp100_bass_distortion_process(
     for (n = 0u; n < frames; ++n) {
         float dry, wet, output;
         if (effect->bass != bass_target || effect->treble != effect->treble_target) {
-            effect->bass = glide(effect->bass, bass_target, 0.0001f);
+            effect->bass = glide(effect->bass, bass_target, BASS_DISTORTION_BASS_STEP);
             effect->treble = glide(effect->treble, effect->treble_target, 0.0001f);
             tone_c = tone_coefficients(effect->bass, effect->treble);
         }

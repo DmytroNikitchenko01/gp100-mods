@@ -16,7 +16,8 @@
 #include <math.h>
 #include <stdio.h>
 
-/* A knob turned 10 -> 90 while the drive is off must be at 90 when it is switched on (one block off is enough). */
+/* A knob turned 10 -> 90 while the drive is off must be at 90 when it is switched on (one block off is enough),
+ * and Penesas Tone/VOL and Bass Dist Bass must get there within 30 ms while the drive is on. */
 
 #define LO 10u
 #define HI 90u
@@ -100,7 +101,29 @@ static int off_snaps(void)
     return 0;
 }
 
+static int fast_enough(void)
+{
+    static gp100_penesas_t pa, pb;
+    static gp100_bass_distortion_t ba, bb;
+    unsigned block;
+    CHECK(gp100_penesas_reset(&pa, 50u, LO, LO) && gp100_penesas_reset(&pb, 50u, HI, HI), 21);
+    CHECK(gp100_bass_distortion_reset(&ba, 50u, 50u, 50u, LO, 50u) &&
+          gp100_bass_distortion_reset(&bb, 50u, 50u, 50u, HI, 50u), 22);
+    /* 21 blocks = 30.5 ms */
+    for (block = 0u; block < 21u; ++block) {
+        silence();
+        CHECK(gp100_penesas_process(&pa, 50u, HI, HI, audio, 64u, true), 23);
+        silence();
+        CHECK(gp100_bass_distortion_process(&ba, 50u, 50u, 50u, HI, 50u, audio, 64u, true), 24);
+    }
+    CHECK(pa.tone == pb.tone && pa.output_level == pb.output_level, 25);
+    CHECK(ba.bass == bb.bass, 26);
+    return 0;
+}
+
 int main(void)
 {
-    return off_snaps();
+    int result = off_snaps();
+    if (result != 0) return result;
+    return fast_enough();
 }
