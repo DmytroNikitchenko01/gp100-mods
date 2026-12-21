@@ -190,50 +190,68 @@ static float predelay_process(
     return (input + delayed) * 0.5f;
 }
 
-static float shimmer_pitch_process(gp100_room_reverb_t *reverb,
-                                   size_t channel,
-                                   float input)
+/* Both channels' grains move in lockstep (the same phases and write cursor from every reset and clear on), so the
+ * phase step, the read positions and the window are computed once for the pair; the arithmetic per channel is the
+ * same. Not inlined: in the loop that all ten reverbs share, the register pressure made the other nine slower. */
+static __attribute__((noinline)) void shimmer_pitch_process(
+    gp100_room_reverb_t *reverb,
+    float input_left,
+    float input_right,
+    float *output_left,
+    float *output_right)
 {
-    float shifted = 0.0f;
+    float shifted[2] = {0.0f, 0.0f};
+    float output[2];
+    size_t write = reverb->pitch_write[0];
     size_t grain;
+    size_t channel;
 
-    reverb->pitch_buffer[channel][reverb->pitch_write[channel]] = input;
-    reverb->pitch_write[channel]++;
-    if (reverb->pitch_write[channel] == GP100_SHIMMER_PITCH_SAMPLES) {
-        reverb->pitch_write[channel] = 0u;
+    reverb->pitch_buffer[0][write] = input_left;
+    reverb->pitch_buffer[1][write] = input_right;
+    write++;
+    if (write == GP100_SHIMMER_PITCH_SAMPLES) {
+        write = 0u;
     }
+    reverb->pitch_write[0] = write;
+    reverb->pitch_write[1] = write;
     for (grain = 0u; grain < 2u; ++grain) {
-        uint32_t phase = reverb->pitch_phase[channel][grain];
+        uint32_t phase = reverb->pitch_phase[0][grain];
         size_t offset;
         size_t current;
         size_t previous;
         float fraction;
-        float sample;
         float window;
 
         phase = (phase + GP100_PITCH_PHASE_LIMIT - 256u) %
                 GP100_PITCH_PHASE_LIMIT;
-        reverb->pitch_phase[channel][grain] = phase;
+        reverb->pitch_phase[0][grain] = phase;
+        reverb->pitch_phase[1][grain] = phase;
         offset = (size_t)(phase >> 8u);
-        current = (reverb->pitch_write[channel] +
-                   GP100_SHIMMER_PITCH_SAMPLES - offset) %
+        current = (write + GP100_SHIMMER_PITCH_SAMPLES - offset) %
                   GP100_SHIMMER_PITCH_SAMPLES;
         previous = current == 0u ? GP100_SHIMMER_PITCH_SAMPLES - 1u
                                  : current - 1u;
         fraction = (float)(phase & 0xffu) / 256.0f;
-        sample = reverb->pitch_buffer[channel][current] *
-                 (1.0f - fraction) +
-                 reverb->pitch_buffer[channel][previous] * fraction;
         window = gp100_pitch_window_value(reverb->pitch_window, phase);
-        shifted += sample * window;
+        for (channel = 0u; channel < 2u; ++channel) {
+            const float sample = reverb->pitch_buffer[channel][current] *
+                                 (1.0f - fraction) +
+                                 reverb->pitch_buffer[channel][previous] * fraction;
+
+            shifted[channel] += sample * window;
+        }
     }
-    shifted = shifted * 1.5f / 32768.0f;
-    input = shifted * 0.5347844362258911f +
+    for (channel = 0u; channel < 2u; ++channel) {
+        const float scaled = shifted[channel] * 1.5f / 32768.0f;
+
+        output[channel] = scaled * 0.5347844362258911f +
             reverb->pitch_previous_input[channel] * 0.5347844362258911f -
             reverb->pitch_previous_output[channel] * 0.06956888735294342f;
-    reverb->pitch_previous_input[channel] = shifted;
-    reverb->pitch_previous_output[channel] = input;
-    return input;
+        reverb->pitch_previous_input[channel] = scaled;
+        reverb->pitch_previous_output[channel] = output[channel];
+    }
+    *output_left = output[0];
+    *output_right = output[1];
 }
 
 static float mix_sample(float dry, float wet, float mix,
@@ -436,11 +454,13 @@ bool gp100_reverb_fdn_process(
                 float input = (dry_left + dry_right) * 0.5f;
 
                 if (shimmer) {
-                    const float shifted_left = shimmer_pitch_process(
-                        reverb, 0u, dry_left + diffusion_state[0].y1);
-                    const float shifted_right = shimmer_pitch_process(
-                        reverb, 1u, dry_right + diffusion_state[1].y1);
+                    float shifted_left;
+                    float shifted_right;
 
+                    shimmer_pitch_process(reverb,
+                                          dry_left + diffusion_state[0].y1,
+                                          dry_right + diffusion_state[1].y1,
+                                          &shifted_left, &shifted_right);
                     input = ((dry_left * 0.6f + shifted_left * 0.4f) +
                              (dry_right * 0.6f + shifted_right * 0.4f)) * 0.5f;
                 }
