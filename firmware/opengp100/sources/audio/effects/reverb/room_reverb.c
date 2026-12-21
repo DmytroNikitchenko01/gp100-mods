@@ -479,7 +479,7 @@ bool gp100_reverb_fdn_process(
         for (frame = 0u; frame < frames; ++frame) {
             float dry_left = audio[frame * 2u];
             float dry_right = audio[frame * 2u + 1u];
-            float injection = 0.0f;
+            float injection;
             float delayed[4];
             float wet_left;
             float wet_right;
@@ -490,19 +490,24 @@ bool gp100_reverb_fdn_process(
             if (lfo_phase >= 2048.0f) {
                 lfo_phase -= 2048.0f;
             }
-            if (enabled) {
-                float input = (dry_left + dry_right) * 0.5f;
+            {
+                /* Switched off with Trail On, the network runs on silence: what is still in the pre-delay (and the
+                 * shimmer's buffers) plays out into the tail instead of coming back when the effect is switched on
+                 * again. */
+                const float in_left = enabled ? dry_left : 0.0f;
+                const float in_right = enabled ? dry_right : 0.0f;
+                float input = (in_left + in_right) * 0.5f;
 
                 if (shimmer) {
                     float shifted_left;
                     float shifted_right;
 
                     shimmer_pitch_process(reverb,
-                                          dry_left + diffusion_state[0].y1,
-                                          dry_right + diffusion_state[1].y1,
+                                          in_left + diffusion_state[0].y1,
+                                          in_right + diffusion_state[1].y1,
                                           &shifted_left, &shifted_right);
-                    input = ((dry_left * 0.6f + shifted_left * 0.4f) +
-                             (dry_right * 0.6f + shifted_right * 0.4f)) * 0.5f;
+                    input = ((in_left * 0.6f + shifted_left * 0.4f) +
+                             (in_right * 0.6f + shifted_right * 0.4f)) * 0.5f;
                 }
                 injection = predelay_process(reverb, profile, current_predelay,
                                              lfo_phase, input) * 0.3f;
