@@ -143,6 +143,11 @@ bool gp100_step_filter_process(gp100_step_filter_t *filter,
     set_parameters(filter, step_1, step_2, step_3, step_4, tempo_sync);
     filter->target_cycle_increment =
         cycle_increment(rate, tempo_sync, tempo_period_ms);
+    if (!enabled || filter->current_cycle_increment == 0.0f) {
+        /* After a reset (a preset load) and while off, the rate is the set one at once: the pattern starts on
+         * time, and a Rate moved while off does not glide in when the filter comes on. */
+        filter->current_cycle_increment = filter->target_cycle_increment;
+    }
     cycle_increment_delta =
         (filter->target_cycle_increment - filter->current_cycle_increment) *
         0.00022676f;
