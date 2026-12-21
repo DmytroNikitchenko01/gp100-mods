@@ -20,6 +20,14 @@ typedef struct gp100_room_biquad_state {
     float y2;
 } gp100_room_biquad_state_t;
 
+typedef struct gp100_room_biquad_coefficients {
+    float b0;
+    float b1;
+    float b2;
+    float a1;
+    float a2;
+} gp100_room_biquad_coefficients_t;
+
 typedef struct gp100_room_reverb {
     float predelay[GP100_ROOM_PREDELAY_SAMPLES];
     float fdn_line[4][GP100_ROOM_FDN_LINE_SAMPLES];
@@ -47,6 +55,14 @@ typedef struct gp100_room_reverb {
     bool bypass_cleared;
     bool history_written;
     bool configured;
+    /* Kept between blocks: the output filter depends only on the profile, the diffusion filter on the damping and the
+     * Lo/Hi End knobs it was computed for. */
+    bool coefficients_valid;
+    uint8_t coefficient_damping;
+    int8_t coefficient_lo_end;
+    int8_t coefficient_hi_end;
+    gp100_room_biquad_coefficients_t output_coefficients;
+    gp100_room_biquad_coefficients_t diffusion_coefficients;
 } gp100_room_reverb_t;
 
 bool gp100_room_reverb_reset(gp100_room_reverb_t *reverb,

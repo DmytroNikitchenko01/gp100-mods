@@ -11,13 +11,7 @@
 #define ROOM_LFO_STEP (2048.0f / 44100.0f)
 #define ROOM_LFO_SCALE (6.2831853071795864769f / 2048.0f)
 
-typedef struct room_biquad_coefficients {
-    float b0;
-    float b1;
-    float b2;
-    float a1;
-    float a2;
-} room_biquad_coefficients_t;
+typedef gp100_room_biquad_coefficients_t room_biquad_coefficients_t;
 
 static const gp100_reverb_fdn_profile_t room_profile = {
     {1369.0f, 1849.0f, 3125.0f, 2809.0f},
@@ -330,7 +324,7 @@ bool gp100_reverb_fdn_process(
     bool enabled)
 {
     room_biquad_coefficients_t diffusion;
-    const room_biquad_coefficients_t output = output_coefficients(profile);
+    room_biquad_coefficients_t output;
     float mix_delta;
     float predelay_delta;
     float feedback;
@@ -352,8 +346,22 @@ bool gp100_reverb_fdn_process(
     reverb->damping = (float)damping * 0.01f;
     reverb->lo_end = (float)lo_end;
     reverb->hi_end = (float)hi_end;
-    diffusion = diffusion_coefficients(profile, reverb->damping,
-                                         reverb->lo_end, reverb->hi_end);
+    if (!reverb->coefficients_valid ||
+        reverb->coefficient_damping != damping ||
+        reverb->coefficient_lo_end != lo_end ||
+        reverb->coefficient_hi_end != hi_end) {
+        if (!reverb->coefficients_valid) {
+            reverb->output_coefficients = output_coefficients(profile);
+        }
+        reverb->diffusion_coefficients = diffusion_coefficients(
+            profile, reverb->damping, reverb->lo_end, reverb->hi_end);
+        reverb->coefficient_damping = damping;
+        reverb->coefficient_lo_end = lo_end;
+        reverb->coefficient_hi_end = hi_end;
+        reverb->coefficients_valid = true;
+    }
+    diffusion = reverb->diffusion_coefficients;
+    output = reverb->output_coefficients;
     reverb->trail = trail;
     mix_delta = (reverb->target_mix - reverb->current_mix) *
                 ROOM_CONTROL_GLIDE;
