@@ -239,20 +239,19 @@ bool gp100_bass_distortion_process(
     effect->volume = glide(effect->volume, effect->volume_target, 0.005f);
     if (!enabled || frames == 0u) return true;
 
-    /* Gain and Bass latch at the start of the block. Only the smoothed
-     * Treble control can change the tone filter within a block. */
+    /* Gain latches at the start of the block. Bass and Treble glide 0.0001 a sample, and the tone filter
+     * is redone only while one of them moves. */
     const bass_distortion_coefficients_t dry_c = input_coefficients(0u, gain_target);
     const bass_distortion_coefficients_t wet_c = input_coefficients(1u, gain_target);
     bass_distortion_coefficients_t tone_c =
-        tone_coefficients(bass_target, effect->treble);
+        tone_coefficients(effect->bass, effect->treble);
     effect->gain = gain_target;
-    effect->bass = bass_target;
     for (n = 0u; n < frames; ++n) {
         float dry, wet, output;
-        const float next_treble = glide(effect->treble, effect->treble_target, 0.0001f);
-        if (next_treble != effect->treble) {
-            effect->treble = next_treble;
-            tone_c = tone_coefficients(bass_target, next_treble);
+        if (effect->bass != bass_target || effect->treble != effect->treble_target) {
+            effect->bass = glide(effect->bass, bass_target, 0.0001f);
+            effect->treble = glide(effect->treble, effect->treble_target, 0.0001f);
+            tone_c = tone_coefficients(effect->bass, effect->treble);
         }
         dry = filter(&effect->input_filter[0], dry_c, audio[n * 2u]);
         wet = filter(&effect->input_filter[1], wet_c, audio[n * 2u]);
