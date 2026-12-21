@@ -123,8 +123,10 @@ static void interpolate(gp100_juice_r100_amplifier_t *amplifier,
     size_t i;
     size_t j;
 
-    memmove(&amplifier->input_history[1], amplifier->input_history,
-            4 * sizeof(float));
+    amplifier->input_history[4] = amplifier->input_history[3];
+    amplifier->input_history[3] = amplifier->input_history[2];
+    amplifier->input_history[2] = amplifier->input_history[1];
+    amplifier->input_history[1] = amplifier->input_history[0];
     amplifier->input_history[0] = input;
     for (i = 0; i < 8; ++i)
     {
@@ -139,17 +141,22 @@ static void interpolate(gp100_juice_r100_amplifier_t *amplifier,
 static float delayed_decimator(gp100_juice_r100_amplifier_t *amplifier,
                                const float phase[8])
 {
+    const float *h = &amplifier->nonlinear_history
+                          .data[amplifier->nonlinear_history.position];
     float output = 0.f;
+    float shaped[8];
     size_t i;
 
-    memmove(&amplifier->nonlinear_history[8], amplifier->nonlinear_history,
-            32 * sizeof(float));
-    for (i = 0; i < 20; ++i)
-        output += (amplifier->nonlinear_history[i] +
-                   amplifier->nonlinear_history[39 - i]) *
-                  half_fir[i];
+    /* The sum runs before this sample's values are stored: it reads the
+     * previous newest eight twice and not the oldest eight, as the shifted
+     * history did. */
     for (i = 0; i < 8; ++i)
-        amplifier->nonlinear_history[i] = saturate(phase[7 - i]);
+        output += (h[i] + h[31 - i]) * half_fir[i];
+    for (; i < 20; ++i)
+        output += (h[i - 8] + h[31 - i]) * half_fir[i];
+    for (i = 0; i < 8; ++i)
+        shaped[i] = saturate(phase[i]);
+    gp100_fir40_push_eight(&amplifier->nonlinear_history, shaped);
     return output;
 }
 

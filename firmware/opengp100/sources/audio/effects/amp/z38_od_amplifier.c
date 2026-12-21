@@ -105,6 +105,7 @@ static float nonlinear_stage(gp100_z38_od_amplifier_t *a, float x)
                        a->interpolation_history[1], a->interpolation_history[2],
                        a->interpolation_history[3]},
           phase[8], output = 0;
+    const float *h;
     size_t i, j;
     for (i = 0; i < 8; i++)
     {
@@ -116,14 +117,9 @@ static float nonlinear_stage(gp100_z38_od_amplifier_t *a, float x)
     for (i = 3; i > 0; i--)
         a->interpolation_history[i] = a->interpolation_history[i - 1];
     a->interpolation_history[0] = x;
-    memmove(&a->reconstruction_history[8], a->reconstruction_history,
-            32 * sizeof(float));
-    for (i = 0; i < 8; i++)
-        a->reconstruction_history[i] = phase[7 - i];
+    h = gp100_fir40_push_eight(&a->reconstruction_history, phase);
     for (i = 0; i < 20; i++)
-        output +=
-            (a->reconstruction_history[i] + a->reconstruction_history[39 - i]) *
-            reconstruction[i];
+        output += (h[i] + h[39 - i]) * reconstruction[i];
     return output;
 }
 static bool valid(uint8_t g, uint8_t c, uint8_t p, uint8_t b, uint8_t m,

@@ -166,11 +166,14 @@ static float nonlinear_stage(gp100_uk900_amplifier_t *amplifier,
 {
     float phase[8];
     float output = 0.f;
+    const float *h;
     size_t i;
     size_t j;
 
-    memmove(&amplifier->input_history[1], amplifier->input_history,
-            4 * sizeof(float));
+    amplifier->input_history[4] = amplifier->input_history[3];
+    amplifier->input_history[3] = amplifier->input_history[2];
+    amplifier->input_history[2] = amplifier->input_history[1];
+    amplifier->input_history[1] = amplifier->input_history[0];
     amplifier->input_history[0] = input;
     for (i = 0; i < 8; ++i)
     {
@@ -180,14 +183,11 @@ static float nonlinear_stage(gp100_uk900_amplifier_t *amplifier,
                 amplifier->input_history[j] * interpolation_phases[i][j];
         phase[i] *= 8.f;
     }
-    memmove(&amplifier->nonlinear_history[8], amplifier->nonlinear_history,
-            32 * sizeof(float));
     for (i = 0; i < 8; ++i)
-        amplifier->nonlinear_history[i] = saturate(phase[7 - i]);
+        phase[i] = saturate(phase[i]);
+    h = gp100_fir40_push_eight(&amplifier->nonlinear_history, phase);
     for (i = 0; i < 20; ++i)
-        output += (amplifier->nonlinear_history[i] +
-                   amplifier->nonlinear_history[39 - i]) *
-                  half_fir[i];
+        output += (h[i] + h[39 - i]) * half_fir[i];
     return output;
 }
 

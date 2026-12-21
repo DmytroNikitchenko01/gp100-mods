@@ -161,6 +161,7 @@ static float nonlinear_stage(gp100_bad_kt_od_amplifier_t *amplifier,
                        amplifier->interpolation_history[2],
                        amplifier->interpolation_history[3]};
     float phase[8], output = 0.f;
+    const float *h;
     size_t i, j;
     for (i = 0u; i < 8u; ++i)
     {
@@ -173,14 +174,9 @@ static float nonlinear_stage(gp100_bad_kt_od_amplifier_t *amplifier,
         amplifier->interpolation_history[i] =
             amplifier->interpolation_history[i - 1u];
     amplifier->interpolation_history[0] = input;
-    memmove(&amplifier->reconstruction_history[8],
-            amplifier->reconstruction_history, 32u * sizeof(float));
-    for (i = 0u; i < 8u; ++i)
-        amplifier->reconstruction_history[i] = phase[7u - i];
+    h = gp100_fir40_push_eight(&amplifier->reconstruction_history, phase);
     for (i = 0u; i < 20u; ++i)
-        output += (amplifier->reconstruction_history[i] +
-                   amplifier->reconstruction_history[39u - i]) *
-                  reconstruction[i];
+        output += (h[i] + h[39u - i]) * reconstruction[i];
     return output;
 }
 

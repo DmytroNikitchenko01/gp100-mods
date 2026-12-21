@@ -140,8 +140,12 @@ static float saturate(float x)
 static float nonlinear_stage(gp100_power_ld_amplifier_t *a, float x)
 {
     float up[8], y = 0;
+    const float *h;
     size_t i, j;
-    memmove(&a->input_history[1], a->input_history, 4 * sizeof(float));
+    a->input_history[4] = a->input_history[3];
+    a->input_history[3] = a->input_history[2];
+    a->input_history[2] = a->input_history[1];
+    a->input_history[1] = a->input_history[0];
     a->input_history[0] = x;
     for (i = 0; i < 8; i++)
     {
@@ -150,11 +154,11 @@ static float nonlinear_stage(gp100_power_ld_amplifier_t *a, float x)
             up[i] += a->input_history[j] * phases[i][j];
         up[i] *= 8.f;
     }
-    memmove(&a->nonlinear_history[8], a->nonlinear_history, 32 * sizeof(float));
     for (i = 0; i < 8; i++)
-        a->nonlinear_history[i] = saturate(up[7 - i]);
+        up[i] = saturate(up[i]);
+    h = gp100_fir40_push_eight(&a->nonlinear_history, up);
     for (i = 0; i < 40; i++)
-        y += a->nonlinear_history[i] * half_fir[i < 20 ? i : 39 - i];
+        y += h[i] * half_fir[i < 20 ? i : 39 - i];
     return y;
 }
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
