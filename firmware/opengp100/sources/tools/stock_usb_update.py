@@ -301,7 +301,12 @@ def start_recovery(device, state_dir, record, log):
             if record is None:
                 record = read_opengp100_device_record(midi)
             save_record(state_dir, record)
-            reply = vendor_reply(midi, ENTER_RECOVERY)
+            try:
+                reply = vendor_reply(midi, ENTER_RECOVERY)
+            except OSError as e:
+                if e.errno != errno.ENODEV:
+                    raise
+                reply = b"\x01"            # it restarted into recovery before its reply was read
             require(reply != b"\x02", "Save or discard preset edits before updating")
             require(reply == b"\x01", "OpenGP100 could not enter Valeton recovery")
         elif device.is_stock:

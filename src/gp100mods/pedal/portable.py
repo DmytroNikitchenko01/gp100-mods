@@ -135,7 +135,11 @@ def linux_pedals(root: Path | None = None) -> list:
             vendor, pid, number = ((entry / key).read_text().strip() for key in ("idVendor", "idProduct", "devnum"))
         except OSError:
             continue                                    # interfaces ("1-2:1.0") and root hubs have no such files
-        if int(vendor, 16) == VENDOR_ID and int(pid, 16) in (0x21, 0x22):
+        try:
+            ids = int(vendor, 16), int(pid, 16)
+        except ValueError:
+            continue                                    # still enumerating: the files exist but are empty
+        if ids[0] == VENDOR_ID and ids[1] in (0x21, 0x22):
             try:
                 product = (entry / "product").read_text().strip()
             except OSError:
