@@ -574,10 +574,15 @@ static void GP100_AudioBindingAddPcm(
     }
 }
 
-static bool GP100_AudioBindingWriteUsbCapture(bool looperWetReady)
+static bool GP100_AudioBindingWriteUsbCapture(bool looperWetReady, bool captureStreaming)
 {
     size_t sample;
 
+    if (!captureStreaming)
+    {
+        /* Nobody reads these samples: keep only the record gain moving. */
+        return GP100_USB_CaptureIdle(GP100_AUDIO_BLOCK_FRAMES);
+    }
     if (!gp100_audio_float_to_pcm24(
             s_interleaved, s_usbEffectPcm, GP100_AUDIO_BLOCK_SAMPLES, NULL))
     {
@@ -673,6 +678,7 @@ static void GP100_AudioBindingProcess(
     size_t clipped = 0u;
     size_t frame;
     bool usbDryReady;
+    bool captureStreaming;
 
     (void)userData;
     if (!gp100_audio_pcm24_to_float(
@@ -750,7 +756,9 @@ static void GP100_AudioBindingProcess(
         ++s_status.processing_errors;
         return;
     }
-    usbDryReady = gp100_audio_float_to_pcm24(
+    /* Read once: the capture block is built from this dry signal at the end of the callback. */
+    captureStreaming = GP100_USB_CaptureStreaming();
+    usbDryReady = !captureStreaming || gp100_audio_float_to_pcm24(
         s_interleaved, s_usbDryPcm, GP100_AUDIO_BLOCK_SAMPLES, NULL);
     if (looperWetReady)
     {
@@ -797,7 +805,7 @@ static void GP100_AudioBindingProcess(
         }
     }
     if (result != GP100_AUDIO_BLOCK_INVALID && usbDryReady &&
-        GP100_AudioBindingWriteUsbCapture(looperWetReady))
+        GP100_AudioBindingWriteUsbCapture(looperWetReady, captureStreaming))
     {
         ++s_status.usb_capture_blocks;
     }

@@ -50,6 +50,12 @@ bool gp100_usb_capture_publish(
     size_t frame_count,
     int16_t gain_db);
 
+/* Moves the gain as gp100_usb_capture_publish would for frame_count frames, without writing the ring: for the
+ * blocks no host reads (the ring is cleared when a stream starts, the gain is kept). */
+bool gp100_usb_capture_advance_gain(
+    gp100_usb_capture_ring_t *capture,
+    size_t frame_count,
+    int16_t gain_db);
 /* Builds the device-to-host stereo stream from the independently selectable
  * factory Dry/Effect sources. The output may alias either input. */
 bool gp100_usb_capture_select_sources(

@@ -277,6 +277,47 @@ static int test_clear_live_buffer(void)
     return 0;
 }
 
+/* While no host streams, the callback only advances the gain: it must end where publish leaves it, to the bit,
+ * across level changes, partial blocks and long settled stretches. */
+static int test_advance_gain_matches_publish(void)
+{
+    static gp100_usb_capture_ring_t published;
+    static gp100_usb_capture_ring_t advanced;
+    static int32_t block[128];
+    uint32_t seed = 7u;
+    size_t call;
+
+    gp100_usb_capture_reset(&published);
+    gp100_usb_capture_reset(&advanced);
+    for (call = 0u; call < 20000u; ++call) {
+        int16_t gain_db;
+        size_t frames;
+
+        seed = seed * 1664525u + 1013904223u;
+        /* Mostly one level for a while, sometimes a new one anywhere in -20..+20 dB. */
+        gain_db = (int16_t)((int32_t)((seed >> 8) % 41u) - 20);
+        if ((seed >> 4) % 8u != 0u && call != 0u) {
+            gain_db = (int16_t)(call / 400u % 41u) - 20;
+        }
+        frames = (seed >> 20) % 4u == 0u ? (seed >> 12) % 65u : 64u;
+        if (!gp100_usb_capture_publish(&published, block, frames, gain_db) ||
+            !gp100_usb_capture_advance_gain(&advanced, frames, gain_db)) {
+            return 1;
+        }
+        if (memcmp(&published.current_gain, &advanced.current_gain, sizeof(float)) != 0) {
+            fprintf(stderr, "call %zu: %.9g != %.9g\n", call,
+                    (double)published.current_gain, (double)advanced.current_gain);
+            return 2;
+        }
+    }
+    if (gp100_usb_capture_advance_gain(NULL, 1u, 0) ||
+        gp100_usb_capture_advance_gain(&advanced, 1u, 21) ||
+        gp100_usb_capture_advance_gain(&advanced, SIZE_MAX, 0)) {
+        return 3;
+    }
+    return 0;
+}
+
 static int test_reader_validation(void)
 {
     gp100_usb_capture_ring_t capture;
@@ -333,6 +374,11 @@ int main(int argc, char **argv)
     if (result != 0) {
         fprintf(stderr, "saturation/wrap test failed: %d\n", result);
         return 30 + result;
+    }
+    result = test_advance_gain_matches_publish();
+    if (result != 0) {
+        fprintf(stderr, "advance-gain test failed: %d\n", result);
+        return 90 + result;
     }
     result = test_reader_startup();
     if (result != 0) {

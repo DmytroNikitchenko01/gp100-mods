@@ -85,6 +85,37 @@ bool gp100_usb_capture_publish(
     return true;
 }
 
+bool gp100_usb_capture_advance_gain(
+    gp100_usb_capture_ring_t *capture,
+    size_t frame_count,
+    int16_t gain_db)
+{
+    float target_gain;
+    size_t frame;
+
+    if (capture == NULL ||
+        frame_count > SIZE_MAX / 2u ||
+        capture->write_index >= GP100_USB_CAPTURE_RING_FRAMES ||
+        !gp100_usb_capture_gain_for_db(gain_db, &target_gain)) {
+        return false;
+    }
+    for (frame = 0u; frame < frame_count; ++frame) {
+        const float gain = capture->current_gain;
+
+        /* The same two comparisons as gp100_usb_capture_publish. */
+        if (capture->current_gain < target_gain) {
+            capture->current_gain += GP100_USB_CAPTURE_GAIN_STEP;
+        }
+        if (capture->current_gain > target_gain) {
+            capture->current_gain -= GP100_USB_CAPTURE_GAIN_STEP;
+        }
+        if (capture->current_gain == gain) {
+            break;   /* settled: every further frame leaves it there */
+        }
+    }
+    return true;
+}
+
 bool gp100_usb_capture_select_sources(
     const int32_t *dry_interleaved_stereo,
     const int32_t *effect_interleaved_stereo,
