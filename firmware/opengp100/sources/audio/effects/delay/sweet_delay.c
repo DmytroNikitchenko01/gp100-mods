@@ -1,6 +1,5 @@
 #include "sweet_delay.h"
 
-#include "audio/dsp/decimation_internal.h"
 #include "audio/dsp/delay_line_internal.h"
 
 #include "audio/effects/effect_catalog.h"
@@ -121,6 +120,37 @@ static float shape(float input)
     return input < 0.0f ? -numerator / denominator : numerator / denominator;
 }
 
+/* gp100_decimate_four() on a ring instead of a 36-float shift per sample:
+ * same products, summed in the same order (oldest first). */
+static float decimate_four_ring(float history[80], size_t *position,
+                                const float samples[4])
+{
+    static const float coefficients[40] = {
+        -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f,
+        0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
+        -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f,
+        0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
+        0.1678f, 0.1504f, 0.1193f, 0.0807f, 0.0421f,
+        0.0097f, -0.0123f, -0.0227f, -0.0233f, -0.0175f,
+        -0.0092f, -0.0016f, 0.0034f, 0.0053f, 0.0048f,
+        0.0032f, 0.0015f, 0.0001f, -0.0007f, -0.0011f
+    };
+    const size_t p = (*position == 0u ? 40u : *position) - 4u;
+    const float *window = &history[p];
+    float output = 0.0f;
+    size_t index;
+
+    for (index = 0u; index < 4u; ++index) {
+        history[p + index] = samples[3u - index];
+        history[p + index + 40u] = samples[3u - index];
+    }
+    *position = p;
+    for (index = 40u; index > 0u; --index) {
+        output += window[index - 1u] * coefficients[index - 1u];
+    }
+    return output;
+}
+
 static float shape_and_decimate(gp100_sweet_delay_t *delay, float sample)
 {
     const float previous = delay->shaper_previous_sample;
@@ -133,7 +163,7 @@ static float shape_and_decimate(gp100_sweet_delay_t *delay, float sample)
     };
 
     delay->shaper_previous_sample = sample;
-    return gp100_decimate_four(delay->shaper_history, shaped);
+    return decimate_four_ring(delay->shaper_history, &delay->shaper_position, shaped);
 }
 
 static float process_wet(gp100_sweet_delay_t *delay, float input)
