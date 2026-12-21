@@ -147,7 +147,6 @@ bool gp100_step_filter_process(gp100_step_filter_t *filter,
         (filter->target_cycle_increment - filter->current_cycle_increment) *
         0.00022676f;
     for (frame = 0u; frame < frame_count; ++frame) {
-        float quarter_samples;
         float position;
         float output;
 
@@ -155,18 +154,14 @@ bool gp100_step_filter_process(gp100_step_filter_t *filter,
             continue;
         }
         filter->current_cycle_increment += cycle_increment_delta;
-        quarter_samples = filter->current_cycle_increment > 0.0f
-            ? 0.25f * (1.0f / filter->current_cycle_increment) : INFINITY;
-        position = filter->phase_counter;
-        if (position <= quarter_samples * 4.0f) {
-            const unsigned step_index = (unsigned)(position > quarter_samples) +
-                (unsigned)(position > quarter_samples * 2.0f) +
-                (unsigned)(position > quarter_samples * 3.0f);
-            filter->selected_step = filter->steps[step_index];
-        }
-        filter->phase_counter += 1.0f;
-        if (filter->phase_counter >= quarter_samples * 4.0f) {
-            filter->phase_counter = 0.0f;
+        /* The pattern position is a phase in cycles (0..1): a new Rate changes how fast it moves, not where it is. */
+        position = filter->phase;
+        filter->selected_step = filter->steps[(unsigned)(position > 0.25f) +
+                                              (unsigned)(position > 0.5f) +
+                                              (unsigned)(position > 0.75f)];
+        filter->phase += filter->current_cycle_increment;
+        if (filter->phase >= 1.0f) {
+            filter->phase -= 1.0f;
         }
         output = input_high_pass(filter, interleaved_stereo[frame * 2u]);
         output = dynamic_band_pass(filter, output, filter->selected_step);

@@ -9,6 +9,7 @@ int main(void)
 {
     gp100_step_filter_t filter;
     size_t frame;
+    float phase;
 
     if (!gp100_step_filter_reset(&filter, 0u, 33u, 66u, 99u,
                                       10.0f, false) ||
@@ -29,12 +30,12 @@ int main(void)
     }
     audio[0] = 0.25f;
     audio[1] = -0.5f;
-    frame = (size_t)filter.phase_counter;
+    phase = filter.phase;
     if (!gp100_step_filter_process(&filter, 99u, 0u, 0u, 0u,
                                         4.0f, true, 500u,
                                         audio, 1u, false) ||
         audio[0] != 0.25f || audio[1] != -0.5f ||
-        (size_t)filter.phase_counter != frame ||
+        filter.phase != phase ||
         gp100_step_filter_reset(NULL, 0u, 0u, 0u, 0u, 1.0f, false) ||
         gp100_step_filter_reset(&filter, 100u, 0u, 0u, 0u, 1.0f, false) ||
         gp100_step_filter_process(&filter, 0u, 0u, 0u, 0u,
