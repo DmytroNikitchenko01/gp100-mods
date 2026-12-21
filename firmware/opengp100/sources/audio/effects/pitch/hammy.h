@@ -65,6 +65,7 @@ typedef struct gp100_hammy {
     float position;
     float semitones;
     float ratio;
+    bool bypassed;                       /* the last block was bypassed: the history is stale */
     bool configured;
 } gp100_hammy_t;
 

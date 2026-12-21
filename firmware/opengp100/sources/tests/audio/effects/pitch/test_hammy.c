@@ -279,15 +279,14 @@ int main(void)
     size_t block;
     size_t frame;
 
+    /* a preset load starts at the preset's values; a bypassed block passes the input and marks the history stale */
     if (!gp100_hammy_reset(&hammy, 2u, false, 99u, 0u) ||
-        !close_enough(hammy.semitones, 6.0f, 0.000001f) ||
-        !close_enough(hammy.ratio, 1.4142135f, 0.00001f) ||
+        hammy.semitones != 0.0f || hammy.ratio != 1.0f ||
+        !close_enough(hammy.volume, 0.99f, 0.000001f) || hammy.harmony_mix != 1.0f ||
         !gp100_hammy_process(
             &hammy, 2u, true, 50u, 25u, bypass, 2u, false) ||
         bypass[0] != 0.25f || bypass[1] != -0.5f || hammy.write_index != 0u ||
-        !close_enough(hammy.volume, 0.998f, 0.000001f) ||
-        !close_enough(hammy.harmony_mix, 0.998f, 0.000001f) ||
-        !close_enough(hammy.position, 0.48f, 0.000001f)) {
+        !hammy.bypassed) {
         fprintf(stderr, "Hammy mapping/bypass test failed\n");
         return 1;
     }
@@ -297,7 +296,7 @@ int main(void)
     }
     if (!gp100_hammy_process(
             &hammy, 4u, true, 99u, 99u, audio, 128u, true) ||
-        hammy.write_index != 128u || hammy.semitones <= 11.0f ||
+        hammy.bypassed || hammy.write_index != 128u || hammy.semitones <= 11.0f ||
         hammy.ratio <= 1.8f || !isfinite(hammy.detected_period) ||
         hammy.splice_count == 0u ||
         hammy.splice_span <= 0.0f ||

@@ -523,9 +523,10 @@ bool gp100_hammy_reset(gp100_hammy_t *hammy,
     configure_filter(&hammy->input_high_pass, 20.0f, true);
     configure_filter(&hammy->anti_alias_low_pass, HAMMY_LOW_PASS_LIMIT, false);
     hammy->anti_alias_ratio = 1.0f;
-    hammy->volume = 1.0f;
-    hammy->harmony_mix = 1.0f;
-    hammy->position = 0.5f;
+    /* start at the preset's own values, not gliding to them */
+    hammy->volume = hammy->volume_target;
+    hammy->harmony_mix = harmony ? 0.5f : 1.0f;
+    hammy->position = hammy->position_target;
     update_controls(hammy, 0u);
     hammy->configured = true;
     return true;
@@ -548,6 +549,15 @@ bool gp100_hammy_process(gp100_hammy_t *hammy,
         frame_count > SIZE_MAX / 2u) {
         return false;
     }
+    if (!enabled) {
+        hammy->bypassed = true;
+        return true;
+    }
+    if (hammy->bypassed) {
+        /* Switched on again: start afresh at the current knobs, as after a preset load. The history and the period
+         * detector still hold the input from before the bypass, which would play for the first milliseconds. */
+        gp100_hammy_reset(hammy, range, harmony, volume, position);
+    }
     set_targets(hammy, range, harmony, volume, position);
     update_controls(hammy, frame_count);
     hammy->peak_scan_pending = true;
@@ -563,9 +573,6 @@ bool gp100_hammy_process(gp100_hammy_t *hammy,
         float shifted;
         float output;
 
-        if (!enabled) {
-            continue;
-        }
         input = interleaved_stereo[frame * 2u];
         shifted = shift_sample(hammy, input);
         update_transient_envelope(hammy, shifted);
