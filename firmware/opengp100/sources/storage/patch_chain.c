@@ -258,21 +258,16 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
            ~(size_t)(GP100_PATCH_DSP_ALIGNMENT - 1u);
 }
 
-/* Charges use units of 10,000 cycles per 64-frame block on the 600 MHz
- * board. The per-model values are rounded up from single-block benchmarks
- * at default settings. The budget leaves room for transport and variation.
- * Reverbs: ceil(max(cold median, glide max)) from hwbench on the pedal.
- * Modulation: ceil(max(cold median, glide max)) from hwbench on the pedal.
- * Distortion and Pre FX Boost: ceil(max(cold median, glide max)) from hwbench on the pedal.
- * Pre FX (all but OCTA, OCTB, T-Wah, Envelope, the pitch shifters and NAM) and Boost: ceil(max(cold median, glide max))
- * from hwbench on the pedal.
- * Cabinet uses its measured cost in a stacked chain. User amp profiles
- * Cabinet: 14, from hwbench on the pedal (cabinet 0: cold median 13.2 units, warm 3.5; an IR that keeps all 16
- * partitions costs 2.4 % more). User amp profiles
- * use a fixed conservative charge. Envelope and Studio Comp use estimates; C-Wah2 and Rotary use the sim/perf_emu
- * profile plus the same margin as their neighbours. NAM (tone3000 float kernel): the owner measured
+/* Charges use units of 10,000 cycles per 64-frame block on the 600 MHz board (a block has 87). Every effect is
+ * measured alone on the pedal, and its charge is the higher of two numbers, rounded up: its median block with both
+ * caches flushed before it, as after the other blocks of a full chain, and its worst block while the knobs move. An
+ * effect up to 0.1 over a whole unit is not rounded up: another build of the same code moves the numbers by more. The
+ * budget leaves 11 units for the engine (3.7 with an empty chain), transport and variation.
+ * Exceptions: Pitch has one unit more than its last measurement (4.0; 4.4 to 5.7 in other builds) and Ping Pong
+ * counts the extra filter it runs from FdBk 73 up. Cabinet: an IR that keeps all 16 partitions (13.6). User amp
+ * profiles have a fixed conservative charge. NAM (tone3000 float kernel): the owner measured
  * 42.7 % of a block last, 46.7 % peak on the pedal without USB audio (base load 9 % included): 35 units. The charge is
- * the standalone cost; the USB audio limit is lower because of the USB interrupts, which is why NAM + cabinet (52) does
+ * the standalone cost; the USB audio limit is lower because of the USB interrupts, which is why NAM + cabinet (49) does
  * not fit while the host streams audio (the pedal measured 94 % peak and late blocks). Only one NAM block per chain: its
  * ring buffers (111 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 70 units. */
 static unsigned cpu_cost(const gp100_patch_block_t *block)
@@ -283,24 +278,24 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
     }
 #endif
     static const uint8_t pre_fx[] = {
-        4, 5, 6, 2, 5, 4, 3, 4, 4, 3, 4, 2,
-        9, 6, 4, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 4,
-        [GP100_PRE_FX_BALLS] = 7, [GP100_PRE_FX_ENVELOPE] = 3,
-        [GP100_PRE_FX_STUDIO_COMP] = 3,
-        [GP100_PRE_FX_NAM] = 35, [GP100_PRE_FX_C_WAH2] = 2,
+        4, 5, 5, 2, 5, 4, 3, 2, 2, 4, 5, 3,
+        9, 5, 3, 2, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 4,
+        [GP100_PRE_FX_BALLS] = 6, [GP100_PRE_FX_ENVELOPE] = 3,
+        [GP100_PRE_FX_STUDIO_COMP] = 2,
+        [GP100_PRE_FX_NAM] = 35, [GP100_PRE_FX_C_WAH2] = 3,
     };
     static const uint8_t distortion[] = {
-        20, 9, 6, 7, 8, 9, 9, 8, 9, 8, 12, 3,
-        10, 7, 9, 6, 10, 5, 3, [GP100_DISTORTION_MUFF] = 16,
+        19, 8, 5, 7, 7, 8, 8, 7, 8, 8, 11, 2,
+        10, 7, 9, 6, 9, 5, 2, [GP100_DISTORTION_MUFF] = 15,
     };
     static const uint8_t amplifier[] = {
-        12, 18, 12, 14, 16, 16, 5, 9, 13, 15, 11, 23,
-        33, 16, 20, 15, 18, 17, 24, 18, 9, 16, 13, 19,
-        16, 16, 14, 16, 13, 17, 16, 13, 22, 18, 19, 12,
-        22, 19, 18, 10, 6, 4, 11, 3, 18, 10,
+        9, 10, 9, 10, 12, 10, 5, 7, 8, 10, 7, 12,
+        16, 10, 11, 11, 12, 11, 14, 10, 7, 11, 10, 12,
+        8, 8, 9, 8, 9, 10, 8, 8, 11, 11, 10, 7,
+        11, 10, 9, 7, 4, 3, 9, 3, 11, 4,
     };
     static const uint8_t noise_reduction[] = {
-        2, 2,
+        1, 2,
     };
     static const uint8_t cabinet[] = {
         14,
@@ -309,13 +304,13 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         3, 3, 3,
     };
     static const uint8_t modulation[] = {
-        5, 4, 3, 3, 3, 4, 3, 3, 2, 2, 2, 2, 6,
+        4, 4, 3, 3, 3, 4, 2, 3, 1, 2, 2, 2, 5,
     };
     static const uint8_t delay[] = {
-        9, 2, 5, 3, 3, 4, 3, 4, 6, 3, 5, 2, 16,
+        7, 3, 5, 3, 4, 4, 3, 5, 5, 4, 5, 3, 16,
     };
     static const uint8_t reverb[] = {
-        5, 5, 5, 5, 5, 5, 5, 4, 4, 6,
+        4, 4, 4, 4, 4, 4, 4, 4, 4, 5,
     };
     static const struct {
         const uint8_t *costs;
