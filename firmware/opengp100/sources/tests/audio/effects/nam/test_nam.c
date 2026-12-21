@@ -362,6 +362,22 @@ static void test_reload_triggers(void)
     free(nam);
 }
 
+/* A capture that passed the full check is not read again until a capture write (gp100_nam_captures_changed). */
+static void test_capture_check_after_write(void)
+{
+    const float controls[GP100_NAM_CONTROL_COUNT] = {1.0f, 0.0f, 0.0f};
+    uint8_t *file = (uint8_t *)(uintptr_t)test_capture(NULL);
+    gp100_nam_t *nam = new_nam(controls);
+    file[A2F_HEADER_BYTES + 100u] ^= 1u;                 /* the body changes, the checksum field does not */
+    assert(gp100_nam_reset(nam, controls));              /* nothing was written: the checked file is trusted */
+    gp100_nam_captures_changed();
+    assert(!gp100_nam_reset(nam, controls));             /* after a write the checksum is checked again */
+    file[A2F_HEADER_BYTES + 100u] ^= 1u;
+    gp100_nam_captures_changed();
+    assert(gp100_nam_reset(nam, controls));
+    free(nam);
+}
+
 int main(void)
 {
     gp100_nam_set_user_capture_reader(test_capture_reader);
@@ -374,5 +390,6 @@ int main(void)
     test_one_network();
     test_overload_guard();
     test_reload_triggers();
+    test_capture_check_after_write();
     return 0;
 }

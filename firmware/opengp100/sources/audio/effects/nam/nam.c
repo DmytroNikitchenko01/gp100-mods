@@ -245,6 +245,32 @@ void gp100_nam_captures_changed(void)
     ++s_capture_generation;
 }
 
+/* The capture file each user slot held when it last passed the full check (header, CRC-32 of the whole 7.5 KB file,
+ * weight count, finite weights), as its checksum field and the store's generation then. The check runs inside the
+ * audio callback on a Capture change; a file with the same checksum field that no capture write can have touched
+ * since (the generation is the same) is the file that passed, so it is not read again. 0: not checked. */
+static uint32_t s_checked_crc[GP100_NAM_USER_CAPTURES];
+static uint32_t s_checked_generation[GP100_NAM_USER_CAPTURES];
+
+/* The capture's weights, or NULL when the file fails the check. index: 1 .. GP100_NAM_USER_CAPTURES. */
+static const float *checked_weights(uint16_t index, const uint8_t *blob, size_t size)
+{
+    const unsigned slot = index - 1u;
+    const uint32_t crc = gp100_nam_capture_crc_field(blob);
+    const float *weights = NULL;
+
+    if (crc != 0u && s_checked_crc[slot] == crc && s_checked_generation[slot] == s_capture_generation) {
+        return (const float *)(const void *)(blob + A2F_HEADER_BYTES);   /* where a2f_capture_parse points */
+    }
+    s_checked_crc[slot] = 0u;
+    if (a2f_capture_parse(blob, (unsigned)size, &weights, NULL) != 0) {
+        return NULL;
+    }
+    s_checked_crc[slot] = crc;
+    s_checked_generation[slot] = s_capture_generation;
+    return weights;
+}
+
 bool gp100_nam_needs_reload(const gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT])
 {
     if (nam == NULL || controls == NULL) {
@@ -291,9 +317,8 @@ bool gp100_nam_reset(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_CO
     }
     s_core_owner[slot] = nam;
     gp100_nam_core_t *const core = core_at(slot);
-    const float *weights = NULL;
-    if (a2f_capture_parse(blob, (unsigned)size, &weights, NULL) != 0 ||
-        nam_a2lite_load_weights(weights_at(slot), weights, (int)A2F_WEIGHTS) != 0) {
+    const float *weights = checked_weights(nam->capture_index, blob, size);
+    if (weights == NULL || nam_a2lite_load_weights(weights_at(slot), weights, (int)A2F_WEIGHTS) != 0) {
         s_core_owner[slot] = NULL;
         return false;
     }
