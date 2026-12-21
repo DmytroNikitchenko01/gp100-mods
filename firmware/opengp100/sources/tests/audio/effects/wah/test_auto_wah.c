@@ -116,7 +116,7 @@ static int test_bypass_and_validation(void)
     gp100_auto_wah_t wah;
     gp100_biquad_channel_state_t saved_filter;
     float saved_phase;
-    float saved_depth;
+    float saved_output_level;
     float audio[2] = {0.25f, -0.5f};
 
     if (!gp100_auto_wah_reset(
@@ -125,12 +125,13 @@ static int test_bypass_and_validation(void)
     }
     saved_filter = wah.filter_state;
     saved_phase = wah.phase;
-    saved_depth = wah.current_depth;
+    saved_output_level = wah.current_output_level;
     if (!gp100_auto_wah_process(
             &wah, 99u, 10u, 99u, 99u, 99u, 99u, true,
             500u, audio, 1u, false) ||
         audio[0] != 0.25f || audio[1] != -0.5f ||
-        wah.phase != saved_phase || wah.current_depth != saved_depth ||
+        wah.phase != saved_phase || wah.current_depth != wah.target_depth ||
+        wah.current_output_level != saved_output_level ||
         memcmp(&wah.filter_state, &saved_filter, sizeof(saved_filter)) != 0 ||
         !wah.tempo_sync || wah.rate != 10u ||
         !close_enough(wah.target_depth, 0.99f, 0.0000001f) ||
