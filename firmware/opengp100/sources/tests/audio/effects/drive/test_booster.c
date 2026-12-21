@@ -105,17 +105,22 @@ static int test_live_gain_slew_and_bypass(void)
     float bypassed[2] = {0.25f, -0.5f};
     float audio[2] = {1.0f, 2.0f};
 
+    /* on: a new Gain slews */
     if (!gp100_boost14_reset(&booster, 0u) ||
-        !gp100_boost14_process(
-            &booster, 99u, bypassed, 1u, false) ||
-        bypassed[0] != 0.25f || bypassed[1] != -0.5f ||
-        booster.current_gain != 0.0f ||
-        !close_enough(booster.target_gain, 0.9841f, 0.0000001f) ||
         !gp100_boost14_process(&booster, 99u, audio, 1u, true) ||
         !close_enough(booster.current_gain, 0.0001f, 0.00000001f) ||
         !close_enough(audio[0], 1.7560887f, 0.000002f) ||
         audio[0] != audio[1]) {
         return 1;
+    }
+    /* off: the audio stays, and a Gain moved now is in place when it comes on */
+    if (!gp100_boost14_reset(&booster, 0u) ||
+        !gp100_boost14_process(
+            &booster, 99u, bypassed, 1u, false) ||
+        bypassed[0] != 0.25f || bypassed[1] != -0.5f ||
+        !close_enough(booster.target_gain, 0.9841f, 0.0000001f) ||
+        booster.current_gain != booster.target_gain) {
+        return 2;
     }
     return 0;
 }
