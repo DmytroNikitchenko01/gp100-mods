@@ -66,7 +66,8 @@ typedef struct gp100_nam {
     float fade;
     uint32_t settle;   /* samples left before the fade-in starts */
     uint16_t capture_index;
-    uint32_t generation; /* gp100_nam_capture_generation() when the capture was bound */
+    uint32_t generation; /* the capture store's generation (gp100_nam_captures_changed) when last checked */
+    uint32_t capture_crc; /* checksum field of the capture file when it was bound (0: none) */
     uint8_t slot;    /* which network (memory area) this block owns, once loaded */
     bool loaded;     /* a capture is bound and the network can run */
     bool running;    /* was enabled in the previous block */
@@ -90,9 +91,10 @@ const char *gp100_nam_capture_label(uint16_t index);
 /* Selects the capture named by controls[GP100_NAM_CAPTURE] and clears all history. false: no usable capture, or
  * the network is owned by another NAM block (this block then passes the audio through). */
 bool gp100_nam_reset(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT]);
-/* True when the Capture control or the stored captures changed since the block last bound one, so it must be reset. */
-bool gp100_nam_needs_reload(const gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT]);
-/* Call after a capture slot was written or deleted: every NAM block then rebinds its capture. */
+/* True when the Capture control changed, or a capture write changed the block's own capture (or the block has none
+ * loaded), since the block last bound one, so it must be reset. A write to another slot only updates nam->generation. */
+bool gp100_nam_needs_reload(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT]);
+/* Call after a capture slot was written or deleted (or a write failed): a NAM block whose capture changed rebinds it. */
 void gp100_nam_captures_changed(void);
 /* Processes interleaved stereo in place; frame_count must be a multiple of 64. Disabled = audio untouched. */
 void gp100_nam_process(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT],
