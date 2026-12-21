@@ -114,10 +114,12 @@ static float run_filter(gp100_ac_sim_filter_state_t *state,
     for (index = 0u; index < denominator_count; ++index) {
         output -= state->output[index] * denominator[index];
     }
-    for (index = GP100_AC_SIM_FILTER_ORDER - 1u;
-         index > 0u; --index) {
-        state->input[index] = state->input[index - 1u];
-        state->output[index] = state->output[index - 1u];
+    /* Each state belongs to one section, so shift only the entries this section reads. */
+    for (index = numerator_count - 1u; index > 1u; --index) {
+        state->input[index - 1u] = state->input[index - 2u];
+    }
+    for (index = denominator_count; index > 1u; --index) {
+        state->output[index - 1u] = state->output[index - 2u];
     }
     state->input[0] = input;
     state->output[0] = output;
