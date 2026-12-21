@@ -20,6 +20,7 @@ typedef struct gp100_partitioned_convolution {
     gp100_complex_t *impulse_spectra;
     gp100_complex_t *input_spectra;
     size_t partition_count;
+    size_t active_partitions;   /* partitions up to the last one with a nonzero tap; the rest add nothing */
     size_t spectrum_position;
     float overlap[GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES];
     gp100_complex_t
