@@ -141,11 +141,9 @@ static float nonlinear_stage(gp100_flex_overdrive_t *effect,
                       &model_a, &model_b);
         shaped[i] = model_a * (1.0f - blend) + model_b * blend;
     }
-    memmove(&effect->oversample_history[4], effect->oversample_history,
-            36u * sizeof(float));
-    for (i = 0u; i < 4u; ++i) effect->oversample_history[i] = shaped[3u - i];
+    const float *window = gp100_fir40_push_four(&effect->oversample_history, shaped);
     for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * effect->oversample_history[i];
+        output += reconstruction_fir[i] * window[i];
     effect->previous_clip_input = input;
     return output;
 }

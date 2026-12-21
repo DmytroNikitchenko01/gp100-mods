@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_penesas_filter {
     float x1, x2;
     float y1, y2;
@@ -26,7 +28,7 @@ typedef struct gp100_penesas_fourth_order {
 } gp100_penesas_fourth_order_t;
 
 typedef struct gp100_penesas {
-    float oversample_history[2][40];
+    gp100_fir40_ring_t oversample_history[2];
     float previous_oversample_input[2];
     gp100_penesas_filter_t input_filter[5];
     gp100_penesas_fourth_order_coefficients_t feedback_coefficients[2];

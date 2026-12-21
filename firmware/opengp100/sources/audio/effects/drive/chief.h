@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_chief_filter {
     float x1, x2, x3, y1, y2, y3;
 } gp100_chief_filter_t;
@@ -15,7 +17,7 @@ typedef struct gp100_chief {
     gp100_chief_filter_t tone_filter;
     float output_x1;
     float output_y1;
-    float oversample_history[40];
+    gp100_fir40_ring_t oversample_history;
     float previous_clip_input;
     float control[5];
     float target[5];

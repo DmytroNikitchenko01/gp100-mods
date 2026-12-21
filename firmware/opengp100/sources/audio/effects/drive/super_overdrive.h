@@ -5,12 +5,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_super_filter { float x1, x2, x3, y1, y2, y3; }
     gp100_super_filter_t;
 typedef struct gp100_super_overdrive {
     gp100_super_filter_t input_filter, gain_filter, tone_filter;
     gp100_super_filter_t output_filter[4];
-    float oversample_history[40];
+    gp100_fir40_ring_t oversample_history;
     float previous_clip_input;
     float gain, tone, volume, volume_target;
     bool configured;

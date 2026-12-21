@@ -138,12 +138,11 @@ static bass_distortion_coefficients_t tone_coefficients(float bass,
         4u};
 }
 
-static float reconstruct(float history[40], const float samples[4])
+static float reconstruct(gp100_fir40_ring_t *ring, const float samples[4])
 {
     float output = 0.0f;
     size_t i;
-    memmove(&history[4], history, 36u * sizeof(float));
-    for (i = 0u; i < 4u; ++i) history[i] = samples[3u - i];
+    const float *history = gp100_fir40_push_four(ring, samples);
     for (i = 0u; i < 40u; ++i) output += history[i] * reconstruction_fir[i];
     return output;
 }
@@ -164,7 +163,7 @@ static float hard_clip_stage(gp100_bass_distortion_t *effect,
     for (i = 0u; i < 4u; ++i)
         samples[i] = fmaxf(-4.0f, fminf(4.0f, samples[i]));
     effect->previous_stage_input[0] = input;
-    return reconstruct(effect->oversample_history[0], samples);
+    return reconstruct(&effect->oversample_history[0], samples);
 }
 
 static float rational_shape(float input)
@@ -185,7 +184,7 @@ static float rational_stage(gp100_bass_distortion_t *effect,
     interpolate(effect->previous_stage_input[1], input, samples);
     for (i = 0u; i < 4u; ++i) samples[i] = rational_shape(samples[i]);
     effect->previous_stage_input[1] = input;
-    return reconstruct(effect->oversample_history[1], samples);
+    return reconstruct(&effect->oversample_history[1], samples);
 }
 
 static float glide(float current, float target, float step)

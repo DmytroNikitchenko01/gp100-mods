@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_taichi_biquad_state {
     float x1, x2, y1, y2;
 } gp100_taichi_biquad_state_t;
@@ -13,7 +15,7 @@ typedef struct gp100_taichi_overdrive {
     gp100_taichi_biquad_state_t input_filter;
     float output_x1;
     float output_y1;
-    float oversample_history[40];
+    gp100_fir40_ring_t oversample_history;
     float previous_clip_input;
     float gain;
     float tone;

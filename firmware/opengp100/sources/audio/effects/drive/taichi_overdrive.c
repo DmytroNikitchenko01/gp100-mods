@@ -99,12 +99,9 @@ static float oversampled_clip(gp100_taichi_overdrive_t *effect,
     for (index = 0u; index < 4u; ++index)
         shaped[index] = asymmetric_shape(effect->previous_clip_input +
                                          step * (float)index);
-    memmove(&effect->oversample_history[4], effect->oversample_history,
-            36u * sizeof(float));
-    for (index = 0u; index < 4u; ++index)
-        effect->oversample_history[index] = shaped[3u - index];
+    const float *window = gp100_fir40_push_four(&effect->oversample_history, shaped);
     for (index = 0u; index < 40u; ++index)
-        output += reconstruction_fir[index] * effect->oversample_history[index];
+        output += reconstruction_fir[index] * window[index];
     effect->previous_clip_input = input;
     return output;
 }

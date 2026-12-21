@@ -96,12 +96,9 @@ static float clipped_sample(gp100_chief_t *effect, float input)
     for (index = 0u; index < 4u; ++index)
         samples[index] = chief_nonlinearity(effect->previous_clip_input +
                                             step * (float)index);
-    memmove(&effect->oversample_history[4], effect->oversample_history,
-            36u * sizeof(float));
-    for (index = 0u; index < 4u; ++index)
-        effect->oversample_history[index] = samples[3u - index];
+    const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
     for (index = 0u; index < 40u; ++index)
-        output += reconstruction_fir[index] * effect->oversample_history[index];
+        output += reconstruction_fir[index] * window[index];
     effect->previous_clip_input = input;
     return output;
 }

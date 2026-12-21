@@ -35,12 +35,11 @@ static void interpolate(float previous, float input, float samples[4])
     for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)i;
 }
 
-static float reconstruct(float history[40], const float samples[4])
+static float reconstruct(gp100_fir40_ring_t *ring, const float samples[4])
 {
     float output = 0.0f;
     size_t i;
-    memmove(&history[4], history, 36u * sizeof(float));
-    for (i = 0u; i < 4u; ++i) history[i] = samples[3u - i];
+    const float *history = gp100_fir40_push_four(ring, samples);
     for (i = 0u; i < 40u; ++i) output += reconstruction_fir[i] * history[i];
     return output;
 }
@@ -54,7 +53,7 @@ static float hard_clip_stage(gp100_sm_distortion_t *effect,
     for (i = 0u; i < 4u; ++i)
         samples[i] = fmaxf(-limit, fminf(limit, samples[i]));
     effect->previous_stage_input[stage] = input;
-    return reconstruct(effect->oversample_history[stage], samples);
+    return reconstruct(&effect->oversample_history[stage], samples);
 }
 
 static float final_shape(float input)
@@ -79,7 +78,7 @@ static float shaped_stage(gp100_sm_distortion_t *effect, float input)
     interpolate(effect->previous_stage_input[2], input, samples);
     for (i = 0u; i < 4u; ++i) samples[i] = final_shape(samples[i]);
     effect->previous_stage_input[2] = input;
-    return reconstruct(effect->oversample_history[2], samples);
+    return reconstruct(&effect->oversample_history[2], samples);
 }
 
 static float glide(float current, float target)

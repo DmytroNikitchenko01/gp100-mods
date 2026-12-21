@@ -217,15 +217,10 @@ static float oversampled_stage(gp100_penesas_t *effect,
             effect->previous_oversample_input[stage] + step * (float)index,
             drive, level);
     }
-    memmove(&effect->oversample_history[stage][4],
-            &effect->oversample_history[stage][0], 36u * sizeof(float));
-    effect->oversample_history[stage][0] = shaped[3];
-    effect->oversample_history[stage][1] = shaped[2];
-    effect->oversample_history[stage][2] = shaped[1];
-    effect->oversample_history[stage][3] = shaped[0];
+    const float *window =
+        gp100_fir40_push_four(&effect->oversample_history[stage], shaped);
     for (index = 0u; index < 40u; ++index) {
-        output += reconstruction_fir[index] *
-                  effect->oversample_history[stage][index];
+        output += reconstruction_fir[index] * window[index];
     }
     effect->previous_oversample_input[stage] = input;
     return output;

@@ -78,9 +78,8 @@ static float clip(gp100_super_overdrive_t *e,float input)
     for(i=0;i<4u;++i){float x=e->previous_clip_input+step*(float)i;
         float y=x<=0?-(1-expf(x*2))*neg:(1-expf(-x))*pos;
         s[i]=y*0.995f+x*0.004999995f;}
-    memmove(&e->oversample_history[4],e->oversample_history,36*sizeof(float));
-    for(i=0;i<4u;++i)e->oversample_history[i]=s[3u-i];
-    for(i=0;i<40u;++i)out+=reconstruction_fir[i]*e->oversample_history[i];
+    const float *w=gp100_fir40_push_four(&e->oversample_history,s);
+    for(i=0;i<40u;++i)out+=reconstruction_fir[i]*w[i];
     e->previous_clip_input=input;return out;
 }
 
