@@ -663,3 +663,32 @@ def test_backup_keeps_the_global_tempo_and_dsp_limits(monkeypatch):
     ud.write(image, ud.SETTINGS_STORE, ud.encode_settings(settings))
     back = ud.decode_settings(bytes(image))
     assert back["tempo"] == [1, 133] and back["dsp_limits"] == [76, 45, 1]
+
+
+@linux_only
+def test_linux_skips_a_device_that_is_still_enumerating(tmp_path):
+    """Right after a re-enumeration sysfs has idProduct, but it reads empty."""
+    usb, _ = make_sysfs(tmp_path, [("2-1", "84ef", "", None), ("2-2", "84ef", "0022", "VALETON GP100 PRODUCT")])
+    assert [p.pid for p in portable.linux_pedals(usb)] == ["0022"]
+
+
+def test_opengp100_that_restarts_before_its_enter_recovery_reply(u, tmp_path, monkeypatch):
+    """The pedal may drop off USB before its reply is read (raw MIDI reports ENODEV): that is the jump into recovery."""
+    error = {"errno": errno.ENODEV}
+
+    class Gone:
+        def __init__(self, device): pass
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
+        def exchange(self, request, matches, timeout=3):
+            raise OSError(error["errno"], "Pedal disconnected")
+
+    monkeypatch.setattr(u, "Midi", Gone)
+    monkeypatch.setattr(u, "wait_for_device", lambda previous, pid, *a, **k: ("waited", pid))
+    device = type("Device", (), {"is_opengp100": True, "is_stock": False})()
+    record = bytes(range(128)) + bytes(8)
+    got, kept = u.start_recovery(device, tmp_path / "state", record, lambda _: None)
+    assert got == ("waited", u.RECOVERY_PID) and kept == record
+    error["errno"] = errno.EIO
+    with pytest.raises(OSError):
+        u.start_recovery(device, tmp_path / "state", record, lambda _: None)
