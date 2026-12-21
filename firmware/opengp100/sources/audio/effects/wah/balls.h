@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef struct gp100_balls_filter {
     float input_cap_history;
@@ -11,7 +12,8 @@ typedef struct gp100_balls_filter {
 
 typedef struct gp100_balls {
     gp100_balls_filter_t filter[2];
-    float decimator[15];
+    float decimator[16];
+    uint32_t decimator_newest;
     float previous_sample;
     float input_cap;
     float buffer_cap;
