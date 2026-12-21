@@ -113,7 +113,9 @@ static float nonlinear(float input)
     float magnitude = fabsf(input);
     float power;
     unsigned i;
-    if (magnitude >= 1.275f)
+    /* The curve reaches its limit where the power reaches 0: clipping
+     * there keeps it continuous (clipping at 1.275 jumped from 0.786). */
+    if (magnitude * .7521f >= 1024.f)
         return copysignf(1.275f, input);
     power = 1.f - magnitude * .7521f / 1024.f;
     for (i = 0u; i < 10u; ++i)
