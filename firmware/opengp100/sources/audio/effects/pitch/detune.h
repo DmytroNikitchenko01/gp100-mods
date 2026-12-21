@@ -16,7 +16,8 @@ extern "C" {
  * one head reads both channels from the same cache line. */
 typedef struct gp100_detune {
     float delay[GP100_DETUNE_DELAY_SAMPLES][2];
-    uint32_t phase[2];
+    uint32_t phase[2];          /* 1/65536 samples */
+    int32_t step;               /* head step per sample, 1/65536 samples */
     size_t write_index;
     float previous_filter_input[2];
     float previous_filter_output[2];
