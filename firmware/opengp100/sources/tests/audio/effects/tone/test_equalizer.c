@@ -30,7 +30,9 @@ static int test_eq1_flat_response_and_level_slew(void)
     }
 
     /* VOL glides (one pole, about 40 ms) instead of stepping 0.005 a block,
-     * and lands exactly on the knob's value */
+     * and lands exactly on the knob's value. The block before was stereo,
+     * so the right channel still runs on its own histories: the same within
+     * rounding. */
     parameters[5] = 51.0f;
     audio[0] = 1.0f;
     audio[1] = 1.0f;
@@ -38,7 +40,7 @@ static int test_eq1_flat_response_and_level_slew(void)
             &equalizer, parameters, audio, 1u, true) ||
         !close_enough(equalizer.level, 0.5f + 0.01f * 0.0356f, 0.000001f) ||
         !close_enough(audio[0], 2.0f * equalizer.level, 0.00001f) ||
-        audio[1] != audio[0]) {
+        !close_enough(audio[1], audio[0], 0.000001f)) {
         return 2;
     }
     for (int block = 0; block < 200; ++block) {
@@ -237,6 +239,103 @@ static int test_bypass_and_validation(void)
     return 0;
 }
 
+/* A stereo effect before the EQ goes away: the right channel keeps its own
+ * histories for 512 blocks (it still rings with its own signal), then takes
+ * the copy of the left again, by then within rounding of it. */
+static int test_stereo_to_dual_mono_keeps_right_ringing(void)
+{
+    static gp100_equalizer_t stereo;
+    static gp100_equalizer_t right_only;
+    float parameters[6] = {50.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f};
+    float audio[128];
+    float right[128];
+    uint32_t seed = 11u;
+    int block;
+    size_t frame;
+
+    if (!gp100_equalizer_reset(&stereo, GP100_EQUALIZER_1, parameters) ||
+        !gp100_equalizer_reset(&right_only, GP100_EQUALIZER_1, parameters)) {
+        return 1;
+    }
+    for (block = 0; block < 30 + 512 + 20; ++block) {
+        for (frame = 0u; frame < 64u; ++frame) {
+            float left_input;
+            float right_input;
+
+            seed = seed * 1664525u + 1013904223u;
+            left_input = (float)(int32_t)seed / 4294967296.0f;
+            seed = seed * 1664525u + 1013904223u;
+            right_input = block < 30 ? (float)(int32_t)seed / 4294967296.0f
+                                     : left_input;
+            audio[2u * frame] = left_input;
+            audio[2u * frame + 1u] = right_input;
+            right[2u * frame] = right[2u * frame + 1u] = right_input;
+        }
+        if (!gp100_equalizer_process(&stereo, parameters, audio, 64u, true) ||
+            !gp100_equalizer_process(&right_only, parameters, right, 64u,
+                                     true)) {
+            return 2;
+        }
+        for (frame = 0u; frame < 64u; ++frame) {
+            const float r = audio[2u * frame + 1u];
+
+            if (block < 30 + 512) {
+                /* on its own: the same bits as the right signal alone */
+                if (memcmp(&r, &right[2u * frame], sizeof(r)) != 0) {
+                    return 3;
+                }
+            } else if (memcmp(&r, &audio[2u * frame], sizeof(r)) != 0 ||
+                       fabsf(r - right[2u * frame]) > 1e-4f) {
+                return 4; /* the copy again, no jump */
+            }
+        }
+    }
+    return 0;
+}
+
+/* Knobs moved while the EQ is off are in place when it comes on: nothing
+ * glides in (band gain, level), also a glide that was under way. */
+static int test_knobs_moved_while_off_apply_at_once(void)
+{
+    static gp100_equalizer_t equalizer;
+    float parameters[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f};
+    float audio[128];
+    int block;
+
+    memset(audio, 0, sizeof(audio));
+    if (!gp100_equalizer_reset(&equalizer, GP100_EQUALIZER_1, parameters)) {
+        return 1;
+    }
+    parameters[1] = -40.0f; /* moved while on: starts to glide */
+    if (!gp100_equalizer_process(&equalizer, parameters, audio, 64u, true) ||
+        equalizer.bands[1].amplitude == equalizer.bands[1].amplitude_target) {
+        return 2;
+    }
+    parameters[0] = 50.0f; /* moved while off */
+    parameters[5] = 80.0f;
+    for (block = 0; block < 2; ++block) {
+        if (!gp100_equalizer_process(&equalizer, parameters, audio, 64u,
+                                     false)) {
+            return 3;
+        }
+    }
+    if (equalizer.level != 80.0f * 0.01f ||
+        equalizer.bands[0].amplitude != equalizer.bands[0].amplitude_target ||
+        equalizer.bands[1].amplitude != equalizer.bands[1].amplitude_target ||
+        !close_enough(equalizer.bands[0].amplitude_target,
+                      powf(10.0f, 12.0f / 40.0f), 1e-6f)) {
+        return 4;
+    }
+    /* on again: the first block runs at the new settings, no ramp */
+    audio[0] = audio[1] = 0.5f;
+    if (!gp100_equalizer_process(&equalizer, parameters, audio, 1u, true) ||
+        equalizer.level != 80.0f * 0.01f ||
+        equalizer.bands[0].amplitude != equalizer.bands[0].amplitude_target) {
+        return 5;
+    }
+    return 0;
+}
+
 int main(void)
 {
     int result = test_eq1_flat_response_and_level_slew();
@@ -254,6 +353,16 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "stereo test failed: %d\n", result);
         return 60 + result;
+    }
+    result = test_stereo_to_dual_mono_keeps_right_ringing();
+    if (result != 0) {
+        fprintf(stderr, "stereo to dual mono test failed: %d\n", result);
+        return 70 + result;
+    }
+    result = test_knobs_moved_while_off_apply_at_once();
+    if (result != 0) {
+        fprintf(stderr, "knobs moved while off test failed: %d\n", result);
+        return 80 + result;
     }
     result = test_eq2_layout();
     if (result != 0) {

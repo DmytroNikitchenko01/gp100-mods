@@ -9,6 +9,10 @@
 /* One-pole glides, one step per 64-frame block: 1 - exp(-64 / (T * 44100)). */
 #define GP100_EQ_BAND_GLIDE 0.0922f  /* band amplitude, T = 15 ms */
 #define GP100_EQ_LEVEL_GLIDE 0.0356f /* output level, T = 40 ms */
+/* After the last stereo block the right channel keeps its own histories for
+ * 0.74 s: what still rings in it dies away first. The slowest band (Mess EQ
+ * 31 Hz at -15 dB, time constant 56 ms) falls 100 dB in 28,300 frames. */
+#define GP100_EQ_RIGHT_HOLD_FRAMES 32768u
 
 #define GP100_EQ_1_INCLUDED ((GP100_PROFILE_EQUALIZER & 1u) != 0u)
 #define GP100_EQ_2_INCLUDED ((GP100_PROFILE_EQUALIZER & 2u) != 0u)
@@ -80,7 +84,8 @@ static void set_peaking_coefficients(gp100_equalizer_band_t *band,
 
 static void configure_standard_band(gp100_equalizer_t *equalizer,
                                     size_t band_index,
-                                    float parameter)
+                                    float parameter,
+                                    bool jump)
 {
     const bool use_eq1 = GP100_EQ_1_INCLUDED &&
         (!GP100_EQ_2_INCLUDED || equalizer->type == GP100_EQUALIZER_1);
@@ -89,12 +94,13 @@ static void configure_standard_band(gp100_equalizer_t *equalizer,
 
     set_peaking_coefficients(&equalizer->bands[band_index],
                              frequencies[band_index], parameter * 0.24f,
-                             two_q[band_index], !equalizer->configured);
+                             two_q[band_index], jump);
 }
 
 static void configure_mess_band(gp100_equalizer_t *equalizer,
                                 size_t band_index,
-                                float parameter)
+                                float parameter,
+                                bool jump)
 {
     float normalized = parameter * 0.01f + 0.5f;
     float frequency_hz;
@@ -129,7 +135,7 @@ static void configure_mess_band(gp100_equalizer_t *equalizer,
         break;
     }
     set_peaking_coefficients(&equalizer->bands[band_index], frequency_hz,
-                             gain_db, two_q, !equalizer->configured);
+                             gain_db, two_q, jump);
 }
 
 static bool parameters_are_valid(gp100_equalizer_type_t type,
@@ -152,21 +158,30 @@ static bool parameters_are_valid(gp100_equalizer_type_t type,
            (parameters[5] >= 0.0f && parameters[5] <= 99.0f);
 }
 
+/* Takes the band knobs that moved. jump: their new gains at once, and so a
+ * glide still under way (on reset, and while the EQ is off, so that nothing
+ * glides in when it comes on). */
 static void configure_changed_bands(gp100_equalizer_t *equalizer,
                                     const float *parameters,
-                                    bool force)
+                                    bool jump)
 {
     size_t band;
 
     for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
-        if (!force && equalizer->bands[band].parameter == parameters[band]) {
+        gp100_equalizer_band_t *settings = &equalizer->bands[band];
+
+        if (equalizer->configured && settings->parameter == parameters[band]) {
+            if (jump && settings->amplitude != settings->amplitude_target) {
+                settings->amplitude = settings->amplitude_target;
+                update_normalized(settings);
+            }
             continue;
         }
-        equalizer->bands[band].parameter = parameters[band];
+        settings->parameter = parameters[band];
         if (GP100_EQ_MESS_INCLUDED && equalizer->type == GP100_EQUALIZER_MESS) {
-            configure_mess_band(equalizer, band, parameters[band]);
+            configure_mess_band(equalizer, band, parameters[band], jump);
         } else if (GP100_EQ_1_INCLUDED || GP100_EQ_2_INCLUDED) {
-            configure_standard_band(equalizer, band, parameters[band]);
+            configure_standard_band(equalizer, band, parameters[band], jump);
         }
     }
 }
@@ -333,10 +348,17 @@ bool gp100_equalizer_process(
     const float gain_before = scaled ? equalizer->level * 2.0f : 1.0f;
 
     if (scaled) {
-        equalizer->level = glide(equalizer->level, parameters[5] * 0.01f,
-                                 GP100_EQ_LEVEL_GLIDE, 0.0005f);
+        equalizer->level = enabled
+            ? glide(equalizer->level, parameters[5] * 0.01f,
+                    GP100_EQ_LEVEL_GLIDE, 0.0005f)
+            : parameters[5] * 0.01f;
     }
-    if (!enabled || frame_count == 0u) {
+    if (!enabled) {
+        /* off: a knob moved now is in place when the EQ comes on */
+        configure_changed_bands(equalizer, parameters, true);
+        return true;
+    }
+    if (frame_count == 0u) {
         return true;
     }
 
@@ -353,7 +375,12 @@ bool gp100_equalizer_process(
         float *left = interleaved_stereo;
         float *right = interleaved_stereo + 1;
 
-        if (is_dual_mono(interleaved_stereo, frame_count)) {
+        const bool dual_mono = is_dual_mono(interleaved_stereo, frame_count);
+
+        if (!dual_mono) {
+            equalizer->right_hold = GP100_EQ_RIGHT_HOLD_FRAMES;
+        }
+        if (equalizer->right_hold == 0u) {
             /* the factory's route: filter the left channel, copy it */
             run_bands(equalizer->bands, false, left, right,
                       frame_count, gain_before, gain_step);
@@ -362,11 +389,17 @@ bool gp100_equalizer_process(
                     equalizer->bands[band].state;
             }
         } else {
-            /* after a stereo effect: keep the image */
+            /* after a stereo effect: keep the image. When the input turns
+             * dual mono, the right channel still rings with its own signal;
+             * taking the left histories at once would be a click. */
             run_bands(equalizer->bands, false, left, left,
                       frame_count, gain_before, gain_step);
             run_bands(equalizer->bands, true, right, right,
                       frame_count, gain_before, gain_step);
+            if (dual_mono) {
+                equalizer->right_hold = equalizer->right_hold > frame_count
+                    ? equalizer->right_hold - (uint32_t)frame_count : 0u;
+            }
         }
     }
     return true;
