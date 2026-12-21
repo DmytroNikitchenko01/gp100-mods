@@ -103,16 +103,48 @@ void gp100_output_limiter_process(gp100_output_limiter_t *limiter,
         }
         limiter->gain_sum = GP100_LIMITER_WINDOW_FRAMES;
         limiter->gain = 1.0f;
+        limiter->threshold = limiter->threshold_target = config->threshold;
+        limiter->ceiling = limiter->ceiling_target = config->ceiling;
+        limiter->makeup = config->makeup;
+        limiter->glide_frames = 0u;
         limiter->wet_frames = limiter->bypass_history ? 0u : GP100_LIMITER_LOOKAHEAD_FRAMES;
         limiter->active = true;
     }
+
+    /* A new Threshold or Ceiling glides there in a straight line instead of stepping, so turning a knob does not
+     * click. While it glides, the makeup gain is the ratio of the two (one division per frame), so limited peaks
+     * stay on the gliding ceiling; at the end everything lands exactly on the config's values. */
+    if (config->threshold != limiter->threshold_target || config->ceiling != limiter->ceiling_target) {
+        limiter->threshold_target = config->threshold;
+        limiter->ceiling_target = config->ceiling;
+        limiter->threshold_step =
+            (config->threshold - limiter->threshold) * (1.0f / (float)GP100_LIMITER_GLIDE_FRAMES);
+        limiter->ceiling_step = (config->ceiling - limiter->ceiling) * (1.0f / (float)GP100_LIMITER_GLIDE_FRAMES);
+        limiter->glide_frames = GP100_LIMITER_GLIDE_FRAMES;
+    }
+    /* Locals, so that the stores to samples do not reload them every frame. */
+    float threshold = limiter->threshold;
+    float ceiling = limiter->ceiling;
+    float makeup = limiter->makeup;
+    unsigned glide_frames = limiter->glide_frames;
 
     for (size_t frame = 0u; frame < frames; ++frame, samples += 2) {
         const float left = finite_sample(samples[0]);
         const float right = finite_sample(samples[1]);
         const float peak = window_peak(limiter, stereo_peak(left, right));
-        const float required_gain = peak > config->threshold
-            ? config->threshold / peak : 1.0f;
+        if (glide_frames != 0u) {
+            if (--glide_frames == 0u) {
+                threshold = limiter->threshold_target;
+                ceiling = limiter->ceiling_target;
+                makeup = config->makeup;
+            } else {
+                threshold += limiter->threshold_step;
+                ceiling += limiter->ceiling_step;
+                makeup = ceiling / threshold;
+            }
+        }
+        const float required_gain = peak > threshold
+            ? threshold / peak : 1.0f;
         const float released_gain = limiter->gain * config->release_multiplier;
         limiter->gain = required_gain < released_gain ? required_gain : released_gain;
 
@@ -126,8 +158,8 @@ void gp100_output_limiter_process(gp100_output_limiter_t *limiter,
         /* Without limiting the window holds only gains of exactly 1.0 and their sum is exact: then the average
          * is 1 and the double division (about 29 cycles) is skipped. */
         const float gain = limiter->gain_sum == (double)GP100_LIMITER_WINDOW_FRAMES
-            ? config->makeup
-            : config->makeup * (float)(limiter->gain_sum / GP100_LIMITER_WINDOW_FRAMES);
+            ? makeup
+            : makeup * (float)(limiter->gain_sum / GP100_LIMITER_WINDOW_FRAMES);
         float output_left = limiter->delay[limiter->position][0] * gain;
         float output_right = limiter->delay[limiter->position][1] * gain;
 
@@ -145,20 +177,24 @@ void gp100_output_limiter_process(gp100_output_limiter_t *limiter,
         }
 
         if (config->enabled) {
-            /* Enforce the ceiling during a toggle or live settings change, when
+            /* Enforce the ceiling (the gliding one) during a toggle or live settings change, when
              * the smoothing window can contain gains from the previous settings. */
             const float output_peak = stereo_peak(output_left, output_right);
-            if (output_peak > config->ceiling) {
-                const float ceiling_gain = config->ceiling / output_peak;
+            if (output_peak > ceiling) {
+                const float ceiling_gain = ceiling / output_peak;
                 output_left *= ceiling_gain;
                 output_right *= ceiling_gain;
             }
-            output_left = clamp_sample(output_left, config->ceiling);
-            output_right = clamp_sample(output_right, config->ceiling);
+            output_left = clamp_sample(output_left, ceiling);
+            output_right = clamp_sample(output_right, ceiling);
         }
         samples[0] = output_left;
         samples[1] = output_right;
     }
+    limiter->threshold = threshold;
+    limiter->ceiling = ceiling;
+    limiter->makeup = makeup;
+    limiter->glide_frames = glide_frames;
     if (!config->enabled && limiter->wet_frames == 0u) {
         limiter->active = false;
         limiter->bypass_history = true;
