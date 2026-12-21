@@ -127,9 +127,15 @@ bool gp100_auto_wah_process(gp100_auto_wah_t *wah,
     set_immediate_parameters(wah, low, resonance, high);
 
     if (!enabled) {
-        /* off: a Depth moved now is in place when the wah comes on, as when the sweep used the target. Rate and
-         * Output keep the factory's glide. */
+        /* off: knobs moved now are in place when the wah comes on */
         wah->current_depth = wah->target_depth;
+        wah->current_output_level = wah->target_output_level;
+    }
+    if (!enabled || !wah->phase_step_set) {
+        /* The sweep also starts at its rate after a reset (a preset load), instead of gliding up from 0. Reset
+         * cannot set it: a synced rate needs the tempo. */
+        wah->current_phase_step = wah->target_phase_step;
+        wah->phase_step_set = true;
     }
     depth_delta = (wah->target_depth - wah->current_depth) *
                   AUTO_WAH_SMOOTHING_STEP;
