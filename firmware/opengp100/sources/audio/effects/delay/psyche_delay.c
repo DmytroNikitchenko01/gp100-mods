@@ -212,6 +212,7 @@ bool gp100_psyche_delay_process(gp100_psyche_delay_t *d,
                                 float *audio, size_t frames, bool enabled)
 {
     float step[8];
+    float head_scale[4];
 
     if (d == NULL || !d->configured || !params_valid(p) ||
         (frames != 0u && audio == NULL)) {
@@ -241,6 +242,20 @@ bool gp100_psyche_delay_process(gp100_psyche_delay_t *d,
     }
     for (unsigned i = 0u; i < 8u; ++i) {
         step[i] = (d->target[i] - d->current[i]) / (float)frames;
+    }
+    /* The ratios are fixed for the block: one division per head, not per
+     * head and frame. */
+    for (unsigned head = 0u; head < 4u; ++head) {
+        float scale = 1.0f;
+
+        if (head > 1u || d->ratio_left <= 1.0f) {
+            if (d->ratio_right > 1.0f) {
+                scale = 1.0f / d->ratio_right;
+            }
+        } else {
+            scale = 1.0f / d->ratio_left;
+        }
+        head_scale[head] = scale;
     }
 
     for (size_t frame = 0u; frame < frames; ++frame) {
@@ -326,8 +341,6 @@ bool gp100_psyche_delay_process(gp100_psyche_delay_t *d,
         d->line[d->write_index][1] = written[1];
 
         for (unsigned head = 0u; head < 4u; ++head) {
-            float scale = 1.0f;
-
             if (gain[head] <= 0.0f) {
                 continue;
             }
@@ -338,15 +351,8 @@ bool gp100_psyche_delay_process(gp100_psyche_delay_t *d,
                  d->delay_int[head] < (int32_t)READ_REACH)) {
                 continue;
             }
-            if (head > 1u || d->ratio_left <= 1.0f) {
-                if (d->ratio_right > 1.0f) {
-                    scale = 1.0f / d->ratio_right;
-                }
-            } else {
-                scale = 1.0f / d->ratio_left;
-            }
             head_out[head] = gain[head] *
-                read_head(d, base[head], d->frac[head], scale,
+                read_head(d, base[head], d->frac[head], head_scale[head],
                           head >> 1);
         }
         wet[0] = head_out[0] + head_out[1];
