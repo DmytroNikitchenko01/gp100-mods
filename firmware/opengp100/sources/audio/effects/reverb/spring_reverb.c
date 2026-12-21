@@ -12,6 +12,13 @@ static const gp100_reverb_fdn_profile_t spring_profile = {
     false, true, true, false, false, false, false
 };
 
+/* The Tone knob's range is 0..100 (V2.1's rule, effect_parameter_rules.c); the shared FDN takes 0..99, so 100
+ * plays as 99 instead of making every block (and a preset recall) fail. */
+static uint8_t knob_tone(uint8_t value)
+{
+    return value == 100u ? 99u : value;
+}
+
 bool gp100_spring_reverb_reset(gp100_spring_reverb_t *reverb,
                                     uint8_t mix,
                                     uint8_t tone,
@@ -19,7 +26,7 @@ bool gp100_spring_reverb_reset(gp100_spring_reverb_t *reverb,
                                     bool trail)
 {
     return gp100_reverb_fdn_reset(reverb, &spring_profile, mix,
-                                       0u, decay, tone, 0, 0, trail);
+                                       0u, decay, knob_tone(tone), 0, 0, trail);
 }
 
 bool gp100_spring_reverb_process(gp100_spring_reverb_t *reverb,
@@ -32,6 +39,6 @@ bool gp100_spring_reverb_process(gp100_spring_reverb_t *reverb,
                                       bool enabled)
 {
     return gp100_reverb_fdn_process(reverb, &spring_profile, mix,
-                                         0u, decay, tone, 0, 0, trail,
+                                         0u, decay, knob_tone(tone), 0, 0, trail,
                                          audio, frames, enabled);
 }
