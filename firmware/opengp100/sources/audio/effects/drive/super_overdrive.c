@@ -79,6 +79,7 @@ static float clip(gp100_super_overdrive_t *e,float input)
         float y=x<=0?-(1-expf(x*2))*neg:(1-expf(-x))*pos;
         s[i]=y*0.995f+x*0.004999995f;}
     const float *w=gp100_fir40_push_four(&e->oversample_history,s);
+    #pragma GCC unroll 40
     for(i=0;i<40u;++i)out+=reconstruction_fir[i]*w[i];
     e->previous_clip_input=input;return out;
 }

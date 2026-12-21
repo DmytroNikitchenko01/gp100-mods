@@ -143,6 +143,7 @@ static float reconstruct(gp100_fir40_ring_t *ring, const float samples[4])
     float output = 0.0f;
     size_t i;
     const float *history = gp100_fir40_push_four(ring, samples);
+    #pragma GCC unroll 40
     for (i = 0u; i < 40u; ++i) output += history[i] * reconstruction_fir[i];
     return output;
 }

@@ -25,6 +25,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | capture CRC | `audio/effects/nam/a2f_blob.c` | table-driven CRC-32, same result: a NAM capture change, checked inside the audio callback, costs about 53k instead of 211k instructions |
 | 4x decimator ring | `audio/dsp/decimation_internal.h`, 8 drives in `audio/effects/drive/` | the shared 40-tap decimator keeps its history in a mirrored ring (each value stored twice, so the window is contiguous) instead of shifting 36 floats per call. The output is bit-identical (130 algorithms in the emulator); 7-20 % fewer instructions for the drives that use it (emulator count) |
 | drives: private histories in a ring | 10 drives in `audio/effects/drive/`, `drive/red_haze.c` | the drives with their own copy of the decimator (newest-first sums, so their order stays) use the same ring; Red Haze's 3-tap average shifts by assignment. Bit-identical; 5-47 % fewer instructions |
+| drives: unrolled 40-tap loops | `audio/dsp/decimation_internal.h`, 10 drives | `#pragma GCC unroll 40` on the decimator loops (constant offsets instead of a 5-instruction loop per tap). Bit-identical; up to 38 % fewer instructions (Darktale), drive code 52.8 KB -> 60.5 KB in SDRAM |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).

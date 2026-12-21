@@ -75,6 +75,8 @@ static inline float gp100_decimate_four_ring(gp100_fir40_ring_t *ring,
     float output = 0.0f;
     size_t index;
 
+    /* Constant offsets instead of a 5-instruction loop per tap. */
+    #pragma GCC unroll 40
     for (index = 40u; index > 0u; --index) {
         output += history[index - 1u] * coefficients[index - 1u];
     }

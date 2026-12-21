@@ -142,6 +142,7 @@ static float nonlinear_stage(gp100_flex_overdrive_t *effect,
         shaped[i] = model_a * (1.0f - blend) + model_b * blend;
     }
     const float *window = gp100_fir40_push_four(&effect->oversample_history, shaped);
+    #pragma GCC unroll 40
     for (i = 0u; i < 40u; ++i)
         output += reconstruction_fir[i] * window[i];
     effect->previous_clip_input = input;

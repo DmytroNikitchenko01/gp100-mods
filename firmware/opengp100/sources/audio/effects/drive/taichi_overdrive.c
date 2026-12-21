@@ -100,6 +100,7 @@ static float oversampled_clip(gp100_taichi_overdrive_t *effect,
         shaped[index] = asymmetric_shape(effect->previous_clip_input +
                                          step * (float)index);
     const float *window = gp100_fir40_push_four(&effect->oversample_history, shaped);
+    #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)
         output += reconstruction_fir[index] * window[index];
     effect->previous_clip_input = input;

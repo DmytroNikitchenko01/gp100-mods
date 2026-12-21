@@ -120,6 +120,7 @@ static float clipped_sample(gp100_scream_overdrive_t *effect,
         samples[index] = shaped * 0.988f + x * 0.012000024f;
     }
     const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
+    #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)
         output += reconstruction_fir[index] * window[index];
     effect->previous_clip_input = input;
