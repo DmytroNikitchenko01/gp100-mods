@@ -7,6 +7,7 @@
 
 #define GP100_HAMMY_DELAY_SAMPLES 4000u
 #define GP100_HAMMY_CROSSING_CAPACITY 50u
+#define GP100_HAMMY_CROSSING_RING 64u       /* a power of two above the capacity */
 
 typedef struct gp100_hammy_filter {
     float b0;
@@ -33,7 +34,9 @@ typedef struct gp100_hammy {
     float raw_period;
     float last_raw_period;
     float previous_raw_period;
-    float crossings[GP100_HAMMY_CROSSING_CAPACITY];
+    /* zero crossings, oldest first: crossing i is crossings[(crossing_head + i) % GP100_HAMMY_CROSSING_RING] */
+    float crossings[GP100_HAMMY_CROSSING_RING];
+    size_t crossing_head;
     size_t crossing_count;
     int history_position;
     int crossing_anchor;

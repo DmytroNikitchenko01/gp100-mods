@@ -8,6 +8,12 @@ static int close_enough(float a, float b, float tolerance)
     return fabsf(a - b) <= tolerance;
 }
 
+/* Crossing `index` of the detector's list (0 = the oldest kept); the list is a ring. */
+static float *crossing_slot(gp100_hammy_t *hammy, size_t index)
+{
+    return &hammy->crossings[(hammy->crossing_head + index) & (GP100_HAMMY_CROSSING_RING - 1u)];
+}
+
 static void seed_read_head(gp100_hammy_t *hammy, size_t write_index,
                            int history_position, float read_position,
                            float position)
@@ -184,10 +190,10 @@ static int test_factory_hard_transient_marker(void)
         !hammy.hard_transient || hammy.hard_transient_marker != 3444 ||
         hammy.history_position != 3744 || hammy.read_position != 3635.0f ||
         hammy.write_index != 0u || hammy.crossing_count != 2u ||
-        hammy.crossings[1] != 3444.75f) {
+        *crossing_slot(&hammy, 1u) != 3444.75f) {
         return 0;
     }
-    hammy.crossings[1] = 3457.125f;
+    *crossing_slot(&hammy, 1u) = 3457.125f;
     audio[0] = audio[1] = 0.0f;
     if (!gp100_hammy_process(
             &hammy, 4u, false, 99u, 50u, audio, 1u, true) ||
