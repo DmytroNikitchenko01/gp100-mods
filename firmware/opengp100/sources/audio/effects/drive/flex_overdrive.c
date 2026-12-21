@@ -232,6 +232,8 @@ bool gp100_flex_overdrive_process(gp100_flex_overdrive_t *effect,
         }
         output = (dry * 4.0f * (1.0f - effect->blend) +
                   wet * effect->blend) * 0.8f * effect->volume;
+        /* The fitted clipper is asymmetric: its DC (-18 dB re the note) passes the tone and mode filters. */
+        output = gp100_dc_block(&effect->dc_blocker, output);
         audio[n * 2u] = output;
         audio[n * 2u + 1u] = output;
     }

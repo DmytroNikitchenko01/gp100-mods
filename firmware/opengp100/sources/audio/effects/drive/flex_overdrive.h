@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/dc_blocker_internal.h"
 #include "audio/dsp/decimation_internal.h"
 
 typedef struct gp100_flex_overdrive_filter {
@@ -18,6 +19,7 @@ typedef struct gp100_flex_overdrive {
     gp100_flex_overdrive_filter_t tone_filter;
     gp100_flex_overdrive_filter_t mode_filter[3];
     gp100_fir40_ring_t oversample_history;
+    gp100_dc_blocker_t dc_blocker;
     float previous_clip_input;
     float volume, volume_target;
     float blend, blend_target;

@@ -113,6 +113,8 @@ bool gp100_lazaro_process(gp100_lazaro_t *effect,
         output = clipped_sample(effect, output, 1u, blend);
         output = filter(&effect->tone_filter, tone_filter, output);
         output *= effect->volume;
+        /* The second clipper's DC (-19 dB re the note) reaches the output through the tone filter. */
+        output = gp100_dc_block(&effect->dc_blocker, output);
         audio[n * 2u] = output;
         audio[n * 2u + 1u] = output;
     }

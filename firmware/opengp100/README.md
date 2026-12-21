@@ -27,6 +27,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | drives: private histories in a ring | 10 drives in `audio/effects/drive/`, `drive/red_haze.c` | the drives with their own copy of the decimator (newest-first sums, so their order stays) use the same ring; Red Haze's 3-tap average shifts by assignment. Bit-identical; 5-47 % fewer instructions |
 | drives: unrolled 40-tap loops | `audio/dsp/decimation_internal.h`, 10 drives | `#pragma GCC unroll 40` on the decimator loops (constant offsets instead of a 5-instruction loop per tap). Bit-identical; up to 38 % fewer instructions (Darktale), drive code 52.8 KB -> 60.5 KB in SDRAM |
 | drives: coefficients once per block | `drive/chief.c`, `blues_overdrive.c`, `green_overdrive.c`, `super_overdrive.c`, `taichi_overdrive.c`, `yellow_overdrive.c` | tone and gain coefficients that are fixed for the block leave the sample loop (Chief's tone stack only when a tone knob moved). Bit-identical; 5-11 % fewer instructions |
+| drives: DC blocker | `audio/dsp/dc_blocker_internal.h`, `drive/taichi_overdrive.c`, `super_overdrive.c`, `lazaro.c`, `flex_overdrive.c` | the asymmetric clippers of TaiChi, Super, Lazaro and Flex left DC at -29 to -33 dB re the note; a one-pole high-pass at 10.8 Hz (Yellow OD's own output pole) puts it below -140 dB. Level above 20 Hz unchanged (0.01 dB) |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).

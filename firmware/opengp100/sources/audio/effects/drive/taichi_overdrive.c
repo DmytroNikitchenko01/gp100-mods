@@ -162,6 +162,8 @@ bool gp100_taichi_overdrive_process(
         output = oversampled_clip(effect, output) + input * 1.5f;
         output = output_filter(effect, output);
         output *= effect->volume * 0.21f;
+        /* The asymmetric clipper leaves DC (-18 dB re the note) that nothing after it removes. */
+        output = gp100_dc_block(&effect->dc_blocker, output);
         audio[frame * 2u] = output;
         audio[frame * 2u + 1u] = output;
     }

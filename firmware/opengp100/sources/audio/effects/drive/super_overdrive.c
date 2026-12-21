@@ -112,5 +112,7 @@ bool gp100_super_overdrive_process(gp100_super_overdrive_t *e,
         out=clip(e,out)+conditioned;
         out=third_order(&e->tone_filter,tc,out)*0.8f*e->volume;
         for(i=0;i<4u;++i)out=biquad(&e->output_filter[i],output_c[i],out);
+        /* The asymmetric clipper leaves DC (-21 dB re the note) that the output filters pass. */
+        out=gp100_dc_block(&e->dc_blocker,out);
         audio[n*2u]=out;audio[n*2u+1u]=out;}return true;
 }
