@@ -261,6 +261,7 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
 /* Charges use units of 10,000 cycles per 64-frame block on the 600 MHz
  * board. The per-model values are rounded up from single-block benchmarks
  * at default settings. The budget leaves room for transport and variation.
+ * Reverbs: ceil(max(cold median, glide max)) from hwbench on the pedal.
  * Cabinet uses its measured cost in a stacked chain. User amp profiles
  * use a fixed conservative charge. Envelope and Studio Comp use estimates; C-Wah2 and Rotary use the sim/perf_emu
  * profile plus the same margin as their neighbours. NAM (tone3000 float kernel): the owner measured
@@ -308,7 +309,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         9, 2, 5, 3, 3, 4, 3, 4, 6, 3, 5, 2, 16,
     };
     static const uint8_t reverb[] = {
-        7, 6, 7, 6, 6, 6, 6, 6, 6, 9,
+        5, 5, 5, 5, 5, 5, 5, 4, 4, 6,
     };
     static const struct {
         const uint8_t *costs;
