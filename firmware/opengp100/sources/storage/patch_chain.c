@@ -279,19 +279,19 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
 #endif
     static const uint8_t pre_fx[] = {
         4, 5, 5, 2, 5, 4, 3, 2, 2, 4, 5, 3,
-        9, 5, 3, 2, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 4,
+        9, 5, 3, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 4,
         [GP100_PRE_FX_BALLS] = 6, [GP100_PRE_FX_ENVELOPE] = 3,
-        [GP100_PRE_FX_STUDIO_COMP] = 2,
+        [GP100_PRE_FX_STUDIO_COMP] = 3,
         [GP100_PRE_FX_NAM] = 35, [GP100_PRE_FX_C_WAH2] = 3,
     };
     static const uint8_t distortion[] = {
-        19, 8, 5, 7, 7, 8, 8, 7, 8, 8, 11, 2,
-        10, 7, 9, 6, 9, 5, 2, [GP100_DISTORTION_MUFF] = 15,
+        19, 8, 5, 7, 7, 10, 8, 7, 8, 8, 11, 2,
+        10, 7, 9, 6, 10, 5, 2, [GP100_DISTORTION_MUFF] = 15,
     };
     static const uint8_t amplifier[] = {
-        9, 10, 9, 10, 12, 10, 5, 7, 8, 10, 7, 12,
-        16, 10, 11, 11, 12, 11, 14, 10, 7, 11, 10, 12,
-        8, 8, 9, 8, 9, 10, 8, 8, 11, 11, 10, 7,
+        9, 10, 9, 10, 13, 10, 5, 7, 8, 11, 7, 12,
+        16, 10, 11, 11, 12, 11, 15, 10, 7, 11, 10, 12,
+        8, 9, 9, 8, 9, 10, 8, 8, 11, 11, 10, 7,
         11, 10, 9, 7, 4, 3, 9, 3, 11, 4,
     };
     static const uint8_t noise_reduction[] = {
