@@ -209,61 +209,88 @@ static __attribute__((noinline)) void glide_band(gp100_equalizer_band_t *band)
     update_normalized(band);
 }
 
-/* The five bands in series on one channel of the block (stride 2), then the
- * gain, which moves in a straight line across the block. The result goes to
- * output[] and to copy[] (the same channel, or the other one for dual mono).
- * right picks the right channel's histories. Coefficients and histories in
- * locals: the audio stores cannot alias them. noinline: one copy of the loop
- * for both channels; it runs from SDRAM through the I-cache. */
+/* One band on one channel of the block (stride 2), in place. The four
+ * coefficients and the history stay in registers for the whole block; the
+ * band before has already run over the block, so its output is in samples[].
+ * noinline: one copy of the loop for every band and both channels; it runs
+ * from SDRAM through the I-cache. */
+static __attribute__((noinline)) void run_band(
+    const float *coefficients,
+    gp100_biquad_channel_state_t *state,
+    float *samples,
+    size_t frame_count)
+{
+    const float b0 = coefficients[0];
+    const float b1 = coefficients[1]; /* == a1 */
+    const float b2 = coefficients[2];
+    const float a2 = coefficients[3];
+    float x1 = state->x1;
+    float x2 = state->x2;
+    float y1 = state->y1;
+    float y2 = state->y2;
+    size_t frame;
+
+    for (frame = 0u; frame + 2u <= frame_count; frame += 2u) {
+        /* two frames per pass, so the histories need no moves; in each,
+         * the input term last: only it waits for the band before */
+        const float first = samples[frame * 2u];
+        const float y_first = (b1 * x1 + b2 * x2 - b1 * y1 - a2 * y2) +
+                              b0 * first;
+        const float second = samples[frame * 2u + 2u];
+        const float y_second = (b1 * first + b2 * x1 - b1 * y_first -
+                                a2 * y1) + b0 * second;
+
+        samples[frame * 2u] = y_first;
+        samples[frame * 2u + 2u] = y_second;
+        x2 = first;
+        x1 = second;
+        y2 = y_first;
+        y1 = y_second;
+    }
+    if (frame < frame_count) {
+        const float value = samples[frame * 2u];
+        const float y = (b1 * x1 + b2 * x2 - b1 * y1 - a2 * y2) + b0 * value;
+
+        samples[frame * 2u] = y;
+        x2 = x1;
+        x1 = value;
+        y2 = y1;
+        y1 = y;
+    }
+    state->x1 = x1;
+    state->x2 = x2;
+    state->y1 = y1;
+    state->y2 = y2;
+}
+
+/* The five bands in series on one channel of the block (stride 2), one band
+ * over the whole block at a time, then the gain, which moves in a straight
+ * line across the block. The result stays in samples[] and goes to copy[]
+ * too (the same channel, or the other one for dual mono). right picks the
+ * right channel's histories. noinline: one copy for both channels. */
 static __attribute__((noinline)) void run_bands(
     gp100_equalizer_band_t *bands,
     bool right,
-    const float *input,
-    float *output,
+    float *samples,
     float *copy,
     size_t frame_count,
     float gain,
     float gain_step)
 {
-    float coefficients[GP100_EQUALIZER_BAND_COUNT][4];
-    gp100_biquad_channel_state_t state[GP100_EQUALIZER_BAND_COUNT];
     size_t frame;
     size_t band;
 
     for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
-        memcpy(coefficients[band], bands[band].normalized,
-               sizeof(coefficients[band]));
-        state[band] = right ? bands[band].state_right : bands[band].state;
+        run_band(bands[band].normalized,
+                 right ? &bands[band].state_right : &bands[band].state,
+                 samples, frame_count);
     }
     for (frame = 0u; frame < frame_count; ++frame) {
-        const size_t sample = frame * 2u;
-        float value = input[sample];
-
-        for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
-            const float *c = coefficients[band];
-            gp100_biquad_channel_state_t *st = &state[band];
-            /* the input term last: only it waits for the band before */
-            const float history = c[1] * st->x1 + c[2] * st->x2 -
-                                  c[1] * st->y1 - c[3] * st->y2;
-            const float y = history + c[0] * value;
-
-            st->x2 = st->x1;
-            st->x1 = value;
-            st->y2 = st->y1;
-            st->y1 = y;
-            value = y;
-        }
         gain += gain_step;
-        value *= gain;
-        output[sample] = value;
-        copy[sample] = value;
-    }
-    for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
-        if (right) {
-            bands[band].state_right = state[band];
-        } else {
-            bands[band].state = state[band];
-        }
+        const float value = samples[frame * 2u] * gain;
+
+        samples[frame * 2u] = value;
+        copy[frame * 2u] = value;
     }
 }
 
@@ -328,7 +355,7 @@ bool gp100_equalizer_process(
 
         if (is_dual_mono(interleaved_stereo, frame_count)) {
             /* the factory's route: filter the left channel, copy it */
-            run_bands(equalizer->bands, false, left, left, right,
+            run_bands(equalizer->bands, false, left, right,
                       frame_count, gain_before, gain_step);
             for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
                 equalizer->bands[band].state_right =
@@ -336,9 +363,9 @@ bool gp100_equalizer_process(
             }
         } else {
             /* after a stereo effect: keep the image */
-            run_bands(equalizer->bands, false, left, left, left,
+            run_bands(equalizer->bands, false, left, left,
                       frame_count, gain_before, gain_step);
-            run_bands(equalizer->bands, true, right, right, right,
+            run_bands(equalizer->bands, true, right, right,
                       frame_count, gain_before, gain_step);
         }
     }
