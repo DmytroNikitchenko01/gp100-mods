@@ -7,13 +7,13 @@ typedef struct coefficients
 } coefficients_t;
 static float glide(float c, float t)
 {
-    /* At most 1/1024 of the distance per sample (23 ms), never faster
-     * than .0001 per sample; lands when a step no longer moves it. */
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
     float distance = t - c;
     float next;
     if (fabsf(distance) < 1e-6f)
         return t;
-    next = c + fmaxf(fminf(distance * (1.f / 1024.f), .0001f), -.0001f);
+    next = c + distance * (1.f / 1024.f);
     return next == c ? t : next;
 }
 /* The factory curves store four decimal places. */

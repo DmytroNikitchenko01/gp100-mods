@@ -32,13 +32,13 @@ static float cv(const uint16_t *t, uint8_t v)
 }
 static float glide(float c, float t)
 {
-    /* At most 1/1024 of the distance per sample (23 ms), never faster
-     * than .0001 per sample; lands when a step no longer moves it. */
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
     float distance = t - c;
     float next;
     if (fabsf(distance) < 1e-6f)
         return t;
-    next = c + fmaxf(fminf(distance * (1.f / 1024.f), .0001f), -.0001f);
+    next = c + distance * (1.f / 1024.f);
     return next == c ? t : next;
 }
 static float filter(gp100_foxy_bass_filter_t *s, coefficients_t c, float x)

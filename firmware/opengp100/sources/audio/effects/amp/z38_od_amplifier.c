@@ -46,13 +46,13 @@ static float bass_control(uint8_t raw)
 }
 static float glide(float c, float t)
 {
-    /* At most 1/1024 of the distance per sample (23 ms), never faster
-     * than .0001 per sample; lands when a step no longer moves it. */
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
     float distance = t - c;
     float next;
     if (fabsf(distance) < 1e-6f)
         return t;
-    next = c + fmaxf(fminf(distance * (1.f / 1024.f), .0001f), -.0001f);
+    next = c + distance * (1.f / 1024.f);
     return next == c ? t : next;
 }
 /* filter() for the tables whose a[0] are 1.f and whose order is 2: no

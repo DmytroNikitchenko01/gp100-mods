@@ -37,13 +37,13 @@ static float linear_curve(uint8_t value)
 
 static float glide(float current, float target)
 {
-    /* At most 1/1024 of the distance per sample (23 ms), never faster
-     * than .0001 per sample; lands when a step no longer moves it. */
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
     float distance = target - current;
     float next;
     if (fabsf(distance) < 1e-6f)
         return target;
-    next = current + fmaxf(fminf(distance * (1.f / 1024.f), .0001f), -.0001f);
+    next = current + distance * (1.f / 1024.f);
     return next == current ? target : next;
 }
 
