@@ -158,7 +158,7 @@ bool gp100_detune_process(gp100_detune_t *detune,
             input_left * detune->current_dry;
         interleaved_stereo[frame * 2u + 1u] =
             shifted_right * detune->current_wet * 0.7f +
-            input_left * detune->current_dry;
+            input_right * detune->current_dry;
     }
     return true;
 }

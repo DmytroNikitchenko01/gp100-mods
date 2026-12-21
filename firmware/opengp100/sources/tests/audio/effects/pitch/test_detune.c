@@ -45,6 +45,18 @@ int main(void)
         return 3;
     }
 
+    /* Dry only: each channel keeps its own input. */
+    audio[0] = 0.25f;
+    audio[1] = -0.75f;
+    if (!gp100_detune_reset(&detune, 10, 0u, 99u) ||
+        !gp100_detune_process(&detune, 10, 0u, 99u,
+                                   audio, 1u, true) ||
+        !close_enough(audio[0], 0.25f * 0.99f, 0.000001f) ||
+        !close_enough(audio[1], -0.75f * 0.99f, 0.000001f)) {
+        fprintf(stderr, "Detune dry-channel test failed\n");
+        return 5;
+    }
+
     audio[0] = 0.125f;
     audio[1] = -0.25f;
     if (!gp100_detune_process(&detune, 0, 0u, 0u,
