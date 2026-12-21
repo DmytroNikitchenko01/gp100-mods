@@ -314,13 +314,25 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
     }
 
     set_comp4_targets(compressor, sustain, attack, output, clip);
+    /* ATTACK only sets the two smoothing coefficients (two expf each time). While it slews they follow it once per
+     * block, at the value it reaches at the block's end, instead of every frame. */
+    if (compressor->attack != compressor->attack_target) {
+        const float previous_attack = compressor->attack;
+
+        for (frame = 0u; frame < frame_count; ++frame) {
+            compressor->attack = move_toward(
+                compressor->attack, compressor->attack_target);
+        }
+        if (enabled && compressor->attack != previous_attack) {
+            configure_comp4_attack(compressor);
+        }
+    }
     for (frame = 0u; frame < frame_count; ++frame) {
         /*
          * The package tests current != target before refreshing derived
          * values. Tracking the actual change also refreshes the final slew
          * step and parameters that finished moving while bypassed.
          */
-        float previous_attack = compressor->attack;
         float previous_clip = compressor->clip;
         float input;
         float detector_sample;
@@ -334,8 +346,6 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
 
         compressor->sustain = move_toward(
             compressor->sustain, compressor->sustain_target);
-        compressor->attack = move_toward(
-            compressor->attack, compressor->attack_target);
         compressor->output_level = move_toward(
             compressor->output_level, compressor->output_target);
         compressor->clip = move_toward(
@@ -343,9 +353,6 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
 
         if (!enabled) {
             continue;
-        }
-        if (compressor->attack != previous_attack) {
-            configure_comp4_attack(compressor);
         }
         if (compressor->clip != previous_clip) {
             configure_comp4_prefilter(compressor);
