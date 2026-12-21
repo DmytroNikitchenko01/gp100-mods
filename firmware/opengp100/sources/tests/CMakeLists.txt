@@ -55,7 +55,8 @@ gp100_add_test(audio_pcm audio/dsp/test_audio_pcm.c)
 gp100_add_test(audio_biquad audio/dsp/test_audio_biquad.c)
 gp100_add_test(partitioned_convolution audio/dsp/test_partitioned_convolution.c)
 gp100_add_test(word_memmove audio/dsp/test_word_memmove.c)
-set_source_files_properties(audio/dsp/test_word_memmove.c
+gp100_add_test(memset_memcpy board/test_memset_memcpy.c)
+set_source_files_properties(audio/dsp/test_word_memmove.c board/test_memset_memcpy.c
     PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 
 gp100_add_test(noise_gate audio/effects/dynamics/test_noise_gate.c)
@@ -214,6 +215,7 @@ gp100_add_test(control_input input/test_control_input.c)
 
 gp100_add_test(looper_engine looper/test_looper_engine.c)
 gp100_add_test(looper_state looper/test_looper_state.c)
+gp100_add_test(looper_scale looper/test_looper_scale.c)
 
 gp100_add_test(midi_stream protocol/midi/test_midi_stream.c)
 gp100_add_test(midi_message protocol/midi/test_midi_message.c)
@@ -259,6 +261,7 @@ add_test(NAME stock_usb_update_protocol
         "${CMAKE_CURRENT_SOURCE_DIR}/storage/test_stock_usb_update.py")
 gp100_add_test(device_identity storage/test_device_identity.c)
 gp100_add_test(preset_record storage/test_preset_record.c "${GP100_FACTORY_FLASH_DUMP}")
+gp100_add_test(crc32 storage/test_crc32.c)
 gp100_add_test(settings_record storage/test_settings_record.c "${GP100_FACTORY_FLASH_DUMP}")
 gp100_add_test(genre_record storage/test_genre_record.c "${GP100_FACTORY_FLASH_DUMP}")
 gp100_add_test(preset_normalize storage/test_preset_normalize.c "${GP100_FACTORY_FLASH_DUMP}")

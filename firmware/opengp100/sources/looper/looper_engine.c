@@ -44,7 +44,14 @@ static uint8_t slew_level(uint8_t current, uint8_t target)
 
 static int32_t scale_sample(int32_t sample, uint8_t level)
 {
-    return (int32_t)(((int64_t)sample * level) / 100);
+    int64_t product = (int64_t)sample * level;
+
+    /* A 24-bit sample times a level fits in 32 bits: divide there (a multiply by the reciprocal) instead of
+     * calling the 64-bit division for every sample. Both truncate towards zero: same result. */
+    if (product >= INT32_MIN && product <= INT32_MAX) {
+        return (int32_t)product / 100;
+    }
+    return (int32_t)(product / 100);
 }
 
 static int32_t scale_q8(int32_t sample, uint16_t gain)

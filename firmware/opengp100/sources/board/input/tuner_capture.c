@@ -12,8 +12,10 @@
 #define GP100_TUNER_COUNTER_DIVIDER 4u
 #define GP100_TUNER_CAPTURE_CALIBRATION 35u
 
+/* A ring: s_intervals[s_newest] is the newest interval, the ones before it are older. */
 static volatile uint32_t
     s_intervals[GP100_TUNER_CAPTURE_HISTORY_LENGTH];
+static volatile uint32_t s_newest;
 static volatile uint32_t s_sequence;
 static volatile uint32_t s_counterClockHz;
 static volatile uint16_t s_captureCount;
@@ -49,6 +51,7 @@ void GP100_TunerCaptureInit(void)
     s_initialized = false;
     s_sequence = 0u;
     s_captureCount = 0u;
+    s_newest = 0u;
     s_counterClockHz = ipgClockHz / GP100_TUNER_COUNTER_DIVIDER;
     for (index = 0u; index < GP100_TUNER_CAPTURE_HISTORY_LENGTH; ++index)
     {
@@ -106,6 +109,7 @@ bool GP100_TunerCaptureStart(void)
 
     s_sequence = 0u;
     s_captureCount = 0u;
+    s_newest = 0u;
     for (index = 0u; index < GP100_TUNER_CAPTURE_HISTORY_LENGTH; ++index)
     {
         s_intervals[index] = 0u;
@@ -168,7 +172,9 @@ bool GP100_TunerCaptureReadIntervals(
          index < GP100_TUNER_FACTORY_INTERVAL_COUNT;
          ++index)
     {
-        intervals[index] = s_intervals[index];
+        intervals[index] = s_intervals[
+            (s_newest + GP100_TUNER_CAPTURE_HISTORY_LENGTH - index) %
+            GP100_TUNER_CAPTURE_HISTORY_LENGTH];
     }
     EnableGlobalIRQ(irqMask);
     return true;
@@ -183,7 +189,7 @@ void GPIO1_Combined_16_31_IRQHandler(void)
 {
     uint32_t flags = GPIO_PortGetInterruptFlags(GPIO1);
     uint32_t rawCount;
-    uint32_t index;
+    uint32_t newest;
 
     if ((flags & GP100_TUNER_GPIO_MASK) == 0u)
     {
@@ -196,13 +202,10 @@ void GPIO1_Combined_16_31_IRQHandler(void)
     }
 
     rawCount = GP100_TunerReadAndResetCounter();
-    for (index = GP100_TUNER_CAPTURE_HISTORY_LENGTH - 1u;
-         index != 0u;
-         --index)
-    {
-        s_intervals[index] = s_intervals[index - 1u];
-    }
-    s_intervals[0] = GP100_TunerNormalizePeriod(rawCount);
+    /* Step the ring instead of moving 127 volatile words on every edge. */
+    newest = (s_newest + 1u) % GP100_TUNER_CAPTURE_HISTORY_LENGTH;
+    s_intervals[newest] = GP100_TunerNormalizePeriod(rawCount);
+    s_newest = newest;
     if (s_captureCount < GP100_TUNER_CAPTURE_HISTORY_LENGTH)
     {
         ++s_captureCount;
