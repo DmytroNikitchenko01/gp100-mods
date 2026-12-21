@@ -158,7 +158,7 @@ bool gp100_auto_wah_process(gp100_auto_wah_t *wah,
         }
 
         wah->cutoff_hz = wah->low_hz +
-            (wah->high_hz - wah->low_hz) * wah->phase * wah->target_depth;
+            (wah->high_hz - wah->low_hz) * wah->phase * wah->current_depth;
         tangent = tanf(wah->cutoff_hz * 3.1415927f /
                        AUTO_WAH_SAMPLE_RATE);
         tangent_squared = tangent * tangent;
