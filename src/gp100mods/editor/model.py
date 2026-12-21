@@ -147,8 +147,9 @@ class Block:
         return self.values[param.slot]
 
     def view(self, param: Param) -> Param:
-        """The parameter as it behaves right now (its range depends on the Sync switch, if it has one)."""
-        if param.sync_slot is not None and self.values[param.sync_slot] == 1.0:
+        """The parameter as it behaves right now (its range depends on the Sync switch, if it has one). The switch is on
+        from 0.5, as the firmware reads it (an expression pedal can leave 0.7 there)."""
+        if param.sync_slot is not None and self.values[param.sync_slot] >= 0.5:
             return param.synced()
         return param
 
