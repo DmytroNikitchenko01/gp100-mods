@@ -1,6 +1,7 @@
 #include "tube_clipper.h"
 
 #include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/knob_follow_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -100,6 +101,15 @@ static float glide(float current, float target)
     return target;
 }
 
+/* Bass and Treble move at the old rate (0.005 a block), spread over the block's eight sub-blocks. */
+static float glide_sub_block(float current, float target)
+{
+    const float step = 0.005f / 8.0f;
+    if (current < target) return fminf(current + step, target);
+    if (current > target) return fmaxf(current - step, target);
+    return target;
+}
+
 static float biquad(gp100_tube_biquad_state_t *state,
                     tube_biquad_coefficients_t c, float input)
 {
@@ -134,14 +144,14 @@ static float tube_shape(float input)
 
 static float oversampled_clip(gp100_tube_clipper_t *effect, float input)
 {
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float shaped[4];
     size_t index;
     for (index = 0u; index < 4u; ++index)
         shaped[index] = tube_shape(effect->previous_clip_input +
-                                   step * (float)index);
+                                   step * (float)(index + 1u));
     effect->previous_clip_input = input;
-    return gp100_decimate_four(effect->oversample_history, shaped);
+    return gp100_decimate_four_ring(&effect->oversample_history, shaped);
 }
 
 static tube_tone_coefficients_t tone_coefficients(float bass, float treble)
@@ -219,7 +229,7 @@ bool gp100_tube_clipper_process(gp100_tube_clipper_t *effect,
                                      float *audio, size_t frames, bool enabled)
 {
     tube_tone_coefficients_t tone;
-    size_t frame;
+    size_t frame, start;
     if (effect == NULL || !effect->configured ||
         !parameters_valid(gain, volume, bass, treble) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
@@ -229,21 +239,33 @@ bool gp100_tube_clipper_process(gp100_tube_clipper_t *effect,
     effect->bass_target = bass_treble_curve[bass];
     effect->treble_target = bass_treble_curve[treble];
     effect->volume = glide(effect->volume, effect->volume_target);
-    effect->bass = glide(effect->bass, effect->bass_target);
-    effect->treble = glide(effect->treble, effect->treble_target);
+    if (!enabled) {
+        effect->bass = glide(effect->bass, effect->bass_target);
+        effect->treble = glide(effect->treble, effect->treble_target);
+        return true;
+    }
     tone = tone_coefficients(effect->bass, effect->treble);
-    for (frame = 0u; frame < frames; ++frame) {
-        float output;
-        if (!enabled) continue;
-        effect->gain = effect->gain_target;
-        output = gain_stage(effect, audio[frame * 2u]);
-        output = biquad(&effect->pre_filter, pre_coefficients, output);
-        output = oversampled_clip(effect, output);
-        output = biquad(&effect->post_filter, post_coefficients, output);
-        output = third_order(&effect->tone_stack, tone, output);
-        output *= effect->volume * 2.75f;
-        audio[frame * 2u] = output;
-        audio[frame * 2u + 1u] = output;
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        if (effect->bass != effect->bass_target ||
+            effect->treble != effect->treble_target) {
+            effect->bass = glide_sub_block(effect->bass, effect->bass_target);
+            effect->treble = glide_sub_block(effect->treble, effect->treble_target);
+            tone = tone_coefficients(effect->bass, effect->treble);
+        }
+        if (effect->gain != effect->gain_target)
+            effect->gain = gp100_knob_follow(effect->gain, effect->gain_target);
+        for (frame = start; frame < end; ++frame) {
+            float output;
+            output = gain_stage(effect, audio[frame * 2u]);
+            output = biquad(&effect->pre_filter, pre_coefficients, output);
+            output = oversampled_clip(effect, output);
+            output = biquad(&effect->post_filter, post_coefficients, output);
+            output = third_order(&effect->tone_stack, tone, output);
+            output *= effect->volume * 2.75f;
+            audio[frame * 2u] = output;
+            audio[frame * 2u + 1u] = output;
+        }
     }
     return true;
 }

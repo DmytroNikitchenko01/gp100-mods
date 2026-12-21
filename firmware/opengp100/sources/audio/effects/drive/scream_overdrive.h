@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_scream_filter {
     float x1, x2, y1, y2;
 } gp100_scream_filter_t;
@@ -14,7 +16,7 @@ typedef struct gp100_scream_overdrive {
     gp100_scream_filter_t tone_filter;
     gp100_scream_filter_t air_filter;
     gp100_scream_filter_t post_filter[3];
-    float oversample_history[40];
+    gp100_fir40_ring_t oversample_history;
     float previous_clip_input;
     float gain;
     float tone;

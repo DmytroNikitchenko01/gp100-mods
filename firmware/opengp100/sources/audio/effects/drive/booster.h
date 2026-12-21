@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -31,7 +33,7 @@ typedef struct gp100_boost {
     float input_numerator;
     float input_denominator;
     float oversample_previous;
-    float fir_history[GP100_BOOST_FIR_TAPS];
+    gp100_fir40_ring_t fir_history;
     gp100_first_order_coefficients_t bright_filter;
     gp100_first_order_coefficients_t output_filter;
     gp100_first_order_state_t bright_state;

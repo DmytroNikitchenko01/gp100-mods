@@ -256,7 +256,7 @@ void gp100_muff_process(gp100_muff_t *effect, const float controls[3],
         effect->volume += 0.008f * (final_volume - effect->volume);
         /* Map the modeled pedal's output swing to the GP100's DSP range. */
         const float sample_out = 0.25f * effect->volume *
-                                 gp100_decimate_four(effect->decimator, oversampled);
+                                 gp100_decimate_four_ring(&effect->decimator, oversampled);
         audio[0] = sample_out;
         audio[1] = sample_out;
     }

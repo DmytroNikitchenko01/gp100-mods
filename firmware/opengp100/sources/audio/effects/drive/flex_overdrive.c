@@ -1,5 +1,7 @@
 #include "flex_overdrive.h"
 
+#include "audio/dsp/knob_follow_internal.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -131,21 +133,20 @@ static void fitted_models(float input, float *model_a, float *model_b)
 static float nonlinear_stage(gp100_flex_overdrive_t *effect,
                              float input, float blend)
 {
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float shaped[4];
     float output = 0.0f;
     size_t i;
     for (i = 0u; i < 4u; ++i) {
         float model_a, model_b;
-        fitted_models(effect->previous_clip_input + step * (float)i,
+        fitted_models(effect->previous_clip_input + step * (float)(i + 1u),
                       &model_a, &model_b);
         shaped[i] = model_a * (1.0f - blend) + model_b * blend;
     }
-    memmove(&effect->oversample_history[4], effect->oversample_history,
-            36u * sizeof(float));
-    for (i = 0u; i < 4u; ++i) effect->oversample_history[i] = shaped[3u - i];
+    const float *window = gp100_fir40_push_four(&effect->oversample_history, shaped);
+    #pragma GCC unroll 40
     for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * effect->oversample_history[i];
+        output += reconstruction_fir[i] * window[i];
     effect->previous_clip_input = input;
     return output;
 }
@@ -155,6 +156,29 @@ static float glide(float current, float target)
     if (current < target) return fminf(current + 0.005f, target);
     if (current > target) return fmaxf(current - 0.005f, target);
     return target;
+}
+
+static flex_coefficients_t gain_coefficients(float gain_value)
+{
+    return (flex_coefficients_t){
+        gain_value * 207.7543f + 1.976445f,
+        gain_value * -207.7543f - 1.929335f, 0.0f,
+        1.0f, -0.9528902f, 0.0f};
+}
+
+static flex_coefficients_t tone_coefficients(float tone_value)
+{
+    return (flex_coefficients_t){
+        tone_value * tone_value * 0.10183299f -
+            tone_value * 0.10183299f - 0.004531166f,
+        -0.004276182f,
+        tone_value * tone_value * -0.10183299f +
+            tone_value * 0.10183299f + 0.00025498445f,
+        tone_value * tone_value - tone_value * 0.9490835f - 0.09541255f,
+        tone_value * tone_value * -1.796334f +
+            tone_value * 1.796334f + 0.037937667f,
+        tone_value * tone_value * 0.796334f -
+            tone_value * 0.8472505f + 0.04892252f};
 }
 
 bool gp100_flex_overdrive_reset(gp100_flex_overdrive_t *effect,
@@ -167,6 +191,8 @@ bool gp100_flex_overdrive_reset(gp100_flex_overdrive_t *effect,
     memset(effect, 0, sizeof(*effect));
     effect->volume = effect->volume_target = factory_gain_volume[volume];
     effect->blend = effect->blend_target = (float)blend * 0.01f;
+    effect->gain = factory_gain_volume[gain];
+    effect->tone = factory_tone[tone];
     effect->configured = true;
     return true;
 }
@@ -191,50 +217,51 @@ bool gp100_flex_overdrive_process(gp100_flex_overdrive_t *effect,
         1.0f, -1.52540004f, 0.665600002f};
     float gain_value, tone_value, transfer_blend;
     flex_coefficients_t gain_c, tone_c;
-    size_t n;
+    size_t n, start;
     if (effect == NULL || !effect->configured || gain > 99u || tone > 99u ||
         volume > 99u || mode > 2u || blend > 99u ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
         return false;
     gain_value = factory_gain_volume[gain];
     tone_value = factory_tone[tone];
-    transfer_blend = model_blend(gain_value);
-    gain_c = (flex_coefficients_t){
-        gain_value * 207.7543f + 1.976445f,
-        gain_value * -207.7543f - 1.929335f, 0.0f,
-        1.0f, -0.9528902f, 0.0f};
-    tone_c = (flex_coefficients_t){
-        tone_value * tone_value * 0.10183299f -
-            tone_value * 0.10183299f - 0.004531166f,
-        -0.004276182f,
-        tone_value * tone_value * -0.10183299f +
-            tone_value * 0.10183299f + 0.00025498445f,
-        tone_value * tone_value - tone_value * 0.9490835f - 0.09541255f,
-        tone_value * tone_value * -1.796334f +
-            tone_value * 1.796334f + 0.037937667f,
-        tone_value * tone_value * 0.796334f -
-            tone_value * 0.8472505f + 0.04892252f};
+    transfer_blend = model_blend(effect->gain);
+    gain_c = gain_coefficients(effect->gain);
+    tone_c = tone_coefficients(effect->tone);
     effect->volume_target = factory_gain_volume[volume];
     effect->blend_target = (float)blend * 0.01f;
     effect->volume = glide(effect->volume, effect->volume_target);
     effect->blend = glide(effect->blend, effect->blend_target);
-    for (n = 0u; n < frames; ++n) {
-        float dry, wet, output;
-        if (!enabled) continue;
-        dry = filter(&effect->input_filter, input_c, audio[n * 2u]);
-        wet = filter(&effect->gain_filter, gain_c, dry) * 1.3f;
-        wet = nonlinear_stage(effect, wet, transfer_blend);
-        wet = filter(&effect->tone_filter, tone_c, wet);
-        if (mode == 1u)
-            wet = filter(&effect->mode_filter[0], mode_one, wet);
-        else if (mode == 2u) {
-            wet = filter(&effect->mode_filter[1], mode_two_a, wet);
-            wet = filter(&effect->mode_filter[2], mode_two_b, wet) * 0.8f;
+    if (!enabled) return true;
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        if (effect->gain != gain_value) {
+            effect->gain = gp100_knob_follow(effect->gain, gain_value);
+            transfer_blend = model_blend(effect->gain);
+            gain_c = gain_coefficients(effect->gain);
         }
-        output = (dry * 4.0f * (1.0f - effect->blend) +
-                  wet * effect->blend) * 0.8f * effect->volume;
-        audio[n * 2u] = output;
-        audio[n * 2u + 1u] = output;
+        if (effect->tone != tone_value) {
+            effect->tone = gp100_knob_follow(effect->tone, tone_value);
+            tone_c = tone_coefficients(effect->tone);
+        }
+        for (n = start; n < end; ++n) {
+            float dry, wet, output;
+            dry = filter(&effect->input_filter, input_c, audio[n * 2u]);
+            wet = filter(&effect->gain_filter, gain_c, dry) * 1.3f;
+            wet = nonlinear_stage(effect, wet, transfer_blend);
+            wet = filter(&effect->tone_filter, tone_c, wet);
+            if (mode == 1u)
+                wet = filter(&effect->mode_filter[0], mode_one, wet);
+            else if (mode == 2u) {
+                wet = filter(&effect->mode_filter[1], mode_two_a, wet);
+                wet = filter(&effect->mode_filter[2], mode_two_b, wet) * 0.8f;
+            }
+            output = (dry * 4.0f * (1.0f - effect->blend) +
+                      wet * effect->blend) * 0.8f * effect->volume;
+            /* The fitted clipper is asymmetric: its DC (-18 dB re the note) passes the tone and mode filters. */
+            output = gp100_dc_block(&effect->dc_blocker, output);
+            audio[n * 2u] = output;
+            audio[n * 2u + 1u] = output;
+        }
     }
     return true;
 }

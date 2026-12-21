@@ -34,7 +34,9 @@ static float filter(gp100_red_haze_filter_t *state,
 static float moving_average(float history[4], float input)
 {
     float output;
-    memmove(&history[1], &history[0], 3u * sizeof(float));
+    history[3] = history[2];
+    history[2] = history[1];
+    history[1] = history[0];
     history[0] = input;
     output = history[0] + history[1] + history[2] + history[3];
     return output * 0.25f;

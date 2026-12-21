@@ -1,5 +1,7 @@
 #include "taichi_overdrive.h"
 
+#include "audio/dsp/knob_follow_internal.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -92,19 +94,17 @@ static float asymmetric_shape(float input)
 static float oversampled_clip(gp100_taichi_overdrive_t *effect,
                               float input)
 {
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float shaped[4];
     float output = 0.0f;
     size_t index;
     for (index = 0u; index < 4u; ++index)
         shaped[index] = asymmetric_shape(effect->previous_clip_input +
-                                         step * (float)index);
-    memmove(&effect->oversample_history[4], effect->oversample_history,
-            36u * sizeof(float));
-    for (index = 0u; index < 4u; ++index)
-        effect->oversample_history[index] = shaped[3u - index];
+                                         step * (float)(index + 1u));
+    const float *window = gp100_fir40_push_four(&effect->oversample_history, shaped);
+    #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)
-        output += reconstruction_fir[index] * effect->oversample_history[index];
+        output += reconstruction_fir[index] * window[index];
     effect->previous_clip_input = input;
     return output;
 }
@@ -142,7 +142,7 @@ bool gp100_taichi_overdrive_process(
     gp100_taichi_overdrive_t *effect, uint8_t gain, uint8_t tone,
     uint8_t volume, uint8_t voice, float *audio, size_t frames, bool enabled)
 {
-    size_t frame;
+    size_t frame, start;
     if (effect == NULL || !effect->configured ||
         !parameters_valid(gain, tone, volume, voice) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
@@ -150,22 +150,33 @@ bool gp100_taichi_overdrive_process(
     effect->volume_target = (float)volume * 0.01f;
     effect->voice_target = voice_curve(voice, true);
     effect->volume = glide(effect->volume, effect->volume_target);
-    for (frame = 0u; frame < frames; ++frame) {
-        taichi_coefficients_t input_filter;
-        float input;
-        float output;
-        if (!enabled) continue;
-        effect->gain = (float)gain * 0.01f;
-        effect->tone = (float)tone * 0.01f;
-        effect->voice = effect->voice_target;
-        input_filter = input_coefficients(effect->gain, effect->voice);
-        input = audio[frame * 2u];
-        output = biquad(&effect->input_filter, input_filter, input);
-        output = oversampled_clip(effect, output) + input * 1.5f;
-        output = output_filter(effect, output);
-        output *= effect->volume * 0.21f;
-        audio[frame * 2u] = output;
-        audio[frame * 2u + 1u] = output;
+    if (!enabled || frames == 0u) return true;
+    const float gain_target = (float)gain * 0.01f;
+    const float tone_target = (float)tone * 0.01f;
+    /* Voice still jumps: the reset value comes from another curve and the first block replaces it. */
+    effect->voice = effect->voice_target;
+    taichi_coefficients_t input_filter =
+        input_coefficients(effect->gain, effect->voice);
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        if (effect->gain != gain_target) {
+            effect->gain = gp100_knob_follow(effect->gain, gain_target);
+            input_filter = input_coefficients(effect->gain, effect->voice);
+        }
+        effect->tone = gp100_knob_follow(effect->tone, tone_target);
+        for (frame = start; frame < end; ++frame) {
+            float input;
+            float output;
+            input = audio[frame * 2u];
+            output = biquad(&effect->input_filter, input_filter, input);
+            output = oversampled_clip(effect, output) + input * 1.5f;
+            output = output_filter(effect, output);
+            output *= effect->volume * 0.21f;
+            /* The asymmetric clipper leaves DC (-18 dB re the note) that nothing after it removes. */
+            output = gp100_dc_block(&effect->dc_blocker, output);
+            audio[frame * 2u] = output;
+            audio[frame * 2u + 1u] = output;
+        }
     }
     return true;
 }
