@@ -13,6 +13,8 @@
 #define ROOM_LFO_SCALE (6.2831853071795864769f / 2048.0f)
 /* Delay memory cleared per bypassed block after switching off without trails. */
 #define ROOM_CLEAR_BYTES_PER_BLOCK 4096u
+/* The same after switching on again before that is done: the network waits, so there is time for more. */
+#define ROOM_CLEAR_BYTES_PER_WAITING_BLOCK 16384u
 
 typedef gp100_room_biquad_coefficients_t room_biquad_coefficients_t;
 
@@ -288,8 +290,9 @@ static void clear_histories(gp100_room_reverb_t *reverb, bool pitch_shift,
 
 /* Everything but the delay memory is reset at once; the memory follows in clear_histories(), a part per bypassed
  * block. Clearing it all in one block (100-134 KB, byte by byte in newlib's memset) took 410-541k instructions. The
- * output is the same: the effect stays bypassed while the clear runs, and switching it on, or Trail On, finishes the
- * clear first. */
+ * output is the same: the effect stays bypassed while the clear runs. Switched on again (or Trail On) before it is done,
+ * the network waits for the rest, at most 9 blocks (13 ms), and only the dry signal plays: finishing it in that one
+ * block took 15 % of the block on top of everything else. */
 static void clear_network(gp100_room_reverb_t *reverb, bool pitch_shift)
 {
     memset(reverb->diffusion_filter, 0, sizeof(reverb->diffusion_filter));
@@ -432,7 +435,20 @@ bool gp100_reverb_fdn_process(
                         ROOM_CLEAR_BYTES_PER_BLOCK);
         return true;
     }
-    clear_histories(reverb, profile->shimmer_input, SIZE_MAX);
+    clear_histories(reverb, profile->shimmer_input,
+                    ROOM_CLEAR_BYTES_PER_WAITING_BLOCK);
+    if (reverb->clear_pending) {
+        /* What an empty network plays: the dry signal at its gain. */
+        for (frame = 0u; frame < frames; ++frame) {
+            reverb->current_mix += mix_delta;
+            reverb->current_predelay += predelay_delta;
+            audio[frame * 2u] = mix_sample(
+                audio[frame * 2u], 0.0f, reverb->current_mix, enabled, trail);
+            audio[frame * 2u + 1u] = mix_sample(
+                audio[frame * 2u + 1u], 0.0f, reverb->current_mix, enabled, trail);
+        }
+        return true;
+    }
     {
         /* The state that every sample touches lives in locals: stores to the audio buffer and to the delay lines may
          * alias the struct, so through the pointer the compiler reloads all of it every sample. */
