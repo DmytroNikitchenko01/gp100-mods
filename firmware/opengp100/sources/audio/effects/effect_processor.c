@@ -1323,7 +1323,7 @@ static bool reset_modulation(gp100_effect_processor_t *processor,
         }
         return true;
     }
-    memset(processor->modulation, 0, sizeof(*processor->modulation));
+    /* Each reset below clears its own state; the union is as large as Detune (33 KB). */
     switch (slot->algorithm_index) {
     GP100_EFFECT_CASE(MODULATION, 0u)
         return gp100_a_chorus_reset(
@@ -1690,6 +1690,11 @@ static gp100_effect_processor_result_t process_slot(
         ++processor->unsupported_blocks;
         return GP100_EFFECT_PROCESSOR_UNSUPPORTED;
     }
+    if (!prepare_only &&
+        processor->transition[family].settled != (uint8_t)slot->enabled) {
+        return gp100_effect_transition_process(processor, family, slot,
+                                               interleaved_stereo, frame_count);
+    }
     parameter_count = gp100_effect_parameter_count(
         family, slot->algorithm_index);
     if (parameter_count == 0u || parameter_count > GP100_EFFECT_MAX_PARAMETERS) {
@@ -1889,6 +1894,7 @@ static gp100_effect_processor_result_t process_slot(
         }
     }
     if (prepare_only) {
+        gp100_effect_transition_prepared(processor, family, slot);
         return GP100_EFFECT_PROCESSOR_PROCESSED;
     }
     if (!slot->enabled) {
