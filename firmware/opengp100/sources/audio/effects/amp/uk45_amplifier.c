@@ -38,11 +38,14 @@ static float curve(const uint16_t *t, uint8_t v)
 }
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* At most 1/1024 of the distance per sample (23 ms), never faster
+     * than .0001 per sample; lands when a step no longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + fmaxf(fminf(distance * (1.f / 1024.f), .0001f), -.0001f);
+    return next == c ? t : next;
 }
 /* filter() for the tables whose a[0] are 1.f and whose order is 2: no
  * division (x / 1.f == x) and the two-entry shift. */

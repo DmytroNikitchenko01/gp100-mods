@@ -57,11 +57,14 @@ static float curve(const uint16_t values[100], uint8_t control)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* At most 1/1024 of the distance per sample (23 ms), never faster
+     * than .0001 per sample; lands when a step no longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + fmaxf(fminf(distance * (1.f / 1024.f), .0001f), -.0001f);
+    return next == current ? target : next;
 }
 
 static float filter(gp100_solo100_ld_filter_t *state,

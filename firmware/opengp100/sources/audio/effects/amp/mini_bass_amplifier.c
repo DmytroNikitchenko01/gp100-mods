@@ -14,11 +14,14 @@ static const float fir[40] = {
     .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* At most 1/1024 of the distance per sample (23 ms), never faster
+     * than .0001 per sample; lands when a step no longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + fmaxf(fminf(distance * (1.f / 1024.f), .0001f), -.0001f);
+    return next == c ? t : next;
 }
 static float filter(gp100_mini_bass_filter_t *s, coefficients_t c, float x)
 {
