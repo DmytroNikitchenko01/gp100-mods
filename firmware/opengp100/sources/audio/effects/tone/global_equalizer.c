@@ -92,6 +92,20 @@ static void set_peak_coefficients(gp100_biquad_coefficients_t *output,
     output->a2 = 1.0f - alpha / amplitude;
 }
 
+/* Divide by a0 here, once per settings change, instead of every sample:
+ * gp100_stereo_biquad_process() runs a0 == 1 without a division. */
+static void normalize(gp100_biquad_coefficients_t *coefficients)
+{
+    const float a0 = coefficients->a0;
+
+    coefficients->b0 /= a0;
+    coefficients->b1 /= a0;
+    coefficients->b2 /= a0;
+    coefficients->a1 /= a0;
+    coefficients->a2 /= a0;
+    coefficients->a0 = 1.0f;
+}
+
 void gp100_global_equalizer_reset(
     gp100_global_equalizer_t *equalizer)
 {
@@ -125,20 +139,89 @@ bool gp100_global_equalizer_configure(
         &next.coefficients[GLOBAL_FILTER_HIGH_CUT],
         parameters[GP100_GLOBAL_EQ_HIGH_CUT_FREQUENCY],
         false);
+    /* The cuts run at every value, also at their OFF ends (19 Hz and
+     * 20001 Hz), as the factory's do. */
     next.filter_active[GLOBAL_FILTER_LOW_CUT] = true;
     next.filter_active[GLOBAL_FILTER_HIGH_CUT] = true;
     for (band = 0u; band < 4u; ++band) {
         index = GP100_GLOBAL_EQ_BAND_1_FREQUENCY + band * 3u;
-        next.filter_active[GLOBAL_FILTER_BAND_1 + band] = true;
+        /* A band at 0 dB is the identity (b == a): skipped once its history
+         * is the identity's (gp100_global_equalizer_process). */
+        next.filter_active[GLOBAL_FILTER_BAND_1 + band] =
+            parameters[index + 2u] != 0.0f;
         set_peak_coefficients(
             &next.coefficients[GLOBAL_FILTER_BAND_1 + band],
             parameters[index], parameters[index + 1u],
             parameters[index + 2u]);
     }
+    for (index = 0u; index < GP100_GLOBAL_EQUALIZER_FILTER_COUNT; ++index) {
+        normalize(&next.coefficients[index]);
+    }
     memcpy(next.parameters, parameters, sizeof(parameters));
     next.configured = true;
     *equalizer = next;
     return true;
+}
+
+/* Whether the history is that of the identity (y == x), as a 0 dB band
+ * leaves it once anything an earlier gain left in it has died away. */
+static bool history_is_identity(const gp100_stereo_biquad_t *filter)
+{
+    size_t channel;
+
+    for (channel = 0u; channel < 2u; ++channel) {
+        const gp100_biquad_channel_state_t *state = &filter->channel[channel];
+
+        if (state->y1 != state->x1 || state->y2 != state->x2) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* After a 0 dB band ran: once the difference between its output and input
+ * history is down to rounding (5e-5 of the signal, -86 dB, or below a 24-bit
+ * step), make it the identity, so the band is skipped from the next block.
+ * A band whose rounding noise stays above that keeps running. */
+static void settle_to_identity(gp100_stereo_biquad_t *filter)
+{
+    size_t channel;
+
+    for (channel = 0u; channel < 2u; ++channel) {
+        gp100_biquad_channel_state_t *state = &filter->channel[channel];
+        const float tolerance =
+            5e-5f * (fabsf(state->x1) + fabsf(state->x2)) + 1e-7f;
+
+        if (fabsf(state->y1 - state->x1) <= tolerance &&
+            fabsf(state->y2 - state->x2) <= tolerance) {
+            state->y1 = state->x1;
+            state->y2 = state->x2;
+        }
+    }
+}
+
+/* A skipped band passes its input unchanged. Keep the history it would have
+ * as the identity (x == y), so that turning it on continues the signal
+ * instead of starting from the history of the last time it ran. */
+static void keep_identity_history(gp100_stereo_biquad_t *filter,
+                                  const float *interleaved_stereo,
+                                  size_t frame_count)
+{
+    size_t channel;
+
+    for (channel = 0u; channel < 2u; ++channel) {
+        gp100_biquad_channel_state_t *state = &filter->channel[channel];
+        const float last =
+            interleaved_stereo[(frame_count - 1u) * 2u + channel];
+        const float before = frame_count >= 2u
+            ? interleaved_stereo[(frame_count - 2u) * 2u + channel]
+            : state->x1;
+
+        state->x2 = before;
+        state->y2 = before;
+        state->x1 = last;
+        state->y1 = last;
+    }
 }
 
 bool gp100_global_equalizer_process(
@@ -158,12 +241,23 @@ bool gp100_global_equalizer_process(
     }
     for (filter = 0u; filter < GP100_GLOBAL_EQUALIZER_FILTER_COUNT;
          ++filter) {
-        if (equalizer->filter_active[filter] &&
-            !gp100_stereo_biquad_process(
+        if (!equalizer->filter_active[filter] &&
+            history_is_identity(&equalizer->filters[filter])) {
+            keep_identity_history(&equalizer->filters[filter],
+                                  interleaved_stereo, frame_count);
+            continue;
+        }
+        if (!gp100_stereo_biquad_process(
                 &equalizer->filters[filter],
                 &equalizer->coefficients[filter],
                 interleaved_stereo, frame_count)) {
             return false;
+        }
+        if (!equalizer->filter_active[filter]) {
+            /* just set to 0 dB: it keeps running until what the old gain
+             * left in its history has died away, as before, instead of
+             * stopping at once (a click) */
+            settle_to_identity(&equalizer->filters[filter]);
         }
     }
     /* The generic EQ targets 50% and doubles the result. The gain starts

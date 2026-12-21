@@ -85,11 +85,12 @@ static int test_default_bypass(void)
     gp100_sysex_global_state_t state = default_state();
     float audio[4] = {0.25f, -0.5f, 0.75f, -1.0f};
 
+    /* the cuts run also at their OFF values; 0 dB bands are skipped */
     gp100_global_equalizer_reset(&equalizer);
     if (!gp100_global_equalizer_configure(&equalizer, &state) ||
         equalizer.enabled || !equalizer.filter_active[0] ||
-        !equalizer.filter_active[1] || !equalizer.filter_active[2] ||
-        !equalizer.filter_active[3] || !equalizer.filter_active[4] ||
+        equalizer.filter_active[1] || equalizer.filter_active[2] ||
+        equalizer.filter_active[3] || equalizer.filter_active[4] ||
         !equalizer.filter_active[5] ||
         !gp100_global_equalizer_process(&equalizer, audio, 2u) ||
         audio[0] != 0.25f || audio[1] != -0.5f ||
@@ -130,6 +131,15 @@ static int test_active_stereo_filters(void)
         fabsf(equalizer.current_output_gain - 0.0008f) > 0.0000001f) {
         return 3;
     }
+    /* a skipped 0 dB band keeps the history of the identity it is */
+    if (equalizer.filter_active[1] ||
+        equalizer.filters[1].channel[0].x1 == 0.0f ||
+        equalizer.filters[1].channel[0].x1 !=
+            equalizer.filters[1].channel[0].y1 ||
+        equalizer.filters[1].channel[1].x2 !=
+            equalizer.filters[1].channel[1].y2) {
+        return 6;
+    }
     const float previous_gain = equalizer.current_output_gain;
     state.parameters[GP100_GLOBAL_EQ_ENABLE] = float_as_word(0.0f);
     if (!gp100_global_equalizer_configure(&equalizer, &state) ||
@@ -156,16 +166,19 @@ static int test_factory_cut_q_and_sentinels(void)
     const float high_angle = 20001.0f /
         GP100_GLOBAL_EQUALIZER_SAMPLE_RATE *
         6.2831853071795864769f;
-    const float expected_low_a0 =
-        1.0f + sinf(low_angle) / (2.0f * 0.71f);
-    const float expected_high_a0 =
-        1.0f + sinf(high_angle) / (2.0f * 0.71f);
+    const float low_alpha = sinf(low_angle) / (2.0f * 0.71f);
+    const float high_alpha = sinf(high_angle) / (2.0f * 0.71f);
 
+    /* stored divided by a0: a2 / a0 = (1 - alpha) / (1 + alpha) */
     state.parameters[GP100_GLOBAL_EQ_ENABLE] = float_as_word(1.0f);
     gp100_global_equalizer_reset(&equalizer);
     if (!gp100_global_equalizer_configure(&equalizer, &state) ||
-        fabsf(equalizer.coefficients[0].a0 - expected_low_a0) > 0.0000001f ||
-        fabsf(equalizer.coefficients[5].a0 - expected_high_a0) > 0.0000001f) {
+        equalizer.coefficients[0].a0 != 1.0f ||
+        equalizer.coefficients[5].a0 != 1.0f ||
+        fabsf(equalizer.coefficients[0].a2 -
+              (1.0f - low_alpha) / (1.0f + low_alpha)) > 0.0000001f ||
+        fabsf(equalizer.coefficients[5].a2 -
+              (1.0f - high_alpha) / (1.0f + high_alpha)) > 0.0000001f) {
         return 1;
     }
     return 0;
@@ -195,6 +208,76 @@ static int test_invalid_state_is_transactional(void)
         UINT32_C(0x7fc00000);
     if (gp100_global_equalizer_configure(&equalizer, &state)) {
         return 3;
+    }
+    return 0;
+}
+
+static void sine_block(float *audio, size_t block)
+{
+    size_t frame;
+
+    for (frame = 0u; frame < 64u; ++frame) {
+        const float phase = (float)(block * 64u + frame) * 0.0712f;
+
+        audio[frame * 2u] = 0.5f * sinf(phase);
+        audio[frame * 2u + 1u] = 0.25f * sinf(phase + 1.0f);
+    }
+}
+
+/* A band set back to 0 dB keeps running until what its gain left in the
+ * history has died away (no click), then is skipped: the identity. */
+static int test_flat_band_settles_then_is_skipped(void)
+{
+    gp100_global_equalizer_t equalizer;
+    gp100_sysex_global_state_t state = default_state();
+    const gp100_stereo_biquad_t *band = &equalizer.filters[2];
+    float audio[128];
+    float input[128];
+    size_t block;
+
+    state.parameters[GP100_GLOBAL_EQ_ENABLE] = float_as_word(1.0f);
+    state.parameters[GP100_GLOBAL_EQ_BAND_2_GAIN] = float_as_word(6.0f);
+    gp100_global_equalizer_reset(&equalizer);
+    if (!gp100_global_equalizer_configure(&equalizer, &state)) {
+        return 1;
+    }
+    equalizer.current_output_gain = 0.5f;
+    for (block = 0u; block < 20u; ++block) {
+        sine_block(audio, block);
+        if (!gp100_global_equalizer_process(&equalizer, audio, 64u)) {
+            return 2;
+        }
+    }
+    state.parameters[GP100_GLOBAL_EQ_BAND_2_GAIN] = float_as_word(0.0f);
+    if (!gp100_global_equalizer_configure(&equalizer, &state) ||
+        equalizer.filter_active[2]) {
+        return 3;
+    }
+    sine_block(audio, block++);
+    if (!gp100_global_equalizer_process(&equalizer, audio, 64u) ||
+        band->channel[0].y1 == band->channel[0].x1) {
+        return 4; /* still running on the first block */
+    }
+    for (; block < 60u; ++block) {
+        sine_block(audio, block);
+        if (!gp100_global_equalizer_process(&equalizer, audio, 64u)) {
+            return 5;
+        }
+    }
+    if (band->channel[0].x1 != band->channel[0].y1 ||
+        band->channel[0].x2 != band->channel[0].y2 ||
+        band->channel[1].x1 != band->channel[1].y1 ||
+        band->channel[1].x2 != band->channel[1].y2) {
+        return 6; /* settled to the identity */
+    }
+    /* skipped now: with the cuts and bands flat, nothing but the cuts
+     * changes the signal, so the band's state follows its input */
+    sine_block(input, block);
+    memcpy(audio, input, sizeof(audio));
+    if (!gp100_global_equalizer_process(&equalizer, audio, 64u) ||
+        band->channel[0].x1 != band->channel[0].y1 ||
+        band->channel[1].x2 != band->channel[1].y2) {
+        return 7;
     }
     return 0;
 }
@@ -232,6 +315,11 @@ int main(int argc, char **argv)
     if (result != 0) {
         fprintf(stderr, "factory cut test failed: %d\n", result);
         return 40 + result;
+    }
+    result = test_flat_band_settles_then_is_skipped();
+    if (result != 0) {
+        fprintf(stderr, "flat band settle test failed: %d\n", result);
+        return 50 + result;
     }
     return 0;
 }
