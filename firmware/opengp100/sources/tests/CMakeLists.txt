@@ -213,6 +213,7 @@ gp100_add_test(control_input input/test_control_input.c)
 
 gp100_add_test(looper_engine looper/test_looper_engine.c)
 gp100_add_test(looper_state looper/test_looper_state.c)
+gp100_add_test(looper_scale looper/test_looper_scale.c)
 
 gp100_add_test(midi_stream protocol/midi/test_midi_stream.c)
 gp100_add_test(midi_message protocol/midi/test_midi_message.c)
