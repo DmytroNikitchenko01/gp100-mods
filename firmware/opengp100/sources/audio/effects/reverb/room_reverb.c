@@ -194,68 +194,53 @@ static float predelay_process(
     return (input + delayed) * 0.5f;
 }
 
-/* Both channels' grains move in lockstep (the same phases and write cursor from every reset and clear on), so the
- * phase step, the read positions and the window are computed once for the pair; the arithmetic per channel is the
- * same. Not inlined: in the loop that all ten reverbs share, the register pressure made the other nine slower. */
-static __attribute__((noinline)) void shimmer_pitch_process(
+/* Two grains 4096 samples long under a sine window, read with linear interpolation. Not inlined: in the loop that all
+ * ten reverbs share, the register pressure made the other nine slower. */
+static __attribute__((noinline)) float shimmer_pitch_process(
     gp100_room_reverb_t *reverb,
-    float input_left,
-    float input_right,
-    float *output_left,
-    float *output_right)
+    float input)
 {
-    float shifted[2] = {0.0f, 0.0f};
-    float output[2];
-    size_t write = reverb->pitch_write[0];
+    float shifted = 0.0f;
+    float output;
+    size_t write = reverb->pitch_write;
     size_t grain;
-    size_t channel;
 
-    reverb->pitch_buffer[0][write] = input_left;
-    reverb->pitch_buffer[1][write] = input_right;
+    reverb->pitch_buffer[write] = input;
     write++;
     if (write == GP100_SHIMMER_PITCH_SAMPLES) {
         write = 0u;
     }
-    reverb->pitch_write[0] = write;
-    reverb->pitch_write[1] = write;
+    reverb->pitch_write = write;
     for (grain = 0u; grain < 2u; ++grain) {
-        uint32_t phase = reverb->pitch_phase[0][grain];
+        uint32_t phase = reverb->pitch_phase[grain];
         size_t offset;
         size_t current;
         size_t previous;
         float fraction;
+        float sample;
         float window;
 
         phase = (phase + GP100_PITCH_PHASE_LIMIT - 256u) %
                 GP100_PITCH_PHASE_LIMIT;
-        reverb->pitch_phase[0][grain] = phase;
-        reverb->pitch_phase[1][grain] = phase;
+        reverb->pitch_phase[grain] = phase;
         offset = (size_t)(phase >> 8u);
         current = (write + GP100_SHIMMER_PITCH_SAMPLES - offset) %
                   GP100_SHIMMER_PITCH_SAMPLES;
         previous = current == 0u ? GP100_SHIMMER_PITCH_SAMPLES - 1u
                                  : current - 1u;
         fraction = (float)(phase & 0xffu) / 256.0f;
+        sample = reverb->pitch_buffer[current] * (1.0f - fraction) +
+                 reverb->pitch_buffer[previous] * fraction;
         window = gp100_pitch_window_value(reverb->pitch_window, phase);
-        for (channel = 0u; channel < 2u; ++channel) {
-            const float sample = reverb->pitch_buffer[channel][current] *
-                                 (1.0f - fraction) +
-                                 reverb->pitch_buffer[channel][previous] * fraction;
-
-            shifted[channel] += sample * window;
-        }
+        shifted += sample * window;
     }
-    for (channel = 0u; channel < 2u; ++channel) {
-        const float scaled = shifted[channel] * 1.5f / 32768.0f;
-
-        output[channel] = scaled * 0.5347844362258911f +
-            reverb->pitch_previous_input[channel] * 0.5347844362258911f -
-            reverb->pitch_previous_output[channel] * 0.06956888735294342f;
-        reverb->pitch_previous_input[channel] = scaled;
-        reverb->pitch_previous_output[channel] = output[channel];
-    }
-    *output_left = output[0];
-    *output_right = output[1];
+    shifted = shifted * 1.5f / 32768.0f;
+    output = shifted * 0.5347844362258911f +
+             reverb->pitch_previous_input * 0.5347844362258911f -
+             reverb->pitch_previous_output * 0.06956888735294342f;
+    reverb->pitch_previous_input = shifted;
+    reverb->pitch_previous_output = output;
+    return output;
 }
 
 static float mix_sample(float dry, float wet, float mix,
@@ -317,13 +302,11 @@ static void clear_network(gp100_room_reverb_t *reverb, bool pitch_shift)
     reverb->clear_pending = true;
     reverb->clear_offset = 0u;
     if (pitch_shift) {
-        memset(reverb->pitch_previous_input, 0, sizeof(reverb->pitch_previous_input));
-        memset(reverb->pitch_previous_output, 0, sizeof(reverb->pitch_previous_output));
-        memset(reverb->pitch_write, 0, sizeof(reverb->pitch_write));
-        reverb->pitch_phase[0][0] = 0u;
-        reverb->pitch_phase[1][0] = 0u;
-        reverb->pitch_phase[0][1] = GP100_PITCH_PHASE_LIMIT / 2u;
-        reverb->pitch_phase[1][1] = GP100_PITCH_PHASE_LIMIT / 2u;
+        reverb->pitch_previous_input = 0.0f;
+        reverb->pitch_previous_output = 0.0f;
+        reverb->pitch_write = 0u;
+        reverb->pitch_phase[0] = 0u;
+        reverb->pitch_phase[1] = GP100_PITCH_PHASE_LIMIT / 2u;
     }
 }
 
@@ -355,8 +338,7 @@ bool gp100_reverb_fdn_reset(
     reverb->lo_end = (float)lo_end;
     reverb->hi_end = (float)hi_end;
     if (profile->shimmer_input) {
-        reverb->pitch_phase[0][1] = GP100_PITCH_PHASE_LIMIT / 2u;
-        reverb->pitch_phase[1][1] = GP100_PITCH_PHASE_LIMIT / 2u;
+        reverb->pitch_phase[1] = GP100_PITCH_PHASE_LIMIT / 2u;
         gp100_pitch_build_window(reverb->pitch_window);
     }
     reverb->trail = trail;
@@ -500,15 +482,13 @@ bool gp100_reverb_fdn_process(
                 float input = (in_left + in_right) * 0.5f;
 
                 if (shimmer) {
-                    float shifted_left;
-                    float shifted_right;
+                    /* The shifter is linear and the FDN takes the mid, so one shifter on the mid replaces one per
+                     * channel (the same up to rounding). */
+                    const float shifted = shimmer_pitch_process(reverb,
+                        ((in_left + diffusion_state[0].y1) +
+                         (in_right + diffusion_state[1].y1)) * 0.5f);
 
-                    shimmer_pitch_process(reverb,
-                                          in_left + diffusion_state[0].y1,
-                                          in_right + diffusion_state[1].y1,
-                                          &shifted_left, &shifted_right);
-                    input = ((in_left * 0.6f + shifted_left * 0.4f) +
-                             (in_right * 0.6f + shifted_right * 0.4f)) * 0.5f;
+                    input = input * 0.6f + shifted * 0.4f;
                 }
                 injection = predelay_process(reverb, profile, current_predelay,
                                              lfo_phase, input) * 0.3f;

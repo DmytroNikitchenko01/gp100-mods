@@ -42,12 +42,13 @@ typedef struct gp100_room_reverb {
     float damping;
     float lo_end;
     float hi_end;
-    float pitch_buffer[2][GP100_SHIMMER_PITCH_SAMPLES];
+    /* Shimmer: one two-grain pitch shifter on the mid of both channels (the FDN input is mono). */
+    float pitch_buffer[GP100_SHIMMER_PITCH_SAMPLES];
     uint16_t pitch_window[258];
-    float pitch_previous_input[2];
-    float pitch_previous_output[2];
-    uint32_t pitch_phase[2][2];
-    size_t pitch_write[2];
+    float pitch_previous_input;
+    float pitch_previous_output;
+    uint32_t pitch_phase[2];
+    size_t pitch_write;
     float lfo_phase;
     size_t predelay_write;
     size_t fdn_write[4];
