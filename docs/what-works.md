@@ -37,7 +37,7 @@ were found this way.
 then `make -C firmware/opengp100/sources host-check REFERENCE_FLASH=/tmp/synth_flash.bin HOST_BUILD_DIR=<dir>`. Run it on
 upstream main too: the ten tests in recurring-mistakes §4.2 fail on both.
 
-**Evidence:** `$GP100_DEPS/host-base` and `host-new`: 208 of 218 pass on both.
+**Evidence:** `$GP100_DEPS/host-base` and `host-new`: 208 of 218 pass on both; on 0.5.4 (d174029) 206 of 216.
 
 ### 1.4 Measure every effect on the pedal in seconds
 
@@ -52,6 +52,27 @@ before each block), `glide_max` (knobs moving), plus the output hash. `--only 0:
 
 **Evidence:** 130 algorithms in 5 s; two runs of one build: hashes 130/130 equal, `warm_med` median difference 0.11 %;
 pedal hashes equal emubench's 258/258.
+
+### 1.5 Listen to and measure a DSP change without the pedal
+
+**Use when:** a change is meant to sound different (a new algorithm), or the PR needs numbers about the sound.
+
+**Do:** `tools/render/render.py build NAME --worktree` (or `--ref main`; a host build, seconds), then
+`render.py run NAME FAMILY ALG in.wav out.wav 0=12 1=-12 ...` for any 44.1 kHz WAV. For pitch effects
+`tools/render/pitchlab.py NAME` prints level ripple, spurs, cents and latency and writes WAVs to
+`$GP100_DEPS/render/NAME/lab/` to listen to.
+
+**Evidence:** the old/new tables in 0b9c73f (branch `pitch-shifter`).
+
+### 1.6 Find the block that costs the most
+
+**Use when:** hwbench's max is well above its median, or an effect does work only every few blocks.
+
+**Do:** `emubench.py NAME --worktree --blocks 0:10` runs one algorithm for 200 blocks of a plucked tone (`--glide`: the
+pedal bench's signal and random knobs every 8 blocks) and prints median, 90 % and max instructions per block;
+`profile.py $GP100_DEPS/emu/builds/NAME/blocks-0-10.elf [FUNCTION]` splits the median and worst blocks by function.
+
+**Evidence:** Pitch's worst block 61k → 24k instructions while 0b9c73f was written (two searches in a block, masked copies).
 
 ## 2. The pedal
 

@@ -39,12 +39,12 @@ def emu_python() -> str:
         sys.exit(__doc__.split("run.py needs", 1)[1].join(["run.py needs", ""]))
 
 
-def link(tree: Path, build: Path, elf: Path):
+def link(tree: Path, build: Path, elf: Path, driver: Path = HERE / "driver.c", defines=()):
     cc = TOOLCHAIN + "gcc"
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         objs = []
-        for src, extra in ((HERE / "driver.c", []), (HERE / "startup.c", [])):
+        for src, extra in ((driver, list(defines)), (HERE / "startup.c", [])):
             o = d / (src.stem + ".o")
             sh([cc, *FLAGS, *extra, f"-I{tree}", f"-I{build / 'generated'}", "-c", src, "-o", o])
             objs.append(o)
@@ -65,6 +65,10 @@ def main():
     src.add_argument("--ref", help="git ref to build (default: the name)")
     src.add_argument("--worktree", action="store_true", help="build the uncommitted working tree")
     ap.add_argument("--vs", help="compare with this earlier result name when done")
+    ap.add_argument("--blocks", metavar="FAMILY:ALGORITHM",
+                    help="instead: one algorithm for 200 blocks of a plucked tone, instructions of every block")
+    ap.add_argument("--glide", action="store_true",
+                    help="with --blocks: the pedal bench's signal and new random knobs every 8 blocks")
     a = ap.parse_args()
     if not a.worktree and not a.ref:
         a.ref = a.name
@@ -79,6 +83,18 @@ def main():
     configure(tree, build, log, work / "valeton-v2.1-template.bin")
     sh(["cmake", "--build", build, "--target", "gp100_core", "--parallel"], log)
     elf = work / "bench.elf"
+    if a.blocks:
+        fam, alg = a.blocks.split(":")
+        elf = work / f"blocks-{fam}-{alg}{'-glide' if a.glide else ''}.elf"
+        link(tree, build, elf, HERE / "blocks.c",
+             (f"-DFAMILY={fam}", f"-DALGORITHM={alg}") + (("-DGLIDE=1", "-DBLOCKS=400u") if a.glide else ()))
+        r = subprocess.run([emu_python(), "-I", HERE / "run.py", elf], check=True, capture_output=True, text=True)
+        counts = [int(line.split("instr=")[1].split()[0]) for line in r.stdout.splitlines() if "instr=" in line]
+        steady = sorted(counts[20:])
+        print(f"{label} {a.blocks}: {len(counts)} blocks, instructions per block: median {steady[len(steady) // 2]}, "
+              f"max {steady[-1]}, 90% {steady[int(0.9 * len(steady))]}; worst blocks: "
+              f"{sorted(range(len(counts)), key=lambda i: -counts[i])[:6]}")
+        return
     link(tree, build, elf)
     print(f"built {label} in {time.time() - t0:.0f} s; running the emulator (about a minute)")
     out = OUT / f"{a.name}.json"

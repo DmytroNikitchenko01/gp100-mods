@@ -49,6 +49,17 @@ Unicorn's Cortex-M7 model has no double-precision FPU; the max core executes the
 
 **Evidence:** `tools/emubench/run.py` (comment above `ctl_set_cpu_model`).
 
+### 1.5 A correlation search returns lags a few samples off the period
+
+**Looks like:** a pitch or time shifter's output has sidebands a few tens of Hz from the note (`spur` about -15 dB in
+`pitchlab.py`), although the search keeps "the best" lag.
+
+**Rule:** With a window shorter than the period, raw cross-correlation favours lags where the candidate is loudest.
+Divide each score by the root of both windows' energies (slide the candidate's energy), then place the peak between
+samples with a parabola through three scores.
+
+**Evidence:** Pitch on branch `pitch-shifter` (0b9c73f): +12 on a 220 Hz sine, lags 194-206 → 200.45, spur -15.7 → -86 dB.
+
 ## 2. Measuring performance
 
 ### 2.1 Live CPU readings move by more than the change you measure
@@ -82,6 +93,30 @@ limit (72 against 76).
 `tools/dump_effect_catalog.c` writes from the firmware, and regenerate it when the firmware changes.
 
 **Evidence:** 39d43fd; `tests/test_power_groups.py` checks the JSON against the app.
+
+### 2.4 The emulator's average hides one expensive block
+
+**Looks like:** emubench says an effect got cheaper, yet the pedal's `warm_max` or `glide_max` is twice its median.
+
+**Rule:** emubench's number is a 12-block average. When an effect does work every few blocks (a search, a table
+rebuild), count every block: `emubench.py NAME --worktree --blocks FAMILY:ALG [--glide]`, split the worst block with
+`profile.py`, and compare with the pedal's max columns. A block must never do that work twice: let voices take turns.
+
+**Evidence:** Pitch, first version: average -16 %, worst block 61k instructions = 6.4 units on the pedal (charge 3);
+0b9c73f: 24k.
+
+### 2.5 The pedal's max is far above the emulator's worst block
+
+**Looks like:** `glide_max` or `cold_max` on the pedal is 1.7-2x `warm_max`, while `--blocks --glide` in the emulator
+shows the same worst block as fixed knobs.
+
+**Rule:** That is cache misses, not instructions: `gp100_core` runs from SDRAM through the I-cache and keeps its state in
+SDRAM, so code that runs only every few blocks is cold when it runs. The emulator has no caches; only hwbench shows it.
+Fewer instructions help little there; less code and fewer touched lines on the rare path help. The glide phase follows
+the cold phase, so its first block may start partly cold (not verified).
+
+**Evidence:** Pitch 0b9c73f: emulator worst 24.4k (fixed knobs) vs 23.7k (glide); pedal warm max 3.18, glide max 5.33,
+cold max 6.92 units; its code is 5 KB against the old 1.3 KB.
 
 ## 3. The pedal: flashing, USB, MIDI
 
@@ -153,6 +188,17 @@ or `hwtest.py` do this). The repository leaves Valeton's samples and IRs out, an
 
 **Evidence:** `src/gp100mods/pedal/__init__.py` (`install(path, log)` reads `path.read_bytes()`).
 
+### 3.8 The install "failed", but the pedal runs the new build
+
+**Looks like:** `TimeoutError: The pedal did not come back on USB (0022)` from `wait_for_device` during an hwtest install;
+the kernel log shows the recovery device (84ef:0022) for about 50 s, then the app (84ef:0021) again.
+
+**Rule:** Do not install again blindly. Check what the pedal runs: `hwtest.py probe --bench-only --only F:A` and compare
+the output hash with emubench's for the new build; then fix `hw/bench/installed.json` by hand. Most likely the recovery
+finished and rebooted into the app before the updater read its last reply.
+
+**Evidence:** 2026-12-21, build `pitch`: after the error the pedal gave the new Pitch hash; the next two installs ran clean.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
@@ -214,6 +260,17 @@ opened by the human, or in the browser after you checked the page's `meta[name="
 branch `agent-kit`.
 
 **Evidence:** `.agent-kit/install.sh`.
+
+### 5.5 A kit file never reached the `agent-kit` branch
+
+**Looks like:** `git -C .agent-kit status` is clean, yet a fresh checkout of `agent-kit` has no `AGENTS.md`;
+`git add AGENTS.md` in the kit says the path is ignored.
+
+**Rule:** The kit and the main checkout share `.git/info/exclude`, whose `/AGENTS.md` (for the symlink at the repository
+root) also hides the kit's own file. A new kit file with an excluded name needs `git -C .agent-kit add -f` once; after
+that it is tracked. Check with `git -C .agent-kit ls-files` after adding files.
+
+**Evidence:** `AGENTS.md` was missing from ee904a9 (pushed) and was added on 2026-12-21.
 
 ## How to add an entry
 
