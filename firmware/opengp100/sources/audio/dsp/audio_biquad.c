@@ -59,29 +59,56 @@ __attribute__((noinline, noclone)) bool gp100_stereo_biquad_process(
     gp100_biquad_channel_state_t left = filter->channel[0];
     gp100_biquad_channel_state_t right = filter->channel[1];
 
-    for (frame = 0u; frame < frame_count; ++frame) {
-        const size_t sample = frame * 2u;
-        const float input_left = interleaved_stereo[sample];
-        const float input_right = interleaved_stereo[sample + 1u];
-        const float output_left =
-            (input_left * b0 + left.x1 * b1 + left.x2 * b2 -
-             left.y1 * a1 - left.y2 * a2) /
-            a0;
-        const float output_right =
-            (input_right * b0 + right.x1 * b1 + right.x2 * b2 -
-             right.y1 * a1 - right.y2 * a2) /
-            a0;
+    if (a0 == 1.0f) {
+        /* Normalized coefficients (Global EQ): x / 1.0f == x, so this is
+         * the loop below, bit for bit, without its two divisions. */
+        for (frame = 0u; frame < frame_count; ++frame) {
+            const size_t sample = frame * 2u;
+            const float input_left = interleaved_stereo[sample];
+            const float input_right = interleaved_stereo[sample + 1u];
+            const float output_left =
+                input_left * b0 + left.x1 * b1 + left.x2 * b2 -
+                left.y1 * a1 - left.y2 * a2;
+            const float output_right =
+                input_right * b0 + right.x1 * b1 + right.x2 * b2 -
+                right.y1 * a1 - right.y2 * a2;
 
-        left.x2 = left.x1;
-        left.x1 = input_left;
-        left.y2 = left.y1;
-        left.y1 = output_left;
-        right.x2 = right.x1;
-        right.x1 = input_right;
-        right.y2 = right.y1;
-        right.y1 = output_right;
-        interleaved_stereo[sample] = output_left;
-        interleaved_stereo[sample + 1u] = output_right;
+            left.x2 = left.x1;
+            left.x1 = input_left;
+            left.y2 = left.y1;
+            left.y1 = output_left;
+            right.x2 = right.x1;
+            right.x1 = input_right;
+            right.y2 = right.y1;
+            right.y1 = output_right;
+            interleaved_stereo[sample] = output_left;
+            interleaved_stereo[sample + 1u] = output_right;
+        }
+    } else {
+        for (frame = 0u; frame < frame_count; ++frame) {
+            const size_t sample = frame * 2u;
+            const float input_left = interleaved_stereo[sample];
+            const float input_right = interleaved_stereo[sample + 1u];
+            const float output_left =
+                (input_left * b0 + left.x1 * b1 + left.x2 * b2 -
+                 left.y1 * a1 - left.y2 * a2) /
+                a0;
+            const float output_right =
+                (input_right * b0 + right.x1 * b1 + right.x2 * b2 -
+                 right.y1 * a1 - right.y2 * a2) /
+                a0;
+
+            left.x2 = left.x1;
+            left.x1 = input_left;
+            left.y2 = left.y1;
+            left.y1 = output_left;
+            right.x2 = right.x1;
+            right.x1 = input_right;
+            right.y2 = right.y1;
+            right.y1 = output_right;
+            interleaved_stereo[sample] = output_left;
+            interleaved_stereo[sample + 1u] = output_right;
+        }
     }
     filter->channel[0] = left;
     filter->channel[1] = right;
