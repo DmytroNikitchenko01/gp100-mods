@@ -119,6 +119,7 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
         float input;
         float lfo;
         float modulated;
+        float output;
 
         if (!enabled) {
             continue;
@@ -151,10 +152,9 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
         modulated = ((1.0f - tremolo->current_depth) * input +
                      input * (lfo + 1.0f) * 0.5f *
                          tremolo->current_depth) * tremolo->current_level;
-        interleaved_stereo[frame * 2u] =
-            output_filter(&tremolo->output_filter[0], modulated) * 2.0f;
-        interleaved_stereo[frame * 2u + 1u] =
-            output_filter(&tremolo->output_filter[1], modulated) * 2.0f;
+        output = output_filter(&tremolo->output_filter, modulated) * 2.0f;
+        interleaved_stereo[frame * 2u] = output;
+        interleaved_stereo[frame * 2u + 1u] = output;
     }
     return true;
 }

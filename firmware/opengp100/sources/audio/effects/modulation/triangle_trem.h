@@ -15,7 +15,7 @@ typedef struct gp100_triangle_trem_filter {
 } gp100_triangle_trem_filter_t;
 
 typedef struct gp100_triangle_trem {
-    gp100_triangle_trem_filter_t output_filter[2];
+    gp100_triangle_trem_filter_t output_filter;  /* both channels: same input */
     float target_depth;
     float current_depth;
     float target_rate_step;

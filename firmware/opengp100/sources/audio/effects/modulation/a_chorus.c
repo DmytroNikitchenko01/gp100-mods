@@ -190,11 +190,11 @@ static float delay_read(const gp100_a_chorus_t *chorus, float delay_samples)
 }
 
 static void process_sample(gp100_a_chorus_t *chorus,
+                           const a_chorus_iir2_coefficients_t *tone,
                            float input,
                            float *left,
                            float *right)
 {
-    a_chorus_iir2_coefficients_t tone = tone_coefficients(chorus->tone);
     float filtered;
     float center;
     float delayed_source;
@@ -205,7 +205,7 @@ static void process_sample(gp100_a_chorus_t *chorus,
     float wet_right;
 
     filtered = iir2(&chorus->input_filter, &input_coefficients, input);
-    filtered = iir2(&chorus->tone_filter, &tone, filtered);
+    filtered = iir2(&chorus->tone_filter, tone, filtered);
     filtered = iir2(&chorus->pre_delay_filter,
                     &pre_delay_coefficients, filtered);
     center = iir2(&chorus->center_filter, &center_coefficients, filtered);
@@ -272,6 +272,7 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
 {
     float depth_delta;
     float rate_delta;
+    a_chorus_iir2_coefficients_t tone_filter;
     size_t frame;
 
     if (chorus == NULL || !chorus->configured ||
@@ -289,6 +290,7 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
                   A_CHORUS_CONTROL_GLIDE;
     rate_delta = (chorus->target_rate_step - chorus->current_rate_step) *
                  A_CHORUS_CONTROL_GLIDE;
+    tone_filter = tone_coefficients(chorus->tone);
 
     for (frame = 0u; frame < frame_count; ++frame) {
         float left;
@@ -299,7 +301,7 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
         }
         chorus->current_depth += depth_delta;
         chorus->current_rate_step += rate_delta;
-        process_sample(chorus, interleaved_stereo[frame * 2u],
+        process_sample(chorus, &tone_filter, interleaved_stereo[frame * 2u],
                        &left, &right);
         interleaved_stereo[frame * 2u] = left;
         interleaved_stereo[frame * 2u + 1u] = right;
