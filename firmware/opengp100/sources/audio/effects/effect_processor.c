@@ -1691,7 +1691,7 @@ static gp100_effect_processor_result_t process_slot(
     size_t frame_count,
     bool prepare_only)
 {
-    float parameter[GP100_EFFECT_MAX_PARAMETERS] = {0.0f};
+    float parameter[GP100_EFFECT_MAX_PARAMETERS];
     size_t parameter_count;
     size_t index;
     bool reset_required;
@@ -1746,6 +1746,12 @@ static gp100_effect_processor_result_t process_slot(
     if (parameter_count == 0u || parameter_count > GP100_EFFECT_MAX_PARAMETERS) {
         ++processor->processing_errors;
         return GP100_EFFECT_PROCESSOR_ERROR;
+    }
+    /* Ten stores: the initializer this replaces, or a plain loop, is a call to memset for these 40 bytes in
+     * every slot and block. */
+#pragma GCC unroll 10
+    for (index = 0u; index < GP100_EFFECT_MAX_PARAMETERS; ++index) {
+        parameter[index] = 0.0f;
     }
     for (index = 0u; index < parameter_count; ++index) {
         if (!parameter_value(family, slot, index, &parameter[index])) {
