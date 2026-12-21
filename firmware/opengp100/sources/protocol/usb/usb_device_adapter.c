@@ -858,6 +858,28 @@ bool GP100_USB_CaptureWrite(
     return result;
 }
 
+bool GP100_USB_CaptureStreaming(void)
+{
+    return s_audioActive &&
+           s_deviceState.alternate[GP100_USB_INTERFACE_CAPTURE] != 0u;
+}
+
+bool GP100_USB_CaptureIdle(size_t frameCount)
+{
+    bool result;
+    uint32_t interruptMask;
+
+    interruptMask = DisableGlobalIRQ();
+    if (!s_audioActive) {
+        EnableGlobalIRQ(interruptMask);
+        return true;
+    }
+    result = gp100_usb_capture_advance_gain(
+        &s_captureRing, frameCount, s_recordLevelDb);
+    EnableGlobalIRQ(interruptMask);
+    return result;
+}
+
 bool GP100_USB_MidiWrite(const uint8_t *message, size_t messageLength)
 {
     size_t encodedLength;
