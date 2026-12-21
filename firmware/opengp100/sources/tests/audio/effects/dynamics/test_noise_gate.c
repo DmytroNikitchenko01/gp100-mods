@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 static int close_enough(float actual, float expected, float tolerance)
 {
@@ -27,8 +28,9 @@ static int test_gate1_coefficients_and_envelope(void)
         return 1;
     }
     opened = 1.0f - 0.9835000038146973f;
+    /* the right channel gets the same gain on its own signal */
     if (!close_enough(audio[0], opened, 0.0000001f) ||
-        !close_enough(audio[1], opened, 0.0000001f)) {
+        !close_enough(audio[1], -0.5f * opened, 0.0000001f)) {
         return 2;
     }
 
@@ -68,9 +70,9 @@ static int test_gate2_parameter_mapping_and_live_update(void)
         return 1;
     }
     if (!(audio[0] > 0.0f && audio[0] < 0.5f) ||
-        !close_enough(audio[0], audio[1], 0.0000001f) ||
+        audio[1] != -audio[0] ||
         !(audio[2] < 0.0f) ||
-        !close_enough(audio[2], audio[3], 0.0000001f)) {
+        audio[3] != -audio[2]) {
         return 2;
     }
 
@@ -79,6 +81,32 @@ static int test_gate2_parameter_mapping_and_live_update(void)
             &gate, parameters, audio, detector, 1u, true) ||
         !close_enough(gate.attack_seconds, 0.01981f, 0.0000001f)) {
         return 3;
+    }
+    return 0;
+}
+
+static int test_dual_mono_stays_dual_mono(void)
+{
+    gp100_noise_gate_t gate;
+    const float parameters[3] = {30.0f, 10.0f, 10.0f};
+    float audio[64];
+    size_t sample;
+
+    if (!gp100_noise_gate_reset(&gate, GP100_NOISE_GATE_2, parameters)) {
+        return 1;
+    }
+    for (sample = 0u; sample < 64u; sample += 2u) {
+        audio[sample] = audio[sample + 1u] =
+            (sample & 8u) != 0u ? 0.3f : -0.00001f * (float)sample;
+    }
+    if (!gp100_noise_gate_process(
+            &gate, parameters, audio, audio, 32u, true)) {
+        return 2;
+    }
+    for (sample = 0u; sample < 64u; sample += 2u) {
+        if (memcmp(&audio[sample], &audio[sample + 1u], sizeof(float)) != 0) {
+            return 3;
+        }
     }
     return 0;
 }
@@ -125,6 +153,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "validation test failed: %d\n", result);
         return 30 + result;
+    }
+    result = test_dual_mono_stays_dual_mono();
+    if (result != 0) {
+        fprintf(stderr, "dual-mono test failed: %d\n", result);
+        return 40 + result;
     }
     return 0;
 }

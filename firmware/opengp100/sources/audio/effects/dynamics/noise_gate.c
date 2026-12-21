@@ -162,9 +162,11 @@ bool gp100_noise_gate_process(
             gain = release * gain + (1.0f - release) * target;
         }
 
-        input *= gain;
-        interleaved_stereo[sample] = input;
-        interleaved_stereo[sample + 1u] = input;
+        /* The same gain on both channels. After a stereo effect the right
+         * channel keeps its own signal; on the dual-mono route before it
+         * (L == R) this is the factory's copy of the gated left channel. */
+        interleaved_stereo[sample] = input * gain;
+        interleaved_stereo[sample + 1u] *= gain;
     }
     gate->gain = gain;
     gate->hold_counter = hold;
