@@ -5,19 +5,16 @@
 #include "reverb_fdn_internal.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 #define ROOM_CONTROL_GLIDE (10.0f / 44100.0f)
 #define ROOM_LFO_STEP (2048.0f / 44100.0f)
 #define ROOM_LFO_SCALE (6.2831853071795864769f / 2048.0f)
+/* Delay memory cleared per bypassed block after switching off without trails. */
+#define ROOM_CLEAR_BYTES_PER_BLOCK 4096u
 
-typedef struct room_biquad_coefficients {
-    float b0;
-    float b1;
-    float b2;
-    float a1;
-    float a2;
-} room_biquad_coefficients_t;
+typedef gp100_room_biquad_coefficients_t room_biquad_coefficients_t;
 
 static const gp100_reverb_fdn_profile_t room_profile = {
     {1369.0f, 1849.0f, 3125.0f, 2809.0f},
@@ -30,9 +27,10 @@ static const gp100_reverb_fdn_profile_t room_profile = {
     false, false, false, false, false, false, false
 };
 
-/* Reachable entries from the shared factory decay table, in ten-thousandths. */
+/* Reachable entries from the shared factory decay table, in ten-thousandths, but entry 1: the factory's 0 made Decay 1
+ * sound as Decay 0. 406 is where entries 2-30 put it: they follow 974 * (Decay - 0.82)^0.51 within +-38. */
 static const uint16_t decay_taper[100] = {
-    0, 0, 1093, 1411, 1785, 1996, 2275, 2444, 2677, 2822,
+    0, 406, 1093, 1411, 1785, 1996, 2275, 2444, 2677, 2822,
     3027, 3218, 3340, 3514, 3625, 3787, 3890, 4041, 4139, 4281,
     4418, 4507, 4638, 4723, 4848, 4929, 5049, 5127, 5243, 5318,
     5429, 5538, 5610, 5715, 5785, 5887, 5954, 6054, 6119, 6216,
@@ -155,33 +153,33 @@ static float biquad_process(gp100_room_biquad_state_t *state,
     return output;
 }
 
-static float fdn_delay(gp100_room_reverb_t *reverb,
-                       size_t line,
-                       const gp100_reverb_fdn_profile_t *profile,
-                       float input)
+/* Each line is a ring exactly as long as its tap (every profile's taps are whole samples): the sample read back is the
+ * one written `tap` - 1 samples earlier, as the linear read of the 4100-sample line returned (now * 1 + previous * 0),
+ * and writing and reading walk the same cache lines. */
+static inline float fdn_delay(gp100_room_reverb_t *reverb,
+                              size_t line,
+                              size_t tap,
+                              float input)
 {
-    if (input > 1.7f) {
-        input = 1.7f;
-    } else if (input < -1.7f) {
-        input = -1.7f;
-    }
-    reverb->fdn_line[line][reverb->fdn_write[line]] = input;
-    reverb->fdn_write[line]++;
-    if (reverb->fdn_write[line] == GP100_ROOM_FDN_LINE_SAMPLES) {
-        reverb->fdn_write[line] = 0u;
-    }
-    return gp100_delay_read_linear(
-        reverb->fdn_line[line], GP100_ROOM_FDN_LINE_SAMPLES,
-        reverb->fdn_write[line], profile->delay_samples[line]);
+    const size_t cursor = reverb->fdn_write[line];
+    const size_t read = cursor + 1u == tap ? 0u : cursor + 1u;
+
+    /* vmaxnm/vminnm: the same value as the compare chain for every number (only a NaN would differ). */
+    input = fminf(fmaxf(input, -1.7f), 1.7f);
+    reverb->fdn_line[line][cursor] = input;
+    reverb->fdn_write[line] = read;
+    return reverb->fdn_line[line][read];
 }
 
 static float predelay_process(
     gp100_room_reverb_t *reverb,
     const gp100_reverb_fdn_profile_t *profile,
+    float current_predelay,
+    float lfo_phase,
     float input)
 {
-    float lfo = sinf(reverb->lfo_phase * ROOM_LFO_SCALE);
-    float delay = reverb->current_predelay * 4410.0f +
+    float lfo = sinf(lfo_phase * ROOM_LFO_SCALE);
+    float delay = current_predelay * 4410.0f +
                   (1.0f - lfo * profile->predelay_mod_depth) * 2205.0f;
     float delayed;
 
@@ -196,20 +194,25 @@ static float predelay_process(
     return (input + delayed) * 0.5f;
 }
 
-static float shimmer_pitch_process(gp100_room_reverb_t *reverb,
-                                   size_t channel,
-                                   float input)
+/* Two grains 4096 samples long under a sine window, read with linear interpolation. Not inlined: in the loop that all
+ * ten reverbs share, the register pressure made the other nine slower. */
+static __attribute__((noinline)) float shimmer_pitch_process(
+    gp100_room_reverb_t *reverb,
+    float input)
 {
     float shifted = 0.0f;
+    float output;
+    size_t write = reverb->pitch_write;
     size_t grain;
 
-    reverb->pitch_buffer[channel][reverb->pitch_write[channel]] = input;
-    reverb->pitch_write[channel]++;
-    if (reverb->pitch_write[channel] == GP100_SHIMMER_PITCH_SAMPLES) {
-        reverb->pitch_write[channel] = 0u;
+    reverb->pitch_buffer[write] = input;
+    write++;
+    if (write == GP100_SHIMMER_PITCH_SAMPLES) {
+        write = 0u;
     }
+    reverb->pitch_write = write;
     for (grain = 0u; grain < 2u; ++grain) {
-        uint32_t phase = reverb->pitch_phase[channel][grain];
+        uint32_t phase = reverb->pitch_phase[grain];
         size_t offset;
         size_t current;
         size_t previous;
@@ -219,27 +222,25 @@ static float shimmer_pitch_process(gp100_room_reverb_t *reverb,
 
         phase = (phase + GP100_PITCH_PHASE_LIMIT - 256u) %
                 GP100_PITCH_PHASE_LIMIT;
-        reverb->pitch_phase[channel][grain] = phase;
+        reverb->pitch_phase[grain] = phase;
         offset = (size_t)(phase >> 8u);
-        current = (reverb->pitch_write[channel] +
-                   GP100_SHIMMER_PITCH_SAMPLES - offset) %
+        current = (write + GP100_SHIMMER_PITCH_SAMPLES - offset) %
                   GP100_SHIMMER_PITCH_SAMPLES;
         previous = current == 0u ? GP100_SHIMMER_PITCH_SAMPLES - 1u
                                  : current - 1u;
         fraction = (float)(phase & 0xffu) / 256.0f;
-        sample = reverb->pitch_buffer[channel][current] *
-                 (1.0f - fraction) +
-                 reverb->pitch_buffer[channel][previous] * fraction;
+        sample = reverb->pitch_buffer[current] * (1.0f - fraction) +
+                 reverb->pitch_buffer[previous] * fraction;
         window = gp100_pitch_window_value(reverb->pitch_window, phase);
         shifted += sample * window;
     }
     shifted = shifted * 1.5f / 32768.0f;
-    input = shifted * 0.5347844362258911f +
-            reverb->pitch_previous_input[channel] * 0.5347844362258911f -
-            reverb->pitch_previous_output[channel] * 0.06956888735294342f;
-    reverb->pitch_previous_input[channel] = shifted;
-    reverb->pitch_previous_output[channel] = input;
-    return input;
+    output = shifted * 0.5347844362258911f +
+             reverb->pitch_previous_input * 0.5347844362258911f -
+             reverb->pitch_previous_output * 0.06956888735294342f;
+    reverb->pitch_previous_input = shifted;
+    reverb->pitch_previous_output = output;
+    return output;
 }
 
 static float mix_sample(float dry, float wet, float mix,
@@ -254,10 +255,43 @@ static float mix_sample(float dry, float wet, float mix,
     return wet + dry * 2.0f * (1.0f - mix);
 }
 
+_Static_assert(offsetof(gp100_room_reverb_t, fdn_line) ==
+                   offsetof(gp100_room_reverb_t, predelay) +
+                   sizeof(((gp100_room_reverb_t *)0)->predelay),
+               "the pre-delay and the FDN lines are one region");
+
+/* Zero the next `budget` bytes of the delay memory still to clear: the pre-delay and the FDN lines, then the shimmer's
+ * buffers. */
+static void clear_histories(gp100_room_reverb_t *reverb, bool pitch_shift,
+                            size_t budget)
+{
+    const size_t network = sizeof(reverb->predelay) + sizeof(reverb->fdn_line);
+    const size_t total = network +
+                         (pitch_shift ? sizeof(reverb->pitch_buffer) : 0u);
+
+    while (reverb->clear_pending && budget != 0u) {
+        const size_t at = reverb->clear_offset;
+        const size_t end = at < network ? network : total;
+        uint8_t *const base = at < network
+            ? (uint8_t *)reverb->predelay + at
+            : (uint8_t *)reverb->pitch_buffer + (at - network);
+        const size_t count = end - at < budget ? end - at : budget;
+
+        memset(base, 0, count);
+        reverb->clear_offset = at + count;
+        budget -= count;
+        if (reverb->clear_offset >= total) {
+            reverb->clear_pending = false;
+        }
+    }
+}
+
+/* Everything but the delay memory is reset at once; the memory follows in clear_histories(), a part per bypassed
+ * block. Clearing it all in one block (100-134 KB, byte by byte in newlib's memset) took 410-541k instructions. The
+ * output is the same: the effect stays bypassed while the clear runs, and switching it on, or Trail On, finishes the
+ * clear first. */
 static void clear_network(gp100_room_reverb_t *reverb, bool pitch_shift)
 {
-    memset(reverb->predelay, 0, sizeof(reverb->predelay));
-    memset(reverb->fdn_line, 0, sizeof(reverb->fdn_line));
     memset(reverb->diffusion_filter, 0, sizeof(reverb->diffusion_filter));
     memset(reverb->output_filter, 0, sizeof(reverb->output_filter));
     memset(reverb->feedback_state, 0, sizeof(reverb->feedback_state));
@@ -265,15 +299,14 @@ static void clear_network(gp100_room_reverb_t *reverb, bool pitch_shift)
     reverb->predelay_write = 0u;
     reverb->lfo_phase = 0.0f;
     reverb->history_written = false;
+    reverb->clear_pending = true;
+    reverb->clear_offset = 0u;
     if (pitch_shift) {
-        memset(reverb->pitch_buffer, 0, sizeof(reverb->pitch_buffer));
-        memset(reverb->pitch_previous_input, 0, sizeof(reverb->pitch_previous_input));
-        memset(reverb->pitch_previous_output, 0, sizeof(reverb->pitch_previous_output));
-        memset(reverb->pitch_write, 0, sizeof(reverb->pitch_write));
-        reverb->pitch_phase[0][0] = 0u;
-        reverb->pitch_phase[1][0] = 0u;
-        reverb->pitch_phase[0][1] = GP100_PITCH_PHASE_LIMIT / 2u;
-        reverb->pitch_phase[1][1] = GP100_PITCH_PHASE_LIMIT / 2u;
+        reverb->pitch_previous_input = 0.0f;
+        reverb->pitch_previous_output = 0.0f;
+        reverb->pitch_write = 0u;
+        reverb->pitch_phase[0] = 0u;
+        reverb->pitch_phase[1] = GP100_PITCH_PHASE_LIMIT / 2u;
     }
 }
 
@@ -305,8 +338,7 @@ bool gp100_reverb_fdn_reset(
     reverb->lo_end = (float)lo_end;
     reverb->hi_end = (float)hi_end;
     if (profile->shimmer_input) {
-        reverb->pitch_phase[0][1] = GP100_PITCH_PHASE_LIMIT / 2u;
-        reverb->pitch_phase[1][1] = GP100_PITCH_PHASE_LIMIT / 2u;
+        reverb->pitch_phase[1] = GP100_PITCH_PHASE_LIMIT / 2u;
         gp100_pitch_build_window(reverb->pitch_window);
     }
     reverb->trail = trail;
@@ -330,7 +362,7 @@ bool gp100_reverb_fdn_process(
     bool enabled)
 {
     room_biquad_coefficients_t diffusion;
-    const room_biquad_coefficients_t output = output_coefficients(profile);
+    room_biquad_coefficients_t output;
     float mix_delta;
     float predelay_delta;
     float feedback;
@@ -352,8 +384,22 @@ bool gp100_reverb_fdn_process(
     reverb->damping = (float)damping * 0.01f;
     reverb->lo_end = (float)lo_end;
     reverb->hi_end = (float)hi_end;
-    diffusion = diffusion_coefficients(profile, reverb->damping,
-                                         reverb->lo_end, reverb->hi_end);
+    if (!reverb->coefficients_valid ||
+        reverb->coefficient_damping != damping ||
+        reverb->coefficient_lo_end != lo_end ||
+        reverb->coefficient_hi_end != hi_end) {
+        if (!reverb->coefficients_valid) {
+            reverb->output_coefficients = output_coefficients(profile);
+        }
+        reverb->diffusion_coefficients = diffusion_coefficients(
+            profile, reverb->damping, reverb->lo_end, reverb->hi_end);
+        reverb->coefficient_damping = damping;
+        reverb->coefficient_lo_end = lo_end;
+        reverb->coefficient_hi_end = hi_end;
+        reverb->coefficients_valid = true;
+    }
+    diffusion = reverb->diffusion_coefficients;
+    output = reverb->output_coefficients;
     reverb->trail = trail;
     mix_delta = (reverb->target_mix - reverb->current_mix) *
                 ROOM_CONTROL_GLIDE;
@@ -364,22 +410,15 @@ bool gp100_reverb_fdn_process(
         reverb->history_written = true;
     }
 
-    for (frame = 0u; frame < frames; ++frame) {
-        float dry_left = audio[frame * 2u];
-        float dry_right = audio[frame * 2u + 1u];
-        float injection = 0.0f;
-        float delayed[4];
-        float filtered[4];
-        float wet_left;
-        float wet_right;
-
-        reverb->current_mix += mix_delta;
-        reverb->current_predelay += predelay_delta;
-        reverb->lfo_phase += profile->predelay_mod_rate * ROOM_LFO_STEP;
-        if (reverb->lfo_phase >= 2048.0f) {
-            reverb->lfo_phase -= 2048.0f;
-        }
-        if (!enabled && !trail) {
+    if (!enabled && !trail) {
+        /* Bypassed without trails: the controls keep gliding, the network is cleared once. */
+        for (frame = 0u; frame < frames; ++frame) {
+            reverb->current_mix += mix_delta;
+            reverb->current_predelay += predelay_delta;
+            reverb->lfo_phase += profile->predelay_mod_rate * ROOM_LFO_STEP;
+            if (reverb->lfo_phase >= 2048.0f) {
+                reverb->lfo_phase -= 2048.0f;
+            }
             if (!reverb->bypass_cleared) {
                 if (reverb->history_written) {
                     clear_network(reverb, profile->shimmer_input);
@@ -388,93 +427,142 @@ bool gp100_reverb_fdn_process(
                 reverb->lfo_phase = 0.0f;
                 reverb->bypass_cleared = true;
             }
-            continue;
         }
-        reverb->bypass_cleared = false;
-        if (enabled) {
-            float input = (dry_left + dry_right) * 0.5f;
+        clear_histories(reverb, profile->shimmer_input,
+                        ROOM_CLEAR_BYTES_PER_BLOCK);
+        return true;
+    }
+    clear_histories(reverb, profile->shimmer_input, SIZE_MAX);
+    {
+        /* The state that every sample touches lives in locals: stores to the audio buffer and to the delay lines may
+         * alias the struct, so through the pointer the compiler reloads all of it every sample. */
+        const size_t tap0 = (size_t)profile->delay_samples[0];
+        const size_t tap1 = (size_t)profile->delay_samples[1];
+        const size_t tap2 = (size_t)profile->delay_samples[2];
+        const size_t tap3 = (size_t)profile->delay_samples[3];
+        const bool full_matrix = profile->full_matrix;
+        const bool filter_output_sum = profile->filter_output_sum;
+        const bool shimmer = profile->shimmer_input;
+        const bool output_filter = !profile->skip_output_filter;
+        const float mod_rate = profile->predelay_mod_rate;
+        const float left_output_gain = profile->left_output_gain;
+        gp100_room_biquad_state_t diffusion_state[4];
+        gp100_room_biquad_state_t output_state[2];
+        float state[4];
+        float current_mix = reverb->current_mix;
+        float current_predelay = reverb->current_predelay;
+        float lfo_phase = reverb->lfo_phase;
 
-            if (profile->shimmer_input) {
-                const float shifted_left = shimmer_pitch_process(
-                    reverb, 0u, dry_left + reverb->diffusion_filter[0].y1);
-                const float shifted_right = shimmer_pitch_process(
-                    reverb, 1u, dry_right + reverb->diffusion_filter[1].y1);
+        memcpy(diffusion_state, reverb->diffusion_filter, sizeof(diffusion_state));
+        memcpy(output_state, reverb->output_filter, sizeof(output_state));
+        memcpy(state, reverb->feedback_state, sizeof(state));
+        if (frames != 0u) {
+            reverb->bypass_cleared = false;
+        }
+        for (frame = 0u; frame < frames; ++frame) {
+            float dry_left = audio[frame * 2u];
+            float dry_right = audio[frame * 2u + 1u];
+            float injection;
+            float delayed[4];
+            float wet_left;
+            float wet_right;
 
-                input = ((dry_left * 0.6f + shifted_left * 0.4f) +
-                         (dry_right * 0.6f + shifted_right * 0.4f)) * 0.5f;
+            current_mix += mix_delta;
+            current_predelay += predelay_delta;
+            lfo_phase += mod_rate * ROOM_LFO_STEP;
+            if (lfo_phase >= 2048.0f) {
+                lfo_phase -= 2048.0f;
             }
-            injection = predelay_process(reverb, profile,
-                                         input) * 0.3f;
-        }
-        if (profile->full_matrix) {
-            const float s0 = reverb->feedback_state[0];
-            const float s1 = reverb->feedback_state[1];
-            const float s2 = reverb->feedback_state[2];
-            const float s3 = reverb->feedback_state[3];
+            {
+                /* Switched off with Trail On, the network runs on silence: what is still in the pre-delay (and the
+                 * shimmer's buffers) plays out into the tail instead of coming back when the effect is switched on
+                 * again. */
+                const float in_left = enabled ? dry_left : 0.0f;
+                const float in_right = enabled ? dry_right : 0.0f;
+                float input = (in_left + in_right) * 0.5f;
 
-            delayed[0] = fdn_delay(reverb, 0u, profile,
-                                   feedback * (s0 + s1 + s2 + s3) +
-                                   injection);
-            delayed[1] = fdn_delay(reverb, 1u, profile,
-                                   feedback * (s0 - s1 + s2 - s3) +
-                                   injection);
-            delayed[2] = fdn_delay(reverb, 2u, profile,
-                                   feedback * (s0 + s1 - s2 - s3) +
-                                   injection);
-            delayed[3] = fdn_delay(reverb, 3u, profile,
-                                   feedback * (s0 - s1 - s2 + s3) +
-                                   injection);
-        } else {
-            delayed[0] = fdn_delay(reverb, 0u, profile,
-                                   feedback * (reverb->feedback_state[1] +
-                                               reverb->feedback_state[2]) +
-                                   injection);
-            delayed[1] = fdn_delay(reverb, 1u, profile,
-                                   -feedback * (reverb->feedback_state[0] +
-                                                reverb->feedback_state[3]) +
-                                   injection);
-            delayed[2] = fdn_delay(reverb, 2u, profile,
-                                   feedback * (reverb->feedback_state[0] -
-                                               reverb->feedback_state[3]) +
-                                   injection);
-            delayed[3] = fdn_delay(reverb, 3u, profile,
-                                   feedback * (reverb->feedback_state[1] -
-                                               reverb->feedback_state[2]) +
-                                   injection);
+                if (shimmer) {
+                    /* The shifter is linear and the FDN takes the mid, so one shifter on the mid replaces one per
+                     * channel (the same up to rounding). */
+                    const float shifted = shimmer_pitch_process(reverb,
+                        ((in_left + diffusion_state[0].y1) +
+                         (in_right + diffusion_state[1].y1)) * 0.5f);
+
+                    input = input * 0.6f + shifted * 0.4f;
+                }
+                injection = predelay_process(reverb, profile, current_predelay,
+                                             lfo_phase, input) * 0.3f;
+            }
+            if (full_matrix) {
+                const float s0 = state[0];
+                const float s1 = state[1];
+                const float s2 = state[2];
+                const float s3 = state[3];
+
+                delayed[0] = fdn_delay(reverb, 0u, tap0,
+                                       feedback * (s0 + s1 + s2 + s3) +
+                                       injection);
+                delayed[1] = fdn_delay(reverb, 1u, tap1,
+                                       feedback * (s0 - s1 + s2 - s3) +
+                                       injection);
+                delayed[2] = fdn_delay(reverb, 2u, tap2,
+                                       feedback * (s0 + s1 - s2 - s3) +
+                                       injection);
+                delayed[3] = fdn_delay(reverb, 3u, tap3,
+                                       feedback * (s0 - s1 - s2 + s3) +
+                                       injection);
+            } else {
+                delayed[0] = fdn_delay(reverb, 0u, tap0,
+                                       feedback * (state[1] + state[2]) +
+                                       injection);
+                delayed[1] = fdn_delay(reverb, 1u, tap1,
+                                       -feedback * (state[0] + state[3]) +
+                                       injection);
+                delayed[2] = fdn_delay(reverb, 2u, tap2,
+                                       feedback * (state[0] - state[3]) +
+                                       injection);
+                delayed[3] = fdn_delay(reverb, 3u, tap3,
+                                       feedback * (state[1] - state[2]) +
+                                       injection);
+            }
+            if (filter_output_sum) {
+                memcpy(state, delayed, sizeof(delayed));
+                wet_left = biquad_process(&diffusion_state[0],
+                                          diffusion, delayed[0] + delayed[2]);
+                wet_right = biquad_process(&diffusion_state[1],
+                                           diffusion,
+                                           delayed[1] + delayed[3]);
+                wet_left *= left_output_gain;
+            } else {
+                state[0] = biquad_process(&diffusion_state[0],
+                                          diffusion, delayed[0]);
+                state[1] = biquad_process(&diffusion_state[1],
+                                          diffusion, delayed[1]);
+                state[2] = biquad_process(&diffusion_state[2],
+                                          diffusion, delayed[2]);
+                state[3] = biquad_process(&diffusion_state[3],
+                                          diffusion, delayed[3]);
+                wet_left = (state[0] + state[2]) * left_output_gain;
+                wet_right = state[1] + state[3];
+            }
+            if (output_filter) {
+                wet_left = biquad_process(&output_state[0], output,
+                                          wet_left);
+                wet_right = biquad_process(&output_state[1], output,
+                                           wet_right);
+            }
+            audio[frame * 2u] = mix_sample(dry_left, wet_left,
+                                           current_mix, enabled, trail);
+            audio[frame * 2u + 1u] = mix_sample(dry_right, wet_right,
+                                                current_mix,
+                                                enabled, trail);
         }
-        if (profile->filter_output_sum) {
-            memcpy(reverb->feedback_state, delayed, sizeof(delayed));
-            wet_left = biquad_process(&reverb->diffusion_filter[0],
-                                      diffusion, delayed[0] + delayed[2]);
-            wet_right = biquad_process(&reverb->diffusion_filter[1],
-                                       diffusion,
-                                       delayed[1] + delayed[3]);
-            wet_left *= profile->left_output_gain;
-        } else {
-            filtered[0] = biquad_process(&reverb->diffusion_filter[0],
-                                         diffusion, delayed[0]);
-            filtered[1] = biquad_process(&reverb->diffusion_filter[1],
-                                         diffusion, delayed[1]);
-            filtered[2] = biquad_process(&reverb->diffusion_filter[2],
-                                         diffusion, delayed[2]);
-            filtered[3] = biquad_process(&reverb->diffusion_filter[3],
-                                         diffusion, delayed[3]);
-            memcpy(reverb->feedback_state, filtered, sizeof(filtered));
-            wet_left = (filtered[0] + filtered[2]) *
-                       profile->left_output_gain;
-            wet_right = filtered[1] + filtered[3];
-        }
-        if (!profile->skip_output_filter) {
-            wet_left = biquad_process(&reverb->output_filter[0], output,
-                                      wet_left);
-            wet_right = biquad_process(&reverb->output_filter[1], output,
-                                       wet_right);
-        }
-        audio[frame * 2u] = mix_sample(dry_left, wet_left,
-                                       reverb->current_mix, enabled, trail);
-        audio[frame * 2u + 1u] = mix_sample(dry_right, wet_right,
-                                            reverb->current_mix,
-                                            enabled, trail);
+        memcpy(reverb->diffusion_filter, diffusion_state, sizeof(diffusion_state));
+        memcpy(reverb->output_filter, output_state, sizeof(output_state));
+        memcpy(reverb->feedback_state, state, sizeof(state));
+        reverb->current_mix = current_mix;
+        reverb->current_predelay = current_predelay;
+        reverb->lfo_phase = lfo_phase;
     }
     return true;
 }

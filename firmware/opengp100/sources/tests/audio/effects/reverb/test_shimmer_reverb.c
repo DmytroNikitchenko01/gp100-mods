@@ -16,7 +16,7 @@ int main(void)
         fabsf(state.decay - 0.5f) > 0.000001f ||
         fabsf(state.current_predelay) > 0.000001f ||
         state.lo_end != -50.0f || state.hi_end != 50.0f ||
-        state.pitch_phase[0][1] != 524288u ||
+        state.pitch_phase[1] != 524288u ||
         !gp100_shimmer_reverb_process(&state, 99u, 100u, 99u,
                                             50, -50, true, audio, 1u,
                                             true) ||
