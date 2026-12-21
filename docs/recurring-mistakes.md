@@ -272,6 +272,17 @@ that it is tracked. Check with `git -C .agent-kit ls-files` after adding files.
 
 **Evidence:** `AGENTS.md` was missing from ee904a9 (pushed) and was added on 2026-12-21.
 
+### 5.6 The click on "Create pull request" does nothing
+
+**Looks like:** on GitHub's compare page a click on the "Create pull request" element (found by text) leaves the page
+as it is; the visible green button says "Draft pull request".
+
+**Rule:** The split button remembers the last choice. The element with that text is a hidden menu item (zero size):
+open the arrow next to the green button, pick the type, check the button's label in a screenshot, then click it.
+Check the "Pull requests" counter before trying again, so no second PR is opened.
+
+**Evidence:** PR #9 (2026-12-21): the first click hit the hidden item; #8 had been opened as a draft.
+
 ## How to add an entry
 
 Add an entry, in the same session as the change, when you made a mistake whose symptom pointed somewhere other than its
