@@ -117,6 +117,16 @@ static void test_mix_and_bypass(void)
     assert(memcmp(audio, stereo, sizeof(audio)) == 0);
     assert(effect.detector == 0.0f && effect.detector_peak == 0.0f &&
            effect.detector_hold == 0u && !effect.enabled);
+
+    /* Off from the start: knobs moved while off are in place when it comes on. */
+    float moved[5] = {99.0f, 0.0f, 50.0f, 50.0f, 50.0f};
+    const float later[5] = {10.0f, 99.0f, 0.0f, 99.0f, 99.0f};
+    gp100_envelope_t loaded;
+    gp100_envelope_reset(&effect, moved);
+    gp100_envelope_reset(&loaded, later);
+    memcpy(moved, later, sizeof(moved));
+    gp100_envelope_process(&effect, moved, audio, 2u, false);
+    assert(memcmp(&effect.settings, &loaded.settings, sizeof(loaded.settings)) == 0);
 }
 
 static void test_catalog_entry(void)
