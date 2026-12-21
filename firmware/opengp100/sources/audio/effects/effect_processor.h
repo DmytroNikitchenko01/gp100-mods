@@ -344,6 +344,7 @@ typedef struct gp100_effect_processor {
     bool noise_reduction_loaded;
     bool equalizer_loaded;
     bool cabinet_loaded;
+    bool cabinet_reload_pending;   /* the loaded cabinet's record was rewritten: the next prepare reloads it */
     uint32_t processed_blocks;
     uint32_t bypassed_blocks;
     uint32_t unsupported_blocks;
@@ -399,8 +400,12 @@ void gp100_effect_processor_recall_preset(
     gp100_effect_processor_t *processor,
     const gp100_effect_runtime_t *effects);
 
-/* Invalidates a rewritten cabinet only when it is currently selected. The
- * next process call reloads the record and starts with cleared FIR history. */
+/* Marks a rewritten cabinet for reloading, only when it is currently
+ * selected (cabinet_reload_pending). Process calls keep playing the IR already
+ * loaded: loading one takes about 0.3 M instructions, too long for the audio
+ * interrupt. The next prepare (gp100_effect_processor_prepare or _prepare_slot,
+ * run while the chain is stopped) reloads the record and starts with cleared
+ * FIR history. */
 bool gp100_effect_processor_invalidate_cabinet(
     gp100_effect_processor_t *processor,
     uint16_t cabinet_index);

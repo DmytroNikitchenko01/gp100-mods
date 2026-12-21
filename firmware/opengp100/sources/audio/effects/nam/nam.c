@@ -17,6 +17,7 @@ static gp100_nam_core_t s_core GP100_NAM_FAST_MEMORY;
 static nam_a2lite_weights_t s_weights;
 static nam_a2lite_t s_engine;
 static gp100_nam_t *volatile s_core_owner[GP100_NAM_CORES];
+static bool s_bound[GP100_NAM_CORES];   /* the network's engine is bound to its weights and rings (once) */
 #if defined(GP100_NAM_UNLIMITED)
 /* Test build: more networks, in SDRAM (slower: its cache does not allocate on writes), each with its own hot part. */
 typedef struct gp100_nam_extra {
@@ -244,13 +245,56 @@ void gp100_nam_captures_changed(void)
     ++s_capture_generation;
 }
 
-bool gp100_nam_needs_reload(const gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT])
+/* The capture file each user slot held when it last passed the full check (header, CRC-32 of the whole 7.5 KB file,
+ * weight count, finite weights), as its checksum field and the store's generation then. The check runs inside the
+ * audio callback on a Capture change; a file with the same checksum field that no capture write can have touched
+ * since (the generation is the same) is the file that passed, so it is not read again. 0: not checked. */
+static uint32_t s_checked_crc[GP100_NAM_USER_CAPTURES];
+static uint32_t s_checked_generation[GP100_NAM_USER_CAPTURES];
+
+/* The capture's weights, or NULL when the file fails the check. index: 1 .. GP100_NAM_USER_CAPTURES. */
+static const float *checked_weights(uint16_t index, const uint8_t *blob, size_t size)
+{
+    const unsigned slot = index - 1u;
+    const uint32_t crc = gp100_nam_capture_crc_field(blob);
+    const float *weights = NULL;
+
+    if (crc != 0u && s_checked_crc[slot] == crc && s_checked_generation[slot] == s_capture_generation) {
+        return (const float *)(const void *)(blob + A2F_HEADER_BYTES);   /* where a2f_capture_parse points */
+    }
+    s_checked_crc[slot] = 0u;
+    if (a2f_capture_parse(blob, (unsigned)size, &weights, NULL) != 0) {
+        return NULL;
+    }
+    s_checked_crc[slot] = crc;
+    s_checked_generation[slot] = s_capture_generation;
+    return weights;
+}
+
+static uint32_t capture_crc_now(uint16_t index)
+{
+    const uint8_t *blob = gp100_nam_capture_blob(index, NULL);
+    return blob != NULL ? gp100_nam_capture_crc_field(blob) : 0u;
+}
+
+bool gp100_nam_needs_reload(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT])
 {
     if (nam == NULL || controls == NULL) {
         return false;
     }
-    return nam->generation != s_capture_generation ||
-           (long)nam->capture_index != lroundf(controls[GP100_NAM_CAPTURE]);
+    if ((long)nam->capture_index != lroundf(controls[GP100_NAM_CAPTURE])) {
+        return true;
+    }
+    if (nam->generation == s_capture_generation) {
+        return false;
+    }
+    /* A capture slot was written. Only this block's own capture matters: a block that plays it keeps playing while
+     * its file (checksum field) is the same; a block that could not load one tries again. */
+    if (!nam->loaded || capture_crc_now(nam->capture_index) != nam->capture_crc) {
+        return true;
+    }
+    nam->generation = s_capture_generation;
+    return false;
 }
 
 bool gp100_nam_reset(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT])
@@ -274,6 +318,7 @@ bool gp100_nam_reset(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_CO
     if (blob == NULL) {
         return false;
     }
+    nam->capture_crc = gp100_nam_capture_crc_field(blob);
     unsigned slot = GP100_NAM_CORES;   /* the network this block already owns, else the first free one */
     for (unsigned i = 0u; i < GP100_NAM_CORES && slot == GP100_NAM_CORES; ++i) {
         if (s_core_owner[i] == nam) {
@@ -290,13 +335,18 @@ bool gp100_nam_reset(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_CO
     }
     s_core_owner[slot] = nam;
     gp100_nam_core_t *const core = core_at(slot);
-    const float *weights = NULL;
-    if (a2f_capture_parse(blob, (unsigned)size, &weights, NULL) != 0 ||
-        nam_a2lite_load_weights(weights_at(slot), weights, (int)A2F_WEIGHTS) != 0) {
+    const float *weights = checked_weights(nam->capture_index, blob, size);
+    if (weights == NULL || nam_a2lite_load_weights(weights_at(slot), weights, (int)A2F_WEIGHTS) != 0) {
         s_core_owner[slot] = NULL;
         return false;
     }
-    nam_a2lite_init(engine_at(slot), weights_at(slot), &core->state);   /* binds and clears the ring buffers */
+    /* The layer descriptors point into this network's weights and rings, which never move: after the first bind the
+     * capture loaded above is already in place. The rings are cleared by gp100_nam_process when the block starts
+     * running (nam->running is false after the memset above); clearing them here too doubled a capture change. */
+    if (!s_bound[slot]) {
+        nam_a2lite_init(engine_at(slot), weights_at(slot), &core->state);   /* binds and clears the ring buffers */
+        s_bound[slot] = true;
+    }
     nam->slot = (uint8_t)slot;
     nam->core = core;
     nam->loaded = true;

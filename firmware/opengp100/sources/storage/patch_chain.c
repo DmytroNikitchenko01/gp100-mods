@@ -263,6 +263,8 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
  * at default settings. The budget leaves room for transport and variation.
  * Reverbs: ceil(max(cold median, glide max)) from hwbench on the pedal.
  * Cabinet uses its measured cost in a stacked chain. User amp profiles
+ * Cabinet: 14, from hwbench on the pedal (cabinet 0: cold median 13.2 units, warm 3.5; an IR that keeps all 16
+ * partitions costs 2.4 % more). User amp profiles
  * use a fixed conservative charge. Envelope and Studio Comp use estimates; C-Wah2 and Rotary use the sim/perf_emu
  * profile plus the same margin as their neighbours. NAM (tone3000 float kernel): the owner measured
  * 42.7 % of a block last, 46.7 % peak on the pedal without USB audio (base load 9 % included): 35 units. The charge is
@@ -297,7 +299,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         2, 2,
     };
     static const uint8_t cabinet[] = {
-        17,
+        14,
     };
     static const uint8_t equalizer[] = {
         3, 3, 3,

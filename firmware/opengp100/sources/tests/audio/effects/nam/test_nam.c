@@ -346,19 +346,57 @@ static void test_overload_guard(void)
     free(nam);
 }
 
+/* Another capture in the same slot: one weight bit and the checksum change. Twice gives the original back. */
+static void rewrite_capture(uint8_t *file)
+{
+    file[A2F_HEADER_BYTES + 100u] ^= 1u;
+    const uint32_t crc = a2f_crc32(file + 12, A2F_FILE_BYTES - 12u);
+    memcpy(file + 8, &crc, 4);
+}
+
 static void test_reload_triggers(void)
 {
     float controls[GP100_NAM_CONTROL_COUNT] = {1.0f, 0.0f, 0.0f};
+    uint8_t *file = (uint8_t *)(uintptr_t)test_capture(NULL);
     gp100_nam_t *nam = new_nam(controls);
     assert(!gp100_nam_needs_reload(nam, controls));
     controls[GP100_NAM_CAPTURE] = 3.0f;
     assert(gp100_nam_needs_reload(nam, controls));      /* a new Capture choice */
     controls[GP100_NAM_CAPTURE] = 1.0f;
     assert(!gp100_nam_needs_reload(nam, controls));
-    gp100_nam_captures_changed();                        /* a slot was written */
+    gp100_nam_captures_changed();                        /* another slot was written: the block keeps playing */
+    assert(!gp100_nam_needs_reload(nam, controls));
+    rewrite_capture(file);
+    gp100_nam_captures_changed();                        /* its own slot was written */
     assert(gp100_nam_needs_reload(nam, controls));
     assert(gp100_nam_reset(nam, controls));
     assert(!gp100_nam_needs_reload(nam, controls));
+    rewrite_capture(file);
+    file[0] ^= 0xffu;                                    /* its own slot was deleted */
+    gp100_nam_captures_changed();
+    assert(gp100_nam_needs_reload(nam, controls));
+    assert(!gp100_nam_reset(nam, controls));
+    file[0] ^= 0xffu;                                    /* and written again: a block without a capture retries */
+    gp100_nam_captures_changed();
+    assert(gp100_nam_needs_reload(nam, controls));
+    assert(gp100_nam_reset(nam, controls));
+    assert(!gp100_nam_needs_reload(nam, controls));
+    free(nam);
+}
+
+/* A capture that passed the full check is not read again until a capture write (gp100_nam_captures_changed). */
+static void test_capture_check_after_write(void)
+{
+    const float controls[GP100_NAM_CONTROL_COUNT] = {1.0f, 0.0f, 0.0f};
+    uint8_t *file = (uint8_t *)(uintptr_t)test_capture(NULL);
+    gp100_nam_t *nam = new_nam(controls);
+    file[A2F_HEADER_BYTES + 100u] ^= 1u;                 /* the body changes, the checksum field does not */
+    assert(gp100_nam_reset(nam, controls));              /* nothing was written: the checked file is trusted */
+    gp100_nam_captures_changed();
+    assert(!gp100_nam_reset(nam, controls));             /* after a write the checksum is checked again */
+    file[A2F_HEADER_BYTES + 100u] ^= 1u;
+    gp100_nam_captures_changed();
+    assert(gp100_nam_reset(nam, controls));
     free(nam);
 }
 
@@ -374,5 +412,6 @@ int main(void)
     test_one_network();
     test_overload_guard();
     test_reload_triggers();
+    test_capture_check_after_write();
     return 0;
 }

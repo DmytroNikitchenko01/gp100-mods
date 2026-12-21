@@ -118,6 +118,9 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
 {
     float mono[GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES];
     size_t block_start;
+    float previous_level;
+    float level_change;
+    float inverse_frames;
 
     if (cabinet == NULL || !cabinet->configured ||
         !level_is_valid(level_parameter) ||
@@ -127,10 +130,25 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
         return false;
     }
 
+    previous_level = cabinet->level;
     update_level(cabinet, level_parameter);
-    if (!enabled || frame_count == 0u) {
+    if (!enabled) {
+        if (cabinet->running) {
+            /* Forget the signal from before the bypass. Switched on again, the
+             * FIR would otherwise replay its last 1024 samples (23 ms). */
+            gp100_partitioned_convolution_clear_history(&cabinet->convolution);
+            cabinet->running = false;
+        }
         return true;
     }
+    if (frame_count == 0u) {
+        return true;
+    }
+    cabinet->running = true;
+    /* A moving level ramps from the last call's level to this call's, sample
+     * by sample, instead of stepping at the start of each block. */
+    level_change = cabinet->level - previous_level;
+    inverse_frames = 1.0f / (float)frame_count;
 
     for (block_start = 0u; block_start < frame_count;
          block_start += GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES) {
@@ -146,12 +164,30 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
                 GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES)) {
             return false;
         }
+        if (level_change == 0.0f) {
+            for (frame = 0u;
+                 frame < GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES;
+                 ++frame) {
+                size_t sample = (block_start + frame) * 2u;
+                float output =
+                    mono[frame] * cabinet->level * GP100_CABINET_OUTPUT_SCALE;
+
+                interleaved_stereo[sample] = output;
+                interleaved_stereo[sample + 1u] = output;
+            }
+            continue;
+        }
         for (frame = 0u;
              frame < GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES;
              ++frame) {
             size_t sample = (block_start + frame) * 2u;
-            float output =
-                mono[frame] * cabinet->level * GP100_CABINET_OUTPUT_SCALE;
+            /* frames still to come in this call: 0 at the last, which gets
+             * exactly the new level */
+            float remaining =
+                (float)(frame_count - 1u - (block_start + frame));
+            float level = cabinet->level -
+                          level_change * (remaining * inverse_frames);
+            float output = mono[frame] * level * GP100_CABINET_OUTPUT_SCALE;
 
             interleaved_stereo[sample] = output;
             interleaved_stereo[sample + 1u] = output;
