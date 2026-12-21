@@ -240,6 +240,9 @@ bool gp100_tube_clipper_process(gp100_tube_clipper_t *effect,
     effect->treble_target = bass_treble_curve[treble];
     effect->volume = glide(effect->volume, effect->volume_target);
     if (!enabled) {
+        /* Off: Gain sits at its target, so switching on does not glide it in. Bass and Treble keep their old
+         * glide of 0.005 a block, which goes on while the drive is off. */
+        effect->gain = effect->gain_target;
         effect->bass = glide(effect->bass, effect->bass_target);
         effect->treble = glide(effect->treble, effect->treble_target);
         return true;

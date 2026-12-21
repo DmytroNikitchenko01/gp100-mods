@@ -12,7 +12,8 @@ int main(void)
         effect.volume != 0.0f ||
         !gp100_plustortion_process(&effect, 99u, 99u, audio, 1u, false) ||
         audio[0] != 0.125f || audio[1] != -0.25f ||
-        effect.volume != 0.0f) {
+        fabsf(effect.volume - 0.99f) > 1e-6f || /* off: VOL sits at its target */
+        !gp100_plustortion_reset(&effect, 50u, 50u)) {
         fprintf(stderr, "Plustortion control test failed\n");
         return 1;
     }

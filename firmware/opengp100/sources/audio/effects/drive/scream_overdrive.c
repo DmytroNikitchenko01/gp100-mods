@@ -169,7 +169,12 @@ bool gp100_scream_overdrive_process(
         effect->volume -= 0.005f;
         if (effect->volume < effect->volume_target) effect->volume = effect->volume_target;
     }
-    if (!enabled) return true;
+    if (!enabled) {
+        /* Off: the knobs sit at their targets, so switching on does not glide them in. */
+        effect->gain = gain_target;
+        effect->tone = tone_target;
+        return true;
+    }
     gain_filter = gain_coefficients(effect->gain, fat);
     tone_filter = tone_coefficients(effect->tone);
     for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {

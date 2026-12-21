@@ -143,8 +143,14 @@ bool gp100_green_overdrive_process(
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
     else if (effect->volume > effect->volume_target)
         effect->volume = fmaxf(effect->volume - 0.005f, effect->volume_target);
-    if (!enabled || frames == 0u) return true;
     const float tone_target = (float)tone * 0.01f;
+    if (!enabled) {
+        /* Off: the knobs sit at their targets, so switching on does not glide them in. */
+        effect->gain = gain_value;
+        effect->tone = tone_target;
+        return true;
+    }
+    if (frames == 0u) return true;
     green_coefficients_t gain_c = gain_coefficients(effect->gain);
     green_coefficients_t tone_c = tone_coefficients(effect->tone);
     for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {

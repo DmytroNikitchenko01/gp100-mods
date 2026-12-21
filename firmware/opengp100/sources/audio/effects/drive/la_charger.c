@@ -122,7 +122,12 @@ bool gp100_la_charger_process(gp100_la_charger_t *effect,
         tone_value + 0.038526412f,
         tone_value * -1.8960314f - 0.017027885f,
         tone_value * 0.89603144f - 0.01763367f};
-    if (!enabled) return true;
+    if (!enabled) {
+        /* Off: the knobs sit at their targets, so switching on does not glide them in. */
+        effect->gain = gain_target;
+        effect->volume = volume_target;
+        return true;
+    }
     volume_value = effect->volume;
     for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
         const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;

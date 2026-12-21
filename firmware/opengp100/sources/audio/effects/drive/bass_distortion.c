@@ -237,7 +237,13 @@ bool gp100_bass_distortion_process(
     effect->treble_target = factory_mix_tone[treble];
     effect->blend = glide(effect->blend, effect->blend_target, 0.005f);
     effect->volume = glide(effect->volume, effect->volume_target, 0.005f);
-    if (!enabled || frames == 0u) return true;
+    if (!enabled) {
+        /* Off: Bass and Treble sit at their targets, so switching on does not fade them in. */
+        effect->bass = bass_target;
+        effect->treble = effect->treble_target;
+        return true;
+    }
+    if (frames == 0u) return true;
 
     /* Gain latches at the start of the block. Bass and Treble glide 0.0001 a sample, and the tone filter
      * is redone only while one of them moves. */

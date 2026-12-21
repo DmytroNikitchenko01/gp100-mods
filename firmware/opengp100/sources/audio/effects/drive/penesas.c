@@ -297,6 +297,20 @@ bool gp100_penesas_reset(gp100_penesas_t *effect,
     return true;
 }
 
+/* Off: the knobs sit at their targets, so switching on does not fade them in. */
+static void settle_while_off(gp100_penesas_t *effect)
+{
+    if (effect->gain != effect->gain_target) {
+        effect->gain = effect->gain_target;
+        update_feedback_coefficients(effect);
+    }
+    if (effect->tone != effect->tone_target) {
+        effect->tone = effect->tone_target;
+        effect->tone_filter_coefficients = tone_coefficients(effect->tone, 1.0f);
+    }
+    effect->output_level = effect->output_level_target;
+}
+
 bool gp100_penesas_process(gp100_penesas_t *effect,
                                 uint8_t gain,
                                 uint8_t tone,
@@ -316,6 +330,9 @@ bool gp100_penesas_process(gp100_penesas_t *effect,
     effect->gain_target = control_curve(gain);
     effect->tone_target = control_curve(tone) * 0.99f + 0.01f;
     effect->output_level_target = (float)volume * 0.01f;
+    /* The loop keeps its own test of enabled: returning here instead measured +305 instructions per block
+     * with the drive on (GCC lays the loop out differently). */
+    if (!enabled) settle_while_off(effect);
     for (frame = 0u; frame < frame_count; ++frame) {
         float output;
         float next_gain;

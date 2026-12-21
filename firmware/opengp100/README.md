@@ -34,6 +34,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | Tube Clipper knob smoothing | `drive/tube_clipper.c` | Gain follows its target, Bass and Treble move in eight steps per block instead of one. Zip of Gain and Treble drops 8-9 dB; at rest bit-identical |
 | Penesas Tone and VOL glide | `drive/penesas.c` | Tone and VOL glide per sample like Gain; VOL is a gain after the output chain instead of the tone filter's numerator. Zip of VOL -27.4 -> -39.8 dB; at rest the output differs by rounding only (-74 dB) |
 | Bass Dist Bass glide | `drive/bass_distortion.c` | Bass glides with Treble instead of jumping once per block: zip of a fast Bass sweep -22.5 -> -40.3 dB; at rest bit-identical |
+| drive knobs while off | 14 drives in `audio/effects/drive/` | a knob turned while the drive is off is at its new value when the drive is switched on, instead of gliding over from the old one (Penesas VOL took 156 ms to come within 1 dB, Bass Dist Bass 154 ms). Bit-identical while the drive is on |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).

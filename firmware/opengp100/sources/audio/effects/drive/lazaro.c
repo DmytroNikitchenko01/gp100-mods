@@ -102,7 +102,13 @@ bool gp100_lazaro_process(gp100_lazaro_t *effect,
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
     else if (effect->volume > effect->volume_target)
         effect->volume = fmaxf(effect->volume - 0.005f, effect->volume_target);
-    if (!enabled) return true;
+    if (!enabled) {
+        /* Off: the knobs sit at their targets, so switching on does not glide them in. */
+        effect->drive = drive_target;
+        effect->blend = blend_target;
+        effect->tone_index = tone_target;
+        return true;
+    }
     blend = effect->blend;
     for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
         const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;

@@ -152,7 +152,12 @@ bool gp100_sm_distortion_process(gp100_sm_distortion_t *effect,
     tone_c = tone_coefficients(effect->tone);
     effect->volume_target = (float)volume * 0.01f;
     effect->volume = glide(effect->volume, effect->volume_target);
-    if (!enabled) return true;
+    if (!enabled) {
+        /* Off: the knobs sit at their targets, so switching on does not glide them in. */
+        effect->gain = gain_target;
+        effect->tone = tone_value;
+        return true;
+    }
     for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
         const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
         if (effect->gain != gain_target) {
