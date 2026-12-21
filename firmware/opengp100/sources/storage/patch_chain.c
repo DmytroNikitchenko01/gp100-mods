@@ -276,7 +276,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
     }
 #endif
     static const uint8_t pre_fx[] = {
-        3, 4, 8, 2, 4, 4, 3, 4, 4, 3, 3, 2,
+        3, 4, 8, 2, 4, 4, 3, 4, 4, 3, 4, 2,
         9, 8, 4, 2, [GP100_PRE_FX_LIMITTER] = 5, [GP100_PRE_FX_OCTB] = 4,
         [GP100_PRE_FX_BALLS] = 7, [GP100_PRE_FX_ENVELOPE] = 3,
         [GP100_PRE_FX_STUDIO_COMP] = 6,
