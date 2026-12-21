@@ -4,6 +4,9 @@
  * 1.4 MB of effect state with memset, and the SysEx handler copies the whole runtime twice per Editor knob move with
  * interrupts off. The bytes written are those of any memset and memcpy.
  *
+ * memcpy's parameters are deliberately not restrict: GCC then keeps each four loads ahead of the four stores, so a copy
+ * to a lower, overlapping address still works, as it did with newlib's byte loop.
+ *
  * Built with -fno-tree-loop-distribute-patterns (cmake/firmware.cmake) so that GCC cannot turn these loops back into
  * calls to memset or memcpy. */
 #include <stddef.h>
@@ -13,7 +16,7 @@
 typedef uint32_t gp100_mem_word_t __attribute__((__may_alias__));
 
 __attribute__((section(".ramfunc.memcpy")))
-void *memcpy(void *restrict destination, const void *restrict source, size_t count)
+void *memcpy(void *destination, const void *source, size_t count)
 {
     unsigned char *d = (unsigned char *)destination;
     const unsigned char *s = (const unsigned char *)source;
