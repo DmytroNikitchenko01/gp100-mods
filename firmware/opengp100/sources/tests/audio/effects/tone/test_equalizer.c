@@ -293,6 +293,49 @@ static int test_stereo_to_dual_mono_keeps_right_ringing(void)
     return 0;
 }
 
+/* Knobs moved while the EQ is off are in place when it comes on: nothing
+ * glides in (band gain, level), also a glide that was under way. */
+static int test_knobs_moved_while_off_apply_at_once(void)
+{
+    static gp100_equalizer_t equalizer;
+    float parameters[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f};
+    float audio[128];
+    int block;
+
+    memset(audio, 0, sizeof(audio));
+    if (!gp100_equalizer_reset(&equalizer, GP100_EQUALIZER_1, parameters)) {
+        return 1;
+    }
+    parameters[1] = -40.0f; /* moved while on: starts to glide */
+    if (!gp100_equalizer_process(&equalizer, parameters, audio, 64u, true) ||
+        equalizer.bands[1].amplitude == equalizer.bands[1].amplitude_target) {
+        return 2;
+    }
+    parameters[0] = 50.0f; /* moved while off */
+    parameters[5] = 80.0f;
+    for (block = 0; block < 2; ++block) {
+        if (!gp100_equalizer_process(&equalizer, parameters, audio, 64u,
+                                     false)) {
+            return 3;
+        }
+    }
+    if (equalizer.level != 80.0f * 0.01f ||
+        equalizer.bands[0].amplitude != equalizer.bands[0].amplitude_target ||
+        equalizer.bands[1].amplitude != equalizer.bands[1].amplitude_target ||
+        !close_enough(equalizer.bands[0].amplitude_target,
+                      powf(10.0f, 12.0f / 40.0f), 1e-6f)) {
+        return 4;
+    }
+    /* on again: the first block runs at the new settings, no ramp */
+    audio[0] = audio[1] = 0.5f;
+    if (!gp100_equalizer_process(&equalizer, parameters, audio, 1u, true) ||
+        equalizer.level != 80.0f * 0.01f ||
+        equalizer.bands[0].amplitude != equalizer.bands[0].amplitude_target) {
+        return 5;
+    }
+    return 0;
+}
+
 int main(void)
 {
     int result = test_eq1_flat_response_and_level_slew();
@@ -315,6 +358,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "stereo to dual mono test failed: %d\n", result);
         return 70 + result;
+    }
+    result = test_knobs_moved_while_off_apply_at_once();
+    if (result != 0) {
+        fprintf(stderr, "knobs moved while off test failed: %d\n", result);
+        return 80 + result;
     }
     result = test_eq2_layout();
     if (result != 0) {

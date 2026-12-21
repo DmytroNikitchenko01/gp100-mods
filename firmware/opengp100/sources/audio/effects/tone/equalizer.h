@@ -58,7 +58,8 @@ bool gp100_equalizer_reset(
  * modules do; after a stereo effect each channel is filtered on its own,
  * and for 0.74 s more once the input is dual mono again, while the right
  * channel's own signal dies away. A knob change glides: band gains over
- * about 15 ms, the level over about 40 ms.
+ * about 15 ms, the level over about 40 ms. While off (enabled false) a
+ * knob change applies at once, so nothing glides in when it comes on.
  */
 bool gp100_equalizer_process(
     gp100_equalizer_t *equalizer,
