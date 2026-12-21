@@ -19,6 +19,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | playing is not editing | `app/firmware_runtime.c`, `protocol/midi/midi_cc_runtime.[ch]`, `app/application.c` | footswitch bypass, expression toe switch, tap tempo (and their MIDI controls) do not mark the preset as unsaved |
 | recovery over USB | `app/main.c`, `app/application.c`, `board/flash_storage.[ch]` | on a bootloader or recovery image he does not recognise, enter recovery like Valeton's V2.1 does (erase the device record, reset) instead of refusing; the record is readable whenever it has the expected form |
 | presets and reorder | `app/application.c` | an imported preset (or the starter) belongs to its stored slot, so it moves with a reorder, and the reorder and Save screens show its name |
+| preset change: sound first, screen second | `app/application.c`, `audio/engine/audio_binding.[ch]` | a redraw requested while a preset change is pending waits until the new chain is prepared (at most 100 ms): the full-frame SPI transfer (32.8 ms, blocking) no longer runs while the output is silent, so a preset change is about 27 ms shorter |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).

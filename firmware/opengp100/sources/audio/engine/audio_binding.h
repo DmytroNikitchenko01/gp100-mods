@@ -64,6 +64,9 @@ bool GP100_AudioBindingRecallPreset(
 /* Load a queued patch from the foreground once the audio fade completes. */
 bool GP100_AudioBindingService(void);
 
+/* True from the moment a patch is queued until GP100_AudioBindingService has prepared it. */
+bool GP100_AudioBindingPatchPending(void);
+
 /* Mark a rewritten factory/user cabinet record stale. If it is active, the
  * next audio block reloads it through the bounded FlexSPI asset reader. */
 bool GP100_AudioBindingInvalidateCabinet(uint16_t cabinetIndex);
