@@ -88,6 +88,28 @@ def check_a2(m):
 
 
 
+# ---- what the pedal's kernel plays (firmware t3k/nam_a2lite.c) ----
+# Its layer layout is compiled in, not read from the capture file: only the weights travel. So a capture whose weight
+# count happens to match but whose layers differ would load and play wrongly; it is refused here instead.
+PEDAL_CHANNELS = 3
+PEDAL_KERNELS = (6,) * 14 + (15, 15) + (6,) * 7
+PEDAL_DILATIONS = (1, 3, 7, 17, 41, 101, 239) * 2 + (1, 13) + (1, 3, 7, 17, 41, 101, 239)
+PEDAL_HEAD_KERNEL = 16
+PEDAL_SLOPE = 0.01
+
+
+def check_pedal_layout(a):
+    """check_a2's description of a capture -> the same, or ValueError when the pedal's kernel cannot play it."""
+    if a['C'] != PEDAL_CHANNELS:
+        raise ValueError(f"The pedal plays A2-Lite captures ({PEDAL_CHANNELS} channels); this one has {a['C']}")
+    if tuple(a['K']) != PEDAL_KERNELS or tuple(a['D']) != PEDAL_DILATIONS or a['KH'] != PEDAL_HEAD_KERNEL:
+        raise ValueError("This capture's layers are not laid out like A2-Lite (kernel sizes or dilations differ), "
+                         "so the pedal cannot play it")
+    if abs(a['slope'] - PEDAL_SLOPE) > 1e-9:
+        raise ValueError(f"The pedal plays LeakyReLU with slope {PEDAL_SLOPE}; this capture uses {a['slope']}")
+    return a
+
+
 # ---- float model and ranges (a2q_export.py) ----
 def unpack(a):
     C, w = a['C'], np.asarray(a['w'], np.float64)
@@ -234,7 +256,7 @@ def convert_nam(data: bytes | str | dict, name: str) -> bytes:
     if arch not in ("WaveNet", "SlimmableContainer"):
         raise ValueError(f"Only WaveNet captures work on the pedal, this one is {arch!r} (LSTM and older kinds do not fit)")
     try:
-        m = unpack(check_a2(pick_wavenet(nam, 3)))
+        m = unpack(check_pedal_layout(check_a2(pick_wavenet(nam, 3))))
     except (KeyError, TypeError, IndexError, AssertionError) as error:
         raise ValueError("Only A2 captures work (the small A2-Lite part is what the pedal plays); this file has another layout") from error
     g = calibration_gain(nam)
