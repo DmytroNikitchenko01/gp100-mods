@@ -315,7 +315,8 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
 
     set_comp4_targets(compressor, sustain, attack, output, clip);
     /* ATTACK only sets the two smoothing coefficients (two expf each time). While it slews they follow it once per
-     * block, at the value it reaches at the block's end, instead of every frame. */
+     * block, at the value it reaches at the block's end, instead of every frame; also while off, so that they are
+     * right when the compressor comes on. */
     if (compressor->attack != compressor->attack_target) {
         const float previous_attack = compressor->attack;
 
@@ -323,10 +324,11 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
             compressor->attack = move_toward(
                 compressor->attack, compressor->attack_target);
         }
-        if (enabled && compressor->attack != previous_attack) {
+        if (compressor->attack != previous_attack) {
             configure_comp4_attack(compressor);
         }
     }
+    const float clip_before = compressor->clip;
     for (frame = 0u; frame < frame_count; ++frame) {
         /*
          * The package tests current != target before refreshing derived
@@ -390,6 +392,10 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
         output_sample *= compressor->sustain * 10.0f + 1.0f;
         interleaved_stereo[frame * 2u] = output_sample;
         interleaved_stereo[frame * 2u + 1u] = output_sample;
+    }
+    if (!enabled && compressor->clip != clip_before) {
+        /* off: CLIP's pre-filter follows once per block, so it is right when the compressor comes on */
+        configure_comp4_prefilter(compressor);
     }
     return true;
 }
