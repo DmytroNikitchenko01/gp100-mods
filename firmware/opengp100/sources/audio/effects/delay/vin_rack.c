@@ -259,12 +259,13 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
         }
         if (echo->hold_counter >= 2u) {
             echo->hold_counter = 0u;
-            echo->held_sample[0] = filtered[0];
-            echo->held_sample[1] = filtered[1];
+            /* Quantized here, once per held value, not on every frame. */
+            echo->held_sample[0] = quantize(filtered[0]);
+            echo->held_sample[1] = quantize(filtered[1]);
         }
         echo->hold_counter++;
         for (channel = 0u; channel < 2u; ++channel) {
-            float wet = quantize(echo->held_sample[channel]);
+            float wet = echo->held_sample[channel];
             audio[frame * 2u + channel] =
                 mix_sample(input[channel], wet, echo->current_mix,
                            enabled, trail);
