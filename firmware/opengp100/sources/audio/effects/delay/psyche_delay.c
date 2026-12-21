@@ -1,6 +1,7 @@
 #include "psyche_delay.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 #define SAMPLE_RATE 44100.0f
@@ -140,7 +141,9 @@ bool gp100_psyche_delay_reset(gp100_psyche_delay_t *d,
     if (d == NULL || !params_valid(p)) {
         return false;
     }
-    memset(d, 0, sizeof(*d));
+    /* The line is not cleared here: like every delay, Psyche gets its state cleared before it is bound
+     * (GP100_AudioBindingPrepareEffects), and clearing its 1.4 MB again doubled a preset change's work. */
+    memset(d, 0, offsetof(gp100_psyche_delay_t, line));
     derive(d, p, true);
     memcpy(d->current, d->target, sizeof(d->current));
     d->amplitude[0] = d->amplitude[1] = 0.5f;

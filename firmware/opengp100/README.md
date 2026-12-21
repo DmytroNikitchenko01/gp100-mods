@@ -21,6 +21,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | presets and reorder | `app/application.c` | an imported preset (or the starter) belongs to its stored slot, so it moves with a reorder, and the reorder and Save screens show its name |
 | preset change: sound first, screen second | `app/application.c`, `audio/engine/audio_binding.[ch]` | a redraw requested while a preset change is pending waits until the new chain is prepared (at most 100 ms): the full-frame SPI transfer (32.8 ms, blocking) no longer runs while the output is silent, so a preset change is about 27 ms shorter |
 | reverb state cleared once | `audio/effects/effect_processor.c` | `reset_reverb` cleared the reverb state that `gp100_reverb_fdn_reset` clears again right after: a preset change with a reverb prepares in 0.54 M fewer instructions (emulator count) |
+| Psyche line cleared once | `audio/effects/delay/psyche_delay.c` | the Psyche reset cleared its 1.4 MB line again after the binding had cleared the state; it clears only its header now, like the other delays: a preset change to a chain with Psyche prepares in 5.6 M fewer instructions (emulator count) |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).
