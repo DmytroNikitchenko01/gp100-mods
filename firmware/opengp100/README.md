@@ -23,6 +23,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | drums cost nothing while off | `audio/engine/audio_binding.c` | once the player is stopped with no voice left, the binding skips the drum render (16 voices, 16 block clears, the gain loop) and steps the gain as it would: same output; the empty chain costs 41.9 k instead of 54.7 k instructions per block (emulator count) |
 | an empty looper costs nothing | `audio/engine/audio_binding.c` | while the looper is empty, idle and has nothing pending, the binding skips its conversion, copy and frame loop (the wet signal is zero): same output; the empty chain costs 34.8 k instead of 41.9 k instructions per block (emulator count) |
 | looper levels without a 64-bit division | `looper/looper_engine.c` | the record and playback levels divided a 64-bit product by 100 with a library call for every sample; it is a 32-bit division (a multiply) when the product fits, which a 24-bit sample always does: same result; recording and playing cost 6.3 k fewer instructions per block (emulator count) |
+| table-driven CRC-32 | `storage/preset_record.c` | `gp100_crc32` looks up a 1 KB table instead of eight shift-and-xor steps per byte: same CRCs (host test); an Editor knob move (SET_PARAM, interrupts off) takes 24.1 k instead of 56.8 k instructions (emulator count) |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).

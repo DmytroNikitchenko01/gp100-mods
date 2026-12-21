@@ -259,6 +259,7 @@ add_test(NAME stock_usb_update_protocol
         "${CMAKE_CURRENT_SOURCE_DIR}/storage/test_stock_usb_update.py")
 gp100_add_test(device_identity storage/test_device_identity.c)
 gp100_add_test(preset_record storage/test_preset_record.c "${GP100_FACTORY_FLASH_DUMP}")
+gp100_add_test(crc32 storage/test_crc32.c)
 gp100_add_test(settings_record storage/test_settings_record.c "${GP100_FACTORY_FLASH_DUMP}")
 gp100_add_test(genre_record storage/test_genre_record.c "${GP100_FACTORY_FLASH_DUMP}")
 gp100_add_test(preset_normalize storage/test_preset_normalize.c "${GP100_FACTORY_FLASH_DUMP}")
