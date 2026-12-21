@@ -8,21 +8,26 @@ int main(void)
 {
     float audio[2] = {0.25f, -0.5f};
     float impulse[64u * 2u];
+    float held[128u * 2u]; /* frames 1408 .. 1535 */
     size_t block;
 
+    /* FdBk 50 and Time 20 ms start there (the stock seeds were swapped:
+     * delay 50 ms and feedback 0.2, then a glide). */
     if (!gp100_vin_rack_reset(&state, 20u, 50u, 20.0f,
                                     50u, 50u, false, true) ||
         state.mod_direction[0] != 1.0f ||
         state.mod_direction[1] != -1.0f ||
-        state.current_delay_samples != 2205.0f ||
-        fabsf(state.current_feedback - 0.2f) > 0.000001f ||
+        state.current_delay_samples != 882.0f ||
+        state.target_delay_samples != 882.0f ||
+        state.current_feedback != 0.5f ||
+        state.target_feedback != 0.5f ||
         !gp100_vin_rack_process(&state, 99u, 99u, 20.0f,
                                      99u, 99u, false, true, 500u,
                                      audio, 1u, true) ||
-        !(state.current_delay_samples < 2205.0f) ||
+        state.current_delay_samples != 882.0f ||
         !(state.current_mod > 0.98f) ||
         !(state.current_mix > 0.2f) ||
-        !(state.current_feedback > 0.2f) ||
+        !(state.current_feedback > 0.5f) ||
         !(state.current_tone > 0.5f)) {
         return 1;
     }
@@ -47,16 +52,25 @@ int main(void)
             return 3;
         }
         for (sample = 0u; sample < 64u * 2u; ++sample) {
-            if (!isfinite(impulse[sample])) {
+            const size_t frame = block * 64u + sample / 2u;
+
+            if (!isfinite(impulse[sample]) ||
+                (block != 0u && frame < 1432u && impulse[sample] != 0.0f)) {
                 return 3;
             }
         }
+        if (block == 22u || block == 23u) {
+            for (sample = 0u; sample < 64u * 2u; ++sample) {
+                held[(block - 22u) * 128u + sample] = impulse[sample];
+            }
+        }
     }
-    /* Stereo echoes and sample holds at factory frames 2116 and 2162. */
-    if (fabsf(impulse[4u * 2u] - 0.035750918f) > 0.000001f ||
-        impulse[4u * 2u] != impulse[5u * 2u] ||
-        fabsf(impulse[50u * 2u + 1u] - -0.017973138f) > 0.000001f ||
-        impulse[50u * 2u + 1u] != impulse[51u * 2u + 1u]) {
+    /* Stereo echoes and sample holds after Time 29 ms plus the modulation
+     * line (144 + 10 samples left, + 64.6 right): frames 1434 and 1488. */
+    if (fabsf(held[(1434u - 1408u) * 2u] - 0.035946276f) > 0.000001f ||
+        held[(1434u - 1408u) * 2u] != held[(1435u - 1408u) * 2u] ||
+        fabsf(held[(1488u - 1408u) * 2u + 1u] - -0.0220757034f) > 0.000001f ||
+        held[(1488u - 1408u) * 2u + 1u] != held[(1489u - 1408u) * 2u + 1u]) {
         return 4;
     }
 

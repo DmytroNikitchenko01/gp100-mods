@@ -151,16 +151,16 @@ bool gp100_vin_rack_reset(gp100_vin_rack_t *echo,
     }
     memset(echo, 0, offsetof(gp100_vin_rack_t, delay_line));
     echo->target_mix = echo->current_mix = (float)mix * 0.01f;
-    echo->target_feedback = (float)feedback * 0.01f;
-    /* The package initializer loads Time and FdBk in the opposite order
-     * from its process callback. The first blocks glide from these seeds. */
-    echo->current_feedback = time * 0.01f;
+    /* FdBk and Time start at their knob values. (The stock initializer
+     * seeded them swapped, FdBk from Time / 100 and the delay from FdBk in
+     * ms, and the first blocks glided from there: up to 5x feedback.) */
+    echo->target_feedback = echo->current_feedback = (float)feedback * 0.01f;
     echo->current_mod = (float)modulation * 0.01f;
     echo->target_tone = echo->current_tone = (float)tone * 0.01f;
     /* In Sync the tempo is not known here: the first block sets the time. */
     echo->current_delay_samples = tempo_sync ? 0.0f :
-        gp100_effect_delay_samples(feedback, tempo_sync, 1u);
-    echo->target_delay_samples = gp100_effect_delay_samples((uint32_t)time, tempo_sync, 1u);
+        gp100_effect_delay_samples((uint32_t)time, tempo_sync, 1u);
+    echo->target_delay_samples = echo->current_delay_samples;
     reset_modulation(echo);
     update_tone(echo);
     echo->tempo_sync = tempo_sync;
