@@ -26,14 +26,70 @@ static inline float kernel(float x)
     return 0.0f;
 }
 
+/* The kernel's three pieces, as in kernel(). */
+static inline float kernel0(float x)
+{
+    return (x * 1.3333334f - 2.3333332f) * x * x + 1.0f;
+}
+
+static inline float kernel1(float x)
+{
+    return ((3.0f - x * 0.5833333f) * x - 4.9166665f) * x + 2.5f;
+}
+
+static inline float kernel2(float x)
+{
+    return ((x * 0.083333336f - 0.6666667f) * x + 1.75f) * x - 1.5f;
+}
+
 /* Signal at a fractional distance from the head, with the kernel stretched
- * when the head moves faster than real time so that it does not alias. */
+ * when the head moves faster than real time so that it does not alias.
+ * Away from the ends of the line no tap wraps, and x only grows along each
+ * side, so each kernel piece covers one run of taps: the same taps in the
+ * same order as calling kernel() per tap. */
 static float read_head(const gp100_psyche_delay_t *d, uint32_t base,
                        float frac, float scale, unsigned channel)
 {
     float acc = 0.0f;
     float x = frac * scale;
 
+    if (base >= READ_REACH && base + READ_REACH < FRAMES) {
+        const float *ahead = &d->line[base + 1u][channel];
+        const float *behind = &d->line[base][channel];
+
+        while (x < 1.0f) {
+            acc += kernel0(x) * *ahead;
+            ahead += 2;
+            x += scale;
+        }
+        while (x < 2.0f) {
+            acc += kernel1(x) * *ahead;
+            ahead += 2;
+            x += scale;
+        }
+        while (x < 3.0f) {
+            acc += kernel2(x) * *ahead;
+            ahead += 2;
+            x += scale;
+        }
+        x = (1.0f - frac) * scale;
+        while (x < 1.0f) {
+            acc += kernel0(x) * *behind;
+            behind -= 2;
+            x += scale;
+        }
+        while (x < 2.0f) {
+            acc += kernel1(x) * *behind;
+            behind -= 2;
+            x += scale;
+        }
+        while (x < 3.0f) {
+            acc += kernel2(x) * *behind;
+            behind -= 2;
+            x += scale;
+        }
+        return acc * scale;
+    }
     if (x < 3.0f) {
         uint32_t index = base;
         do {
