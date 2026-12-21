@@ -86,7 +86,7 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
                                   bool tempo_sync,
                                   uint8_t bias,
                                   uint16_t tempo_period_ms,
-                                  float *interleaved_stereo,
+                                  float *restrict interleaved_stereo,
                                   size_t frame_count,
                                   bool enabled)
 {

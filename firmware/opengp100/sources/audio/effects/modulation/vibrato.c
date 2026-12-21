@@ -231,7 +231,7 @@ bool gp100_vibrato_process(gp100_vibrato_t *vibrato,
                                 float rate,
                                 bool tempo_sync,
                                 uint16_t tempo_period_ms,
-                                float *interleaved_stereo,
+                                float *restrict interleaved_stereo,
                                 size_t frame_count,
                                 bool enabled)
 {

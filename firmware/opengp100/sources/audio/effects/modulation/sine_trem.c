@@ -83,7 +83,7 @@ bool gp100_sine_trem_process(gp100_sine_trem_t *tremolo,
                                   uint8_t level,
                                   bool tempo_sync,
                                   uint16_t tempo_period_ms,
-                                  float *interleaved_stereo,
+                                  float *restrict interleaved_stereo,
                                   size_t frame_count,
                                   bool enabled)
 {

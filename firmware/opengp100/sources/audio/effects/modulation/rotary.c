@@ -208,7 +208,7 @@ static float read_line(const float *line, uint32_t newest, float delay)
 }
 
 void gp100_rotary_process(gp100_rotary_t *r, const gp100_rotary_params_t *p,
-                          float *audio, size_t frames, bool enabled)
+                          float *restrict audio, size_t frames, bool enabled)
 {
     if (!enabled) {
         return;

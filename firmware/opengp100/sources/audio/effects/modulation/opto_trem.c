@@ -71,7 +71,7 @@ bool gp100_opto_trem_process(gp100_opto_trem_t *tremolo,
                                   float rate,
                                   bool tempo_sync,
                                   uint16_t tempo_period_ms,
-                                  float *interleaved_stereo,
+                                  float *restrict interleaved_stereo,
                                   size_t frame_count,
                                   bool enabled)
 {

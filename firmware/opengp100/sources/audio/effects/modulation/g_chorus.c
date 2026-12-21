@@ -240,7 +240,7 @@ bool gp100_g_chorus_process(gp100_g_chorus_t *chorus,
                                  uint8_t tone,
                                  bool tempo_sync,
                                  uint16_t tempo_period_ms,
-                                 float *interleaved_stereo,
+                                 float *restrict interleaved_stereo,
                                  size_t frame_count,
                                  bool enabled)
 {

@@ -144,7 +144,7 @@ bool gp100_vibe_process(gp100_vibe_t *vibe,
                              float rate,
                              bool tempo_sync,
                              uint16_t tempo_period_ms,
-                             float *interleaved_stereo,
+                             float *restrict interleaved_stereo,
                              size_t frame_count,
                              bool enabled)
 {
