@@ -180,11 +180,11 @@ static float nonlinear_stage(gp100_bog_bluev_amplifier_t *a, float input)
     point[1] = point[0] + step;
     point[2] = point[0] + 2.f * step;
     point[3] = input;
-    memmove(&a->fir_history[4], a->fir_history, 36 * sizeof(float));
     for (i = 0; i < 4; ++i)
-        a->fir_history[i] = shape(point[3 - i]);
+        point[i] = shape(point[i]);
+    const float *const h = gp100_fir40_push_four(&a->fir_history, point);
     for (i = 0; i < 40; ++i)
-        output += a->fir_history[i] * fir[i];
+        output += h[i] * fir[i];
     a->previous_nonlinear_input = input;
     return output;
 }

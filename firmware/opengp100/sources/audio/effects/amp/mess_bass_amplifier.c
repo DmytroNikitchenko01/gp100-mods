@@ -90,14 +90,15 @@ static float saturate(float x)
 }
 static float nonlinear(gp100_mess_bass_amplifier_t *a, float x)
 {
-    float step = (x - a->previous) / 3.f, y = 0;
+    float step = (x - a->previous) / 3.f, y = 0, s[4];
+    const float *h;
     size_t i;
-    memmove(&a->nonlinear_history[4], a->nonlinear_history, 36 * sizeof(float));
     for (i = 0; i < 4; i++)
-        a->nonlinear_history[3 - i] = saturate(a->previous + step * i);
+        s[i] = saturate(a->previous + step * i);
     a->previous = x;
+    h = gp100_fir40_push_four(&a->nonlinear_history, s);
     for (i = 0; i < 40; i++)
-        y += a->nonlinear_history[i] * fir[i];
+        y += h[i] * fir[i];
     return y;
 }
 static bool valid(uint8_t v, uint8_t o, uint8_t b, uint8_t m, uint8_t t)

@@ -72,11 +72,11 @@ static float power_stage(gp100_bad_kt_cl_amplifier_t *a, float x)
     p[1] = p[0] + d;
     p[2] = p[0] + 2.f * d;
     p[3] = x;
-    memmove(&a->fir_history[4], a->fir_history, 36u * sizeof(float));
     for (i = 0; i < 4u; ++i)
-        a->fir_history[i] = shape(p[3u - i]);
+        p[i] = shape(p[i]);
+    const float *const h = gp100_fir40_push_four(&a->fir_history, p);
     for (i = 0; i < 40u; ++i)
-        y += a->fir_history[i] * fir[i];
+        y += h[i] * fir[i];
     a->previous_nonlinear_input = x;
     return y;
 }

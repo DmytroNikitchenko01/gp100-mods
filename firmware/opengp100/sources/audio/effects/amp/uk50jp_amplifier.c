@@ -138,17 +138,17 @@ static float nonlinear_stage(gp100_uk50jp_amplifier_t *amplifier,
     phase[1] = phase[0] + delta;
     phase[2] = phase[0] + delta * 2.f;
     phase[3] = input;
-    memmove(&amplifier->fir_history[stage_index][4],
-            amplifier->fir_history[stage_index], 36 * sizeof(float));
     for (i = 0; i < 4; ++i)
     {
-        amplifier->fir_history[stage_index][i] =
-            first_stage ? exponential_shape(phase[3 - i], .3f, 50.f)
-                        : power_shape(phase[3 - i]);
+        phase[i] =
+            first_stage ? exponential_shape(phase[i], .3f, 50.f)
+                        : power_shape(phase[i]);
     }
+    const float *const h = gp100_fir40_push_four(
+        &amplifier->fir_history[stage_index], phase);
     for (i = 0; i < 40; ++i)
     {
-        output += amplifier->fir_history[stage_index][i] * fir[i];
+        output += h[i] * fir[i];
     }
     amplifier->previous_nonlinear_input[stage_index] = input;
     return first_stage ? output * .02f : output;

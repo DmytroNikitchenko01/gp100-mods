@@ -134,11 +134,11 @@ static float power_stage(gp100_knights_od_amplifier_t *a, float input)
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.f;
     point[3] = input;
-    memmove(&a->fir_history[4], a->fir_history, 36u * sizeof(float));
     for (i = 0u; i < 4u; ++i)
-        a->fir_history[i] = nonlinear(point[3u - i]);
+        point[i] = nonlinear(point[i]);
+    const float *const h = gp100_fir40_push_four(&a->fir_history, point);
     for (i = 0u; i < 40u; ++i)
-        output += a->fir_history[i] * reconstruction_fir[i];
+        output += h[i] * reconstruction_fir[i];
     a->previous_nonlinear_input = input;
     return output;
 }

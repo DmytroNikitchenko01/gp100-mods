@@ -101,7 +101,7 @@ static float nonlinear_stage(gp100_supdual_od_channel_t *channel,
     };
 
     channel->previous_nonlinear_input = input;
-    return gp100_decimate_four(channel->fir_history, shaped);
+    return gp100_decimate_four_ring(&channel->fir_history, shaped);
 }
 
 static float process_channel(gp100_supdual_od_channel_t *channel,

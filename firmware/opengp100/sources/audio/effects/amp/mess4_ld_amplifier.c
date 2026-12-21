@@ -146,11 +146,11 @@ static float stage(gp100_mess4_ld_amplifier_t *a, float x)
     p[1] = p[0] + d;
     p[2] = p[0] + 2 * d;
     p[3] = x;
-    memmove(&a->fir_history[4], a->fir_history, 36 * sizeof(float));
     for (i = 0; i < 4; i++)
-        a->fir_history[i] = shape(p[3 - i]);
+        p[i] = shape(p[i]);
+    const float *const h = gp100_fir40_push_four(&a->fir_history, p);
     for (i = 0; i < 40; i++)
-        y += a->fir_history[i] * fir[i];
+        y += h[i] * fir[i];
     a->previous_nonlinear_input = x;
     return y;
 }

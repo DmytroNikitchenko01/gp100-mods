@@ -129,7 +129,7 @@ static float nonlinear_stage(gp100_dark_twin_amplifier_t *amplifier,
     for (size_t i = 0u; i < 4u; ++i)
         points[i] = shaped_sample(points[i], drive) * normalization;
     amplifier->previous_nonlinear_input = input;
-    return gp100_decimate_four(amplifier->fir_history, points);
+    return gp100_decimate_four_ring(&amplifier->fir_history, points);
 }
 
 bool gp100_dark_twin_amplifier_reset(

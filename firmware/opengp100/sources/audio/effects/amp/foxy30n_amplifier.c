@@ -130,19 +130,23 @@ static float nonlinear_stage(gp100_foxy30n_amplifier_t *amplifier,
     float step = (input - amplifier->previous_nonlinear_input) / 3.f;
     float point[4];
     float output = 0.f;
+    const float *h =
+        &amplifier->fir_history.data[amplifier->fir_history.position];
     size_t i;
     point[0] = amplifier->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.f;
     point[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
-    for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * amplifier->fir_history[i];
-    amplifier->fir_history[0] = shaped_sample(point[3], drive) * normalization;
-    amplifier->fir_history[1] = shaped_sample(point[2], drive) * normalization;
-    amplifier->fir_history[2] = shaped_sample(point[1], drive) * normalization;
-    amplifier->fir_history[3] = shaped_sample(point[0], drive) * normalization;
+    /* The sum runs before this sample's values are stored: it reads the
+     * previous newest four twice and not the oldest four, as the shifted
+     * history did. */
+    for (i = 0u; i < 4u; ++i)
+        output += reconstruction_fir[i] * h[i];
+    for (; i < 40u; ++i)
+        output += reconstruction_fir[i] * h[i - 4u];
+    for (i = 0u; i < 4u; ++i)
+        point[i] = shaped_sample(point[i], drive) * normalization;
+    gp100_fir40_push_four(&amplifier->fir_history, point);
     amplifier->previous_nonlinear_input = input;
     return output;
 }

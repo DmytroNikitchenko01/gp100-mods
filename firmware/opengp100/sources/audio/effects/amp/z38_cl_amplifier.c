@@ -109,12 +109,12 @@ static float power_stage(gp100_z38_cl_amplifier_t *amplifier, float input)
     points[1] = points[0] + step;
     points[2] = points[0] + step * 2.f;
     points[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
     for (i = 0u; i < 4u; ++i)
-        amplifier->fir_history[i] = nonlinear(points[3u - i]);
+        points[i] = nonlinear(points[i]);
+    const float *const h =
+        gp100_fir40_push_four(&amplifier->fir_history, points);
     for (i = 0u; i < 40u; ++i)
-        output += amplifier->fir_history[i] * reconstruction_fir[i];
+        output += h[i] * reconstruction_fir[i];
     amplifier->previous_nonlinear_input = input;
     return output;
 }

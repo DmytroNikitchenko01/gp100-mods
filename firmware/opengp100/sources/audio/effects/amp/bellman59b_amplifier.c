@@ -142,22 +142,28 @@ static float nonlinear_stage(gp100_bellman59b_amplifier_t *amplifier,
     float step = (input - amplifier->previous_nonlinear_input) / 3.0f;
     float point[4];
     float output = 0.0f;
+    const float *h =
+        &amplifier->fir_history.data[amplifier->fir_history.position];
     size_t i;
     point[0] = amplifier->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.0f;
     point[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
-    for (i = 0u; i < 40u; ++i)
-        output += amplifier->fir_history[i] * reconstruction_fir[i];
+    /* The sum runs before this sample's values are stored: it reads the
+     * previous newest four twice and not the oldest four, as the shifted
+     * history did. */
+    for (i = 0u; i < 4u; ++i)
+        output += h[i] * reconstruction_fir[i];
+    for (; i < 40u; ++i)
+        output += h[i - 4u] * reconstruction_fir[i];
     for (i = 0u; i < 4u; ++i)
     {
-        float sample = point[3u - i];
-        amplifier->fir_history[i] =
+        float sample = point[i];
+        point[i] =
             copysignf(.15f * (1.0f - expf(-drive * fabsf(sample))), sample) *
             normalization;
     }
+    gp100_fir40_push_four(&amplifier->fir_history, point);
     amplifier->previous_nonlinear_input = input;
     return output;
 }

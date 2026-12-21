@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_tweedy_filter
 {
     float x1, x2;
@@ -18,7 +20,7 @@ typedef struct gp100_tweedy_amplifier
     gp100_tweedy_filter_t drive_filter;
     gp100_tweedy_filter_t output_filter;
     gp100_tweedy_filter_t envelope_filter;
-    float fir_history[40];
+    gp100_fir40_ring_t fir_history;
     float previous_nonlinear_input;
     float gain, gain_target;
     float tone, tone_target;

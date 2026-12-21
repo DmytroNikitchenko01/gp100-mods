@@ -123,20 +123,20 @@ static float nonlinear_stage(gp100_bellman59n_amplifier_t *amplifier,
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), 0.1f);
     float step = (input - amplifier->previous_nonlinear_input) / 3.0f;
     float output = 0.0f;
+    float shaped[4];
+    const float *h;
     size_t i;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
     for (i = 0u; i < 4u; ++i)
     {
         float point = amplifier->previous_nonlinear_input + step * (float)i;
-        float shaped =
+        shaped[i] =
             copysignf(0.15f * (1.0f - expf(-drive * fabsf(point))), point) *
             normalization;
-        amplifier->fir_history[3u - i] = shaped;
     }
     amplifier->previous_nonlinear_input = input;
+    h = gp100_fir40_push_four(&amplifier->fir_history, shaped);
     for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * amplifier->fir_history[i];
+        output += reconstruction_fir[i] * h[i];
     return output;
 }
 

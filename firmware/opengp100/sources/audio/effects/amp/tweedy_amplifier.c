@@ -83,6 +83,7 @@ static float nonlinear_stage(gp100_tweedy_amplifier_t *amplifier,
     float step = (input - amplifier->previous_nonlinear_input) / 3.0f;
     float samples[4];
     float output = 0.0f;
+    const float *h;
     size_t i;
     for (i = 0u; i < 4u; ++i)
     {
@@ -90,12 +91,9 @@ static float nonlinear_stage(gp100_tweedy_amplifier_t *amplifier,
         samples[i] = shaped_sample(point, drive, amplitude) * normalization;
     }
     amplifier->previous_nonlinear_input = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
-    for (i = 0u; i < 4u; ++i)
-        amplifier->fir_history[i] = samples[3u - i];
+    h = gp100_fir40_push_four(&amplifier->fir_history, samples);
     for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * amplifier->fir_history[i];
+        output += reconstruction_fir[i] * h[i];
     return output;
 }
 

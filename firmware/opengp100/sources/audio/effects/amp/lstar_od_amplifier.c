@@ -164,14 +164,14 @@ static float nonlinear_stage(gp100_lstar_od_amplifier_t *amplifier,
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.f;
     point[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
     for (i = 0u; i < 4u; ++i)
     {
-        amplifier->fir_history[i] = shaped(point[3u - i], drive) * scale;
+        point[i] = shaped(point[i], drive) * scale;
     }
+    const float *const h =
+        gp100_fir40_push_four(&amplifier->fir_history, point);
     for (i = 0u; i < 40u; ++i)
-        output += amplifier->fir_history[i] * decimator_fir[i];
+        output += h[i] * decimator_fir[i];
     amplifier->previous_nonlinear_input = input;
     return output;
 }

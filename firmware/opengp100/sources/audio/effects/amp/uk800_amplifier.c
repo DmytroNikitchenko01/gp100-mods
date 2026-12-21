@@ -164,14 +164,14 @@ static float power_stage(gp100_uk800_amplifier_t *amplifier, float input)
     phase[1] = phase[0] + delta;
     phase[2] = phase[0] + delta * 2.f;
     phase[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36 * sizeof(float));
     for (i = 0; i < 4; ++i)
     {
-        amplifier->fir_history[i] = asymmetric_shape(phase[3 - i]);
+        phase[i] = asymmetric_shape(phase[i]);
     }
+    const float *const h =
+        gp100_fir40_push_four(&amplifier->fir_history, phase);
     for (i = 0; i < 40; ++i)
-        output += amplifier->fir_history[i] * fir[i];
+        output += h[i] * fir[i];
     amplifier->previous_nonlinear_input = input;
     return output * .65f;
 }

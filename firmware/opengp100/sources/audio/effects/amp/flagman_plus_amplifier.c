@@ -191,12 +191,12 @@ static float nonlinear_stage(gp100_flagman_plus_amplifier_t *amplifier,
     phase[1] = phase[0] + delta;
     phase[2] = phase[0] + 2.f * delta;
     phase[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36 * sizeof(float));
     for (i = 0; i < 4; ++i)
-        amplifier->fir_history[i] = shape(phase[3 - i]);
+        phase[i] = shape(phase[i]);
+    const float *const h =
+        gp100_fir40_push_four(&amplifier->fir_history, phase);
     for (i = 0; i < 40; ++i)
-        output += amplifier->fir_history[i] * fir[i];
+        output += h[i] * fir[i];
     amplifier->previous_nonlinear_input = input;
     return output;
 }
