@@ -311,7 +311,7 @@ static bool reset_reverb(gp100_effect_processor_t *processor,
                          const gp100_effect_slot_state_t *slot,
                          const float parameter[GP100_EFFECT_MAX_PARAMETERS])
 {
-    memset(processor->reverb, 0, sizeof(*processor->reverb));
+    /* Every reverb resets through gp100_reverb_fdn_reset, which clears the whole state itself. */
     switch (slot->algorithm_index) {
     GP100_EFFECT_CASE(REVERB, 0u)
         return gp100_room_reverb_reset(

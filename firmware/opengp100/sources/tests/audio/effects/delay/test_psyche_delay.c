@@ -2,6 +2,7 @@
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
+#include <stdbool.h>
 #include <string.h>
 
 static gp100_psyche_delay_t state;
@@ -14,6 +15,13 @@ static gp100_psyche_params_t params(void)
     p.time_ms = 100.0f;
     p.feedback = 0.5f;
     return p;
+}
+
+/* Like the audio binding: a delay's state is cleared before it is reset for a new chain. */
+static bool reset_cleared(const gp100_psyche_params_t *p)
+{
+    memset(&state, 0, sizeof(state));
+    return gp100_psyche_delay_reset(&state, p);
 }
 
 int main(void)
@@ -31,7 +39,7 @@ int main(void)
     p.pitch = 13;
     if (gp100_psyche_delay_reset(&state, &p)) return 2;
     p = params();
-    if (!gp100_psyche_delay_reset(&state, &p)) return 3;
+    if (!reset_cleared(&p)) return 3;
 
     /* An impulse comes back after the delay time, then at half level. */
     for (frame = 0u; frame < 14000u; ++frame) {
@@ -60,7 +68,7 @@ int main(void)
     p.reverse = true;
     p.stereo_reverse = true;
     p.spread = 0.5f;
-    if (!gp100_psyche_delay_reset(&state, &p)) return 7;
+    if (!reset_cleared(&p)) return 7;
     for (frame = 0u; frame < 200000u; ++frame) {
         audio[0] = 0.3f * sinf((float)frame * 0.05f);
         audio[1] = audio[0];
@@ -93,7 +101,7 @@ int main(void)
 
     /* After switching on, a new impulse still echoes at the delay time. */
     p = params();
-    if (!gp100_psyche_delay_reset(&state, &p)) return 14;
+    if (!reset_cleared(&p)) return 14;
     audio[0] = audio[1] = 0.0f;
     if (!gp100_psyche_delay_process(&state, &p, audio, 1u, false)) return 15;
     peak = 0.0f;
@@ -112,7 +120,7 @@ int main(void)
     /* Time goes up to 2 s: the echo comes back after 88200 frames. */
     p = params();
     p.time_ms = 2000.0f;
-    if (!gp100_psyche_delay_reset(&state, &p)) return 18;
+    if (!reset_cleared(&p)) return 18;
     p.time_ms = 2001.0f;
     if (gp100_psyche_delay_reset(&state, &p)) return 19;
     p.time_ms = 2000.0f;

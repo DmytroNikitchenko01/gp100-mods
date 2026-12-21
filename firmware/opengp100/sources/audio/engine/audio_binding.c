@@ -1063,6 +1063,11 @@ bool GP100_AudioBindingRecallPreset(const gp100_firmware_runtime_t *runtime)
     return GP100_AudioBindingSyncRuntime(runtime, true);
 }
 
+bool GP100_AudioBindingPatchPending(void)
+{
+    return s_patchPending;
+}
+
 bool GP100_AudioBindingService(void)
 {
     uint32_t interruptMask;
