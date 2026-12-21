@@ -1002,6 +1002,7 @@ static bool GP100_AudioBindingSyncRuntime(
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &drumFromPatch);
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_LOOPER_DRUMS_OUT, &drumsOut);
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_COUNT_IN, &drumCountIn);
+    GP100_AudioTransportWaitForSlack();
     interruptMask = DisableGlobalIRQ();
     s_rhythmSettings = runtime->rhythm;
     int16_t globalTempo = 0;
