@@ -117,6 +117,14 @@ bool gp100_phaser_process(gp100_phaser_t *phaser,
     phaser->target_rate_step = rate_step(rate, tempo_sync, tempo_period_ms);
     phaser->rate_selector = (uint8_t)rate;
     phaser->tempo_sync = tempo_sync;
+    if (phaser->current_rate_step == 0.0f) {
+        /* After a reset the LFO starts at its rate instead of gliding up from 0. */
+        phaser->current_rate_step = phaser->target_rate_step;
+    }
+    if (!enabled) {
+        /* Off: a knob moved now is in place when the block comes back on. */
+        phaser->current_rate_step = phaser->target_rate_step;
+    }
     rate_delta = (phaser->target_rate_step - phaser->current_rate_step) *
                  PHASER_CONTROL_GLIDE;
 

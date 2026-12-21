@@ -254,6 +254,16 @@ bool gp100_g_chorus_process(gp100_g_chorus_t *chorus,
     chorus->target_tone = (float)tone * 0.01f;
     chorus->rate_selector = (uint8_t)rate;
     chorus->tempo_sync = tempo_sync;
+    if (chorus->current_rate_step == 0.0f) {
+        /* After a reset the LFO starts at its rate instead of gliding up from 0. */
+        chorus->current_rate_step = chorus->target_rate_step;
+    }
+    if (!enabled) {
+        /* Off: a knob moved now is in place when the block comes back on. */
+        chorus->current_depth = chorus->target_depth;
+        chorus->current_rate_step = chorus->target_rate_step;
+        chorus->current_tone = chorus->target_tone;
+    }
     move_depth(chorus);
     inverse_a0 = 1.0f / (chorus->current_depth + 2.605526f);
     rate_delta = (chorus->target_rate_step - chorus->current_rate_step) *

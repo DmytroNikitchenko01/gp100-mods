@@ -87,6 +87,15 @@ bool gp100_opto_trem_process(gp100_opto_trem_t *tremolo,
     tremolo->target_rate_step = rate_step(rate, tempo_sync, tempo_period_ms);
     tremolo->rate_selector = (uint8_t)rate;
     tremolo->tempo_sync = tempo_sync;
+    if (tremolo->current_rate_step == 0.0f) {
+        /* After a reset the LFO starts at its rate instead of gliding up from 0. */
+        tremolo->current_rate_step = tremolo->target_rate_step;
+    }
+    if (!enabled) {
+        /* Off: a knob moved now is in place when the block comes back on. */
+        tremolo->current_depth = tremolo->target_depth;
+        tremolo->current_rate_step = tremolo->target_rate_step;
+    }
     depth_delta = (tremolo->target_depth - tremolo->current_depth) *
                   OPTO_TREM_CONTROL_GLIDE;
     rate_delta = (tremolo->target_rate_step - tremolo->current_rate_step) *

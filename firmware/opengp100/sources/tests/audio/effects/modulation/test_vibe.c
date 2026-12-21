@@ -64,5 +64,23 @@ int main(void)
         fprintf(stderr, "Vibe fractional rate did not use the quarter-note fallback\n");
         return 5;
     }
+    /* A knob moved while the block is off is in place when it comes back on. */
+    {
+        float off[2] = {0.25f, -0.5f};
+
+        if (!gp100_vibe_reset(&vibe, 10u, 0.5f, false) ||
+            !gp100_vibe_process(&vibe, 10u, 0.5f, false, 500u, off, 1u, true)) {
+            return 90;
+        }
+        off[0] = 0.25f;
+        off[1] = -0.5f;
+        if (!gp100_vibe_process(&vibe, 90u, 5.0f, false, 500u, off, 1u, false) ||
+            vibe.current_depth != vibe.target_depth ||
+            vibe.current_rate_step != vibe.target_rate_step ||
+            off[0] != 0.25f || off[1] != -0.5f) {
+            fprintf(stderr, "Vibe: a knob moved while off is not in place\n");
+            return 91;
+        }
+    }
     return 0;
 }

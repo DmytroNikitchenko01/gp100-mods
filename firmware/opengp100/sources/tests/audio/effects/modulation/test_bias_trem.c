@@ -63,5 +63,25 @@ int main(void)
         fprintf(stderr, "Bias Trem bypass/validation test failed\n");
         return 4;
     }
+    /* A knob moved while the block is off is in place when it comes back on. */
+    {
+        float off[2] = {0.25f, -0.5f};
+
+        if (!gp100_bias_trem_reset(&tremolo, 10u, 0.5f, 10u, false, 10u) ||
+            !gp100_bias_trem_process(&tremolo, 10u, 0.5f, 10u, false, 10u, 500u, off, 1u, true)) {
+            return 90;
+        }
+        off[0] = 0.25f;
+        off[1] = -0.5f;
+        if (!gp100_bias_trem_process(&tremolo, 90u, 5.0f, 90u, false, 90u, 500u, off, 1u, false) ||
+            tremolo.current_depth != tremolo.target_depth ||
+            tremolo.current_rate_step != tremolo.target_rate_step ||
+            tremolo.current_level != tremolo.target_level ||
+            tremolo.current_inverse_limit != tremolo.target_inverse_limit ||
+            off[0] != 0.25f || off[1] != -0.5f) {
+            fprintf(stderr, "Bias Trem: a knob moved while off is not in place\n");
+            return 91;
+        }
+    }
     return 0;
 }

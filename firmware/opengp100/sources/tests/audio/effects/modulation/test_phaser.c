@@ -65,11 +65,28 @@ int main(void)
     if (!gp100_phaser_reset(&phaser, 0.5f, true) ||
         !gp100_phaser_process(&phaser, 0.5f, true, 500u,
                                    impulse, 64u, true) ||
-        fabsf(impulse[2] - -0.19560356f) > 0.000001f ||
-        fabsf(impulse[32] - -0.000467499f) > 0.0000001f ||
-        fabsf(impulse[33] - -0.000467763f) > 0.0000001f) {
+        fabsf(impulse[2] - -0.1956004f) > 0.000001f ||
+        fabsf(impulse[32] - -0.0003733f) > 0.0000001f ||
+        fabsf(impulse[33] - -0.00056216f) > 0.0000001f) {
         fprintf(stderr, "Phaser factory impulse response mismatch\n");
         return 6;
+    }
+    /* A knob moved while the block is off is in place when it comes back on. */
+    {
+        float off[2] = {0.25f, -0.5f};
+
+        if (!gp100_phaser_reset(&phaser, 0.5f, false) ||
+            !gp100_phaser_process(&phaser, 0.5f, false, 500u, off, 1u, true)) {
+            return 90;
+        }
+        off[0] = 0.25f;
+        off[1] = -0.5f;
+        if (!gp100_phaser_process(&phaser, 5.0f, false, 500u, off, 1u, false) ||
+            phaser.current_rate_step != phaser.target_rate_step ||
+            off[0] != 0.25f || off[1] != -0.5f) {
+            fprintf(stderr, "Phaser: a knob moved while off is not in place\n");
+            return 91;
+        }
     }
     return 0;
 }
