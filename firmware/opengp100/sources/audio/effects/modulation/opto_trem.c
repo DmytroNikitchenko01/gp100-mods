@@ -1,5 +1,6 @@
 #include "opto_trem.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,8 +8,6 @@
 
 #define OPTO_TREM_SAMPLE_RATE 44100.0f
 #define OPTO_TREM_CONTROL_GLIDE 0x1.db8cdap-13f
-#define OPTO_TREM_TWO_PI 6.2831855f
-#define OPTO_TREM_TWO_OVER_PI 0.63661975f
 
 static bool parameters_valid(uint8_t depth,
                              float rate,
@@ -34,10 +33,9 @@ static float rate_step(float rate,
     return rate / OPTO_TREM_SAMPLE_RATE;
 }
 
-static float opto_lfo(float rate_step_value, uint32_t sample)
+static float opto_lfo(uint32_t phase)
 {
-    float triangle = asinf(sinf(rate_step_value * OPTO_TREM_TWO_PI *
-                                (float)sample)) * OPTO_TREM_TWO_OVER_PI;
+    float triangle = gp100_lfo_triangle(phase);
 
     if (triangle > 0.5f) {
         return 0.5f;
@@ -105,13 +103,9 @@ bool gp100_opto_trem_process(gp100_opto_trem_t *tremolo,
         tremolo->current_depth += depth_delta;
         tremolo->current_rate_step += rate_delta;
         input = interleaved_stereo[frame * 2u];
-        lfo = opto_lfo(tremolo->current_rate_step, tremolo->lfo_sample);
-        tremolo->lfo_sample++;
-        if (tremolo->current_rate_step > 0.0f &&
-            (float)tremolo->lfo_sample >=
-                1.0f / tremolo->current_rate_step) {
-            tremolo->lfo_sample = 0u;
-        }
+        lfo = opto_lfo(tremolo->lfo_phase);
+        tremolo->lfo_phase +=
+            gp100_lfo_increment(tremolo->current_rate_step);
         dry = (1.0f - tremolo->current_depth) * input;
         interleaved_stereo[frame * 2u] =
             dry + (lfo + 0.5f) * input * tremolo->current_depth;

@@ -1,5 +1,6 @@
 #include "vibe.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,7 +8,6 @@
 
 #define VIBE_SAMPLE_RATE 44100.0f
 #define VIBE_CONTROL_GLIDE 0x1.db8cdap-13f
-#define VIBE_TWO_PI 6.2831855f
 #define VIBE_SWEEP_OFFSET 0x1.35b4eep-6f
 #define VIBE_FEEDBACK 0x1.eb851ep-4f
 
@@ -105,18 +105,13 @@ static void process_sample(gp100_vibe_t *vibe,
                            float *left,
                            float *right)
 {
-    float sine = sinf(vibe->current_rate_step * VIBE_TWO_PI *
-                      (float)vibe->lfo_sample);
+    float sine = gp100_lfo_sine(vibe->lfo_phase);
     float sweep[2] = {
         (sine + 1.0f) * 0.5f * vibe->current_depth + VIBE_SWEEP_OFFSET,
         (1.0f - sine) * 0.5f * vibe->current_depth + VIBE_SWEEP_OFFSET
     };
 
-    vibe->lfo_sample++;
-    if (vibe->current_rate_step > 0.0f &&
-        (float)vibe->lfo_sample >= 1.0f / vibe->current_rate_step) {
-        vibe->lfo_sample = 0u;
-    }
+    vibe->lfo_phase += gp100_lfo_increment(vibe->current_rate_step);
     *left = process_path(vibe, 0u, input, sweep[0]);
     *right = process_path(vibe, 1u, input, sweep[1]);
 }

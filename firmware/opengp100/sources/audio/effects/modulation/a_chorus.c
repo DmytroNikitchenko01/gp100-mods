@@ -1,5 +1,6 @@
 #include "a_chorus.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -8,8 +9,6 @@
 #define A_CHORUS_SAMPLE_RATE 44100.0f
 #define A_CHORUS_CONTROL_SCALE 0.01f
 #define A_CHORUS_CONTROL_GLIDE 0x1.db8cdap-13f
-#define A_CHORUS_TWO_PI 6.2831855f
-#define A_CHORUS_TWO_OVER_PI 0.63661975f
 
 typedef struct a_chorus_iir2_coefficients {
     float b[3];
@@ -213,14 +212,8 @@ static void process_sample(gp100_a_chorus_t *chorus,
                           &feedback_coefficients,
                           filtered + chorus->feedback_left * 0.35f);
 
-    triangle = asinf(sinf(chorus->current_rate_step * A_CHORUS_TWO_PI *
-                          (float)chorus->lfo_sample)) *
-               A_CHORUS_TWO_OVER_PI;
-    chorus->lfo_sample++;
-    if (chorus->current_rate_step > 0.0f &&
-        (float)chorus->lfo_sample >= 1.0f / chorus->current_rate_step) {
-        chorus->lfo_sample = 0u;
-    }
+    triangle = gp100_lfo_triangle(chorus->lfo_phase);
+    chorus->lfo_phase += gp100_lfo_increment(chorus->current_rate_step);
     left_delay = 2.0f + 255.0f * (triangle + 1.0f) * 0.5f *
                  chorus->current_depth;
     right_delay = 2.0f + 255.0f * (1.0f - triangle) * 0.5f *

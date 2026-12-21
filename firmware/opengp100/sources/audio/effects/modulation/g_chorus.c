@@ -1,5 +1,6 @@
 #include "g_chorus.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,8 +8,6 @@
 
 #define G_CHORUS_SAMPLE_RATE 44100.0f
 #define G_CHORUS_CONTROL_GLIDE 0x1.db8cdap-13f
-#define G_CHORUS_TWO_PI 6.2831855f
-#define G_CHORUS_TWO_OVER_PI 0.63661975f
 
 typedef struct g_chorus_iir3_coefficients {
     float b[4];
@@ -180,19 +179,13 @@ static void process_sample(gp100_g_chorus_t *chorus,
                            float *right)
 {
     float dry = input_filter(&chorus->input_filter, input);
-    float triangle = asinf(sinf(chorus->current_rate_step * G_CHORUS_TWO_PI *
-                                (float)chorus->lfo_sample)) *
-                     G_CHORUS_TWO_OVER_PI;
+    float triangle = gp100_lfo_triangle(chorus->lfo_phase);
     float phase[2] = {(triangle + 1.0f) * 0.5f,
                       (1.0f - triangle) * 0.5f};
     float output[2];
     size_t channel;
 
-    chorus->lfo_sample++;
-    if (chorus->current_rate_step > 0.0f &&
-        (float)chorus->lfo_sample >= 1.0f / chorus->current_rate_step) {
-        chorus->lfo_sample = 0u;
-    }
+    chorus->lfo_phase += gp100_lfo_increment(chorus->current_rate_step);
     for (channel = 0u; channel < 2u; ++channel) {
         float feedback_input = dry + chorus->feedback_output[channel] * 0.9f;
         float delay_input = iir3(&chorus->feedback_filter[channel],

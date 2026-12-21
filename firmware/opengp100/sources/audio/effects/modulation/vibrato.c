@@ -1,5 +1,6 @@
 #include "vibrato.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,7 +8,6 @@
 
 #define VIBRATO_SAMPLE_RATE 44100.0f
 #define VIBRATO_CONTROL_GLIDE 0x1.db8cdap-13f
-#define VIBRATO_TWO_PI 6.2831855f
 
 typedef struct iir2_coefficients {
     float b[3];
@@ -183,13 +183,8 @@ static void process_sample(gp100_vibrato_t *vibrato,
 
     filtered = iir2(&vibrato->input_filter[1],
                     &input_coefficients[1], filtered);
-    sine = sinf(vibrato->current_rate_step * VIBRATO_TWO_PI *
-                (float)vibrato->lfo_sample);
-    vibrato->lfo_sample++;
-    if (vibrato->current_rate_step > 0.0f &&
-        (float)vibrato->lfo_sample >= 1.0f / vibrato->current_rate_step) {
-        vibrato->lfo_sample = 0u;
-    }
+    sine = gp100_lfo_sine(vibrato->lfo_phase);
+    vibrato->lfo_phase += gp100_lfo_increment(vibrato->current_rate_step);
     delay[0] = 20.0f + (1.0f + sine) * 0.5f * 69.0f *
                vibrato->current_depth;
     delay[1] = 20.0f + (1.0f - sine) * 0.5f * 69.0f *

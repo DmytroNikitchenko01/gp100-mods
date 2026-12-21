@@ -1,5 +1,6 @@
 #include "bias_trem.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,7 +8,6 @@
 
 #define BIAS_TREM_SAMPLE_RATE 44100.0f
 #define BIAS_TREM_CONTROL_GLIDE 0x1.db8cdap-13f
-#define BIAS_TREM_TWO_PI 6.2831855f
 
 static bool parameters_valid(uint8_t depth,
                              float rate,
@@ -128,8 +128,8 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
         tremolo->current_rate_step += rate_delta;
         tremolo->current_level += level_delta;
         input = interleaved_stereo[frame * 2u];
-        lfo = sinf(tremolo->current_rate_step * BIAS_TREM_TWO_PI *
-                    tremolo->lfo_sample) > 0.0f ? 1.0f : -1.0f;
+        /* a square wave: the sign of sin(2 pi phase) */
+        lfo = (int32_t)tremolo->lfo_phase > 0 ? 1.0f : -1.0f;
         tremolo->square_sum +=
             lfo - tremolo->square_history[tremolo->square_index];
         tremolo->square_history[tremolo->square_index] = lfo;
@@ -138,11 +138,8 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
             tremolo->square_index = 0u;
         }
         lfo = tremolo->square_sum / 50.0f;
-        tremolo->lfo_sample += 1.0f;
-        if (tremolo->current_rate_step > 0.0f &&
-            tremolo->lfo_sample >= 1.0f / tremolo->current_rate_step) {
-            tremolo->lfo_sample = 0.0f;
-        }
+        tremolo->lfo_phase +=
+            gp100_lfo_increment(tremolo->current_rate_step);
         if (lfo > tremolo->lfo_limit) {
             lfo = tremolo->lfo_limit;
         } else if (lfo < -tremolo->lfo_limit) {

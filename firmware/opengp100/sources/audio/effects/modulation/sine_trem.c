@@ -1,5 +1,6 @@
 #include "sine_trem.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,7 +8,6 @@
 
 #define SINE_TREM_SAMPLE_RATE 44100.0f
 #define SINE_TREM_CONTROL_GLIDE 0x1.db8cdap-13f
-#define SINE_TREM_TWO_PI 6.2831855f
 #define SINE_TREM_LIMIT 0.625f
 
 static bool parameters_valid(uint8_t depth,
@@ -124,13 +124,9 @@ bool gp100_sine_trem_process(gp100_sine_trem_t *tremolo,
         tremolo->current_rate_step += rate_delta;
         tremolo->current_level += level_delta;
         input = interleaved_stereo[frame * 2u];
-        lfo = sinf(tremolo->current_rate_step * SINE_TREM_TWO_PI *
-                   tremolo->lfo_sample);
-        tremolo->lfo_sample += 1.0f;
-        if (tremolo->current_rate_step > 0.0f &&
-            tremolo->lfo_sample >= 1.0f / tremolo->current_rate_step) {
-            tremolo->lfo_sample = 0.0f;
-        }
+        lfo = gp100_lfo_sine(tremolo->lfo_phase);
+        tremolo->lfo_phase +=
+            gp100_lfo_increment(tremolo->current_rate_step);
         if (lfo > SINE_TREM_LIMIT) {
             lfo = SINE_TREM_LIMIT;
         } else if (lfo < -SINE_TREM_LIMIT) {

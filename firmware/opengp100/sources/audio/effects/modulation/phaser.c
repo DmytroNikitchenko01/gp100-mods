@@ -1,5 +1,6 @@
 #include "phaser.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,7 +8,6 @@
 
 #define PHASER_SAMPLE_RATE 44100.0f
 #define PHASER_CONTROL_GLIDE 0x1.db8cdap-13f
-#define PHASER_TWO_PI 6.2831855f
 #define PHASER_SWEEP_SCALE 0x1.5eebb4p-3f
 #define PHASER_SWEEP_OFFSET 0x1.6f587ep-4f
 #define PHASER_COEFFICIENT_OFFSET 0x1.51beaap-7f
@@ -72,18 +72,13 @@ static void process_sample(gp100_phaser_t *phaser,
                            float *left,
                            float *right)
 {
-    float sine = sinf(phaser->current_rate_step * PHASER_TWO_PI *
-                      (float)phaser->lfo_sample);
+    float sine = gp100_lfo_sine(phaser->lfo_phase);
     float sweep[2] = {
         (sine + 1.0f) * 0.5f * PHASER_SWEEP_SCALE + PHASER_SWEEP_OFFSET,
         (1.0f - sine) * 0.5f * PHASER_SWEEP_SCALE + PHASER_SWEEP_OFFSET
     };
 
-    phaser->lfo_sample++;
-    if (phaser->current_rate_step > 0.0f &&
-        (float)phaser->lfo_sample >= 1.0f / phaser->current_rate_step) {
-        phaser->lfo_sample = 0u;
-    }
+    phaser->lfo_phase += gp100_lfo_increment(phaser->current_rate_step);
     *left = process_path(phaser, 0u, input, sweep[0]);
     *right = process_path(phaser, 1u, input, sweep[1]);
 }

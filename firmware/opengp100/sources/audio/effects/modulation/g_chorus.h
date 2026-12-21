@@ -40,7 +40,7 @@ typedef struct gp100_g_chorus {
     float current_tone;
     float target_tone;
     float feedback_output[2];
-    uint32_t lfo_sample;
+    uint32_t lfo_phase;  /* 2^32 = one LFO cycle */
     uint8_t rate_selector;
     bool tempo_sync;
     bool configured;
