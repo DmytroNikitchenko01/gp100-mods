@@ -335,7 +335,12 @@ void gp100_effect_transition_prepared(gp100_effect_processor_t *processor, gp100
 {
     gp100_effect_transition_t *transition = &processor->transition[family];
 
-    /* Preparation runs while the engine is muted: a fade in progress ends at once, cleanup included. */
+    /* Preparation runs while the engine is muted: a fade in progress ends at once, cleanup included. A
+     * slot switched off that has not finished its fade gets the cleanup it would have got at its end. */
+    if (!slot->enabled && transition->settled != GP100_EFFECT_SETTLED_OFF &&
+        transition->cleanup == CLEANUP_NONE) {
+        transition->cleanup = cleanup_for(family, slot);
+    }
     cleanup(processor, family, transition);
     gp100_effect_transition_settle(transition, slot->enabled);
 }

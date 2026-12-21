@@ -193,6 +193,39 @@ static void check_nothing_replays(gp100_effect_family_t family, size_t algorithm
     }
 }
 
+/* Prepared again while it fades out (a cabinet reload prepares every slot without a preset change), an
+ * effect with delay lines still restarts: nothing it held plays when it comes back on. `blocks` = how many
+ * blocks of the fade ran before the preparation (0: switched off, not processed since). */
+static void check_prepared_while_leaving(gp100_effect_family_t family, size_t algorithm, int trail_index,
+                                         size_t blocks)
+{
+    gp100_effect_slot_state_t slot;
+    float audio[FRAMES * 2u];
+
+    load(family, algorithm, &slot);
+    if (trail_index >= 0) {
+        set(family, &slot, (size_t)trail_index, 0.0f);
+    }
+    start(family, &slot);
+    for (size_t b = 0u; b < 40u; ++b) {
+        (void)block(family, &slot, 0.5f, audio, NULL);
+    }
+    slot.enabled = false;
+    for (size_t b = 0u; b < blocks; ++b) {
+        (void)block(family, &slot, 0.0f, audio, NULL);
+    }
+    assert(s_processor.transition[family].settled != GP100_EFFECT_SETTLED_OFF);
+    assert(gp100_effect_processor_prepare_slot(&s_processor, family, &slot));
+    (void)block(family, &slot, 0.0f, audio, NULL);
+    slot.enabled = true;
+    for (size_t b = 0u; b < 80u; ++b) {
+        assert(block(family, &slot, 0.0f, audio, NULL) == GP100_EFFECT_PROCESSOR_PROCESSED);
+        for (size_t sample = 0u; sample < FRAMES * 2u; ++sample) {
+            assert(audio[sample] == 0.0f);
+        }
+    }
+}
+
 int main(void)
 {
     gp100_effect_slot_state_t slot;
@@ -213,6 +246,11 @@ int main(void)
     check_nothing_replays(GP100_EFFECT_MODULATION, 12u, -1); /* Rotary */
     check_nothing_replays(GP100_EFFECT_PRE_FX, 10u, -1);     /* Pitch */
     check_nothing_replays(GP100_EFFECT_DELAY, 6u, 3);        /* Slapback, Trail off: its echo filter too */
+
+    check_prepared_while_leaving(GP100_EFFECT_MODULATION, 0u, -1, 0u); /* A-Chorus, just switched off */
+    check_prepared_while_leaving(GP100_EFFECT_MODULATION, 0u, -1, 1u); /* half way down */
+    check_prepared_while_leaving(GP100_EFFECT_PRE_FX, 10u, -1, 1u);    /* Pitch */
+    check_prepared_while_leaving(GP100_EFFECT_DELAY, 6u, 3, 1u);       /* Slapback, Trail off */
 
     /* Trail on: the tail rings on after the fade, and its input fades instead of stopping. */
     load(GP100_EFFECT_DELAY, 1u, &slot);                 /* P-Echo */
