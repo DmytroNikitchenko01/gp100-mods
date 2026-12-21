@@ -261,6 +261,7 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
 /* Charges use units of 10,000 cycles per 64-frame block on the 600 MHz
  * board. The per-model values are rounded up from single-block benchmarks
  * at default settings. The budget leaves room for transport and variation.
+ * Distortion and Pre FX Boost: ceil(max(cold median, glide max)) from hwbench on the pedal.
  * Cabinet uses its measured cost in a stacked chain. User amp profiles
  * use a fixed conservative charge. Envelope and Studio Comp use estimates; C-Wah2 and Rotary use the sim/perf_emu
  * profile plus the same margin as their neighbours. NAM (tone3000 float kernel): the owner measured
@@ -276,15 +277,15 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
     }
 #endif
     static const uint8_t pre_fx[] = {
-        3, 4, 8, 2, 4, 4, 3, 4, 4, 3, 3, 2,
+        3, 4, 6, 2, 4, 4, 3, 4, 4, 3, 3, 2,
         9, 8, 4, 2, [GP100_PRE_FX_LIMITTER] = 5, [GP100_PRE_FX_OCTB] = 4,
         [GP100_PRE_FX_BALLS] = 7, [GP100_PRE_FX_ENVELOPE] = 3,
         [GP100_PRE_FX_STUDIO_COMP] = 6,
         [GP100_PRE_FX_NAM] = 35, [GP100_PRE_FX_C_WAH2] = 3,
     };
     static const uint8_t distortion[] = {
-        24, 12, 8, 11, 14, 12, 14, 11, 14, 15, 18, 5,
-        20, 9, 19, 9, 15, 8, 2, [GP100_DISTORTION_MUFF] = 21,
+        20, 9, 6, 7, 8, 9, 9, 8, 9, 8, 12, 3,
+        10, 7, 9, 6, 10, 5, 3, [GP100_DISTORTION_MUFF] = 16,
     };
     static const uint8_t amplifier[] = {
         12, 18, 12, 14, 16, 16, 5, 9, 13, 15, 11, 23,
