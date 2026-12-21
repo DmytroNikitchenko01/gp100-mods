@@ -34,7 +34,7 @@ typedef struct gp100_partitioned_convolution {
 /*
  * Initializes a 64-sample uniform partitioned convolver. tap_count must be a
  * nonzero multiple of 64. Each caller-owned spectrum array needs
- * (tap_count / 64) * 128 complex elements and must remain alive until the
+ * (tap_count / 64) * 65 complex elements and must remain alive until the
  * convolver is no longer used.
  */
 bool gp100_partitioned_convolution_initialize(
