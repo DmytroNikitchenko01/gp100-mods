@@ -126,12 +126,12 @@ static float nonlinear(float input)
 static float power_stage(gp100_z38_cl_amplifier_t *amplifier, float input)
 {
     float points[4], output = 0.f;
-    float step = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     size_t i;
     points[0] = amplifier->previous_nonlinear_input;
     points[1] = points[0] + step;
     points[2] = points[0] + step * 2.f;
-    points[3] = input;
+    points[3] = points[0] + step * 3.f;
     for (i = 0u; i < 4u; ++i)
         points[i] = nonlinear(points[i]);
     const float *const h =

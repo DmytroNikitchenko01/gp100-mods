@@ -176,13 +176,13 @@ static float shape(float input)
 }
 static float stage(gp100_ev51_amplifier_t *a, float input)
 {
-    float point[4], step = (input - a->previous_nonlinear_input) / 3.f,
+    float point[4], step = (input - a->previous_nonlinear_input) / 4.0f,
                     output = 0;
     size_t i;
     point[0] = a->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + 2 * step;
-    point[3] = input;
+    point[3] = point[0] + step * 3.f;
     for (i = 0; i < 4; i++)
         point[i] = shape(point[i]);
     const float *const h = gp100_fir40_push_four(&a->fir_history, point);

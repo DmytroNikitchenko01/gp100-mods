@@ -110,7 +110,7 @@ static float saturate(float x)
 }
 static float nonlinear(gp100_mini_bass_amplifier_t *a, float x)
 {
-    float step = (x - a->previous) / 3.f, y = 0, s[4];
+    float step = (x - a->previous) / 4.0f, y = 0, s[4];
     const float *h;
     size_t i;
     for (i = 0; i < 4; i++)

@@ -163,7 +163,7 @@ static float nonlinear_stage(gp100_bellman59b_amplifier_t *amplifier,
 {
     float drive = envelope * 2.0f + 1.4f;
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), .1f);
-    float step = (input - amplifier->previous_nonlinear_input) / 3.0f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float point[4];
     float output = 0.0f;
     const float *h =
@@ -172,7 +172,7 @@ static float nonlinear_stage(gp100_bellman59b_amplifier_t *amplifier,
     point[0] = amplifier->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.0f;
-    point[3] = input;
+    point[3] = point[0] + step * 3.f;
     /* The sum runs before this sample's values are stored: it reads the
      * previous newest four twice and not the oldest four, as the shifted
      * history did. */

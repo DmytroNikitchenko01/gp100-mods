@@ -153,7 +153,7 @@ static float nonlinear_stage(gp100_lstar_od_amplifier_t *amplifier,
                              float input, float envelope)
 {
     float point[4];
-    float step = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float drive = envelope * 17.f + 5.f;
     float scale = 1.f / (drive * 3.f + 1.f);
     float output = 0.f;
@@ -163,7 +163,7 @@ static float nonlinear_stage(gp100_lstar_od_amplifier_t *amplifier,
     point[0] = amplifier->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.f;
-    point[3] = input;
+    point[3] = point[0] + step * 3.f;
     for (i = 0u; i < 4u; ++i)
     {
         point[i] = shaped(point[i], drive) * scale;

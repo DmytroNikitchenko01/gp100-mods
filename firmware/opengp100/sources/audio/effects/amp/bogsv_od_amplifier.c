@@ -130,13 +130,13 @@ static float nonlinear_stage(gp100_bogsv_od_amplifier_t *a, float input,
 {
     float drive = level * 1.7f + 1.5f,
           normalization = fmaxf(1 / (drive * 3 + 1), .15f), point[4],
-          step = (input - a->previous_nonlinear_input) / 3, output = 0;
+          step = (input - a->previous_nonlinear_input) / 4.0f, output = 0;
     const float *h = &a->fir_history.data[a->fir_history.position];
     size_t i;
     point[0] = a->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2;
-    point[3] = input;
+    point[3] = point[0] + step * 3.f;
     /* The sum runs before this sample's values are stored: it reads the
      * previous newest four twice and not the oldest four, as the shifted
      * history did. */

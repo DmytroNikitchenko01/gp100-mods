@@ -217,13 +217,13 @@ static float nonlinear_stage(gp100_solo100_od_amplifier_t *amplifier,
                              float input)
 {
     float point[4];
-    float step = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float output = 0.f;
     size_t i;
     point[0] = amplifier->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.f;
-    point[3] = input;
+    point[3] = point[0] + step * 3.f;
     for (i = 0u; i < 4u; ++i)
     {
         point[i] = nonlinear(point[i]);

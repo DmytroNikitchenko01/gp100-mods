@@ -80,7 +80,7 @@ static float nonlinear_stage(gp100_tweedy_amplifier_t *amplifier,
     float drive = envelope * 6.0f + 5.0f;
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), 0.04f);
     float amplitude = 0.25f - amplifier->gain * 0.1f;
-    float step = (input - amplifier->previous_nonlinear_input) / 3.0f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float samples[4];
     float output = 0.0f;
     const float *h;

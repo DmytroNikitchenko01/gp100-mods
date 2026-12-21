@@ -206,14 +206,14 @@ static float nonlinear_stage(gp100_flagman_plus_amplifier_t *amplifier,
                              float input)
 {
     float phase[4];
-    float delta = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float delta = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float output = 0.f;
     size_t i;
 
     phase[0] = amplifier->previous_nonlinear_input;
     phase[1] = phase[0] + delta;
     phase[2] = phase[0] + 2.f * delta;
-    phase[3] = input;
+    phase[3] = phase[0] + delta * 3.f;
     for (i = 0; i < 4; ++i)
         phase[i] = shape(phase[i]);
     const float *const h =

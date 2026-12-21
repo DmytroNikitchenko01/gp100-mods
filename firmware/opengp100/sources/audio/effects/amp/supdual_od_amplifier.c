@@ -97,7 +97,7 @@ static float nonlinear_stage(gp100_supdual_od_channel_t *channel,
                              float input)
 {
     const float previous = channel->previous_nonlinear_input;
-    const float step = (input - previous) / 3.0f;
+    const float step = (input - previous) / 4.0f;
     const float shaped[4] = {
         nonlinear_sample(previous),
         nonlinear_sample(previous + step),

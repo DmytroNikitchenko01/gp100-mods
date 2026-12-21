@@ -145,12 +145,12 @@ static float shape(float x, float negative_drive, float positive_drive,
 static float stage(gp100_mess_dualv_amplifier_t *a, size_t k, float x,
                    float nd, float pd, float limit)
 {
-    float p[4], d = (x - a->previous_nonlinear_input[k]) / 3.f, y = 0;
+    float p[4], d = (x - a->previous_nonlinear_input[k]) / 4.0f, y = 0;
     size_t i;
     p[0] = a->previous_nonlinear_input[k];
     p[1] = p[0] + d;
     p[2] = p[0] + 2 * d;
-    p[3] = x;
+    p[3] = p[0] + d * 3.f;
     for (i = 0; i < 4; i++)
         p[i] = shape(p[i], nd, pd, limit);
     const float *const h = gp100_fir40_push_four(&a->fir_history[k], p);

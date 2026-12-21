@@ -152,12 +152,12 @@ static float shape(float x)
 }
 static float stage(gp100_dizz_vh_amplifier_t *a, float x)
 {
-    float p[4], d = (x - a->previous_nonlinear_input) / 3.f, y = 0;
+    float p[4], d = (x - a->previous_nonlinear_input) / 4.0f, y = 0;
     size_t i;
     p[0] = a->previous_nonlinear_input;
     p[1] = p[0] + d;
     p[2] = p[0] + 2 * d;
-    p[3] = x;
+    p[3] = p[0] + d * 3.f;
     for (i = 0; i < 4; i++)
         p[i] = shape(p[i]);
     const float *const h = gp100_fir40_push_four(&a->fir_history, p);

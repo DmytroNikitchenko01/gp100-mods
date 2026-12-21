@@ -180,13 +180,13 @@ static float asymmetric_shape(float input)
 static float power_stage(gp100_uk800_amplifier_t *amplifier, float input)
 {
     float phase[4];
-    float delta = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float delta = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float output = 0.f;
     size_t i;
     phase[0] = amplifier->previous_nonlinear_input;
     phase[1] = phase[0] + delta;
     phase[2] = phase[0] + delta * 2.f;
-    phase[3] = input;
+    phase[3] = phase[0] + delta * 3.f;
     for (i = 0; i < 4; ++i)
     {
         phase[i] = asymmetric_shape(phase[i]);

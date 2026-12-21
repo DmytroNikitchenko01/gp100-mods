@@ -123,7 +123,7 @@ static float nonlinear_stage(gp100_lstar_cl_amplifier_t *amplifier,
     float amplitude = .2f - amplifier->gain * .1f;
     float drive = amplifier->gain * 5.f + 5.f + envelope * 15.f;
     float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .4f);
-    float step = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float points[4];
     float output = 0.f;
     const float *h =

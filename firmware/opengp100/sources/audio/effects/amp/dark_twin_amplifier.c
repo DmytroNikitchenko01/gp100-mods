@@ -119,7 +119,7 @@ static float nonlinear_stage(gp100_dark_twin_amplifier_t *amplifier,
 {
     float drive = envelope * 3.5f + .5f;
     float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .13f);
-    float step = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float points[4] = {
         amplifier->previous_nonlinear_input,
         amplifier->previous_nonlinear_input + step,

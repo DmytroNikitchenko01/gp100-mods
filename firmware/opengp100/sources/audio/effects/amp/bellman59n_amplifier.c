@@ -121,7 +121,7 @@ static float nonlinear_stage(gp100_bellman59n_amplifier_t *amplifier,
 {
     float drive = envelope * 2.0f + 1.4f;
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), 0.1f);
-    float step = (input - amplifier->previous_nonlinear_input) / 3.0f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float output = 0.0f;
     float shaped[4];
     const float *h;
