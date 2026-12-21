@@ -2129,6 +2129,7 @@ static bool GP100_ApplicationServiceMidi(void)
             {
                 continue;
             }
+            GP100_AudioTransportWaitForSlack();
             interruptMask = DisableGlobalIRQ();
             handled = gp100_midi_runtime_handle_message(
                 &s_midiRuntime, s_midiMessage, messageLength, &result);

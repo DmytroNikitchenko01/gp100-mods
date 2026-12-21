@@ -126,6 +126,23 @@ void GP100_AudioTransportResetPeak(void)
     s_timing.peak_block_cycles = 0u;
 }
 
+void GP100_AudioTransportWaitForSlack(void)
+{
+    const uint32_t budget = s_timing.block_budget_cycles;
+    const uint32_t completed = s_completedBlocks;
+    const uint32_t startedAt = DWT->CYCCNT;
+
+    if (!s_running || s_timing.last_block_cycles <= budget / 2u ||
+        __get_PRIMASK() != 0u || __get_IPSR() != 0u)
+    {
+        return;
+    }
+    /* The time limit is for a transport that stopped meanwhile. */
+    while (s_completedBlocks == completed && (uint32_t)(DWT->CYCCNT - startedAt) < 2u * budget)
+    {
+    }
+}
+
 static void GP100_AudioResetTiming(void)
 {
     s_timing = (gp100_audio_timing_t){0};
