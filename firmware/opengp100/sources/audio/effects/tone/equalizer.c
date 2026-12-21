@@ -6,7 +6,9 @@
 #include <string.h>
 
 #define GP100_TWO_PI 6.2831855f
-#define GP100_EQ_LEVEL_STEP 0.005f
+/* One-pole glides, one step per 64-frame block: 1 - exp(-64 / (T * 44100)). */
+#define GP100_EQ_BAND_GLIDE 0.0922f  /* band amplitude, T = 15 ms */
+#define GP100_EQ_LEVEL_GLIDE 0.0356f /* output level, T = 40 ms */
 
 #define GP100_EQ_1_INCLUDED ((GP100_PROFILE_EQUALIZER & 1u) != 0u)
 #define GP100_EQ_2_INCLUDED ((GP100_PROFILE_EQUALIZER & 2u) != 0u)
@@ -33,26 +35,47 @@ static bool gain_parameter_is_valid(float parameter)
     return parameter >= -50.0f && parameter <= 50.0f;
 }
 
+/* Coefficients divided by a0 for the band's current amplitude, so the
+ * filter has no division per sample. noinline here and in glide_band():
+ * small code, it runs from SDRAM through the I-cache. */
+static __attribute__((noinline)) void update_normalized(
+    gp100_equalizer_band_t *band)
+{
+    const float amplitude = band->amplitude;
+    const float alpha = band->alpha;
+    const float inverse = 1.0f / (1.0f + alpha / amplitude);
+
+    band->normalized[0] = (1.0f + alpha * amplitude) * inverse;
+    band->normalized[1] = band->minus_two_cos * inverse;
+    band->normalized[2] = (1.0f - alpha * amplitude) * inverse;
+    band->normalized[3] = (1.0f - alpha / amplitude) * inverse;
+}
+
+/* RBJ peaking filter. A gain change sets the amplitude the band glides to;
+ * jump (reset) takes it at once. sin/cos only when the frequency or Q moves
+ * (Mess EQ's upper bands); those small steps apply at once. */
 static void set_peaking_coefficients(gp100_equalizer_band_t *band,
                                      float frequency_hz,
                                      float gain_db,
-                                     float two_q)
+                                     float two_q,
+                                     bool jump)
 {
-    float angle = frequency_hz / GP100_EQUALIZER_SAMPLE_RATE *
-                  GP100_TWO_PI;
-    float amplitude = powf(10.0f, gain_db / 40.0f);
-    float alpha = sinf(angle) / two_q;
-    float cosine = cosf(angle);
+    if (jump || band->frequency_hz != frequency_hz ||
+        band->two_q != two_q) {
+        float angle = frequency_hz / GP100_EQUALIZER_SAMPLE_RATE *
+                      GP100_TWO_PI;
 
-    band->frequency_hz = frequency_hz;
+        band->alpha = sinf(angle) / two_q;
+        band->minus_two_cos = -2.0f * cosf(angle);
+        band->frequency_hz = frequency_hz;
+        band->two_q = two_q;
+    }
     band->gain_db = gain_db;
-    band->two_q = two_q;
-    band->coefficients.b0 = 1.0f + alpha * amplitude;
-    band->coefficients.b1 = -2.0f * cosine;
-    band->coefficients.b2 = 1.0f - alpha * amplitude;
-    band->coefficients.a0 = 1.0f + alpha / amplitude;
-    band->coefficients.a1 = -2.0f * cosine;
-    band->coefficients.a2 = 1.0f - alpha / amplitude;
+    band->amplitude_target = powf(10.0f, gain_db / 40.0f);
+    if (jump) {
+        band->amplitude = band->amplitude_target;
+    }
+    update_normalized(band);
 }
 
 static void configure_standard_band(gp100_equalizer_t *equalizer,
@@ -66,7 +89,7 @@ static void configure_standard_band(gp100_equalizer_t *equalizer,
 
     set_peaking_coefficients(&equalizer->bands[band_index],
                              frequencies[band_index], parameter * 0.24f,
-                             two_q[band_index]);
+                             two_q[band_index], !equalizer->configured);
 }
 
 static void configure_mess_band(gp100_equalizer_t *equalizer,
@@ -106,7 +129,7 @@ static void configure_mess_band(gp100_equalizer_t *equalizer,
         break;
     }
     set_peaking_coefficients(&equalizer->bands[band_index], frequency_hz,
-                             gain_db, two_q);
+                             gain_db, two_q, !equalizer->configured);
 }
 
 static bool parameters_are_valid(gp100_equalizer_type_t type,
@@ -167,36 +190,74 @@ bool gp100_equalizer_reset(
     return true;
 }
 
-static float process_band(gp100_equalizer_band_t *band, float input)
+/* One step of a one-pole glide; lands on the target once within tolerance. */
+static float glide(float value, float target, float coefficient,
+                   float tolerance)
 {
-    gp100_biquad_channel_state_t *state = &band->state;
-    const gp100_biquad_coefficients_t *coefficients =
-        &band->coefficients;
-    float output =
-        (input * coefficients->b0 + state->x1 * coefficients->b1 +
-         state->x2 * coefficients->b2 - state->y1 * coefficients->a1 -
-         state->y2 * coefficients->a2) /
-        coefficients->a0;
+    const float difference = target - value;
 
-    state->x2 = state->x1;
-    state->x1 = input;
-    state->y2 = state->y1;
-    state->y1 = output;
-    return output;
+    return fabsf(difference) < tolerance
+               ? target
+               : value + difference * coefficient;
 }
 
-static void slew_level(gp100_equalizer_t *equalizer, float target)
+static __attribute__((noinline)) void glide_band(gp100_equalizer_band_t *band)
 {
-    if (target > equalizer->level) {
-        equalizer->level += GP100_EQ_LEVEL_STEP;
-        if (equalizer->level > target) {
-            equalizer->level = target;
+    band->amplitude = glide(band->amplitude, band->amplitude_target,
+                            GP100_EQ_BAND_GLIDE,
+                            1e-5f * band->amplitude_target);
+    update_normalized(band);
+}
+
+/* The five bands in series on one channel of the block (stride 2), then the
+ * gain, which moves in a straight line across the block. The result goes to
+ * output[] and to copy[] (the same channel, or the other one for dual mono).
+ * Coefficients and histories in locals: the audio stores cannot alias them.
+ * noinline: one copy of the loop, which runs from SDRAM through the I-cache. */
+static __attribute__((noinline)) void run_bands(
+    gp100_equalizer_band_t *bands,
+    const float *input,
+    float *output,
+    float *copy,
+    size_t frame_count,
+    float gain,
+    float gain_step)
+{
+    float coefficients[GP100_EQUALIZER_BAND_COUNT][4];
+    gp100_biquad_channel_state_t state[GP100_EQUALIZER_BAND_COUNT];
+    size_t frame;
+    size_t band;
+
+    for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
+        memcpy(coefficients[band], bands[band].normalized,
+               sizeof(coefficients[band]));
+        state[band] = bands[band].state;
+    }
+    for (frame = 0u; frame < frame_count; ++frame) {
+        const size_t sample = frame * 2u;
+        float value = input[sample];
+
+        for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
+            const float *c = coefficients[band];
+            gp100_biquad_channel_state_t *st = &state[band];
+            /* the input term last: only it waits for the band before */
+            const float history = c[1] * st->x1 + c[2] * st->x2 -
+                                  c[1] * st->y1 - c[3] * st->y2;
+            const float y = history + c[0] * value;
+
+            st->x2 = st->x1;
+            st->x1 = value;
+            st->y2 = st->y1;
+            st->y1 = y;
+            value = y;
         }
-    } else if (target < equalizer->level) {
-        equalizer->level -= GP100_EQ_LEVEL_STEP;
-        if (equalizer->level < target) {
-            equalizer->level = target;
-        }
+        gain += gain_step;
+        value *= gain;
+        output[sample] = value;
+        copy[sample] = value;
+    }
+    for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
+        bands[band].state = state[band];
     }
 }
 
@@ -207,7 +268,7 @@ bool gp100_equalizer_process(
     size_t frame_count,
     bool enabled)
 {
-    size_t frame;
+    size_t band;
 
     if (equalizer == NULL || !equalizer->configured ||
         !parameters_are_valid(equalizer->type, parameters) ||
@@ -216,27 +277,31 @@ bool gp100_equalizer_process(
         return false;
     }
 
-    if (equalizer->type != GP100_EQUALIZER_MESS) {
-        slew_level(equalizer, parameters[5] * 0.01f);
+    /* Mess EQ has no level knob: its gain stays 1 (x * 1.0f == x). */
+    const bool scaled = equalizer->type != GP100_EQUALIZER_MESS;
+    const float gain_before = scaled ? equalizer->level * 2.0f : 1.0f;
+
+    if (scaled) {
+        equalizer->level = glide(equalizer->level, parameters[5] * 0.01f,
+                                 GP100_EQ_LEVEL_GLIDE, 0.0005f);
     }
     if (!enabled || frame_count == 0u) {
         return true;
     }
 
     configure_changed_bands(equalizer, parameters, false);
-    for (frame = 0u; frame < frame_count; ++frame) {
-        size_t sample = frame * 2u;
-        float output = interleaved_stereo[sample];
-        size_t band;
+    for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
+        if (equalizer->bands[band].amplitude !=
+            equalizer->bands[band].amplitude_target) {
+            glide_band(&equalizer->bands[band]);
+        }
+    }
+    {
+        const float gain_after = scaled ? equalizer->level * 2.0f : 1.0f;
 
-        for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
-            output = process_band(&equalizer->bands[band], output);
-        }
-        if (equalizer->type != GP100_EQUALIZER_MESS) {
-            output *= equalizer->level * 2.0f;
-        }
-        interleaved_stereo[sample] = output;
-        interleaved_stereo[sample + 1u] = output;
+        run_bands(equalizer->bands, interleaved_stereo, interleaved_stereo,
+                  interleaved_stereo + 1, frame_count, gain_before,
+                  (gain_after - gain_before) / (float)frame_count);
     }
     return true;
 }

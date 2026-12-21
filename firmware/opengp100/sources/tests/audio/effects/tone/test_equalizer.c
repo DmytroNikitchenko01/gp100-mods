@@ -27,15 +27,66 @@ static int test_eq1_flat_response_and_level_slew(void)
         return 1;
     }
 
+    /* VOL glides (one pole, about 40 ms) instead of stepping 0.005 a block,
+     * and lands exactly on the knob's value */
     parameters[5] = 51.0f;
     audio[0] = 1.0f;
-    audio[1] = 0.0f;
+    audio[1] = 1.0f;
     if (!gp100_equalizer_process(
             &equalizer, parameters, audio, 1u, true) ||
-        !close_enough(equalizer.level, 0.505f, 0.000001f) ||
-        !close_enough(audio[0], 1.01f, 0.00001f) ||
-        !close_enough(audio[1], 1.01f, 0.00001f)) {
+        !close_enough(equalizer.level, 0.5f + 0.01f * 0.0356f, 0.000001f) ||
+        !close_enough(audio[0], 2.0f * equalizer.level, 0.00001f) ||
+        audio[1] != audio[0]) {
         return 2;
+    }
+    for (int block = 0; block < 200; ++block) {
+        audio[0] = audio[1] = 0.0f;
+        if (!gp100_equalizer_process(
+                &equalizer, parameters, audio, 1u, true)) {
+            return 3;
+        }
+    }
+    if (equalizer.level != 0.51f) {
+        return 4;
+    }
+    return 0;
+}
+
+static int test_band_gain_glides(void)
+{
+    gp100_equalizer_t equalizer;
+    float parameters[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f};
+    float audio[128] = {0.0f};
+    const float target = powf(10.0f, 12.0f / 40.0f);
+    float previous = 1.0f;
+    int block;
+
+    if (!gp100_equalizer_reset(&equalizer, GP100_EQUALIZER_1, parameters) ||
+        equalizer.bands[0].amplitude != 1.0f) {
+        return 1;
+    }
+    /* a jump of the 125 Hz knob to +12 dB: the band gets there over
+     * about 15 ms (one-pole, 64-frame steps), never past it */
+    parameters[0] = 50.0f;
+    for (block = 0; block < 150; ++block) {
+        if (!gp100_equalizer_process(
+                &equalizer, parameters, audio, 64u, true)) {
+            return 2;
+        }
+        if (equalizer.bands[0].amplitude < previous ||
+            equalizer.bands[0].amplitude > target) {
+            return 3;
+        }
+        if (block == 0 &&
+            !close_enough(equalizer.bands[0].amplitude,
+                          1.0f + (target - 1.0f) * 0.0922f, 0.00001f)) {
+            return 4;
+        }
+        previous = equalizer.bands[0].amplitude;
+    }
+    if (equalizer.bands[0].amplitude != target ||
+        !close_enough(equalizer.bands[0].gain_db, 12.0f, 0.0001f)) {
+        return 5;
     }
     return 0;
 }
@@ -136,6 +187,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "EQ 1 test failed: %d\n", result);
         return 10 + result;
+    }
+    result = test_band_gain_glides();
+    if (result != 0) {
+        fprintf(stderr, "band glide test failed: %d\n", result);
+        return 50 + result;
     }
     result = test_eq2_layout();
     if (result != 0) {
