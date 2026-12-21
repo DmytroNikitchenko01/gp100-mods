@@ -15,14 +15,22 @@
  *
  * The search: a running autocorrelation of the input (16-sample sums, kept up to date as the input arrives) picks the
  * period multiple, 8-sample sums place it to within a few samples, and the full signal places it between samples. At
- * most one search runs per audio block: the two voices take turns. */
+ * most one search runs per audio block: the two voices take turns.
+ *
+ * P-Bend and Hammy use one voice of the same engine (gp100_pitch_mono_*) at a ratio that may change every block. */
+
+/* The longest jump (lag_min at most 192 below an octave of drift, then the span) stays inside the autocorrelation, the
+ * 16-sample groups and, with the pointer at its furthest, the search windows inside the history. */
+_Static_assert(GP100_PITCH_ACF_LAGS_MAX + 3u >= (192u + GP100_PITCH_MONO_LAG_SPAN) / 16u,
+               "ACF lags cover the mono span");
+_Static_assert(GP100_PITCH_ACF_LAGS_MAX + 4u <= GP100_PITCH_GROUPS, "ACF lags fit the group ring");
+_Static_assert(192u + GP100_PITCH_MONO_LAG_SPAN + 12u <= 2600u, "the mono voice falls back at most MAX_DELAY");
 
 #define HISTORY_MASK (GP100_PITCH_HISTORY_SAMPLES - 1u)
 #define COARSE_MASK (GP100_PITCH_COARSE_SAMPLES - 1u)
 #define MIN_DELAY 3.0f                /* cubic interpolation reads two samples ahead of the pointer */
 #define MAX_DELAY 2600.0f             /* keeps the search windows inside the history */
 #define LAG_MIN 64u
-#define LAG_SPAN 704u                 /* one period of 63 Hz: every guitar note has a whole period in the range */
 #define COARSE_WINDOW 32u             /* 256 samples */
 #define COARSE_RADIUS 3u              /* 8-sample groups either side of the autocorrelation's pick */
 #define REFINE_RADIUS 3u              /* the 8-sample search places the lag to within about two samples */
@@ -58,8 +66,10 @@ static float history_at(const gp100_pitch_shifter_t *shifter, uint32_t index)
     return shifter->history[index & HISTORY_MASK];
 }
 
-/* The input `delay` samples before sample `newest` (Catmull-Rom interpolation). */
-static float read_at(const gp100_pitch_shifter_t *shifter, uint32_t newest, float delay)
+/* The input `delay` samples before sample `newest` (Catmull-Rom interpolation). Always inlined: the voice loops call it
+ * every sample, and with four callers GCC would stop inlining it on its own. */
+static inline __attribute__((always_inline)) float read_at(const gp100_pitch_shifter_t *shifter, uint32_t newest,
+                                                           float delay)
 {
     uint32_t back = (uint32_t)delay;
     float t = 1.0f - (delay - (float)back);
@@ -105,20 +115,20 @@ static float up_threshold(float ratio)
     return MIN_DELAY + 1.0f + (float)fade_length(ratio) * (ratio - 1.0f);
 }
 
-static float down_threshold(float ratio)
+static float down_threshold(float ratio, uint32_t lag_span)
 {
-    return (float)(lag_min(ratio) + LAG_SPAN) + DOWN_MARGIN;
+    return (float)(lag_min(ratio) + lag_span) + DOWN_MARGIN;
 }
 
 /* Samples until the voice must jump (0 = now), or a large number when it does not need to. */
-static float samples_until_jump(const gp100_pitch_voice_t *voice, float ratio)
+static float samples_until_jump(const gp100_pitch_voice_t *voice, float ratio, uint32_t lag_span)
 {
     if (ratio > 1.0f) {
         float left = (voice->delay - up_threshold(ratio)) / (ratio - 1.0f);
         return left > 0.0f ? left : 0.0f;
     }
     if (ratio < 1.0f) {
-        float left = (down_threshold(ratio) - voice->delay) / (1.0f - ratio);
+        float left = (down_threshold(ratio, lag_span) - voice->delay) / (1.0f - ratio);
         return left > 0.0f ? left : 0.0f;
     }
     /* Unison: no drift, but come back close to the input after a change from a lower pitch (soon, not urgently). */
@@ -163,8 +173,10 @@ static const float *run_of(const float *ring, uint32_t mask, uint32_t first, uin
 }
 
 /* Normalised correlation of `reference` (n values) with the windows of `candidates` starting at 0..count-1: the start of
- * the best one, and its position between samples from a parabola through the neighbouring scores (-0.5..0.5). */
-static float best_window(const float *reference, const float *candidates, size_t n, size_t count)
+ * the best one, and its position between samples from a parabola through the neighbouring scores (-0.5..0.5).
+ * Not inlined: best_lag calls it twice, and a search block runs from a cold cache, where one shared copy is cheaper. */
+static __attribute__((noinline, noclone)) float best_window(const float *reference, const float *candidates, size_t n,
+                                                           size_t count)
 {
     float scores[SEARCH_LAGS];
     float energy = 0.0f;
@@ -231,8 +243,8 @@ static float best_lag(const gp100_pitch_shifter_t *shifter, uint32_t end, int di
     if (lag16_low < 4u) {
         lag16_low = 4u;
     }
-    if (lag16_high > 3u + GP100_PITCH_ACF_LAGS) {
-        lag16_high = 3u + GP100_PITCH_ACF_LAGS;
+    if (lag16_high > 3u + shifter->acf_lags) {
+        lag16_high = 3u + shifter->acf_lags;
     }
     for (lag = lag16_low; lag <= lag16_high; ++lag) {
         float inverse_root_then = shifter->inverse_root[(group - lag) & (GP100_PITCH_GROUPS - 1u)];
@@ -286,7 +298,7 @@ static void jump(gp100_pitch_shifter_t *shifter, gp100_pitch_voice_t *voice, flo
     uint32_t newest = shifter->written - 1u;
     uint32_t end = newest - (uint32_t)voice->delay;     /* the input sample at the pointer */
     uint32_t low = lag_min(ratio);
-    uint32_t high = low + LAG_SPAN;
+    uint32_t high = low + shifter->lag_span;
     uint32_t fade = fade_length(ratio);
     float new_delay;
     float angle;
@@ -340,8 +352,8 @@ static void jump(gp100_pitch_shifter_t *shifter, gp100_pitch_voice_t *voice, flo
  * the next block. */
 static void plan_jumps(gp100_pitch_shifter_t *shifter, float high_ratio, float low_ratio, size_t frame_count)
 {
-    float high_left = samples_until_jump(&shifter->high, high_ratio);
-    float low_left = samples_until_jump(&shifter->low, low_ratio);
+    float high_left = samples_until_jump(&shifter->high, high_ratio, shifter->lag_span);
+    float low_left = samples_until_jump(&shifter->low, low_ratio, shifter->lag_span);
     float soon = 3.0f * (float)frame_count;
 
     if (high_left <= low_left) {
@@ -366,9 +378,34 @@ static void update_autocorrelation(gp100_pitch_shifter_t *shifter, uint32_t grou
     shifter->groups[slot + GP100_PITCH_GROUPS] = g;
     shifter->energy = keep * shifter->energy + g * g;
     shifter->inverse_root[slot] = 1.0f / sqrtf(shifter->energy + 1.0e-20f);  /* here, not in the search: keeps that block short */
-    for (lag = 0u; lag < GP100_PITCH_ACF_LAGS; ++lag) {
+    for (lag = 0u; lag < shifter->acf_lags; ++lag) {
         shifter->acf[lag] = keep * shifter->acf[lag] + g * older[-(ptrdiff_t)lag];
     }
+}
+
+/* The left channel of a run of frames enters the history, the 8-sample sums and the autocorrelation. Always inlined,
+ * like read_at, so that Pitch's loops stay as they were when the mono voice below was added. */
+static inline __attribute__((always_inline)) void write_history(gp100_pitch_shifter_t *shifter,
+                                                                const float *interleaved_stereo, size_t run)
+{
+    uint32_t first = shifter->written;
+    size_t frame;
+
+    for (frame = 0u; frame < run; ++frame) {
+        uint32_t newest = first + (uint32_t)frame;
+        float input = interleaved_stereo[frame * 2u];
+
+        shifter->history[newest & HISTORY_MASK] = input;
+        shifter->coarse_sum += input;
+        if ((newest & 7u) == 7u) {
+            shifter->coarse[(newest >> 3) & COARSE_MASK] = shifter->coarse_sum;
+            shifter->coarse_sum = 0.0f;
+            if ((newest & 15u) == 15u) {
+                update_autocorrelation(shifter, newest >> 4);
+            }
+        }
+    }
+    shifter->written = first + (uint32_t)run;
 }
 
 /* One voice over a run of frames whose input is already in the history (the first one at `newest`). The state is held in
@@ -468,6 +505,8 @@ bool gp100_pitch_shifter_reset(gp100_pitch_shifter_t *shifter,
     set_parameters(shifter, high_pitch, low_pitch, dry, high_level, low_level);
     shifter->high.delay = MIN_DELAY + 1.0f;
     shifter->low.delay = MIN_DELAY + 1.0f;
+    shifter->acf_lags = GP100_PITCH_ACF_LAGS;
+    shifter->lag_span = GP100_PITCH_LAG_SPAN;
     shifter->configured = true;
     return true;
 }
@@ -510,21 +549,7 @@ bool gp100_pitch_shifter_process(gp100_pitch_shifter_t *shifter,
         float low[RUN_FRAMES];
 
         /* the voices read at least MIN_DELAY behind each frame, so the whole run can enter the history first */
-        for (frame = 0u; frame < run; ++frame) {
-            uint32_t newest = first + (uint32_t)frame;
-            float input = interleaved_stereo[frame * 2u];
-
-            shifter->history[newest & HISTORY_MASK] = input;
-            shifter->coarse_sum += input;
-            if ((newest & 7u) == 7u) {
-                shifter->coarse[(newest >> 3) & COARSE_MASK] = shifter->coarse_sum;
-                shifter->coarse_sum = 0.0f;
-                if ((newest & 15u) == 15u) {
-                    update_autocorrelation(shifter, newest >> 4);
-                }
-            }
-        }
-        shifter->written = first + (uint32_t)run;
+        write_history(shifter, interleaved_stereo, run);
         run_voice(shifter, &shifter->high, first, high_step, high, run);
         run_voice(shifter, &shifter->low, first, low_step, low, run);
         for (frame = 0u; frame < run; ++frame) {
@@ -538,4 +563,105 @@ bool gp100_pitch_shifter_process(gp100_pitch_shifter_t *shifter,
         frame_count -= run;
     }
     return true;
+}
+
+/* run_voice for a pointer whose speed changes by `step_delta` every sample (a bend). */
+static void run_voice_ramp(const gp100_pitch_shifter_t *shifter, gp100_pitch_voice_t *voice, uint32_t newest,
+                           float step, float step_delta, float *out, size_t frame_count)
+{
+    float delay = voice->delay;
+    float fade_delay = voice->fade_delay;
+    float c = voice->fade_cos;
+    float s = voice->fade_sin;
+    const float turn_cos = voice->fade_turn_cos;
+    const float turn_sin = voice->fade_turn_sin;
+    uint32_t fade_left = voice->fade_left;
+    float previous_input = voice->previous_filter_input;
+    float previous_output = voice->previous_filter_output;
+    size_t frame;
+
+    for (frame = 0u; frame < frame_count; ++frame, ++newest) {
+        float value = read_at(shifter, newest, delay);
+        float filter_input;
+        float output;
+
+        if (fade_left != 0u) {
+            float old = read_at(shifter, newest, fade_delay);
+            float next_c = c * turn_cos - s * turn_sin;
+
+            value = value * (0.5f - 0.5f * c) + old * (0.5f + 0.5f * c);
+            s = s * turn_cos + c * turn_sin;
+            c = next_c;
+            fade_delay += step;
+            if (fade_delay < MIN_DELAY) {
+                fade_delay = MIN_DELAY;
+            }
+            --fade_left;
+        }
+        delay += step;
+        step += step_delta;
+        if (delay < MIN_DELAY) {
+            delay = MIN_DELAY;
+        } else if (delay > MAX_DELAY) {
+            delay = MAX_DELAY;
+        }
+        filter_input = value * WET_GAIN;
+        output = filter_input * 0x1.11cf44p-1f +
+                 previous_input * 0x1.11cf44p-1f -
+                 previous_output * 0x1.1cf444p-4f;
+        previous_input = filter_input;
+        previous_output = output;
+        out[frame] = output;
+    }
+    voice->delay = delay;
+    voice->fade_delay = fade_delay;
+    voice->fade_cos = c;
+    voice->fade_sin = s;
+    voice->fade_left = fade_left;
+    voice->previous_filter_input = previous_input;
+    voice->previous_filter_output = previous_output;
+}
+
+void gp100_pitch_mono_reset(gp100_pitch_mono_t *mono, float ratio)
+{
+    memset(mono, 0, sizeof(*mono));
+    mono->shifter.high.delay = MIN_DELAY + 1.0f;
+    mono->shifter.acf_lags = GP100_PITCH_ACF_LAGS_MAX;
+    mono->shifter.lag_span = GP100_PITCH_MONO_LAG_SPAN;
+    mono->shifter.configured = true;
+    mono->ratio = ratio;
+}
+
+void gp100_pitch_mono_process(gp100_pitch_mono_t *mono,
+                              float ratio,
+                              const float *interleaved_stereo,
+                              float *out,
+                              size_t frame_count)
+{
+    gp100_pitch_shifter_t *shifter = &mono->shifter;
+    const float start = mono->ratio;
+    float plan_ratio = ratio;
+    float step = 1.0f - start;
+    const float step_delta = frame_count != 0u ? ((1.0f - ratio) - step) / (float)frame_count : 0.0f;
+
+    /* Plan the jump with the block's end ratio, or with the start ratio while the drift slows down (the start is then
+     * the faster one and decides when the pointer reaches its limit). */
+    if (drift_of(start) > drift_of(ratio) && (start - 1.0f) * (ratio - 1.0f) > 0.0f) {
+        plan_ratio = start;
+    }
+    if (samples_until_jump(&shifter->high, plan_ratio, shifter->lag_span) <= 3.0f * (float)frame_count) {
+        jump(shifter, &shifter->high, plan_ratio);
+    }
+    while (frame_count != 0u) {
+        size_t run = frame_count < RUN_FRAMES ? frame_count : RUN_FRAMES;
+        uint32_t first = shifter->written;
+
+        write_history(shifter, interleaved_stereo, run);
+        run_voice_ramp(shifter, &shifter->high, first, step, step_delta, out, run);
+        step += step_delta * (float)run;
+        interleaved_stereo += run * 2u;
+        out += run;
+        frame_count -= run;
+    }
+    mono->ratio = ratio;
 }
