@@ -149,10 +149,18 @@ bool gp100_taichi_overdrive_process(
         return false;
     effect->volume_target = (float)volume * 0.01f;
     effect->voice_target = voice_curve(voice, true);
+    const float volume_before = effect->volume;
     effect->volume = glide(effect->volume, effect->volume_target);
-    if (!enabled || frames == 0u) return true;
     const float gain_target = (float)gain * 0.01f;
     const float tone_target = (float)tone * 0.01f;
+    if (!enabled) {
+        /* Off: the knobs sit at their targets, so switching on does not glide them in. */
+        effect->gain = gain_target;
+        effect->tone = tone_target;
+        gp100_dc_blocker_rescale(&effect->dc_blocker, volume_before, effect->volume);
+        return true;
+    }
+    if (frames == 0u) return true;
     /* Voice still jumps: the reset value comes from another curve and the first block replaces it. */
     effect->voice = effect->voice_target;
     taichi_coefficients_t input_filter =

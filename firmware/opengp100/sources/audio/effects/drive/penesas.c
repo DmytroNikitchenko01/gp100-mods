@@ -75,18 +75,26 @@ static float control_curve(uint8_t raw)
     return floorf(value * 10000.0f + 0.5f) * 0.0001f;
 }
 
-static float move_toward(float current, float target)
+static float move_toward_by(float current, float target, float step)
 {
     if (current < target) {
-        current += 0.0001f;
+        current += step;
         return current > target ? target : current;
     }
     if (current > target) {
-        current -= 0.0001f;
+        current -= step;
         return current < target ? target : current;
     }
     return current;
 }
+
+static float move_toward(float current, float target)
+{
+    return move_toward_by(current, target, 0.0001f);
+}
+
+/* Tone and VOL: a full turn in 28 ms (Gain keeps its 0.0001, 227 ms). */
+#define PENESAS_KNOB_STEP 0.0008f
 
 static float diode_shape(float input, float drive, float level)
 {
@@ -297,6 +305,20 @@ bool gp100_penesas_reset(gp100_penesas_t *effect,
     return true;
 }
 
+/* Off: the knobs sit at their targets, so switching on does not fade them in. */
+static void settle_while_off(gp100_penesas_t *effect)
+{
+    if (effect->gain != effect->gain_target) {
+        effect->gain = effect->gain_target;
+        update_feedback_coefficients(effect);
+    }
+    if (effect->tone != effect->tone_target) {
+        effect->tone = effect->tone_target;
+        effect->tone_filter_coefficients = tone_coefficients(effect->tone, 1.0f);
+    }
+    effect->output_level = effect->output_level_target;
+}
+
 bool gp100_penesas_process(gp100_penesas_t *effect,
                                 uint8_t gain,
                                 uint8_t tone,
@@ -316,6 +338,9 @@ bool gp100_penesas_process(gp100_penesas_t *effect,
     effect->gain_target = control_curve(gain);
     effect->tone_target = control_curve(tone) * 0.99f + 0.01f;
     effect->output_level_target = (float)volume * 0.01f;
+    /* The loop keeps its own test of enabled: returning here instead measured +305 instructions per block
+     * with the drive on (GCC lays the loop out differently). */
+    if (!enabled) settle_while_off(effect);
     for (frame = 0u; frame < frame_count; ++frame) {
         float output;
         float next_gain;
@@ -330,13 +355,13 @@ bool gp100_penesas_process(gp100_penesas_t *effect,
             update_feedback_coefficients(effect);
         }
         /* Tone and VOL glide like Gain instead of jumping once a block. */
-        next_tone = move_toward(effect->tone, effect->tone_target);
+        next_tone = move_toward_by(effect->tone, effect->tone_target, PENESAS_KNOB_STEP);
         if (next_tone != effect->tone) {
             effect->tone = next_tone;
             effect->tone_filter_coefficients = tone_coefficients(next_tone, 1.0f);
         }
-        effect->output_level =
-            move_toward(effect->output_level, effect->output_level_target);
+        effect->output_level = move_toward_by(effect->output_level, effect->output_level_target,
+                                              PENESAS_KNOB_STEP);
         output = process_sample(effect, interleaved_stereo[frame * 2u]) *
                  effect->output_level;
         interleaved_stereo[frame * 2u] = output;

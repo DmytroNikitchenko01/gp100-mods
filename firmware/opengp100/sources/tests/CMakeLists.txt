@@ -153,6 +153,7 @@ gp100_add_test(sm_distortion audio/effects/drive/test_sm_distortion.c)
 gp100_add_test(la_charger audio/effects/drive/test_la_charger.c)
 gp100_add_test(bass_distortion audio/effects/drive/test_bass_distortion.c)
 gp100_add_test(drive_dc audio/effects/drive/test_drive_dc.c)
+gp100_add_test(drive_knobs audio/effects/drive/test_drive_knobs.c)
 
 gp100_add_test(equalizer audio/effects/tone/test_equalizer.c)
 gp100_add_test(global_equalizer audio/effects/tone/test_global_equalizer.c "${GP100_FACTORY_APPLICATION_SDRAM}")

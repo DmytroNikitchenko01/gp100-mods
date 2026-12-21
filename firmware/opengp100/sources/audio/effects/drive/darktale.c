@@ -187,6 +187,8 @@ bool gp100_darktale_process(gp100_darktale_t *effect,
         0.0f, 0.0f};
     effect->volume_target = factory_tone_volume[volume];
     if (!enabled) {
+        /* Off: Gain sits at its target, so switching on does not glide it in (VOL keeps its old glide). */
+        effect->gain = gain_target;
         effect->volume = glide(effect->volume, effect->volume_target);
         return true;
     }

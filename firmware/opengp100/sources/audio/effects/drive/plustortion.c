@@ -180,7 +180,14 @@ bool gp100_plustortion_process(gp100_plustortion_t *effect,
         return false;
     drive = &gain_coefficients[gain_index(gain)];
     effect->volume_target = (float)volume * 0.01f;
-    if (!enabled) return true;
+    if (!enabled) {
+        /* Off: Gain and VOL sit at their targets, so switching on does not glide them in. */
+        effect->drive_b0 = drive->b0;
+        effect->drive_b1 = drive->b1;
+        effect->drive_a1 = drive->a1;
+        effect->volume = effect->volume_target;
+        return true;
+    }
     for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
         const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
         /* The Gain table has 64 entries: its first-order filter glides from entry to entry. */

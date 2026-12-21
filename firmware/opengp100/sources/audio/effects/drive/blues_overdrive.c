@@ -124,8 +124,13 @@ bool gp100_blues_overdrive_process(
         e->volume = fminf(e->volume + 0.005f, e->volume_target);
     else if (e->volume > e->volume_target)
         e->volume = fmaxf(e->volume - 0.005f, e->volume_target);
-    if (!enabled || frames == 0u) return true;
     const float gain_target = gain_volume_curve(gain);
+    if (!enabled) {
+        /* Off: the knobs sit at their targets, so switching on does not glide them in. */
+        e->gain = gain_target;
+        return true;
+    }
+    if (frames == 0u) return true;
     e->tone = tone_curve(tone);
     blues_coefficients_t first_c = gain_coefficients(e->gain, false);
     blues_coefficients_t second_c = gain_coefficients(e->gain, true);
