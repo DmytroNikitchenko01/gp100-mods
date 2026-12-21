@@ -41,7 +41,8 @@ static int test_bypass_smoothing(void)
     if (!gp100_vintage_wah_process(
             &wah, 99u, 99u, 99u, audio, 1u, false) ||
         audio[0] != 0.25f || audio[1] != -0.5f ||
-        !close_enough(wah.range, 0.99f, 0.0000001f) ||
+        !close_enough(wah.target_range, 0.99f, 0.0000001f) ||
+        !close_enough(wah.range, 0.99f / 882.0f, 0.0000001f) ||
         !close_enough(wah.current_resonance, 0.0001f, 0.00000001f) ||
         !close_enough(wah.current_output_level, 0.0001f, 0.00000001f) ||
         memcmp(&wah.input_filter_state, &input_state, sizeof(input_state)) != 0 ||

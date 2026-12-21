@@ -11,10 +11,11 @@ static int close_enough(float actual, float expected, float tolerance)
 
 static int test_unsynced_rate_and_impulse(void)
 {
+    /* Rate is in Hz: the triangle LFO's phase runs up and back, 2 * rate / 44100 per sample. */
     static const float expected_steps[3] = {
-        0.00000226759994f, 0.0000299924120f, 0.000224088551f
+        0.00000453514739f, 0.0000226757370f, 0.000453514739f
     };
-    static const uint8_t rates[3] = {0u, 50u, 99u};
+    static const float rates[3] = {0.1f, 0.5f, 10.0f};
     size_t index;
 
     for (index = 0u; index < 3u; ++index) {

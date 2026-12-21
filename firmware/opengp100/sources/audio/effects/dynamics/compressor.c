@@ -5,6 +5,8 @@
 #include <string.h>
 
 #define GP100_COMP_PARAMETER_STEP 0.0001f
+/* Just below 10^-0.5: every detector level under it is below the -10 dB knee, where 20 log10 rounds below -10. */
+#define COMP_KNEE_LEVEL 0.31622f
 
 /*
  * The module indexes a 256-entry, four-decimal factory curve by
@@ -165,7 +167,8 @@ bool gp100_comp_process(gp100_comp_t *compressor,
 
         input = interleaved_stereo[frame * 2u];
         detector = fabsf((compressor->sustain * 97.0f + 3.0f) * input);
-        if (detector > 0.0f) {
+        /* Below 10^-0.5 (the -10 dB knee) the reduction is exactly 0, so log10f is needed only above. */
+        if (detector >= COMP_KNEE_LEVEL) {
             float input_db = log10f(detector) * 20.0f;
             float compressed_db = input_db;
 
@@ -311,13 +314,25 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
     }
 
     set_comp4_targets(compressor, sustain, attack, output, clip);
+    /* ATTACK only sets the two smoothing coefficients (two expf each time). While it slews they follow it once per
+     * block, at the value it reaches at the block's end, instead of every frame. */
+    if (compressor->attack != compressor->attack_target) {
+        const float previous_attack = compressor->attack;
+
+        for (frame = 0u; frame < frame_count; ++frame) {
+            compressor->attack = move_toward(
+                compressor->attack, compressor->attack_target);
+        }
+        if (enabled && compressor->attack != previous_attack) {
+            configure_comp4_attack(compressor);
+        }
+    }
     for (frame = 0u; frame < frame_count; ++frame) {
         /*
          * The package tests current != target before refreshing derived
          * values. Tracking the actual change also refreshes the final slew
          * step and parameters that finished moving while bypassed.
          */
-        float previous_attack = compressor->attack;
         float previous_clip = compressor->clip;
         float input;
         float detector_sample;
@@ -331,8 +346,6 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
 
         compressor->sustain = move_toward(
             compressor->sustain, compressor->sustain_target);
-        compressor->attack = move_toward(
-            compressor->attack, compressor->attack_target);
         compressor->output_level = move_toward(
             compressor->output_level, compressor->output_target);
         compressor->clip = move_toward(
@@ -340,9 +353,6 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
 
         if (!enabled) {
             continue;
-        }
-        if (compressor->attack != previous_attack) {
-            configure_comp4_attack(compressor);
         }
         if (compressor->clip != previous_clip) {
             configure_comp4_prefilter(compressor);
@@ -352,12 +362,15 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
         detector_sample = process_comp4_prefilter(compressor, input);
         detector = fabsf(detector_sample *
                          (compressor->sustain * 97.0f + 3.0f)) + 0.000001f;
-        input_db = log10f(detector) * 20.0f;
-        compressed_db = input_db;
-        if (input_db >= -10.0f) {
-            compressed_db = (input_db + 10.0f) / 100.0f - 10.0f;
+        reduction_db = 0.0f;
+        if (detector >= COMP_KNEE_LEVEL) {
+            input_db = log10f(detector) * 20.0f;
+            compressed_db = input_db;
+            if (input_db >= -10.0f) {
+                compressed_db = (input_db + 10.0f) / 100.0f - 10.0f;
+            }
+            reduction_db = compressed_db - input_db;
         }
-        reduction_db = compressed_db - input_db;
         coefficient = reduction_db > compressor->gain_reduction_db
                           ? compressor->release_coefficient
                           : compressor->attack_coefficient;

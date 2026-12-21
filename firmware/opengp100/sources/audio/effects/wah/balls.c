@@ -1,7 +1,6 @@
 #include "balls.h"
 
 #include <math.h>
-#include <string.h>
 
 /* Clean BassBalls signal path. The rectifier drives the control input
  * of both parallel resonant filters. Run the circuit at 2x. */
@@ -125,17 +124,25 @@ static float circuit_step(gp100_balls_t *effect, const detector_circuit_t *detec
     return -0.27f * sum;
 }
 
-static float decimate(float history[15], float first, float second)
+static float tap(const float history[16], uint32_t newest, uint32_t age)
 {
-    /* Symmetric 15-tap half-band low-pass, followed by 2:1 decimation. */
-    memmove(history + 2, history, 13u * sizeof(*history));
-    history[0] = second;
-    history[1] = first;
-    return 0.5f * history[7]
-        + 0.31289f * (history[6] + history[8])
-        - 0.08443f * (history[4] + history[10])
-        + 0.03204f * (history[2] + history[12])
-        - 0.01050f * (history[0] + history[14]);
+    return history[(newest + age) & 15u];
+}
+
+static float decimate(float history[16], uint32_t *newest, float first, float second)
+{
+    /* Symmetric 15-tap half-band low-pass, followed by 2:1 decimation. The history is a ring of 16 (age 0 is the
+     * newest sample), so no 13-float shift per sample; the same taps in the same sums. */
+    const uint32_t n = (*newest - 2u) & 15u;
+
+    *newest = n;
+    history[n] = second;
+    history[(n + 1u) & 15u] = first;
+    return 0.5f * tap(history, n, 7u)
+        + 0.31289f * (tap(history, n, 6u) + tap(history, n, 8u))
+        - 0.08443f * (tap(history, n, 4u) + tap(history, n, 10u))
+        + 0.03204f * (tap(history, n, 2u) + tap(history, n, 12u))
+        - 0.01050f * (tap(history, n, 0u) + tap(history, n, 14u));
 }
 
 void gp100_balls_reset(gp100_balls_t *effect, float response)
@@ -169,7 +176,7 @@ void gp100_balls_process(gp100_balls_t *effect, float response,
         const float midpoint = 0.5f * (effect->previous_sample + input);
         const float first = circuit_step(effect, &detector, midpoint);
         const float second = circuit_step(effect, &detector, input);
-        const float output = decimate(effect->decimator, first, second);
+        const float output = decimate(effect->decimator, &effect->decimator_newest, first, second);
         effect->previous_sample = input;
         audio[0] = output;
         audio[1] = output;

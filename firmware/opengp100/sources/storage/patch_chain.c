@@ -264,6 +264,8 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
  * Reverbs: ceil(max(cold median, glide max)) from hwbench on the pedal.
  * Modulation: ceil(max(cold median, glide max)) from hwbench on the pedal.
  * Distortion and Pre FX Boost: ceil(max(cold median, glide max)) from hwbench on the pedal.
+ * Pre FX (all but OCTA, OCTB, T-Wah, Envelope, the pitch shifters and NAM) and Boost: ceil(max(cold median, glide max))
+ * from hwbench on the pedal.
  * Cabinet uses its measured cost in a stacked chain. User amp profiles
  * Cabinet: 14, from hwbench on the pedal (cabinet 0: cold median 13.2 units, warm 3.5; an IR that keeps all 16
  * partitions costs 2.4 % more). User amp profiles
@@ -281,11 +283,11 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
     }
 #endif
     static const uint8_t pre_fx[] = {
-        3, 4, 6, 2, 4, 4, 3, 4, 4, 3, 4, 2,
-        9, 8, 4, 2, [GP100_PRE_FX_LIMITTER] = 5, [GP100_PRE_FX_OCTB] = 4,
+        4, 5, 6, 2, 5, 4, 3, 4, 4, 3, 4, 2,
+        9, 6, 4, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 4,
         [GP100_PRE_FX_BALLS] = 7, [GP100_PRE_FX_ENVELOPE] = 3,
-        [GP100_PRE_FX_STUDIO_COMP] = 6,
-        [GP100_PRE_FX_NAM] = 35, [GP100_PRE_FX_C_WAH2] = 3,
+        [GP100_PRE_FX_STUDIO_COMP] = 3,
+        [GP100_PRE_FX_NAM] = 35, [GP100_PRE_FX_C_WAH2] = 2,
     };
     static const uint8_t distortion[] = {
         20, 9, 6, 7, 8, 9, 9, 8, 9, 8, 12, 3,

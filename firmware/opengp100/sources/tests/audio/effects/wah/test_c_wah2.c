@@ -85,6 +85,17 @@ int main(void)
         }
     }
 
+    /* A VOL move glides over 896 frames too, then sits exactly on the new gain. */
+    gp100_c_wah2_reset(&wah, 30.0f);
+    memset(audio, 0, sizeof(audio));
+    gp100_c_wah2_process(&wah, 30.0f, 50.0f, audio, 64u, true);
+    gp100_c_wah2_process(&wah, 30.0f, 99.0f, audio, 64u, true);
+    if (fabsf(wah.gain - (1.0f + 0.98f * 64.0f / 896.0f)) > 1e-6f) return 7;
+    for (size_t block = 0u; block < 14u; ++block) {
+        gp100_c_wah2_process(&wah, 30.0f, 99.0f, audio, 64u, true);
+    }
+    if (wah.gain != 99.0f * (1.0f / 50.0f)) return 8;
+
     /* A pedal move glides over 896 frames, then sits exactly on the new setting. */
     gp100_c_wah2_reset(&wah, 0.0f);
     memset(audio, 0, sizeof(audio));
