@@ -49,6 +49,19 @@ if(GP100_AUTOSTART_AUDIO)
     target_compile_options(gp100_core PRIVATE -O3)
 endif()
 
+# -O3 is for the code that computes sound. This one file only hands blocks to the effects, but GCC inlines its
+# per-algorithm switches into 67 KB of the 128 KB of ITCM; for size it is 19 KB.
+set_source_files_properties(audio/effects/effect_processor.c PROPERTIES COMPILE_OPTIONS -Os)
+# The same for the code that computes no sound: -O2, and -Os for the screens.
+get_target_property(core_sources gp100_core SOURCES)
+foreach(source IN LISTS core_sources)
+    if(source MATCHES "^ui/screens/")
+        set_source_files_properties(${source} PROPERTIES COMPILE_OPTIONS -Os)
+    elseif(source MATCHES "^(app|input|protocol|storage|ui)/")
+        set_source_files_properties(${source} PROPERTIES COMPILE_OPTIONS -O2)
+    endif()
+endforeach()
+
 function(gp100_add_firmware name boot_dcd)
     set(firmware "${name}.elf")
     set(SOURCES
