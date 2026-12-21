@@ -7,7 +7,7 @@
 
 #define OPTO_TREM_SAMPLE_RATE 44100.0f
 #define OPTO_TREM_CONTROL_GLIDE 0x1.db8cdap-13f
-#define OPTO_TREM_FOUR_PI 12.566371f
+#define OPTO_TREM_TWO_PI 6.2831855f
 #define OPTO_TREM_TWO_OVER_PI 0.63661975f
 
 static bool parameters_valid(uint8_t depth,
@@ -36,7 +36,7 @@ static float rate_step(float rate,
 
 static float opto_lfo(float rate_step_value, uint32_t sample)
 {
-    float triangle = asinf(sinf(rate_step_value * OPTO_TREM_FOUR_PI *
+    float triangle = asinf(sinf(rate_step_value * OPTO_TREM_TWO_PI *
                                 (float)sample)) * OPTO_TREM_TWO_OVER_PI;
 
     if (triangle > 0.5f) {

@@ -8,7 +8,7 @@
 #define A_CHORUS_SAMPLE_RATE 44100.0f
 #define A_CHORUS_CONTROL_SCALE 0.01f
 #define A_CHORUS_CONTROL_GLIDE 0x1.db8cdap-13f
-#define A_CHORUS_FOUR_PI 12.566371f
+#define A_CHORUS_TWO_PI 6.2831855f
 #define A_CHORUS_TWO_OVER_PI 0.63661975f
 
 typedef struct a_chorus_iir2_coefficients {
@@ -213,7 +213,7 @@ static void process_sample(gp100_a_chorus_t *chorus,
                           &feedback_coefficients,
                           filtered + chorus->feedback_left * 0.35f);
 
-    triangle = asinf(sinf(chorus->current_rate_step * A_CHORUS_FOUR_PI *
+    triangle = asinf(sinf(chorus->current_rate_step * A_CHORUS_TWO_PI *
                           (float)chorus->lfo_sample)) *
                A_CHORUS_TWO_OVER_PI;
     chorus->lfo_sample++;

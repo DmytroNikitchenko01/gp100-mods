@@ -7,7 +7,7 @@
 
 #define B_CHORUS_SAMPLE_RATE 44100.0f
 #define B_CHORUS_CONTROL_GLIDE 0x1.db8cdap-13f
-#define B_CHORUS_FOUR_PI 12.566371f
+#define B_CHORUS_TWO_PI 6.2831855f
 #define B_CHORUS_TWO_OVER_PI 0.63661975f
 
 typedef struct b_chorus_iir3_coefficients {
@@ -112,7 +112,7 @@ static void process_sample(gp100_b_chorus_t *chorus,
     float filtered = input_filter(&chorus->input_filter, input);
     float delay_input = iir3(&chorus->pre_delay_filter,
                              &chorus_coefficients, filtered);
-    float triangle = asinf(sinf(chorus->current_rate_step * B_CHORUS_FOUR_PI *
+    float triangle = asinf(sinf(chorus->current_rate_step * B_CHORUS_TWO_PI *
                                 (float)chorus->lfo_sample)) *
                      B_CHORUS_TWO_OVER_PI;
     float phase[2] = {(triangle + 1.0f) * 0.5f,

@@ -7,7 +7,7 @@
 
 #define G_CHORUS_SAMPLE_RATE 44100.0f
 #define G_CHORUS_CONTROL_GLIDE 0x1.db8cdap-13f
-#define G_CHORUS_FOUR_PI 12.566371f
+#define G_CHORUS_TWO_PI 6.2831855f
 #define G_CHORUS_TWO_OVER_PI 0.63661975f
 
 typedef struct g_chorus_iir3_coefficients {
@@ -180,7 +180,7 @@ static void process_sample(gp100_g_chorus_t *chorus,
                            float *right)
 {
     float dry = input_filter(&chorus->input_filter, input);
-    float triangle = asinf(sinf(chorus->current_rate_step * G_CHORUS_FOUR_PI *
+    float triangle = asinf(sinf(chorus->current_rate_step * G_CHORUS_TWO_PI *
                                 (float)chorus->lfo_sample)) *
                      G_CHORUS_TWO_OVER_PI;
     float phase[2] = {(triangle + 1.0f) * 0.5f,
