@@ -121,6 +121,38 @@ static int test_delay_bypass_and_reload(void)
     return 0;
 }
 
+/* Bypassed and switched on again in silence, the cabinet plays nothing from before the bypass. */
+static int test_enable_after_bypass(void)
+{
+    static gp100_cabinet_t cabinet;
+    uint8_t record[GP100_CABINET_RECORD_SIZE];
+    float audio[128];
+    size_t index;
+
+    gp100_cabinet_reset(&cabinet);
+    make_record(record, "Echo", 100u, 0x00400000);
+    memset(audio, 0, sizeof(audio));
+    audio[2u * 30u] = 1.0f;   /* its echo is due at sample 130, two blocks later */
+    if (!gp100_cabinet_load_record(&cabinet, record, sizeof(record)) ||
+        !gp100_cabinet_process(&cabinet, 99.0f, audio, 64u, true)) {
+        return 1;
+    }
+    memset(audio, 0, sizeof(audio));
+    if (!gp100_cabinet_process(&cabinet, 99.0f, audio, 64u, false)) {
+        return 2;
+    }
+    memset(audio, 0, sizeof(audio));
+    if (!gp100_cabinet_process(&cabinet, 99.0f, audio, 64u, true)) {
+        return 3;
+    }
+    for (index = 0u; index < 128u; ++index) {
+        if (audio[index] != 0.0f) {
+            return 4;
+        }
+    }
+    return 0;
+}
+
 static int test_factory_dump(const char *path)
 {
     static gp100_cabinet_t cabinet;
@@ -215,6 +247,11 @@ int main(int argc, char **argv)
     if (result != 0) {
         fprintf(stderr, "delay test failed: %d\n", result);
         return 30 + result;
+    }
+    result = test_enable_after_bypass();
+    if (result != 0) {
+        fprintf(stderr, "enable-after-bypass test failed: %d\n", result);
+        return 35 + result;
     }
     result = test_factory_dump(argv[1]);
     if (result != 0) {

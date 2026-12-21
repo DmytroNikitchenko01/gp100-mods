@@ -47,6 +47,11 @@ bool gp100_partitioned_convolution_initialize(
     gp100_complex_t *input_spectra,
     size_t input_spectra_capacity);
 
+/* Forgets the input history: the next block starts from silence, as after
+ * initialize. The impulse stays. */
+void gp100_partitioned_convolution_clear_history(
+    gp100_partitioned_convolution_t *state);
+
 /* Processes samples in place. sample_count must be a multiple of 64. */
 bool gp100_partitioned_convolution_process(
     gp100_partitioned_convolution_t *state,

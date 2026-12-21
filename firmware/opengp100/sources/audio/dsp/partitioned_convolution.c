@@ -149,6 +149,20 @@ bool gp100_partitioned_convolution_initialize(
     return true;
 }
 
+void gp100_partitioned_convolution_clear_history(
+    gp100_partitioned_convolution_t *state)
+{
+    const size_t real_bins = GP100_PARTITIONED_CONVOLUTION_FFT_SAMPLES / 2u + 1u;
+
+    if (state == NULL || !state->configured) {
+        return;
+    }
+    memset(state->input_spectra, 0,
+           state->partition_count * real_bins * sizeof(state->input_spectra[0]));
+    memset(state->overlap, 0, sizeof(state->overlap));
+    state->spectrum_position = 0u;
+}
+
 bool gp100_partitioned_convolution_process(
     gp100_partitioned_convolution_t *state,
     float *samples,
