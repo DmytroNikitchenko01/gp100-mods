@@ -56,6 +56,19 @@ int main(void)
                     return 1;
                 }
             }
+            /* A copy to a lower, overlapping address works too, as with newlib's byte loop. */
+            for (size_t down = 1u; down <= 40u; ++down) {
+                seed = fill(s_actual, seed);
+                for (size_t i = 0u; i < BUFFER_BYTES; ++i) {
+                    s_expected[i] = s_actual[i];
+                }
+                for (size_t i = 0u; i < count; ++i) {
+                    s_expected[to + i] = s_actual[to + down + i];
+                }
+                if (gp100_test_memcpy(s_actual + to, s_actual + to + down, count) != s_actual + to || !same()) {
+                    return 3;
+                }
+            }
             for (int value = -1; value <= 256; value += 97) {
                 seed = fill(s_actual, seed);
                 for (size_t i = 0u; i < BUFFER_BYTES; ++i) {
