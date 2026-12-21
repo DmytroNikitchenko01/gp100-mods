@@ -20,6 +20,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | recovery over USB | `app/main.c`, `app/application.c`, `board/flash_storage.[ch]` | on a bootloader or recovery image he does not recognise, enter recovery like Valeton's V2.1 does (erase the device record, reset) instead of refusing; the record is readable whenever it has the expected form |
 | presets and reorder | `app/application.c` | an imported preset (or the starter) belongs to its stored slot, so it moves with a reorder, and the reorder and Save screens show its name |
 | word-wise memset and memcpy | `board/memset_memcpy.c`, `cmake/firmware.cmake` | newlib-nano's `memset` and `memcpy` are byte loops in flash. Ours store words and run from ITCM: same bytes; the empty chain costs 16 % fewer instructions per block, a preset change prepares in 1.06 M instead of 8.84 M instructions (emulator count) |
+| drums cost nothing while off | `audio/engine/audio_binding.c` | once the player is stopped with no voice left, the binding skips the drum render (16 voices, 16 block clears, the gain loop) and steps the gain as it would: same output; the empty chain costs 41.9 k instead of 54.7 k instructions per block (emulator count) |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).
