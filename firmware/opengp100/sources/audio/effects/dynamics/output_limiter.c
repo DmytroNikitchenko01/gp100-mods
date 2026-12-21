@@ -123,8 +123,11 @@ void gp100_output_limiter_process(gp100_output_limiter_t *limiter,
         limiter->gain_history[position] = limiter->gain;
         delay_stereo(limiter, left, right);
 
-        const float gain = config->makeup *
-            (float)(limiter->gain_sum / GP100_LIMITER_WINDOW_FRAMES);
+        /* Without limiting the window holds only gains of exactly 1.0 and their sum is exact: then the average
+         * is 1 and the double division (about 29 cycles) is skipped. */
+        const float gain = limiter->gain_sum == (double)GP100_LIMITER_WINDOW_FRAMES
+            ? config->makeup
+            : config->makeup * (float)(limiter->gain_sum / GP100_LIMITER_WINDOW_FRAMES);
         float output_left = limiter->delay[limiter->position][0] * gain;
         float output_right = limiter->delay[limiter->position][1] * gain;
 
