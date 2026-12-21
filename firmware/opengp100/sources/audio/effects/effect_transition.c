@@ -374,3 +374,42 @@ void gp100_effect_transition_cut_slots(gp100_effect_processor_t *processors, siz
         }
     }
 }
+
+uint32_t gp100_effect_transition_leaving(const gp100_effect_processor_t *processors, size_t processor_count,
+                                         const gp100_effect_slot_state_t *slots, size_t slot_count,
+                                         uint32_t families)
+{
+    uint32_t leaving = 0u;
+
+    for (size_t index = 0u; index < slot_count && index < 32u; ++index) {
+        const gp100_effect_slot_state_t *slot = &slots[index];
+        if (!slot->enabled && slot->algorithm_loaded && slot->instance_id < processor_count &&
+            (unsigned)slot->family < GP100_EFFECT_FAMILY_COUNT &&
+            (families & (UINT32_C(1) << slot->family)) != 0u &&
+            processors[slot->instance_id].transition[slot->family].settled != GP100_EFFECT_SETTLED_OFF) {
+            leaving |= UINT32_C(1) << index;
+        }
+    }
+    return leaving;
+}
+
+uint32_t gp100_effect_transition_over_budget(const gp100_effect_processor_t *processors, size_t processor_count,
+                                             const gp100_effect_slot_state_t *slots, size_t slot_count,
+                                             unsigned budget,
+                                             unsigned (*cost)(gp100_effect_family_t family, size_t algorithm))
+{
+    const uint32_t leaving = gp100_effect_transition_leaving(processors, processor_count, slots, slot_count,
+                                                             UINT32_MAX);
+    unsigned running = 0u;
+
+    if (leaving == 0u) {
+        return 0u;
+    }
+    for (size_t index = 0u; index < slot_count && index < 32u; ++index) {
+        const gp100_effect_slot_state_t *slot = &slots[index];
+        if (slot->algorithm_loaded && (slot->enabled || (leaving & (UINT32_C(1) << index)) != 0u)) {
+            running += cost(slot->family, slot->algorithm_index);
+        }
+    }
+    return running > budget ? leaving : 0u;
+}

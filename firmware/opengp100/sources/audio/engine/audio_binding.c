@@ -907,6 +907,12 @@ static bool GP100_AudioBindingSyncRuntime(
     }
     else
     {
+        /* A block switched off goes on running while it fades out. If a block the CPU limit had switched off
+         * comes back meanwhile, the two together can exceed the limit: then the leaving blocks stop at once,
+         * as a shed block does. Interrupts are off, so no fade moves while this is read. */
+        mask |= (uint8_t)gp100_effect_transition_over_budget(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
+                                                             patch.effects.slots, GP100_PATCH_MAX_BLOCKS,
+                                                             gp100_patch_cpu_budget(), gp100_patch_effect_cpu_cost);
         GP100_AudioBindingPublishPatch(&patch, presetRecalled);
         /* A block switched off for the CPU limit stops at once: a fade would go on costing what it costs on. */
         gp100_effect_transition_cut_slots(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
