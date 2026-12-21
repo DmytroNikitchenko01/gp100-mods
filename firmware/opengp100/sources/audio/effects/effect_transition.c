@@ -267,6 +267,10 @@ static gp100_effect_processor_result_t step(gp100_effect_processor_t *processor,
     }
     result = run(processor, family, slot, true, audio, frames);
     if (result != GP100_EFFECT_PROCESSOR_PROCESSED) {
+        /* The block passes its input as it came, not faded. */
+        for (size_t sample = 0u; sample < frames * 2u; ++sample) {
+            audio[sample] = s_dry[sample];
+        }
         return result;
     }
     if (fade_input) {

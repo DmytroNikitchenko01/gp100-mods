@@ -237,6 +237,21 @@ int main(void)
         assert(s_processor.transition[GP100_EFFECT_DELAY].settled == GP100_EFFECT_SETTLED_OFF);
     }
 
+    /* An effect error in the middle of a fade (here P-Echo refusing a Time that is not a number) leaves the
+     * block's input as it came, not the faded input the effect was about to get. */
+    load(GP100_EFFECT_DELAY, 1u, &slot);                 /* P-Echo */
+    set(GP100_EFFECT_DELAY, &slot, 4u, 1.0f);            /* Trail on: the input fades */
+    start(GP100_EFFECT_DELAY, &slot);
+    for (size_t b = 0u; b < 20u; ++b) {
+        (void)block(GP100_EFFECT_DELAY, &slot, 0.25f, audio, NULL);
+    }
+    slot.enabled = false;
+    (void)block(GP100_EFFECT_DELAY, &slot, 0.25f, audio, NULL);
+    assert(s_processor.transition[GP100_EFFECT_DELAY].settled == GP100_EFFECT_MOVING);
+    set(GP100_EFFECT_DELAY, &slot, 1u, NAN);
+    assert(block(GP100_EFFECT_DELAY, &slot, 0.25f, audio, input) == GP100_EFFECT_PROCESSOR_ERROR);
+    assert(memcmp(audio, input, sizeof(audio)) == 0);
+
     /* EQ: switched on, a steady input comes out steady (the bands start from its level), not with what the
      * bands held when switched off. */
     load(GP100_EFFECT_EQUALIZER, 0u, &slot);
