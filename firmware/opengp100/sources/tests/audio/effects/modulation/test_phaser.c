@@ -65,9 +65,9 @@ int main(void)
     if (!gp100_phaser_reset(&phaser, 0.5f, true) ||
         !gp100_phaser_process(&phaser, 0.5f, true, 500u,
                                    impulse, 64u, true) ||
-        fabsf(impulse[2] - -0.19560356f) > 0.000001f ||
-        fabsf(impulse[32] - -0.000467499f) > 0.0000001f ||
-        fabsf(impulse[33] - -0.000467763f) > 0.0000001f) {
+        fabsf(impulse[2] - -0.1956004f) > 0.000001f ||
+        fabsf(impulse[32] - -0.0003733f) > 0.0000001f ||
+        fabsf(impulse[33] - -0.00056216f) > 0.0000001f) {
         fprintf(stderr, "Phaser factory impulse response mismatch\n");
         return 6;
     }

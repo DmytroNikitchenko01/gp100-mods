@@ -179,6 +179,10 @@ bool gp100_b_chorus_process(gp100_b_chorus_t *chorus,
     chorus->target_tone = (float)tone * 0.01f;
     chorus->rate_selector = (uint8_t)rate;
     chorus->tempo_sync = tempo_sync;
+    if (chorus->current_rate_step == 0.0f) {
+        /* After a reset the LFO starts at its rate instead of gliding up from 0. */
+        chorus->current_rate_step = chorus->target_rate_step;
+    }
     depth_delta = (chorus->target_depth - chorus->current_depth) *
                   B_CHORUS_CONTROL_GLIDE;
     rate_delta = (chorus->target_rate_step - chorus->current_rate_step) *

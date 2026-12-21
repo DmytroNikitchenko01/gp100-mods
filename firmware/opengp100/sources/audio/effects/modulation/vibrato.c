@@ -244,6 +244,10 @@ bool gp100_vibrato_process(gp100_vibrato_t *vibrato,
     vibrato->target_rate_step = rate_step(rate, tempo_sync, tempo_period_ms);
     vibrato->rate_selector = (uint8_t)rate;
     vibrato->tempo_sync = tempo_sync;
+    if (vibrato->current_rate_step == 0.0f) {
+        /* After a reset the LFO starts at its rate instead of gliding up from 0. */
+        vibrato->current_rate_step = vibrato->target_rate_step;
+    }
     depth_delta = (vibrato->target_depth - vibrato->current_depth) *
                   VIBRATO_CONTROL_GLIDE;
     rate_delta = (vibrato->target_rate_step - vibrato->current_rate_step) *

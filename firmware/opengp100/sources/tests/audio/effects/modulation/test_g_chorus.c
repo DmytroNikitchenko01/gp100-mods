@@ -24,8 +24,8 @@ int main(void)
         !close_enough(chorus.current_depth, 0.401f, 0.000001f) ||
         !close_enough(chorus.current_tone,
                       0.5f + 0.49f * 0x1.db8cdap-13f, 0.000001f) ||
-        !close_enough(chorus.current_rate_step,
-                      (10.0f / 44100.0f) * 0x1.db8cdap-13f,
+        /* the first block after a reset starts at the Rate */
+        !close_enough(chorus.current_rate_step, 10.0f / 44100.0f,
                       0.000000001f)) {
         fprintf(stderr, "G-Chorus control/signal test failed\n");
         return 1;

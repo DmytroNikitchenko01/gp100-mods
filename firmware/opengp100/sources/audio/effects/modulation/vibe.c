@@ -167,6 +167,10 @@ bool gp100_vibe_process(gp100_vibe_t *vibe,
     vibe->target_rate_step = rate_step(rate, tempo_sync, tempo_period_ms);
     vibe->rate_selector = (uint8_t)rate;
     vibe->tempo_sync = tempo_sync;
+    if (vibe->current_rate_step == 0.0f) {
+        /* After a reset the LFO starts at its rate instead of gliding up from 0. */
+        vibe->current_rate_step = vibe->target_rate_step;
+    }
     depth_delta = (vibe->target_depth - vibe->current_depth) *
                   VIBE_CONTROL_GLIDE;
     rate_delta = (vibe->target_rate_step - vibe->current_rate_step) *

@@ -83,6 +83,10 @@ bool gp100_triangle_trem_process(gp100_triangle_trem_t *tremolo,
     tremolo->target_level = (float)level * 0.01f;
     tremolo->rate_selector = (uint8_t)rate;
     tremolo->tempo_sync = tempo_sync;
+    if (tremolo->current_rate_step == 0.0f) {
+        /* After a reset the LFO starts at its rate instead of gliding up from 0. */
+        tremolo->current_rate_step = tremolo->target_rate_step;
+    }
     depth_delta = (tremolo->target_depth - tremolo->current_depth) *
                   TRIANGLE_TREM_CONTROL_GLIDE;
     rate_delta = (tremolo->target_rate_step - tremolo->current_rate_step) *

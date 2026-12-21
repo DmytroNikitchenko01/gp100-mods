@@ -24,8 +24,8 @@ int main(void)
         !close_enough(chorus.current_depth,
                       0.55f + (0.844f - 0.55f) * 0x1.db8cdap-13f,
                       0.000001f) ||
-        !close_enough(chorus.current_rate_step,
-                      (10.0f / 44100.0f) * 0x1.db8cdap-13f,
+        /* the first block after a reset starts at the Rate */
+        !close_enough(chorus.current_rate_step, 10.0f / 44100.0f,
                       0.000000001f)) {
         fprintf(stderr, "A-Chorus control/signal test failed\n");
         return 1;

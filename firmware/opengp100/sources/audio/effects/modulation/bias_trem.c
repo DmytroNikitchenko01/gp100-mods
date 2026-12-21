@@ -95,6 +95,10 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
     tremolo->target_inverse_limit = inverse_limit(bias);
     tremolo->rate_selector = (uint8_t)rate;
     tremolo->tempo_sync = tempo_sync;
+    if (tremolo->current_rate_step == 0.0f) {
+        /* After a reset the LFO starts at its rate instead of gliding up from 0. */
+        tremolo->current_rate_step = tremolo->target_rate_step;
+    }
     depth_delta = (tremolo->target_depth - tremolo->current_depth) *
                   BIAS_TREM_CONTROL_GLIDE;
     rate_delta = (tremolo->target_rate_step - tremolo->current_rate_step) *
