@@ -154,7 +154,7 @@ static float decimate_four_ring(float history[80], size_t *position,
 static float shape_and_decimate(gp100_sweet_delay_t *delay, float sample)
 {
     const float previous = delay->shaper_previous_sample;
-    const float delta = (sample - previous) / 3.0f;
+    const float delta = (sample - previous) * (1.0f / 3.0f);
     const float shaped[4] = {
         shape(previous),
         shape(previous + delta),
@@ -180,7 +180,9 @@ static float process_wet(gp100_sweet_delay_t *delay, float input)
     static const float reconstruction_a[] = {
         -0x1.c22606p+0f, 0x1.a2ce1cp-1f, 0x1.89248ap-7f
     };
-    const float length = (delay->current_delay_samples - 882.0f) / 175518.0f;
+    float length;
+    float inverse_a0;
+    float tone_b;
     float shaped;
     float tone;
     float wet;
@@ -192,10 +194,13 @@ static float process_wet(gp100_sweet_delay_t *delay, float input)
         delay->delay_line, GP100_SWEET_DELAY_SAMPLES,
         delay->write_index, delay->current_delay_samples, delay->delay_full);
     shaped = shape_and_decimate(delay, wet);
-    tone = ((shaped * 0x1.6251b8p-4f +
-             delay->tone_previous_input * 0x1.6251b8p-4f) -
-            delay->tone_previous_output * (-length - 1.0563534f)) /
-           (length + 1.2293608f);
+    /* a0 divided into the tone's coefficients: one division, not two */
+    length = (delay->current_delay_samples - 882.0f) * (1.0f / 175518.0f);
+    inverse_a0 = 1.0f / (length + 1.2293608f);
+    tone_b = 0x1.6251b8p-4f * inverse_a0;
+    tone = shaped * tone_b + delay->tone_previous_input * tone_b -
+           delay->tone_previous_output *
+               ((-length - 1.0563534f) * inverse_a0);
     delay->tone_previous_input = shaped;
     delay->tone_previous_output = tone;
     wet = third_order(&delay->reconstruction_filter, tone,
