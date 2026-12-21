@@ -5,11 +5,14 @@
 #include "reverb_fdn_internal.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 #define ROOM_CONTROL_GLIDE (10.0f / 44100.0f)
 #define ROOM_LFO_STEP (2048.0f / 44100.0f)
 #define ROOM_LFO_SCALE (6.2831853071795864769f / 2048.0f)
+/* Delay memory cleared per bypassed block after switching off without trails. */
+#define ROOM_CLEAR_BYTES_PER_BLOCK 4096u
 
 typedef gp100_room_biquad_coefficients_t room_biquad_coefficients_t;
 
@@ -266,10 +269,43 @@ static float mix_sample(float dry, float wet, float mix,
     return wet + dry * 2.0f * (1.0f - mix);
 }
 
+_Static_assert(offsetof(gp100_room_reverb_t, fdn_line) ==
+                   offsetof(gp100_room_reverb_t, predelay) +
+                   sizeof(((gp100_room_reverb_t *)0)->predelay),
+               "the pre-delay and the FDN lines are one region");
+
+/* Zero the next `budget` bytes of the delay memory still to clear: the pre-delay and the FDN lines, then the shimmer's
+ * buffers. */
+static void clear_histories(gp100_room_reverb_t *reverb, bool pitch_shift,
+                            size_t budget)
+{
+    const size_t network = sizeof(reverb->predelay) + sizeof(reverb->fdn_line);
+    const size_t total = network +
+                         (pitch_shift ? sizeof(reverb->pitch_buffer) : 0u);
+
+    while (reverb->clear_pending && budget != 0u) {
+        const size_t at = reverb->clear_offset;
+        const size_t end = at < network ? network : total;
+        uint8_t *const base = at < network
+            ? (uint8_t *)reverb->predelay + at
+            : (uint8_t *)reverb->pitch_buffer + (at - network);
+        const size_t count = end - at < budget ? end - at : budget;
+
+        memset(base, 0, count);
+        reverb->clear_offset = at + count;
+        budget -= count;
+        if (reverb->clear_offset >= total) {
+            reverb->clear_pending = false;
+        }
+    }
+}
+
+/* Everything but the delay memory is reset at once; the memory follows in clear_histories(), a part per bypassed
+ * block. Clearing it all in one block (100-134 KB, byte by byte in newlib's memset) took 410-541k instructions. The
+ * output is the same: the effect stays bypassed while the clear runs, and switching it on, or Trail On, finishes the
+ * clear first. */
 static void clear_network(gp100_room_reverb_t *reverb, bool pitch_shift)
 {
-    memset(reverb->predelay, 0, sizeof(reverb->predelay));
-    memset(reverb->fdn_line, 0, sizeof(reverb->fdn_line));
     memset(reverb->diffusion_filter, 0, sizeof(reverb->diffusion_filter));
     memset(reverb->output_filter, 0, sizeof(reverb->output_filter));
     memset(reverb->feedback_state, 0, sizeof(reverb->feedback_state));
@@ -277,8 +313,9 @@ static void clear_network(gp100_room_reverb_t *reverb, bool pitch_shift)
     reverb->predelay_write = 0u;
     reverb->lfo_phase = 0.0f;
     reverb->history_written = false;
+    reverb->clear_pending = true;
+    reverb->clear_offset = 0u;
     if (pitch_shift) {
-        memset(reverb->pitch_buffer, 0, sizeof(reverb->pitch_buffer));
         memset(reverb->pitch_previous_input, 0, sizeof(reverb->pitch_previous_input));
         memset(reverb->pitch_previous_output, 0, sizeof(reverb->pitch_previous_output));
         memset(reverb->pitch_write, 0, sizeof(reverb->pitch_write));
@@ -408,8 +445,11 @@ bool gp100_reverb_fdn_process(
                 reverb->bypass_cleared = true;
             }
         }
+        clear_histories(reverb, profile->shimmer_input,
+                        ROOM_CLEAR_BYTES_PER_BLOCK);
         return true;
     }
+    clear_histories(reverb, profile->shimmer_input, SIZE_MAX);
     {
         /* The state that every sample touches lives in locals: stores to the audio buffer and to the delay lines may
          * alias the struct, so through the pointer the compiler reloads all of it every sample. */

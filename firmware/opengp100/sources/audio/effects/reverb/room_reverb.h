@@ -63,6 +63,9 @@ typedef struct gp100_room_reverb {
     int8_t coefficient_hi_end;
     gp100_room_biquad_coefficients_t output_coefficients;
     gp100_room_biquad_coefficients_t diffusion_coefficients;
+    /* Switched off without trails, the delay memory is cleared a few KB per block; clear_offset: bytes done. */
+    bool clear_pending;
+    size_t clear_offset;
 } gp100_room_reverb_t;
 
 bool gp100_room_reverb_reset(gp100_room_reverb_t *reverb,
