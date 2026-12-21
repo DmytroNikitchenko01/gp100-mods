@@ -132,6 +132,15 @@ bool gp100_noise_gate_process(
         return false;
     }
 
+    /* Gain, hold and coefficients in locals: the stores to the audio buffer
+     * may alias the gate's fields, so through the pointer they were reloaded
+     * and stored every sample. Same arithmetic. */
+    const float threshold = gate->threshold_linear;
+    const float attack = gate->attack_coefficient;
+    const float release = gate->release_coefficient;
+    float gain = gate->gain;
+    float hold = gate->hold_counter;
+
     for (frame = 0u; frame < frame_count; ++frame) {
         size_t sample = frame * 2u;
         float input = interleaved_stereo[sample];
@@ -141,23 +150,23 @@ bool gp100_noise_gate_process(
         if (detector < 0.0f) {
             detector = -detector;
         }
-        target = detector < gate->threshold_linear ? 0.0f : 1.0f;
+        target = detector < threshold ? 0.0f : 1.0f;
 
-        if (target > gate->gain) {
-            gate->gain = gate->attack_coefficient * gate->gain +
-                         (1.0f - gate->attack_coefficient) * target;
-            gate->hold_counter = 0.0f;
-        } else if (gate->hold_counter <= 0.0f) {
+        if (target > gain) {
+            gain = attack * gain + (1.0f - attack) * target;
+            hold = 0.0f;
+        } else if (hold <= 0.0f) {
             /* Both shipped gates retain the current gain for one sample. */
-            gate->hold_counter += 1.0f;
-        } else if (target <= gate->gain) {
-            gate->gain = gate->release_coefficient * gate->gain +
-                         (1.0f - gate->release_coefficient) * target;
+            hold += 1.0f;
+        } else if (target <= gain) {
+            gain = release * gain + (1.0f - release) * target;
         }
 
-        input *= gate->gain;
+        input *= gain;
         interleaved_stereo[sample] = input;
         interleaved_stereo[sample + 1u] = input;
     }
+    gate->gain = gain;
+    gate->hold_counter = hold;
     return true;
 }
