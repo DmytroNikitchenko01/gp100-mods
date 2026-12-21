@@ -212,10 +212,12 @@ static __attribute__((noinline)) void glide_band(gp100_equalizer_band_t *band)
 /* The five bands in series on one channel of the block (stride 2), then the
  * gain, which moves in a straight line across the block. The result goes to
  * output[] and to copy[] (the same channel, or the other one for dual mono).
- * Coefficients and histories in locals: the audio stores cannot alias them.
- * noinline: one copy of the loop, which runs from SDRAM through the I-cache. */
+ * right picks the right channel's histories. Coefficients and histories in
+ * locals: the audio stores cannot alias them. noinline: one copy of the loop
+ * for both channels; it runs from SDRAM through the I-cache. */
 static __attribute__((noinline)) void run_bands(
     gp100_equalizer_band_t *bands,
+    bool right,
     const float *input,
     float *output,
     float *copy,
@@ -231,7 +233,7 @@ static __attribute__((noinline)) void run_bands(
     for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
         memcpy(coefficients[band], bands[band].normalized,
                sizeof(coefficients[band]));
-        state[band] = bands[band].state;
+        state[band] = right ? bands[band].state_right : bands[band].state;
     }
     for (frame = 0u; frame < frame_count; ++frame) {
         const size_t sample = frame * 2u;
@@ -257,8 +259,30 @@ static __attribute__((noinline)) void run_bands(
         copy[sample] = value;
     }
     for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
-        bands[band].state = state[band];
+        if (right) {
+            bands[band].state_right = state[band];
+        } else {
+            bands[band].state = state[band];
+        }
     }
+}
+
+/* Whether both channels of the block are equal bit for bit. */
+static bool is_dual_mono(const float *interleaved_stereo, size_t frame_count)
+{
+    size_t frame;
+
+    for (frame = 0u; frame < frame_count; ++frame) {
+        uint32_t left;
+        uint32_t right;
+
+        memcpy(&left, &interleaved_stereo[frame * 2u], sizeof(left));
+        memcpy(&right, &interleaved_stereo[frame * 2u + 1u], sizeof(right));
+        if (left != right) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool gp100_equalizer_process(
@@ -298,10 +322,25 @@ bool gp100_equalizer_process(
     }
     {
         const float gain_after = scaled ? equalizer->level * 2.0f : 1.0f;
+        const float gain_step = (gain_after - gain_before) / (float)frame_count;
+        float *left = interleaved_stereo;
+        float *right = interleaved_stereo + 1;
 
-        run_bands(equalizer->bands, interleaved_stereo, interleaved_stereo,
-                  interleaved_stereo + 1, frame_count, gain_before,
-                  (gain_after - gain_before) / (float)frame_count);
+        if (is_dual_mono(interleaved_stereo, frame_count)) {
+            /* the factory's route: filter the left channel, copy it */
+            run_bands(equalizer->bands, false, left, left, right,
+                      frame_count, gain_before, gain_step);
+            for (band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
+                equalizer->bands[band].state_right =
+                    equalizer->bands[band].state;
+            }
+        } else {
+            /* after a stereo effect: keep the image */
+            run_bands(equalizer->bands, false, left, left, left,
+                      frame_count, gain_before, gain_step);
+            run_bands(equalizer->bands, true, right, right, right,
+                      frame_count, gain_before, gain_step);
+        }
     }
     return true;
 }

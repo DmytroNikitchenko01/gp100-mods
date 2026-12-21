@@ -21,6 +21,8 @@ typedef enum gp100_equalizer_type {
 
 typedef struct gp100_equalizer_band {
     gp100_biquad_channel_state_t state;
+    /* right channel's history; equals state while the input is dual mono */
+    gp100_biquad_channel_state_t state_right;
     float parameter;
     float frequency_hz;
     float gain_db;
@@ -46,8 +48,10 @@ bool gp100_equalizer_reset(
     const float *parameters);
 
 /*
- * Processes the left channel through five peaking filters and copies the
- * result to both channels, matching the factory modules' dual-mono output.
+ * Processes interleaved stereo through five peaking filters. A dual-mono
+ * block (L == R bit for bit, the factory route up to the first stereo
+ * effect) is filtered once and copied to both channels, as the factory
+ * modules do; after a stereo effect each channel is filtered on its own.
  * A knob change glides: band gains over about 15 ms, the level over about
  * 40 ms.
  */

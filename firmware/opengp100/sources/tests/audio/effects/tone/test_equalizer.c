@@ -1,7 +1,9 @@
 #include "audio/effects/tone/equalizer.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 static int close_enough(float actual, float expected, float tolerance)
 {
@@ -21,9 +23,9 @@ static int test_eq1_flat_response_and_level_slew(void)
         !gp100_equalizer_process(
             &equalizer, parameters, audio, 2u, true) ||
         !close_enough(audio[0], 0.25f, 0.000001f) ||
-        !close_enough(audio[1], 0.25f, 0.000001f) ||
+        !close_enough(audio[1], -1.0f, 0.000001f) ||
         !close_enough(audio[2], -0.5f, 0.000001f) ||
-        !close_enough(audio[3], -0.5f, 0.000001f)) {
+        !close_enough(audio[3], 1.0f, 0.000001f)) {
         return 1;
     }
 
@@ -87,6 +89,61 @@ static int test_band_gain_glides(void)
     if (equalizer.bands[0].amplitude != target ||
         !close_enough(equalizer.bands[0].gain_db, 12.0f, 0.0001f)) {
         return 5;
+    }
+    return 0;
+}
+
+/* A stereo input keeps its image: each channel comes out as if it had been
+ * the dual-mono input of its own EQ, bit for bit; dual mono stays dual mono. */
+static int test_stereo_channels_are_independent(void)
+{
+    static gp100_equalizer_t stereo;
+    static gp100_equalizer_t left_only;
+    static gp100_equalizer_t right_only;
+    float parameters[6] = {30.0f, -20.0f, 0.0f, 10.0f, -40.0f, 60.0f};
+    float audio[128];
+    float left[128];
+    float right[128];
+    uint32_t seed = 7u;
+    int block;
+    size_t frame;
+
+    if (!gp100_equalizer_reset(&stereo, GP100_EQUALIZER_2, parameters) ||
+        !gp100_equalizer_reset(&left_only, GP100_EQUALIZER_2, parameters) ||
+        !gp100_equalizer_reset(&right_only, GP100_EQUALIZER_2, parameters)) {
+        return 1;
+    }
+    for (block = 0; block < 60; ++block) {
+        if (block == 20) {
+            parameters[0] = -50.0f; /* a knob move while it runs */
+            parameters[5] = 80.0f;
+        }
+        for (frame = 0u; frame < 64u; ++frame) {
+            seed = seed * 1664525u + 1013904223u;
+            left[2u * frame] = left[2u * frame + 1u] =
+                (float)(int32_t)seed / 4294967296.0f;
+            seed = seed * 1664525u + 1013904223u;
+            right[2u * frame] = right[2u * frame + 1u] =
+                (float)(int32_t)seed / 4294967296.0f;
+            audio[2u * frame] = left[2u * frame];
+            audio[2u * frame + 1u] = right[2u * frame];
+        }
+        if (!gp100_equalizer_process(&stereo, parameters, audio, 64u, true) ||
+            !gp100_equalizer_process(&left_only, parameters, left, 64u, true) ||
+            !gp100_equalizer_process(&right_only, parameters, right, 64u,
+                                     true)) {
+            return 2;
+        }
+        for (frame = 0u; frame < 64u; ++frame) {
+            if (memcmp(&audio[2u * frame], &left[2u * frame],
+                       sizeof(float)) != 0 ||
+                memcmp(&audio[2u * frame + 1u], &right[2u * frame],
+                       sizeof(float)) != 0 ||
+                memcmp(&left[2u * frame], &left[2u * frame + 1u],
+                       sizeof(float)) != 0) {
+                return 3;
+            }
+        }
     }
     return 0;
 }
@@ -192,6 +249,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "band glide test failed: %d\n", result);
         return 50 + result;
+    }
+    result = test_stereo_channels_are_independent();
+    if (result != 0) {
+        fprintf(stderr, "stereo test failed: %d\n", result);
+        return 60 + result;
     }
     result = test_eq2_layout();
     if (result != 0) {
