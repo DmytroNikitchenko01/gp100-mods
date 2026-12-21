@@ -61,11 +61,14 @@ static tweedy_coefficients_t tone_coefficients(float tone)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + 0.0001f, target);
-    if (current > target)
-        return fmaxf(current - 0.0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
 }
 
 static float shaped_sample(float input, float drive, float amplitude)
@@ -80,9 +83,10 @@ static float nonlinear_stage(gp100_tweedy_amplifier_t *amplifier,
     float drive = envelope * 6.0f + 5.0f;
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), 0.04f);
     float amplitude = 0.25f - amplifier->gain * 0.1f;
-    float step = (input - amplifier->previous_nonlinear_input) / 3.0f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float samples[4];
     float output = 0.0f;
+    const float *h;
     size_t i;
     for (i = 0u; i < 4u; ++i)
     {
@@ -90,12 +94,9 @@ static float nonlinear_stage(gp100_tweedy_amplifier_t *amplifier,
         samples[i] = shaped_sample(point, drive, amplitude) * normalization;
     }
     amplifier->previous_nonlinear_input = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
-    for (i = 0u; i < 4u; ++i)
-        amplifier->fir_history[i] = samples[3u - i];
+    h = gp100_fir40_push_four(&amplifier->fir_history, samples);
     for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * amplifier->fir_history[i];
+        output += reconstruction_fir[i] * h[i];
     return output;
 }
 

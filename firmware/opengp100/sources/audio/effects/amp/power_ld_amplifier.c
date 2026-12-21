@@ -66,12 +66,30 @@ static float curve(const uint16_t *t, uint8_t v)
 }
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + distance * (1.f / 1024.f);
+    return next == c ? t : next;
 }
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_power_ld_filter_t *s, coefficients_t c, float x)
+{
+    float y = c.b[0] * x;
+    size_t i;
+    for (i = 0; i < c.order; i++)
+        y += c.b[i + 1] * s->x[i] - c.a[i + 1] * s->y[i];
+    s->x[1] = s->x[0];
+    s->y[1] = s->y[0];
+    s->x[0] = x;
+    s->y[0] = y;
+    return y;
+}
+
 static float filter(gp100_power_ld_filter_t *s, coefficients_t c, float x)
 {
     float y = c.b[0] * x;
@@ -79,10 +97,15 @@ static float filter(gp100_power_ld_filter_t *s, coefficients_t c, float x)
     for (i = 0; i < c.order; i++)
         y += c.b[i + 1] * s->x[i] - c.a[i + 1] * s->y[i];
     y /= c.a[0];
-    for (i = c.order; i > 1; i--)
+    if (c.order > 2u)
     {
-        s->x[i - 1] = s->x[i - 2];
-        s->y[i - 1] = s->y[i - 2];
+        s->x[2] = s->x[1];
+        s->y[2] = s->y[1];
+    }
+    if (c.order > 1u)
+    {
+        s->x[1] = s->x[0];
+        s->y[1] = s->y[0];
     }
     s->x[0] = x;
     s->y[0] = y;
@@ -140,8 +163,12 @@ static float saturate(float x)
 static float nonlinear_stage(gp100_power_ld_amplifier_t *a, float x)
 {
     float up[8], y = 0;
+    const float *h;
     size_t i, j;
-    memmove(&a->input_history[1], a->input_history, 4 * sizeof(float));
+    a->input_history[4] = a->input_history[3];
+    a->input_history[3] = a->input_history[2];
+    a->input_history[2] = a->input_history[1];
+    a->input_history[1] = a->input_history[0];
     a->input_history[0] = x;
     for (i = 0; i < 8; i++)
     {
@@ -150,11 +177,11 @@ static float nonlinear_stage(gp100_power_ld_amplifier_t *a, float x)
             up[i] += a->input_history[j] * phases[i][j];
         up[i] *= 8.f;
     }
-    memmove(&a->nonlinear_history[8], a->nonlinear_history, 32 * sizeof(float));
     for (i = 0; i < 8; i++)
-        a->nonlinear_history[i] = saturate(up[7 - i]);
+        up[i] = saturate(up[i]);
+    h = gp100_fir40_push_eight(&a->nonlinear_history, up);
     for (i = 0; i < 40; i++)
-        y += a->nonlinear_history[i] * half_fir[i < 20 ? i : 39 - i];
+        y += h[i] * half_fir[i < 20 ? i : 39 - i];
     return y;
 }
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
@@ -206,10 +233,12 @@ bool gp100_power_ld_amplifier_process(gp100_power_ld_amplifier_t *a,
          {1, -.08632659912f, .0006717999931f, 0},
          2}};
     size_t n, i;
+    coefficients_t block_presence;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
+    block_presence = presence(a->presence_target);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -222,11 +251,18 @@ bool gp100_power_ld_amplifier_process(gp100_power_ld_amplifier_t *a,
         a->presence = a->presence_target;
         a->bass = a->bass_target;
         x = audio[n * 2] * 70.f * a->gain * 4.f;
-        for (i = 0; i < 3; i++)
-            x = filter(&a->input_filter[i], in[i], x);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const coefficients_t *table = in;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 3; i++)
+                x = filter_unit(&a->input_filter[i], table[i], x);
+        }
         x = nonlinear_stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
-        x = filter(&a->presence_filter, presence(a->presence), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= a->master * 2.5f * .1175f * 4.f * 1.6f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

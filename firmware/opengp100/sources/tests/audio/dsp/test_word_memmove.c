@@ -3,6 +3,11 @@
 #include <stdint.h>
 #include <string.h>
 
+/* The firmware's memmove (board/memmove.c), under another name so the host's own memmove stays in place. */
+#define memmove board_memmove
+#include "board/memmove.c"
+#undef memmove
+
 #define BUFFER_BYTES 768u
 #define BASE 256u
 #define MAX_COUNT 300u
@@ -32,14 +37,16 @@ static void reference_move(unsigned char *buffer, size_t to, size_t from, size_t
     }
 }
 
-static int check(size_t to, size_t from, size_t count, uint32_t seed)
+typedef void *(*move_function_t)(void *, const void *, size_t);
+
+static int check_one(move_function_t move, size_t to, size_t from, size_t count, uint32_t seed)
 {
     void *result;
 
     fill(s_actual, seed);
     fill(s_expected, seed);
     reference_move(s_expected, to, from, count);
-    result = gp100_word_memmove(s_actual + to, s_actual + from, count);
+    result = move(s_actual + to, s_actual + from, count);
     if (result != s_actual + to) {
         return 1;
     }
@@ -49,6 +56,14 @@ static int check(size_t to, size_t from, size_t count, uint32_t seed)
         }
     }
     return 0;
+}
+
+/* Both the inline word copy and the firmware's memmove, which takes a short path for 4, 8 and 12 aligned bytes. */
+static int check(size_t to, size_t from, size_t count, uint32_t seed)
+{
+    const int failure = check_one(gp100_word_memmove, to, from, count, seed);
+
+    return failure != 0 ? failure : check_one(board_memmove, to, from, count, seed);
 }
 
 int main(void)

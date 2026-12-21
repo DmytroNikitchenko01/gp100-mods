@@ -3,6 +3,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_uk45_filter
 {
     float x[3], y[3];
@@ -11,7 +14,8 @@ typedef struct gp100_uk45_amplifier
 {
     gp100_uk45_filter_t input_filter[3], volume_filter, notch_filter;
     gp100_uk45_filter_t tone_filter, presence_filter;
-    float fir_history[2][40], previous_nonlinear_input[2];
+    gp100_fir40_ring_t fir_history[2];
+    float previous_nonlinear_input[2];
     float volume, presence, output, output_target, bass, middle, treble,
         treble_target;
     bool configured;

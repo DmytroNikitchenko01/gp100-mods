@@ -47,11 +47,33 @@ static float bass_curve(uint8_t raw)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
+}
+
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_bellman59b_filter_t *state,
+                         bellman59b_coefficients_t coefficients, float input)
+{
+    float output = coefficients.b[0] * input;
+    size_t i;
+    for (i = 0u; i < coefficients.order; ++i)
+    {
+        output += coefficients.b[i + 1u] * state->x[i];
+        output -= coefficients.a[i + 1u] * state->y[i];
+    }
+    state->x[1] = state->x[0];
+    state->y[1] = state->y[0];
+    state->x[0] = input;
+    state->y[0] = output;
+    return output;
 }
 
 static float filter(gp100_bellman59b_filter_t *state,
@@ -65,10 +87,15 @@ static float filter(gp100_bellman59b_filter_t *state,
         output -= coefficients.a[i + 1u] * state->y[i];
     }
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1u; --i)
+    if (coefficients.order > 2u)
     {
-        state->x[i - 1u] = state->x[i - 2u];
-        state->y[i - 1u] = state->y[i - 2u];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -139,25 +166,31 @@ static float nonlinear_stage(gp100_bellman59b_amplifier_t *amplifier,
 {
     float drive = envelope * 2.0f + 1.4f;
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), .1f);
-    float step = (input - amplifier->previous_nonlinear_input) / 3.0f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float point[4];
     float output = 0.0f;
+    const float *h =
+        &amplifier->fir_history.data[amplifier->fir_history.position];
     size_t i;
     point[0] = amplifier->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.0f;
-    point[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
-    for (i = 0u; i < 40u; ++i)
-        output += amplifier->fir_history[i] * reconstruction_fir[i];
+    point[3] = point[0] + step * 3.f;
+    /* The sum runs before this sample's values are stored: it reads the
+     * previous newest four twice and not the oldest four, as the shifted
+     * history did. */
+    for (i = 0u; i < 4u; ++i)
+        output += h[i] * reconstruction_fir[i];
+    for (; i < 40u; ++i)
+        output += h[i - 4u] * reconstruction_fir[i];
     for (i = 0u; i < 4u; ++i)
     {
-        float sample = point[3u - i];
-        amplifier->fir_history[i] =
+        float sample = point[i];
+        point[i] =
             copysignf(.15f * (1.0f - expf(-drive * fabsf(sample))), sample) *
             normalization;
     }
+    gp100_fir40_push_four(&amplifier->fir_history, point);
     amplifier->previous_nonlinear_input = input;
     return output;
 }
@@ -234,8 +267,16 @@ bool gp100_bellman59b_amplifier_process(
         amplifier->presence = requested_presence;
         amplifier->bass = requested_bass;
         signal = audio[frame * 2u] * 1.1f;
-        for (i = 0u; i < 2u; ++i)
-            signal = filter(&amplifier->input_filter[i], input[i], signal);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const bellman59b_coefficients_t *table = input;
+            __asm__("" : "+r"(table));
+            for (i = 0u; i < 2u; ++i)
+                signal =
+                    filter_unit(&amplifier->input_filter[i], table[i], signal);
+        }
         signal = filter(&amplifier->volume_filter,
                         volume_coefficients(amplifier->volume), signal);
         signal = filter(&amplifier->tone_filter,

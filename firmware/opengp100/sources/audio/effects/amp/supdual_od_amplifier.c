@@ -38,11 +38,14 @@ static float linear_curve(uint8_t raw)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
 }
 
 static float filter(gp100_supdual_od_filter_t *state,
@@ -56,10 +59,15 @@ static float filter(gp100_supdual_od_filter_t *state,
         output -= coefficients.a[i + 1u] * state->y[i];
     }
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1u; --i)
+    if (coefficients.order > 2u)
     {
-        state->x[i - 1u] = state->x[i - 2u];
-        state->y[i - 1u] = state->y[i - 2u];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -92,7 +100,7 @@ static float nonlinear_stage(gp100_supdual_od_channel_t *channel,
                              float input)
 {
     const float previous = channel->previous_nonlinear_input;
-    const float step = (input - previous) / 3.0f;
+    const float step = (input - previous) / 4.0f;
     const float shaped[4] = {
         nonlinear_sample(previous),
         nonlinear_sample(previous + step),
@@ -101,7 +109,7 @@ static float nonlinear_stage(gp100_supdual_od_channel_t *channel,
     };
 
     channel->previous_nonlinear_input = input;
-    return gp100_decimate_four(channel->fir_history, shaped);
+    return gp100_decimate_four_ring(&channel->fir_history, shaped);
 }
 
 static float process_channel(gp100_supdual_od_channel_t *channel,
@@ -116,8 +124,15 @@ static float process_channel(gp100_supdual_od_channel_t *channel,
          1u}};
     float signal = input * 5.0f * volume;
     size_t i;
-    for (i = 0u; i < 2u; ++i)
-        signal = filter(&channel->input_filter[i], conditioning[i], signal);
+    {
+        /* The table is read through a pointer GCC cannot see through: with
+         * the constants in view it unrolls the loop and fuses the
+         * multiply-adds differently. */
+        const supdual_coefficients_t *table = conditioning;
+        __asm__("" : "+r"(table));
+        for (i = 0u; i < 2u; ++i)
+            signal = filter(&channel->input_filter[i], table[i], signal);
+    }
     signal = nonlinear_stage(channel, signal);
     return filter(&channel->tone_filter, tone_coefficients(tone), signal);
 }

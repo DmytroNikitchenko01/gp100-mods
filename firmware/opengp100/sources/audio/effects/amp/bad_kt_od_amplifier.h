@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation8_internal.h"
+
 typedef struct gp100_bad_kt_od_filter
 {
     float x[3];
@@ -19,14 +21,16 @@ typedef struct gp100_bad_kt_od_amplifier
     gp100_bad_kt_od_filter_t output_filter[3];
     gp100_bad_kt_od_filter_t presence_filter;
     float interpolation_history[4];
-    float reconstruction_history[40];
+    gp100_fir40_ring_t reconstruction_history;
     float gain;
     float gain_target;
     float presence;
     float master;
     float master_target;
     float bass;
+    float bass_target;
     float edge;
+    float edge_target;
     float treble;
     float treble_target;
     bool configured;

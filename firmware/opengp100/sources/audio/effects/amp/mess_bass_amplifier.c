@@ -38,12 +38,30 @@ static float cv(const uint16_t *t, uint8_t v)
 }
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + distance * (1.f / 1024.f);
+    return next == c ? t : next;
 }
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_mess_bass_filter_t *s, coefficients_t c, float x)
+{
+    float y = c.b[0] * x;
+    size_t i;
+    for (i = 0; i < c.order; i++)
+        y += c.b[i + 1] * s->x[i] - c.a[i + 1] * s->y[i];
+    s->x[1] = s->x[0];
+    s->y[1] = s->y[0];
+    s->x[0] = x;
+    s->y[0] = y;
+    return y;
+}
+
 static float filter(gp100_mess_bass_filter_t *s, coefficients_t c, float x)
 {
     float y = c.b[0] * x;
@@ -51,10 +69,15 @@ static float filter(gp100_mess_bass_filter_t *s, coefficients_t c, float x)
     for (i = 0; i < c.order; i++)
         y += c.b[i + 1] * s->x[i] - c.a[i + 1] * s->y[i];
     y /= c.a[0];
-    for (i = c.order; i > 1; i--)
+    if (c.order > 2u)
     {
-        s->x[i - 1] = s->x[i - 2];
-        s->y[i - 1] = s->y[i - 2];
+        s->x[2] = s->x[1];
+        s->y[2] = s->y[1];
+    }
+    if (c.order > 1u)
+    {
+        s->x[1] = s->x[0];
+        s->y[1] = s->y[0];
     }
     s->x[0] = x;
     s->y[0] = y;
@@ -90,14 +113,15 @@ static float saturate(float x)
 }
 static float nonlinear(gp100_mess_bass_amplifier_t *a, float x)
 {
-    float step = (x - a->previous) / 3.f, y = 0;
+    float step = (x - a->previous) / 4.0f, y = 0, s[4];
+    const float *h;
     size_t i;
-    memmove(&a->nonlinear_history[4], a->nonlinear_history, 36 * sizeof(float));
     for (i = 0; i < 4; i++)
-        a->nonlinear_history[3 - i] = saturate(a->previous + step * i);
+        s[i] = saturate(a->previous + step * i);
     a->previous = x;
+    h = gp100_fir40_push_four(&a->nonlinear_history, s);
     for (i = 0; i < 40; i++)
-        y += a->nonlinear_history[i] * fir[i];
+        y += h[i] * fir[i];
     return y;
 }
 static bool valid(uint8_t v, uint8_t o, uint8_t b, uint8_t m, uint8_t t)
@@ -108,13 +132,13 @@ bool gp100_mess_bass_amplifier_reset(gp100_mess_bass_amplifier_t *a,
                                           uint8_t v, uint8_t o, uint8_t b,
                                           uint8_t m, uint8_t t)
 {
-    (void)b;
-    (void)m;
     if (!a || !valid(v, o, b, m, t))
         return false;
     memset(a, 0, sizeof(*a));
     a->volume = a->volume_target = cv(volume_curve, v);
     a->master = a->master_target = o * .01f;
+    a->bass = a->bass_target = cv(bass_curve, b);
+    a->middle = a->middle_target = m * .01f;
     a->treble = a->treble_target = t * .01f;
     a->configured = true;
     return true;
@@ -156,12 +180,16 @@ bool gp100_mess_bass_amplifier_process(gp100_mess_bass_amplifier_t *a,
         return false;
     a->volume_target = cv(volume_curve, v);
     a->master_target = o * .01f;
+    a->bass_target = cv(bass_curve, b);
+    a->middle_target = m * .01f;
     a->treble_target = t * .01f;
     for (n = 0; n < frames; n++)
     {
         float y;
         a->volume = glide(a->volume, a->volume_target);
         a->master = glide(a->master, a->master_target);
+        a->bass = glide(a->bass, a->bass_target);
+        a->middle = glide(a->middle, a->middle_target);
         a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
@@ -169,10 +197,17 @@ bool gp100_mess_bass_amplifier_process(gp100_mess_bass_amplifier_t *a,
         y = filter(&a->volume_filter, volume_filter(a->volume), y);
         y = filter(&a->fixed_filter, fixed, y);
         y = nonlinear(a, y * .1f);
-        y = filter(&a->tone, tone(cv(bass_curve, b), m * .01f, a->treble), y);
+        y = filter(&a->tone, tone(a->bass, a->middle, a->treble), y);
         y *= .4f * a->master;
-        for (i = 0; i < 6; i++)
-            y = filter(&a->post[i], post[i], y);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const coefficients_t *table = post;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 6; i++)
+                y = filter_unit(&a->post[i], table[i], y);
+        }
         y *= .9941f * 1.5f * 1.1f * .5f * .35f;
         x[n * 2] = y;
         x[n * 2 + 1] = y;

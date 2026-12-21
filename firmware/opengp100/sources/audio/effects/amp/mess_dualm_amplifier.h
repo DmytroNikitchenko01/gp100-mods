@@ -3,6 +3,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_mess_dualm_filter
 {
     float x[3], y[3];
@@ -11,7 +14,8 @@ typedef struct gp100_mess_dualm_amplifier
 {
     gp100_mess_dualm_filter_t input_filter, gain_filter, anti_alias_filter;
     gp100_mess_dualm_filter_t tone_filter, presence_filter;
-    float fir_history[2][40], previous_nonlinear_input[2];
+    gp100_fir40_ring_t fir_history[2];
+    float previous_nonlinear_input[2];
     float gain, gain_target, presence, presence_target, master, master_target;
     float bass, bass_target, middle, middle_target, treble, treble_target;
     bool configured;

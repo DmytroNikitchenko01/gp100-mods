@@ -43,11 +43,14 @@ static float curve(const uint16_t *table, uint8_t value)
 }
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
 }
 static float filter(gp100_ev51_filter_t *state, coefficients_t c,
                     float input)
@@ -176,18 +179,18 @@ static float shape(float input)
 }
 static float stage(gp100_ev51_amplifier_t *a, float input)
 {
-    float point[4], step = (input - a->previous_nonlinear_input) / 3.f,
+    float point[4], step = (input - a->previous_nonlinear_input) / 4.0f,
                     output = 0;
     size_t i;
     point[0] = a->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + 2 * step;
-    point[3] = input;
-    memmove(&a->fir_history[4], a->fir_history, 36 * sizeof(float));
+    point[3] = point[0] + step * 3.f;
     for (i = 0; i < 4; i++)
-        a->fir_history[i] = shape(point[3 - i]);
+        point[i] = shape(point[i]);
+    const float *const h = gp100_fir40_push_four(&a->fir_history, point);
     for (i = 0; i < 40; i++)
-        output += a->fir_history[i] * fir[i];
+        output += h[i] * fir[i];
     a->previous_nonlinear_input = input;
     return output;
 }
@@ -244,12 +247,14 @@ bool gp100_ev51_amplifier_process(gp100_ev51_amplifier_t *a,
         {1.130241454f, -1.965792026f, .869758546f, 0},
         2};
     size_t n;
+    coefficients_t block_presence;
     presence_gains_t gains;
     if (!a || !a->configured || !valid(g, o, b, m, t, p) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, o, b, m, t, p);
     gains = presence_gains(a->presence_target);
+    block_presence = presence(gains);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -268,7 +273,7 @@ bool gp100_ev51_amplifier_process(gp100_ev51_amplifier_t *a,
         x = stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x *= 3.f * a->master;
-        x = filter(&a->presence_filter, presence(gains), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= .4f * .1549f * 10.f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;
