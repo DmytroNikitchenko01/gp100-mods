@@ -98,6 +98,51 @@ bool gp100_audio_boundaries_process_pre(
             interleaved_stereo, frame_count);
 }
 
+/* The binding feeds the pre filter the guitar's left ADC channel on both
+ * sides, and two equal inputs give two equal outputs and histories. So one
+ * recursion is enough: it reads the left channel, writes both and leaves the
+ * right history equal to the left. The pre coefficients have a0 == 1 and
+ * x / 1.0f == x, so the division is left out. Bit for bit the result of
+ * gp100_audio_boundaries_process_pre() on the same input. */
+bool gp100_audio_boundaries_process_pre_dual_mono(
+    gp100_audio_boundaries_t *boundaries,
+    float *interleaved_stereo,
+    size_t frame_count)
+{
+    const gp100_biquad_coefficients_t *coefficients =
+        &GP100_PRE_CHAIN_BIQUAD_COEFFICIENTS;
+    const float b0 = coefficients->b0;
+    const float b1 = coefficients->b1;
+    const float b2 = coefficients->b2;
+    const float a1 = coefficients->a1;
+    const float a2 = coefficients->a2;
+    gp100_biquad_channel_state_t state;
+    size_t frame;
+
+    if (boundaries == NULL ||
+        (frame_count != 0u && interleaved_stereo == NULL) ||
+        frame_count > SIZE_MAX / 2u) {
+        return false;
+    }
+    state = boundaries->pre_chain.channel[0];
+    for (frame = 0u; frame < frame_count; ++frame) {
+        const float input = interleaved_stereo[frame * 2u];
+        const float output =
+            input * b0 + state.x1 * b1 + state.x2 * b2 -
+            state.y1 * a1 - state.y2 * a2;
+
+        state.x2 = state.x1;
+        state.x1 = input;
+        state.y2 = state.y1;
+        state.y1 = output;
+        interleaved_stereo[frame * 2u] = output;
+        interleaved_stereo[frame * 2u + 1u] = output;
+    }
+    boundaries->pre_chain.channel[0] = state;
+    boundaries->pre_chain.channel[1] = state;
+    return true;
+}
+
 bool gp100_audio_boundaries_process_post(
     gp100_audio_boundaries_t *boundaries,
     float *interleaved_stereo,

@@ -578,7 +578,7 @@ static void GP100_AudioBindingProcess(
         s_interleaved[2u * frame] = guitar;
         s_interleaved[2u * frame + 1u] = guitar;
     }
-    if (!gp100_audio_boundaries_process_pre(
+    if (!gp100_audio_boundaries_process_pre_dual_mono(
             &s_audioBoundaries, s_interleaved, GP100_AUDIO_BLOCK_FRAMES))
     {
         memset(output, 0, sizeof(int32_t) * GP100_AUDIO_BLOCK_SAMPLES);
