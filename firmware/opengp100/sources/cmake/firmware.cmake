@@ -114,7 +114,11 @@ function(gp100_add_firmware name boot_dcd)
         ${SDK}/components/lists/fsl_component_generic_list.c
         ${SDK}/drivers/cache/armv7-m7/fsl_cache.c
         board/flash_storage.c
+        board/memset_memcpy.c
         ${SDK}/devices/MIMXRT1052/drivers/fsl_romapi.c)
+    # Its loops must not be turned back into calls to memset or memcpy.
+    set_source_files_properties(board/memset_memcpy.c
+        PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 
     if(GP100_AUTOSTART_AUDIO)
         target_compile_definitions(${firmware} PRIVATE GP100_AUTOSTART_AUDIO=1)
