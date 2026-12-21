@@ -263,7 +263,12 @@ bool gp100_boost14_process(gp100_boost14_t *booster,
     }
 
     booster->target_gain = boost14_gain_curve[gain];
-    if (!enabled || frame_count == 0u) {
+    if (!enabled) {
+        /* off: a Gain moved now is in place when the boost comes on */
+        booster->current_gain = booster->target_gain;
+        return true;
+    }
+    if (frame_count == 0u) {
         return true;
     }
 

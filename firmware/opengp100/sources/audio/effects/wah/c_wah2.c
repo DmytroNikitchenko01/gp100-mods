@@ -105,8 +105,15 @@ void gp100_c_wah2_process(gp100_c_wah2_t *w, float range, float volume,
     float gain_step;
 
     if (!enabled) {
-        /* off: a VOL moved now is in place when it comes on (that block starts on it, as after a reset) */
+        /* off: a VOL moved now is in place when it comes on (that block starts on it, as after a reset); so is a
+         * Range moved now or still ramping (the first frame on jumps to the target) */
         w->gain_set = false;
+        if (range != w->pedal) {
+            w->pedal = range;
+            set_targets(w, range < 0.0f ? 0.0f : range > 99.0f ? 1.0f : range / 99.0f);
+            w->coefficients_dirty = true;
+        }
+        w->ramp_frames = 0u;
         return;
     }
     /* A new VOL glides there in a straight line over 20 ms, like Range (the first block after a reset starts on

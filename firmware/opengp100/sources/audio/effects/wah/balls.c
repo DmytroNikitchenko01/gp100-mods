@@ -156,6 +156,9 @@ void gp100_balls_process(gp100_balls_t *effect, float response,
     if (!enabled) {
         if (effect->enabled) {
             gp100_balls_reset(effect, response);
+        } else {
+            /* a Response moved while off is in place when it comes on */
+            effect->response = response_control(response);
         }
         return;
     }

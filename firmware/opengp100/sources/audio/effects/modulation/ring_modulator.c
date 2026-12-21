@@ -127,6 +127,10 @@ bool gp100_ring_modulator_process(gp100_ring_modulator_t *modulator,
     /* The oscillator's period and angle step change only with the frequency, at most once per block. */
     period = 1.0f / modulator->normalized_frequency;
     omega = modulator->normalized_frequency * RING_MOD_TWO_PI;
+    if (!enabled) {
+        /* off: a Mix moved now is in place when it comes on */
+        modulator->mix = mix_target;
+    }
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
         float modulated;

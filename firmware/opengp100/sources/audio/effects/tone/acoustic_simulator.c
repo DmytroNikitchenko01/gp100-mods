@@ -193,6 +193,19 @@ bool gp100_ac_sim_process(gp100_ac_sim_t *simulator,
         return false;
     }
     set_targets(simulator, body, top, volume, mode);
+    if (!enabled) {
+        /* off: knobs moved now are in place when it comes on, a new Mode too (no fade out and in; a fade-in
+         * still under way, as after a reset, goes on) */
+        simulator->body = simulator->body_target;
+        simulator->top = simulator->top_target;
+        simulator->volume = simulator->volume_target;
+        if (simulator->mode != simulator->mode_target) {
+            simulator->mode = simulator->mode_target;
+            simulator->mode_fade_out_gain = 1.0f;
+            simulator->fading_out = false;
+        }
+        return true;
+    }
 
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;

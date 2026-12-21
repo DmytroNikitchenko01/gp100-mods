@@ -28,6 +28,7 @@ typedef struct gp100_auto_wah {
     gp100_biquad_channel_state_t filter_state;
     uint8_t rate;
     bool tempo_sync;
+    bool phase_step_set;    /* false after a reset: the first block takes the rate at once */
     bool configured;
 } gp100_auto_wah_t;
 
