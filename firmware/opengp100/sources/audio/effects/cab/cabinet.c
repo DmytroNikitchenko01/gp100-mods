@@ -128,9 +128,19 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
     }
 
     update_level(cabinet, level_parameter);
-    if (!enabled || frame_count == 0u) {
+    if (!enabled) {
+        if (cabinet->running) {
+            /* Forget the signal from before the bypass. Switched on again, the
+             * FIR would otherwise replay its last 1024 samples (23 ms). */
+            gp100_partitioned_convolution_clear_history(&cabinet->convolution);
+            cabinet->running = false;
+        }
         return true;
     }
+    if (frame_count == 0u) {
+        return true;
+    }
+    cabinet->running = true;
 
     for (block_start = 0u; block_start < frame_count;
          block_start += GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES) {
