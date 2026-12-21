@@ -50,6 +50,7 @@ static gp100_audio_patch_t s_pendingPatch;
 static gp100_audio_mode_t s_pendingMode;
 static bool s_patchPending;
 static bool s_presetRecallPending;
+static bool s_cabinetReloadPending;   /* a rewritten cabinet waits for GP100_AudioBindingService */
 static gp100_effect_chain_ops_t s_effectOps;
 static gp100_global_equalizer_t s_globalEqualizer;
 static gp100_audio_master_level_t s_masterLevel;
@@ -896,8 +897,8 @@ static bool GP100_AudioBindingSyncRuntime(
         EnableGlobalIRQ(interruptMask);
         return false;
     }
-    if (s_status.running && (s_patchPending || presetRecalled ||
-        GP100_AudioBindingModelsChanged(&patch.effects)))
+    if (s_status.running && (s_patchPending || s_cabinetReloadPending ||
+        presetRecalled || GP100_AudioBindingModelsChanged(&patch.effects)))
     {
         s_pendingPatch = patch;
         s_pendingMode = desiredMode;
@@ -953,7 +954,7 @@ bool GP100_AudioBindingService(void)
 {
     uint32_t interruptMask;
 
-    if (!s_patchPending)
+    if (!s_patchPending && !s_cabinetReloadPending)
     {
         return false;
     }
@@ -964,9 +965,13 @@ bool GP100_AudioBindingService(void)
         EnableGlobalIRQ(interruptMask);
         return false;
     }
-    GP100_AudioBindingPublishPatch(&s_pendingPatch, s_presetRecallPending);
+    if (s_patchPending)
+    {
+        GP100_AudioBindingPublishPatch(&s_pendingPatch, s_presetRecallPending);
+    }
     s_patchPending = false;
     s_presetRecallPending = false;
+    s_cabinetReloadPending = false;
     __DMB();
     EnableGlobalIRQ(interruptMask);
 
@@ -999,6 +1004,7 @@ bool GP100_AudioBindingInvalidateCabinet(uint16_t cabinetIndex)
 {
     uint32_t interruptMask;
     bool valid;
+    bool reload;
 
     if (!s_status.initialized)
     {
@@ -1006,10 +1012,25 @@ bool GP100_AudioBindingInvalidateCabinet(uint16_t cabinetIndex)
     }
     interruptMask = DisableGlobalIRQ();
     valid = true;
+    reload = false;
     for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
     {
         valid &= gp100_effect_processor_invalidate_cabinet(
             &s_effectProcessors[i], cabinetIndex);
+        reload |= s_effectProcessors[i].cabinet_reload_pending;
+    }
+    /* Loading an IR (an FFT per partition) is too long for the audio
+     * interrupt. The audio keeps the old IR while it fades out, as for a
+     * model change; GP100_AudioBindingService reloads it with the chain
+     * stopped and fades back in to the mode the chain was going to. */
+    if (reload && s_status.running)
+    {
+        if (!s_patchPending && !s_cabinetReloadPending)
+        {
+            s_pendingMode = s_engine.transition.target_mode;
+        }
+        s_cabinetReloadPending = true;
+        (void)gp100_audio_engine_request_mode(&s_engine, GP100_AUDIO_MODE_STOPPED);
     }
     __DMB();
     EnableGlobalIRQ(interruptMask);
@@ -1164,9 +1185,14 @@ void GP100_AudioBindingStop(void)
     if (s_patchPending)
     {
         GP100_AudioBindingPublishPatch(&s_pendingPatch, s_presetRecallPending);
+    }
+    if (s_patchPending || s_cabinetReloadPending)
+    {
+        /* GP100_AudioBindingStart prepares the effects, a rewritten cabinet too. */
         (void)gp100_audio_engine_request_mode(&s_engine, s_pendingMode);
         s_patchPending = false;
         s_presetRecallPending = false;
+        s_cabinetReloadPending = false;
     }
 }
 

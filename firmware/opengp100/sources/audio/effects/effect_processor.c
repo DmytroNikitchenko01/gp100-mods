@@ -1644,8 +1644,7 @@ bool gp100_effect_processor_invalidate_cabinet(
     }
     if (processor->cabinet_loaded &&
         processor->cabinet_algorithm == cabinet_index) {
-        processor->cabinet_loaded = false;
-        gp100_cabinet_reset(processor->cabinet);
+        processor->cabinet_reload_pending = true;
     }
     return true;
 }
@@ -1836,8 +1835,13 @@ static gp100_effect_processor_result_t process_slot(
     } else if (GP100_PROFILE_CABINET && family == GP100_EFFECT_CABINET) {
         reset_required = !processor->cabinet_loaded ||
             processor->cabinet_algorithm != slot->algorithm_index;
-        if (reset_required || preset_recalled) {
-            const bool loaded = !reset_required && !slot->enabled
+        /* A rewritten record is read again only by a prepare (main loop). */
+        const bool rewritten =
+            prepare_only && processor->cabinet_reload_pending;
+        if (reset_required || preset_recalled || rewritten) {
+            const bool from_flash =
+                reset_required || rewritten || slot->enabled;
+            const bool loaded = !from_flash
                 ? gp100_cabinet_load_record(
                     processor->cabinet, processor->cabinet_record,
                     sizeof(processor->cabinet_record))
@@ -1849,6 +1853,9 @@ static gp100_effect_processor_result_t process_slot(
             }
             processor->cabinet_algorithm = slot->algorithm_index;
             processor->cabinet_loaded = true;
+            if (from_flash) {
+                processor->cabinet_reload_pending = false;
+            }
         }
         if (!prepare_only && !gp100_cabinet_process(
                 processor->cabinet, parameter[0], interleaved_stereo,
