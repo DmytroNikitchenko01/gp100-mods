@@ -69,6 +69,20 @@ SECTIONS
         *audio_route.c.obj(.text .text.* .rodata .rodata.*)
         *audio_transition.c.obj(.text .text.* .rodata .rodata.*)
         *libm.a:*(.text .text.* .rodata .rodata.*)
+        /* The USB interrupt has a higher priority than the audio interrupt, so an audio block waits for it: up to
+         * 0.1 ms while this code ran from flash. Code only: the USB controller reads the descriptors itself. */
+        *usb_device_ehci.c.obj(.text .text.*)
+        *usb_device_dci.c.obj(.text .text.*)
+        *usb_device_ch9.c.obj(.text .text.*)
+        *usb_device_class.c.obj(.text .text.*)
+        *usb_device_audio.c.obj(.text .text.*)
+        *usb_device_adapter.c.obj(.text .text.*)
+        *usb_audio_packet.c.obj(.text .text.*)
+        *usb_audio_capture.c.obj(.text .text.*)
+        *usb_audio_playback.c.obj(.text .text.*)
+        *usb_audio_schedule.c.obj(.text .text.*)
+        *usb_device_state.c.obj(.text .text.*)
+        *usb_midi_packet.c.obj(.text .text.*)
         /* Keep the ROM-call wrappers and their literals available while
          * FlexSPI is recovering from an erase, program, or cache reset. */
         *flash_storage.c.obj(.text .text.* .rodata .rodata.*)
