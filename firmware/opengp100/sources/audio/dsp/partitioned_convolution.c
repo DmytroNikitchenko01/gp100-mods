@@ -138,6 +138,13 @@ bool gp100_partitioned_convolution_initialize(
             spectrum[index].imaginary = state->fft_work[index].imaginary * (1.0f / (float)fft_count);
         }
     }
+    state->active_partitions = 1u;
+    for (index = tap_count; index > 0u; --index) {
+        if (impulse[index - 1u] != 0.0f) {
+            state->active_partitions = (index - 1u) / block + 1u;
+            break;
+        }
+    }
     state->configured = true;
     return true;
 }
@@ -162,7 +169,9 @@ bool gp100_partitioned_convolution_process(
     for (sample_offset = 0u; sample_offset < sample_count;
          sample_offset += block) {
         const size_t partitions = state->partition_count;
+        const size_t active = state->active_partitions;
         const size_t position = state->spectrum_position;
+        const size_t first_end = position < active ? position + 1u : active;
         gp100_complex_t *const input_spectrum =
             &state->input_spectra[position * real_bins];
         gp100_complex_t *const spectrum = state->fft_work;
@@ -189,7 +198,7 @@ bool gp100_partitioned_convolution_process(
                 impulse_spectrum->imaginary * current.real;
             /* partitions 1..position: history slots position-1 .. 0 */
             history_spectrum = input_spectrum + bin;
-            for (partition = 1u; partition <= position; ++partition) {
+            for (partition = 1u; partition < first_end; ++partition) {
                 impulse_spectrum += real_bins;
                 history_spectrum -= real_bins;
                 real += impulse_spectrum->real * history_spectrum->real -
@@ -199,7 +208,7 @@ bool gp100_partitioned_convolution_process(
             }
             /* partitions position+1 .. partitions-1: history slots partitions-1 .. position+1 */
             history_spectrum = &state->input_spectra[partitions * real_bins + bin];
-            for (; partition < partitions; ++partition) {
+            for (; partition < active; ++partition) {
                 impulse_spectrum += real_bins;
                 history_spectrum -= real_bins;
                 real += impulse_spectrum->real * history_spectrum->real -
