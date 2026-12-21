@@ -31,6 +31,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | Bass Dist reconstruction filter | `drive/bass_distortion.c` | the third-order filter after the rational stage had a pole exactly at z = -1, cancelled by a zero there; in float the cancellation is inexact and a Nyquist oscillation (7e-10) never died. With (1 + z^-1) divided out it is a stable second-order filter, within 3.4e-4 dB of the old response from 20 Hz to 22 kHz |
 | drives: uniform 4x interpolation | 17 drives, `drive/booster.c` (also Pre FX Boost) | the factory interpolation before the 4x clippers puts points at 0, 1/3, 2/3 and 1 (every fourth value a repeat), which phase-modulates the harmonics into the passband; now 1/4 ... 4/4. Aliasing at 2.5 kHz drops 4-21 dB, gain and level move at most 0.1 dB. The sound changes |
 | drives: knob smoothing | `audio/dsp/knob_follow_internal.h`, 11 drives | Gain, Tone, Sustain and VOL knobs that jumped once per block follow their target every 8 samples (64-sample time constant). Zipper (dsplab zip, fast sweep) drops 4-9 dB; with the knobs at rest the output is bit-identical |
+| Tube Clipper knob smoothing | `drive/tube_clipper.c` | Gain follows its target, Bass and Treble move in eight steps per block instead of one. Zip of Gain and Treble drops 8-9 dB; at rest bit-identical |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).
