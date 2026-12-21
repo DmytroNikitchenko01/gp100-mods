@@ -271,13 +271,30 @@ static const float *checked_weights(uint16_t index, const uint8_t *blob, size_t 
     return weights;
 }
 
-bool gp100_nam_needs_reload(const gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT])
+static uint32_t capture_crc_now(uint16_t index)
+{
+    const uint8_t *blob = gp100_nam_capture_blob(index, NULL);
+    return blob != NULL ? gp100_nam_capture_crc_field(blob) : 0u;
+}
+
+bool gp100_nam_needs_reload(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT])
 {
     if (nam == NULL || controls == NULL) {
         return false;
     }
-    return nam->generation != s_capture_generation ||
-           (long)nam->capture_index != lroundf(controls[GP100_NAM_CAPTURE]);
+    if ((long)nam->capture_index != lroundf(controls[GP100_NAM_CAPTURE])) {
+        return true;
+    }
+    if (nam->generation == s_capture_generation) {
+        return false;
+    }
+    /* A capture slot was written. Only this block's own capture matters: a block that plays it keeps playing while
+     * its file (checksum field) is the same; a block that could not load one tries again. */
+    if (!nam->loaded || capture_crc_now(nam->capture_index) != nam->capture_crc) {
+        return true;
+    }
+    nam->generation = s_capture_generation;
+    return false;
 }
 
 bool gp100_nam_reset(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT])
@@ -301,6 +318,7 @@ bool gp100_nam_reset(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_CO
     if (blob == NULL) {
         return false;
     }
+    nam->capture_crc = gp100_nam_capture_crc_field(blob);
     unsigned slot = GP100_NAM_CORES;   /* the network this block already owns, else the first free one */
     for (unsigned i = 0u; i < GP100_NAM_CORES && slot == GP100_NAM_CORES; ++i) {
         if (s_core_owner[i] == nam) {
