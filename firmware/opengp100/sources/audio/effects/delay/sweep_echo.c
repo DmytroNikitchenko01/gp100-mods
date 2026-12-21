@@ -71,6 +71,18 @@ static float sweep_step(float rate,
     return free_sweep_steps[(size_t)rate];
 }
 
+/* tan(x) on the sweep's 0.0071 .. 0.2137 rad, by its odd series to x^9:
+ * within 0.55 ulp of the exact tangent there, as close as tanf(), at a
+ * fraction of its cost (tanf reduces the argument first). */
+static inline float sweep_tan(float x)
+{
+    const float x2 = x * x;
+
+    return x + x * x2 * (0x1.555556p-2f +
+                         x2 * (0x1.111112p-3f +
+                               x2 * (0x1.ba1ba2p-5f + x2 * 0x1.664f48p-6f)));
+}
+
 static float swept_delay(gp100_sweep_echo_t *echo,
                          size_t channel,
                          float input)
@@ -79,7 +91,7 @@ static float swept_delay(gp100_sweep_echo_t *echo,
     float delayed;
     float tangent;
     float squared;
-    float denominator;
+    float inverse;
     float output;
 
     if (input > 1.7f) {
@@ -103,16 +115,16 @@ static float swept_delay(gp100_sweep_echo_t *echo,
         echo->sweep_direction[channel] = 1.0f;
         echo->sweep_phase[channel] = 0.0f;
     }
-    tangent = tanf((echo->sweep_phase[channel] * 2900.0f *
-                    echo->current_depth + 100.0f) *
-                   3.1415927f / 44100.0f);
+    tangent = sweep_tan((echo->sweep_phase[channel] * 2900.0f *
+                         echo->current_depth + 100.0f) *
+                        3.1415927f / 44100.0f);
     squared = tangent * tangent;
-    denominator = tangent + squared * 5.0f + 5.0f;
-    output = delayed * (tangent / denominator) -
-             filter->x[1] * (tangent / denominator) -
-             filter->y[0] * ((squared - 1.0f) * 10.0f / denominator) -
-             filter->y[1] * ((squared * 5.0f - tangent + 5.0f) /
-                             denominator);
+    /* one division for the three coefficients */
+    inverse = 1.0f / (tangent + squared * 5.0f + 5.0f);
+    output = delayed * (tangent * inverse) -
+             filter->x[1] * (tangent * inverse) -
+             filter->y[0] * ((squared - 1.0f) * 10.0f * inverse) -
+             filter->y[1] * ((squared * 5.0f - tangent + 5.0f) * inverse);
     filter->x[1] = filter->x[0];
     filter->x[0] = delayed;
     filter->y[1] = filter->y[0];
