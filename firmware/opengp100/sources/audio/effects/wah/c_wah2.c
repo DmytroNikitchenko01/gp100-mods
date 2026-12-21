@@ -105,6 +105,8 @@ void gp100_c_wah2_process(gp100_c_wah2_t *w, float range, float volume,
     float gain_step;
 
     if (!enabled) {
+        /* off: a VOL moved now is in place when it comes on (that block starts on it, as after a reset) */
+        w->gain_set = false;
         return;
     }
     /* A new VOL glides there in a straight line over 20 ms, like Range (the first block after a reset starts on

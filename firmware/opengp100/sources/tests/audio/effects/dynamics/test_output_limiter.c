@@ -137,6 +137,39 @@ static void test_live_toggle(void)
     }
 }
 
+static void test_switch_off_after_threshold_drop(void)
+{
+    /* Threshold 12 -> -60 dB under a -6 dBFS tone, switched off 0..16 blocks later: while the limiter fades out,
+     * the makeup (up to +60 dB) is ahead of the averaged gain. The output stays under the ceiling or the input. */
+    for (unsigned delay = 0u; delay <= 16u; ++delay) {
+        gp100_output_limiter_t state = {0};
+        gp100_output_limiter_config_t config = {0};
+        float samples[64u * 2u];
+        uint32_t frame = 0u;
+        float loudest = 0.0f;
+
+        gp100_output_limiter_configure(&config, true, 12, 0, 15, 1.0f);
+        for (unsigned block = 0u; block < 40u + delay; ++block) {
+            if (block == 20u) {
+                gp100_output_limiter_configure(&config, true, -60, 0, 15, 1.0f);
+            }
+            if (block == 20u + delay) {
+                gp100_output_limiter_configure(&config, false, -60, 0, 15, 1.0f);
+            }
+            for (size_t i = 0u; i < 64u; ++i, ++frame) {
+                samples[2u * i] = 0.5f * sinf(6.2831853f * 220.0f * (float)frame / 44100.0f);
+                samples[2u * i + 1u] = samples[2u * i];
+            }
+            gp100_output_limiter_process(&state, &config, samples, 64u);
+            for (size_t i = 0u; i < 128u; ++i) {
+                loudest = fmaxf(loudest, fabsf(samples[i]));
+            }
+        }
+        assert(loudest <= 1.0001f);
+        assert(!state.active);
+    }
+}
+
 int main(void)
 {
     test_makeup_and_latency(0, 0, 1.0f);
@@ -146,5 +179,6 @@ int main(void)
     test_release();
     test_live_settings();
     test_live_toggle();
+    test_switch_off_after_threshold_drop();
     return 0;
 }

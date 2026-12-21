@@ -110,10 +110,12 @@ static int test_comp4_mapping_and_impulse(void)
 static int test_comp4_bypass_and_live_update(void)
 {
     gp100_comp4_t compressor;
+    gp100_comp4_t enabled_twin;
     gp100_comp4_prefilter_coefficients_t saved_coefficients;
     gp100_comp4_prefilter_state_t zero_state;
     float saved_attack_coefficient;
     float audio[4] = {0.25f, -0.5f, -0.75f, 0.125f};
+    float twin_audio[4] = {0.25f, -0.5f, -0.75f, 0.125f};
 
     memset(&zero_state, 0, sizeof(zero_state));
     if (!gp100_comp4_reset(&compressor, 0u, 0u, 0u, 0u)) {
@@ -121,7 +123,12 @@ static int test_comp4_bypass_and_live_update(void)
     }
     saved_coefficients = compressor.prefilter_coefficients;
     saved_attack_coefficient = compressor.attack_coefficient;
-    if (!gp100_comp4_process(
+    /* While off the knobs slew and the coefficients follow them, as they would while on; the audio and the
+     * pre-filter's history stay untouched. */
+    if (!gp100_comp4_reset(&enabled_twin, 0u, 0u, 0u, 0u) ||
+        !gp100_comp4_process(
+            &enabled_twin, 99u, 99u, 99u, 99u, twin_audio, 2u, true) ||
+        !gp100_comp4_process(
             &compressor, 99u, 99u, 99u, 99u, audio, 2u, false) ||
         audio[0] != 0.25f || audio[1] != -0.5f ||
         audio[2] != -0.75f || audio[3] != 0.125f ||
@@ -129,8 +136,10 @@ static int test_comp4_bypass_and_live_update(void)
         !close_enough(compressor.attack, 0.0002f, 0.00000001f) ||
         !close_enough(compressor.output_level, 0.0002f, 0.00000001f) ||
         !close_enough(compressor.clip, 0.0002f, 0.00000001f) ||
-        compressor.attack_coefficient != saved_attack_coefficient ||
-        memcmp(&compressor.prefilter_coefficients, &saved_coefficients,
+        compressor.attack_coefficient != enabled_twin.attack_coefficient ||
+        compressor.release_coefficient != enabled_twin.release_coefficient ||
+        memcmp(&compressor.prefilter_coefficients,
+               &enabled_twin.prefilter_coefficients,
                sizeof(saved_coefficients)) != 0 ||
         memcmp(&compressor.prefilter_state, &zero_state,
                sizeof(zero_state)) != 0) {
@@ -147,6 +156,49 @@ static int test_comp4_bypass_and_live_update(void)
         memcmp(&compressor.prefilter_coefficients, &saved_coefficients,
                sizeof(saved_coefficients)) == 0 ||
         audio[0] != audio[1]) {
+        return 3;
+    }
+    return 0;
+}
+
+static int test_comp4_knobs_moved_while_off(void)
+{
+    /* ATTACK and CLIP 0 -> 99 while off, long enough for their slews to end: on again, the compressor is the one
+     * a preset load at those knobs gives. */
+    gp100_comp4_t moved;
+    gp100_comp4_t loaded;
+    float audio[128];
+    float loaded_audio[128];
+    unsigned block;
+    size_t i;
+
+    memset(audio, 0, sizeof(audio));
+    if (!gp100_comp4_reset(&moved, 50u, 0u, 50u, 0u) ||
+        !gp100_comp4_reset(&loaded, 50u, 99u, 50u, 99u)) {
+        return 1;
+    }
+    for (block = 0u; block < 200u; ++block) {
+        if (!gp100_comp4_process(
+                &moved, 50u, 99u, 50u, 99u, audio, 64u, false)) {
+            return 1;
+        }
+    }
+    if (moved.attack != loaded.attack || moved.clip != loaded.clip ||
+        moved.attack_coefficient != loaded.attack_coefficient ||
+        moved.release_coefficient != loaded.release_coefficient ||
+        memcmp(&moved.prefilter_coefficients, &loaded.prefilter_coefficients,
+               sizeof(moved.prefilter_coefficients)) != 0) {
+        return 2;
+    }
+    for (i = 0u; i < 128u; i += 2u) {
+        audio[i] = audio[i + 1u] = loaded_audio[i] = loaded_audio[i + 1u] =
+            0.5f * sinf(0.05f * (float)i);
+    }
+    if (!gp100_comp4_process(
+            &moved, 50u, 99u, 50u, 99u, audio, 64u, true) ||
+        !gp100_comp4_process(
+            &loaded, 50u, 99u, 50u, 99u, loaded_audio, 64u, true) ||
+        memcmp(audio, loaded_audio, sizeof(audio)) != 0) {
         return 3;
     }
     return 0;
@@ -210,6 +262,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "COMP4 bypass test failed: %d\n", result);
         return 50 + result;
+    }
+    result = test_comp4_knobs_moved_while_off();
+    if (result != 0) {
+        fprintf(stderr, "COMP4 knobs-while-off test failed: %d\n", result);
+        return 60 + result;
     }
     return 0;
 }

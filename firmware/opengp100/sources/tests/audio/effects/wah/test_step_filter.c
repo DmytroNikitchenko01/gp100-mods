@@ -47,5 +47,35 @@ int main(void)
         fprintf(stderr, "Step Filter bypass/validation test failed\n");
         return 3;
     }
+    /* After a reset the pattern runs at the set rate from the first frame: 1 Hz for 0.5 s (350 blocks of 63
+     * frames) is half a cycle. */
+    if (!gp100_step_filter_reset(&filter, 0u, 33u, 66u, 99u, 1.0f, false)) {
+        return 4;
+    }
+    for (frame = 0u; frame < 350u; ++frame) {
+        if (!gp100_step_filter_process(&filter, 0u, 33u, 66u, 99u, 1.0f, false,
+                                       500u, audio, 63u, true)) {
+            return 4;
+        }
+    }
+    if (fabsf(filter.phase - 0.5f) > 0.001f) {
+        fprintf(stderr, "Step Filter start test failed (phase %f)\n", (double)filter.phase);
+        return 4;
+    }
+    /* A Rate moved while off (1 -> 5 Hz) is in place when the filter comes on: 0.05 s is a quarter cycle. */
+    if (!gp100_step_filter_process(&filter, 0u, 33u, 66u, 99u, 5.0f, false,
+                                   500u, audio, 63u, false)) {
+        return 5;
+    }
+    for (frame = 0u; frame < 35u; ++frame) {
+        if (!gp100_step_filter_process(&filter, 0u, 33u, 66u, 99u, 5.0f, false,
+                                       500u, audio, 63u, true)) {
+            return 5;
+        }
+    }
+    if (fabsf(filter.phase - 0.75f) > 0.001f) {
+        fprintf(stderr, "Step Filter rate-while-off test failed (phase %f)\n", (double)filter.phase);
+        return 5;
+    }
     return 0;
 }

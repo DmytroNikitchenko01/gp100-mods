@@ -126,6 +126,11 @@ bool gp100_auto_wah_process(gp100_auto_wah_t *wah,
     wah->tempo_sync = tempo_sync;
     set_immediate_parameters(wah, low, resonance, high);
 
+    if (!enabled) {
+        /* off: a Depth moved now is in place when the wah comes on, as when the sweep used the target. Rate and
+         * Output keep the factory's glide. */
+        wah->current_depth = wah->target_depth;
+    }
     depth_delta = (wah->target_depth - wah->current_depth) *
                   AUTO_WAH_SMOOTHING_STEP;
     phase_step_delta = (wah->target_phase_step - wah->current_phase_step) *

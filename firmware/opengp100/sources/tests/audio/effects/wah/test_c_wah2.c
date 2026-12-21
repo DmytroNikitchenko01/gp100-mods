@@ -95,6 +95,10 @@ int main(void)
         gp100_c_wah2_process(&wah, 30.0f, 99.0f, audio, 64u, true);
     }
     if (wah.gain != 99.0f * (1.0f / 50.0f)) return 8;
+    /* A VOL moved while off is in place on the first block on: no glide in. */
+    gp100_c_wah2_process(&wah, 30.0f, 10.0f, audio, 64u, false);
+    gp100_c_wah2_process(&wah, 30.0f, 10.0f, audio, 64u, true);
+    if (wah.gain != 10.0f * (1.0f / 50.0f)) return 9;
 
     /* A pedal move glides over 896 frames, then sits exactly on the new setting. */
     gp100_c_wah2_reset(&wah, 0.0f);

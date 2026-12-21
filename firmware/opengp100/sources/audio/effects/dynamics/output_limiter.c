@@ -70,6 +70,19 @@ static float clamp_sample(float sample, float ceiling)
     return sample > ceiling ? ceiling : sample < -ceiling ? -ceiling : sample;
 }
 
+/* Scales a pair under the ceiling, keeping the ratio of the two channels. */
+static void keep_ceiling(float *left, float *right, float ceiling)
+{
+    const float peak = stereo_peak(*left, *right);
+    if (peak > ceiling) {
+        const float ceiling_gain = ceiling / peak;
+        *left *= ceiling_gain;
+        *right *= ceiling_gain;
+    }
+    *left = clamp_sample(*left, ceiling);
+    *right = clamp_sample(*right, ceiling);
+}
+
 static float finite_sample(float sample)
 {
     return isfinite(sample) ? sample : 0.0f;
@@ -169,6 +182,9 @@ void gp100_output_limiter_process(gp100_output_limiter_t *limiter,
             }
         } else if (limiter->wet_frames != 0u) {
             --limiter->wet_frames;
+            /* Switching off, the wet part keeps the ceiling while it fades: after a lower Threshold its makeup
+             * runs ahead of the averaged gain, and nothing below limits the sum. */
+            keep_ceiling(&output_left, &output_right, ceiling);
         }
         if (limiter->wet_frames < GP100_LIMITER_LOOKAHEAD_FRAMES) {
             const float wet = (float)limiter->wet_frames / GP100_LIMITER_LOOKAHEAD_FRAMES;
@@ -179,14 +195,7 @@ void gp100_output_limiter_process(gp100_output_limiter_t *limiter,
         if (config->enabled) {
             /* Enforce the ceiling (the gliding one) during a toggle or live settings change, when
              * the smoothing window can contain gains from the previous settings. */
-            const float output_peak = stereo_peak(output_left, output_right);
-            if (output_peak > ceiling) {
-                const float ceiling_gain = ceiling / output_peak;
-                output_left *= ceiling_gain;
-                output_right *= ceiling_gain;
-            }
-            output_left = clamp_sample(output_left, ceiling);
-            output_right = clamp_sample(output_right, ceiling);
+            keep_ceiling(&output_left, &output_right, ceiling);
         }
         samples[0] = output_left;
         samples[1] = output_right;
