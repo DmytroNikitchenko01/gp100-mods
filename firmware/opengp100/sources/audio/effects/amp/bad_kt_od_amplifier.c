@@ -222,8 +222,8 @@ bool gp100_bad_kt_od_amplifier_reset(gp100_bad_kt_od_amplifier_t *a,
     a->gain = a->gain_target = curve(gain_curve, gain);
     a->presence = curve(presence_edge_curve, presence);
     a->master = a->master_target = (float)master * .01f;
-    a->bass = curve(bass_curve, bass);
-    a->edge = curve(presence_edge_curve, edge);
+    a->bass = a->bass_target = curve(bass_curve, bass);
+    a->edge = a->edge_target = curve(presence_edge_curve, edge);
     a->treble = a->treble_target = (float)treble * .01f;
     a->configured = true;
     return true;
@@ -262,8 +262,8 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
     a->gain_target = curve(gain_curve, gain);
     a->presence = curve(presence_edge_curve, presence);
     a->master_target = (float)master * .01f;
-    a->bass = curve(bass_curve, bass);
-    a->edge = curve(presence_edge_curve, edge);
+    a->bass_target = curve(bass_curve, bass);
+    a->edge_target = curve(presence_edge_curve, edge);
     a->treble_target = (float)treble * .01f;
     /* PRESENCE is fixed for the block: its tanf once per block instead of every sample (same value, same output). */
     presence_tangent =
@@ -275,6 +275,8 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
         float signal;
         a->gain = glide(a->gain, a->gain_target);
         a->master = glide(a->master, a->master_target);
+        a->bass = glide(a->bass, a->bass_target);
+        a->edge = glide(a->edge, a->edge_target);
         a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;

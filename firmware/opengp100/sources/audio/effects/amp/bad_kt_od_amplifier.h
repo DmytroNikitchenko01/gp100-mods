@@ -28,7 +28,9 @@ typedef struct gp100_bad_kt_od_amplifier
     float master;
     float master_target;
     float bass;
+    float bass_target;
     float edge;
+    float edge_target;
     float treble;
     float treble_target;
     bool configured;

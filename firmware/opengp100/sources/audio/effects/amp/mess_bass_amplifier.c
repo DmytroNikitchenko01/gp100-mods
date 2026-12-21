@@ -132,13 +132,13 @@ bool gp100_mess_bass_amplifier_reset(gp100_mess_bass_amplifier_t *a,
                                           uint8_t v, uint8_t o, uint8_t b,
                                           uint8_t m, uint8_t t)
 {
-    (void)b;
-    (void)m;
     if (!a || !valid(v, o, b, m, t))
         return false;
     memset(a, 0, sizeof(*a));
     a->volume = a->volume_target = cv(volume_curve, v);
     a->master = a->master_target = o * .01f;
+    a->bass = a->bass_target = cv(bass_curve, b);
+    a->middle = a->middle_target = m * .01f;
     a->treble = a->treble_target = t * .01f;
     a->configured = true;
     return true;
@@ -180,12 +180,16 @@ bool gp100_mess_bass_amplifier_process(gp100_mess_bass_amplifier_t *a,
         return false;
     a->volume_target = cv(volume_curve, v);
     a->master_target = o * .01f;
+    a->bass_target = cv(bass_curve, b);
+    a->middle_target = m * .01f;
     a->treble_target = t * .01f;
     for (n = 0; n < frames; n++)
     {
         float y;
         a->volume = glide(a->volume, a->volume_target);
         a->master = glide(a->master, a->master_target);
+        a->bass = glide(a->bass, a->bass_target);
+        a->middle = glide(a->middle, a->middle_target);
         a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
@@ -193,7 +197,7 @@ bool gp100_mess_bass_amplifier_process(gp100_mess_bass_amplifier_t *a,
         y = filter(&a->volume_filter, volume_filter(a->volume), y);
         y = filter(&a->fixed_filter, fixed, y);
         y = nonlinear(a, y * .1f);
-        y = filter(&a->tone, tone(cv(bass_curve, b), m * .01f, a->treble), y);
+        y = filter(&a->tone, tone(a->bass, a->middle, a->treble), y);
         y *= .4f * a->master;
         {
             /* The table is read through a pointer GCC cannot see through: with

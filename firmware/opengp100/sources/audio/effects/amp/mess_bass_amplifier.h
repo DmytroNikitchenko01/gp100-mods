@@ -15,8 +15,8 @@ typedef struct gp100_mess_bass_amplifier
     gp100_mess_bass_filter_t input, volume_filter, fixed_filter, tone,
         post[6];
     gp100_fir40_ring_t nonlinear_history;
-    float previous, volume, volume_target, master,
-        master_target, treble, treble_target;
+    float previous, volume, volume_target, master, master_target, bass,
+        bass_target, middle, middle_target, treble, treble_target;
     bool configured;
 } gp100_mess_bass_amplifier_t;
 bool gp100_mess_bass_amplifier_reset(gp100_mess_bass_amplifier_t *,
