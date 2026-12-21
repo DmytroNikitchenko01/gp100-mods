@@ -103,12 +103,14 @@ bool gp100_super_overdrive_process(gp100_super_overdrive_t *e,
     else if(e->volume>e->volume_target)e->volume=fmaxf(e->volume-0.005f,e->volume_target);
     /* The GAIN and TONE curves are powf of this block's knob values: once per block instead of every sample. */
     gain_value=curve(gain,1.5f);tone_value=curve(tone,2.0f);
-    for(n=0;n<frames;++n){float conditioned,out;if(!on)continue;
-        e->gain=gain_value;e->tone=tone_value;
+    if(!on||!frames)return true;
+    e->gain=gain_value;e->tone=tone_value;
+    const super_coefficients_t dc=drive_c(e->gain),tc=tone_c(e->tone);
+    for(n=0;n<frames;++n){float conditioned,out;
         conditioned=biquad(&e->input_filter,input_c,audio[n*2u]);
-        out=biquad(&e->gain_filter,drive_c(e->gain),conditioned)*3.0f;
+        out=biquad(&e->gain_filter,dc,conditioned)*3.0f;
         out=clip(e,out)+conditioned;
-        out=third_order(&e->tone_filter,tone_c(e->tone),out)*0.8f*e->volume;
+        out=third_order(&e->tone_filter,tc,out)*0.8f*e->volume;
         for(i=0;i<4u;++i)out=biquad(&e->output_filter[i],output_c[i],out);
         audio[n*2u]=out;audio[n*2u+1u]=out;}return true;
 }

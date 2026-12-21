@@ -90,12 +90,12 @@ bool gp100_yellow_overdrive_process(
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
     else if (effect->volume > effect->volume_target)
         effect->volume = fmaxf(effect->volume - 0.005f, effect->volume_target);
+    if (!enabled || frames == 0u) return true;
+    effect->gain = gain_curve(gain);
     for (frame = 0u; frame < frames; ++frame) {
         yellow_coefficients_t drive;
         yellow_coefficients_t level;
         float conditioned, output;
-        if (!enabled) continue;
-        effect->gain = gain_curve(gain);
         conditioned = biquad(&effect->input_filter, input_c, audio[frame * 2u]);
         drive = (yellow_coefficients_t){
             effect->gain * 202.3787f + 7.678497f,

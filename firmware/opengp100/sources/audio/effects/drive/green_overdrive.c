@@ -141,23 +141,23 @@ bool gp100_green_overdrive_process(
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
     else if (effect->volume > effect->volume_target)
         effect->volume = fmaxf(effect->volume - 0.005f, effect->volume_target);
+    if (!enabled || frames == 0u) return true;
+    effect->gain = gain_value;
+    effect->tone = (float)tone * 0.01f;
+    const green_coefficients_t gain_c = gain_coefficients(effect->gain);
+    const green_coefficients_t tone_c = tone_coefficients(effect->tone);
     for (frame = 0u; frame < frames; ++frame) {
         float input, output, dry;
         size_t stage;
-        if (!enabled) continue;
-        effect->gain = gain_value;
-        effect->tone = (float)tone * 0.01f;
         input = audio[frame * 2u];
         output = input;
         for (stage = 0u; stage < 2u; ++stage)
             output = filter(&effect->input_filter[stage],
                             input_coefficients[stage], output);
         dry = output;
-        output = filter(&effect->gain_filter,
-                        gain_coefficients(effect->gain), output);
+        output = filter(&effect->gain_filter, gain_c, output);
         output = clipped_sample(effect, output) + dry * 0.5f;
-        output = filter(&effect->tone_filter,
-                        tone_coefficients(effect->tone), output);
+        output = filter(&effect->tone_filter, tone_c, output);
         output *= effect->volume * 1.65f;
         for (stage = 0u; stage < 2u; ++stage)
             output = filter(&effect->output_filter[stage],

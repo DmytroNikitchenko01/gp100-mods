@@ -148,15 +148,15 @@ bool gp100_taichi_overdrive_process(
     effect->volume_target = (float)volume * 0.01f;
     effect->voice_target = voice_curve(voice, true);
     effect->volume = glide(effect->volume, effect->volume_target);
+    if (!enabled || frames == 0u) return true;
+    effect->gain = (float)gain * 0.01f;
+    effect->tone = (float)tone * 0.01f;
+    effect->voice = effect->voice_target;
+    const taichi_coefficients_t input_filter =
+        input_coefficients(effect->gain, effect->voice);
     for (frame = 0u; frame < frames; ++frame) {
-        taichi_coefficients_t input_filter;
         float input;
         float output;
-        if (!enabled) continue;
-        effect->gain = (float)gain * 0.01f;
-        effect->tone = (float)tone * 0.01f;
-        effect->voice = effect->voice_target;
-        input_filter = input_coefficients(effect->gain, effect->voice);
         input = audio[frame * 2u];
         output = biquad(&effect->input_filter, input_filter, input);
         output = oversampled_clip(effect, output) + input * 1.5f;

@@ -123,20 +123,21 @@ bool gp100_blues_overdrive_process(
         e->volume = fminf(e->volume + 0.005f, e->volume_target);
     else if (e->volume > e->volume_target)
         e->volume = fmaxf(e->volume - 0.005f, e->volume_target);
+    if (!enabled || frames == 0u) return true;
+    e->gain = gain_volume_curve(gain);
+    e->tone = tone_curve(tone);
+    const blues_coefficients_t first_c = gain_coefficients(e->gain, false);
+    const blues_coefficients_t second_c = gain_coefficients(e->gain, true);
+    const blues_coefficients_t tone_c = tone_coefficients(e->tone);
     for (n = 0u; n < frames; ++n) {
         float output;
-        if (!enabled) continue;
-        e->gain = gain_volume_curve(gain);
-        e->tone = tone_curve(tone);
-        output = filter(&e->gain_filter[0], gain_coefficients(e->gain, false),
-                        audio[n * 2u]);
+        output = filter(&e->gain_filter[0], first_c, audio[n * 2u]);
         output = filter(&e->intermediate_filter, intermediate_coefficients,
                         output);
         output = clip_stage(e, output, 0u);
-        output = filter(&e->gain_filter[1], gain_coefficients(e->gain, true),
-                        output);
+        output = filter(&e->gain_filter[1], second_c, output);
         output = clip_stage(e, output, 1u);
-        output = filter(&e->tone_filter, tone_coefficients(e->tone), output);
+        output = filter(&e->tone_filter, tone_c, output);
         output = filter(&e->output_filter, output_coefficients, output);
         output *= e->volume * 0.6f;
         audio[n * 2u] = output;
