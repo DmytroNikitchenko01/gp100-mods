@@ -35,6 +35,12 @@ static float rate_step(float rate,
     return rate / BIAS_TREM_SAMPLE_RATE;
 }
 
+/* Bias 0..99 clips the LFO at 1..0.2575 and scales it back to +-1. */
+static float inverse_limit(uint8_t bias)
+{
+    return 1.0f / ((1.0f - (float)bias * 0.01f) * 0.75f + 0.25f);
+}
+
 bool gp100_bias_trem_reset(gp100_bias_trem_t *tremolo,
                                 uint8_t depth,
                                 float rate,
@@ -51,7 +57,8 @@ bool gp100_bias_trem_reset(gp100_bias_trem_t *tremolo,
     tremolo->current_depth = tremolo->target_depth;
     tremolo->target_level = (float)level * 0.01f;
     tremolo->current_level = tremolo->target_level;
-    tremolo->lfo_limit = (1.0f - (float)bias * 0.01f) * 0.75f + 0.25f;
+    tremolo->target_inverse_limit = inverse_limit(bias);
+    tremolo->current_inverse_limit = tremolo->target_inverse_limit;
     tremolo->rate_selector = (uint8_t)rate;
     tremolo->tempo_sync = tempo_sync;
     tremolo->configured = true;
@@ -72,7 +79,7 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
     float depth_delta;
     float rate_delta;
     float level_delta;
-    float inverse_limit;
+    float limit_delta;
     size_t frame;
 
     if (tremolo == NULL || !tremolo->configured ||
@@ -85,7 +92,7 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
     tremolo->target_depth = (float)depth * 0.01f;
     tremolo->target_rate_step = rate_step(rate, tempo_sync, tempo_period_ms);
     tremolo->target_level = (float)level * 0.01f;
-    tremolo->lfo_limit = (1.0f - (float)bias * 0.01f) * 0.75f + 0.25f;
+    tremolo->target_inverse_limit = inverse_limit(bias);
     tremolo->rate_selector = (uint8_t)rate;
     tremolo->tempo_sync = tempo_sync;
     depth_delta = (tremolo->target_depth - tremolo->current_depth) *
@@ -94,7 +101,8 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
                  BIAS_TREM_CONTROL_GLIDE;
     level_delta = (tremolo->target_level - tremolo->current_level) *
                   BIAS_TREM_CONTROL_GLIDE;
-    inverse_limit = 1.0f / tremolo->lfo_limit;
+    limit_delta = (tremolo->target_inverse_limit -
+                   tremolo->current_inverse_limit) * BIAS_TREM_CONTROL_GLIDE;
 
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
@@ -108,6 +116,7 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
         tremolo->current_depth += depth_delta;
         tremolo->current_rate_step += rate_delta;
         tremolo->current_level += level_delta;
+        tremolo->current_inverse_limit += limit_delta;
         input = interleaved_stereo[frame * 2u];
         /* a square wave: the sign of sin(2 pi phase) */
         lfo = (int32_t)tremolo->lfo_phase > 0 ? 1.0f : -1.0f;
@@ -118,15 +127,15 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
         if (tremolo->square_index == 50u) {
             tremolo->square_index = 0u;
         }
-        lfo = tremolo->square_sum * 0.02f;
+        /* clip at +-limit and scale back to +-1 */
+        lfo = tremolo->square_sum * 0.02f * tremolo->current_inverse_limit;
         tremolo->lfo_phase +=
             gp100_lfo_increment(tremolo->current_rate_step);
-        if (lfo > tremolo->lfo_limit) {
-            lfo = tremolo->lfo_limit;
-        } else if (lfo < -tremolo->lfo_limit) {
-            lfo = -tremolo->lfo_limit;
+        if (lfo > 1.0f) {
+            lfo = 1.0f;
+        } else if (lfo < -1.0f) {
+            lfo = -1.0f;
         }
-        lfo *= inverse_limit;
         modulated = ((1.0f - tremolo->current_depth) * input +
                      input * (lfo + 1.0f) * 0.5f *
                          tremolo->current_depth) * tremolo->current_level;
