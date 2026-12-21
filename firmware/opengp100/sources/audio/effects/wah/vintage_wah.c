@@ -94,6 +94,11 @@ bool gp100_fixed_wah_process(gp100_vintage_wah_t *wah,
                                   bool enabled)
 {
     size_t frame;
+    float sweep_position;
+    float cutoff_hz;
+    float omega;
+    float sine;
+    float cosine;
 
     if (wah == NULL || !wah->configured || range > 99u || resonance > 99u ||
         output_level > 99u ||
@@ -106,6 +111,15 @@ bool gp100_fixed_wah_process(gp100_vintage_wah_t *wah,
         (float)resonance * VINTAGE_WAH_CONTROL_SCALE;
     wah->target_output_level =
         (float)output_level * VINTAGE_WAH_CONTROL_SCALE;
+    /* The wah position (RANGE) is fixed for the block, so is the filter's angle: its sinf and cosf once per block
+     * instead of every sample (same values, same output). */
+    sweep_position = wah->range < 0.5f
+        ? wah->range * 0.4f
+        : wah->range * 1.6f - 0.6f;
+    cutoff_hz = sweep_position * cutoff_span_hz + cutoff_low_hz;
+    omega = cutoff_hz / VINTAGE_WAH_SAMPLE_RATE * 6.2831855f;
+    sine = sinf(omega);
+    cosine = cosf(omega);
 
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
@@ -113,7 +127,6 @@ bool gp100_fixed_wah_process(gp100_vintage_wah_t *wah,
         float resonance_high;
         float resonance_low;
         float effective_resonance;
-        float omega;
         float alpha;
         float wet;
         float output;
@@ -129,25 +142,21 @@ bool gp100_fixed_wah_process(gp100_vintage_wah_t *wah,
         input = interleaved_stereo[frame * 2u];
         conditioned = process_filter(&wah->input_filter_coefficients,
                                      &wah->input_filter_state, input);
-        wah->sweep_position = wah->range < 0.5f
-            ? wah->range * 0.4f
-            : wah->range * 1.6f - 0.6f;
+        wah->sweep_position = sweep_position;
         resonance_high = wah->current_resonance * 9.0f + 1.0f;
         resonance_low = (resonance_high - 1.0f) *
                         (1.0f - resonance_blend) + 1.0f;
         effective_resonance = resonance_low +
             (resonance_high - resonance_low) *
             (1.0f - wah->sweep_position);
-        wah->cutoff_hz = wah->sweep_position * cutoff_span_hz +
-                         cutoff_low_hz;
-        omega = wah->cutoff_hz / VINTAGE_WAH_SAMPLE_RATE * 6.2831855f;
-        alpha = sinf(omega) / (effective_resonance * 2.0f);
+        wah->cutoff_hz = cutoff_hz;
+        alpha = sine / (effective_resonance * 2.0f);
 
         wah->wah_filter_coefficients.b0 = alpha * wet_gain;
         wah->wah_filter_coefficients.b1 = 0.0f;
         wah->wah_filter_coefficients.b2 = -alpha * wet_gain;
         wah->wah_filter_coefficients.a0 = alpha + 1.0f;
-        wah->wah_filter_coefficients.a1 = cosf(omega) * -2.0f;
+        wah->wah_filter_coefficients.a1 = cosine * -2.0f;
         wah->wah_filter_coefficients.a2 = 1.0f - alpha;
 
         wet = process_filter(&wah->wah_filter_coefficients,

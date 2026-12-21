@@ -202,6 +202,7 @@ bool gp100_uk50jp_amplifier_process(
         {{1.017f, -1.9992f, .983f, 0.f}, {1.0239f, -1.9992f, .9761f, 0.f}, 2}};
     size_t frame;
     size_t i;
+    float presence_scale;
     if (!amplifier || !amplifier->configured || volume_one > 99 ||
         presence > 99 || output > 99 || bass > 99 || middle > 99 ||
         treble > 99 || volume_two > 99 || (frame_count && !audio) ||
@@ -214,6 +215,8 @@ bool gp100_uk50jp_amplifier_process(
     amplifier->bass = curve(linear_curve, bass);
     amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = (float)treble * .01f;
+    /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
+    presence_scale = powf(10.f, amplifier->presence * 6.29f / 40.f);
     for (frame = 0; frame < frame_count; ++frame)
     {
         float input;
@@ -270,7 +273,7 @@ bool gp100_uk50jp_amplifier_process(
             tone(amplifier->bass, amplifier->middle, amplifier->treble), first);
         first = nonlinear_stage(amplifier, 1, first, false);
         angle = 1.8521862f;
-        scale = powf(10.f, amplifier->presence * 6.29f / 40.f);
+        scale = presence_scale;
         q = sinf(angle) / .652f;
         first = filter(
             &amplifier->presence_filter,

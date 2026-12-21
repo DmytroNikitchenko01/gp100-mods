@@ -133,8 +133,11 @@ bool gp100_green_overdrive_process(
     uint8_t volume, float *audio, size_t frames, bool enabled)
 {
     size_t frame;
+    float gain_value;
     if (effect == NULL || !effect->configured || !valid(gain, tone, volume) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u) return false;
+    /* The GAIN curve is a powf of this block's knob value: once per block instead of every sample. */
+    gain_value = gain_curve(gain);
     effect->volume_target = (float)volume * 0.01f;
     if (effect->volume < effect->volume_target)
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
@@ -144,7 +147,7 @@ bool gp100_green_overdrive_process(
         float input, output, dry;
         size_t stage;
         if (!enabled) continue;
-        effect->gain = gain_curve(gain);
+        effect->gain = gain_value;
         effect->tone = (float)tone * 0.01f;
         input = audio[frame * 2u];
         output = input;

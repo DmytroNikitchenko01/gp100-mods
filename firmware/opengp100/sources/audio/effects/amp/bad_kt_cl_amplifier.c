@@ -108,6 +108,9 @@ bool gp100_bad_kt_cl_amplifier_process(gp100_bad_kt_cl_amplifier_t *a,
          .581599772f},
         {.448970795f, .672738612f, .287007689f, 1.f, 1.18667901f, .523832023f}};
     size_t n, i;
+    /* PRESENCE glides, and each sample used to take a tanf of it. Redo the tanf only when the value changes (every
+     * sample while it glides, then never): the same value gives the same result, so the output is unchanged. */
+    float presence_key = NAN, presence_tangent = 0.f;
     if (a == NULL || !a->configured || gain > 99u || presence > 99u ||
         master > 99u || (frames && audio == NULL) || frames > SIZE_MAX / 2u)
         return false;
@@ -129,7 +132,13 @@ bool gp100_bad_kt_cl_amplifier_process(gp100_bad_kt_cl_amplifier_t *a,
         for (i = 2u; i < 5u; ++i)
             x = filter(&a->voicing[i], v[i], x);
         x = power_stage(a, x * .1f);
-        k = tanf(((a->presence * 8000.f + 850.f) * 3.1415927f) / 44100.f);
+        if (!(a->presence == presence_key))
+        {
+            presence_key = a->presence;
+            presence_tangent =
+                tanf(((presence_key * 8000.f + 850.f) * 3.1415927f) / 44100.f);
+        }
+        k = presence_tangent;
         b0 = k / (k + 1.f);
         a1 = (k - 1.f) / (k + 1.f);
         x = filter(&a->presence_filter,

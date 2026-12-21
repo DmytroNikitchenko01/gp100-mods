@@ -150,7 +150,22 @@ static solo100_od_coefficients_t tone_coefficients(float bass, float middle,
         3u};
 }
 
-static solo100_od_coefficients_t presence_coefficients(float presence)
+/* The two powf of the presence filter, apart from its coefficients so that the sample loop can compute them once
+ * per block (PRESENCE does not glide). */
+typedef struct presence_gains {
+    float high;
+    float low;
+} presence_gains_t;
+
+static presence_gains_t presence_gains(float presence)
+{
+    if (presence == 0.f)
+        presence = .01f;
+    return (presence_gains_t){powf(10.f, presence * 3.2f / 20.f),
+                              powf(10.f, presence * -2.2f / 20.f)};
+}
+
+static solo100_od_coefficients_t presence_coefficients(presence_gains_t gains)
 {
     float high_gain;
     float low_gain;
@@ -163,10 +178,8 @@ static solo100_od_coefficients_t presence_coefficients(float presence)
     float p1;
     float q0;
     float q1;
-    if (presence == 0.f)
-        presence = .01f;
-    high_gain = powf(10.f, presence * 3.2f / 20.f);
-    low_gain = powf(10.f, presence * -2.2f / 20.f);
+    high_gain = gains.high;
+    low_gain = gains.low;
     tangent = tanf(.02365099266f);
     high_forward = 2.f / (high_gain + 1.f);
     high_reverse = 2.f / (1.f / high_gain + 1.f);
@@ -265,6 +278,7 @@ bool gp100_solo100_od_amplifier_process(
         {1.38157765f, -1.683906099f, .6184223502f, 0.f},
         2u};
     size_t n;
+    presence_gains_t gains;
     if (amplifier == NULL || !amplifier->configured || gain > 99u ||
         presence > 99u || master > 99u || bass > 99u || middle > 99u ||
         treble > 99u || (frames != 0u && audio == NULL) ||
@@ -276,6 +290,7 @@ bool gp100_solo100_od_amplifier_process(
     amplifier->bass = curve(bass_curve, bass);
     amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = (float)treble * .01f;
+    gains = presence_gains(amplifier->presence);
     for (n = 0u; n < frames; ++n)
     {
         float signal;
@@ -297,7 +312,7 @@ bool gp100_solo100_od_amplifier_process(
                         signal);
         signal *= .1f * amplifier->master;
         signal = filter(&amplifier->presence_filter,
-                        presence_coefficients(amplifier->presence), signal);
+                        presence_coefficients(gains), signal);
         signal *= .2291f * 4.f * 1.1f * 1.1f;
         audio[n * 2u] = signal;
         audio[n * 2u + 1u] = signal;

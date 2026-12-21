@@ -119,13 +119,26 @@ static coefficients_t tone(float b, float m, float t)
         3};
 }
 
-static coefficients_t presence(float value)
+/* The powf of the presence filter, apart from its coefficients so that the sample loop can compute them once per
+ * block (PRESENCE does not glide). */
+typedef struct presence_gains
 {
-    float hi, lo, kh, kl, hf, hr, lf, lr, p0, p1, q0, q1, r0, r1, d;
+    float hi;
+    float lo;
+} presence_gains_t;
+
+static presence_gains_t presence_gains(float value)
+{
     if (value == 0.f)
         value = .01f;
-    hi = powf(10.f, value * 5.f / 20.f);
-    lo = powf(10.f, -value * 3.f / 20.f);
+    return (presence_gains_t){powf(10.f, value * 5.f / 20.f), powf(10.f, -value * 3.f / 20.f)};
+}
+
+static coefficients_t presence(presence_gains_t gains)
+{
+    float hi, lo, kh, kl, hf, hr, lf, lr, p0, p1, q0, q1, r0, r1, d;
+    hi = gains.hi;
+    lo = gains.lo;
     kh = tanf(.06411413848f);
     kl = tanf(.009260931052f);
     hf = 2.f / (hi + 1.f);
@@ -231,10 +244,12 @@ bool gp100_bog_bluev_amplifier_process(gp100_bog_bluev_amplifier_t *a,
         {1.075799942f, -1.986999989f, .9241999984f, 0},
         2};
     size_t n, i;
+    presence_gains_t gains;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
+    gains = presence_gains(a->presence_target);
     for (n = 0; n < frames; ++n)
     {
         float x;
@@ -256,7 +271,7 @@ bool gp100_bog_bluev_amplifier_process(gp100_bog_bluev_amplifier_t *a,
         x = nonlinear_stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x *= a->master;
-        x = filter(&a->presence_filter, presence(a->presence), x);
+        x = filter(&a->presence_filter, presence(gains), x);
         x *= .2692f * 6.f * .9f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

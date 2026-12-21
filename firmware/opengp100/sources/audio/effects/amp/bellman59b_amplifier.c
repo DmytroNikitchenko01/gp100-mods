@@ -118,10 +118,14 @@ static bellman59b_coefficients_t tone_coefficients(float bass, float middle,
         3u};
 }
 
-static bellman59b_coefficients_t presence_coefficients(float presence)
+static float presence_scale(float presence)
+{
+    return powf(10.0f, presence * 22.7f / 40.0f);
+}
+
+static bellman59b_coefficients_t presence_coefficients(float scale)
 {
     const float angle = 2.66116405f;
-    float scale = powf(10.0f, presence * 22.7f / 40.0f);
     float q = sinf(angle) / 1.2f;
     float shared = -2.0f * cosf(angle);
     return (bellman59b_coefficients_t){
@@ -198,6 +202,7 @@ bool gp100_bellman59b_amplifier_process(
          2u}};
     float requested_presence;
     float requested_bass;
+    float requested_presence_scale;
     static const bellman59b_coefficients_t envelope = {
         {GP100_ENVELOPE_10_MS_B0, 0.f, 0.f},
         {1.f, GP100_ENVELOPE_10_MS_A1, GP100_ENVELOPE_10_MS_A2},
@@ -214,6 +219,8 @@ bool gp100_bellman59b_amplifier_process(
     amplifier->treble_target = (float)treble * .01f;
     requested_presence = presence_curve(presence);
     requested_bass = bass_curve(bass);
+    /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
+    requested_presence_scale = presence_scale(requested_presence);
     for (frame = 0u; frame < frames; ++frame)
     {
         float signal;
@@ -238,7 +245,7 @@ bool gp100_bellman59b_amplifier_process(
         level = filter(&amplifier->envelope_filter, envelope, fabsf(signal));
         signal = nonlinear_stage(amplifier, signal, level);
         signal = filter(&amplifier->presence_filter,
-                        presence_coefficients(amplifier->presence), signal);
+                        presence_coefficients(requested_presence_scale), signal);
         signal *= 61.376f * amplifier->output;
         audio[frame * 2u] = signal;
         audio[frame * 2u + 1u] = signal;
