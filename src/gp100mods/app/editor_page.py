@@ -110,9 +110,8 @@ class EditorPage(QWidget):
         w.slotNameLoaded.connect(self._on_slot_name)
         w.applied.connect(self._on_applied)
         w.failed.connect(self._on_failed)
-        w.saved.connect(lambda: self._say("Saved to the pedal."))
-        w.savedAs.connect(lambda slot, name: self._say(
-            f"Saved a copy as \u201c{name}\u201d in slot {slot + 1:02d}." + (" This preset still has unsaved changes." if self.modified else "")))
+        w.saved.connect(self._on_saved)                 # bound methods, not lambdas: a lambda would run in the worker thread
+        w.savedAs.connect(self._on_saved_as)
         self.thread.start()
         QApplication.instance().aboutToQuit.connect(self.shutdown)
         self.timer = QTimer(self)
@@ -500,6 +499,12 @@ class EditorPage(QWidget):
                   "0.3.6 or newer. Install the newest firmware on the Update pedal tab.")
     OLD_NOTE_3 = ("Footswitches are shown only. Changing them needs OpenGP100 0.3.8 or newer: install it on the Update pedal tab.")
     FOOTSWITCH_PROTOCOL = 4          # the first protocol that can change a footswitch
+
+    def _on_saved(self):
+        self._say("Saved to the pedal.")
+
+    def _on_saved_as(self, slot, name):
+        self._say(f"Saved a copy as \u201c{name}\u201d in slot {slot + 1:02d}." + (" This preset still has unsaved changes." if self.modified else ""))
 
     def _say(self, text, bad=False):
         if not text and self.connected_ok and 0 < self.protocol < self.FOOTSWITCH_PROTOCOL:
