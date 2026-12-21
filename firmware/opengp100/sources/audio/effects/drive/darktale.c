@@ -1,6 +1,7 @@
 #include "darktale.h"
 
 #include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/knob_follow_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -155,6 +156,7 @@ bool gp100_darktale_reset(gp100_darktale_t *effect,
         return false;
     memset(effect, 0, sizeof(*effect));
     effect->volume = effect->volume_target = factory_tone_volume[volume];
+    effect->gain = factory_gain[gain];
     effect->configured = true;
     return true;
 }
@@ -171,33 +173,49 @@ bool gp100_darktale_process(gp100_darktale_t *effect,
         1.0f, -1.99597013f, 0.99597830f, 0.0f};
     darktale_coefficients_t gain_filter;
     darktale_coefficients_t tone_filter;
-    float tone_value;
-    size_t n;
+    float tone_value, gain_target, volume_start, volume_step, volume_now;
+    size_t n, start;
     if (effect == NULL || !effect->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
-    gain_filter = gain_coefficients(factory_gain[gain]);
+    gain_target = factory_gain[gain];
+    gain_filter = gain_coefficients(effect->gain);
     tone_value = factory_tone_volume[tone];
     tone_filter = (darktale_coefficients_t){
         0.03435718f, 0.03435718f, 0.0f, 0.0f,
         tone_value + 0.05035718f, 0.01835718f - tone_value,
         0.0f, 0.0f};
     effect->volume_target = factory_tone_volume[volume];
+    if (!enabled) {
+        effect->volume = glide(effect->volume, effect->volume_target);
+        return true;
+    }
+    /* VOL keeps its rate (0.005 a block), spread over the block's eight sub-blocks. */
+    volume_start = effect->volume;
     effect->volume = glide(effect->volume, effect->volume_target);
-    for (n = 0u; n < frames; ++n) {
-        float output;
-        if (!enabled) continue;
-        output = filter(&effect->gain_filter, gain_filter, audio[n * 2u]);
-        output = hard_clip_stage(effect, output);
-        output = slew_stage(effect, output);
-        output = filter(&effect->post_slew_filter, post_slew, output);
-        output = rational_stage(effect, output);
-        output = filter(&effect->reconstruction_filter,
-                        reconstruction, output);
-        output = filter(&effect->tone_filter, tone_filter, output);
-        output *= effect->volume * 1.5f;
-        audio[n * 2u] = output;
-        audio[n * 2u + 1u] = output;
+    volume_step = (effect->volume - volume_start) * 0.125f;
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        if (effect->gain != gain_target) {
+            effect->gain = gp100_knob_follow(effect->gain, gain_target);
+            gain_filter = gain_coefficients(effect->gain);
+        }
+        volume_now = end == frames ? effect->volume
+                                   : volume_start + volume_step * (float)(end / GP100_KNOB_STRIDE);
+        for (n = start; n < end; ++n) {
+            float output;
+            output = filter(&effect->gain_filter, gain_filter, audio[n * 2u]);
+            output = hard_clip_stage(effect, output);
+            output = slew_stage(effect, output);
+            output = filter(&effect->post_slew_filter, post_slew, output);
+            output = rational_stage(effect, output);
+            output = filter(&effect->reconstruction_filter,
+                            reconstruction, output);
+            output = filter(&effect->tone_filter, tone_filter, output);
+            output *= volume_now * 1.5f;
+            audio[n * 2u] = output;
+            audio[n * 2u + 1u] = output;
+        }
     }
     return true;
 }

@@ -55,6 +55,7 @@ gp100_add_test(audio_pcm audio/dsp/test_audio_pcm.c)
 gp100_add_test(audio_biquad audio/dsp/test_audio_biquad.c)
 gp100_add_test(partitioned_convolution audio/dsp/test_partitioned_convolution.c)
 gp100_add_test(word_memmove audio/dsp/test_word_memmove.c)
+gp100_add_test(knob_follow audio/dsp/test_knob_follow.c)
 set_source_files_properties(audio/dsp/test_word_memmove.c
     PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 

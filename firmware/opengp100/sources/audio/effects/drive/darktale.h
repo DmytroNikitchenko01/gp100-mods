@@ -20,6 +20,7 @@ typedef struct gp100_darktale {
     gp100_fir40_ring_t oversample_history[3];
     float previous_stage_input[3];
     float volume, volume_target;
+    float gain;
     bool configured;
 } gp100_darktale_t;
 

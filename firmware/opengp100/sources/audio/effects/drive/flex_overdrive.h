@@ -23,6 +23,7 @@ typedef struct gp100_flex_overdrive {
     float previous_clip_input;
     float volume, volume_target;
     float blend, blend_target;
+    float gain, tone;
     bool configured;
 } gp100_flex_overdrive_t;
 

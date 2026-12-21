@@ -1,6 +1,7 @@
 #include "lazaro.h"
 
 #include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/knob_follow_internal.h"
 #include "lazaro_nonlinearity.h"
 
 #include <math.h>
@@ -56,9 +57,8 @@ static float clipped_sample(gp100_lazaro_t *effect, float input,
     return gp100_decimate_four_ring(&effect->oversample_history[stage], samples);
 }
 
-static lazaro_coefficients_t tone_coefficients(uint8_t raw)
+static lazaro_coefficients_t tone_coefficients(float index)
 {
-    float index = (float)(raw >> 2);
     return (lazaro_coefficients_t){
         0.065738f + index * 0.012649f,
         -0.002852f - index * 0.025645f,
@@ -73,6 +73,9 @@ bool gp100_lazaro_reset(gp100_lazaro_t *effect,
         return false;
     memset(effect, 0, sizeof(*effect));
     effect->volume_target = (float)volume * 0.01f;
+    effect->drive = reachable_gain[gain >> 2];
+    effect->blend = blend_amount(gain);
+    effect->tone_index = (float)(tone >> 2);
     effect->configured = true;
     return true;
 }
@@ -81,42 +84,58 @@ bool gp100_lazaro_process(gp100_lazaro_t *effect,
                                uint8_t gain, uint8_t tone, uint8_t volume,
                                float *audio, size_t frames, bool enabled)
 {
-    float drive;
-    float blend;
+    float drive_target, blend_target, tone_target, blend;
     lazaro_coefficients_t tone_filter;
     lazaro_coefficients_t gain_filter;
-    size_t n;
+    size_t n, start;
     if (effect == NULL || !effect->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
-    drive = reachable_gain[gain >> 2];
-    blend = blend_amount(gain);
-    tone_filter = tone_coefficients(tone);
+    drive_target = reachable_gain[gain >> 2];
+    blend_target = blend_amount(gain);
+    tone_target = (float)(tone >> 2);
+    tone_filter = tone_coefficients(effect->tone_index);
     gain_filter = (lazaro_coefficients_t){
-        drive, -drive, 0.0f, -0.999777257f, 0.0f};
+        effect->drive, -effect->drive, 0.0f, -0.999777257f, 0.0f};
     effect->volume_target = (float)volume * 0.01f;
     if (effect->volume < effect->volume_target)
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
     else if (effect->volume > effect->volume_target)
         effect->volume = fmaxf(effect->volume - 0.005f, effect->volume_target);
-    for (n = 0u; n < frames; ++n) {
-        float output;
-        if (!enabled) continue;
-        output = filter(&effect->input_filter, input_coefficients,
-                        audio[n * 2u]);
-        output = filter(&effect->gain_filter, gain_filter, output);
-        output = filter(&effect->nonlinear_filter[0],
-                        nonlinear_filter_coefficients, output);
-        output = clipped_sample(effect, output, 0u, blend);
-        output = filter(&effect->nonlinear_filter[1],
-                        nonlinear_filter_coefficients, output);
-        output = clipped_sample(effect, output, 1u, blend);
-        output = filter(&effect->tone_filter, tone_filter, output);
-        output *= effect->volume;
-        /* The second clipper's DC (-19 dB re the note) reaches the output through the tone filter. */
-        output = gp100_dc_block(&effect->dc_blocker, output);
-        audio[n * 2u] = output;
-        audio[n * 2u + 1u] = output;
+    if (!enabled) return true;
+    blend = effect->blend;
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        /* Sustain and Tone step in fours (25 table entries each): follow the entries instead of jumping. */
+        if (effect->drive != drive_target || effect->blend != blend_target) {
+            effect->drive = gp100_knob_follow(effect->drive, drive_target);
+            effect->blend = gp100_knob_follow(effect->blend, blend_target);
+            gain_filter.b0 = effect->drive;
+            gain_filter.b1 = -effect->drive;
+            blend = effect->blend;
+        }
+        if (effect->tone_index != tone_target) {
+            effect->tone_index = gp100_knob_follow(effect->tone_index, tone_target);
+            tone_filter = tone_coefficients(effect->tone_index);
+        }
+        for (n = start; n < end; ++n) {
+            float output;
+            output = filter(&effect->input_filter, input_coefficients,
+                            audio[n * 2u]);
+            output = filter(&effect->gain_filter, gain_filter, output);
+            output = filter(&effect->nonlinear_filter[0],
+                            nonlinear_filter_coefficients, output);
+            output = clipped_sample(effect, output, 0u, blend);
+            output = filter(&effect->nonlinear_filter[1],
+                            nonlinear_filter_coefficients, output);
+            output = clipped_sample(effect, output, 1u, blend);
+            output = filter(&effect->tone_filter, tone_filter, output);
+            output *= effect->volume;
+            /* The second clipper's DC (-19 dB re the note) reaches the output through the tone filter. */
+            output = gp100_dc_block(&effect->dc_blocker, output);
+            audio[n * 2u] = output;
+            audio[n * 2u + 1u] = output;
+        }
     }
     return true;
 }

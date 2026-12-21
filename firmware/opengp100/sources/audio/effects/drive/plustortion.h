@@ -20,6 +20,7 @@ typedef struct gp100_plustortion {
     float previous_clip_input[2];
     float volume;
     float volume_target;
+    float drive_b0, drive_b1, drive_a1;
     bool configured;
 } gp100_plustortion_t;
 

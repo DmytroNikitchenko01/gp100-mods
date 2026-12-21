@@ -1,5 +1,7 @@
 #include "scream_overdrive.h"
 
+#include "audio/dsp/knob_follow_internal.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -151,12 +153,12 @@ bool gp100_scream_overdrive_process(
     scream_coefficients_t gain_filter;
     scream_coefficients_t tone_filter;
     scream_coefficients_t low_pass = final_low_pass();
-    size_t frame;
+    size_t frame, start;
     if (effect == NULL || !effect->configured ||
         !parameters_valid(gain, tone, volume) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u) return false;
-    effect->gain = gain_curve(gain);
-    effect->tone = (float)tone * 0.01f;
+    const float gain_target = gain_curve(gain);
+    const float tone_target = (float)tone * 0.01f;
     effect->volume_target = (float)volume * 0.01f;
     effect->fat = fat;
     effect->air = air;
@@ -167,22 +169,33 @@ bool gp100_scream_overdrive_process(
         effect->volume -= 0.005f;
         if (effect->volume < effect->volume_target) effect->volume = effect->volume_target;
     }
+    if (!enabled) return true;
     gain_filter = gain_coefficients(effect->gain, fat);
     tone_filter = tone_coefficients(effect->tone);
-    for (frame = 0u; frame < frames; ++frame) {
-        float input, output;
-        if (!enabled) continue;
-        input = audio[frame * 2u];
-        output = filter_sample(&effect->gain_filter, gain_filter, input);
-        output = clipped_sample(effect, output) + input * 0.5f;
-        output = filter_sample(&effect->tone_filter, tone_filter, output);
-        if (air) output = filter_sample(&effect->air_filter, air_coefficients, output);
-        output *= 1.65f * effect->volume;
-        output = filter_sample(&effect->post_filter[0], post_coefficients[0], output);
-        output = filter_sample(&effect->post_filter[1], post_coefficients[1], output);
-        output = filter_sample(&effect->post_filter[2], low_pass, output);
-        audio[frame * 2u] = output;
-        audio[frame * 2u + 1u] = output;
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        if (effect->gain != gain_target) {
+            effect->gain = gp100_knob_follow(effect->gain, gain_target);
+            gain_filter = gain_coefficients(effect->gain, fat);
+        }
+        if (effect->tone != tone_target) {
+            effect->tone = gp100_knob_follow(effect->tone, tone_target);
+            tone_filter = tone_coefficients(effect->tone);
+        }
+        for (frame = start; frame < end; ++frame) {
+            float input, output;
+            input = audio[frame * 2u];
+            output = filter_sample(&effect->gain_filter, gain_filter, input);
+            output = clipped_sample(effect, output) + input * 0.5f;
+            output = filter_sample(&effect->tone_filter, tone_filter, output);
+            if (air) output = filter_sample(&effect->air_filter, air_coefficients, output);
+            output *= 1.65f * effect->volume;
+            output = filter_sample(&effect->post_filter[0], post_coefficients[0], output);
+            output = filter_sample(&effect->post_filter[1], post_coefficients[1], output);
+            output = filter_sample(&effect->post_filter[2], low_pass, output);
+            audio[frame * 2u] = output;
+            audio[frame * 2u + 1u] = output;
+        }
     }
     return true;
 }

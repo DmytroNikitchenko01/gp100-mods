@@ -1,6 +1,7 @@
 #include "la_charger.h"
 
 #include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/knob_follow_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -65,12 +66,30 @@ static float nonlinear_stage(gp100_la_charger_t *effect, float input)
     return gp100_decimate_four_ring(&effect->oversample_history, shaped);
 }
 
+static void gain_coefficients(float gain_value, charger_coefficients_t c[2])
+{
+    c[0] = (charger_coefficients_t){
+        gain_value * 108.822f + 1.1337868f,
+        0.111133784f - gain_value * 1.90198f,
+        gain_value * -106.92001f - 1.0226531f,
+        gain_value + 1.1337868f,
+        0.111133784f - gain_value * 1.90198f,
+        gain_value * 0.90198f - 1.0226531f};
+    c[1] = (charger_coefficients_t){
+        1.01833f, 0.0f, -1.01833f,
+        gain_value - 1.1011338f,
+        1.9757365f - gain_value * 1.796334f,
+        gain_value * 0.796334f - 0.87506455f};
+}
+
 bool gp100_la_charger_reset(gp100_la_charger_t *effect,
                                  uint8_t gain, uint8_t tone, uint8_t volume)
 {
     if (effect == NULL || gain > 99u || tone > 99u || volume > 99u)
         return false;
     memset(effect, 0, sizeof(*effect));
+    effect->gain = (float)gain * 0.008f;
+    effect->volume = factory_volume[volume];
     effect->configured = true;
     return true;
 }
@@ -88,45 +107,46 @@ bool gp100_la_charger_process(gp100_la_charger_t *effect,
         {1.42770004f, -1.68710005f, 0.614300013f,
          1.0f, -0.999000013f, 0.353899986f}
     };
-    float gain_value, tone_value, volume_value;
+    float gain_target, tone_value, volume_target, volume_value;
     charger_coefficients_t gain_c[2], tone_c;
-    size_t n;
+    size_t n, start;
     if (effect == NULL || !effect->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
-    gain_value = (float)gain * 0.008f;
+    gain_target = (float)gain * 0.008f;
     tone_value = 1.0f - (float)tone * 0.01f;
-    volume_value = factory_volume[volume];
-    gain_c[0] = (charger_coefficients_t){
-        gain_value * 108.822f + 1.1337868f,
-        0.111133784f - gain_value * 1.90198f,
-        gain_value * -106.92001f - 1.0226531f,
-        gain_value + 1.1337868f,
-        0.111133784f - gain_value * 1.90198f,
-        gain_value * 0.90198f - 1.0226531f};
-    gain_c[1] = (charger_coefficients_t){
-        1.01833f, 0.0f, -1.01833f,
-        gain_value - 1.1011338f,
-        1.9757365f - gain_value * 1.796334f,
-        gain_value * 0.796334f - 0.87506455f};
+    volume_target = factory_volume[volume];
+    gain_coefficients(effect->gain, gain_c);
     tone_c = (charger_coefficients_t){
         0.009777979f, 0.0019324298f, -0.007845549f,
         tone_value + 0.038526412f,
         tone_value * -1.8960314f - 0.017027885f,
         tone_value * 0.89603144f - 0.01763367f};
-    for (n = 0u; n < frames; ++n) {
-        float output;
-        if (!enabled) continue;
-        output = filter(&effect->gain_filter[0], gain_c[0], audio[n * 2u]);
-        output = filter(&effect->gain_filter[1], gain_c[1], output);
-        output = nonlinear_stage(effect, output);
-        output = filter(&effect->post_filter[0], post[0], output);
-        output = filter(&effect->post_filter[1], post[1], output);
-        output = filter(&effect->post_filter[2], post[2], output);
-        output = filter(&effect->tone_filter, tone_c, output);
-        output *= volume_value;
-        audio[n * 2u] = output;
-        audio[n * 2u + 1u] = output;
+    if (!enabled) return true;
+    volume_value = effect->volume;
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        if (effect->gain != gain_target) {
+            effect->gain = gp100_knob_follow(effect->gain, gain_target);
+            gain_coefficients(effect->gain, gain_c);
+        }
+        if (effect->volume != volume_target) {
+            effect->volume = gp100_knob_follow(effect->volume, volume_target);
+            volume_value = effect->volume;
+        }
+        for (n = start; n < end; ++n) {
+            float output;
+            output = filter(&effect->gain_filter[0], gain_c[0], audio[n * 2u]);
+            output = filter(&effect->gain_filter[1], gain_c[1], output);
+            output = nonlinear_stage(effect, output);
+            output = filter(&effect->post_filter[0], post[0], output);
+            output = filter(&effect->post_filter[1], post[1], output);
+            output = filter(&effect->post_filter[2], post[2], output);
+            output = filter(&effect->tone_filter, tone_c, output);
+            output *= volume_value;
+            audio[n * 2u] = output;
+            audio[n * 2u + 1u] = output;
+        }
     }
     return true;
 }

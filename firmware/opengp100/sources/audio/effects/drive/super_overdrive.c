@@ -1,5 +1,7 @@
 #include "super_overdrive.h"
 
+#include "audio/dsp/knob_follow_internal.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -95,7 +97,7 @@ bool gp100_super_overdrive_reset(gp100_super_overdrive_t *e,
 bool gp100_super_overdrive_process(gp100_super_overdrive_t *e,
     uint8_t gain,uint8_t tone,uint8_t volume,float *audio,size_t frames,bool on)
 {
-    size_t n,i;float gain_value,tone_value;
+    size_t n,i,start;float gain_value,tone_value;
     if(!e||!e->configured||gain>99u||tone>99u||volume>99u||
         (frames&&!audio)||frames>SIZE_MAX/2u)return false;
     e->volume_target=(float)volume*0.01f;
@@ -104,15 +106,18 @@ bool gp100_super_overdrive_process(gp100_super_overdrive_t *e,
     /* The GAIN and TONE curves are powf of this block's knob values: once per block instead of every sample. */
     gain_value=curve(gain,1.5f);tone_value=curve(tone,2.0f);
     if(!on||!frames)return true;
-    e->gain=gain_value;e->tone=tone_value;
-    const super_coefficients_t dc=drive_c(e->gain),tc=tone_c(e->tone);
-    for(n=0;n<frames;++n){float conditioned,out;
-        conditioned=biquad(&e->input_filter,input_c,audio[n*2u]);
-        out=biquad(&e->gain_filter,dc,conditioned)*3.0f;
-        out=clip(e,out)+conditioned;
-        out=third_order(&e->tone_filter,tc,out)*0.8f*e->volume;
-        for(i=0;i<4u;++i)out=biquad(&e->output_filter[i],output_c[i],out);
-        /* The asymmetric clipper leaves DC (-21 dB re the note) that the output filters pass. */
-        out=gp100_dc_block(&e->dc_blocker,out);
-        audio[n*2u]=out;audio[n*2u+1u]=out;}return true;
+    super_coefficients_t dc=drive_c(e->gain),tc=tone_c(e->tone);
+    for(start=0;start<frames;start+=GP100_KNOB_STRIDE){
+        const size_t end=frames-start>GP100_KNOB_STRIDE?start+GP100_KNOB_STRIDE:frames;
+        if(e->gain!=gain_value){e->gain=gp100_knob_follow(e->gain,gain_value);dc=drive_c(e->gain);}
+        if(e->tone!=tone_value){e->tone=gp100_knob_follow(e->tone,tone_value);tc=tone_c(e->tone);}
+        for(n=start;n<end;++n){float conditioned,out;
+            conditioned=biquad(&e->input_filter,input_c,audio[n*2u]);
+            out=biquad(&e->gain_filter,dc,conditioned)*3.0f;
+            out=clip(e,out)+conditioned;
+            out=third_order(&e->tone_filter,tc,out)*0.8f*e->volume;
+            for(i=0;i<4u;++i)out=biquad(&e->output_filter[i],output_c[i],out);
+            /* The asymmetric clipper leaves DC (-21 dB re the note) that the output filters pass. */
+            out=gp100_dc_block(&e->dc_blocker,out);
+            audio[n*2u]=out;audio[n*2u+1u]=out;}}return true;
 }

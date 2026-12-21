@@ -1,6 +1,7 @@
 #include "blues_overdrive.h"
 
 #include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/knob_follow_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -114,7 +115,7 @@ bool gp100_blues_overdrive_process(
     gp100_blues_overdrive_t *e, uint8_t gain, uint8_t tone,
     uint8_t volume, float *audio, size_t frames, bool enabled)
 {
-    size_t n;
+    size_t n, start;
     if (e == NULL || !e->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
@@ -124,24 +125,32 @@ bool gp100_blues_overdrive_process(
     else if (e->volume > e->volume_target)
         e->volume = fmaxf(e->volume - 0.005f, e->volume_target);
     if (!enabled || frames == 0u) return true;
-    e->gain = gain_volume_curve(gain);
+    const float gain_target = gain_volume_curve(gain);
     e->tone = tone_curve(tone);
-    const blues_coefficients_t first_c = gain_coefficients(e->gain, false);
-    const blues_coefficients_t second_c = gain_coefficients(e->gain, true);
+    blues_coefficients_t first_c = gain_coefficients(e->gain, false);
+    blues_coefficients_t second_c = gain_coefficients(e->gain, true);
     const blues_coefficients_t tone_c = tone_coefficients(e->tone);
-    for (n = 0u; n < frames; ++n) {
-        float output;
-        output = filter(&e->gain_filter[0], first_c, audio[n * 2u]);
-        output = filter(&e->intermediate_filter, intermediate_coefficients,
-                        output);
-        output = clip_stage(e, output, 0u);
-        output = filter(&e->gain_filter[1], second_c, output);
-        output = clip_stage(e, output, 1u);
-        output = filter(&e->tone_filter, tone_c, output);
-        output = filter(&e->output_filter, output_coefficients, output);
-        output *= e->volume * 0.6f;
-        audio[n * 2u] = output;
-        audio[n * 2u + 1u] = output;
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        if (e->gain != gain_target) {
+            e->gain = gp100_knob_follow(e->gain, gain_target);
+            first_c = gain_coefficients(e->gain, false);
+            second_c = gain_coefficients(e->gain, true);
+        }
+        for (n = start; n < end; ++n) {
+            float output;
+            output = filter(&e->gain_filter[0], first_c, audio[n * 2u]);
+            output = filter(&e->intermediate_filter, intermediate_coefficients,
+                            output);
+            output = clip_stage(e, output, 0u);
+            output = filter(&e->gain_filter[1], second_c, output);
+            output = clip_stage(e, output, 1u);
+            output = filter(&e->tone_filter, tone_c, output);
+            output = filter(&e->output_filter, output_coefficients, output);
+            output *= e->volume * 0.6f;
+            audio[n * 2u] = output;
+            audio[n * 2u + 1u] = output;
+        }
     }
     return true;
 }

@@ -21,6 +21,7 @@ typedef struct gp100_lazaro {
     float previous_clip_input[2];
     float volume;
     float volume_target;
+    float drive, blend, tone_index;
     bool configured;
 } gp100_lazaro_t;
 

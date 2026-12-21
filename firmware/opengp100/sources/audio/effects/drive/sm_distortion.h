@@ -21,6 +21,7 @@ typedef struct gp100_sm_distortion {
     gp100_fir40_ring_t oversample_history[3];
     float previous_stage_input[3];
     float volume, volume_target;
+    float gain, tone;
     bool configured;
 } gp100_sm_distortion_t;
 

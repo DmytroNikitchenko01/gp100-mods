@@ -1,5 +1,7 @@
 #include "sm_distortion.h"
 
+#include "audio/dsp/knob_follow_internal.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -97,8 +99,31 @@ bool gp100_sm_distortion_reset(gp100_sm_distortion_t *effect,
         return false;
     memset(effect, 0, sizeof(*effect));
     effect->volume = effect->volume_target = (float)volume * 0.01f;
+    effect->gain = (float)gain * 0.01f;
+    effect->tone = (float)tone * 0.0075f;
     effect->configured = true;
     return true;
+}
+
+static sm_coefficients_t gain_coefficients(float gain_value)
+{
+    const float gain2 = gain_value * gain_value;
+    return (sm_coefficients_t){
+        (gain2 - gain_value * 1.0472412f - 1.1873484f) * 1.5f,
+        (-2.0f * gain2 + gain_value * 2.094f - 0.0005470096f) * 1.5f,
+        (gain2 - gain_value * 1.0467588f + 1.1868013f) * 1.5f,
+        gain2 + gain_value * 0.08654562f - 1.1873484f,
+        -2.0f * gain2 + gain_value * 2.094f - 0.0005470096f,
+        gain2 - gain_value * 2.1805456f + 1.1868013f};
+}
+
+static sm_coefficients_t tone_coefficients(float tone_value)
+{
+    return (sm_coefficients_t){
+        tone_value * 0.63326144f + 0.019930938f,
+        0.0021589438f - tone_value * 1.276623f,
+        tone_value * 0.6401393f - 0.017771995f,
+        1.0f, -1.8250604f, 0.8304738f};
 }
 
 bool gp100_sm_distortion_process(gp100_sm_distortion_t *effect,
@@ -115,43 +140,43 @@ bool gp100_sm_distortion_process(gp100_sm_distortion_t *effect,
     static const sm_coefficients_t post_second_c = {
         0.282200009f, 0.037400000f, -0.244900003f,
         1.0f, -0.972999990f, 0.071800001f};
-    float gain_value, tone_value, gain2;
+    float gain_target, tone_value;
     sm_coefficients_t gain_c, tone_c;
-    size_t n;
+    size_t n, start;
     if (effect == NULL || !effect->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
-    gain_value = (float)gain * 0.01f;
+    gain_target = (float)gain * 0.01f;
     tone_value = (float)tone * 0.0075f;
-    gain2 = gain_value * gain_value;
-    gain_c = (sm_coefficients_t){
-        (gain2 - gain_value * 1.0472412f - 1.1873484f) * 1.5f,
-        (-2.0f * gain2 + gain_value * 2.094f - 0.0005470096f) * 1.5f,
-        (gain2 - gain_value * 1.0467588f + 1.1868013f) * 1.5f,
-        gain2 + gain_value * 0.08654562f - 1.1873484f,
-        -2.0f * gain2 + gain_value * 2.094f - 0.0005470096f,
-        gain2 - gain_value * 2.1805456f + 1.1868013f};
-    tone_c = (sm_coefficients_t){
-        tone_value * 0.63326144f + 0.019930938f,
-        0.0021589438f - tone_value * 1.276623f,
-        tone_value * 0.6401393f - 0.017771995f,
-        1.0f, -1.8250604f, 0.8304738f};
+    gain_c = gain_coefficients(effect->gain);
+    tone_c = tone_coefficients(effect->tone);
     effect->volume_target = (float)volume * 0.01f;
     effect->volume = glide(effect->volume, effect->volume_target);
-    for (n = 0u; n < frames; ++n) {
-        float output;
-        if (!enabled) continue;
-        output = filter(&effect->input_filter, input_c, audio[n * 2u]);
-        output = hard_clip_stage(effect, 0u, output, 4.25f);
-        output = filter(&effect->post_first_clip_filter, post_first_c, output);
-        output = filter(&effect->gain_filter, gain_c, output);
-        output = hard_clip_stage(effect, 1u, output, 2.5f);
-        output = filter(&effect->post_second_clip_filter, post_second_c, output);
-        output = shaped_stage(effect, output);
-        output = filter(&effect->tone_filter, tone_c, output);
-        output *= effect->volume * 1.5f;
-        audio[n * 2u] = output;
-        audio[n * 2u + 1u] = output;
+    if (!enabled) return true;
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        if (effect->gain != gain_target) {
+            effect->gain = gp100_knob_follow(effect->gain, gain_target);
+            gain_c = gain_coefficients(effect->gain);
+        }
+        if (effect->tone != tone_value) {
+            effect->tone = gp100_knob_follow(effect->tone, tone_value);
+            tone_c = tone_coefficients(effect->tone);
+        }
+        for (n = start; n < end; ++n) {
+            float output;
+            output = filter(&effect->input_filter, input_c, audio[n * 2u]);
+            output = hard_clip_stage(effect, 0u, output, 4.25f);
+            output = filter(&effect->post_first_clip_filter, post_first_c, output);
+            output = filter(&effect->gain_filter, gain_c, output);
+            output = hard_clip_stage(effect, 1u, output, 2.5f);
+            output = filter(&effect->post_second_clip_filter, post_second_c, output);
+            output = shaped_stage(effect, output);
+            output = filter(&effect->tone_filter, tone_c, output);
+            output *= effect->volume * 1.5f;
+            audio[n * 2u] = output;
+            audio[n * 2u + 1u] = output;
+        }
     }
     return true;
 }
