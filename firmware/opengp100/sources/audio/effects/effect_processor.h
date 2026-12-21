@@ -388,6 +388,23 @@ void gp100_effect_transition_cut_slots(
     const gp100_effect_slot_state_t *slots,
     size_t slot_count,
     uint32_t mask);
+/* The slots of the families in `families` (bit f: family f) that are switched off but still run (fading
+ * out, or restarting in their next block), which cost CPU like a block that is on: bit i for slots[i]. */
+uint32_t gp100_effect_transition_leaving(
+    const gp100_effect_processor_t *processors,
+    size_t processor_count,
+    const gp100_effect_slot_state_t *slots,
+    size_t slot_count,
+    uint32_t families);
+/* The leaving slots if what runs, the slots on and the leaving ones, is charged (`cost`) more than
+ * `budget`: they must stop at once. 0 when it fits. Call with the audio interrupt off. */
+uint32_t gp100_effect_transition_over_budget(
+    const gp100_effect_processor_t *processors,
+    size_t processor_count,
+    const gp100_effect_slot_state_t *slots,
+    size_t slot_count,
+    unsigned budget,
+    unsigned (*cost)(gp100_effect_family_t family, size_t algorithm));
 
 /* Attach caller-owned state for one family. Each native block binds
  * independent state, even when several blocks use the same family. */
