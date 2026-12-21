@@ -841,10 +841,10 @@ static bool GP100_AudioBindingSyncRuntime(
     }
     patch.chain = runtime->chain;
     patch.effects = runtime->effects;
+    uint8_t mask = 0u;
     /* Whatever the stored preset says, what runs never exceeds the CPU limit of the moment (USB audio or not). */
     {
         bool wasOn[GP100_PATCH_MAX_BLOCKS];
-        uint8_t mask = 0u;
         for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
         {
             wasOn[i] = patch.effects.slots[i].enabled;
@@ -901,6 +901,9 @@ static bool GP100_AudioBindingSyncRuntime(
     else
     {
         GP100_AudioBindingPublishPatch(&patch, presetRecalled);
+        /* A block switched off for the CPU limit stops at once: a fade would go on costing what it costs on. */
+        gp100_effect_transition_cut_slots(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
+                                          patch.effects.slots, GP100_PATCH_MAX_BLOCKS, mask);
         s_patchPending = false;
     }
     if (!gp100_audio_engine_request_mode(&s_engine, desiredMode))

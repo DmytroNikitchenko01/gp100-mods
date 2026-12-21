@@ -62,6 +62,7 @@ gp100_add_test(effect_package audio/effects/test_effect_package.c "${GP100_FACTO
 gp100_add_test(effect_runtime audio/effects/test_effect_runtime.c "${GP100_FACTORY_FLASH_DUMP}")
 gp100_add_test(effect_chain audio/effects/test_effect_chain.c "${GP100_FACTORY_FLASH_DUMP}")
 gp100_add_test(effect_processor audio/effects/test_effect_processor.c)
+gp100_add_test(effect_transition audio/effects/test_effect_transition.c)
 
 gp100_add_test(bad_kt_cl_amplifier audio/effects/amp/test_bad_kt_cl_amplifier.c)
 gp100_add_test(bad_kt_od_amplifier audio/effects/amp/test_bad_kt_od_amplifier.c)
