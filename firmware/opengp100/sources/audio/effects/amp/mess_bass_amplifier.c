@@ -44,6 +44,21 @@ static float glide(float c, float t)
         return fmaxf(c - .0001f, t);
     return t;
 }
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_mess_bass_filter_t *s, coefficients_t c, float x)
+{
+    float y = c.b[0] * x;
+    size_t i;
+    for (i = 0; i < c.order; i++)
+        y += c.b[i + 1] * s->x[i] - c.a[i + 1] * s->y[i];
+    s->x[1] = s->x[0];
+    s->y[1] = s->y[0];
+    s->x[0] = x;
+    s->y[0] = y;
+    return y;
+}
+
 static float filter(gp100_mess_bass_filter_t *s, coefficients_t c, float x)
 {
     float y = c.b[0] * x;
@@ -184,7 +199,7 @@ bool gp100_mess_bass_amplifier_process(gp100_mess_bass_amplifier_t *a,
             const coefficients_t *table = post;
             __asm__("" : "+r"(table));
             for (i = 0; i < 6; i++)
-                y = filter(&a->post[i], table[i], y);
+                y = filter_unit(&a->post[i], table[i], y);
         }
         y *= .9941f * 1.5f * 1.1f * .5f * .35f;
         x[n * 2] = y;

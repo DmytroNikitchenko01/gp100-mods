@@ -73,6 +73,22 @@ static float glide(float current, float target)
     return target;
 }
 
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_bad_kt_od_filter_t *state,
+                         bad_kt_od_coefficients_t c, float input)
+{
+    float output = c.b[0] * input;
+    size_t i;
+    for (i = 0u; i < c.order; ++i)
+        output += c.b[i + 1u] * state->x[i] - c.a[i + 1u] * state->y[i];
+    state->x[1] = state->x[0];
+    state->y[1] = state->y[0];
+    state->x[0] = input;
+    state->y[0] = output;
+    return output;
+}
+
 static float filter(gp100_bad_kt_od_filter_t *state,
                     bad_kt_od_coefficients_t c, float input)
 {
@@ -272,7 +288,7 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
             const bad_kt_od_coefficients_t *table = output;
             __asm__("" : "+r"(table));
             for (i = 0u; i < 3u; ++i)
-                signal = filter(&a->output_filter[i], table[i], signal);
+                signal = filter_unit(&a->output_filter[i], table[i], signal);
         }
         signal *= 30.f * a->master;
         signal = filter(&a->presence_filter,

@@ -53,6 +53,25 @@ static float glide(float current, float target)
     return target;
 }
 
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_uk50jp_filter_t *state,
+                         uk50jp_coefficients_t coefficients, float input)
+{
+    float output = coefficients.b[0] * input;
+    size_t i;
+    for (i = 0; i < coefficients.order; ++i)
+    {
+        output += coefficients.b[i + 1] * state->x[i] -
+                  coefficients.a[i + 1] * state->y[i];
+    }
+    state->x[1] = state->x[0];
+    state->y[1] = state->y[0];
+    state->x[0] = input;
+    state->y[0] = output;
+    return output;
+}
+
 static float filter(gp100_uk50jp_filter_t *state,
                     uk50jp_coefficients_t coefficients, float input)
 {
@@ -252,9 +271,10 @@ bool gp100_uk50jp_amplifier_process(
             __asm__("" : "+r"(one), "+r"(two));
             for (i = 0; i < 2; ++i)
             {
-                first = filter(&amplifier->channel_one_input[i], one[i], first);
-                second =
-                    filter(&amplifier->channel_two_input[i], two[i], second);
+                first = filter_unit(&amplifier->channel_one_input[i], one[i],
+                                    first);
+                second = filter_unit(&amplifier->channel_two_input[i], two[i],
+                                     second);
             }
         }
         first = filter(&amplifier->volume_one_filter,

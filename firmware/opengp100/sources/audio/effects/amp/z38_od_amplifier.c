@@ -52,6 +52,23 @@ static float glide(float c, float t)
         return fmaxf(c - .0001f, t);
     return t;
 }
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_z38_od_filter_t *s, coefficients_t c, float x)
+{
+    float y = c.b[0] * x;
+    size_t i;
+    for (i = 0; i < c.order; i++)
+        y += c.b[i + 1] * s->x[i];
+    for (i = 0; i < c.order; i++)
+        y -= c.a[i + 1] * s->y[i];
+    s->x[1] = s->x[0];
+    s->y[1] = s->y[0];
+    s->x[0] = x;
+    s->y[0] = y;
+    return y;
+}
+
 static float filter(gp100_z38_od_filter_t *s, coefficients_t c, float x)
 {
     float y = c.b[0] * x;
@@ -203,7 +220,7 @@ bool gp100_z38_od_amplifier_process(gp100_z38_od_amplifier_t *a,
             const coefficients_t *table = input;
             __asm__("" : "+r"(table));
             for (i = 0; i < 3; i++)
-                x = filter(&a->input[i], table[i], x);
+                x = filter_unit(&a->input[i], table[i], x);
         }
         x = filter(&a->tone, tone(a->bass, a->middle, a->treble), x);
         x = nonlinear_stage(a, x);

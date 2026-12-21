@@ -52,6 +52,22 @@ static float glide(float current, float target)
     return target;
 }
 
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_bog_bluev_filter_t *state, coefficients_t c,
+                         float input)
+{
+    float output = c.b[0] * input;
+    size_t i;
+    for (i = 0; i < c.order; ++i)
+        output += c.b[i + 1] * state->x[i] - c.a[i + 1] * state->y[i];
+    state->x[1] = state->x[0];
+    state->y[1] = state->y[0];
+    state->x[0] = input;
+    state->y[0] = output;
+    return output;
+}
+
 static float filter(gp100_bog_bluev_filter_t *state, coefficients_t c,
                     float input)
 {
@@ -276,7 +292,7 @@ bool gp100_bog_bluev_amplifier_process(gp100_bog_bluev_amplifier_t *a,
             const coefficients_t *table = input;
             __asm__("" : "+r"(table));
             for (i = 0; i < 2; ++i)
-                x = filter(&a->input_filter[i], table[i], x);
+                x = filter_unit(&a->input_filter[i], table[i], x);
         }
         x = filter(&a->gain_filter, gain_filter(a->gain), x);
         x = filter(&a->fixed_filter, fixed_first, x);
