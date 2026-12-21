@@ -193,6 +193,46 @@ static void check_nothing_replays(gp100_effect_family_t family, size_t algorithm
     }
 }
 
+/* Prepared again while it fades out (a cabinet reload prepares every slot without a preset change), an
+ * effect with delay lines still restarts: nothing it held plays when it comes back on. `blocks` = how many
+ * blocks of the fade ran before the preparation (0: switched off, not processed since). */
+static void check_prepared_while_leaving(gp100_effect_family_t family, size_t algorithm, int trail_index,
+                                         size_t blocks)
+{
+    gp100_effect_slot_state_t slot;
+    float audio[FRAMES * 2u];
+
+    load(family, algorithm, &slot);
+    if (trail_index >= 0) {
+        set(family, &slot, (size_t)trail_index, 0.0f);
+    }
+    start(family, &slot);
+    for (size_t b = 0u; b < 40u; ++b) {
+        (void)block(family, &slot, 0.5f, audio, NULL);
+    }
+    slot.enabled = false;
+    for (size_t b = 0u; b < blocks; ++b) {
+        (void)block(family, &slot, 0.0f, audio, NULL);
+    }
+    assert(s_processor.transition[family].settled != GP100_EFFECT_SETTLED_OFF);
+    assert(gp100_effect_processor_prepare_slot(&s_processor, family, &slot));
+    (void)block(family, &slot, 0.0f, audio, NULL);
+    slot.enabled = true;
+    for (size_t b = 0u; b < 80u; ++b) {
+        assert(block(family, &slot, 0.0f, audio, NULL) == GP100_EFFECT_PROCESSOR_PROCESSED);
+        for (size_t sample = 0u; sample < FRAMES * 2u; ++sample) {
+            assert(audio[sample] == 0.0f);
+        }
+    }
+}
+
+static unsigned thirty(gp100_effect_family_t family, size_t algorithm)
+{
+    (void)family;
+    (void)algorithm;
+    return 30u;
+}
+
 int main(void)
 {
     gp100_effect_slot_state_t slot;
@@ -213,6 +253,11 @@ int main(void)
     check_nothing_replays(GP100_EFFECT_MODULATION, 12u, -1); /* Rotary */
     check_nothing_replays(GP100_EFFECT_PRE_FX, 10u, -1);     /* Pitch */
     check_nothing_replays(GP100_EFFECT_DELAY, 6u, 3);        /* Slapback, Trail off: its echo filter too */
+
+    check_prepared_while_leaving(GP100_EFFECT_MODULATION, 0u, -1, 0u); /* A-Chorus, just switched off */
+    check_prepared_while_leaving(GP100_EFFECT_MODULATION, 0u, -1, 1u); /* half way down */
+    check_prepared_while_leaving(GP100_EFFECT_PRE_FX, 10u, -1, 1u);    /* Pitch */
+    check_prepared_while_leaving(GP100_EFFECT_DELAY, 6u, 3, 1u);       /* Slapback, Trail off */
 
     /* Trail on: the tail rings on after the fade, and its input fades instead of stopping. */
     load(GP100_EFFECT_DELAY, 1u, &slot);                 /* P-Echo */
@@ -236,6 +281,67 @@ int main(void)
         assert(difference > 0.01f);
         assert(s_processor.transition[GP100_EFFECT_DELAY].settled == GP100_EFFECT_SETTLED_OFF);
     }
+
+    /* An effect error in the middle of a fade (here P-Echo refusing a Time that is not a number) leaves the
+     * block's input as it came, not the faded input the effect was about to get. */
+    load(GP100_EFFECT_DELAY, 1u, &slot);                 /* P-Echo */
+    set(GP100_EFFECT_DELAY, &slot, 4u, 1.0f);            /* Trail on: the input fades */
+    start(GP100_EFFECT_DELAY, &slot);
+    for (size_t b = 0u; b < 20u; ++b) {
+        (void)block(GP100_EFFECT_DELAY, &slot, 0.25f, audio, NULL);
+    }
+    slot.enabled = false;
+    (void)block(GP100_EFFECT_DELAY, &slot, 0.25f, audio, NULL);
+    assert(s_processor.transition[GP100_EFFECT_DELAY].settled == GP100_EFFECT_MOVING);
+    set(GP100_EFFECT_DELAY, &slot, 1u, NAN);
+    assert(block(GP100_EFFECT_DELAY, &slot, 0.25f, audio, input) == GP100_EFFECT_PROCESSOR_ERROR);
+    assert(memcmp(audio, input, sizeof(audio)) == 0);
+
+    /* The slots still running while switched off (fading out, or waiting for their restart), which the CPU
+     * limit has to count. */
+    load(GP100_EFFECT_MODULATION, 0u, &slot);            /* A-Chorus */
+    start(GP100_EFFECT_MODULATION, &slot);
+    for (size_t b = 0u; b < 4u; ++b) {
+        (void)block(GP100_EFFECT_MODULATION, &slot, 0.25f, audio, NULL);
+    }
+    assert(gp100_effect_transition_leaving(&s_processor, 1u, &slot, 1u, UINT32_MAX) == 0u); /* on: counted as on */
+    slot.enabled = false;
+    assert(gp100_effect_transition_leaving(&s_processor, 1u, &slot, 1u, UINT32_MAX) == 1u); /* switched, not run yet */
+    for (size_t b = 0u; b < FADE_BLOCKS; ++b) {
+        (void)block(GP100_EFFECT_MODULATION, &slot, 0.25f, audio, NULL);
+        assert(gp100_effect_transition_leaving(&s_processor, 1u, &slot, 1u, UINT32_MAX) == 1u); /* fading, then restart */
+    }
+    (void)block(GP100_EFFECT_MODULATION, &slot, 0.25f, audio, NULL);
+    assert(s_processor.transition[GP100_EFFECT_MODULATION].settled == GP100_EFFECT_SETTLED_OFF);
+    assert(gp100_effect_transition_leaving(&s_processor, 1u, &slot, 1u, UINT32_MAX) == 0u);
+    /* Over the limit only while the leaving slot and one that is on (here a block that comes back) both
+     * run: 30 + 30 against 45 must stop the leaving one; within 76 it fades. */
+    {
+        gp100_effect_slot_state_t pair[2];
+        pair[0] = slot;
+        pair[0].enabled = true;
+        (void)block(GP100_EFFECT_MODULATION, &pair[0], 0.25f, audio, NULL);
+        pair[0].enabled = false;
+        load(GP100_EFFECT_DELAY, 1u, &pair[1]);
+        pair[1].instance_id = 1u;                         /* runs on another processor */
+        assert(gp100_effect_transition_over_budget(&s_processor, 1u, pair, 2u, 45u, thirty) == 1u);
+        assert(gp100_effect_transition_over_budget(&s_processor, 1u, pair, 2u, 76u, thirty) == 0u);
+        pair[1].enabled = false;                          /* nothing comes back: the leaving one fits */
+        assert(gp100_effect_transition_over_budget(&s_processor, 1u, pair, 2u, 45u, thirty) == 0u);
+        assert(gp100_effect_transition_leaving(&s_processor, 1u, pair, 2u,
+                                               1u << GP100_EFFECT_NOISE_REDUCTION) == 0u); /* not a gate */
+        for (size_t b = 0u; b < FADE_BLOCKS + 1u; ++b) {
+            (void)block(GP100_EFFECT_MODULATION, &pair[0], 0.25f, audio, NULL);
+        }
+        pair[1].enabled = true;
+        assert(gp100_effect_transition_over_budget(&s_processor, 1u, pair, 2u, 45u, thirty) == 0u); /* settled */
+    }
+    slot.enabled = true;
+    (void)block(GP100_EFFECT_MODULATION, &slot, 0.25f, audio, NULL);
+    slot.enabled = false;
+    gp100_effect_transition_cut_slots(&s_processor, 1u, &slot, 1u, 1u);
+    (void)block(GP100_EFFECT_MODULATION, &slot, 0.25f, audio, NULL);       /* the cut's restart */
+    assert(gp100_effect_transition_leaving(&s_processor, 1u, &slot, 1u, UINT32_MAX) == 0u);
 
     /* EQ: switched on, a steady input comes out steady (the bands start from its level), not with what the
      * bands held when switched off. */
