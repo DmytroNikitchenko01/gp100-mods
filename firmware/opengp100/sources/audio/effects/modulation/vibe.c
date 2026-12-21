@@ -171,6 +171,11 @@ bool gp100_vibe_process(gp100_vibe_t *vibe,
         /* After a reset the LFO starts at its rate instead of gliding up from 0. */
         vibe->current_rate_step = vibe->target_rate_step;
     }
+    if (!enabled) {
+        /* Off: a knob moved now is in place when the block comes back on. */
+        vibe->current_depth = vibe->target_depth;
+        vibe->current_rate_step = vibe->target_rate_step;
+    }
     depth_delta = (vibe->target_depth - vibe->current_depth) *
                   VIBE_CONTROL_GLIDE;
     rate_delta = (vibe->target_rate_step - vibe->current_rate_step) *

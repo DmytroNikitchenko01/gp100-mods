@@ -248,6 +248,11 @@ bool gp100_vibrato_process(gp100_vibrato_t *vibrato,
         /* After a reset the LFO starts at its rate instead of gliding up from 0. */
         vibrato->current_rate_step = vibrato->target_rate_step;
     }
+    if (!enabled) {
+        /* Off: a knob moved now is in place when the block comes back on. */
+        vibrato->current_depth = vibrato->target_depth;
+        vibrato->current_rate_step = vibrato->target_rate_step;
+    }
     depth_delta = (vibrato->target_depth - vibrato->current_depth) *
                   VIBRATO_CONTROL_GLIDE;
     rate_delta = (vibrato->target_rate_step - vibrato->current_rate_step) *

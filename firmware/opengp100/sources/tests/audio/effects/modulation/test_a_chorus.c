@@ -66,5 +66,23 @@ int main(void)
         fprintf(stderr, "A-Chorus bypass/validation test failed\n");
         return 4;
     }
+    /* A knob moved while the block is off is in place when it comes back on. */
+    {
+        float off[2] = {0.25f, -0.5f};
+
+        if (!gp100_a_chorus_reset(&chorus, 10u, 0.5f, 10u, false) ||
+            !gp100_a_chorus_process(&chorus, 10u, 0.5f, 10u, false, 500u, off, 1u, true)) {
+            return 90;
+        }
+        off[0] = 0.25f;
+        off[1] = -0.5f;
+        if (!gp100_a_chorus_process(&chorus, 90u, 5.0f, 90u, false, 500u, off, 1u, false) ||
+            chorus.current_depth != chorus.target_depth ||
+            chorus.current_rate_step != chorus.target_rate_step ||
+            off[0] != 0.25f || off[1] != -0.5f) {
+            fprintf(stderr, "A-Chorus: a knob moved while off is not in place\n");
+            return 91;
+        }
+    }
     return 0;
 }

@@ -99,6 +99,13 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
         /* After a reset the LFO starts at its rate instead of gliding up from 0. */
         tremolo->current_rate_step = tremolo->target_rate_step;
     }
+    if (!enabled) {
+        /* Off: a knob moved now is in place when the block comes back on. */
+        tremolo->current_depth = tremolo->target_depth;
+        tremolo->current_rate_step = tremolo->target_rate_step;
+        tremolo->current_level = tremolo->target_level;
+        tremolo->current_inverse_limit = tremolo->target_inverse_limit;
+    }
     depth_delta = (tremolo->target_depth - tremolo->current_depth) *
                   BIAS_TREM_CONTROL_GLIDE;
     rate_delta = (tremolo->target_rate_step - tremolo->current_rate_step) *

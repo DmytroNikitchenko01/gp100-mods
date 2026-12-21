@@ -283,6 +283,11 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
         /* After a reset the LFO starts at its rate instead of gliding up from 0. */
         chorus->current_rate_step = chorus->target_rate_step;
     }
+    if (!enabled) {
+        /* Off: a knob moved now is in place when the block comes back on. */
+        chorus->current_depth = chorus->target_depth;
+        chorus->current_rate_step = chorus->target_rate_step;
+    }
     depth_delta = (chorus->target_depth - chorus->current_depth) *
                   A_CHORUS_CONTROL_GLIDE;
     rate_delta = (chorus->target_rate_step - chorus->current_rate_step) *

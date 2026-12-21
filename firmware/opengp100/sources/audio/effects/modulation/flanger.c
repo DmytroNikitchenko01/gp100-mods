@@ -141,6 +141,13 @@ bool gp100_flanger_process(gp100_flanger_t *flanger,
         /* After a reset the LFO starts at its rate instead of gliding up from 0. */
         flanger->current_rate_step = flanger->target_rate_step;
     }
+    if (!enabled) {
+        /* Off: a knob moved now is in place when the block comes back on. */
+        flanger->current_depth = flanger->target_depth;
+        flanger->current_rate_step = flanger->target_rate_step;
+        flanger->current_feedback = flanger->target_feedback;
+        flanger->current_bias = flanger->target_bias;
+    }
     depth_delta = (flanger->target_depth - flanger->current_depth) *
                   FLANGER_CONTROL_GLIDE;
     rate_delta = (flanger->target_rate_step - flanger->current_rate_step) *
