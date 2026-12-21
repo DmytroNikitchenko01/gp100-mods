@@ -85,11 +85,11 @@ static float rational_shape(float x)
 static float clip_stage(gp100_blues_overdrive_t *e, float input,
                         unsigned stage)
 {
-    float step = (input - e->previous_clip_input[stage]) / 3.0f;
+    float step = (input - e->previous_clip_input[stage]) * 0.25f;
     float samples[4];
     size_t i;
     for (i = 0u; i < 4u; ++i) {
-        float x = e->previous_clip_input[stage] + step * (float)i;
+        float x = e->previous_clip_input[stage] + step * (float)(i + 1u);
         samples[i] = stage == 0u ? rational_shape(x)
                                  : fmaxf(-4.0f, fminf(4.0f, x));
     }

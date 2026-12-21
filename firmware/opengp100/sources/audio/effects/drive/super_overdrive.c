@@ -73,9 +73,9 @@ static float third_order(gp100_super_filter_t *s,
 
 static float clip(gp100_super_overdrive_t *e,float input)
 {
-    float step=(input-e->previous_clip_input)/3.0f,s[4],out=0.0f;
+    float step=(input-e->previous_clip_input)*0.25f,s[4],out=0.0f;
     float pos=1.4f-e->gain*0.3f,neg=0.65f-e->gain*0.15f; size_t i;
-    for(i=0;i<4u;++i){float x=e->previous_clip_input+step*(float)i;
+    for(i=0;i<4u;++i){float x=e->previous_clip_input+step*(float)(i+1u);
         float y=x<=0?-(1-expf(x*2))*neg:(1-expf(-x))*pos;
         s[i]=y*0.995f+x*0.004999995f;}
     const float *w=gp100_fir40_push_four(&e->oversample_history,s);

@@ -92,13 +92,13 @@ static float asymmetric_shape(float input)
 static float oversampled_clip(gp100_taichi_overdrive_t *effect,
                               float input)
 {
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float shaped[4];
     float output = 0.0f;
     size_t index;
     for (index = 0u; index < 4u; ++index)
         shaped[index] = asymmetric_shape(effect->previous_clip_input +
-                                         step * (float)index);
+                                         step * (float)(index + 1u));
     const float *window = gp100_fir40_push_four(&effect->oversample_history, shaped);
     #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)

@@ -208,13 +208,13 @@ static float oversampled_stage(gp100_penesas_t *effect,
                                float level)
 {
     float shaped[4];
-    float step = (input - effect->previous_oversample_input[stage]) / 3.0f;
+    float step = (input - effect->previous_oversample_input[stage]) * 0.25f;
     float output = 0.0f;
     size_t index;
 
     for (index = 0u; index < 4u; ++index) {
         shaped[index] = diode_shape(
-            effect->previous_oversample_input[stage] + step * (float)index,
+            effect->previous_oversample_input[stage] + step * (float)(index + 1u),
             drive, level);
     }
     const float *window =

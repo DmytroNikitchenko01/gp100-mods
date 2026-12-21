@@ -134,12 +134,12 @@ static float tube_shape(float input)
 
 static float oversampled_clip(gp100_tube_clipper_t *effect, float input)
 {
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float shaped[4];
     size_t index;
     for (index = 0u; index < 4u; ++index)
         shaped[index] = tube_shape(effect->previous_clip_input +
-                                   step * (float)index);
+                                   step * (float)(index + 1u));
     effect->previous_clip_input = input;
     return gp100_decimate_four_ring(&effect->oversample_history, shaped);
 }

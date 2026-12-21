@@ -131,13 +131,13 @@ static void fitted_models(float input, float *model_a, float *model_b)
 static float nonlinear_stage(gp100_flex_overdrive_t *effect,
                              float input, float blend)
 {
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float shaped[4];
     float output = 0.0f;
     size_t i;
     for (i = 0u; i < 4u; ++i) {
         float model_a, model_b;
-        fitted_models(effect->previous_clip_input + step * (float)i,
+        fitted_models(effect->previous_clip_input + step * (float)(i + 1u),
                       &model_a, &model_b);
         shaped[i] = model_a * (1.0f - blend) + model_b * blend;
     }

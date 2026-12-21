@@ -108,13 +108,13 @@ static float clipped_sample(gp100_scream_overdrive_t *effect,
                             float input)
 {
     float samples[4];
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float drive = effect->gain * 0.5f + 2.5f;
     float level = 0.42f - effect->gain * 0.13f;
     float output = 0.0f;
     size_t index;
     for (index = 0u; index < 4u; ++index) {
-        float x = effect->previous_clip_input + step * (float)index;
+        float x = effect->previous_clip_input + step * (float)(index + 1u);
         float shaped = (1.0f - expf(-fabsf(x) * drive)) * level;
         if (x < 0.0f) shaped = -shaped;
         samples[index] = shaped * 0.988f + x * 0.012000024f;

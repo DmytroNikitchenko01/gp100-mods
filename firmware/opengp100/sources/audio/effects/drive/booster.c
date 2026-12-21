@@ -129,15 +129,15 @@ bool gp100_boost_process(gp100_boost_t *booster,
         float filtered = interleaved_stereo[frame * 2u] *
                          booster->input_numerator /
                          booster->input_denominator;
-        float step = (filtered - booster->oversample_previous) / 3.0f;
+        float step = (filtered - booster->oversample_previous) * 0.25f;
         float shaped[GP100_BOOST_OVERSAMPLE];
         float fir_output;
         float output;
 
-        shaped[0] = boost_shape(booster->oversample_previous);
-        shaped[1] = boost_shape(booster->oversample_previous + step);
-        shaped[2] = boost_shape(booster->oversample_previous + step * 2.0f);
-        shaped[3] = boost_shape(booster->oversample_previous + step * 3.0f);
+        shaped[0] = boost_shape(booster->oversample_previous + step);
+        shaped[1] = boost_shape(booster->oversample_previous + step * 2.0f);
+        shaped[2] = boost_shape(booster->oversample_previous + step * 3.0f);
+        shaped[3] = boost_shape(booster->oversample_previous + step * 4.0f);
         booster->oversample_previous = filtered;
 
         fir_output = -gp100_decimate_four_ring(&booster->fir_history, shaped);

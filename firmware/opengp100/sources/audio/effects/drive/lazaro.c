@@ -46,12 +46,12 @@ static float blend_amount(uint8_t raw)
 static float clipped_sample(gp100_lazaro_t *effect, float input,
                             unsigned stage, float blend)
 {
-    float step = (input - effect->previous_clip_input[stage]) / 3.0f;
+    float step = (input - effect->previous_clip_input[stage]) * 0.25f;
     float samples[4];
     size_t i;
     for (i = 0u; i < 4u; ++i)
         samples[i] = lazaro_blended_nonlinearity(
-            effect->previous_clip_input[stage] + step * (float)i, blend);
+            effect->previous_clip_input[stage] + step * (float)(i + 1u), blend);
     effect->previous_clip_input[stage] = input;
     return gp100_decimate_four_ring(&effect->oversample_history[stage], samples);
 }

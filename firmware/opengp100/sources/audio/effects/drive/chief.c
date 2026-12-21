@@ -90,12 +90,12 @@ static chief_coefficients_t pre_clip_coefficients(float gain)
 static float clipped_sample(gp100_chief_t *effect, float input)
 {
     float samples[4];
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float output = 0.0f;
     size_t index;
     for (index = 0u; index < 4u; ++index)
         samples[index] = chief_nonlinearity(effect->previous_clip_input +
-                                            step * (float)index);
+                                            step * (float)(index + 1u));
     const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
     #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)

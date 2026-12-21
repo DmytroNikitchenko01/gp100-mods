@@ -88,9 +88,9 @@ static darktale_coefficients_t gain_coefficients(float gain)
 
 static void interpolate(float previous, float input, float samples[4])
 {
-    float step = (input - previous) / 3.0f;
+    float step = (input - previous) * 0.25f;
     size_t i;
-    for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)i;
+    for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)(i + 1u);
 }
 
 static float hard_clip_stage(gp100_darktale_t *effect, float input)

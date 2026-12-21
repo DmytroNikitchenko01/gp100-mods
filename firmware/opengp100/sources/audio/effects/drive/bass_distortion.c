@@ -150,9 +150,9 @@ static float reconstruct(gp100_fir40_ring_t *ring, const float samples[4])
 
 static void interpolate(float previous, float input, float samples[4])
 {
-    float step = (input - previous) / 3.0f;
+    float step = (input - previous) * 0.25f;
     size_t i;
-    for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)i;
+    for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)(i + 1u);
 }
 
 static float hard_clip_stage(gp100_bass_distortion_t *effect,

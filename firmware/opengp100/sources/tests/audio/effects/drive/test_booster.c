@@ -40,9 +40,9 @@ static int test_boost_mapping_and_impulse(void)
                       -0.999797523f, 0.000000001f) ||
         !gp100_boost_process(
             &booster, 0u, false, audio, 3u, true) ||
-        !close_enough(audio[0], 0.00039913613f, 0.0000002f) ||
-        !close_enough(audio[2], -0.00182743906f, 0.0000002f) ||
-        !close_enough(audio[4], -0.00232645124f, 0.0000002f) ||
+        !close_enough(audio[0], 0.000308716786f, 0.0000002f) ||
+        !close_enough(audio[2], -0.00244640862f, 0.0000002f) ||
+        !close_enough(audio[4], -0.00013641594f, 0.0000002f) ||
         audio[0] != audio[1] || audio[2] != audio[3] ||
         audio[4] != audio[5]) {
         return 1;
@@ -54,7 +54,7 @@ static int test_boost_mapping_and_impulse(void)
         !close_enough(booster.drive, 0.1166815f, 0.0000001f) ||
         !gp100_boost_process(
             &booster, 99u, true, audio, 1u, true) ||
-        !close_enough(audio[0], 0.00521470886f, 0.0000003f) ||
+        !close_enough(audio[0], 0.00315242074f, 0.0000003f) ||
         audio[0] != audio[1]) {
         return 2;
     }

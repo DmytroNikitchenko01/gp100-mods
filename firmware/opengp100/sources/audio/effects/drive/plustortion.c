@@ -110,10 +110,10 @@ static float biquad(gp100_plustortion_filter_t *state,
 static float hard_clip_stage(gp100_plustortion_t *effect, float input)
 {
     float samples[4];
-    float step = (input - effect->previous_clip_input[0]) / 3.0f;
+    float step = (input - effect->previous_clip_input[0]) * 0.25f;
     size_t index;
     for (index = 0u; index < 4u; ++index) {
-        float value = effect->previous_clip_input[0] + step * (float)index;
+        float value = effect->previous_clip_input[0] + step * (float)(index + 1u);
         samples[index] = fmaxf(-2.0f, fminf(2.0f, value));
     }
     effect->previous_clip_input[0] = input;
@@ -141,11 +141,11 @@ static float germanium_shape(float input)
 static float soft_clip_stage(gp100_plustortion_t *effect, float input)
 {
     float samples[4];
-    float step = (input - effect->previous_clip_input[1]) / 3.0f;
+    float step = (input - effect->previous_clip_input[1]) * 0.25f;
     size_t index;
     for (index = 0u; index < 4u; ++index)
         samples[index] = germanium_shape(effect->previous_clip_input[1] +
-                                         step * (float)index);
+                                         step * (float)(index + 1u));
     effect->previous_clip_input[1] = input;
     return gp100_decimate_four_ring(&effect->clip_history[1], samples);
 }
