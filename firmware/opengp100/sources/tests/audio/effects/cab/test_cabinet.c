@@ -67,21 +67,43 @@ static int test_identity_and_level_slew(void)
     float audio[128] = {0.0f};
     float expected_level = 0.5f * 0.00022676f + 0.002f;
     float expected_scale = expected_level * 0.27f;
+    int calls;
 
     audio[0] = 1.0f;
     audio[1] = -9.0f;
     audio[2] = -0.5f;
     audio[3] = 4.0f;
+    audio[126] = 1.0f;
     gp100_cabinet_reset(&cabinet);
     make_record(record, "Identity", 0u, 0x00800000);
+    /* The level moves from 0: it ramps across the call, reaching the new
+     * level at the last frame. */
     if (!gp100_cabinet_load_record(&cabinet, record, sizeof(record)) ||
         !gp100_cabinet_process(&cabinet, 50.0f, audio, 64u, true) ||
         !close_enough(cabinet.level, expected_level, 0.00000001f) ||
-        !close_enough(audio[0], expected_scale, 0.00000001f) ||
-        !close_enough(audio[1], expected_scale, 0.00000001f) ||
-        !close_enough(audio[2], -0.5f * expected_scale, 0.00000001f) ||
-        !close_enough(audio[3], audio[2], 0.00000001f)) {
+        !close_enough(audio[0], expected_scale / 64.0f, 0.00000001f) ||
+        !close_enough(audio[1], audio[0], 0.00000001f) ||
+        !close_enough(audio[2], -0.5f * expected_scale * 2.0f / 64.0f,
+                      0.00000001f) ||
+        !close_enough(audio[3], audio[2], 0.00000001f) ||
+        audio[126] != expected_level * 0.27f) {
         return 1;
+    }
+    /* A settled level scales every frame alike. */
+    for (calls = 0; calls < 400 && cabinet.level != 0.5f; ++calls) {
+        memset(audio, 0, sizeof(audio));
+        if (!gp100_cabinet_process(&cabinet, 50.0f, audio, 64u, true)) {
+            return 2;
+        }
+    }
+    memset(audio, 0, sizeof(audio));
+    audio[0] = 1.0f;
+    audio[126] = -0.25f;
+    if (cabinet.level != 0.5f ||
+        !gp100_cabinet_process(&cabinet, 50.0f, audio, 64u, true) ||
+        audio[0] != 1.0f * cabinet.level * 0.27f ||
+        audio[126] != -0.25f * cabinet.level * 0.27f) {
+        return 3;
     }
     return 0;
 }
@@ -93,6 +115,8 @@ static int test_delay_bypass_and_reload(void)
     float bypassed[128] = {1.0f, -1.0f};
     float audio[128] = {0.5f, 7.0f, 0.0f, 8.0f};
     float retained_level;
+    float bypassed_level;
+    float frame1_level;
 
     gp100_cabinet_reset(&cabinet);
     make_record(record, "Delay", 1u, 0x00400000);
@@ -100,11 +124,19 @@ static int test_delay_bypass_and_reload(void)
         !gp100_cabinet_process(
             &cabinet, 99.0f, bypassed, 64u, false) ||
         bypassed[0] != 1.0f || bypassed[1] != -1.0f ||
-        cabinet.convolution.spectrum_position != 0u ||
-        !gp100_cabinet_process(&cabinet, 99.0f, audio, 64u, true) ||
-        !close_enough(audio[0], 0.0f, 0.00000001f) ||
+        cabinet.convolution.spectrum_position != 0u) {
+        return 1;
+    }
+    bypassed_level = cabinet.level;
+    if (!gp100_cabinet_process(&cabinet, 99.0f, audio, 64u, true)) {
+        return 1;
+    }
+    /* frame 1 of a ramp from the bypassed call's level */
+    frame1_level = cabinet.level -
+                   (cabinet.level - bypassed_level) * (62.0f / 64.0f);
+    if (!close_enough(audio[0], 0.0f, 0.00000001f) ||
         !close_enough(audio[1], 0.0f, 0.00000001f) ||
-        !close_enough(audio[2], 0.5f * 0.5f * cabinet.level * 0.27f,
+        !close_enough(audio[2], 0.5f * 0.5f * frame1_level * 0.27f,
                       0.00000001f)) {
         return 1;
     }

@@ -55,7 +55,9 @@ bool gp100_cabinet_load_record(gp100_cabinet_t *cabinet,
 /*
  * Processes interleaved stereo in place. The left input drives a mono FIR and
  * its result is copied to both channels. frame_count must be a multiple of 64.
- * A bypassed call updates level but does not alter audio. The first bypassed
+ * The level slews toward level_parameter once per call; while it moves, the
+ * output ramps linearly across the call from the previous call's level to the
+ * new one. A bypassed call updates level but does not alter audio. The first bypassed
  * call after an enabled one clears the convolution history, so switching on
  * again starts from silence.
  */
