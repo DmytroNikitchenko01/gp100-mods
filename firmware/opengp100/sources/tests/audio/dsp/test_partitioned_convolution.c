@@ -127,7 +127,7 @@ int main(void)
             input_spectra,
             sizeof(input_spectra) / sizeof(input_spectra[0])) ||
         gp100_partitioned_convolution_initialize(
-            &state, impulse, 64u, impulse_spectra, 127u,
+            &state, impulse, 64u, impulse_spectra, 64u,
             input_spectra,
             sizeof(input_spectra) / sizeof(input_spectra[0]))) {
         fputs("partitioned-convolution identity/validation failed\n", stderr);
