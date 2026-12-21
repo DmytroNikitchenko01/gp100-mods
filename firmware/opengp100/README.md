@@ -22,6 +22,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | word-wise memmove | `board/memmove.c`, `audio/dsp/word_memmove.h`, `cmake/firmware.cmake` | newlib-nano's `memmove` copies an overlapping range byte by byte when it moves data up, and 51 effects shift their 36-float FIR history that way every sample (some 16 times, oversampled). Ours copies words and runs from ITCM: same bytes, about 44 % fewer instructions for the median drive and 35 % for the median amp (emulator count) |
 | knob math once per block | `audio/effects/amp/` (27 amps), `drive/green_overdrive.c`, `drive/super_overdrive.c`, `wah/vintage_wah.c`, `wah/step_filter.c` | `powf`/`sinf`/`cosf`/`tanf` of knob values that are fixed for the block move out of the sample loop; of values that glide, they are redone only when the value changes. The output is bit-identical (all 130 algorithms compared in the emulator) |
 | preset volume | `audio/engine/audio_binding.c` | a recalled preset starts at its own output level while the chain is muted, instead of gliding there from the previous preset's level (1 % per block, up to ~145 ms) |
+| capture CRC | `audio/effects/nam/a2f_blob.c` | table-driven CRC-32, same result: a NAM capture change, checked inside the audio callback, costs about 53k instead of 211k instructions |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).
