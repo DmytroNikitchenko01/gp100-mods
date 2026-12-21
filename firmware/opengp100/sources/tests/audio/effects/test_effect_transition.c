@@ -226,10 +226,10 @@ static void check_prepared_while_leaving(gp100_effect_family_t family, size_t al
     }
 }
 
-static unsigned thirty(gp100_effect_family_t family, size_t algorithm)
+static unsigned thirty(const gp100_effect_slot_state_t *slots, size_t index)
 {
-    (void)family;
-    (void)algorithm;
+    (void)slots;
+    (void)index;
     return 30u;
 }
 

@@ -70,8 +70,9 @@ static void tempo_sync(gp100_effect_family_t family, size_t a, size_t p, const g
 
 int main(void)
 {
-    printf("{\"cpu_budget\":%u,\"cpu_budget_usb\":%u,\"groups\":[", gp100_patch_cpu_budget_standalone(),
-           gp100_patch_cpu_budget_usb_audio());
+    printf("{\"cpu_budget\":%u,\"cpu_budget_usb\":%u,\"cpu_next_cabinet\":%u,\"groups\":[",
+           gp100_patch_cpu_budget_standalone(), gp100_patch_cpu_budget_usb_audio(),
+           gp100_patch_next_cabinet_cpu_cost());
     for (size_t g = 0; g < GP100_EFFECT_GROUP_COUNT; ++g) {
         printf("%s{\"name\":", g ? "," : "");
         quote(gp100_effect_picker_group_name((gp100_effect_group_t)g));

@@ -27,7 +27,6 @@ extern "C" {
 
 typedef struct gp100_cabinet {
     char name[GP100_CABINET_NAME_SIZE + 1u];
-    float impulse[GP100_CABINET_TAP_COUNT];
     gp100_partitioned_convolution_t convolution;
     gp100_complex_t
         impulse_spectra[GP100_CABINET_SPECTRUM_COUNT];

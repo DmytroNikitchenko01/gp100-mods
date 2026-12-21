@@ -275,21 +275,14 @@ class PowerCard(QFrame):
 
     def set_chain(self, blocks, cat):
         """`blocks`: the patch's blocks (Block objects)."""
-        segments = [(cat.label(b.effect) if b.effect else "?", b.effect.cost if b.effect else 0, family_color(b.family))
-                    for b in blocks]
-        cost = cat.chain_cost(b.effect for b in blocks)
+        costs = cat.block_costs([b.effect for b in blocks])
+        segments = [(cat.label(b.effect) if b.effect else "?", c, family_color(b.family)) for b, c in zip(blocks, costs)]
+        cost = sum(costs)
         percent = cat.percent(cost)
         self.percent_used = percent                    # shown by the bar ("this preset: NN%")
-        # a second NAM is refused by the pedal: show it as the whole budget, like the pedal's own count
-        nam_seen = False
-        fixed = []
-        for (name, c, col), b in zip(segments, blocks):
-            is_nam = b.effect is not None and b.family == 0 and b.effect.name == "NAM"
-            fixed.append((name, cat.cpu_budget if is_nam and nam_seen else c, col))
-            nam_seen |= is_nam
         self._blocks, self._cat = blocks, cat
         usb_line = cat.cpu_budget_usb if self.mode == "auto" else None          # the line is only meaningful in Auto
-        self.bar.set_segments(fixed, cat.cpu_budget, usb_line, cat.cpu_ref)
+        self.bar.set_segments(segments, cat.cpu_budget, usb_line, cat.cpu_ref)
         self.cost, self.usb_limit = cost, (cat.cpu_budget_usb if self.mode == "auto" else 0)
         self._usb_note()
 

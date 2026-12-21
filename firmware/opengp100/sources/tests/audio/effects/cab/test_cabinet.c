@@ -54,7 +54,8 @@ static int test_offsets_and_record_decode(void)
         gp100_cabinet_flash_offset(60u, &offset) ||
         !gp100_cabinet_load_record(&cabinet, record, sizeof(record)) ||
         strcmp(cabinet.name, "Identity") != 0 ||
-        cabinet.impulse[0] != 1.0f || cabinet.impulse[1] != 0.0f) {
+        cabinet.convolution.active_partitions != 1u ||
+        cabinet.input_spectra[0].real != 0.0f) {   /* the taps were built there: the history starts empty */
         return 1;
     }
     return 0;
@@ -189,6 +190,7 @@ static int test_factory_dump(const char *path)
 {
     static gp100_cabinet_t cabinet;
     uint8_t record[GP100_CABINET_RECORD_SIZE];
+    float audio[128] = {1.0f};
     FILE *file = fopen(path, "rb");
 
     if (file == NULL || fseek(file, 0x00680000L, SEEK_SET) != 0 ||
@@ -202,10 +204,14 @@ static int test_factory_dump(const char *path)
 
     gp100_cabinet_reset(&cabinet);
     if (!gp100_cabinet_load_record(&cabinet, record, sizeof(record)) ||
-        strcmp(cabinet.name, "TWD 2x12") != 0 ||
-        !close_enough(cabinet.impulse[0],
-                      -62353.0f / 8388608.0f, 0.000000001f)) {
+        strcmp(cabinet.name, "TWD 2x12") != 0) {
         return 2;
+    }
+    /* The first sample out is the first tap (to the FFT's rounding), at a level that has already settled. */
+    cabinet.level = 0.5f;
+    if (!gp100_cabinet_process(&cabinet, 50.0f, audio, 64u, true) ||
+        !close_enough(audio[0], -62353.0f / 8388608.0f * 0.5f * 0.27f, 0.0000001f)) {
+        return 3;
     }
     return 0;
 }

@@ -264,11 +264,11 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
  * effect up to 0.1 over a whole unit is not rounded up: another build of the same code moves the numbers by more. The
  * budget leaves 11 units for the engine (3.7 with an empty chain), transport and variation.
  * Exceptions: Pitch has one unit more than its last measurement (4.0; 4.4 to 5.7 in other builds) and Ping Pong
- * counts the extra filter it runs from FdBk 73 up. Cabinet: an IR that keeps all 16 partitions (13.6). User amp
+ * counts the extra filter it runs from FdBk 73 up. Cabinet: an IR that keeps all 16 partitions; the first cabinet of
+ * a chain (3.9) has its state in DTCM, the others (13.6) wait for SDRAM when other blocks have used the cache. User amp
  * profiles have a fixed conservative charge. NAM (tone3000 float kernel): the owner measured
  * 42.7 % of a block last, 46.7 % peak on the pedal without USB audio (base load 9 % included): 35 units. The charge is
- * the standalone cost; the USB audio limit is lower because of the USB interrupts, which is why NAM + cabinet (49) does
- * not fit while the host streams audio (the pedal measured 94 % peak and late blocks). Only one NAM block per chain: its
+ * the standalone cost; the USB audio limit is lower because of the USB interrupts. Only one NAM block per chain: its
  * ring buffers (111 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 70 units. */
 static unsigned cpu_cost(const gp100_patch_block_t *block)
 {
@@ -298,7 +298,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         1, 2,
     };
     static const uint8_t cabinet[] = {
-        14,
+        4,
     };
     static const uint8_t equalizer[] = {
         3, 3, 3,
@@ -336,6 +336,13 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
     }
     return block->algorithm < profiles[block->family].count
         ? profiles[block->family].costs[block->algorithm] : (unsigned)CPU_NEVER_FITS;
+}
+
+#define NEXT_CABINET_COST 14u
+
+unsigned gp100_patch_next_cabinet_cpu_cost(void)
+{
+    return NEXT_CABINET_COST;
 }
 
 static bool s_usb_audio;
@@ -399,6 +406,24 @@ unsigned gp100_patch_effect_cpu_cost(gp100_effect_family_t family, size_t algori
     return (unsigned)family < GP100_EFFECT_FAMILY_COUNT ? cpu_cost(&block) : (unsigned)CPU_NEVER_FITS;
 }
 
+size_t gp100_patch_fast_cabinet(const gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS])
+{
+    size_t i = 0;
+    while (i < GP100_PATCH_MAX_BLOCKS &&
+           !(slots[i].algorithm_loaded && slots[i].family == GP100_EFFECT_CABINET &&
+             gp100_effect_available(GP100_EFFECT_CABINET, slots[i].algorithm_index))) {
+        ++i;
+    }
+    return i;
+}
+
+unsigned gp100_patch_slot_cpu_cost(const gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS], size_t index)
+{
+    const gp100_effect_slot_state_t *slot = &slots[index];
+    return slot->family == GP100_EFFECT_CABINET && index != gp100_patch_fast_cabinet(slots)
+        ? NEXT_CABINET_COST : gp100_patch_effect_cpu_cost(slot->family, slot->algorithm_index);
+}
+
 static bool is_nam(const gp100_patch_block_t *block)
 {
     return block->family == GP100_EFFECT_PRE_FX && block->algorithm == GP100_PRE_FX_NAM;
@@ -406,11 +431,12 @@ static bool is_nam(const gp100_patch_block_t *block)
 
 /* Total CPU charge of the chain (0 for a chain that cannot be read). Only one NAM block can run (its ring buffers
  * need most of the fast memory, see nam.h), so every further NAM block is charged more than any budget: the chain then counts
- * as over budget and no edit may add another one. */
+ * as over budget and no edit may add another one. Only the first cabinet has the fast memory. */
 unsigned gp100_patch_chain_cpu(const gp100_preset_record_t *preset)
 {
     unsigned cpu = 0;
     bool nam_seen = false;
+    bool cabinet_seen = false;
     if (!gp100_patch_is_native(preset)) {
         return 0u;
     }
@@ -420,9 +446,11 @@ unsigned gp100_patch_chain_cpu(const gp100_preset_record_t *preset)
 #if defined(GP100_NAM_UNLIMITED)
             cpu += cpu_cost(&block);
 #else
-            cpu += is_nam(&block) && nam_seen ? (unsigned)CPU_NEVER_FITS : cpu_cost(&block);
+            cpu += is_nam(&block) && nam_seen ? (unsigned)CPU_NEVER_FITS :
+                block.family == GP100_EFFECT_CABINET && cabinet_seen ? NEXT_CABINET_COST : cpu_cost(&block);
 #endif
             nam_seen |= is_nam(&block);
+            cabinet_seen |= block.family == GP100_EFFECT_CABINET;
         }
     }
     return cpu;
@@ -436,7 +464,7 @@ size_t gp100_patch_shed_slots(gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BL
         unsigned cost[GP100_PATCH_MAX_BLOCKS] = {0};
         for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i) {
             if (slots[i].enabled && slots[i].algorithm_loaded) {
-                cost[i] = gp100_patch_effect_cpu_cost(slots[i].family, slots[i].algorithm_index);
+                cost[i] = gp100_patch_slot_cpu_cost(slots, i);
                 total += cost[i];
             }
         }

@@ -42,6 +42,9 @@ def test_costs_and_budget(cat):
     assert cat.chain_cost([nam]) == 35
     assert cat.chain_cost([nam, nam]) == 35 + 76              # a second NAM is charged the whole budget
     assert cat.chain_cost([None]) == 0
+    cab = cat.effects(4)[0]                                   # only a chain's first cabinet has the fast memory
+    assert cab.cost < cat.cpu_next_cabinet
+    assert cat.block_costs([cab, nam, None, cab]) == [cab.cost, 35, 0, cat.cpu_next_cabinet]
 
 
 def test_add_dialog_lists_opengp100(qapp, cat):
@@ -73,7 +76,11 @@ def test_power_card(qapp, cat):
     assert list(card.history) == [(62.0, False), (90.4, False)] and "highest 90%" in card.summary.text()
     card.set_measured(None)
     assert card.measured.isHidden() and not card.history
-    # NAM + cabinet (52) is over the USB audio limit (45): the card says so, and says what the pedal does when it streams
+    assert card.usb_note.text() == "OK with USB audio"          # NAM + cabinet (39) fits the USB audio limit (45)
+    # a second cabinet does not: the card says so, and says what the pedal does when it streams
+    blocks.append(model.Block(2, 4, cab.id, True, [0] * 15, cab))
+    card.set_chain(blocks, cat)
+    assert card.percent_used == cat.percent(35 + cab.cost + cat.cpu_next_cabinet)
     assert "Above the USB line" in card.usb_note.text()
     card.set_measured({"cpu_last": 50.0, "cpu_peak": 60.0, "usb_audio": True, "usb_shed": 1})
     assert "USB audio is on: 1 effect is switched off" in card.usb_note.text()
