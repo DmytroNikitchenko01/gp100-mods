@@ -19,6 +19,12 @@ static float smoothing_step(float ms)
     return ms <= 0.0f ? 1.0f : -expm1f(-1.0f / (ms * SAMPLES_PER_MS));
 }
 
+/* The gain after a block: one block's glide toward the target, landing on it exactly. */
+static float glide(float gain, float target, float move)
+{
+    return fabsf(target - gain) <= move ? target : gain + (target > gain ? move : -move);
+}
+
 static void configure(gp100_studio_comp_t *comp, const float controls[])
 {
     memcpy(comp->controls, controls, sizeof(comp->controls));
@@ -55,13 +61,18 @@ void gp100_studio_comp_process(gp100_studio_comp_t *comp,
     }
     if (memcmp(comp->controls, controls, sizeof(comp->controls)) != 0) {
         configure(comp, controls);
+        /* A new Wet or Dry glides there in a straight line over 20 ms instead of one block. */
+        comp->wet_rate = fabsf(comp->wet_target - comp->wet_gain) * (1.0f / (float)GP100_STUDIO_COMP_GLIDE_FRAMES);
+        comp->dry_rate = fabsf(comp->dry_target - comp->dry_gain) * (1.0f / (float)GP100_STUDIO_COMP_GLIDE_FRAMES);
     }
 
     float wet = comp->active ? comp->wet_gain : comp->wet_target;
     float dry = comp->active ? comp->dry_gain : comp->dry_target;
+    const float wet_end = glide(wet, comp->wet_target, comp->wet_rate * (float)frames);
+    const float dry_end = glide(dry, comp->dry_target, comp->dry_rate * (float)frames);
     const float inverse_frames = 1.0f / (float)frames;
-    const float wet_step = (comp->wet_target - wet) * inverse_frames;
-    const float dry_step = (comp->dry_target - dry) * inverse_frames;
+    const float wet_step = (wet_end - wet) * inverse_frames;
+    const float dry_step = (dry_end - dry) * inverse_frames;
     const float inverse_threshold = 1.0f / comp->threshold_peak;
     const float half_knee = 0.5f * comp->knee_log2;
     const float knee_factor = half_knee > 0.0f ? 0.25f / half_knee : 0.0f;
@@ -89,8 +100,8 @@ void gp100_studio_comp_process(gp100_studio_comp_t *comp,
         samples[0] *= gain;
         samples[1] *= gain;
     }
-    comp->wet_gain = comp->wet_target;
-    comp->dry_gain = comp->dry_target;
+    comp->wet_gain = wet_end;
+    comp->dry_gain = dry_end;
     comp->reduction_log2 = reduction;
     comp->active = true;
 }

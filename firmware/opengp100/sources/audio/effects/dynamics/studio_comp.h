@@ -25,6 +25,7 @@ typedef enum gp100_studio_comp_control {
 #define GP100_STUDIO_COMP_MAX_RATIO 40.0f
 #define GP100_STUDIO_COMP_INFINITE_RATIO 41.0f
 #define GP100_STUDIO_COMP_MAX_KNEE_DB 24.0f
+#define GP100_STUDIO_COMP_GLIDE_FRAMES 882u    /* 20 ms: a new Wet or Dry gain glides there */
 
 typedef struct gp100_studio_comp {
     float controls[GP100_STUDIO_COMP_CONTROL_COUNT];
@@ -35,8 +36,10 @@ typedef struct gp100_studio_comp {
     float release_step;
     float wet_target;
     float dry_target;
-    float wet_gain;
+    float wet_gain;             /* at the end of the last block, gliding to the targets */
     float dry_gain;
+    float wet_rate;             /* per frame */
+    float dry_rate;
     float reduction_log2;
     bool active;
 } gp100_studio_comp_t;

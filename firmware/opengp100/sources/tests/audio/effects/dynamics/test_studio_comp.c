@@ -86,9 +86,19 @@ static void test_mix_and_bypass(void)
     const float parallel = apply_level(&comp, controls, -8.0f);
     assert(fabsf(parallel - amplitude(-8.0f) - amplitude(-5.0f)) < 0.0001f);
 
+    /* A new mix glides there over GP100_STUDIO_COMP_GLIDE_FRAMES. */
     controls[GP100_STUDIO_COMP_WET] = GP100_STUDIO_COMP_MUTE_DB;
     controls[GP100_STUDIO_COMP_DRY] = 12.0f;
-    check_db(apply_level(&comp, controls, -8.0f), 4.0f);
+    float mixed = apply_level(&comp, controls, -8.0f);
+    assert(mixed > parallel && mixed < amplitude(4.0f));
+    for (unsigned i = 1; i < GP100_STUDIO_COMP_GLIDE_FRAMES; ++i) {
+        const float next = apply_level(&comp, controls, -8.0f);
+        assert(next >= mixed);
+        mixed = next;
+    }
+    check_db(mixed, 4.0f);
+    check_db(apply_level(&comp, controls, -8.0f), 4.0f);    /* one frame more for the rounding of 882 steps */
+    assert(comp.wet_gain == 0.0f && comp.dry_gain == comp.dry_target);
 
     const float original[] = {0.125f, -0.25f, 0.5f, -0.125f};
     float samples[4];
