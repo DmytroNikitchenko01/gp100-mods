@@ -27,9 +27,10 @@ static const gp100_reverb_fdn_profile_t room_profile = {
     false, false, false, false, false, false, false
 };
 
-/* Reachable entries from the shared factory decay table, in ten-thousandths. */
+/* Reachable entries from the shared factory decay table, in ten-thousandths, but entry 1: the factory's 0 made Decay 1
+ * sound as Decay 0. 406 is where entries 2-30 put it: they follow 974 * (Decay - 0.82)^0.51 within +-38. */
 static const uint16_t decay_taper[100] = {
-    0, 0, 1093, 1411, 1785, 1996, 2275, 2444, 2677, 2822,
+    0, 406, 1093, 1411, 1785, 1996, 2275, 2444, 2677, 2822,
     3027, 3218, 3340, 3514, 3625, 3787, 3890, 4041, 4139, 4281,
     4418, 4507, 4638, 4723, 4848, 4929, 5049, 5127, 5243, 5318,
     5429, 5538, 5610, 5715, 5785, 5887, 5954, 6054, 6119, 6216,
