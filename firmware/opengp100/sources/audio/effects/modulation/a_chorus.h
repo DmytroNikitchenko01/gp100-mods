@@ -27,8 +27,8 @@ typedef struct gp100_a_chorus_iir4 {
 } gp100_a_chorus_iir4_t;
 
 typedef struct gp100_a_chorus {
-    float delay[2][GP100_A_CHORUS_DELAY_SAMPLES];
-    size_t write_index[2];
+    float delay[GP100_A_CHORUS_DELAY_SAMPLES];  /* both taps read one line */
+    size_t write_index;
     gp100_a_chorus_iir2_t input_filter;
     gp100_a_chorus_iir2_t tone_filter;
     gp100_a_chorus_iir2_t pre_delay_filter;

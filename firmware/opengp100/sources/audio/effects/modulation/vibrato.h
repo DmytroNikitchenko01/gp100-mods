@@ -27,8 +27,8 @@ typedef struct gp100_vibrato_iir4 {
 } gp100_vibrato_iir4_t;
 
 typedef struct gp100_vibrato {
-    float delay[2][GP100_VIBRATO_DELAY_SAMPLES];
-    size_t write_index[2];
+    float delay[GP100_VIBRATO_DELAY_SAMPLES];  /* both taps read one line */
+    size_t write_index;
     gp100_vibrato_iir2_t input_filter[2];
     gp100_vibrato_iir4_t delay_filter[2];
     gp100_vibrato_iir2_t shaping_filter[2];

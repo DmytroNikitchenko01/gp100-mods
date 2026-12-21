@@ -76,10 +76,16 @@ static float iir3(gp100_b_chorus_iir3_t *state,
     return output;
 }
 
-static float delay_sample(gp100_b_chorus_t *chorus,
-                          size_t channel,
-                          float input,
-                          float delay_samples)
+static void delay_write(gp100_b_chorus_t *chorus, float input)
+{
+    chorus->delay[chorus->write_index] = input;
+    chorus->write_index++;
+    if (chorus->write_index == GP100_B_CHORUS_DELAY_SAMPLES) {
+        chorus->write_index = 0u;
+    }
+}
+
+static float delay_read(const gp100_b_chorus_t *chorus, float delay_samples)
 {
     size_t integer_delay = (size_t)delay_samples;
     float fraction = delay_samples - (float)integer_delay;
@@ -88,18 +94,13 @@ static float delay_sample(gp100_b_chorus_t *chorus,
     float newer;
     float older;
 
-    chorus->delay[channel][chorus->write_index[channel]] = input;
-    chorus->write_index[channel]++;
-    if (chorus->write_index[channel] == GP100_B_CHORUS_DELAY_SAMPLES) {
-        chorus->write_index[channel] = 0u;
-    }
-    index = (chorus->write_index[channel] +
+    index = (chorus->write_index +
              GP100_B_CHORUS_DELAY_SAMPLES - integer_delay) %
             GP100_B_CHORUS_DELAY_SAMPLES;
     previous = index == 0u ? GP100_B_CHORUS_DELAY_SAMPLES - 1u
                            : index - 1u;
-    newer = chorus->delay[channel][index];
-    older = chorus->delay[channel][previous];
+    newer = chorus->delay[index];
+    older = chorus->delay[previous];
     return older * fraction + newer * (1.0f - fraction);
 }
 
@@ -124,10 +125,11 @@ static void process_sample(gp100_b_chorus_t *chorus,
         (float)chorus->lfo_sample >= 1.0f / chorus->current_rate_step) {
         chorus->lfo_sample = 0u;
     }
+    delay_write(chorus, delay_input);
     for (channel = 0u; channel < 2u; ++channel) {
         float delay_time = 154.0f + phase[channel] * 91.0f *
                            chorus->current_depth;
-        float wet = delay_sample(chorus, channel, delay_input, delay_time);
+        float wet = delay_read(chorus, delay_time);
 
         wet = iir3(&chorus->output_filter[channel],
                    &chorus_coefficients, wet);

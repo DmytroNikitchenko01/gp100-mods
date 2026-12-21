@@ -144,28 +144,29 @@ static float iir4(gp100_vibrato_iir4_t *state,
     return output;
 }
 
-static float delay_sample(gp100_vibrato_t *vibrato,
-                          size_t channel,
-                          float input,
-                          float delay_samples)
+static void delay_write(gp100_vibrato_t *vibrato, float input)
+{
+    vibrato->delay[vibrato->write_index] = input;
+    vibrato->write_index++;
+    if (vibrato->write_index == GP100_VIBRATO_DELAY_SAMPLES) {
+        vibrato->write_index = 0u;
+    }
+}
+
+static float delay_read(const gp100_vibrato_t *vibrato, float delay_samples)
 {
     size_t integer_delay = (size_t)delay_samples;
     float fraction = delay_samples - (float)integer_delay;
     size_t newer;
     size_t older;
 
-    vibrato->delay[channel][vibrato->write_index[channel]] = input;
-    vibrato->write_index[channel]++;
-    if (vibrato->write_index[channel] == GP100_VIBRATO_DELAY_SAMPLES) {
-        vibrato->write_index[channel] = 0u;
-    }
-    newer = (vibrato->write_index[channel] +
+    newer = (vibrato->write_index +
              GP100_VIBRATO_DELAY_SAMPLES - integer_delay) %
             GP100_VIBRATO_DELAY_SAMPLES;
     older = newer == 0u ? GP100_VIBRATO_DELAY_SAMPLES - 1u
                         : newer - 1u;
-    return vibrato->delay[channel][older] * fraction +
-           vibrato->delay[channel][newer] * (1.0f - fraction);
+    return vibrato->delay[older] * fraction +
+           vibrato->delay[newer] * (1.0f - fraction);
 }
 
 static void process_sample(gp100_vibrato_t *vibrato,
@@ -193,9 +194,9 @@ static void process_sample(gp100_vibrato_t *vibrato,
                vibrato->current_depth;
     delay[1] = 20.0f + (1.0f - sine) * 0.5f * 69.0f *
                vibrato->current_depth;
+    delay_write(vibrato, filtered);
     for (channel = 0u; channel < 2u; ++channel) {
-        wet[channel] = delay_sample(vibrato, channel, filtered,
-                                    delay[channel]);
+        wet[channel] = delay_read(vibrato, delay[channel]);
         wet[channel] = iir4(&vibrato->delay_filter[channel],
                             &delay_coefficients, wet[channel]);
         wet[channel] = iir2(&vibrato->shaping_filter[channel],
