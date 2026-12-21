@@ -64,7 +64,10 @@ static size_t wrapped_index(size_t write, size_t delay, size_t length)
 
 static float process_graph(gp100_m_echo2_t *echo, float input)
 {
+    /* Only the taps at 1/4 and 4/4 of Time reach the output; the 2/4 and 3/4
+     * taps only fed their own filters, so they are not computed. */
     static const float fractions[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+    static const size_t used_taps[2] = {0u, 3u};
     float delay_fraction = echo->current_delay_samples -
                            floorf(echo->current_delay_samples);
     float taps[4];
@@ -80,10 +83,12 @@ static float process_graph(gp100_m_echo2_t *echo, float input)
 
     gp100_delay_write(echo->tap_line, GP100_M_ECHO2_SAMPLES,
                            &echo->tap_write, &echo->tap_full, input);
-    for (tap = 0u; tap < 4u; ++tap) {
-        size_t tap_delay =
-            (size_t)(echo->current_delay_samples * fractions[tap]);
+    for (size_t used = 0u; used < 2u; ++used) {
+        size_t tap_delay;
         float current;
+
+        tap = used_taps[used];
+        tap_delay = (size_t)(echo->current_delay_samples * fractions[tap]);
 
         index = wrapped_index(echo->tap_write, tap_delay,
                               GP100_M_ECHO2_SAMPLES);
