@@ -54,6 +54,9 @@ gp100_add_test(preset_runtime app/test_preset_runtime.c)
 gp100_add_test(audio_pcm audio/dsp/test_audio_pcm.c)
 gp100_add_test(audio_biquad audio/dsp/test_audio_biquad.c)
 gp100_add_test(partitioned_convolution audio/dsp/test_partitioned_convolution.c)
+gp100_add_test(word_memmove audio/dsp/test_word_memmove.c)
+set_source_files_properties(audio/dsp/test_word_memmove.c
+    PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 
 gp100_add_test(noise_gate audio/effects/dynamics/test_noise_gate.c)
 gp100_add_test(booster audio/effects/drive/test_booster.c)

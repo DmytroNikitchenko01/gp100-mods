@@ -19,6 +19,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | playing is not editing | `app/firmware_runtime.c`, `protocol/midi/midi_cc_runtime.[ch]`, `app/application.c` | footswitch bypass, expression toe switch, tap tempo (and their MIDI controls) do not mark the preset as unsaved |
 | recovery over USB | `app/main.c`, `app/application.c`, `board/flash_storage.[ch]` | on a bootloader or recovery image he does not recognise, enter recovery like Valeton's V2.1 does (erase the device record, reset) instead of refusing; the record is readable whenever it has the expected form |
 | presets and reorder | `app/application.c` | an imported preset (or the starter) belongs to its stored slot, so it moves with a reorder, and the reorder and Save screens show its name |
+| word-wise memmove | `board/memmove.c`, `audio/dsp/word_memmove.h`, `cmake/firmware.cmake` | newlib-nano's `memmove` copies an overlapping range byte by byte when it moves data up, and 51 effects shift their 36-float FIR history that way every sample (some 16 times, oversampled). Ours copies words and runs from ITCM: same bytes, about 44 % fewer instructions for the median drive and 35 % for the median amp (emulator count) |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).
