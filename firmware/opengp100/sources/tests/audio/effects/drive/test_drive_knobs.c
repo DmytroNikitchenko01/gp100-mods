@@ -121,9 +121,69 @@ static int fast_enough(void)
     return 0;
 }
 
+static void tone_block(unsigned block)
+{
+    unsigned i;
+    for (i = 0u; i < 64u; ++i) {
+        const float v = 0.3f * sinf(0.0313f * (float)(block * 64u + i));
+        audio[2u * i] = v;
+        audio[2u * i + 1u] = v;
+    }
+}
+
+static int close_to(float value, float expected)
+{
+    return fabsf(value - expected) <= 1e-5f * fabsf(expected) + 1e-12f;
+}
+
+/* TaiChi, Super, Lazaro and Flex end in a DC blocker after VOL. VOL turned 90 -> 10 while off must scale its
+ * state with it, so switching on does not start with a step at the old level. */
+#define DC_CASE(type, reset_call, process_on, process_off, code)                                       \
+    do {                                                                                                \
+        static type fx;                                                                                 \
+        gp100_dc_blocker_t before;                                                                      \
+        float volume_before, scale;                                                                     \
+        unsigned block;                                                                                 \
+        CHECK(reset_call, code);                                                                        \
+        for (block = 0u; block < 200u; ++block) { /* Lazaro fades VOL in from 0 after a reset */         \
+            tone_block(block);                                                                          \
+            CHECK(process_on, code + 1);                                                                \
+        }                                                                                               \
+        before = fx.dc_blocker;                                                                         \
+        volume_before = fx.volume;                                                                      \
+        CHECK(before.x1 != 0.0f && before.y1 != 0.0f, code + 2);                                        \
+        for (block = 0u; block < 400u; ++block) {                                                       \
+            silence();                                                                                  \
+            CHECK(process_off, code + 3);                                                               \
+        }                                                                                               \
+        CHECK(fx.volume < volume_before * 0.5f, code + 4);                                              \
+        scale = fx.volume / volume_before;                                                              \
+        CHECK(close_to(fx.dc_blocker.x1, before.x1 * scale) && close_to(fx.dc_blocker.y1, before.y1 * scale), \
+              code + 5);                                                                                \
+    } while (0)
+
+static int dc_follows_volume(void)
+{
+    DC_CASE(gp100_taichi_overdrive_t, gp100_taichi_overdrive_reset(&fx, 80u, 50u, 90u, 50u),
+            gp100_taichi_overdrive_process(&fx, 80u, 50u, 90u, 50u, audio, 64u, true),
+            gp100_taichi_overdrive_process(&fx, 80u, 50u, 10u, 50u, audio, 64u, false), 30);
+    DC_CASE(gp100_super_overdrive_t, gp100_super_overdrive_reset(&fx, 80u, 50u, 90u),
+            gp100_super_overdrive_process(&fx, 80u, 50u, 90u, audio, 64u, true),
+            gp100_super_overdrive_process(&fx, 80u, 50u, 10u, audio, 64u, false), 40);
+    DC_CASE(gp100_lazaro_t, gp100_lazaro_reset(&fx, 80u, 50u, 90u),
+            gp100_lazaro_process(&fx, 80u, 50u, 90u, audio, 64u, true),
+            gp100_lazaro_process(&fx, 80u, 50u, 10u, audio, 64u, false), 50);
+    DC_CASE(gp100_flex_overdrive_t, gp100_flex_overdrive_reset(&fx, 80u, 50u, 90u, 0u, 50u),
+            gp100_flex_overdrive_process(&fx, 80u, 50u, 90u, 0u, 50u, audio, 64u, true),
+            gp100_flex_overdrive_process(&fx, 80u, 50u, 10u, 0u, 50u, audio, 64u, false), 60);
+    return 0;
+}
+
 int main(void)
 {
     int result = off_snaps();
     if (result != 0) return result;
-    return fast_enough();
+    result = fast_enough();
+    if (result != 0) return result;
+    return dc_follows_volume();
 }

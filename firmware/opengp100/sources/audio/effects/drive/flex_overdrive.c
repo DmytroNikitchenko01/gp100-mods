@@ -229,12 +229,14 @@ bool gp100_flex_overdrive_process(gp100_flex_overdrive_t *effect,
     tone_c = tone_coefficients(effect->tone);
     effect->volume_target = factory_gain_volume[volume];
     effect->blend_target = (float)blend * 0.01f;
+    const float volume_before = effect->volume;
     effect->volume = glide(effect->volume, effect->volume_target);
     effect->blend = glide(effect->blend, effect->blend_target);
     if (!enabled) {
         /* Off: the knobs sit at their targets, so switching on does not glide them in. */
         effect->gain = gain_value;
         effect->tone = tone_value;
+        gp100_dc_blocker_rescale(&effect->dc_blocker, volume_before, effect->volume);
         return true;
     }
     for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {

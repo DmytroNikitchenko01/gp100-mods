@@ -18,4 +18,17 @@ static inline float gp100_dc_block(gp100_dc_blocker_t *state, float input)
     return output;
 }
 
+/* For a drive that is off while its VOL, applied before the blocker, moves from `from` to `to`: the state
+ * scales with it, as if the blocker sat before VOL. Otherwise switching on after VOL was turned down starts
+ * with a step at the old level that takes 15 ms or more to die. */
+static inline void gp100_dc_blocker_rescale(gp100_dc_blocker_t *state, float from, float to)
+{
+    if (from != to) {
+        const float scale = from > 0.0f ? to / from : 0.0f;
+
+        state->x1 *= scale;
+        state->y1 *= scale;
+    }
+}
+
 #endif

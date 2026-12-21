@@ -98,6 +98,7 @@ bool gp100_lazaro_process(gp100_lazaro_t *effect,
     gain_filter = (lazaro_coefficients_t){
         effect->drive, -effect->drive, 0.0f, -0.999777257f, 0.0f};
     effect->volume_target = (float)volume * 0.01f;
+    const float volume_before = effect->volume;
     if (effect->volume < effect->volume_target)
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
     else if (effect->volume > effect->volume_target)
@@ -107,6 +108,7 @@ bool gp100_lazaro_process(gp100_lazaro_t *effect,
         effect->drive = drive_target;
         effect->blend = blend_target;
         effect->tone_index = tone_target;
+        gp100_dc_blocker_rescale(&effect->dc_blocker, volume_before, effect->volume);
         return true;
     }
     blend = effect->blend;
