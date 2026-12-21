@@ -26,6 +26,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | table-driven CRC-32 | `storage/preset_record.c` | `gp100_crc32` looks up a 1 KB table instead of eight shift-and-xor steps per byte: same CRCs (host test); an Editor knob move (SET_PARAM, interrupts off) takes 24.1 k instead of 56.8 k instructions (emulator count) |
 | parameter clear without memset | `audio/effects/effect_processor.c` | `process_slot` clears its ten parameters with ten stores instead of a memset call, for every block of every slot: same values; 56-60 fewer instructions per effect and block (emulator count) |
 | no USB capture work without a host | `audio/engine/audio_binding.c`, `protocol/usb/usb_device_adapter.c`, `protocol/usb/usb_audio_capture.c` | while no host has the capture stream open, the callback no longer converts, selects and writes the capture block (the ring is cleared when a stream starts); only the record gain keeps moving, exactly as before (host test): same output; the empty chain costs 26.9 k instead of 34.8 k instructions per block (emulator count) |
+| tuner edge interrupt without a shift | `board/input/tuner_capture.c` | the interval history is a ring: an edge writes one word instead of moving 127; the reader gets the same twelve newest intervals |
 
 Slot placement is his: the `gp100_stock_slot` target links into Valeton's bootloader slot and builds the Valeton update package
 (see [docs/opengp100-port.md](../../docs/opengp100-port.md)).
