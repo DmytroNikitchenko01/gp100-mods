@@ -11,16 +11,15 @@ extern "C" {
 
 #define GP100_DETUNE_DELAY_SAMPLES 4096u
 
-typedef struct gp100_detune_channel {
-    float delay[GP100_DETUNE_DELAY_SAMPLES];
+/* Both channels move their two read heads in step, so they share the head
+ * phases and the write index. Their delay lines are interleaved (left, right):
+ * one head reads both channels from the same cache line. */
+typedef struct gp100_detune {
+    float delay[GP100_DETUNE_DELAY_SAMPLES][2];
     uint32_t phase[2];
     size_t write_index;
-    float previous_filter_input;
-    float previous_filter_output;
-} gp100_detune_channel_t;
-
-typedef struct gp100_detune {
-    gp100_detune_channel_t channel[2];
+    float previous_filter_input[2];
+    float previous_filter_output[2];
     uint16_t window[258];
     int8_t cents;
     float target_wet;

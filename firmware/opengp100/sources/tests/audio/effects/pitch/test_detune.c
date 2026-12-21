@@ -16,8 +16,7 @@ int main(void)
     int wet_observed = 0;
 
     if (!gp100_detune_reset(&detune, 0, 50u, 50u) ||
-        detune.channel[0].phase[0] != 0u ||
-        detune.channel[0].phase[1] != 0x80000u ||
+        detune.phase[0] != 0u || detune.phase[1] != 0x80000u ||
         detune.window[0] != 0u || detune.window[255] == 0u ||
         !gp100_detune_process(&detune, 50, 99u, 0u,
                                    audio, 1u, true) ||
