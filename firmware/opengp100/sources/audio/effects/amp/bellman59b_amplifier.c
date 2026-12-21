@@ -65,10 +65,15 @@ static float filter(gp100_bellman59b_filter_t *state,
         output -= coefficients.a[i + 1u] * state->y[i];
     }
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1u; --i)
+    if (coefficients.order > 2u)
     {
-        state->x[i - 1u] = state->x[i - 2u];
-        state->y[i - 1u] = state->y[i - 2u];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -240,8 +245,15 @@ bool gp100_bellman59b_amplifier_process(
         amplifier->presence = requested_presence;
         amplifier->bass = requested_bass;
         signal = audio[frame * 2u] * 1.1f;
-        for (i = 0u; i < 2u; ++i)
-            signal = filter(&amplifier->input_filter[i], input[i], signal);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const bellman59b_coefficients_t *table = input;
+            __asm__("" : "+r"(table));
+            for (i = 0u; i < 2u; ++i)
+                signal = filter(&amplifier->input_filter[i], table[i], signal);
+        }
         signal = filter(&amplifier->volume_filter,
                         volume_coefficients(amplifier->volume), signal);
         signal = filter(&amplifier->tone_filter,

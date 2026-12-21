@@ -74,10 +74,15 @@ static float filter(gp100_flagman_plus_filter_t *state,
         output += coefficients.b[i + 1] * state->x[i] -
                   coefficients.a[i + 1] * state->y[i];
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1; --i)
+    if (coefficients.order > 2u)
     {
-        state->x[i - 1] = state->x[i - 2];
-        state->y[i - 1] = state->y[i - 2];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -287,8 +292,15 @@ bool gp100_flagman_plus_amplifier_process(
 
         amplifier->presence = amplifier->presence_target;
         sample = audio[frame * 2];
-        for (i = 0; i < 4; ++i)
-            sample = filter(&amplifier->input_filter[i], input[i], sample);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const coefficients_t *table = input;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 4; ++i)
+                sample = filter(&amplifier->input_filter[i], table[i], sample);
+        }
         sample = filter(&amplifier->anti_alias_filter, anti_alias, sample);
         sample = nonlinear_stage(amplifier, sample * amplifier->gain);
         sample = filter(&amplifier->tone_filter,

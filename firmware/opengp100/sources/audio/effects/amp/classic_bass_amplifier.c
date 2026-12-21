@@ -67,10 +67,20 @@ static float filter(gp100_classic_bass_filter_t *state,
     for (i = 0; i < coefficients.order; ++i)
         output -= coefficients.a[i + 1] * state->y[i];
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1; --i)
+    if (coefficients.order > 3u)
     {
-        state->x[i - 1] = state->x[i - 2];
-        state->y[i - 1] = state->y[i - 2];
+        state->x[3] = state->x[2];
+        state->y[3] = state->y[2];
+    }
+    if (coefficients.order > 2u)
+    {
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;

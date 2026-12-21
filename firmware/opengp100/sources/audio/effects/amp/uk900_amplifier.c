@@ -84,10 +84,15 @@ static float filter(gp100_uk900_filter_t *state,
         output += coefficients.b[i + 1] * state->x[i] -
                   coefficients.a[i + 1] * state->y[i];
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1; --i)
+    if (coefficients.order > 2u)
     {
-        state->x[i - 1] = state->x[i - 2];
-        state->y[i - 1] = state->y[i - 2];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;

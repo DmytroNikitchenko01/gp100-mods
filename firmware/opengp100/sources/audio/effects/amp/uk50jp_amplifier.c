@@ -64,10 +64,15 @@ static float filter(gp100_uk50jp_filter_t *state,
                   coefficients.a[i + 1] * state->y[i];
     }
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1; --i)
+    if (coefficients.order > 2u)
     {
-        state->x[i - 1] = state->x[i - 2];
-        state->y[i - 1] = state->y[i - 2];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -238,12 +243,19 @@ bool gp100_uk50jp_amplifier_process(
         input = audio[frame * 2];
         first = input;
         second = input;
-        for (i = 0; i < 2; ++i)
         {
-            first =
-                filter(&amplifier->channel_one_input[i], channel_one[i], first);
-            second = filter(&amplifier->channel_two_input[i], channel_two[i],
-                            second);
+            /* The tables are read through pointers GCC cannot see through:
+             * with the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const uk50jp_coefficients_t *one = channel_one;
+            const uk50jp_coefficients_t *two = channel_two;
+            __asm__("" : "+r"(one), "+r"(two));
+            for (i = 0; i < 2; ++i)
+            {
+                first = filter(&amplifier->channel_one_input[i], one[i], first);
+                second =
+                    filter(&amplifier->channel_two_input[i], two[i], second);
+            }
         }
         first = filter(&amplifier->volume_one_filter,
                        (uk50jp_coefficients_t){
@@ -262,10 +274,17 @@ bool gp100_uk50jp_amplifier_process(
                                     {1.f, -1.892106f, .8931068f, 0.f},
                                     2},
             second * .15f);
-        for (i = 0; i < 2; ++i)
         {
-            second = filter(&amplifier->channel_two_voicing[i],
-                            channel_two_voicing[i], second);
+            /* The table is read through a pointer GCC cannot see through:
+             * with the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const uk50jp_coefficients_t *voicing = channel_two_voicing;
+            __asm__("" : "+r"(voicing));
+            for (i = 0; i < 2; ++i)
+            {
+                second = filter(&amplifier->channel_two_voicing[i], voicing[i],
+                                second);
+            }
         }
         first = nonlinear_stage(amplifier, 0, first + second, true);
         first = filter(

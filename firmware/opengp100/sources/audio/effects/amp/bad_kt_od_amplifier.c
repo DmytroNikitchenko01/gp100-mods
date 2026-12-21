@@ -81,10 +81,15 @@ static float filter(gp100_bad_kt_od_filter_t *state,
     for (i = 0u; i < c.order; ++i)
         output += c.b[i + 1u] * state->x[i] - c.a[i + 1u] * state->y[i];
     output /= c.a[0];
-    for (i = c.order; i > 1u; --i)
+    if (c.order > 2u)
     {
-        state->x[i - 1u] = state->x[i - 2u];
-        state->y[i - 1u] = state->y[i - 2u];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (c.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -260,8 +265,15 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
         signal = filter(&a->edge_filter, edge_coefficients(a->edge), signal);
         signal = filter(&a->tone_filter, tone_coefficients(a->bass, a->treble),
                         signal * .5f);
-        for (i = 0u; i < 3u; ++i)
-            signal = filter(&a->output_filter[i], output[i], signal);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const bad_kt_od_coefficients_t *table = output;
+            __asm__("" : "+r"(table));
+            for (i = 0u; i < 3u; ++i)
+                signal = filter(&a->output_filter[i], table[i], signal);
+        }
         signal *= 30.f * a->master;
         signal = filter(&a->presence_filter,
                         (bad_kt_od_coefficients_t){

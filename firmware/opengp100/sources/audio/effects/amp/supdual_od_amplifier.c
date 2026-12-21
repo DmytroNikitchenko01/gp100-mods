@@ -56,10 +56,15 @@ static float filter(gp100_supdual_od_filter_t *state,
         output -= coefficients.a[i + 1u] * state->y[i];
     }
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1u; --i)
+    if (coefficients.order > 2u)
     {
-        state->x[i - 1u] = state->x[i - 2u];
-        state->y[i - 1u] = state->y[i - 2u];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -116,8 +121,15 @@ static float process_channel(gp100_supdual_od_channel_t *channel,
          1u}};
     float signal = input * 5.0f * volume;
     size_t i;
-    for (i = 0u; i < 2u; ++i)
-        signal = filter(&channel->input_filter[i], conditioning[i], signal);
+    {
+        /* The table is read through a pointer GCC cannot see through: with
+         * the constants in view it unrolls the loop and fuses the
+         * multiply-adds differently. */
+        const supdual_coefficients_t *table = conditioning;
+        __asm__("" : "+r"(table));
+        for (i = 0u; i < 2u; ++i)
+            signal = filter(&channel->input_filter[i], table[i], signal);
+    }
     signal = nonlinear_stage(channel, signal);
     return filter(&channel->tone_filter, tone_coefficients(tone), signal);
 }

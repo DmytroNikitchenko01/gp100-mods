@@ -51,10 +51,15 @@ static float filter(gp100_mess_bass_filter_t *s, coefficients_t c, float x)
     for (i = 0; i < c.order; i++)
         y += c.b[i + 1] * s->x[i] - c.a[i + 1] * s->y[i];
     y /= c.a[0];
-    for (i = c.order; i > 1; i--)
+    if (c.order > 2u)
     {
-        s->x[i - 1] = s->x[i - 2];
-        s->y[i - 1] = s->y[i - 2];
+        s->x[2] = s->x[1];
+        s->y[2] = s->y[1];
+    }
+    if (c.order > 1u)
+    {
+        s->x[1] = s->x[0];
+        s->y[1] = s->y[0];
     }
     s->x[0] = x;
     s->y[0] = y;
@@ -172,8 +177,15 @@ bool gp100_mess_bass_amplifier_process(gp100_mess_bass_amplifier_t *a,
         y = nonlinear(a, y * .1f);
         y = filter(&a->tone, tone(cv(bass_curve, b), m * .01f, a->treble), y);
         y *= .4f * a->master;
-        for (i = 0; i < 6; i++)
-            y = filter(&a->post[i], post[i], y);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const coefficients_t *table = post;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 6; i++)
+                y = filter(&a->post[i], table[i], y);
+        }
         y *= .9941f * 1.5f * 1.1f * .5f * .35f;
         x[n * 2] = y;
         x[n * 2 + 1] = y;

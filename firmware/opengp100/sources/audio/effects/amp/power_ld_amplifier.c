@@ -79,10 +79,15 @@ static float filter(gp100_power_ld_filter_t *s, coefficients_t c, float x)
     for (i = 0; i < c.order; i++)
         y += c.b[i + 1] * s->x[i] - c.a[i + 1] * s->y[i];
     y /= c.a[0];
-    for (i = c.order; i > 1; i--)
+    if (c.order > 2u)
     {
-        s->x[i - 1] = s->x[i - 2];
-        s->y[i - 1] = s->y[i - 2];
+        s->x[2] = s->x[1];
+        s->y[2] = s->y[1];
+    }
+    if (c.order > 1u)
+    {
+        s->x[1] = s->x[0];
+        s->y[1] = s->y[0];
     }
     s->x[0] = x;
     s->y[0] = y;
@@ -228,8 +233,15 @@ bool gp100_power_ld_amplifier_process(gp100_power_ld_amplifier_t *a,
         a->presence = a->presence_target;
         a->bass = a->bass_target;
         x = audio[n * 2] * 70.f * a->gain * 4.f;
-        for (i = 0; i < 3; i++)
-            x = filter(&a->input_filter[i], in[i], x);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const coefficients_t *table = in;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 3; i++)
+                x = filter(&a->input_filter[i], table[i], x);
+        }
         x = nonlinear_stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x = filter(&a->presence_filter, block_presence, x);

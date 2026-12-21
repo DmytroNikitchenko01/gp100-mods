@@ -60,10 +60,15 @@ static float filter(gp100_bog_redm_filter_t *state, coefficients_t c,
     for (i = 0; i < c.order; ++i)
         output += c.b[i + 1] * state->x[i] - c.a[i + 1] * state->y[i];
     output /= c.a[0];
-    for (i = c.order; i > 1; --i)
+    if (c.order > 2u)
     {
-        state->x[i - 1] = state->x[i - 2];
-        state->y[i - 1] = state->y[i - 2];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (c.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -269,8 +274,15 @@ bool gp100_bog_redm_amplifier_process(gp100_bog_redm_amplifier_t *a,
             continue;
         a->presence = a->presence_target;
         x = audio[n * 2];
-        for (i = 0; i < 2; ++i)
-            x = filter(&a->input_filter[i], input[i], x);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const coefficients_t *table = input;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 2; ++i)
+                x = filter(&a->input_filter[i], table[i], x);
+        }
         x = filter(&a->gain_filter, gain_filter(a->gain), x);
         x = filter(&a->fixed_filter, fixed_first, x);
         x = filter(&a->voicing_filter, voicing, x);
