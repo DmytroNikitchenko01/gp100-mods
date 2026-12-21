@@ -11,6 +11,21 @@
 
 #define ECHO_999_GLIDE 0x1.db8cdap-13f
 
+/* The FdBk table goes up to 1.088 and the filters in the loop peak +3.8 dB
+ * (1.8 kHz) at short times, so the loop gain reached 1 from FdBk 76 at
+ * 20 ms (96 at 4 s) and the echoes grew into the clipper. Loop gains up to
+ * the knee keep their FdBk value; above it they approach the limit. */
+#define ECHO_999_LOOP_KNEE 0.98f
+#define ECHO_999_LOOP_LIMIT 0.995f
+
+/* Peak gain of the loop's filters (input, time colour, output, limiter) at
+ * the normalized delay (delay - 882) / 175518 = 0, 1/8, 2/8 and 3/8, from
+ * their coefficients; from 3/8 (1.5 s) on the peak is 0 dB at DC. Linear
+ * interpolation between the points lies just above the true peak. */
+static const float echo_999_loop_peak[4] = {
+    1.54266f, 1.28404f, 1.05616f, 1.0f
+};
+
 static bool parameters_valid(uint8_t mix, float time, uint8_t feedback,
                              bool sync, uint16_t tempo_ms)
 {
@@ -101,6 +116,33 @@ static float delay_path(gp100_echo_999_t *echo, float input)
     return delayed < -1.7f ? -1.7f : delayed;
 }
 
+static float loop_feedback(float feedback, float delay_samples)
+{
+    const float position = (delay_samples - 882.0f) * (8.0f / 175518.0f);
+    float peak = 1.0f;
+    float gain;
+    float over;
+
+    if (!(position > 0.0f)) {
+        peak = echo_999_loop_peak[0];
+    } else if (position < 3.0f) {
+        const size_t index = (size_t)position;
+
+        peak = echo_999_loop_peak[index] +
+               (echo_999_loop_peak[index + 1u] - echo_999_loop_peak[index]) *
+               (position - (float)index);
+    }
+    gain = feedback * peak;
+    if (gain <= ECHO_999_LOOP_KNEE) {
+        return feedback;
+    }
+    over = (gain - ECHO_999_LOOP_KNEE) /
+           (ECHO_999_LOOP_LIMIT - ECHO_999_LOOP_KNEE);
+    return (ECHO_999_LOOP_KNEE +
+            (ECHO_999_LOOP_LIMIT - ECHO_999_LOOP_KNEE) * over / (1.0f + over)) /
+           peak;
+}
+
 bool gp100_echo_999_reset(gp100_echo_999_t *echo,
                                uint8_t mix, float time, uint8_t feedback,
                                bool sync, bool trail)
@@ -127,6 +169,7 @@ bool gp100_echo_999_process(gp100_echo_999_t *echo,
     float feedback_delta;
     float time_delta;
     size_t frame;
+    bool first;
 
     if (echo == NULL || !echo->configured ||
         !parameters_valid(mix, time, feedback, sync, tempo_ms) ||
@@ -134,10 +177,16 @@ bool gp100_echo_999_process(gp100_echo_999_t *echo,
         return false;
     }
     echo->target_mix = echo_999_mix[mix];
-    echo->target_feedback = echo_999_feedback[feedback];
     echo->target_delay_samples = gp100_effect_delay_samples((uint32_t)time, sync, tempo_ms);
-    if (echo->current_delay_samples == 0.0f || sync) {
+    first = echo->current_delay_samples == 0.0f;
+    if (first || sync) {
         echo->current_delay_samples = echo->target_delay_samples;
+    }
+    echo->target_feedback = loop_feedback(echo_999_feedback[feedback],
+                                          echo->current_delay_samples);
+    if (first) {
+        /* reset does not know the time yet (Sync needs the tempo) */
+        echo->current_feedback = echo->target_feedback;
     }
     echo->tempo_sync = sync;
     echo->trail = trail;
