@@ -51,9 +51,9 @@ static void initialize_color(gp100_ping_pong_t *echo)
     high->a[2] = 1.0f - sine / 1.6f;
 }
 
-static float delay_sample(gp100_ping_pong_t *echo,
-                          size_t path,
-                          float input)
+/* GCC keeps this a call (two per frame); inlined it is cheaper. */
+static inline __attribute__((always_inline)) float delay_sample(
+    gp100_ping_pong_t *echo, size_t path, float input)
 {
 
     if (input > 2.0f) {
