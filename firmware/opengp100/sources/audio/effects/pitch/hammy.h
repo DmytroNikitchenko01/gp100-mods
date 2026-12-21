@@ -69,18 +69,18 @@ typedef struct gp100_hammy {
     bool configured;
 } gp100_hammy_t;
 
-/* Range is 0..5, Harmony is Off/On, and VOL/Position are 0..99. */
+/* Range is 0..5, Harmony is Off/On, and VOL/Position are 0..99 (not rounded: an expression pedal moves them smoothly). */
 bool gp100_hammy_reset(gp100_hammy_t *hammy,
                             uint8_t range,
                             bool harmony,
-                            uint8_t volume,
-                            uint8_t position);
+                            float volume,
+                            float position);
 
 bool gp100_hammy_process(gp100_hammy_t *hammy,
                               uint8_t range,
                               bool harmony,
-                              uint8_t volume,
-                              uint8_t position,
+                              float volume,
+                              float position,
                               float *interleaved_stereo,
                               size_t frame_count,
                               bool enabled);
