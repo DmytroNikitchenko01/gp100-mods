@@ -200,11 +200,11 @@ static void start_on(gp100_effect_processor_t *processor, gp100_effect_family_t 
                      size_t frames)
 {
     if (family == GP100_EFFECT_EQUALIZER && frames != 0u) {
-        /* The EQ processes the left channel; a peaking band passes a steady input unchanged. */
-        const float input = audio[0];
+        /* A peaking band passes a steady input unchanged. */
         for (size_t band = 0u; band < GP100_EQUALIZER_BAND_COUNT; ++band) {
-            gp100_biquad_channel_state_t *state = &processor->equalizer->bands[band].state;
-            state->x1 = state->x2 = state->y1 = state->y2 = input;
+            gp100_equalizer_band_t *b = &processor->equalizer->bands[band];
+            b->state.x1 = b->state.x2 = b->state.y1 = b->state.y2 = audio[0];
+            b->state_right.x1 = b->state_right.x2 = b->state_right.y1 = b->state_right.y2 = audio[1];
         }
     }
 }
