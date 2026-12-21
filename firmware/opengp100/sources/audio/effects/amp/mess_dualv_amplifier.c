@@ -199,12 +199,14 @@ bool gp100_mess_dualv_amplifier_process(
         {1.246609321f, -1.874464637f, .7533906794f, 0},
         2};
     size_t n;
+    coefficients_t block_presence;
     presence_gains_t gains;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
     gains = presence_gains(a->presence_target);
+    block_presence = presence(gains);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -223,7 +225,7 @@ bool gp100_mess_dualv_amplifier_process(
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
             .8f * a->master;
         x = stage(a, 1, x, 2.f, 1.f, 3.f);
-        x = filter(&a->presence_filter, presence(gains), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= .35f * .0794f * 9.f * .8f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

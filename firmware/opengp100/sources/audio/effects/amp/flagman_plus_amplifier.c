@@ -263,6 +263,7 @@ bool gp100_flagman_plus_amplifier_process(
         {1.246609321f, -1.874464637f, .7533906794f, 0.f},
         2};
     size_t frame;
+    coefficients_t block_presence;
     size_t i;
     presence_terms_t terms;
 
@@ -272,6 +273,7 @@ bool gp100_flagman_plus_amplifier_process(
         return false;
     set_targets(amplifier, gain, presence_value, master, bass, middle, treble);
     terms = presence_terms(amplifier->presence_target);
+    block_presence = presence(terms);
     for (frame = 0; frame < frames; ++frame)
     {
         float sample;
@@ -295,7 +297,7 @@ bool gp100_flagman_plus_amplifier_process(
                         sample);
         sample *= 5.f;
         sample = filter(&amplifier->presence_filter,
-                        presence(terms), sample);
+                        block_presence, sample);
         sample *= .2f * .8f * amplifier->master * 3.f;
         audio[frame * 2] = sample;
         audio[frame * 2 + 1] = sample;

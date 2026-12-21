@@ -202,12 +202,14 @@ bool gp100_eagle120_amplifier_process(gp100_eagle120_amplifier_t *a,
         {1.246609321f, -1.874464637f, .7533906795f, 0},
         2};
     size_t n;
+    coefficients_t block_presence;
     float presence_g;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
     presence_g = presence_gain(a->presence_target);
+    block_presence = presence(presence_g);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -225,7 +227,7 @@ bool gp100_eagle120_amplifier_process(gp100_eagle120_amplifier_t *a,
         x = stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
             4.f * a->master;
-        x = filter(&a->presence_filter, presence(presence_g), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= .65f * .7499f * 2.5f * .5f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

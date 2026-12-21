@@ -244,12 +244,14 @@ bool gp100_ev51_amplifier_process(gp100_ev51_amplifier_t *a,
         {1.130241454f, -1.965792026f, .869758546f, 0},
         2};
     size_t n;
+    coefficients_t block_presence;
     presence_gains_t gains;
     if (!a || !a->configured || !valid(g, o, b, m, t, p) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, o, b, m, t, p);
     gains = presence_gains(a->presence_target);
+    block_presence = presence(gains);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -268,7 +270,7 @@ bool gp100_ev51_amplifier_process(gp100_ev51_amplifier_t *a,
         x = stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x *= 3.f * a->master;
-        x = filter(&a->presence_filter, presence(gains), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= .4f * .1549f * 10.f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

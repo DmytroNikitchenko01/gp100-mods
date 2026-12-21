@@ -244,12 +244,14 @@ bool gp100_bog_bluev_amplifier_process(gp100_bog_bluev_amplifier_t *a,
         {1.075799942f, -1.986999989f, .9241999984f, 0},
         2};
     size_t n, i;
+    coefficients_t block_presence;
     presence_gains_t gains;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
     gains = presence_gains(a->presence_target);
+    block_presence = presence(gains);
     for (n = 0; n < frames; ++n)
     {
         float x;
@@ -271,7 +273,7 @@ bool gp100_bog_bluev_amplifier_process(gp100_bog_bluev_amplifier_t *a,
         x = nonlinear_stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x *= a->master;
-        x = filter(&a->presence_filter, presence(gains), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= .2692f * 6.f * .9f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

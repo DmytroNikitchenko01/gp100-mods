@@ -201,12 +201,14 @@ bool gp100_mess4_ld_amplifier_process(gp100_mess4_ld_amplifier_t *a,
         {1.149993395f, -1.954499989f, .8500066053f, 0},
         2};
     size_t n;
+    coefficients_t block_presence;
     presence_gains_t gains;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
     gains = presence_gains(a->presence_target);
+    block_presence = presence(gains);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -222,7 +224,7 @@ bool gp100_mess4_ld_amplifier_process(gp100_mess4_ld_amplifier_t *a,
         x = filter(&a->anti_alias_filter, aa, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x = stage(a, x * a->gain) * 5.f * a->master;
-        x = filter(&a->presence_filter, presence(gains), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= 25.f * .005f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

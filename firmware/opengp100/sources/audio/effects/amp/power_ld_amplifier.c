@@ -210,10 +210,12 @@ bool gp100_power_ld_amplifier_process(gp100_power_ld_amplifier_t *a,
          {1, -.08632659912f, .0006717999931f, 0},
          2}};
     size_t n, i;
+    coefficients_t block_presence;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
+    block_presence = presence(a->presence_target);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -230,7 +232,7 @@ bool gp100_power_ld_amplifier_process(gp100_power_ld_amplifier_t *a,
             x = filter(&a->input_filter[i], in[i], x);
         x = nonlinear_stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
-        x = filter(&a->presence_filter, presence(a->presence), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= a->master * 2.5f * .1175f * 4.f * 1.6f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

@@ -213,12 +213,14 @@ bool gp100_dizz_vh_amplifier_process(gp100_dizz_vh_amplifier_t *a,
         {1.246609321f, -1.874464637f, .7533906795f, 0},
         2};
     size_t n;
+    coefficients_t block_presence;
     presence_gains_t gains;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
     gains = presence_gains(a->presence_target);
+    block_presence = presence(gains);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -236,7 +238,7 @@ bool gp100_dizz_vh_amplifier_process(gp100_dizz_vh_amplifier_t *a,
         x = stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
             a->master;
-        x = filter(&a->presence_filter, presence(gains), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= 2.f * .0871f * 9.f * 1.2f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

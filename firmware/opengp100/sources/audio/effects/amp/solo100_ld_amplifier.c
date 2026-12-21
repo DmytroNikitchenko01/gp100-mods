@@ -254,6 +254,7 @@ bool gp100_solo100_ld_amplifier_process(
         {1.149993395f, -1.954499989f, .8500066053f, 0.f},
         2u};
     size_t n;
+    solo100_ld_coefficients_t block_presence;
     presence_gains_t gains;
     if (amplifier == NULL || !amplifier->configured || gain > 99u ||
         presence > 99u || master > 99u || bass > 99u || middle > 99u ||
@@ -267,6 +268,7 @@ bool gp100_solo100_ld_amplifier_process(
     amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = (float)treble * .01f;
     gains = presence_gains(amplifier->presence_target);
+    block_presence = presence_coefficients(gains);
     for (n = 0u; n < frames; ++n)
     {
         float signal;
@@ -290,7 +292,7 @@ bool gp100_solo100_ld_amplifier_process(
                         signal);
         signal *= amplifier->master;
         signal = filter(&amplifier->presence_filter,
-                        presence_coefficients(gains), signal);
+                        block_presence, signal);
         signal *= 1.5f * .0767f * 11.f * .5f;
         audio[n * 2u] = signal;
         audio[n * 2u + 1u] = signal;

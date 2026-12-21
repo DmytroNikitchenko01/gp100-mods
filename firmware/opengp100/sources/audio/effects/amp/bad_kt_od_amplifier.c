@@ -230,7 +230,7 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
          {1.f, -1.830863237f, .8330222964f, 0.f},
          2u}};
     size_t n, i;
-    float presence_tangent;
+    float presence_tangent, presence_b0, presence_a1;
     if (a == NULL || !a->configured ||
         !valid(gain, presence, master, bass, edge, treble) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
@@ -244,9 +244,11 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
     /* PRESENCE is fixed for the block: its tanf once per block instead of every sample (same value, same output). */
     presence_tangent =
         tanf(((a->presence * 8000.f + 850.f) * 3.1415927f) / 44100.f);
+    presence_b0 = presence_tangent / (presence_tangent + 1.f);
+    presence_a1 = (presence_tangent - 1.f) / (presence_tangent + 1.f);
     for (n = 0u; n < frames; ++n)
     {
-        float signal, k, b0, a1;
+        float signal;
         a->gain = glide(a->gain, a->gain_target);
         a->master = glide(a->master, a->master_target);
         a->treble = glide(a->treble, a->treble_target);
@@ -261,12 +263,11 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
         for (i = 0u; i < 3u; ++i)
             signal = filter(&a->output_filter[i], output[i], signal);
         signal *= 30.f * a->master;
-        k = presence_tangent;
-        b0 = k / (k + 1.f);
-        a1 = (k - 1.f) / (k + 1.f);
         signal = filter(&a->presence_filter,
                         (bad_kt_od_coefficients_t){
-                            {b0, b0, 0.f, 0.f}, {1.f, a1, 0.f, 0.f}, 1u},
+                            {presence_b0, presence_b0, 0.f, 0.f},
+                            {1.f, presence_a1, 0.f, 0.f},
+                            1u},
                         signal);
         signal *= 15.f * .1841f * 7.f * .5f * 1.1f;
         audio[n * 2u] = signal;
