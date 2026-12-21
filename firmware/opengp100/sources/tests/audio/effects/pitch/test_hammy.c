@@ -25,19 +25,20 @@ static void seed_read_head(gp100_hammy_t *hammy, size_t write_index,
     hammy->position = position;
 }
 
+/* Position 0..99 spans the whole Range, so 49.5 is its middle and 74.25 three quarters of it. */
 static int test_factory_read_heads(void)
 {
     gp100_hammy_t hammy;
     float audio[2] = {0.0f, 0.0f};
 
-    if (!gp100_hammy_reset(&hammy, 4u, false, 99u, 50u)) {
+    if (!gp100_hammy_reset(&hammy, 4u, false, 99.0f, 49.5f)) {
         return 1;
     }
     seed_read_head(&hammy, 300u, 300, 200.25f, 0.5f);
     hammy.delay[201] = 0.2f;
     hammy.delay[202] = 0.6f;
     if (!gp100_hammy_process(
-            &hammy, 4u, false, 99u, 50u, audio, 1u, true) ||
+            &hammy, 4u, false, 99.0f, 49.5f, audio, 1u, true) ||
         !close_enough(audio[0], 0.1485f, 0.00001f) ||
         audio[0] != audio[1] || hammy.splice_active) {
         return 2;
@@ -47,41 +48,41 @@ static int test_factory_read_heads(void)
     hammy.delay[0] = 0.6f;
     audio[0] = audio[1] = 0.0f;
     if (!gp100_hammy_process(
-            &hammy, 4u, false, 99u, 50u, audio, 1u, true) ||
+            &hammy, 4u, false, 99.0f, 49.5f, audio, 1u, true) ||
         !close_enough(audio[0], 0.2475f, 0.00001f)) {
         return 3;
     }
-    if (!gp100_hammy_reset(&hammy, 4u, false, 99u, 75u)) {
+    if (!gp100_hammy_reset(&hammy, 4u, false, 99.0f, 74.25f)) {
         return 4;
     }
     seed_read_head(&hammy, 1000u, 1000, 940.0f, 0.75f);
     audio[0] = audio[1] = 0.0f;
     if (!gp100_hammy_process(
-            &hammy, 4u, false, 99u, 75u, audio, 1u, true) ||
+            &hammy, 4u, false, 99.0f, 74.25f, audio, 1u, true) ||
         !hammy.splice_active ||
         !close_enough(hammy.splice_span, 58.585815f, 0.0001f) ||
         !close_enough(hammy.read_position, 841.414185f, 0.0001f)) {
         return 5;
     }
     if (!gp100_hammy_process(
-            &hammy, 4u, false, 99u, 75u, audio, 1u, true) ||
+            &hammy, 4u, false, 99.0f, 74.25f, audio, 1u, true) ||
         !close_enough(hammy.read_position, 742.8284f, 0.0001f) ||
         !close_enough(hammy.splice_phase, hammy.ratio, 0.0001f)) {
         return 13;
     }
-    if (!gp100_hammy_reset(&hammy, 0u, false, 99u, 50u)) {
+    if (!gp100_hammy_reset(&hammy, 0u, false, 99.0f, 49.5f)) {
         return 6;
     }
     seed_read_head(&hammy, 1000u, 1000, 760.0f, 0.5f);
     audio[0] = audio[1] = 0.0f;
     if (!gp100_hammy_process(
-            &hammy, 0u, false, 99u, 50u, audio, 1u, true) ||
+            &hammy, 0u, false, 99.0f, 49.5f, audio, 1u, true) ||
         !hammy.splice_active ||
         hammy.read_position != 960.5f ||
         !close_enough(hammy.splice_span, 128.0f, 0.0001f)) {
         return 7;
     }
-    if (!gp100_hammy_reset(&hammy, 4u, false, 99u, 50u)) {
+    if (!gp100_hammy_reset(&hammy, 4u, false, 99.0f, 49.5f)) {
         return 8;
     }
     seed_read_head(&hammy, 300u, 300, 200.25f, 0.5f);
@@ -90,19 +91,19 @@ static int test_factory_read_heads(void)
     hammy.delay[203] = 0.2f;
     audio[0] = audio[1] = 0.0f;
     if (!gp100_hammy_process(
-            &hammy, 4u, false, 99u, 50u, audio, 1u, true) ||
+            &hammy, 4u, false, 99.0f, 49.5f, audio, 1u, true) ||
         hammy.transient_hold != 4410u || !hammy.soft_transient) {
         return 9;
     }
     audio[0] = audio[1] = 0.0f;
     if (!gp100_hammy_process(
-            &hammy, 4u, false, 99u, 50u, audio, 1u, true) ||
+            &hammy, 4u, false, 99.0f, 49.5f, audio, 1u, true) ||
         hammy.transient_hold != 4409u || !hammy.soft_transient) {
         return 10;
     }
-    if (!gp100_hammy_reset(&hammy, 0u, false, 99u, 50u) ||
+    if (!gp100_hammy_reset(&hammy, 0u, false, 99.0f, 49.5f) ||
         !gp100_hammy_process(
-            &hammy, 0u, false, 99u, 50u, audio, 1u, true) ||
+            &hammy, 0u, false, 99.0f, 49.5f, audio, 1u, true) ||
         !hammy.splice_active || hammy.period_search_count != 0u ||
         hammy.read_position != 3624.5f) {
         return 11;
@@ -111,7 +112,7 @@ static int test_factory_read_heads(void)
     seed_read_head(&hammy, 1000u, 1000, 879.5f, 0.5f);
     audio[0] = audio[1] = 0.0f;
     if (!gp100_hammy_process(
-            &hammy, 0u, false, 99u, 50u, audio, 1u, true) ||
+            &hammy, 0u, false, 99.0f, 49.5f, audio, 1u, true) ||
         hammy.splice_active || hammy.read_position != 880.0f) {
         return 12;
     }
@@ -137,7 +138,7 @@ static int test_factory_detector_trajectory(void)
     size_t first;
     size_t checkpoint = 0u;
 
-    if (!gp100_hammy_reset(&hammy, 0u, false, 99u, 50u)) {
+    if (!gp100_hammy_reset(&hammy, 0u, false, 99.0f, 49.5f)) {
         return 0;
     }
     for (first = 0u; first < 8192u; first += 64u) {
@@ -152,7 +153,7 @@ static int test_factory_detector_trajectory(void)
             audio[2u * frame + 1u] = input;
         }
         if (!gp100_hammy_process(
-                &hammy, 0u, false, 99u, 50u, audio, 64u, true)) {
+                &hammy, 0u, false, 99.0f, 49.5f, audio, 64u, true)) {
             return 0;
         }
         if (first + 64u == checkpoints[checkpoint].samples) {
@@ -173,7 +174,7 @@ static int test_factory_hard_transient_marker(void)
     gp100_hammy_t hammy;
     float audio[2] = {0.0f, 0.0f};
 
-    if (!gp100_hammy_reset(&hammy, 4u, false, 99u, 50u)) {
+    if (!gp100_hammy_reset(&hammy, 4u, false, 99.0f, 49.5f)) {
         return 0;
     }
     seed_read_head(&hammy, 3999u, 3999, 3890.0f, 0.5f);
@@ -186,7 +187,7 @@ static int test_factory_hard_transient_marker(void)
     hammy.delay[3893] = 0.2f;
     hammy.delay[3894] = 0.2f;
     if (!gp100_hammy_process(
-            &hammy, 4u, false, 99u, 50u, audio, 1u, true) ||
+            &hammy, 4u, false, 99.0f, 49.5f, audio, 1u, true) ||
         !hammy.hard_transient || hammy.hard_transient_marker != 3444 ||
         hammy.history_position != 3744 || hammy.read_position != 3635.0f ||
         hammy.write_index != 0u || hammy.crossing_count != 2u ||
@@ -196,18 +197,18 @@ static int test_factory_hard_transient_marker(void)
     *crossing_slot(&hammy, 1u) = 3457.125f;
     audio[0] = audio[1] = 0.0f;
     if (!gp100_hammy_process(
-            &hammy, 4u, false, 99u, 50u, audio, 1u, true) ||
+            &hammy, 4u, false, 99.0f, 49.5f, audio, 1u, true) ||
         hammy.hard_transient_marker != 3444) {
         return 0;
     }
     hammy.position = 0.75f;
     audio[0] = audio[1] = 0.0f;
     return gp100_hammy_process(
-               &hammy, 4u, false, 99u, 75u, audio, 1u, true) &&
+               &hammy, 4u, false, 99.0f, 74.25f, audio, 1u, true) &&
            hammy.splice_active && hammy.hard_transient_marker == -1;
 }
 
-static int test_sustained_note(uint8_t range, uint8_t position, float expected_frequency)
+static int test_sustained_note(uint8_t range, float position, float expected_frequency)
 {
     gp100_hammy_t hammy;
     float audio[128];
@@ -253,16 +254,16 @@ static int test_factory_downward_crossfade(void)
     float second[128] = {0.0f};
     size_t index;
 
-    if (!gp100_hammy_reset(&hammy, 0u, false, 99u, 50u)) {
+    if (!gp100_hammy_reset(&hammy, 0u, false, 99.0f, 49.5f)) {
         return 0;
     }
     seed_read_head(&hammy, 1000u, 1000, 820.0f, 0.5f);
     for (index = 820u; index < 1000u; ++index) {
         hammy.delay[index] = index < 900u ? 0.2f : 0.6f;
     }
-    return gp100_hammy_process(&hammy, 0u, false, 99u, 50u, first, 64u, true) &&
+    return gp100_hammy_process(&hammy, 0u, false, 99.0f, 49.5f, first, 64u, true) &&
            hammy.splice_active && hammy.splice_phase == 32.0f &&
-           gp100_hammy_process(&hammy, 0u, false, 99u, 50u, second, 64u, true) &&
+           gp100_hammy_process(&hammy, 0u, false, 99.0f, 49.5f, second, 64u, true) &&
            !hammy.splice_active &&
            close_enough(first[0], 0.099f, 0.000001f) &&
            close_enough(second[0], 0.198f, 0.000001f) &&
@@ -279,6 +280,14 @@ int main(void)
     size_t block;
     size_t frame;
 
+    /* Position 99 is the Range's end point, and Position is not rounded */
+    if (!gp100_hammy_reset(&hammy, 2u, false, 99u, 99u) || hammy.semitones != 12.0f || hammy.ratio != 2.0f ||
+        !gp100_hammy_reset(&hammy, 0u, false, 99u, 99u) || hammy.semitones != -24.0f || hammy.ratio != 0.25f ||
+        !gp100_hammy_reset(&hammy, 4u, false, 99u, 49.5f) || hammy.semitones != 0.0f || hammy.ratio != 1.0f ||
+        !gp100_hammy_reset(&hammy, 2u, false, 99u, 24.75f) || hammy.semitones != 3.0f) {
+        fprintf(stderr, "Hammy end point test failed\n");
+        return 14;
+    }
     /* a preset load starts at the preset's values; a bypassed block passes the input and marks the history stale */
     if (!gp100_hammy_reset(&hammy, 2u, false, 99u, 0u) ||
         hammy.semitones != 0.0f || hammy.ratio != 1.0f ||
@@ -371,8 +380,8 @@ int main(void)
             return 20 + result;
         }
     }
-    if (!test_sustained_note(0u, 50u, 220.0f) ||
-        !test_sustained_note(4u, 75u, 622.25f)) {
+    if (!test_sustained_note(0u, 49.5f, 220.0f) ||
+        !test_sustained_note(4u, 74.25f, 622.25f)) {
         fprintf(stderr, "Hammy sustained-note pitch test failed\n");
         return 11;
     }

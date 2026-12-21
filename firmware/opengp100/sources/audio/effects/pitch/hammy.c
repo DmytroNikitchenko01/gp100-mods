@@ -21,9 +21,9 @@
 static const int8_t range_low_semitones[6] = {0, 0, 0, 0, -12, -24};
 static const int8_t range_high_semitones[6] = {-24, -12, 12, 24, 12, 24};
 
-static bool parameters_valid(uint8_t range, uint8_t volume, uint8_t position)
+static bool parameters_valid(uint8_t range, float volume, float position)
 {
-    return range <= 5u && volume <= 99u && position <= 99u;
+    return range <= 5u && volume >= 0.0f && volume <= 99.0f && position >= 0.0f && position <= 99.0f;
 }
 
 static float move_toward(float current, float target, float step)
@@ -71,13 +71,14 @@ static float filter_sample(gp100_hammy_filter_t *filter, float input)
 static void set_targets(gp100_hammy_t *hammy,
                         uint8_t range,
                         bool harmony,
-                        uint8_t volume,
-                        uint8_t position)
+                        float volume,
+                        float position)
 {
     hammy->range = range;
     hammy->harmony = harmony;
-    hammy->volume_target = (float)volume * 0.01f;
-    hammy->position_target = (float)position * 0.01f;
+    hammy->volume_target = volume * 0.01f;
+    /* Position 0..99 spans the whole Range: 99 is the end point, not 99 % of the way to it */
+    hammy->position_target = position / 99.0f;
 }
 
 static void update_controls(gp100_hammy_t *hammy, size_t frame_count)
@@ -507,8 +508,8 @@ static float shift_sample(gp100_hammy_t *hammy, float input)
 bool gp100_hammy_reset(gp100_hammy_t *hammy,
                             uint8_t range,
                             bool harmony,
-                            uint8_t volume,
-                            uint8_t position)
+                            float volume,
+                            float position)
 {
     if (hammy == NULL || !parameters_valid(range, volume, position)) {
         return false;
@@ -535,8 +536,8 @@ bool gp100_hammy_reset(gp100_hammy_t *hammy,
 bool gp100_hammy_process(gp100_hammy_t *hammy,
                               uint8_t range,
                               bool harmony,
-                              uint8_t volume,
-                              uint8_t position,
+                              float volume,
+                              float position,
                               float *interleaved_stereo,
                               size_t frame_count,
                               bool enabled)

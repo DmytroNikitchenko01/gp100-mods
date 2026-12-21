@@ -526,8 +526,7 @@ static bool reset_pre_fx(gp100_effect_processor_t *processor,
     GP100_EFFECT_CASE(PRE_FX, 12u)
         return gp100_hammy_reset(
             &processor->pre_fx->hammy, control_u8(parameter[0]),
-            control_bool(parameter[1]), control_u8(parameter[2]),
-            control_u8(parameter[3]));
+            control_bool(parameter[1]), parameter[2], parameter[3]);
     GP100_EFFECT_CASE(PRE_FX, 13u)
         return gp100_saturate_reset(
             &processor->pre_fx->saturate, control_u8(parameter[0]),
@@ -645,8 +644,8 @@ static bool process_pre_fx(gp100_effect_processor_t *processor,
     GP100_EFFECT_CASE(PRE_FX, 12u)
         return gp100_hammy_process(
             &processor->pre_fx->hammy, control_u8(parameter[0]),
-            control_bool(parameter[1]), control_u8(parameter[2]),
-            control_u8(parameter[3]), samples, frame_count, enabled);
+            control_bool(parameter[1]), parameter[2], parameter[3],
+            samples, frame_count, enabled);
     GP100_EFFECT_CASE(PRE_FX, 13u)
         return gp100_saturate_process(
             &processor->pre_fx->saturate, control_u8(parameter[0]),
