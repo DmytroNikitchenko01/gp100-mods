@@ -223,8 +223,14 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
             echo->current_delay_samples += time_delta;
         }
         if (echo->current_tone != echo->target_tone) {
-            echo->current_tone += tone_delta;
-            update_tone(echo);
+            /* In float32 the glide stops about 1.3e-4 short of the target
+             * (the step rounds to nothing): recompute only when it moved. */
+            const float next = echo->current_tone + tone_delta;
+
+            if (next != echo->current_tone) {
+                echo->current_tone = next;
+                update_tone(echo);
+            }
         }
         if (!enabled && !trail) {
             if (echo->rings_active) {
