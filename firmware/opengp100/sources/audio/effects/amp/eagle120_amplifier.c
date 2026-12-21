@@ -100,12 +100,18 @@ static coefficients_t tone(float b, float m, float t)
              b * 1.06383f * m * t2 - .01699426f},
         3};
 }
-static coefficients_t presence(float p)
+/* The powf of the presence filter, apart from its coefficients so that the sample loop can compute it once per
+ * block (PRESENCE does not glide). */
+static float presence_gain(float p)
 {
-    float g, ka, kb, gf, gr, u = 1.f, p0, p1, q0, q1, r0, r1, d;
     if (p == 0)
         p = .01f;
-    g = powf(10, (p * 12.f - 6.f) / 20.f);
+    return powf(10, (p * 12.f - 6.f) / 20.f);
+}
+
+static coefficients_t presence(float g)
+{
+    float ka, kb, gf, gr, u = 1.f, p0, p1, q0, q1, r0, r1, d;
     ka = tanf(.1424758583f);
     kb = tanf(.005699034315f);
     gf = 2 / (g + 1);
@@ -196,10 +202,12 @@ bool gp100_eagle120_amplifier_process(gp100_eagle120_amplifier_t *a,
         {1.246609321f, -1.874464637f, .7533906795f, 0},
         2};
     size_t n;
+    float presence_g;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
+    presence_g = presence_gain(a->presence_target);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -217,7 +225,7 @@ bool gp100_eagle120_amplifier_process(gp100_eagle120_amplifier_t *a,
         x = stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
             4.f * a->master;
-        x = filter(&a->presence_filter, presence(a->presence), x);
+        x = filter(&a->presence_filter, presence(presence_g), x);
         x *= .65f * .7499f * 2.5f * .5f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

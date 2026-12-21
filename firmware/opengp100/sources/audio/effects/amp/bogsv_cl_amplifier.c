@@ -163,6 +163,8 @@ bool gp100_bogsv_cl_amplifier_process(
         {1.f, GP100_ENVELOPE_50_MS_A1, GP100_ENVELOPE_50_MS_A2, 0.f},
         2u};
     size_t n;
+    float presence_value;
+    bogsv_coefficients_t presence_c;
     if (amplifier == NULL || !amplifier->configured || gain > 99u ||
         presence > 99u || master > 99u || bass > 99u || treble > 99u ||
         (frames && audio == NULL) || frames > SIZE_MAX / 2u)
@@ -172,6 +174,9 @@ bool gp100_bogsv_cl_amplifier_process(
     amplifier->bass_target = curve(bass, 3.f);
     amplifier->treble_target = curve(treble, 3.f);
     amplifier->bright = bright;
+    /* PRESENCE's curve and filter depend only on this block's knob value: their powf once per block, not per sample. */
+    presence_value = curve(presence, 3.f);
+    presence_c = presence_coefficients(presence_value);
     for (n = 0u; n < frames; ++n)
     {
         float signal, level;
@@ -182,7 +187,7 @@ bool gp100_bogsv_cl_amplifier_process(
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
             continue;
-        amplifier->presence = curve(presence, 3.f);
+        amplifier->presence = presence_value;
         signal =
             filter(&amplifier->input_filter[0], input[0], audio[n * 2u] * 1.1f);
         signal = filter(&amplifier->input_filter[1], input[1], signal);
@@ -199,8 +204,7 @@ bool gp100_bogsv_cl_amplifier_process(
         signal *= amplifier->master;
         level = filter(&amplifier->envelope_filter, envelope, fabsf(signal));
         signal = nonlinear_stage(amplifier, signal, level);
-        signal = filter(&amplifier->presence_filter,
-                        presence_coefficients(amplifier->presence), signal) *
+        signal = filter(&amplifier->presence_filter, presence_c, signal) *
                  59.76f;
         audio[n * 2u] = signal;
         audio[n * 2u + 1u] = signal;

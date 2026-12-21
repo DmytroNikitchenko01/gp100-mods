@@ -143,6 +143,7 @@ bool gp100_uk45_amplifier_process(gp100_uk45_amplifier_t *a,
          {1, .878455997f, .0216278005f, 0},
          2}};
     size_t n, i;
+    float presence_scale;
     if (!a || !a->configured || v > 99 || p > 99 || o > 99 || b > 99 ||
         m > 99 || t > 99 || (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
@@ -152,6 +153,8 @@ bool gp100_uk45_amplifier_process(gp100_uk45_amplifier_t *a,
     a->bass = curve(volume_bass_curve, b);
     a->middle = m * .01f;
     a->treble_target = t * .01f;
+    /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
+    presence_scale = powf(10.f, a->presence * 22.7f / 40.f);
     for (n = 0; n < frames; n++)
     {
         float x, angle, k, c, q, scale;
@@ -181,7 +184,7 @@ bool gp100_uk45_amplifier_process(gp100_uk45_amplifier_t *a,
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x = stage(a, 1, x, 7.f, 1.5f);
         angle = 2.66116405f;
-        scale = powf(10.f, a->presence * 22.7f / 40.f);
+        scale = presence_scale;
         q = sinf(angle) / .3f;
         x = filter(&a->presence_filter,
                    (uk45_coefficients_t){

@@ -77,9 +77,13 @@ static foxy30n_coefficients_t bright_volume_coefficients(float volume)
         2u};
 }
 
-static foxy30n_coefficients_t cut_filter_coefficients(float cut)
+static float cut_filter_scale(float cut)
 {
-    float scale = powf(10.f, (15.f - cut * 50.f) / 20.f);
+    return powf(10.f, (15.f - cut * 50.f) / 20.f);
+}
+
+static foxy30n_coefficients_t cut_filter_coefficients(float scale)
+{
     float tangent = tanf(.284951717f);
     float forward = 2.f / (scale + 1.f);
     float reverse = 2.f / (1.f / scale + 1.f);
@@ -98,10 +102,14 @@ static foxy30n_coefficients_t cut_filter_coefficients(float cut)
         2u};
 }
 
-static foxy30n_coefficients_t output_shelf_coefficients(float cut)
+static float output_shelf_scale(float cut)
+{
+    return powf(10.f, cut * -13.f / 40.f);
+}
+
+static foxy30n_coefficients_t output_shelf_coefficients(float scale)
 {
     const float frequency = 1.42475855f;
-    float scale = powf(10.f, cut * -13.f / 40.f);
     float k = sinf(frequency) / 1.414f;
     float shared = -2.f * cosf(frequency);
     return (foxy30n_coefficients_t){{k * scale + 1.f, shared, 1.f - k * scale},
@@ -170,6 +178,11 @@ bool gp100_foxy30n_amplifier_process(
         {1.f, GP100_ENVELOPE_10_MS_A1, GP100_ENVELOPE_10_MS_A2},
         2u};
     size_t frame;
+    /* Both CUT filters take a powf of the gliding CUT value. Redo the powf only when that value changes (every
+     * sample while it glides, then never): the same value gives the same result, so the output is unchanged. */
+    float cut_key = NAN;
+    float cut_scale = 1.f;
+    float shelf_scale = 1.f;
     if (amplifier == NULL || !amplifier->configured || volume > 99u ||
         cut > 99u || master > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u)
@@ -187,6 +200,12 @@ bool gp100_foxy30n_amplifier_process(
         amplifier->master = glide(amplifier->master, amplifier->master_target);
         if (!enabled)
             continue;
+        if (!(amplifier->cut == cut_key))
+        {
+            cut_key = amplifier->cut;
+            cut_scale = cut_filter_scale(cut_key);
+            shelf_scale = output_shelf_scale(cut_key);
+        }
         signal = filter(&amplifier->input_filter[0], input[0],
                         audio[frame * 2u] * 1.1f);
         signal = filter(&amplifier->input_filter[1], input[1], signal);
@@ -200,11 +219,11 @@ bool gp100_foxy30n_amplifier_process(
                        normal_volume_coefficients(amplifier->volume), signal);
         signal *= amplifier->master;
         signal = filter(&amplifier->cut_filter,
-                        cut_filter_coefficients(amplifier->cut), signal);
+                        cut_filter_coefficients(cut_scale), signal);
         level = filter(&amplifier->envelope_filter, envelope, fabsf(signal));
         signal = nonlinear_stage(amplifier, signal, level);
         signal = filter(&amplifier->output_shelf,
-                        output_shelf_coefficients(amplifier->cut), signal);
+                        output_shelf_coefficients(shelf_scale), signal);
         signal *= 30.492f;
         audio[frame * 2u] = signal;
         audio[frame * 2u + 1u] = signal;

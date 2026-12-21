@@ -969,6 +969,14 @@ bool GP100_AudioBindingService(void)
     interruptMask = DisableGlobalIRQ();
     if (ready)
     {
+        /* Start the new patch at its own output level. The output level
+         * moves 1% per block towards its target, so after a preset change it
+         * used to swell or dip from the previous preset's level for up to
+         * 100 blocks (~145 ms). The chain is stopped here, so its output is
+         * silent and jumping is inaudible; turning the level knob while
+         * playing still glides. */
+        s_engine.output_level.current_percent =
+            (float)s_engine.output_level.target_percent;
         (void)gp100_audio_engine_request_mode(&s_engine, s_pendingMode);
     }
     else

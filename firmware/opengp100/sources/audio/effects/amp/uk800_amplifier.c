@@ -213,6 +213,7 @@ bool gp100_uk800_amplifier_process(gp100_uk800_amplifier_t *amplifier,
         {1.009f, -1.9998f, .991f, 0.f}, {1.0051f, -1.9998f, .9949f, 0.f}, 2};
     size_t frame;
     size_t i;
+    float presence_scale;
     if (!amplifier || !amplifier->configured || gain > 99 || presence > 99 ||
         master > 99 || bass > 99 || middle > 99 || treble > 99 ||
         (frame_count && !audio) || frame_count > SIZE_MAX / 2)
@@ -223,6 +224,8 @@ bool gp100_uk800_amplifier_process(gp100_uk800_amplifier_t *amplifier,
     amplifier->bass = curve(bass);
     amplifier->middle = (float)middle * .01f;
     amplifier->treble_target = (float)treble * .01f;
+    /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
+    presence_scale = powf(10.f, amplifier->presence * 3.f / 40.f);
     for (frame = 0; frame < frame_count; ++frame)
     {
         float sample;
@@ -250,7 +253,7 @@ bool gp100_uk800_amplifier_process(gp100_uk800_amplifier_t *amplifier,
                    sample);
         sample *= amplifier->master;
         angle = 1.42475855f;
-        scale = powf(10.f, amplifier->presence * 3.f / 40.f);
+        scale = presence_scale;
         q = sinf(angle) / .6f;
         sample = filter(
             &amplifier->presence_filter,

@@ -95,13 +95,16 @@ bool gp100_super_overdrive_reset(gp100_super_overdrive_t *e,
 bool gp100_super_overdrive_process(gp100_super_overdrive_t *e,
     uint8_t gain,uint8_t tone,uint8_t volume,float *audio,size_t frames,bool on)
 {
-    size_t n,i;if(!e||!e->configured||gain>99u||tone>99u||volume>99u||
+    size_t n,i;float gain_value,tone_value;
+    if(!e||!e->configured||gain>99u||tone>99u||volume>99u||
         (frames&&!audio)||frames>SIZE_MAX/2u)return false;
     e->volume_target=(float)volume*0.01f;
     if(e->volume<e->volume_target)e->volume=fminf(e->volume+0.005f,e->volume_target);
     else if(e->volume>e->volume_target)e->volume=fmaxf(e->volume-0.005f,e->volume_target);
+    /* The GAIN and TONE curves are powf of this block's knob values: once per block instead of every sample. */
+    gain_value=curve(gain,1.5f);tone_value=curve(tone,2.0f);
     for(n=0;n<frames;++n){float conditioned,out;if(!on)continue;
-        e->gain=curve(gain,1.5f);e->tone=curve(tone,2.0f);
+        e->gain=gain_value;e->tone=tone_value;
         conditioned=biquad(&e->input_filter,input_c,audio[n*2u]);
         out=biquad(&e->gain_filter,drive_c(e->gain),conditioned)*3.0f;
         out=clip(e,out)+conditioned;

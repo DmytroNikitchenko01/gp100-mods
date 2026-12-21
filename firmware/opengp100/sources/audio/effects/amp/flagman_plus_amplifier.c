@@ -138,14 +138,28 @@ static coefficients_t tone(float master, float bass, float middle, float treble)
     return c;
 }
 
-static coefficients_t presence(float value)
+/* The powf, sinf and cosf of the presence filter, apart from its coefficients so that the sample loop can compute
+ * them once per block (PRESENCE does not glide). */
+typedef struct presence_terms {
+    float gain;
+    float sine;
+    float cosine;
+} presence_terms_t;
+
+static presence_terms_t presence_terms(float value)
 {
-    float gain = powf(10.f, value * 6.25f / 40.f);
     float angle = ((4543.f - value * 1300.f) / 44100.f) * 6.2831855f;
-    float resonance = sinf(angle) / .728f;
-    return (coefficients_t){{resonance * gain + 1.f, -2.f * cosf(angle),
+    return (presence_terms_t){powf(10.f, value * 6.25f / 40.f), sinf(angle),
+                              cosf(angle)};
+}
+
+static coefficients_t presence(presence_terms_t terms)
+{
+    float gain = terms.gain;
+    float resonance = terms.sine / .728f;
+    return (coefficients_t){{resonance * gain + 1.f, -2.f * terms.cosine,
                              1.f - resonance * gain, 0.f},
-                            {resonance / gain + 1.f, -2.f * cosf(angle),
+                            {resonance / gain + 1.f, -2.f * terms.cosine,
                              1.f - resonance / gain, 0.f},
                             2};
 }
@@ -250,12 +264,14 @@ bool gp100_flagman_plus_amplifier_process(
         2};
     size_t frame;
     size_t i;
+    presence_terms_t terms;
 
     if (!amplifier || !amplifier->configured ||
         !valid(gain, presence_value, master, bass, middle, treble) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     set_targets(amplifier, gain, presence_value, master, bass, middle, treble);
+    terms = presence_terms(amplifier->presence_target);
     for (frame = 0; frame < frames; ++frame)
     {
         float sample;
@@ -279,7 +295,7 @@ bool gp100_flagman_plus_amplifier_process(
                         sample);
         sample *= 5.f;
         sample = filter(&amplifier->presence_filter,
-                        presence(amplifier->presence), sample);
+                        presence(terms), sample);
         sample *= .2f * .8f * amplifier->master * 3.f;
         audio[frame * 2] = sample;
         audio[frame * 2 + 1] = sample;

@@ -176,6 +176,8 @@ bool gp100_bellman59n_amplifier_process(
         {1.f, GP100_ENVELOPE_10_MS_A1, GP100_ENVELOPE_10_MS_A2},
         2u};
     size_t n;
+    float presence_value, bass_value;
+    bellman_coefficients_t presence_c;
     if (amplifier == NULL || !amplifier->configured || gain > 99u ||
         presence > 99u || volume > 99u || bass > 99u || middle > 99u ||
         treble > 99u || (frames != 0u && audio == NULL) ||
@@ -185,9 +187,14 @@ bool gp100_bellman59n_amplifier_process(
     amplifier->volume_target = (float)volume * .01f;
     amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = (float)treble * .01f;
+    /* The knob curves and the presence filter depend only on this block's knob values: compute their powf once per
+     * block instead of every sample. Same values, so the same output. */
+    presence_value = presence_curve(presence);
+    bass_value = bass_curve(bass);
+    presence_c = presence_coefficients(presence_value);
     for (n = 0u; n < frames; ++n)
     {
-        bellman_coefficients_t gain_c, tone_c, presence_c;
+        bellman_coefficients_t gain_c, tone_c;
         float signal, level;
         amplifier->gain = glide(amplifier->gain, amplifier->gain_target);
         amplifier->volume = glide(amplifier->volume, amplifier->volume_target);
@@ -195,15 +202,14 @@ bool gp100_bellman59n_amplifier_process(
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
             continue;
-        amplifier->presence = presence_curve(presence);
-        amplifier->bass = bass_curve(bass);
+        amplifier->presence = presence_value;
+        amplifier->bass = bass_value;
         gain_c = (bellman_coefficients_t){
             {amplifier->gain * .9994334f, amplifier->gain * -.9994334f, 0.f},
             {1.f, -.9988669f, 0.f},
             1u};
         tone_c = tone_coefficients(amplifier->bass, amplifier->middle,
                                    amplifier->treble);
-        presence_c = presence_coefficients(amplifier->presence);
         signal =
             filter(&amplifier->input_filter[0], input[0], audio[n * 2u] * 1.1f);
         signal = filter(&amplifier->input_filter[1], input[1], signal);

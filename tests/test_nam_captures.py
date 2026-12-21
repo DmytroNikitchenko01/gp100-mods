@@ -104,6 +104,36 @@ def test_convert_example():
     assert np.isfinite(np.frombuffer(blob, "<f4", convert.A2F_WEIGHTS, 68)).all()
 
 
+def a2_lite_nam(**layer_changes) -> dict:
+    """A made-up .nam file with A2-Lite's layout (the firmware kernel's), small pseudo-random weights."""
+    import random
+    C, ks, ds = convert.PEDAL_CHANNELS, list(convert.PEDAL_KERNELS), list(convert.PEDAL_DILATIONS)
+    layer = {"input_size": 1, "condition_size": 1, "channels": C, "dilations": ds, "kernel_sizes": ks,
+             "activation": {"type": "LeakyReLU", "negative_slope": convert.PEDAL_SLOPE}, "gating_mode": "none",
+             "head": {"out_channels": 1, "kernel_size": convert.PEDAL_HEAD_KERNEL, "bias": True},
+             "layer1x1": {"active": True}, "head1x1": {"active": False}}
+    layer.update(layer_changes)
+    ks, ds, kh = layer["kernel_sizes"], layer["dilations"], layer["head"]["kernel_size"]
+    n = C + sum(C * C * k + C + C + C * C + C for k in ks) + C * kh + 1 + 1
+    rng = random.Random(2)
+    weights = [rng.uniform(-0.05, 0.05) for _ in range(n - 1)] + [1.0]
+    return {"architecture": "WaveNet", "sample_rate": 48000, "weights": weights,
+            "config": {"head": None, "head_scale": 1.0, "layers": [layer]}}
+
+
+def test_convert_checks_the_pedals_layout():
+    blob = convert.convert_nam(a2_lite_nam(), "Made up")
+    assert len(blob) == 68 + 4 * convert.A2F_WEIGHTS and convert.read_capture_header(blob)["name"] == "Made up"
+    swapped = list(convert.PEDAL_DILATIONS)
+    swapped[1], swapped[2] = swapped[2], swapped[1]                 # same weight count, different layout
+    with pytest.raises(ValueError, match="dilations"):
+        convert.convert_nam(a2_lite_nam(dilations=swapped), "x")
+    with pytest.raises(ValueError, match="slope"):
+        convert.convert_nam(a2_lite_nam(activation={"type": "LeakyReLU", "negative_slope": 0.2}), "x")
+    with pytest.raises(ValueError, match="dilations"):
+        convert.convert_nam(a2_lite_nam(kernel_sizes=[6] * 23), "x")
+
+
 def test_upload_of_a_hand_made_file():
     fake = FakeOg()
     client = P.Client(Direct(fake))

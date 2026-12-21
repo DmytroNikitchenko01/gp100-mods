@@ -93,9 +93,13 @@ static coefficients_t tone(float b, float m, float t)
              bm_sixth * t2 + .0009172592f},
         3};
 }
-static coefficients_t presence(float p)
+static float presence_scale(float p)
 {
-    float angle = 1.28228283f, scale = powf(10, p * 8.f / 40.f),
+    return powf(10, p * 8.f / 40.f);
+}
+static coefficients_t presence(float scale)
+{
+    float angle = 1.28228283f,
           q = sinf(angle) / .46f, c = -2 * cosf(angle);
     return (coefficients_t){{q * scale + 1, c, 1 - q * scale, 0},
                             {q / scale + 1, c, 1 - q / scale, 0},
@@ -177,10 +181,13 @@ bool gp100_bogsv_od_amplifier_process(gp100_bogsv_od_amplifier_t *a,
         {1.f, GP100_ENVELOPE_50_MS_A1, GP100_ENVELOPE_50_MS_A2, 0.f},
         2u};
     size_t n, i;
+    float scale;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
+    /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
+    scale = presence_scale(a->presence);
     for (n = 0; n < frames; n++)
     {
         float x, level, angle = .42742759f, k = sinf(angle) / 1.414f, c = cosf(angle);
@@ -205,7 +212,7 @@ bool gp100_bogsv_od_amplifier_process(gp100_bogsv_od_amplifier_t *a,
         x = nonlinear_stage(a, x, level);
         x = filter(&a->tone, tone(a->bass, a->middle, a->treble), x) * 45 *
             a->master;
-        x = filter(&a->presence_filter, presence(a->presence), x) * 2.49172f;
+        x = filter(&a->presence_filter, presence(scale), x) * 2.49172f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;
     }

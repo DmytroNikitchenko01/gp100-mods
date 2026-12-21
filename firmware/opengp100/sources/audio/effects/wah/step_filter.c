@@ -66,19 +66,25 @@ static float input_high_pass(gp100_step_filter_t *filter, float input)
                   -2.0f * cosine, 1.0f - sine / 1.414f);
 }
 
+/* The sine and cosine of the band pass's angle at a step position. The position only changes from one step to the
+ * next, so the sample loop computes them only then. */
+static void band_pass_terms(float position, float *sine, float *cosine)
+{
+    float cutoff_hz = position * 1680.0f + 420.0f;
+    float omega = (cutoff_hz / STEP_FILTER_SAMPLE_RATE) * STEP_FILTER_TWO_PI;
+    *sine = sinf(omega);
+    *cosine = cosf(omega);
+}
+
 static float dynamic_band_pass(gp100_step_filter_t *filter,
                                float input,
-                               float position)
+                               float position,
+                               float sine,
+                               float cosine)
 {
-    float omega;
-    float sine;
-    float cosine;
     float alpha;
 
     filter->cutoff_hz = position * 1680.0f + 420.0f;
-    omega = (filter->cutoff_hz / STEP_FILTER_SAMPLE_RATE) * STEP_FILTER_TWO_PI;
-    sine = sinf(omega);
-    cosine = cosf(omega);
     alpha = sine / ((2.0f + (1.0f - position) * 4.0f) * 2.0f);
     return biquad(&filter->band_pass, input,
                   alpha * 7.0795f, 0.0f, -alpha * 7.0795f,
@@ -132,6 +138,9 @@ bool gp100_step_filter_process(gp100_step_filter_t *filter,
 {
     float cycle_increment_delta;
     size_t frame;
+    float step_key = NAN;
+    float step_sine = 0.0f;
+    float step_cosine = 1.0f;
 
     if (filter == NULL || !filter->configured || !parameters_valid(
             step_1, step_2, step_3, step_4, rate, tempo_sync) ||
@@ -169,7 +178,12 @@ bool gp100_step_filter_process(gp100_step_filter_t *filter,
             filter->phase_counter = 0.0f;
         }
         output = input_high_pass(filter, interleaved_stereo[frame * 2u]);
-        output = dynamic_band_pass(filter, output, filter->selected_step);
+        if (!(filter->selected_step == step_key)) {
+            step_key = filter->selected_step;
+            band_pass_terms(step_key, &step_sine, &step_cosine);
+        }
+        output = dynamic_band_pass(filter, output, filter->selected_step,
+                                   step_sine, step_cosine);
         interleaved_stereo[frame * 2u] = output;
         interleaved_stereo[frame * 2u + 1u] = output;
     }

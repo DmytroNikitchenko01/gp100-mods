@@ -117,29 +117,44 @@ static float filter(gp100_ac_pre_filter_t *s, coefficients_t c, float x)
     s->y[0] = y;
     return y;
 }
-static coefficients_t peaking(float angle, float width, float gain)
+/* The libm part of a peaking filter: the sine and cosine of its angle and its linear gain. Kept apart from the
+ * coefficients so that the sample loop recomputes it only when the knob values it depends on change. */
+typedef struct peaking_terms
 {
-    float k = sinf(angle) / width, c = -2.f * cosf(angle);
+    float sine;
+    float cosine;
+    float gain;
+} peaking_terms_t;
+
+static coefficients_t peaking(peaking_terms_t terms, float width)
+{
+    float k = terms.sine / width, c = -2.f * terms.cosine;
+    float gain = terms.gain;
     return (coefficients_t){{1.f + k * gain, c, 1.f - k * gain},
                             {1.f + k / gain, c, 1.f - k / gain}};
 }
-static coefficients_t tone_low(float tone)
+static peaking_terms_t tone_low(float tone)
 {
+    const float angle = .002422089688f;
     float mapped = tone_frequency(tone);
     float gain = powf(10.f, ((1.f - mapped) * 25.f - 5.f) / 40.f);
-    return peaking(.002422089688f, .626f, gain);
+    return (peaking_terms_t){sinf(angle), cosf(angle), gain};
 }
-static coefficients_t tone_high(float tone)
+static peaking_terms_t tone_high(float tone)
 {
     float db = fminf(tone * 22.f, 12.f);
     float angle = ((12000.f - tone * 2000.f) / 44100.f) * 6.2831855f;
-    return peaking(angle, .68f, powf(10.f, db / 40.f));
+    return (peaking_terms_t){sinf(angle), cosf(angle), powf(10.f, db / 40.f)};
 }
-static coefficients_t equalizer(float frequency, float q, float gain)
+static peaking_terms_t equalizer(float frequency, float gain)
 {
     float angle = ((frequency * 12172.f + 844.f) / 44100.f) * 6.2831855f;
-    float width = ((1.f - q) * 2.f + .6f) * 2.f;
-    return peaking(angle, width, powf(10.f, (gain * 30.f - 15.f) / 40.f));
+    return (peaking_terms_t){sinf(angle), cosf(angle),
+                             powf(10.f, (gain * 30.f - 15.f) / 40.f)};
+}
+static float equalizer_width(float q)
+{
+    return ((1.f - q) * 2.f + .6f) * 2.f;
 }
 static bool valid(uint8_t v, uint8_t t, uint8_t b, uint8_t f, uint8_t q,
                   uint8_t g)
@@ -179,6 +194,12 @@ bool gp100_ac_pre_amplifier_process(gp100_ac_pre_amplifier_t *a,
                                          float *x, size_t frames, bool enabled)
 {
     size_t n;
+    /* TONE, FREQUENCY and GAIN glide, and each sample used to take three powf, two sinf and two cosf of them. Redo
+     * those only when the values change (every sample while a knob glides, then never): the same values give the
+     * same results, so the output is unchanged. */
+    float tone_key = NAN, frequency_key = NAN, gain_key = NAN;
+    peaking_terms_t low = {0.f, 0.f, 1.f}, high = {0.f, 0.f, 1.f},
+                    eq = {0.f, 0.f, 1.f};
     if (!a || !a->configured || !valid(v, t, b, f, q, g) || (frames && !x) ||
         frames > SIZE_MAX / 2)
         return false;
@@ -194,11 +215,23 @@ bool gp100_ac_pre_amplifier_process(gp100_ac_pre_amplifier_t *a,
         a->frequency = glide(a->frequency, a->frequency_target);
         if (!enabled)
             continue;
+        if (!(a->tone_value == tone_key))
+        {
+            tone_key = a->tone_value;
+            low = tone_low(tone_key);
+            high = tone_high(tone_key);
+        }
+        if (!(a->frequency == frequency_key && a->gain == gain_key))
+        {
+            frequency_key = a->frequency;
+            gain_key = a->gain;
+            eq = equalizer(frequency_key, gain_key);
+        }
         dry = x[n * 2];
-        y = filter(&a->tone[0], tone_low(a->tone_value), dry);
-        y = filter(&a->tone[1], tone_high(a->tone_value), y);
+        y = filter(&a->tone[0], peaking(low, .626f), dry);
+        y = filter(&a->tone[1], peaking(high, .68f), y);
         y = y * a->balance + dry * (1.f - a->balance);
-        y = filter(&a->equalizer, equalizer(a->frequency, a->q, a->gain), y);
+        y = filter(&a->equalizer, peaking(eq, equalizer_width(a->q)), y);
         y *= a->volume * .871f * 1.3f;
         x[n * 2] = y;
         x[n * 2 + 1] = y;

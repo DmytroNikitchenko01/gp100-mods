@@ -98,9 +98,22 @@ static coefficients_t tone(float b, float m, float t)
              .02132081f},
         3};
 }
-static coefficients_t presence(float p)
+/* The powf of the presence filter, apart from its coefficients so that the sample loop can compute them once per
+ * block (PRESENCE does not glide). */
+typedef struct presence_gains
 {
-    float hi = powf(10, p * 8.f / 20.f), lo = powf(10, -p / 20.f),
+    float hi;
+    float lo;
+} presence_gains_t;
+
+static presence_gains_t presence_gains(float p)
+{
+    return (presence_gains_t){powf(10, p * 8.f / 20.f), powf(10, -p / 20.f)};
+}
+
+static coefficients_t presence(presence_gains_t gains)
+{
+    float hi = gains.hi, lo = gains.lo,
           kh = tanf(.07123792917f), kl = tanf(.00712379301f);
     float hf = 2 / (hi + 1), hr = 2 / (1 / hi + 1), lf = 2 / (lo + 1),
           lr = 2 / (1 / lo + 1);
@@ -186,10 +199,12 @@ bool gp100_mess_dualv_amplifier_process(
         {1.246609321f, -1.874464637f, .7533906794f, 0},
         2};
     size_t n;
+    presence_gains_t gains;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
+    gains = presence_gains(a->presence_target);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -208,7 +223,7 @@ bool gp100_mess_dualv_amplifier_process(
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
             .8f * a->master;
         x = stage(a, 1, x, 2.f, 1.f, 3.f);
-        x = filter(&a->presence_filter, presence(a->presence), x);
+        x = filter(&a->presence_filter, presence(gains), x);
         x *= .35f * .0794f * 9.f * .8f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

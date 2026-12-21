@@ -63,18 +63,9 @@ CHAIN_HEADER, CHAIN_VERSION = 0x0E, 1
 BLOCK_START, BLOCK_SIZE, MAX_BLOCKS = 0x20, 68, 8
 EXP_START = BLOCK_START + MAX_BLOCKS * BLOCK_SIZE
 COMMON_START = 0x272
-CPU_BUDGET, DSP_BYTES = 72, 3 * 1024 * 1024
+DSP_BYTES = 3 * 1024 * 1024
 FOOTSWITCH_BITS = (1, 2)                       # FS1, FS2: a block with that bit is toggled by the footswitch
 
-# CPU charge per algorithm index (patch_chain.c: units of 10,000 cycles per 64-frame block). Amp profiles past the table cost 35.
-_COST = (
-    (3, 4, 8, 2, 4, 4, 3, 4, 4, 3, 3, 2, 9, 8, 4, 2),
-    (24, 12, 8, 11, 14, 12, 14, 11, 14, 15, 18, 5, 20, 9, 19, 9, 15, 8, 2),
-    (12, 18, 12, 14, 16, 16, 5, 9, 13, 15, 11, 23, 33, 16, 20, 15, 18, 17, 24, 18, 9, 16, 13, 19, 16, 16, 14, 16, 13, 17,
-     16, 13, 22, 18, 19, 12, 22, 19, 18, 10, 6, 4, 11, 3, 18, 10),
-    (2, 2), (17,), (3, 3, 3),
-    (6, 6, 5, 3, 3, 4, 4, 5, 4, 3, 5, 3), (9, 2, 5, 3, 3, 4, 3, 4, 6, 3, 5, 2), (7, 6, 7, 6, 6, 6, 6, 6, 6, 9),
-)
 # When a preset does not fit, blocks are given up in this order (least audible first).
 _DROP_ORDER = (5, 3, 0, 6, 8, 7, 1)             # EQ, NR, PRE, MOD, RVB, DLY, DST
 
@@ -84,19 +75,33 @@ def catalog() -> dict:
     return json.loads((Path(__file__).resolve().parent / "data" / "opengp100_catalog.json").read_text())
 
 
+# A block the pedal refuses whatever else the preset holds (patch_chain.c: CPU_NEVER_FITS).
+_NEVER_FITS = 255
+
+
+@functools.lru_cache(maxsize=1)
+def _cpu_table() -> tuple:
+    """The standalone CPU limit and the charge of each (family, algorithm index), in the firmware's units (10,000 cycles
+    per 64-frame block). Read from the table the firmware itself dumps (opengp100_params.json, written by
+    tools/dump_effect_catalog.c from storage/patch_chain.c), so the two cannot drift apart."""
+    data = json.loads((Path(__file__).resolve().parent / "data" / "opengp100_params.json").read_text())
+    return data["cpu_budget"], {(f["id"], a["index"]): a["cost"] for f in data["families"] for a in f["algorithms"]}
+
+
 def _cost(fam, alg):
+    costs = _cpu_table()[1]
     if fam == 4:
-        return _COST[4][0]
-    if fam == 2 and alg >= len(_COST[2]):
-        return 35
-    return _COST[fam][alg] if alg < len(_COST[fam]) else CPU_BUDGET
+        return costs[(4, 0)]                    # one cabinet charge, whatever the IR
+    if fam == 2 and alg >= sum(1 for f, _ in costs if f == 2):
+        return 35                               # amp profiles past the table
+    return costs.get((fam, alg), _NEVER_FITS)
 
 
 def _fits(blocks) -> bool:
     cat = catalog()
     return (len(blocks) <= MAX_BLOCKS
             and sum(cat["state_bytes"][b["fam"]] for b in blocks) <= DSP_BYTES
-            and sum(_cost(b["fam"], b["alg"]) for b in blocks) <= CPU_BUDGET)
+            and sum(_cost(b["fam"], b["alg"]) for b in blocks) <= _cpu_table()[0])
 
 
 def convert_preset(el: ET.Element) -> Preset:

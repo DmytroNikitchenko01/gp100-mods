@@ -181,6 +181,7 @@ bool gp100_lstar_cl_amplifier_process(
         {1.f, GP100_ENVELOPE_50_MS_A1, GP100_ENVELOPE_50_MS_A2, 0.f},
         2u};
     size_t frame;
+    float bass_value;
 
     if (amplifier == NULL || !amplifier->configured || gain > 99u ||
         presence > 99u || master > 99u || bass > 99u || middle > 99u ||
@@ -192,6 +193,8 @@ bool gp100_lstar_cl_amplifier_process(
     amplifier->master_target = shifted_curve(master, 2.5f);
     amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = shifted_curve(treble, 3.f);
+    /* bass_curve() is a powf of this block's knob value: once per block instead of every sample. */
+    bass_value = bass_curve(bass);
 
     for (frame = 0u; frame < frames; ++frame)
     {
@@ -205,7 +208,7 @@ bool gp100_lstar_cl_amplifier_process(
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
             continue;
-        amplifier->bass = bass_curve(bass);
+        amplifier->bass = bass_value;
         signal = filter(&amplifier->input_filter, input, audio[frame * 2u]);
         signal = filter(&amplifier->tone_filter,
                         tone_coefficients(amplifier->bass, amplifier->middle,

@@ -147,6 +147,7 @@ bool gp100_flagman_amplifier_process(gp100_flagman_amplifier_t *a,
          {.999999881f, -1.80533898f, .805568278f, 0},
          2}};
     size_t n, i;
+    float presence_angle, presence_scale, presence_sine, presence_cosine;
     if (!a || !a->configured || g > 99 || p > 99 || o > 99 || b > 99 ||
         m > 99 || t > 99 || (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
@@ -156,6 +157,12 @@ bool gp100_flagman_amplifier_process(gp100_flagman_amplifier_t *a,
     a->bass_target = taper(b, 3);
     a->middle_target = m * .01f;
     a->treble_target = t * .01f;
+    /* PRESENCE is fixed for the block: its powf, sinf and cosf once per block instead of every sample (same values,
+     * same output). */
+    presence_angle = ((4543 - a->presence * 1300) / 44100) * 6.2831855f;
+    presence_scale = powf(10, a->presence * 6.25f / 40);
+    presence_sine = sinf(presence_angle);
+    presence_cosine = cosf(presence_angle);
     for (n = 0; n < frames; n++)
     {
         float x, angle, q, scale, c, k;
@@ -181,13 +188,12 @@ bool gp100_flagman_amplifier_process(gp100_flagman_amplifier_t *a,
         x = filter(&a->tone, tone(a->master, a->bass, a->middle, a->treble),
                    x) *
             2;
-        angle = ((4543 - a->presence * 1300) / 44100) * 6.2831855f;
-        scale = powf(10, a->presence * 6.25f / 40);
-        q = sinf(angle) / .728f;
+        scale = presence_scale;
+        q = presence_sine / .728f;
         x = filter(&a->presence_filter,
                    (coefficients_t){
-                       {q * scale + 1, -2 * cosf(angle), 1 - q * scale, 0},
-                       {q / scale + 1, -2 * cosf(angle), 1 - q / scale, 0},
+                       {q * scale + 1, -2 * presence_cosine, 1 - q * scale, 0},
+                       {q / scale + 1, -2 * presence_cosine, 1 - q / scale, 0},
                        2},
                    x) *
             .33f;
