@@ -163,8 +163,10 @@ static const float *run_of(const float *ring, uint32_t mask, uint32_t first, uin
 }
 
 /* Normalised correlation of `reference` (n values) with the windows of `candidates` starting at 0..count-1: the start of
- * the best one, and its position between samples from a parabola through the neighbouring scores (-0.5..0.5). */
-static float best_window(const float *reference, const float *candidates, size_t n, size_t count)
+ * the best one, and its position between samples from a parabola through the neighbouring scores (-0.5..0.5).
+ * Not inlined: best_lag calls it twice, and a search block runs from a cold cache, where one shared copy is cheaper. */
+static __attribute__((noinline, noclone)) float best_window(const float *reference, const float *candidates, size_t n,
+                                                           size_t count)
 {
     float scores[SEARCH_LAGS];
     float energy = 0.0f;
