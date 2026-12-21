@@ -58,7 +58,10 @@ int main(void)
                                        20u, 10u, true, true, true,
                                        500u, audio, 1u, true) ||
         state.target_delay_samples != 5512.5f ||
-        state.current_delay_samples != 5512.5f ||
+        /* In Sync the time glides to a new division too: one frame in it
+         * has left the old time but not reached 5512.5. */
+        !(state.current_delay_samples > 882.0f &&
+          state.current_delay_samples < 5512.5f) ||
         state.current_sweep_step != 1.0f / 5512.5f ||
         gp100_sweep_echo_process(&state, 20u, 30u, 4000.5f,
                                       20u, 10u, true, true, true,
@@ -71,7 +74,8 @@ int main(void)
     if (!gp100_sweep_echo_process(&state, 20u, 30u, 500.0f,
                                        20u, 52.0f, true, true, false,
                                        500u, audio, 1u, true) ||
-        state.current_delay_samples != 22050.0f ||
+        state.target_delay_samples != 22050.0f ||
+        !(state.current_delay_samples < 22050.0f) || /* glides there */
         state.current_sweep_step != 1.0f / 22050.0f) {
         return 6;
     }

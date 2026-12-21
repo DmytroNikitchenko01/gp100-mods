@@ -71,6 +71,18 @@ static float sweep_step(float rate,
     return free_sweep_steps[(size_t)rate];
 }
 
+/* tan(x) on the sweep's 0.0071 .. 0.2137 rad, by its odd series to x^9:
+ * within 0.55 ulp of the exact tangent there, as close as tanf(), at a
+ * fraction of its cost (tanf reduces the argument first). */
+static inline float sweep_tan(float x)
+{
+    const float x2 = x * x;
+
+    return x + x * x2 * (0x1.555556p-2f +
+                         x2 * (0x1.111112p-3f +
+                               x2 * (0x1.ba1ba2p-5f + x2 * 0x1.664f48p-6f)));
+}
+
 static float swept_delay(gp100_sweep_echo_t *echo,
                          size_t channel,
                          float input)
@@ -79,7 +91,7 @@ static float swept_delay(gp100_sweep_echo_t *echo,
     float delayed;
     float tangent;
     float squared;
-    float denominator;
+    float inverse;
     float output;
 
     if (input > 1.7f) {
@@ -103,16 +115,16 @@ static float swept_delay(gp100_sweep_echo_t *echo,
         echo->sweep_direction[channel] = 1.0f;
         echo->sweep_phase[channel] = 0.0f;
     }
-    tangent = tanf((echo->sweep_phase[channel] * 2900.0f *
-                    echo->current_depth + 100.0f) *
-                   3.1415927f / 44100.0f);
+    tangent = sweep_tan((echo->sweep_phase[channel] * 2900.0f *
+                         echo->current_depth + 100.0f) *
+                        3.1415927f / 44100.0f);
     squared = tangent * tangent;
-    denominator = tangent + squared * 5.0f + 5.0f;
-    output = delayed * (tangent / denominator) -
-             filter->x[1] * (tangent / denominator) -
-             filter->y[0] * ((squared - 1.0f) * 10.0f / denominator) -
-             filter->y[1] * ((squared * 5.0f - tangent + 5.0f) /
-                             denominator);
+    /* one division for the three coefficients */
+    inverse = 1.0f / (tangent + squared * 5.0f + 5.0f);
+    output = delayed * (tangent * inverse) -
+             filter->x[1] * (tangent * inverse) -
+             filter->y[0] * ((squared - 1.0f) * 10.0f * inverse) -
+             filter->y[1] * ((squared * 5.0f - tangent + 5.0f) * inverse);
     filter->x[1] = filter->x[0];
     filter->x[0] = delayed;
     filter->y[1] = filter->y[0];
@@ -152,7 +164,9 @@ bool gp100_sweep_echo_reset(gp100_sweep_echo_t *echo,
     echo->target_feedback = echo->current_feedback =
         (float)feedback * 0.01f;
     echo->target_depth = echo->current_depth = (float)depth * 0.01f;
-    echo->current_delay_samples = gp100_effect_delay_samples((uint32_t)time, time_sync, 1u);
+    /* In Sync the tempo is not known here: the first block sets the time. */
+    echo->current_delay_samples = time_sync ? 0.0f :
+        gp100_effect_delay_samples((uint32_t)time, time_sync, 1u);
     echo->target_delay_samples = echo->current_delay_samples;
     echo->current_sweep_step = sweep_step(rate, sweep_sync, 1u);
     echo->target_sweep_step = echo->current_sweep_step;
@@ -199,7 +213,9 @@ bool gp100_sweep_echo_process(gp100_sweep_echo_t *echo,
         gp100_effect_delay_samples((uint32_t)time, time_sync, tempo_period_ms);
     echo->target_depth = (float)depth * 0.01f;
     echo->target_sweep_step = sweep_step(rate, sweep_sync, tempo_period_ms);
-    if (time_sync) {
+    /* In Sync too the time glides to a new tempo or division, like a Time
+     * change in free mode; only the first block starts at the target. */
+    if (echo->current_delay_samples == 0.0f) {
         echo->current_delay_samples = echo->target_delay_samples;
     }
     if (sweep_sync) {
@@ -235,9 +251,7 @@ bool gp100_sweep_echo_process(gp100_sweep_echo_t *echo,
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
         echo->current_depth += depth_delta;
-        if (!time_sync) {
-            echo->current_delay_samples += time_delta;
-        }
+        echo->current_delay_samples += time_delta;
         if (!sweep_sync) {
             echo->current_sweep_step += sweep_delta;
         }

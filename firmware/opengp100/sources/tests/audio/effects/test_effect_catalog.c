@@ -289,7 +289,17 @@ static int test_parameter_rules(void)
             rule.default_value != 4.0f) {
             return 3;
         }
-        stored[test->selector_slot] = 2.0f;
+        /* A switch between 0 and 1 counts as on from 0.5, as the DSP reads
+         * it (an expression pedal can store 0.7). */
+        stored[test->selector_slot] = 0.7f;
+        if (!gp100_effect_parameter_rule(
+                test->family, test->algorithm_index, test->parameter_index,
+                stored, &rule) ||
+            rule.minimum != 0.0f || rule.maximum != 10.0f ||
+            rule.default_value != 4.0f) {
+            return 4;
+        }
+        stored[test->selector_slot] = 0.3f;
         if (!gp100_effect_parameter_rule(
                 test->family, test->algorithm_index, test->parameter_index,
                 stored, &rule) ||

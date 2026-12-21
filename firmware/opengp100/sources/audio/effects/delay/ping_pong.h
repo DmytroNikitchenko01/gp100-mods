@@ -25,6 +25,9 @@ typedef struct gp100_ping_pong {
     gp100_ping_pong_filter_t color[2][2];
     gp100_ping_pong_coefficients_t color_coefficients[2];
     float loop_output[2];
+    float cap_coefficients[5];
+    float cap_state[4];
+    size_t cap_row;
     float target_mix;
     float current_mix;
     float target_feedback;

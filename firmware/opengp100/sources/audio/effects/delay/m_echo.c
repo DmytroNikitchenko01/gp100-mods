@@ -21,11 +21,18 @@ static bool parameters_valid(uint8_t mix, float time, uint8_t feedback,
            (!sync || tempo_ms != 0u);
 }
 
-static float modulation_delay(gp100_m_echo_t *echo,
-                              size_t channel, float input)
+/* Both channels' phases start at 0 and advance together, so one sinf per
+ * frame serves both (same argument, same result). */
+static float modulation_tap(const gp100_m_echo_t *echo)
 {
-    float sample_delay = 352.0f + fabsf(sinf(echo->modulation_phase[channel] *
-                                             M_ECHO_MOD_RATE)) * 265.0f;
+    return 352.0f + fabsf(sinf(echo->modulation_phase[0] *
+                               M_ECHO_MOD_RATE)) * 265.0f;
+}
+
+static float modulation_delay(gp100_m_echo_t *echo,
+                              size_t channel, float input,
+                              float sample_delay)
+{
     float delayed;
 
     echo->modulation_line[channel][echo->modulation_write[channel]] = input;
@@ -120,7 +127,9 @@ bool gp100_m_echo_process(gp100_m_echo_t *echo,
     echo->target_feedback = (float)feedback * 0.01f;
     echo->target_delay_samples = gp100_effect_delay_samples((uint32_t)time, tempo_sync,
                                                tempo_period_ms);
-    if (echo->current_delay_samples == 0.0f || tempo_sync) {
+    /* In Sync too the time glides to a new tempo or division, like a Time
+     * change in free mode; only the first block starts at the target. */
+    if (echo->current_delay_samples == 0.0f) {
         echo->current_delay_samples = echo->target_delay_samples;
     }
     echo->tempo_sync = tempo_sync;
@@ -137,9 +146,7 @@ bool gp100_m_echo_process(gp100_m_echo_t *echo,
 
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
-        if (!tempo_sync) {
-            echo->current_delay_samples += time_delta;
-        }
+        echo->current_delay_samples += time_delta;
         if (!enabled && !trail) {
             if (echo->rings_active) {
                 memset(echo->delay_full, 0, sizeof(echo->delay_full));
@@ -153,10 +160,11 @@ bool gp100_m_echo_process(gp100_m_echo_t *echo,
             continue;
         }
         echo->rings_active = true;
+        const float tap = enabled ? modulation_tap(echo) : 0.0f;
         for (channel = 0u; channel < 2u; ++channel) {
             float write_value = echo->last_wet[channel];
             if (enabled) {
-                write_value += modulation_delay(echo, channel, input[channel]);
+                write_value += modulation_delay(echo, channel, input[channel], tap);
             }
             echo->last_wet[channel] = main_delay(echo, channel, write_value);
             audio[frame * 2u + channel] =
