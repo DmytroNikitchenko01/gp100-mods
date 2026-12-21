@@ -212,11 +212,38 @@ static bool GP100_AudioBindingPrepareEffects(void)
     return true;
 }
 
+/* An empty looper that is idle with nothing pending (no clear, transition, fade or drum clock, levels at their
+ * targets) passes its input through: gp100_looper_process_factory_block runs 64 frames that do nothing, and the
+ * wet block is zero. Once a block has left the wet buffer zero in that state, skip the conversion, the copy, the
+ * looper and the subtraction; the buffer stays zero. The test is wider than the looper needs. */
+static bool s_looperWetZero;
+
+static bool GP100_AudioBindingLooperQuiet(const gp100_looper_engine_t *looper)
+{
+    return looper->state == GP100_LOOPER_IDLE && looper->recorded_samples == 0u &&
+           looper->playback_position == 0u && looper->drum_bpm == 0u && !looper->synced_loop &&
+           !looper->waiting_for_grid && !looper->count_in_wait && !looper->dub_at_end &&
+           !looper->stop_at_end && !looper->fade_out_active && looper->clear_blocks == 0u &&
+           looper->recording_preroll_blocks == 0u && looper->recording_exit_blocks == 0u &&
+           looper->playback_entry_blocks == 0u && looper->wrap_transition_blocks == 0u &&
+           looper->playback_mode_switch_blocks == 0u && looper->seam_frames_remaining == 0u &&
+           looper->record_level == looper->record_level_target &&
+           looper->playback_level == looper->playback_level_target &&
+           looper->last_callback_was_factory_block;
+}
+
 static bool GP100_AudioBindingProcessLooper(const float *interleavedStereo)
 {
     gp100_looper_process_result_t result;
     size_t sample;
 
+    if (s_looperWetZero && GP100_AudioBindingLooperQuiet(s_looper))
+    {
+        ++s_status.looper_blocks;
+        s_looperWrapped = false;
+        return true;
+    }
+    s_looperWetZero = false;
     if (!gp100_audio_float_to_pcm24(
             interleavedStereo, s_looperInputPcm, GP100_AUDIO_BLOCK_SAMPLES, NULL))
     {
@@ -235,6 +262,16 @@ static bool GP100_AudioBindingProcessLooper(const float *interleavedStereo)
         s_looperWetPcm[sample] -= s_looperInputPcm[sample];
     }
     ++s_status.looper_blocks;
+    if (GP100_AudioBindingLooperQuiet(s_looper))
+    {
+        bool zero = true;
+
+        for (sample = 0u; zero && sample < GP100_AUDIO_BLOCK_SAMPLES; ++sample)
+        {
+            zero = s_looperWetPcm[sample] == 0;
+        }
+        s_looperWetZero = zero;
+    }
     s_looperWrapped = result.loop_wrapped;
     if (result.loop_wrapped)
     {
@@ -546,7 +583,7 @@ static bool GP100_AudioBindingWriteUsbCapture(bool looperWetReady)
     {
         return false;
     }
-    if (looperWetReady)
+    if (looperWetReady && !s_looperWetZero)
     {
         for (sample = 0u; sample < GP100_AUDIO_BLOCK_SAMPLES; ++sample)
         {
@@ -770,7 +807,8 @@ static void GP100_AudioBindingProcess(
     }
     if (result != GP100_AUDIO_BLOCK_INVALID)
     {
-        if (monitorEffects && looperWetReady)
+        /* A zero wet block would only turn -0.0f into +0.0f, as the USB playback add below does anyway. */
+        if (monitorEffects && looperWetReady && !s_looperWetZero)
         {
             GP100_AudioBindingAddPcm(s_interleaved, s_looperWetPcm);
         }
