@@ -17,6 +17,7 @@ static gp100_nam_core_t s_core GP100_NAM_FAST_MEMORY;
 static nam_a2lite_weights_t s_weights;
 static nam_a2lite_t s_engine;
 static gp100_nam_t *volatile s_core_owner[GP100_NAM_CORES];
+static bool s_bound[GP100_NAM_CORES];   /* the network's engine is bound to its weights and rings (once) */
 #if defined(GP100_NAM_UNLIMITED)
 /* Test build: more networks, in SDRAM (slower: its cache does not allocate on writes), each with its own hot part. */
 typedef struct gp100_nam_extra {
@@ -296,7 +297,13 @@ bool gp100_nam_reset(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_CO
         s_core_owner[slot] = NULL;
         return false;
     }
-    nam_a2lite_init(engine_at(slot), weights_at(slot), &core->state);   /* binds and clears the ring buffers */
+    /* The layer descriptors point into this network's weights and rings, which never move: after the first bind the
+     * capture loaded above is already in place. The rings are cleared by gp100_nam_process when the block starts
+     * running (nam->running is false after the memset above); clearing them here too doubled a capture change. */
+    if (!s_bound[slot]) {
+        nam_a2lite_init(engine_at(slot), weights_at(slot), &core->state);   /* binds and clears the ring buffers */
+        s_bound[slot] = true;
+    }
     nam->slot = (uint8_t)slot;
     nam->core = core;
     nam->loaded = true;
