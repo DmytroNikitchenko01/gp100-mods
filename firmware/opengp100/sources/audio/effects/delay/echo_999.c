@@ -82,8 +82,9 @@ static float delay_path(gp100_echo_999_t *echo, float input)
     };
     float delayed;
     float normalized;
-    float a0;
-    float a1;
+    float inverse_a0;
+    float color_b;
+    float color_a1;
     size_t stage;
 
     input = filter3(&echo->delay_input_filter, input, pre_b, pre_a);
@@ -93,14 +94,17 @@ static float delay_path(gp100_echo_999_t *echo, float input)
         echo->delay_line, GP100_ECHO_999_SAMPLES,
         echo->write_index, echo->current_delay_samples, echo->delay_full);
 
-    normalized = (echo->current_delay_samples - 882.0f) / 175518.0f;
-    a0 = normalized + 0x1.eeb98ap-2f;
-    a1 = -normalized - 0x1.114676p-2f;
+    /* a0 divided into the time colour's coefficients once per sample,
+     * not in each of its three stages */
+    normalized = (echo->current_delay_samples - 882.0f) * (1.0f / 175518.0f);
+    inverse_a0 = 1.0f / (normalized + 0x1.eeb98ap-2f);
+    color_b = 0x1.bae626p-4f * inverse_a0;
+    color_a1 = (-normalized - 0x1.114676p-2f) * inverse_a0;
     for (stage = 0u; stage < 3u; ++stage) {
         gp100_echo_999_filter_t *filter = &echo->time_color[stage];
-        float output = (delayed * 0x1.bae626p-4f +
-                        filter->x[0] * 0x1.bae626p-4f -
-                        filter->y[0] * a1) / a0;
+        float output = delayed * color_b +
+                       filter->x[0] * color_b -
+                       filter->y[0] * color_a1;
         filter->x[0] = delayed;
         filter->y[0] = output;
         delayed = output;
