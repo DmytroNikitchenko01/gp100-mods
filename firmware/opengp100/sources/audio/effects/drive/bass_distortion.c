@@ -219,9 +219,12 @@ bool gp100_bass_distortion_process(
     static const bass_distortion_coefficients_t post_clip = {
         {14.3645897f, -1.37005794f, -12.9339199f},
         {1.0f, -1.37005794f, 0.430668414f}, 2u};
+    /* The factory third-order filter has a pole at z = -1, cancelled by a zero at -1: in float the cancellation
+     * is inexact and leaves an undamped oscillation at Nyquist. Both factors of (1 + z^-1) are divided out: the
+     * same response in exact arithmetic, one order less. */
     static const bass_distortion_coefficients_t reconstruction = {
-        {0.129373103f, -0.123409197f, -0.128966600f, 0.123815700f},
-        {1.0f, -0.885922074f, -0.998733580f, 0.887188494f}, 3u};
+        {0.129373103f, -0.252782285f, 0.123815700f},
+        {1.0f, -1.88592207f, 0.887188494f}, 2u};
     float gain_target, bass_target;
     size_t n;
     if (effect == NULL || !effect->configured || gain > 99u || blend > 99u ||
