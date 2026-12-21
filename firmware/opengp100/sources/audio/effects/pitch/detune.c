@@ -6,9 +6,27 @@
 #include <stdint.h>
 #include <string.h>
 
+/*
+ * The head phases count 1/65536 samples. The top bits address the delay line
+ * and the window in 1/256 samples, as the shared pitch window expects; the low
+ * 8 bits carry the part of a step below 1/256 sample, so the heads move at the
+ * exact speed. (A step rounded to 1/256 sample on every sample froze the heads
+ * below 7 cents and rounded the rest to steps of 6.8 cents.)
+ */
+#define DETUNE_FINE_BITS 8u
+#define DETUNE_PHASE_LIMIT (GP100_PITCH_PHASE_LIMIT << DETUNE_FINE_BITS)
+
 static bool parameters_valid(int8_t cents, uint8_t wet, uint8_t dry)
 {
     return cents >= -50 && cents <= 50 && wet <= 99u && dry <= 99u;
+}
+
+/* The heads move by 1 - 2^(cents / 1200) samples per sample. */
+static int32_t head_step(int8_t cents)
+{
+    float step = (1.0f - powf(2.0f, (float)cents / 1200.0f)) * 65536.0f;
+
+    return (int32_t)(step < 0.0f ? step - 0.5f : step + 0.5f);
 }
 
 static float delayed_sample(const gp100_detune_t *detune,
@@ -21,14 +39,14 @@ static float delayed_sample(const gp100_detune_t *detune,
             detune->delay[older][channel] * fraction) / 256.0f;
 }
 
-static uint32_t advance_phase(uint32_t phase, float rate)
+static uint32_t advance_phase(uint32_t phase, int32_t step)
 {
-    int32_t next = (int32_t)((float)(int32_t)phase + rate * 256.0f);
+    int32_t next = (int32_t)phase + step;
 
     if (next < 0) {
-        next += (int32_t)GP100_PITCH_PHASE_LIMIT;
-    } else if (next > (int32_t)GP100_PITCH_PHASE_LIMIT) {
-        next -= (int32_t)GP100_PITCH_PHASE_LIMIT;
+        next += (int32_t)DETUNE_PHASE_LIMIT;
+    } else if (next > (int32_t)DETUNE_PHASE_LIMIT) {
+        next -= (int32_t)DETUNE_PHASE_LIMIT;
     }
     return (uint32_t)next;
 }
@@ -48,7 +66,6 @@ static float output_filter(gp100_detune_t *detune, size_t channel, float sum)
 static void process_shifted(gp100_detune_t *detune,
                             float input_left,
                             float input_right,
-                            float rate,
                             float *shifted_left,
                             float *shifted_right)
 {
@@ -61,15 +78,16 @@ static void process_shifted(gp100_detune_t *detune,
     detune->write_index = (detune->write_index + 1u) %
                           GP100_DETUNE_DELAY_SAMPLES;
     for (head = 0u; head < 2u; ++head) {
-        uint32_t phase = advance_phase(detune->phase[head], rate);
-        size_t delay = phase >> 8;
+        uint32_t phase = advance_phase(detune->phase[head], detune->step);
+        uint32_t position = phase >> DETUNE_FINE_BITS;
+        size_t delay = position >> 8;
         size_t newer = detune->write_index >= delay
             ? detune->write_index - delay
             : detune->write_index + GP100_DETUNE_DELAY_SAMPLES - delay;
         size_t older = newer == 0u ? GP100_DETUNE_DELAY_SAMPLES - 1u
                                    : newer - 1u;
-        float fraction = (float)(phase & 0xffu);
-        float window = gp100_pitch_window_value(detune->window, phase);
+        float fraction = (float)(position & 0xffu);
+        float window = gp100_pitch_window_value(detune->window, position);
 
         detune->phase[head] = phase;
         sum_left += delayed_sample(detune, 0u, newer, older, fraction) *
@@ -108,7 +126,8 @@ bool gp100_detune_reset(gp100_detune_t *detune,
     detune->current_wet = detune->target_wet;
     detune->target_dry = (float)dry * 0.01f;
     detune->current_dry = detune->target_dry;
-    detune->phase[1] = GP100_PITCH_PHASE_LIMIT / 2u;
+    detune->phase[1] = DETUNE_PHASE_LIMIT / 2u;
+    detune->step = head_step(cents);
     gp100_pitch_build_window(detune->window);
     detune->configured = true;
     return true;
@@ -122,7 +141,6 @@ bool gp100_detune_process(gp100_detune_t *detune,
                                size_t frame_count,
                                bool enabled)
 {
-    float rate;
     size_t frame;
 
     if (detune == NULL || !detune->configured ||
@@ -131,14 +149,16 @@ bool gp100_detune_process(gp100_detune_t *detune,
         frame_count > SIZE_MAX / 2u) {
         return false;
     }
-    detune->cents = cents;
+    if (cents != detune->cents) {
+        detune->cents = cents;
+        detune->step = head_step(cents);
+    }
     detune->target_wet = (float)wet * 0.01f;
     detune->target_dry = (float)dry * 0.01f;
     detune->current_wet = move_toward(detune->current_wet,
                                       detune->target_wet);
     detune->current_dry = move_toward(detune->current_dry,
                                       detune->target_dry);
-    rate = 1.0f - powf(2.0f, (float)cents / 1200.0f);
 
     for (frame = 0u; frame < frame_count; ++frame) {
         float input_left;
@@ -151,7 +171,7 @@ bool gp100_detune_process(gp100_detune_t *detune,
         }
         input_left = interleaved_stereo[frame * 2u];
         input_right = interleaved_stereo[frame * 2u + 1u];
-        process_shifted(detune, input_left, input_right, rate,
+        process_shifted(detune, input_left, input_right,
                         &shifted_left, &shifted_right);
         interleaved_stereo[frame * 2u] =
             shifted_left * detune->current_wet * 0.7f +
