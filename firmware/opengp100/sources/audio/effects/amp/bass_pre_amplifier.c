@@ -78,6 +78,9 @@ static coefficients_t tone(float b, float m, float t)
          m * .0001728065f - b * .8152021f - b * .1218141f * m + .001160231f},
         3};
 }
+/* Samples over which the Bright switch fades: one block. */
+#define BRIGHT_FADE 64u
+
 static bool valid(uint8_t v, uint8_t b, uint8_t m, uint8_t t)
 {
     return v <= 99 && b <= 99 && m <= 99 && t <= 99;
@@ -86,10 +89,10 @@ bool gp100_bass_pre_amplifier_reset(gp100_bass_pre_amplifier_t *a,
                                          uint8_t v, bool bright, uint8_t b,
                                          uint8_t m, uint8_t t)
 {
-    (void)bright;
     if (!a || !valid(v, b, m, t))
         return false;
     memset(a, 0, sizeof(*a));
+    a->bright = bright;
     a->volume = a->volume_target = cv(linear, v);
     a->bass = a->bass_target = cv(bass_curve, b);
     a->middle = a->middle_target = cv(linear, m);
@@ -131,6 +134,19 @@ bool gp100_bass_pre_amplifier_process(gp100_bass_pre_amplifier_t *a,
     a->bass_target = cv(bass_curve, b);
     a->middle_target = cv(linear, m);
     a->treble_target = cv(linear, t);
+    if (bright != a->bright)
+    {
+        /* Bright fades from one pair of filters to the other over
+         * BRIGHT_FADE samples, both pairs running meanwhile. The pair that
+         * comes in starts from silence: the state it kept from its last use
+         * belongs to old input and clicked (-11 dB above 3 kHz). If the
+         * switch comes back during a fade, the fade turns around. */
+        a->bright = bright;
+        a->bright_fade = BRIGHT_FADE - a->bright_fade;
+        if (a->bright_fade == BRIGHT_FADE)
+            memset(bright ? a->bright_on : a->bright_off, 0,
+                   sizeof(a->bright_on));
+    }
     for (n = 0; n < frames; n++)
     {
         float y;
@@ -146,7 +162,19 @@ bool gp100_bass_pre_amplifier_process(gp100_bass_pre_amplifier_t *a,
         y = filter(&a->input[0], in[0], y);
         y = filter(&a->input[1], in[1], y);
         y = filter(&a->tone, tc, y);
-        if (bright)
+        if (a->bright_fade)
+        {
+            float with = filter(&a->bright_on[0], on[0], y);
+            float without = filter(&a->bright_off[0], off[0], y);
+            float now, before;
+            with = filter(&a->bright_on[1], on[1], with);
+            without = filter(&a->bright_off[1], off[1], without);
+            now = bright ? with : without;
+            before = bright ? without : with;
+            y = now + (before - now) * ((float)a->bright_fade / BRIGHT_FADE);
+            --a->bright_fade;
+        }
+        else if (bright)
         {
             y = filter(&a->bright_on[0], on[0], y);
             y = filter(&a->bright_on[1], on[1], y);
