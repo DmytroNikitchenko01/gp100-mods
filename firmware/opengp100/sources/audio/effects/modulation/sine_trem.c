@@ -35,27 +35,6 @@ static float rate_step(float rate,
     return rate / SINE_TREM_SAMPLE_RATE;
 }
 
-static float output_filter(gp100_sine_trem_filter_t *filter,
-                           float input)
-{
-    const float b0 = 0x1.0774e4p+1f;
-    const float b1 = -0x1.da4f5p+1f;
-    const float b2 = 0x1.aa2b04p+0f;
-    const float a0 = -0x1.0774e6p+1f;
-    const float a1 = 0x1.da4f5p+1f;
-    const float a2 = -0x1.aa2b04p+0f;
-    float output = (input * b0 + filter->previous_input[0] * b1 +
-                    filter->previous_input[1] * b2 -
-                    filter->previous_output[0] * a1 -
-                    filter->previous_output[1] * a2) / a0;
-
-    filter->previous_input[1] = filter->previous_input[0];
-    filter->previous_input[0] = input;
-    filter->previous_output[1] = filter->previous_output[0];
-    filter->previous_output[0] = output;
-    return output;
-}
-
 bool gp100_sine_trem_reset(gp100_sine_trem_t *tremolo,
                                 uint8_t depth,
                                 float rate,
@@ -132,11 +111,13 @@ bool gp100_sine_trem_process(gp100_sine_trem_t *tremolo,
         } else if (lfo < -SINE_TREM_LIMIT) {
             lfo = -SINE_TREM_LIMIT;
         }
-        lfo /= SINE_TREM_LIMIT;
+        lfo *= 1.0f / SINE_TREM_LIMIT;
         modulated = ((1.0f - tremolo->current_depth) * input +
                      input * (lfo + 1.0f) * 0.5f *
                          tremolo->current_depth) * tremolo->current_level;
-        output = output_filter(&tremolo->output_filter, modulated) * 2.0f;
+        /* The old output biquad (b = -a but for one coefficient) was -1
+         * within 1.4e-5 at every frequency. */
+        output = modulated * -2.0f;
         interleaved_stereo[frame * 2u] = output;
         interleaved_stereo[frame * 2u + 1u] = output;
     }

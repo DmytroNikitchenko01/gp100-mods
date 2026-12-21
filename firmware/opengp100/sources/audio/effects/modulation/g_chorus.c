@@ -118,13 +118,13 @@ static float iir4(gp100_g_chorus_iir4_t *state,
 
 static float depth_filter(gp100_g_chorus_iir1_t *state,
                           float input,
-                          float depth)
+                          float depth,
+                          float inverse_a0)
 {
     const float numerator = 0.60552597f;
-    float a0 = depth + 2.605526f;
     float a1 = -depth - 1.394474f;
     float output = (input * numerator + state->x1 * numerator -
-                    state->y1 * a1) / a0;
+                    state->y1 * a1) * inverse_a0;
 
     state->x1 = input;
     state->y1 = output;
@@ -174,6 +174,7 @@ static void move_depth(gp100_g_chorus_t *chorus)
 }
 
 static void process_sample(gp100_g_chorus_t *chorus,
+                           float inverse_a0,
                            float input,
                            float *left,
                            float *right)
@@ -194,7 +195,7 @@ static void process_sample(gp100_g_chorus_t *chorus,
                            chorus->current_depth;
         float delayed = delay_sample(chorus, channel, delay_input, delay_time);
         float filtered = depth_filter(&chorus->depth_filter[channel], delayed,
-                                      chorus->current_depth);
+                                      chorus->current_depth, inverse_a0);
 
         output[channel] = iir4(&chorus->output_filter[channel],
                                &output_coefficients, filtered);
@@ -239,6 +240,7 @@ bool gp100_g_chorus_process(gp100_g_chorus_t *chorus,
 {
     float rate_delta;
     float tone_delta;
+    float inverse_a0;
     size_t frame;
 
     if (chorus == NULL || !chorus->configured ||
@@ -253,6 +255,7 @@ bool gp100_g_chorus_process(gp100_g_chorus_t *chorus,
     chorus->rate_selector = (uint8_t)rate;
     chorus->tempo_sync = tempo_sync;
     move_depth(chorus);
+    inverse_a0 = 1.0f / (chorus->current_depth + 2.605526f);
     rate_delta = (chorus->target_rate_step - chorus->current_rate_step) *
                  G_CHORUS_CONTROL_GLIDE;
     tone_delta = (chorus->target_tone - chorus->current_tone) *
@@ -267,7 +270,8 @@ bool gp100_g_chorus_process(gp100_g_chorus_t *chorus,
         }
         chorus->current_rate_step += rate_delta;
         chorus->current_tone += tone_delta;
-        process_sample(chorus, interleaved_stereo[frame * 2u], &left, &right);
+        process_sample(chorus, inverse_a0, interleaved_stereo[frame * 2u],
+                       &left, &right);
         interleaved_stereo[frame * 2u] = left;
         interleaved_stereo[frame * 2u + 1u] = right;
     }

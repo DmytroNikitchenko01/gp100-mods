@@ -35,16 +35,14 @@ static float rate_step(float rate,
     return rate / PHASER_SAMPLE_RATE;
 }
 
+/* (b0 x + b1 x1 - a1 y1) / a0 with b0 = s - o, b1 = -(s + o), a0 = s + o and
+ * a1 = o - s is k (x + y1) - x1 with k = (s - o) / (s + o). */
 static float all_pass(gp100_phaser_stage_t *stage,
                       float input,
-                      float sweep)
+                      float k)
 {
-    float b0 = sweep - PHASER_COEFFICIENT_OFFSET;
-    float b1 = -sweep - PHASER_COEFFICIENT_OFFSET;
-    float a0 = sweep + PHASER_COEFFICIENT_OFFSET;
-    float a1 = PHASER_COEFFICIENT_OFFSET - sweep;
-    float output = (input * b0 + stage->previous_input * b1 -
-                    stage->previous_output * a1) / a0;
+    float output = k * (input + stage->previous_output) -
+                   stage->previous_input;
 
     stage->previous_input = input;
     stage->previous_output = output;
@@ -56,13 +54,15 @@ static float process_path(gp100_phaser_t *phaser,
                           float input,
                           float sweep)
 {
-    float output = all_pass(&phaser->stage[channel][0], input, sweep) -
+    const float k = (sweep - PHASER_COEFFICIENT_OFFSET) /
+                    (sweep + PHASER_COEFFICIENT_OFFSET);
+    float output = all_pass(&phaser->stage[channel][0], input, k) -
         phaser->stage[channel][GP100_PHASER_STAGES - 1u].previous_output *
         PHASER_FEEDBACK;
     size_t index;
 
     for (index = 1u; index < GP100_PHASER_STAGES; ++index) {
-        output = all_pass(&phaser->stage[channel][index], output, sweep);
+        output = all_pass(&phaser->stage[channel][index], output, k);
     }
     return input + output;
 }
