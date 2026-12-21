@@ -294,7 +294,9 @@ bool gp100_sweet_delay_process(gp100_sweet_delay_t *delay,
     delay->target_feedback = feedback_gain(feedback);
     delay->target_delay_samples =
         gp100_effect_delay_samples((uint32_t)time, tempo_sync, tempo_period_ms);
-    if (delay->current_delay_samples == 0.0f || tempo_sync) {
+    /* In Sync too the time glides to a new tempo or division, like a Time
+     * change in free mode; only the first block starts at the target. */
+    if (delay->current_delay_samples == 0.0f) {
         delay->current_delay_samples = delay->target_delay_samples;
     }
     delay->tempo_sync = tempo_sync;
@@ -311,9 +313,7 @@ bool gp100_sweet_delay_process(gp100_sweet_delay_t *delay,
 
         delay->current_mix += mix_delta;
         delay->current_feedback += feedback_delta;
-        if (!tempo_sync) {
-            delay->current_delay_samples += time_delta;
-        }
+        delay->current_delay_samples += time_delta;
         if (!enabled && !trail) {
             if (delay->ring_active) {
                 delay->delay_full = false;

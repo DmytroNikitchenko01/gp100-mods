@@ -183,7 +183,9 @@ bool gp100_echo_999_process(gp100_echo_999_t *echo,
     echo->target_mix = echo_999_mix[mix];
     echo->target_delay_samples = gp100_effect_delay_samples((uint32_t)time, sync, tempo_ms);
     first = echo->current_delay_samples == 0.0f;
-    if (first || sync) {
+    /* In Sync too the time glides to a new tempo or division, like a Time
+     * change in free mode; only the first block starts at the target. */
+    if (first) {
         echo->current_delay_samples = echo->target_delay_samples;
     }
     echo->target_feedback = loop_feedback(echo_999_feedback[feedback],
@@ -218,9 +220,7 @@ bool gp100_echo_999_process(gp100_echo_999_t *echo,
 
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
-        if (!sync) {
-            echo->current_delay_samples += time_delta;
-        }
+        echo->current_delay_samples += time_delta;
         if (!enabled && !trail) {
             continue;
         }

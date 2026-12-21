@@ -157,7 +157,9 @@ bool gp100_vin_rack_reset(gp100_vin_rack_t *echo,
     echo->current_feedback = time * 0.01f;
     echo->current_mod = (float)modulation * 0.01f;
     echo->target_tone = echo->current_tone = (float)tone * 0.01f;
-    echo->current_delay_samples = gp100_effect_delay_samples(feedback, tempo_sync, 1u);
+    /* In Sync the tempo is not known here: the first block sets the time. */
+    echo->current_delay_samples = tempo_sync ? 0.0f :
+        gp100_effect_delay_samples(feedback, tempo_sync, 1u);
     echo->target_delay_samples = gp100_effect_delay_samples((uint32_t)time, tempo_sync, 1u);
     reset_modulation(echo);
     update_tone(echo);
@@ -198,7 +200,9 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
         gp100_effect_delay_samples((uint32_t)time, tempo_sync, tempo_period_ms);
     echo->current_mod = (float)modulation * 0.01f;
     echo->target_tone = (float)tone * 0.01f;
-    if (tempo_sync) {
+    /* In Sync too the time glides to a new tempo or division, like a Time
+     * change in free mode; only the first block starts at the target. */
+    if (echo->current_delay_samples == 0.0f) {
         echo->current_delay_samples = echo->target_delay_samples;
     }
     echo->tempo_sync = tempo_sync;
@@ -219,9 +223,7 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
 
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
-        if (!tempo_sync) {
-            echo->current_delay_samples += time_delta;
-        }
+        echo->current_delay_samples += time_delta;
         if (echo->current_tone != echo->target_tone) {
             /* In float32 the glide stops about 1.3e-4 short of the target
              * (the step rounds to nothing): recompute only when it moved. */

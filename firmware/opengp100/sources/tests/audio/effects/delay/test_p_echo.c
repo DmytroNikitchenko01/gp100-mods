@@ -45,6 +45,34 @@ static bool check_delay_history(void)
     return true;
 }
 
+/* Sync: the first block after a reset starts at the tempo's time, a tempo
+ * change then glides there (no jump) and settles. */
+static bool check_sync_glide(void)
+{
+    float audio[64u * 2u] = {0.0f};
+    size_t block;
+
+    if (!gp100_p_echo_reset(&echo_state, 50u, 4.0f, 30u, true, false) ||
+        !gp100_p_echo_process(&echo_state, 50u, 4.0f, 30u, true, false,
+                              500u, audio, 64u, true) ||
+        echo_state.current_delay_samples != 22050.0f ||
+        !gp100_p_echo_process(&echo_state, 50u, 4.0f, 30u, true, false,
+                              600u, audio, 64u, true) ||
+        echo_state.target_delay_samples != 26460.0f ||
+        !(echo_state.current_delay_samples > 22050.0f &&
+          echo_state.current_delay_samples < 22200.0f)) {
+        return false;
+    }
+    for (block = 0u; block < 2000u; ++block) {
+        if (!gp100_p_echo_process(&echo_state, 50u, 4.0f, 30u, true, false,
+                                  600u, audio, 64u, true)) {
+            return false;
+        }
+    }
+    /* as in free mode, the float32 glide stops a few samples short */
+    return fabsf(echo_state.current_delay_samples - 26460.0f) < 8.0f;
+}
+
 int main(void)
 {
     float audio[2] = {0.25f, -0.5f};
@@ -118,6 +146,10 @@ int main(void)
     if (!check_delay_history()) {
         fprintf(stderr, "P-Echo reset or ring wrap used stale samples\n");
         return 6;
+    }
+    if (!check_sync_glide()) {
+        fprintf(stderr, "P-Echo Sync did not start at the tempo or did not glide\n");
+        return 7;
     }
     return 0;
 }

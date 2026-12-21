@@ -164,7 +164,9 @@ bool gp100_sweep_echo_reset(gp100_sweep_echo_t *echo,
     echo->target_feedback = echo->current_feedback =
         (float)feedback * 0.01f;
     echo->target_depth = echo->current_depth = (float)depth * 0.01f;
-    echo->current_delay_samples = gp100_effect_delay_samples((uint32_t)time, time_sync, 1u);
+    /* In Sync the tempo is not known here: the first block sets the time. */
+    echo->current_delay_samples = time_sync ? 0.0f :
+        gp100_effect_delay_samples((uint32_t)time, time_sync, 1u);
     echo->target_delay_samples = echo->current_delay_samples;
     echo->current_sweep_step = sweep_step(rate, sweep_sync, 1u);
     echo->target_sweep_step = echo->current_sweep_step;
@@ -211,7 +213,9 @@ bool gp100_sweep_echo_process(gp100_sweep_echo_t *echo,
         gp100_effect_delay_samples((uint32_t)time, time_sync, tempo_period_ms);
     echo->target_depth = (float)depth * 0.01f;
     echo->target_sweep_step = sweep_step(rate, sweep_sync, tempo_period_ms);
-    if (time_sync) {
+    /* In Sync too the time glides to a new tempo or division, like a Time
+     * change in free mode; only the first block starts at the target. */
+    if (echo->current_delay_samples == 0.0f) {
         echo->current_delay_samples = echo->target_delay_samples;
     }
     if (sweep_sync) {
@@ -247,9 +251,7 @@ bool gp100_sweep_echo_process(gp100_sweep_echo_t *echo,
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
         echo->current_depth += depth_delta;
-        if (!time_sync) {
-            echo->current_delay_samples += time_delta;
-        }
+        echo->current_delay_samples += time_delta;
         if (!sweep_sync) {
             echo->current_sweep_step += sweep_delta;
         }

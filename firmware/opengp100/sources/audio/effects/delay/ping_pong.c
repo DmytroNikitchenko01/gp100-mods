@@ -120,7 +120,9 @@ bool gp100_ping_pong_reset(gp100_ping_pong_t *echo,
     echo->target_mix = echo->current_mix = (float)mix * 0.01f;
     echo->target_feedback = echo->current_feedback =
         (float)feedback * 0.01f;
-    echo->current_delay_samples = gp100_effect_delay_samples((uint32_t)time, tempo_sync, 1u);
+    /* In Sync the tempo is not known here: the first block sets the time. */
+    echo->current_delay_samples = tempo_sync ? 0.0f :
+        gp100_effect_delay_samples((uint32_t)time, tempo_sync, 1u);
     echo->target_delay_samples = echo->current_delay_samples;
     initialize_color(echo);
     echo->tempo_sync = tempo_sync;
@@ -155,7 +157,9 @@ bool gp100_ping_pong_process(gp100_ping_pong_t *echo,
     echo->target_feedback = (float)feedback * 0.01f;
     echo->target_delay_samples =
         gp100_effect_delay_samples((uint32_t)time, tempo_sync, tempo_period_ms);
-    if (tempo_sync) {
+    /* In Sync too the time glides to a new tempo or division, like a Time
+     * change in free mode; only the first block starts at the target. */
+    if (echo->current_delay_samples == 0.0f) {
         echo->current_delay_samples = echo->target_delay_samples;
     }
     echo->tempo_sync = tempo_sync;
@@ -183,9 +187,7 @@ bool gp100_ping_pong_process(gp100_ping_pong_t *echo,
 
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
-        if (!tempo_sync) {
-            echo->current_delay_samples += time_delta;
-        }
+        echo->current_delay_samples += time_delta;
 
         if (!enabled && !trail) {
             continue;

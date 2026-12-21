@@ -62,8 +62,12 @@ int main(void)
                                       20u, 30u, 9.0f,
                                       true, true, true, 500u,
                                       audio, 1u, true) ||
-        state.current_delay_samples[0] != 5512.5f ||
-        fabsf(state.current_delay_samples[1] - 7350.0f) > 0.001f ||
+        /* In Sync the time glides to a new division too: one frame in it
+         * has left the old time but not reached 5512.5 (B: 7350). */
+        !(state.current_delay_samples[0] > 882.0f &&
+          state.current_delay_samples[0] < 5512.5f) ||
+        !(state.current_delay_samples[1] > 882.0f &&
+          state.current_delay_samples[1] < 7350.0f) ||
         gp100_dual_echo_process(&state, 20u, 30u, 11.0f,
                                      20u, 30u, 9.0f,
                                      true, true, true, 500u,
