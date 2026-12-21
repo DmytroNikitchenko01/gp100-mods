@@ -503,11 +503,11 @@ static bool reset_pre_fx(gp100_effect_processor_t *processor,
             control_u8(parameter[5]), control_bool(parameter[6]));
     GP100_EFFECT_CASE(PRE_FX, 7u)
         return gp100_vintage_wah_reset(
-            &processor->pre_fx->vintage_wah, control_u8(parameter[0]),
+            &processor->pre_fx->vintage_wah, parameter[0],
             control_u8(parameter[1]), control_u8(parameter[2]));
     GP100_EFFECT_CASE(PRE_FX, 8u)
         return gp100_classic_wah_reset(
-            &processor->pre_fx->classic_wah, control_u8(parameter[0]),
+            &processor->pre_fx->classic_wah, parameter[0],
             control_u8(parameter[1]), control_u8(parameter[2]));
     GP100_EFFECT_CASE(PRE_FX, 9u)
         return gp100_octaver_reset(
@@ -617,12 +617,12 @@ static bool process_pre_fx(gp100_effect_processor_t *processor,
             processor->tempo_period_ms, samples, frame_count, enabled);
     GP100_EFFECT_CASE(PRE_FX, 7u)
         return gp100_vintage_wah_process(
-            &processor->pre_fx->vintage_wah, control_u8(parameter[0]),
+            &processor->pre_fx->vintage_wah, parameter[0],
             control_u8(parameter[1]), control_u8(parameter[2]),
             samples, frame_count, enabled);
     GP100_EFFECT_CASE(PRE_FX, 8u)
         return gp100_classic_wah_process(
-            &processor->pre_fx->classic_wah, control_u8(parameter[0]),
+            &processor->pre_fx->classic_wah, parameter[0],
             control_u8(parameter[1]), control_u8(parameter[2]),
             samples, frame_count, enabled);
     GP100_EFFECT_CASE(PRE_FX, 9u)
