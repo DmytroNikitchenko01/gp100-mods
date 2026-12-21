@@ -10,7 +10,10 @@
 #define GP100_PITCH_HISTORY_SAMPLES 4096u
 #define GP100_PITCH_COARSE_SAMPLES (GP100_PITCH_HISTORY_SAMPLES / 8u)
 #define GP100_PITCH_GROUPS 128u
-#define GP100_PITCH_ACF_LAGS 65u
+#define GP100_PITCH_ACF_LAGS 65u           /* Pitch: lags 4..68 groups (64..1088 samples) */
+#define GP100_PITCH_ACF_LAGS_MAX 77u       /* the mono voice: lags up to 80 groups (1292 samples) */
+#define GP100_PITCH_LAG_SPAN 704u          /* Pitch: one period of 63 Hz, every guitar note has a whole one */
+#define GP100_PITCH_MONO_LAG_SPAN 1100u    /* P-Bend: also a chord's common period (E5 power chord: 1070) */
 
 /* One shifted voice: a read pointer that moves through the history at the pitch ratio. When it gets too close to the
  * newest input (pitch up) or too far behind it (pitch down) it jumps by a whole number of periods of the signal, found by
@@ -32,7 +35,9 @@ typedef struct gp100_pitch_shifter {
     float coarse[GP100_PITCH_COARSE_SAMPLES];
     float groups[2u * GP100_PITCH_GROUPS];     /* 16-sample sums, written twice so every lag range is contiguous */
     float inverse_root[GP100_PITCH_GROUPS];    /* 1 / sqrt(running energy) at each group */
-    float acf[GP100_PITCH_ACF_LAGS];           /* running autocorrelation, lags 4..68 groups (64..1088 samples) */
+    float acf[GP100_PITCH_ACF_LAGS_MAX];       /* running autocorrelation, from lag 4 groups (64 samples) */
+    uint32_t acf_lags;                         /* lags kept up to date: enough for lag_min + lag_span */
+    uint32_t lag_span;                         /* a jump is lag_min .. lag_min + lag_span samples long */
     float energy;
     uint32_t written;
     float coarse_sum;
@@ -63,5 +68,24 @@ bool gp100_pitch_shifter_process(gp100_pitch_shifter_t *shifter,
                                       float *interleaved_stereo,
                                       size_t frame_count,
                                       bool enabled);
+
+/* One voice of the shifter at a pitch ratio that may change every block (P-Bend): the history, the search and the `high`
+ * voice of a shifter, and the ratio the voice reached at the end of the last block. Within a block the voice's speed
+ * moves linearly from that ratio to the new one, so a bend has no steps. Ratios 0.5..2: the jumps search a span of
+ * GP100_PITCH_MONO_LAG_SPAN. */
+typedef struct gp100_pitch_mono {
+    gp100_pitch_shifter_t shifter;
+    float ratio;
+} gp100_pitch_mono_t;
+
+void gp100_pitch_mono_reset(gp100_pitch_mono_t *mono, float ratio);
+
+/* `out` gets the shifted signal of the left channel of `interleaved_stereo` (which is left untouched), with the
+ * shifter's wet gain and output filter. */
+void gp100_pitch_mono_process(gp100_pitch_mono_t *mono,
+                              float ratio,
+                              const float *interleaved_stereo,
+                              float *out,
+                              size_t frame_count);
 
 #endif

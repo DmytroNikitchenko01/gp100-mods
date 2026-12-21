@@ -560,7 +560,7 @@ static bool reset_pre_fx(gp100_effect_processor_t *processor,
         return gp100_pitch_bender_reset(
             &processor->pre_fx->pitch_bender, control_i8(parameter[0]),
             control_i8(parameter[1]), control_u8(parameter[2]),
-            control_u8(parameter[3]), control_u8(parameter[4]));
+            control_u8(parameter[3]), parameter[4]);
     GP100_EFFECT_CASE(PRE_FX, 12u)
         return gp100_hammy_reset(
             &processor->pre_fx->hammy, control_u8(parameter[0]),
@@ -677,7 +677,7 @@ static bool process_pre_fx(gp100_effect_processor_t *processor,
         return gp100_pitch_bender_process(
             &processor->pre_fx->pitch_bender, control_i8(parameter[0]),
             control_i8(parameter[1]), control_u8(parameter[2]),
-            control_u8(parameter[3]), control_u8(parameter[4]),
+            control_u8(parameter[3]), parameter[4],
             samples, frame_count, enabled);
     GP100_EFFECT_CASE(PRE_FX, 12u)
         return gp100_hammy_process(
