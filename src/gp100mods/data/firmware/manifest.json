@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.6.0",
+      "id": "opengp100-0.7.0",
       "label": "OpenGP100",
-      "version": "0.6.0",
-      "file": "opengp100-0.6.0.sec0",
-      "sha256": "957dae775274f7eb51fe8114535e95895c08f396794c9c7894351253694aec3c",
-      "notes": "Much lower CPU use: more effects fit in a preset, and knob moves no longer drop audio. Better Pitch, Hammy and P-Bend, smoother knobs, no clicks when an effect is switched, and many effect fixes.",
+      "version": "0.7.0",
+      "file": "opengp100-0.7.0.sec0",
+      "sha256": "785b1a1c1bb7f40e44c0c565eb602a9c0d60819a598484f8b0d266658d04eca7",
+      "notes": "Much less delay when the pedal is your computer's sound card (about 5 to 10 ms less there and back), and what the computer plays is no longer resampled. A left/right balance for headphones in GLOBAL > I/O, page 2. The first cabinet of a preset costs 4 instead of 14 of the pedal's 76, and switching a reverb off and on quickly no longer crackles.",
       "features": [],
       "fills": [
         {
