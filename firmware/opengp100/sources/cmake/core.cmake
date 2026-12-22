@@ -236,7 +236,11 @@ target_include_directories(gp100_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${GP
 # NAM block kernel: tone3000's float32 Cortex-M7 engine (audio/effects/nam/t3k/), built the way tone3000 verifies it.
 target_sources(gp100_core PRIVATE
     audio/effects/nam/a2f_blob.c
+    audio/effects/nam/nam_rate.c
     audio/effects/nam/t3k/nam_a2lite.c)
+# 64 frames of the pedal are 66 or 72 at the network's rate (audio/effects/nam/nam_rate.h). One value for every file that
+# includes nam_a2lite.h: it sizes the structs.
+target_compile_definitions(gp100_core PUBLIC NAM_A2LITE_MAX_BUFFER_SIZE=72)
 # Test builds only: several NAM blocks, none refused for CPU (see audio/effects/nam/nam.h). Off for real firmware.
 option(GP100_NAM_UNLIMITED "Allow any number of NAM blocks (up to 4 networks), charge them no CPU" OFF)
 if(GP100_NAM_UNLIMITED)

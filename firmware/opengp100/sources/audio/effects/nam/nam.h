@@ -5,12 +5,12 @@
  * NAM block: plays a Neural Amp Modeler A2-Lite capture (tone3000's float32 Cortex-M7 kernel in t3k/, capture files in a2f_blob.h, NOTICE-NAM.md).
  *
  * Mono: the left input channel runs through the network and the result goes to both outputs, like the cabinet.
- * The captures are trained at 48 kHz and the pedal's audio runs at 44.1 kHz, so the tone is shifted by about 8 %
- * (a later version may resample). The network uses about 58 % of the processor in the worst block, measured with USB audio running
- * (see cpu_cost in patch_chain.c).
+ * The captures are trained at 48 kHz and the pedal's audio runs at 44.1 kHz: nam_rate.h takes the audio to 48.1 kHz for the
+ * network and back, which delays it by 0.58 ms. What the block costs: cpu_cost in patch_chain.c.
  */
 
 #include "a2f_blob.h"
+#include "nam_rate.h"
 #include "t3k/nam_a2lite.h"
 
 #include <stdbool.h>
@@ -33,7 +33,7 @@ typedef enum gp100_nam_control {
 #define GP100_NAM_MAX_OUTPUT_DB 12.0f
 #define GP100_NAM_BLOCK 64u
 /* Networks that can run at once. One, normally: the ring buffers fill most of the fast memory and one network already
- * needs 51 of the 72 CPU units. The test build option GP100_NAM_UNLIMITED (cmake) lifts the chain's refusal of NAM blocks
+ * needs half of the chain's CPU units. The test build option GP100_NAM_UNLIMITED (cmake) lifts the chain's refusal of NAM blocks
  * (they are charged nothing) and adds extra networks whose memory is in SDRAM, to measure what several really cost. */
 #if defined(GP100_NAM_UNLIMITED)
 #define GP100_NAM_CORES 4u
@@ -47,14 +47,17 @@ typedef enum gp100_nam_control {
 #define GP100_NAM_FADE_SAMPLES 1024u
 
 /*
- * The network's ring buffers (111 KB, read and written in every audio block) live in ONE fast memory area
+ * The network's ring buffers (116 KB, read and written in every audio block) live in ONE fast memory area
  * (on the pedal: cacheable on-chip OCRAM, see linker/gp100_flexspi.ld and BOARD_ConfigMPU; in SDRAM the block
  * spent half its time waiting for memory). So only one NAM block can run at a time: the first one reset after a
  * chain rebuild gets it, any other NAM block passes the audio through. The chain editor allows only one.
  */
 typedef struct gp100_nam_core {
-    nam_a2lite_state_t state;           /* the ring buffers, about 111 KB (the capture and the engine's small hot part live in nam.c) */
+    nam_a2lite_state_t state;           /* the ring buffers, about 116 KB (the capture and the engine's small hot part live in nam.c) */
+    gp100_nam_rate_t rate;
     float input[GP100_NAM_BLOCK];
+    float net_input[GP100_NAM_RATE_MAX_FRAMES];     /* the same at the network's rate */
+    float net_output[GP100_NAM_RATE_MAX_FRAMES];
     float output[GP100_NAM_BLOCK];
 } gp100_nam_core_t;
 
