@@ -128,7 +128,7 @@ static void test_catalog_entry(void)
     uint16_t index;
     assert(gp100_effect_picker_find((gp100_picker_effect_t){family, model}, &group, &index));
     assert(group == GP100_EFFECT_GROUP_WAH);
-    assert(strcmp(gp100_effect_algorithm_name(family, model), "Envelope") == 0);
+    assert(strcmp(gp100_effect_algorithm_name(family, model), "MXR M82 Envelope") == 0);
     assert(gp100_effect_parameter_count(family, model) == 5u);
     for (size_t i = 0u; i < 5u; ++i) {
         assert(strcmp(gp100_effect_parameter_name(family, model, i), names[i]) == 0);
