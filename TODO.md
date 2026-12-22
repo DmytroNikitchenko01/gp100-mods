@@ -219,6 +219,14 @@ there.
 * **Why:** to improvise over a scale without being marked.
 * **How:** an entry on the Practice page: scale on the neck, chords from `triads_in` strummed by `synth`, `Session(marking=False)`.
 
+### T51 Your own Songsterr tabs without the detour ❓ M
+* **Why:** sign in to Songsterr once and have the tabs you made there in the app.
+* **What is allowed** (terms and `songsterr.com/ai.txt`, read 2026-12-22): their MCP server (`https://www.songsterr.com/mcp`, OAuth with one's own account) gives
+  the content of tabs the user made; of all other songs only title, artist, instruments and a link. Scraping pages or raw tab data and
+  automated downloads are forbidden.
+* **How:** first find out what `/mcp/server-card` offers and in which format; OAuth with a local address for the answer; keep the token in the system's
+  keyring. The public search (`/api/search`) could list songs in the app instead of the browser.
+
 ## Project
 
 ### T37 Offer our fixes to the author ❓ S

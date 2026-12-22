@@ -43,5 +43,11 @@ attack (matched in order, a delay common to all is taken out), does the sound th
 sure? If not, the verdict is "not sure" and counts neither way. A chord with heavy distortion is such a case: let the pedal record one
 side dry.
 
+**One sound card, two listeners.** Only one program can read the pedal's sound card. While `gp100mods.listen` plays the pedal on the computer it
+hands on what it records to a local socket (`listen.Tap`, `audio.SharedRecorder`); `Studio` changes between that and its own recorder.
+
+**Songsterr** has no way for other programs to read its tabs, and its terms forbid automated downloads. So `SongsterrCard` opens the browser and
+waits for the file the player downloads there; the app itself sends nothing.
+
 **Tabs** are drawn and played by alphaTab (`data/alphatab/`) in a web view (`app/tab_view.py`), which needs the optional `PySide6-Addons`. The page
 gets its files from the program under its own address scheme and can reach neither the disk nor the network.

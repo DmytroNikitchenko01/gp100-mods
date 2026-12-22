@@ -119,7 +119,7 @@
  "Custom text on the About screen": "Свой текст на экране About",
  "up to {n} characters": "до {n} символа|до {n} символов|до {n} символов",
  "Letters, digits and punctuation only. The version number is no longer shown.": "Только латинские буквы, цифры и знаки препинания. Номер версии больше не показывается.",
- "Pitch Shifter keeps power chords and chords clean and follows the pick at once. NAM captures run at 48 kHz, as they were made. The screen keeps up with fast knobs. New in 0.11: as many effects in a preset as the pedal's power allows, named after the gear they are modelled on.": "Pitch Shifter чисто играет квинты и аккорды и мгновенно откликается на атаку. Капчеры NAM работают на 48 кГц, как и были сняты. Экран успевает за быстрым вращением ручек. Новое в 0.11: в пресете столько эффектов, сколько потянет педаль, и названы они по приборам, с которых смоделированы.",
+ "The app can change the pedal's Global menu, for example send the dry guitar to the computer. New in 0.12: Pitch Shifter keeps power chords clean, NAM captures run at 48 kHz.": "Приложение меняет меню Global на педали, например отправляет в компьютер чистую гитару. Новое в 0.12: Pitch Shifter чисто играет квинты, капчеры NAM работают на 48 кГц.",
  "drum samples": "звуки ударных",
  "drum patterns": "ритмы ударных",
  "OpenGP100 user-data backup": "Резервная копия данных OpenGP100",

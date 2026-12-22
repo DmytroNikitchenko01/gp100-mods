@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.13.0 | 72.9 | 29.9 | 9.9 | 77.2 | 59.4 | 870 |
 | 0.12.0 | 73.3 | 29.9 | 9.9 | 77.2 | 59.4 | 871 |
 | 0.11.0 | 76.8 | 30.9 | 10.0 | 82.8 | 59.4 | 872 |
 | 0.10.0 | 81.4 | 30.2 | 12.0 | 82.8 | 59.4 | 12,443 |
@@ -46,13 +47,13 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.12.0)
+## What fills them (0.13.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 646 of 719 KB used, **73.3 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 647 of 719 KB used, **72.9 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
-| 486 | code that is copied to the SDRAM |  |
+| 487 | code that is copied to the SDRAM |  |
 | 98.1 | code that is copied to the ITCM |  |
 | 47.1 | code that runs from the flash |  |
 | 14.5 | everything smaller | |
@@ -102,14 +103,14 @@ What the big steps were:
 | 1.0 | `s_rxSaiWords` | `audio_transport.c` |
 | 1.1 | everything smaller | |
 
-**SDRAM**: everything else. 31,897 of 32,768 KB used, **871 KB free**.
+**SDRAM**: everything else. 31,898 of 32,768 KB used, **870 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 15,676 | `s_looperStorage`: the looper's recording | `application.c` |
 | 14,336 | effect state: pool for the effects of the current preset |  |
 | 712 | `s_image`: a backup or restore of the user data on its way | `user_data_transfer.c` |
-| 486 | code of the effects and the core: copied from the flash at the start; all effects, played or not |  |
+| 487 | code of the effects and the core: copied from the flash at the start; all effects, played or not |  |
 | 390 | `s_effectProcessors`: one processor for each of the 32 places of a chain | `audio_binding.c` |
 | 85.0 | `s_monoOverdubBackup`: the looper's undo while overdubbing | `application.c` |
 | 40.0 | `s_transferPixels`: a picture on its way to the panel | `display_transport.c` |

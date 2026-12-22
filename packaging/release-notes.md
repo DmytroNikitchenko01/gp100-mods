@@ -1,7 +1,14 @@
-GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.12.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.13.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods), whose last release was 0.5.4.
+
+## New in 0.13.0
+
+* **A practice room:** tabs that play along and mark what you play, exercises, the fretboard, scales and chords for 4 to 9 strings in any
+  tuning, and your progress. Listening works on Linux only so far; the packaged app cannot show tabs yet, the app from source can.
+* **The pedal's Global menu in the app,** first of all what it records over USB: with effects, dry, or one side of each.
+* **Six color themes, English and Russian.**
 
 ## New in 0.12.0
 

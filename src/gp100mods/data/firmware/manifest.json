@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.12.0",
+      "id": "opengp100-0.13.0",
       "label": "OpenGP100",
-      "version": "0.12.0",
-      "file": "opengp100-0.12.0.sec0",
-      "sha256": "8d09506897462fa1ebdd6e824950456061451dd053e268f7caef7f1ab72a2822",
-      "notes": "Pitch Shifter keeps power chords and chords clean and follows the pick at once. NAM captures run at 48 kHz, as they were made. The screen keeps up with fast knobs. New in 0.11: as many effects in a preset as the pedal's power allows, named after the gear they are modelled on.",
+      "version": "0.13.0",
+      "file": "opengp100-0.13.0.sec0",
+      "sha256": "fef69303ba9b4a69ce5dd71988b40bb23d4c07f96866489a180e198f5610b4d1",
+      "notes": "The app can change the pedal's Global menu, for example send the dry guitar to the computer. New in 0.12: Pitch Shifter keeps power chords clean, NAM captures run at 48 kHz.",
       "features": [],
       "fills": [
         {
