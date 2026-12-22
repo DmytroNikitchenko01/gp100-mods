@@ -45,7 +45,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | What | Command | Time |
 |---|---|---|
 | set up | `python3 -m venv .venv && .venv/bin/pip install -e ".[app,dev]"` | |
-| Python tests | `.venv/bin/pytest -q` (246 pass, 18 skip; the skipped need `GP100_V21_FILE`, `GP100_FW_LIB`: README) | 75 s |
+| Python tests | `.venv/bin/pytest -q` (340 pass, 19 skip; the skipped need `GP100_V21_FILE`, `GP100_FW_LIB`: README) | 2 min |
 | the app | `.venv/bin/python -m gp100mods.app` | |
 | CLI | `.venv/bin/python -m gp100mods --help` (`info`, `opengp100-build`, `firmware-add`, `pedal`, `edit` ...) | |
 | C host tests | `make -C firmware/opengp100/sources host-check REFERENCE_FLASH=<dump>`: what-works §1.3 | |
@@ -64,7 +64,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (65 with USB audio in Auto mode) may be charged
   (`storage/patch_chain.c`, `cpu_cost()`). Charges are a static table, not a measurement; the Editor's "uses X %" is the
   charge over 76.
-* Memory: ITCM 128 KiB for hot code (`.ram_function`; about 31 KB free since 0.7.0, check the map file before adding), DTCM 128 KiB (about 12 KB free: the first cabinet's
+* Memory: ITCM 128 KiB for hot code (`.ram_function`; about 30 KB free in 0.8.0, check the map file before adding), DTCM 128 KiB (about 12 KB free: the first cabinet's
   state lives there), 32 MiB SDRAM
   (effect state: a 3 MiB bump allocator from `__effect_state_start__`). The D-cache makes SDRAM-heavy effects (delays,
   reverbs) vary from run to run.
