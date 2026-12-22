@@ -22,7 +22,8 @@ from .widgets import app_settings
 DIR = Path(__file__).resolve().parent.parent / "data" / "alphatab"
 SCHEME = b"gp100"
 SOUND = "tabs/sound_file"
-PLAYER, BAND = "alphaTab.min.js", "band.js"               # band.js: amplifiers and a room for the player's instruments
+PLAYER, BAND = "alphaTab.min.js", "band.js"               # band.js: a metal band in place of the sound font's guitars, bass and drums
+MUSICIANS = "band.sf3"                                    # what it plays (tools/band_font.py)
 FILES = {"index.html": "text/html", "page.css": "text/css", "page.js": "text/javascript", "alphaTab.min.js": "text/javascript",
          "Bravura.woff2": "font/woff2"}
 
@@ -104,7 +105,7 @@ class TabView(QWidget):
                     print("tab page:", text, f"{source}:{line}", flush=True)
 
         super().__init__()
-        self.ready, self._calls = False, []
+        self.ready, self.sounds, self._calls = False, False, []           # sounds: the instruments are loaded
         self.profile = QWebEngineProfile(self)                    # keeps nothing on the disk
         self.handler = Handler(self)
         self.profile.installUrlSchemeHandler(SCHEME, self.handler)
@@ -132,16 +133,19 @@ class TabView(QWidget):
     def _arrived(self, kind, data):
         if kind == "page":
             font = _coded(sound_file())
-            self.page.runJavaScript(f"tab.start({json.dumps(self._colors())}, '{font}')")
+            self.page.runJavaScript(f"tab.start({json.dumps(self._colors())}, '{font}', '{_coded(DIR / MUSICIANS)}')")
             self.ready = True
             calls, self._calls = self._calls, []
             for c in calls:
                 self.page.runJavaScript(c)
+        elif kind == "sound":
+            self._fonts = getattr(self, "_fonts", 0) + 1
+            self.sounds = self._fonts >= 2                            # the instruments, and the band
         self.event.emit(kind, data)
 
     def use_sound(self):
         """After `SOUND` was changed."""
-        self.call("font", _coded(sound_file()))
+        self.call("font", _coded(sound_file()), _coded(DIR / MUSICIANS))
 
     def _recolor(self):
         self.page.setBackgroundColor(QColor(C["card"]))

@@ -74,7 +74,7 @@ best with **Pedal settings > Dry on the left, effects on the right**.
 
 ## Using the app
 
-The colors and the language (English, Russian) are in **App settings**. Building and installing the firmware is under **Firmware**.
+The colors, the language (English, Russian) and the size of the interface are in **App settings**. Building and installing the firmware is under **Firmware**.
 
 
 Run the packaged **GP-100 Firmware Builder**, or from source: `pip install -e ".[app]"`, `python -m gp100mods.app`

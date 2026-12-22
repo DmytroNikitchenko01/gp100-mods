@@ -9,7 +9,7 @@ from gp100mods import i18n
 from gp100mods.i18n import tr
 from gp100mods.music import audio
 
-from . import theme
+from . import scale, theme
 from .learn_widgets import InstrumentBox, Segments, button, heading, scrolled
 from .pedal_page import SliderRow
 from .studio import TO_PEDAL, TO_SYSTEM
@@ -107,6 +107,18 @@ class AppSettingsPage(QWidget):
         card.body.addWidget(self.language_note)
         v.addWidget(card)
 
+        card = Card(tr("Size of the interface"))
+        row = QHBoxLayout()
+        self.size = Segments([(n, tr("By the screen") if n == scale.AUTO else f"{n}%") for n in scale.CHOICES], s.value(scale.SETTING, scale.AUTO, int))
+        self.size.changed.connect(self._size)
+        row.addWidget(self.size)
+        row.addStretch(1)
+        card.body.addLayout(row)
+        self.size_note = label(tr("The size changes when you open the app the next time."), role="small")
+        self.size_note.hide()
+        card.body.addWidget(self.size_note)
+        v.addWidget(card)
+
         card = Card(tr("Practice"))
         self._row(card, tr("Instrument"), InstrumentBox(studio))
         self.output = Segments([(TO_PEDAL, tr("The pedal")), (TO_SYSTEM, tr("This computer"))], s.value("practice/output", TO_PEDAL, str))
@@ -157,6 +169,10 @@ class AppSettingsPage(QWidget):
         self.language_note.setText({"en": "The app will be in English when you open it the next time.",
                                     "ru": "Приложение будет на русском, когда вы откроете его в следующий раз."}[id_])
         self.language_note.setVisible(id_ != i18n.language())
+
+    def _size(self, percent):
+        app_settings().setValue(scale.SETTING, percent)
+        self.size_note.show()
 
     def _forget(self):
         app_settings().remove("practice/delay")

@@ -95,13 +95,17 @@ class TabsPage(QWidget):
         if len(added) == 1 and tab_view.available():
             self.open(added[0])
 
-    def open(self, id_: str, **options):
-        if id_ not in self.songs.all or not tab_view.available():
-            return
-        if self.player is None:
+    def prepare(self):
+        """The player with its web engine and instruments. That takes a moment, so the app does it when it starts."""
+        if self.player is None and tab_view.available():
             self.player = SongPlayer(self)
             self.player.back.connect(self._back)
             self.stack.addWidget(self.player)
+
+    def open(self, id_: str, **options):
+        if id_ not in self.songs.all or not tab_view.available():
+            return
+        self.prepare()
         self.stack.setCurrentWidget(self.player)
         self.player.open(id_, **options)
 
@@ -358,6 +362,7 @@ class SongPlayer(QWidget):
         super().__init__()
         self.page, self.studio, self.songs = page, page.studio, page.songs
         self.id, self.about, self.mix, self.playing, self.loaded, self.clock, self.first_tick = "", None, {}, False, False, None, 0
+        self.data, self.targets, self.bars = None, [], 0
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(10)

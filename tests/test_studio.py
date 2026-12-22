@@ -280,7 +280,7 @@ def test_without_the_web_engine_the_page_offers_it(studio, tmp_path, monkeypatch
 
 def test_the_bundled_player_is_complete():
     from gp100mods.app import tab_view
-    for name in (*tab_view.FILES, tab_view.BAND, "GeneralUser-GS.sf3", "LICENSE-alphaTab.txt", "LICENSE-Bravura.txt", "LICENSE-GeneralUser-GS.txt"):
+    for name in (*tab_view.FILES, tab_view.BAND, tab_view.MUSICIANS, "LICENSE-band.txt", "GeneralUser-GS.sf3", "LICENSE-alphaTab.txt", "LICENSE-Bravura.txt", "LICENSE-GeneralUser-GS.txt"):
         assert (tab_view.DIR / name).stat().st_size > 100
     page = (tab_view.DIR / "index.html").read_text()
     assert "http" not in page.replace("http-equiv", "") and "default-src 'self'" in page
@@ -544,6 +544,6 @@ def test_the_band_plays_distorted_guitars_through_an_amplifier(tmp_path):
     out = subprocess.run(["node", str(Path(__file__).parent / "band_check.js"), str(tmp_path / "s.atex")], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr[-1500:]
     r = json.loads(out.stdout.splitlines()[-1])
-    assert r["patched"] and r["program"] == 30 and r["broken"] == 0 and .02 < r["loud"] < .4 and r["peak"] <= .81
+    assert r["patched"] and r["parts"] >= 2 and r["program"] == 30 and r["broken"] == 0 and .02 < r["loud"] < .4 and r["peak"] <= .81
     assert abs(r["quiet"] / r["loud"] - .25) < .02                    # a quarter of the volume: the same sound, a quarter as strong
     assert abs(r["loud"] / r["plain"] - 1) > .05 and abs(r["other"] / r["loud"] - 1) < .1        # it works, and at every rate

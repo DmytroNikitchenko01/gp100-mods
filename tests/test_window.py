@@ -229,8 +229,8 @@ def test_closing_the_window_ends_the_conversions(window, tmp_path, monkeypatch):
 def test_the_window_fits_a_full_hd_laptop_at_150_percent(window):                                         # noqa: F811
     """1920x1080 at 150 % is 1280x720; a task bar takes about 48 of that and the title bar about 32."""
     assert window.minimumHeight() + app_main.WINDOW_FRAME <= 720 - 48
-    assert app_main.start_size(QSize(1280, 672)) == QSize(1080, 632)
-    assert app_main.start_size(QSize(1920, 1040)) == QSize(1080, 780)
+    assert app_main.start_size(QSize(1280, 672)) == QSize(1280, 632)
+    assert app_main.start_size(QSize(1920, 1040)) == QSize(1280, 820)
     assert app_main.start_size(QSize(1024, 560)) == app_main.MIN_SIZE       # never smaller than what works
 
 
@@ -241,6 +241,7 @@ def test_a_start_leaves_nothing_in_the_temp_folder(monkeypatch, tmp_path, qapp):
     style = app.styleSheet()
     monkeypatch.setattr(app_main, "QApplication", lambda *_: app)
     monkeypatch.setattr(app, "exec", lambda: 0, raising=False)
+    monkeypatch.setattr(app_main.MainWindow, "prepare", lambda *_: None)      # the web engine cannot start after the application
     try:
         app_main.run()
     finally:

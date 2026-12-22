@@ -6,11 +6,12 @@ import os
 import struct
 import sys
 import tempfile
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QLibraryInfo, QSize, QThreadPool, QTimer, QTranslator, Qt, QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton,
+from PySide6.QtCore import QCoreApplication, QLibraryInfo, QRect, QSize, QThreadPool, QTimer, QTranslator, Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QPainter, QPixmap
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QSplashScreen,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from gp100mods import __version__, pedal, update_check, update_file, valeton
@@ -18,7 +19,7 @@ from gp100mods.bootanim.encode import IMAGE_EXT, VIDEO_EXT
 from gp100mods.bundle import load_manifest
 from gp100mods.i18n import language, tr
 
-from . import tab_view, theme
+from . import scale, tab_view, theme
 from .errors import ErrorReporter
 from .look import app_icon, help_button, nav_icon, update_icon
 from .pages import OpenGP100Page, StockPage
@@ -37,8 +38,32 @@ FRETBOARD_PAGE, THEORY_PAGE, PRACTICE_PAGE, TABS_PAGE, PROGRESS_PAGE, PEDAL_PAGE
 PAGE_COUNT = 11
 FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
-START_SIZE, MIN_SIZE = QSize(1080, 780), QSize(1040, 600)
+START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
 WINDOW_FRAME = 40              # room for the title bar, which is not part of the window's own size
+
+
+class StartPicture(QSplashScreen):
+    """The name and what is being loaded, in the colours of the theme."""
+
+    def __init__(self):
+        ratio = QGuiApplication.primaryScreen().devicePixelRatio()
+        pm = QPixmap(round(380 * ratio), round(150 * ratio))
+        pm.setDevicePixelRatio(ratio)
+        pm.fill(QColor(theme.C["card"]))
+        p = QPainter(pm)
+        p.setPen(QColor(theme.C["text"]))
+        font = p.font()
+        font.setPixelSize(26)
+        font.setBold(True)
+        p.setFont(font)
+        p.drawText(QRect(28, 34, 330, 40), Qt.AlignLeft | Qt.AlignVCenter, "OpenGP100 Studio")
+        p.fillRect(QRect(28, 82, 44, 3), QColor(theme.C["accent"]))
+        p.end()
+        super().__init__(pm)
+
+    def say(self, text):
+        self.showMessage("       " + text + "\n\n", Qt.AlignLeft | Qt.AlignBottom, QColor(theme.C["muted"]))
+        QCoreApplication.processEvents()
 
 
 def start_size(available: QSize) -> QSize:
@@ -241,6 +266,25 @@ class MainWindow(QMainWindow):
         self.stack.insertWidget(page, w)
         theme.keyboard_focus(w)
 
+    def prepare(self, say=lambda text: None):
+        """Everything at the start, behind the start picture, so that no page builds itself before the player's eyes. The web engine must come
+        before the window is shown in any case: Qt makes the whole window anew for it."""
+        say(tr("Pages…"))
+        for page in range(FRETBOARD_PAGE, PAGE_COUNT):
+            self._make(page)
+            QCoreApplication.processEvents()
+        if tab_view.available():
+            say(tr("Tabs and instruments…"))
+            self.made[TABS_PAGE].prepare()
+            self._wait_for(lambda: self.made[TABS_PAGE].player.view.sounds, 8)
+
+    @staticmethod
+    def _wait_for(done, seconds):
+        until = time.monotonic() + seconds
+        while not done() and time.monotonic() < until:
+            QCoreApplication.processEvents()
+            time.sleep(.005)                                  # waiting for events with Qt has no end when none come
+
     def _check_for_update(self):
         """One quiet background check; the button appears only if there is something newer."""
         job = Job(0, lambda _progress: update_check.latest_newer(__version__), self)
@@ -417,7 +461,10 @@ def run(argv=None):
     _ARGV = [a for a in argv if a != "--selftest"]        # Qt keeps pointers into argv: it must outlive the app
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)     # the Tabs page's web engine needs it before the application exists
     tab_view.prepare()
+    scaled = not selftest and scale.before()
     app = QApplication(_ARGV)
+    if scaled:
+        scale.after(app)
     translator = QTranslator(app)                      # Qt's own buttons: Cancel, Save, Yes
     if language() != "en" and translator.load(f"qtbase_{language()}", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
         app.installTranslator(translator)
@@ -428,8 +475,17 @@ def run(argv=None):
     theme.apply(app, Path(pictures.name), app_settings().value("theme", theme.DEFAULT_THEME, str))
     app.setDesktopFileName("GP100FirmwareBuilder")   # Wayland matches the icon through the .desktop file of this name
     app.setWindowIcon(app_icon())                      # every window and dialog inherits it
+    splash = None
+    if not selftest:
+        splash = StartPicture()
+        splash.show()
+        app.processEvents()
     w = MainWindow()
+    if not selftest:
+        w.prepare(splash.say)
     w.show()
+    if splash:
+        splash.finish(w)
     if selftest:                                       # used by the packaging CI: window builds, encoder imports, exit 0
         import imageio_ffmpeg
         imageio_ffmpeg.get_ffmpeg_exe()

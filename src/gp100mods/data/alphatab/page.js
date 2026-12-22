@@ -5,7 +5,7 @@ let bridge = null, api = null, track = 0, targets = {}, marks = [], section = nu
 const tell = (kind, data) => bridge.event(kind, JSON.stringify(data === undefined ? null : data));
 
 const tab = {
-    start(colors, font64) {
+    start(colors, font64, band64) {
         api = new alphaTab.AlphaTabApi(document.getElementById('tab'), {
             core: { fontDirectory: null, smuflFontSources: { woff2: 'Bravura.woff2' }, includeNoteBounds: true, useWorkers: false },
             display: { layoutMode: alphaTab.LayoutMode.Page, staveProfile: alphaTab.StaveProfile.ScoreTab, scale: .95, resources: tab.resources(colors) },
@@ -22,6 +22,7 @@ const tab = {
         api.playbackRangeChanged.on(e => tab.rangeChanged(e.playbackRange));
         api.renderFinished.on(() => setTimeout(tab.drawMarks, 0));
         api.loadSoundFont(tab.bytes(font64), false);
+        api.loadSoundFont(tab.bytes(band64), true);
     },
     resources: c => ({ mainGlyphColor: c.text, secondaryGlyphColor: c.muted, staffLineColor: c.line, barSeparatorColor: c.line,
                        barNumberColor: c.accent, scoreInfoColor: c.text }),
@@ -33,7 +34,7 @@ const tab = {
         if (api.score) api.render();
     },
     bytes: b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0)),
-    font(b64) { api.stop(); if (!api.loadSoundFont(tab.bytes(b64), false)) tell('error', 'sound'); },
+    font(b64, band64) { api.stop(); if (!api.loadSoundFont(tab.bytes(b64), false)) tell('error', 'sound'); else api.loadSoundFont(tab.bytes(band64), true); },
     load(b64) { targets = {}; marks = []; section = null; api.stop(); if (!api.load(tab.bytes(b64), [0])) tell('error', 'format'); },
     /* A sung line comes as a bassoon or an oboe in many files. A soft electric piano shows the melody without getting in the way. */
     voices(s) {

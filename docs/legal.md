@@ -40,4 +40,6 @@ licence texts are in `firmware/opengp100/sources/audio/effects/nam/NOTICE-NAM.md
 
 **Tab player (committed, `src/gp100mods/data/alphatab/`):** alphaTab 1.9.0 (MPL-2.0, Daniel Kuschny and contributors; source:
 https://github.com/CoderLine/alphaTab), the music font Bravura (SIL Open Font License 1.1, Steinberg), both unmodified, and the sound font
-GeneralUser GS 2.0.3 by S. Christian Collins (free to use and change in software; packed smaller by `tools/soundfont_sf3.py`). Anyone distributing the app must keep the `LICENSE-*.txt` files with them. `index.html`, `page.css` and `page.js` are ours.
+GeneralUser GS 2.0.3 by S. Christian Collins (free to use and change in software; packed smaller by `tools/soundfont_sf3.py`).
+`band.sf3` (made by `tools/band_font.py`): guitars and bass by Karoryfer Lecolds (Black And Green Guitars, Black And Blue Basses; CC0), drums from the
+MuldjordKit by Lars Muldjord (CC BY 4.0), mixed and shortened here. The cabinet in `band.js` is an impulse response by Darwin's Cat (CC BY 4.0). Anyone distributing the app must keep the `LICENSE-*.txt` files with them. `index.html`, `page.css` and `page.js` are ours.

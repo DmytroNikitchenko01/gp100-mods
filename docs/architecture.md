@@ -51,6 +51,11 @@ waits for the file the player downloads there; the app itself sends nothing.
 
 **Tabs** are drawn and played by alphaTab (`data/alphatab/`) in a web view (`app/tab_view.py`), which needs the optional `PySide6-Addons`. The page
 gets its files from the program under its own address scheme and can reach neither the disk nor the network. `data/alphatab/band.js` is appended to
-alphaTab when it is served, because the synthesizer runs in a worker that loads that one file again. It plays distorted guitars with the clean samples
-through an amplifier and a cabinet per track (a sound font distorts every note by itself, so chords do not growl), gives the bass an amplifier,
-and adds a small room and a limiter. The map of the song and the panel of instruments are in `app/song_parts.py`.
+alphaTab when it is served, because the synthesizer runs in a worker that loads that one file again. In
+songs with distorted guitars it plays the recorded strokes of `band.sf3` (`tools/band_font.py`): every guitar track by two guitars, left and right,
+through amplifiers and a cabinet, the bass split into a clean low end and a driven middle, drums mixed from their microphones. The balance was set
+against the median spectrum of seven metal recordings. The map of the song and the panel of instruments are in `app/song_parts.py`.
+
+At the start (`app/main.py`, `run`) `app/scale.py` picks how large everything is drawn from the room on the screen; Qt takes that factor only before
+the application exists, so the program restarts itself once when it was wrong. Then `MainWindow.prepare` builds the learning pages, the web engine and
+the sounds behind a start picture, and the window is shown when they are ready (after 8 seconds at the latest).

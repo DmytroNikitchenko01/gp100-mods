@@ -1,0 +1,17 @@
+band.sf3 and the cabinet in band.js: the metal band of the tab player
+
+Guitars   Black And Green Guitars, by Karoryfer Lecolds, recorded by Brian Wood.
+          https://github.com/sfzinstruments/karoryfer.black-and-green-guitars
+          CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+Bass      Black And Blue Basses, by Karoryfer Lecolds.
+          https://github.com/sfzinstruments/karoryfer.black-and-blue-basses
+          CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+Drums     MuldjordKit, by Lars Muldjord (DrumGizmo project, https://drumgizmo.org), SFZ version mapped by kinwie.
+          https://github.com/sfzinstruments/DrumGizmo.MuldjordKit
+          CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+          Changed: some strokes chosen, the microphones mixed to stereo with filters, saturation and compression, shortened, coded as Ogg Vorbis.
+Cabinet   IR: Darwin's Cat, darwinscat.com (metal-03-4x12-anvil)
+          CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+          Changed: shortened, 16 bits.
+
+Whoever passes these files on must keep this text with them.
