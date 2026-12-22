@@ -688,6 +688,7 @@ static void GP100_AudioBindingProcess(
     bool captureStreaming;
 
     (void)userData;
+    GP100_USB_AudioBlockStart();
     if (!gp100_audio_pcm24_to_float(
             input, s_interleaved, GP100_AUDIO_BLOCK_SAMPLES))
     {

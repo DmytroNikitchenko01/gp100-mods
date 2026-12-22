@@ -80,7 +80,7 @@ SECTIONS
         *usb_audio_packet.c.obj(.text .text.*)
         *usb_audio_capture.c.obj(.text .text.*)
         *usb_audio_playback.c.obj(.text .text.*)
-        *usb_audio_schedule.c.obj(.text .text.*)
+        *usb_audio_rate.c.obj(.text .text.*)
         *usb_device_state.c.obj(.text .text.*)
         *usb_midi_packet.c.obj(.text .text.*)
         /* Keep the ROM-call wrappers and their literals available while

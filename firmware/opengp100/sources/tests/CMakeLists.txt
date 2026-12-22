@@ -252,7 +252,7 @@ gp100_add_test(vendor_sysex_user_amp protocol/midi/sysex/test_vendor_sysex_user_
 gp100_add_test(usb_audio_capture protocol/usb/test_usb_audio_capture.c "${GP100_FACTORY_APPLICATION_SDRAM}")
 gp100_add_test(usb_audio_playback protocol/usb/test_usb_audio_playback.c)
 gp100_add_test(usb_audio_packet protocol/usb/test_usb_audio_packet.c)
-gp100_add_test(usb_audio_schedule protocol/usb/test_usb_audio_schedule.c "${GP100_FACTORY_APPLICATION_SDRAM}")
+gp100_add_test(usb_audio_rate protocol/usb/test_usb_audio_rate.c)
 gp100_add_test(usb_descriptors protocol/usb/test_usb_descriptors.c "${GP100_FACTORY_APPLICATION_SDRAM}")
 gp100_add_test(usb_device_state protocol/usb/test_usb_device_state.c)
 gp100_add_test(usb_midi_packet protocol/usb/test_usb_midi_packet.c)
