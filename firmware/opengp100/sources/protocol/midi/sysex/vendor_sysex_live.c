@@ -759,6 +759,13 @@ static gp100_sysex_live_status_t handle_write(
             }
             return GP100_SYSEX_LIVE_RESPONSE;
         }
+        if (effect.outputs_changed) {
+            runtime->settings = effect.settings;
+            runtime->settings_dirty = true;
+            result->settings_changed = true;
+            result->outputs_changed = true;
+            return GP100_SYSEX_LIVE_RESPONSE;
+        }
         if (effect.recall_requested) {
             if (hooks == NULL || hooks->load_preset == NULL ||
                 !recall_stored_preset(

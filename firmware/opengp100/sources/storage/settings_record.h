@@ -160,6 +160,18 @@ bool gp100_settings_has_two_outputs(const gp100_settings_record_t *record);
 /* Swaps the two sets. The first switch makes the phones' set: a copy of the jacks' with the cabinets on. */
 void gp100_settings_switch_output(gp100_settings_record_t *record);
 
+/* The values of one set by number, for the Editor: 0 and 1 no cab L and R, 2 and 3 what the outputs L and R play
+ * (gp100_output_source_t), 4 balance (half dB), 5 master volume, then the 15 Global EQ values
+ * (gp100_global_eq_parameter_t). It does not matter which set plays. */
+#define GP100_SETTINGS_OUTPUT_EQ_VALUE 6u
+#define GP100_SETTINGS_OUTPUT_VALUES (GP100_SETTINGS_OUTPUT_EQ_VALUE + GP100_SYSEX_GLOBAL_PARAMETER_COUNT)
+/* A phones' set that does not exist yet reads as the one the first switch would make. */
+void gp100_settings_get_output_values(const gp100_settings_record_t *record, bool phones,
+                                      float values[GP100_SETTINGS_OUTPUT_VALUES]);
+/* Stores one value, limited to its range, and writes back what was stored. A change for the phones makes their set
+ * if there is none; the set that plays stays the same. False for an unknown value number or a value that is no number. */
+bool gp100_settings_set_output_value(gp100_settings_record_t *record, bool phones, size_t index, float *value);
+
 /* Copy the five drum settings and report whether any value changed. */
 bool gp100_settings_copy_drums(gp100_settings_record_t *target,
                                const gp100_settings_record_t *source);

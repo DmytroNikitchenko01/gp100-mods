@@ -7,6 +7,7 @@
 #include "preset_record.h"
 #include "rhythm/rhythm_engine.h"
 
+#include <math.h>
 #include <string.h>
 
 #define GLOBAL_EQ_OFFSET 0x44u
@@ -179,6 +180,22 @@ static void swap_output_sets(gp100_settings_record_t *record)
     swap_bytes(record->bytes + GLOBAL_EQ_OFFSET, record->bytes + OUTPUTS_EQ_OFFSET, GLOBAL_EQ_BYTES);
 }
 
+/* Until the first use there is no second set. It starts as a copy of the jacks', with the cabinets on: headphones
+ * without a cabinet hiss, "no cab" is for a guitar amp on the jacks. It waits until a switch. */
+static void make_phones_set(gp100_settings_record_t *record)
+{
+    if (gp100_settings_has_two_outputs(record)) {
+        return;
+    }
+    for (size_t i = 0u; i < sizeof(output_set_fields); ++i) {
+        const uint8_t field = output_set_fields[i];
+        const bool no_cab = field == GP100_SETTINGS_NO_CAB_LEFT || field == GP100_SETTINGS_NO_CAB_RIGHT;
+        write_u16_le(record->bytes + OUTPUTS_WORDS_OFFSET + i * 2u, no_cab ? 0u : read_u16_le(record->bytes + field));
+    }
+    memcpy(record->bytes + OUTPUTS_EQ_OFFSET, record->bytes + GLOBAL_EQ_OFFSET, GLOBAL_EQ_BYTES);
+    write_u16_le(record->bytes + OUTPUTS_TWO_OFFSET, 1u);
+}
+
 bool gp100_settings_phones_active(const gp100_settings_record_t *record)
 {
     return record != NULL && read_u16_le(record->bytes + OUTPUTS_PHONES_OFFSET) == 1u;
@@ -195,20 +212,71 @@ void gp100_settings_switch_output(gp100_settings_record_t *record)
         return;
     }
     const bool phones = gp100_settings_phones_active(record);
-    if (gp100_settings_has_two_outputs(record)) {
-        swap_output_sets(record);
-    } else {
-        for (size_t i = 0u; i < sizeof(output_set_fields); ++i) {
-            memcpy(record->bytes + OUTPUTS_WORDS_OFFSET + i * 2u, record->bytes + output_set_fields[i], 2u);
-        }
-        memcpy(record->bytes + OUTPUTS_EQ_OFFSET, record->bytes + GLOBAL_EQ_OFFSET, GLOBAL_EQ_BYTES);
-        /* Headphones without a cabinet hiss: "no cab" is for a guitar amp on the jacks. */
-        write_u16_le(record->bytes + GP100_SETTINGS_NO_CAB_LEFT, 0u);
-        write_u16_le(record->bytes + GP100_SETTINGS_NO_CAB_RIGHT, 0u);
-        write_u16_le(record->bytes + OUTPUTS_TWO_OFFSET, 1u);
-    }
+    make_phones_set(record);
+    swap_output_sets(record);
     write_u16_le(record->bytes + OUTPUTS_PHONES_OFFSET, phones ? 0u : 1u);
     gp100_settings_update_crc(record);
+}
+
+void gp100_settings_get_output_values(const gp100_settings_record_t *record, bool phones,
+                                      float values[GP100_SETTINGS_OUTPUT_VALUES])
+{
+    gp100_settings_record_t set = *record;
+    gp100_sysex_global_state_t equalizer;
+
+    if (gp100_settings_phones_active(&set) != phones) {
+        make_phones_set(&set);
+        swap_output_sets(&set);
+    }
+    for (size_t i = 0u; i < sizeof(output_set_fields); ++i) {
+        values[i] = (float)(int16_t)read_u16_le(set.bytes + output_set_fields[i]);
+    }
+    (void)gp100_settings_get_global_eq(&set, &equalizer);
+    memcpy(values + GP100_SETTINGS_OUTPUT_EQ_VALUE, equalizer.parameters, sizeof(equalizer.parameters));
+}
+
+bool gp100_settings_set_output_value(gp100_settings_record_t *record, bool phones, size_t index, float *value)
+{
+    static const int8_t ranges[sizeof(output_set_fields)][2] = {
+        {0, 1}, {0, 1}, {GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS},
+        {GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS},
+        {-GP100_AUDIO_BALANCE_MAX_HALF_DB, GP100_AUDIO_BALANCE_MAX_HALF_DB}, {0, 99}
+    };
+    gp100_global_eq_parameter_rule_t rule = {0.0f, 0.0f, 1.0f};
+    const bool equalizer = index >= GP100_SETTINGS_OUTPUT_EQ_VALUE;
+    const size_t parameter = index - GP100_SETTINGS_OUTPUT_EQ_VALUE;
+
+    if (index >= GP100_SETTINGS_OUTPUT_VALUES || !isfinite(*value)) {
+        return false;
+    }
+    if (equalizer) {
+        (void)gp100_global_eq_parameter_rule((gp100_global_eq_parameter_t)parameter, &rule);
+    } else {
+        rule.minimum = (float)ranges[index][0];
+        rule.maximum = (float)ranges[index][1];
+    }
+    if (*value < rule.minimum) *value = rule.minimum;
+    if (*value > rule.maximum) *value = rule.maximum;
+    if (!equalizer || parameter == GP100_GLOBAL_EQ_ENABLE) {
+        *value = floorf(*value + 0.5f);
+    }
+    const bool waiting = gp100_settings_phones_active(record) != phones;
+    if (waiting) {
+        make_phones_set(record);
+        swap_output_sets(record);
+    }
+    if (equalizer) {
+        uint32_t bits;
+        memcpy(&bits, value, sizeof(bits));
+        write_u32_le(record->bytes + GLOBAL_EQ_OFFSET + parameter * 4u, bits);
+    } else {
+        write_u16_le(record->bytes + output_set_fields[index], (uint16_t)(int16_t)*value);
+    }
+    if (waiting) {
+        swap_output_sets(record);
+    }
+    gp100_settings_update_crc(record);
+    return true;
 }
 
 bool gp100_settings_get_i16(
