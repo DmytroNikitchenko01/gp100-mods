@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QButtonGroup, QDialog, QDoubleS
 from gp100mods.editor.protocol import (EQ_BANDS, EQ_ENABLED, EQ_FLAT, EQ_HIGH_CUT, EQ_LOW_CUT, JACKS, OUT_BALANCE, OUT_LEFT, OUT_NO_CAB_LEFT,
                                        OUT_NO_CAB_RIGHT, OUT_RIGHT, OUT_VOLUME, PHONES)
 
+from .computer_sound import ComputerCard
 from .editor_widgets import Control, Knob, ListControl, Switch, SwitchControl
 from .theme import C, keyboard_focus
 from .widgets import Card, label
@@ -98,6 +99,8 @@ class OutputsDialog(QDialog):
         body.addWidget(self._levels())
         body.addWidget(self._equalizer())
         lay.addWidget(self.content)
+        self.computer = ComputerCard(page.computer)
+        lay.addWidget(self.computer)
         foot = QHBoxLayout()
         foot.addWidget(label("The pedal stores every change by itself. These settings are not part of a preset.", role="small"), 1)
         self.close_btn = QPushButton("Close")

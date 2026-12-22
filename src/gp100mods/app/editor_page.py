@@ -15,6 +15,7 @@ from gp100mods.editor.protocol import CAPTURE_PROTOCOL, LIMITS_PROTOCOL, OUTPUTS
 
 from . import effect_icons
 from .look import nav_icon
+from .computer_sound import ComputerSound
 from .theme import C, family_color
 from .add_effect_dialog import AddEffectDialog
 from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainStrip, ExpressionBox, FootswitchLine, KnobGrid,
@@ -105,6 +106,8 @@ class EditorPage(QWidget):
         self.default_limits = self.cat.default_limits
         self._pedal_config = None
         self.usb_off_ids = set()             # ids of the blocks the pedal has switched off because USB audio streams
+
+        self.computer = ComputerSound(self)  # plays the pedal's sound on this computer when the Output window says so
 
         # -- thread
         self.thread = QThread(self)
@@ -434,6 +437,8 @@ class EditorPage(QWidget):
         """The Update pedal page starts (or ends) writing to the pedal: until it is done the Editor leaves the pedal alone."""
         self.blocked = on
         if on:
+            self.computer.stop()
+        if on:
             self._disconnect.emit()
             self._say(self.UPDATING)
         elif self.isVisible() and not self.connected_ok:
@@ -475,6 +480,7 @@ class EditorPage(QWidget):
         return super().eventFilter(watched, e)
 
     def shutdown(self):
+        self.computer.stop()
         self.retry_timer.stop()
         self.power_timer.stop()
         self.state_timer.stop()

@@ -3,6 +3,18 @@
 The pedal is a USB sound card: 44.1 kHz, two channels in, two out, 24 bit. An amp program can take the guitar from it and play back
 through it, so you hear the program in the pedal's headphones.
 
+## Only listening: the pedal on the computer's headphones
+
+On Linux the app can do this by itself: **Editor > Output > This computer**. It plays what the pedal records over USB, with the effects,
+on the output chosen in the system's sound settings, together with everything else that plays there. Both recording sides must be
+**Effect** (Global > USB Audio, the default). The volume there and in the system's mixer change only the computer's side.
+
+The window shows the delay the computer adds: 22 ms on the PC we tried. A wireless headset adds
+its own delay on top, which no program can see. Without the app: `python -m gp100mods.listen`.
+
+The pedal's sound card can be used by one program at a time, so close an amp program or recorder first. On Windows the system can do the
+same: Sound settings > More sound settings > Recording > the pedal > Properties > Listen to this device (not tried with the pedal).
+
 ## Settings for the shortest delay
 
 1. **Record the dry guitar.** On the pedal: Global > USB Audio, set both recording sides to **Dry**. The guitar then leaves before the

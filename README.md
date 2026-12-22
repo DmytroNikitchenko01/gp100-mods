@@ -44,6 +44,7 @@ the original firmware it has:
 * **Knob lock.** Hold PARA in Play.
 * **Own settings for headphones:** volume, left/right balance, output sources, cabinet bypass and Global EQ, apart from those for the
   output jacks. Hold EXIT in Play to switch, or do it all from the Editor's **Output** window.
+* **Hear the pedal on the computer's headphones** (Linux): the switch **This computer** in the same window.
 * **Screen themes.** Eight color schemes to choose from when you build the firmware.
 * **A sound card with a short delay** for playing through an amp program. See [playing through a computer](docs/usb-audio.md).
 
