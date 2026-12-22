@@ -666,6 +666,11 @@ def test_backup_keeps_the_global_tempo_and_dsp_limits(monkeypatch):
     ud.write(image, ud.SETTINGS_STORE, ud.encode_settings({**settings, "balance": -7}))         # OGS6
     back = ud.decode_settings(bytes(image))
     assert back["balance"] == -7 and back["tempo"] == [1, 133] and back["dsp_limits"] == [76, 45, 1]
+    other = dict(no_cab_left=1, no_cab_right=0, output_left=0, output_right=2, balance=12, master_volume=64, is_jacks=True,
+                 global_eq={name: float(i) for i, name in enumerate(ud.EQ_FIELDS)})
+    ud.write(image, ud.SETTINGS_STORE, ud.encode_settings({**settings, "other_output": other}))       # OGS7
+    back = ud.decode_settings(bytes(image))
+    assert back["other_output"] == other and back["balance"] == 0 and back["tempo"] == [1, 133]
 
 
 @linux_only
