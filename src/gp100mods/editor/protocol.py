@@ -24,16 +24,18 @@ READ_OUTPUT, SET_OUTPUT, SELECT_OUTPUT = BASE + 0x52, BASE + 0x53, BASE + 0x54
 SAVE, SAVE_AS, RECALL = BASE + 0x60, BASE + 0x61, BASE + 0x62
 CAPTURE_LIST, CAPTURE_BEGIN, CAPTURE_DATA = BASE + 0x70, BASE + 0x71, BASE + 0x72
 CAPTURE_COMMIT, CAPTURE_DELETE = BASE + 0x73, BASE + 0x74
+READ_TUNER, SET_TUNER, READ_TUNING = BASE + 0x55, BASE + 0x56, BASE + 0x57
 CAPTURE_SLOTS, CAPTURE_PIECE = 10, 64      # user capture slots on the pedal; bytes per CAPTURE_DATA message
 CAPTURE_PROTOCOL = 6                       # the first protocol that has capture commands
 USB_AUDIO_PROTOCOL = 7                     # the first protocol that can switch the USB sound card off
 LIMITS_PROTOCOL = 8                        # the first protocol that can change the DSP limits (experiments)
 SAVED_LIMITS_PROTOCOL = 9                  # the pedal stores both limits and the USB mode
 OUTPUTS_PROTOCOL = 10                      # the first protocol with the two sets of output settings
+TUNER_PROTOCOL = 11                        # the first protocol that opens and reads the pedal's tuner
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 10         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 11         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
-                              # 9 (+ saved DSP limits) or 10 (+ output settings)
+                              # 9 (+ saved DSP limits), 10 (+ output settings) or 11 (+ tuner)
 NAME_BYTES, NAMES_MAX = 12, 8
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
 JACKS, PHONES = 0, 1
@@ -41,6 +43,11 @@ OUT_NO_CAB_LEFT, OUT_NO_CAB_RIGHT, OUT_LEFT, OUT_RIGHT, OUT_BALANCE, OUT_VOLUME 
 EQ_ENABLED, EQ_LOW_CUT, EQ_HIGH_CUT, EQ_BANDS = 6, 7, 8, 9      # from EQ_BANDS on: frequency, Q and gain of four bands
 OUTPUT_VALUES = EQ_BANDS + 4 * 3
 EQ_FLAT = {EQ_LOW_CUT: 19.0, EQ_HIGH_CUT: 20001.0, **{EQ_BANDS + 3 * band + 2: 0.0 for band in range(4)}}     # both cuts off, 0 dB
+# What SET_TUNER can set, and what the tuner plays while it is open
+TUNER_OPEN, TUNER_TUNING, TUNER_OUTPUT, TUNER_REFERENCE, TUNER_STRING = range(5)
+TUNER_MUTE, TUNER_EFFECTS, TUNER_DRY = range(3)
+TUNER_NEAREST = 0xFF                       # TUNER_STRING: no string chosen, the tuner follows the one that is played
+NOTES = ("E", "F", "F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#")
 # Valeton's own user cab commands (class 0x12 = write, 0x11 = read); payloads are raw, not nibble coded here
 CAB_RENAME, CAB_RESET, CAB_DATA = 0x12001000, 0x12001001, 0x12001002
 CAB_SLOTS, CAB_RECORD, CAB_CHUNKS, CAB_CHUNK_NIBBLES = 20, 0x1020, 295, 28
@@ -48,6 +55,11 @@ CAB_SLOTS, CAB_RECORD, CAB_CHUNKS, CAB_CHUNK_NIBBLES = 20, 0x1020, 295, 28
 STATUS_TEXT = {10: "the pedal did not accept the impulse response (try again)", 1: "bad request", 2: "this preset is not a native OpenGP100 patch", 3: "no such block",
                4: "no such parameter or bad value", 5: "the pedal does not have enough processing power for that effect in this preset. Remove or change another effect first (the limit is lower while your computer plays audio through the pedal)",
                9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "a preset holds at most 8 effects", 8: "the pedal refused it"}
+
+
+def note_name(index: int) -> tuple[str, int]:
+    """The tuner counts notes from E0 = 0: 24 -> ("E", 2), 53 -> ("A", 4)."""
+    return NOTES[index % 12], (index + 4) // 12
 
 
 class PedalError(Exception):
@@ -202,6 +214,34 @@ class Client:
     def select_output(self, which: int):
         """Let this set play."""
         self._call(SELECT_OUTPUT, WRITE, [which])
+
+    # -- the tuner (protocol 11)
+    def tuner(self) -> dict:
+        """What the pedal's tuner hears. "note" and "target" count from E0 (note_name); "cents" is from the target: the note itself
+        (chromatic) or a string of the tuning. "chosen" = the string that was chosen, None = the nearest; "tuned" = set of strings."""
+        r = self._call(READ_TUNER, READ)
+        if len(r) != 19:
+            raise PedalError(1)
+        cents, target_cents = struct.unpack("<2f", r[11:])
+        return {"open": bool(r[0]), "sounds": bool(r[1]), "note": r[2], "target": r[3], "string": r[4],
+                "chosen": None if r[5] == TUNER_NEAREST else r[5], "tuning": r[6], "output": r[7],
+                "tuned": {i for i in range(7) if r[8] >> i & 1}, "reference": r[9] | r[10] << 8,
+                "note_cents": cents, "cents": target_cents}
+
+    def set_tuner(self, what: int, value: int):
+        """TUNER_OPEN with 1 or 0, or, while it is open, one of the other TUNER_ values."""
+        self._call(SET_TUNER, WRITE, struct.pack("<BH", what, value))
+
+    def tunings(self) -> list:
+        """[(name, notes of the strings from the lowest up)]; the first one, without strings, is chromatic."""
+        out, count = [], 1
+        while len(out) < count:
+            r = self._call(READ_TUNING, READ, [len(out)])
+            if len(r) != 22 or r[2] > 7:
+                raise PedalError(1)
+            count = r[1]
+            out.append((r[10:].split(b"\0")[0].decode("ascii", "replace"), tuple(r[3:3 + r[2]])))
+        return out
 
     def set_footswitch(self, block_id: int, value: int):
         """model.FS_*: none, -, +, both, or the toe switch (only for the block the expression pedal is linked to)."""

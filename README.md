@@ -34,6 +34,7 @@ the original firmware it has:
 * **A clearer pedal UI** with colored mode tags and a built-in guide (hold GLOBAL). See [pedal-ui](docs/pedal-ui.md).
 * **Looper and drums that work together:** count-in, sync to the drums, drums that follow the loop.
 * **A new tuner** with 12 tunings: the note shows within a twentieth of a second and is exact to a quarter of a cent.
+  The Editor's **Tuner** button shows it on the computer.
 * **NAM amp captures.** Load your own `.nam` captures from the app and play them before a cabinet. See [NAM](docs/nam.md).
 * **A free signal chain.** Any effect in any position (even the same one twice), any preset in any slot.
 * **Nine new effects** (Studio Comp, Limitter, Muff, OCTB, Balls, Envelope, C-Wah2, Rotary, Psyche delay) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).

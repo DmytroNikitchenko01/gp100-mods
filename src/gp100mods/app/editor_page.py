@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
 from gp100mods.editor import model
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, LIMITS_PROTOCOL, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, LIMITS_PROTOCOL, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 
 from . import effect_icons
 from .look import nav_icon
@@ -65,6 +65,8 @@ class EditorPage(QWidget):
     _loadOutput = Signal(int)
     _setOutput = Signal(int, int, object)
     _selectOutput = Signal(int, int)
+    _tuner = Signal(int, object)
+    _loadTunings = Signal()
     _stop = Signal()
     updateRequested = Signal()              # the user wants the Update pedal page
 
@@ -72,6 +74,7 @@ class EditorPage(QWidget):
     UPDATING = "The pedal is being updated. Wait until this is finished."
     CAPTURES_TIP = "NAM captures: load your own Neural Amp Modeler captures (.nam files) onto the pedal"
     OUTPUT_TIP = "Volume, balance, cabinet and Global EQ of the output jacks and of headphones: two sets, one plays"
+    TUNER_TIP = "Tune with the pedal's own tuner, on this screen"
     TOO_OLD = "Needs the newest OpenGP100 firmware (Update pedal tab)"
 
     def __init__(self, connector=real_connector):
@@ -119,7 +122,8 @@ class EditorPage(QWidget):
                           (self._addCapture, self.worker.add_capture), (self._deleteCapture, self.worker.delete_capture),
                           (self._loadCabs, self.worker.load_cabs), (self._addCab, self.worker.add_cab), (self._renameCab, self.worker.rename_cab),
                           (self._loadOutput, self.worker.load_output), (self._setOutput, self.worker.set_output),
-                          (self._selectOutput, self.worker.select_output)):
+                          (self._selectOutput, self.worker.select_output), (self._tuner, self.worker.tuner),
+                          (self._loadTunings, self.worker.load_tunings)):
             sig.connect(slot)
         w = self.worker
         w.connected.connect(self._on_connected)
@@ -215,6 +219,11 @@ class EditorPage(QWidget):
         head.addWidget(self.title)
         head.addWidget(self.fields_row, 1)
         head.addStretch(0)                                  # keeps the pill small while the name row is hidden
+        self.tuner_btn = QPushButton("Tuner")
+        self.tuner_btn.setFixedHeight(36)
+        self.tuner_btn.clicked.connect(self._open_tuner)
+        self.tuner_btn.hide()
+        head.addWidget(self.tuner_btn)
         self.live = QLabel("")
         self.live.setObjectName("pill")
         head.addWidget(self.live)
@@ -478,6 +487,7 @@ class EditorPage(QWidget):
     def _set_connected(self, ok: bool):
         self.connected_ok = ok
         self.connect_btn.setVisible(not ok)
+        self.tuner_btn.setVisible(ok)
         self.online.setVisible(ok)
         self.footer.setVisible(ok)
         self.offline.setVisible(not ok)
@@ -513,6 +523,8 @@ class EditorPage(QWidget):
                                      else self.TOO_OLD)
         self.output_btn.setEnabled(self.protocol >= OUTPUTS_PROTOCOL)
         self.output_btn.setToolTip(self.OUTPUT_TIP if self.protocol >= OUTPUTS_PROTOCOL else self.TOO_OLD)
+        self.tuner_btn.setEnabled(self.protocol >= TUNER_PROTOCOL)
+        self.tuner_btn.setToolTip(self.TUNER_TIP if self.protocol >= TUNER_PROTOCOL else self.TOO_OLD)
         self.gear.setVisible(self.protocol >= USB_AUDIO_PROTOCOL)
         self._pedal_config = hello.get("saved_limits")
         moved = bool(self._pedal_config) and self._pedal_config[1] == USB_LIMIT_BEFORE_0_8
@@ -666,6 +678,10 @@ class EditorPage(QWidget):
     def _open_output(self):
         from .outputs_dialog import OutputsDialog
         OutputsDialog(self).exec()
+
+    def _open_tuner(self):
+        from .tuner_dialog import TunerDialog
+        TunerDialog(self).exec()
 
     def _show_output(self, status):
         """The button names the output settings that play: they change on the pedal too (hold EXIT)."""

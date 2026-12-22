@@ -76,6 +76,8 @@ class EditorWorker(QObject):
     stateLoaded = Signal(bytes, object)   # a poll: the pedal's current record and status (footswitches change it by themselves)
     diagnosticsLoaded = Signal(object)    # the pedal's own load numbers (dict), or None if this firmware cannot tell
     outputLoaded = Signal(object, int)    # Client.output() after a question or a change with this number; None = it did not work
+    tunerLoaded = Signal(object, int)     # Client.tuner() after a question or a change with this number; None = it did not work
+    tuningsLoaded = Signal(object)        # Client.tunings()
     failed = Signal(str)
 
     def __init__(self, connector=real_connector):
@@ -367,15 +369,18 @@ class EditorWorker(QObject):
         self._run(lambda: self.client.set_dsp_limits(*limits))
 
     # -- the output settings: the window numbers its questions, so it can tell which answer is older than its last change
-    def _output(self, number, change=lambda: None):
+    def _answer(self, signal, number, change, read):
         state = None
 
         def go():
             nonlocal state
             change()
-            state = self.client.output()
+            state = read(self.client)
         self._run(go)
-        self.outputLoaded.emit(state, number)
+        signal.emit(state, number)
+
+    def _output(self, number, change=lambda: None):
+        self._answer(self.outputLoaded, number, change, lambda client: client.output())
 
     @Slot(int)
     def load_output(self, number):
@@ -389,6 +394,16 @@ class EditorWorker(QObject):
     @Slot(int, int)
     def select_output(self, number, which):
         self._output(number, lambda: self.client.select_output(which))
+
+    @Slot(int, object)
+    def tuner(self, number, changes):
+        """changes: list of (protocol.TUNER_..., value), empty to only read the tuner."""
+        self._answer(self.tunerLoaded, number, lambda: [self.client.set_tuner(what, value) for what, value in changes],
+                     lambda client: client.tuner())
+
+    @Slot()
+    def load_tunings(self):
+        self._run(lambda: self.tuningsLoaded.emit(self.client.tunings()))
 
     @Slot(int)
     def recall(self, position):

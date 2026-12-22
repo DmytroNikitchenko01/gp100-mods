@@ -56,6 +56,9 @@ Press **EDIT** in the Looper or Drum screen for the **LOOP + DRUMS** menu: tempo
 The tuner shows the note, the direction to turn and a needle. Choose from 12 tunings (including Drop D, DADGAD, 7-string and bass); the footswitches pick the string. It listens to the guitar before the input level, so no setting changes what it shows.
 Press **EDIT** for tuning, string, output and reference pitch. The tuning is remembered.
 
+The **Tuner** button in the app's Editor opens the pedal's tuner and shows it on the computer, with the same settings. Closing the window
+ends the tuner; leaving the tuner on the pedal closes the window.
+
 ## Presets and outputs (GLOBAL)
 
 * **Presets:** press PARA on a preset to pick it up, turn to move it, press again to drop it. EXIT cancels.

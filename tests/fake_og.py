@@ -23,6 +23,7 @@ def make_record(name, blocks, cat=None):
 
 
 class FakeOg:
+    TUNINGS = (("Chromatic", ()), ("Standard", (24, 29, 34, 39, 43, 48)), ("Drop D", (22, 29, 34, 39, 43, 48)), ("Bass 4", (12, 17, 22, 27)))
     OUTPUT = (0, 0, 0, 0, 0, 50, 0, 19, 20001, 100, 0.71, 0, 500, 0.71, 0, 1000, 0.71, 0, 5000, 0.71, 0)
     OUTPUT_RANGES = ((0, 1), (0, 1), (0, 2), (0, 2), (-40, 40), (0, 99), (0, 1), (19, 20000), (20, 20001)) + ((20, 20000), (0.1, 10), (-20, 20)) * 4
 
@@ -39,6 +40,8 @@ class FakeOg:
         self.saved_limits = None
         self.load = None                         # (last, peak) cycles out of a budget of 1000, or None = no diagnostics
         self.outputs, self.output = [list(self.OUTPUT), None], P.JACKS       # both sets of output settings, the one that plays
+        self.tuner = {"open": 0, "sounds": 0, "note": 0, "target": 0, "string": 0, "chosen": 255, "tuning": 0, "output": 0,
+                      "tuned": 0, "reference": 440, "note_cents": 0.0, "cents": 0.0}
         self.captures = [None] * 10          # slot -> capture file bytes
         self._stage = None                   # (slot, length, bytearray)
 
@@ -148,12 +151,39 @@ class FakeOg:
         self.outputs[which][index] = float(int(value + 0.5) if index < 4 or 5 <= index <= 6 else round(value) if index == 4 else value)
         return bytes([0]) + struct.pack("<f", self.outputs[which][index])
 
+    def _tuner(self, address, raw):
+        """The tuner of protocol 11 (vendor_sysex_og_edit.c). A test plays a string by changing `self.tuner`."""
+        t = self.tuner
+        if self.protocol < P.TUNER_PROTOCOL:
+            return bytes([1])
+        if address == P.READ_TUNING:
+            name, notes = self.TUNINGS[raw[0]]
+            return bytes([0, raw[0], len(self.TUNINGS), len(notes), *notes]).ljust(11, b"\0") + name.encode().ljust(12, b"\0")
+        if address == P.READ_TUNER:
+            return bytes([0]) + struct.pack("<9BH2f", *t.values())
+        what, value = struct.unpack("<BH", raw)
+        if what == P.TUNER_OPEN:
+            t["open"] = value
+            return bytes([0])
+        strings = len(self.TUNINGS[t["tuning"]][1])
+        if not t["open"]:
+            return bytes([8])
+        if (what == P.TUNER_TUNING and value >= len(self.TUNINGS) or what == P.TUNER_OUTPUT and value > 2
+                or what == P.TUNER_REFERENCE and not 435 <= value <= 445 or what == P.TUNER_STRING and value != 255 and value >= strings):
+            return bytes([4])
+        if what == P.TUNER_TUNING:
+            t.update(sounds=0, chosen=255, tuned=0)
+        t[{P.TUNER_TUNING: "tuning", P.TUNER_OUTPUT: "output", P.TUNER_REFERENCE: "reference", P.TUNER_STRING: "chosen"}[what]] = value
+        return bytes([0])
+
     def exchange(self, address, cls, raw):
         self.calls.append((address, cls, bytes(raw)))
         if P.READ_OUTPUT <= address <= P.SELECT_OUTPUT:
             return self._output(address, bytes(raw))
         if P.CAPTURE_LIST <= address <= P.CAPTURE_DELETE:
             return self._capture(address, raw)
+        if P.READ_TUNER <= address <= P.READ_TUNING:
+            return self._tuner(address, bytes(raw))
         if address == P.HELLO:
             hello = bytes([0, self.protocol, 8, 96, 9]) + struct.pack("<H", model.RECORD_BYTES)
             if self.protocol >= P.SAVED_LIMITS_PROTOCOL:
