@@ -246,6 +246,9 @@ build that notes the DMA position at interrupt entry and the last section with i
 **Evidence:** USB code moved to ITCM (branch audit-all, "run the USB code from ITCM"): same chain, 60 s of knob moves, dozens
 of late blocks -> 0, peak 97.1 -> 83.9 %.
 
+If `audio_blocks` grows too slowly as well (3,640 instead of 4,146 in 6 s), the audio was silenced for flash writes: a settings
+change that is stored at every step. Mark it with `gp100_settings_writer_mark_dirty_at_rest`. 0.9.0, a knob turned: 33 -> 0 late.
+
 ### 2.11 "application load image overlaps factory audio"
 
 **Looks like:** the linker error `application load image overlaps factory audio`.
@@ -331,11 +334,13 @@ or `hwtest.py` do this). The repository leaves Valeton's samples and IRs out, an
 **Looks like:** `TimeoutError: The pedal did not come back on USB (0022)` from `wait_for_device` during an hwtest install;
 the kernel log shows the recovery device (84ef:0022) for about 50 s, then the app (84ef:0021) again.
 
-**Rule:** Do not install again blindly. Check what the pedal runs: `hwtest.py probe --bench-only --only F:A` and compare
-the output hash with emubench's for the new build; then fix `hw/bench/installed.json` by hand. Most likely the recovery
-finished and rebooted into the app before the updater read its last reply.
+**Rule:** Do not install again blindly. `lsusb` shows 84ef:0021 and the log ends with all packets sent: the recovery wrote the
+device record and rebooted before the updater read its last reply. Since 0.9.0 the installer knows this case
+(`pedal/official_transfer.py`, `program_recovery`); a tool from an older tree does not: check what the pedal runs
+(`hwtest.py probe --bench-only --only F:A` against emubench's hash, `edit diag`), then fix `hw/bench/installed.json` by hand.
 
-**Evidence:** 2026-12-21, build `pitch`: after the error the pedal gave the new Pitch hash; the next two installs ran clean.
+**Evidence:** 2026-12-21, build `pitch`: after the error the pedal gave the new Pitch hash; 2026-12-22, 0.9.0: `expect_ack(midi, 8`
+got ENODEV, the pedal was back as 0021 six seconds later with the new build.
 
 ### 3.9 The install dies while the pedal re-enumerates: the pedal stays in recovery
 
@@ -433,6 +438,18 @@ Python holds too is freed twice: give the pool a function (`app/workers.py`).
 the Editor's USB thread hardly runs.
 
 **Evidence:** the same page and pedal, 2026-12-22: no preset in 12 s with `qWait` (2 of 4 runs), connected with `QEventLoop`.
+
+### 4.6 A layout test passes on Linux and fails in the Windows check
+
+**Looks like:** `test_nothing_is_cut_off_in_a_small_window` or another test of widths fails only on `windows-latest`
+(`assert 738 <= 604`), and no screenshot shows anything cut off.
+
+**Rule:** Make the application in a test with `conftest.themed_app()`, never with a bare `QApplication([])`: without the app's theme
+and its bundled font the widths are those of the system's style, wider on Windows. Show the window before you measure it. `main` is
+only as good as its last `app` run on GitHub: look at both systems after a push (`gh run list -R <fork>`, reading only).
+
+**Evidence:** run 51035199526 (2026-12-22): 3 failures on Windows, 0 on Ubuntu. With the theme, two more tests failed on
+Linux too; one of them had found a real overlap (heel and toe knobs, 1 pixel).
 
 ## 5. Git, PRs and the fork
 
