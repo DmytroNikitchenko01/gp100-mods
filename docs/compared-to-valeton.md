@@ -54,7 +54,7 @@ blocks. So:
 | Four drives without DC | the asymmetric clippers shifted the zero line | -29…-33 dB → below -140 dB (render) | 0.6.0 |
 | Echoes that do not run away | Maxon AD900 Delay and Ping Pong stay stable at every feedback setting | before: up to +8.5 dBFS | 0.6.0 |
 | Knobs do what they say | Auto Wah Rate, the Sync switches of Sweep Echo, the speed of the choruses and the Demeter Tremulator, Whammy range, reverb Decay 0, 1 and 100 | | 0.6.0 |
-| NAM captures sound as they were made | the network runs at 48.1 kHz, where captures are trained, instead of 44.1, where everything sat 8 % too low; 0.58 ms more delay | seven real captures against a true 48 kHz run, largest difference in a third of an octave (those within 40 dB of the loudest): 7.4 → 0.4 dB (render) | 0.12.0 |
+| NAM captures sound as they were made | the network runs at 48.1 kHz, where captures are trained, instead of 44.1, where everything sat 8 % too low; 0.58 ms more delay | seven real captures against a true 48 kHz run, largest difference in a third of an octave (those within 40 dB of the loudest): 7.4 → 0.4 dB (render); 37 of 76 units instead of 35 (pedal) | 0.12.0 |
 | Hard picks do not crack | samples above full scale became noise after the volume pedal | | 0.5.4 |
 | Finer master volume (option) | steps that suit the ear, 20 is about as loud as the old 2 | | 0.3 |
 | Output limiter | on the final mix, with threshold and ceiling | | OpenGP100 |
@@ -75,6 +75,7 @@ The pedal has 1.45 ms for each block of 64 samples. A chain that needs longer cr
 | Effects with USB audio running (Auto) | 45 units | 65 | 0.8.0 |
 | Preset change | the screen was drawn first | the sound comes first: about 27 ms less silence | 0.6.0 |
 | Screen | 33 ms for every change | only what changed: 6 to 15 ms for the tuner | 0.8.0 |
+| Drawing for a knob step | 1.16 million instructions | 0.19 million; steps that wait are heard first and drawn once (emulator, against 0.11.0) | 0.12.0 |
 
 The second and third row compare with 0.5.4 plus the first two speed-ups (its own numbers are higher). The units are what the pedal charges an
 effect; 76 make a full chain.

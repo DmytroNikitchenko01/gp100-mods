@@ -1,7 +1,18 @@
-GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.11.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.12.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods), whose last release was 0.5.4.
+
+## New in 0.12.0
+
+* **Pitch Shifter: clean power chords and chords.** Tuned down seven semitones, the noise beside the notes of a power chord falls from -7 to
+  -26 dB, and a picked note is heard after 2 ms instead of 14. Presets with Pitch Shifter sound different; the power it needs stays the same.
+* **NAM captures sound as they were made.** The pedal now runs them at 48 kHz, the rate they are trained at, instead of 44.1, where
+  everything in them sat 8 % too low. They need no new conversion, but 37 units of power instead of 35: a preset that was full with NAM
+  may need a lighter effect.
+* **The pedal's screen keeps up with fast knobs:** it draws with a fifth of the work, and a quickly turned knob is heard before it is drawn.
+* **Delete a preset** with a right click in the Editor's list.
+* **The effect groups are in the order of a signal chain:** Dynamics, Wah, Pitch, Drive, Amp, Cabinet and so on.
 
 ## New in 0.11.0
 
