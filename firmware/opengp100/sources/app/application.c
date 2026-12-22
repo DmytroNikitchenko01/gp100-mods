@@ -93,6 +93,8 @@ static bool s_displayRetryPending;
 static uint32_t s_displayFailedAtMs;
 static bool s_renderDeferred;
 static uint32_t s_renderDeferredAtMs;
+static bool s_renderHeld;            /* a control event's redraw waits until the queued events are handled */
+static uint32_t s_renderHeldAtMs;
 static gp100_analog_control_t s_analogControl;
 static gp100_event_router_t s_eventRouter;
 static volatile uint16_t s_expressionValue;
@@ -1191,6 +1193,7 @@ bool GP100_ApplicationRender(void)
     {
         return false;
     }
+    s_renderHeld = false;
     /* A preset change fades the output out, then GP100_AudioBindingService prepares the new chain while it is
      * silent. A full frame takes at least 32.8 ms on the 10 MHz panel bus (40,960 bytes, blocking; a preset
      * changes most of it): drawn first,
@@ -1951,6 +1954,28 @@ static bool GP100_ApplicationPreviewPending(void)
            s_runtime.ui.patch_editor.preview_pending;
 }
 
+/* A redraw blocks for up to 33 ms on the panel bus. A knob turned fast makes events faster than that: drawn one by one,
+ * each new value was heard only after the pictures of all the values before it. So while more events wait, handle them
+ * first (their sound included) and draw the last state once; at the latest after 100 ms, so the screen keeps moving. */
+static void GP100_ApplicationRenderAfterEvents(void)
+{
+    if (GP100_ControlInputPending())
+    {
+        const uint32_t now = g_gp100_board_state.milliseconds;
+
+        if (!s_renderHeld)
+        {
+            s_renderHeld = true;
+            s_renderHeldAtMs = now;
+        }
+        if ((uint32_t)(now - s_renderHeldAtMs) < GP100_RENDER_DEFER_MAX_MS)
+        {
+            return;
+        }
+    }
+    (void)GP100_ApplicationRender();
+}
+
 static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
 {
     gp100_firmware_runtime_result_t result;
@@ -2044,7 +2069,7 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     if ((result.live.ui_updates & GP100_UI_UPDATE_REDRAW) != 0u &&
         s_status.display_initialized)
     {
-        (void)GP100_ApplicationRender();
+        GP100_ApplicationRenderAfterEvents();
     }
     {
         gp100_ui_control_event_t touched;
@@ -2395,6 +2420,10 @@ bool GP100_ApplicationService(void)
     {
         sawEvent = true;
         (void)GP100_ApplicationHandleEvent(&event);
+    }
+    if (s_renderHeld)
+    {
+        (void)GP100_ApplicationRender();
     }
     if (s_status.analog_running &&
         s_runtime.ui.mode == GP100_UI_MODE_HARDWARE_TEST)
