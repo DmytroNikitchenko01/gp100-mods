@@ -312,7 +312,9 @@ your own (`pactl load-module module-null-sink sink_name=NAME`, `PULSE_SINK=NAME`
 **Do:** `node tests/band_check.js song.atex` renders with alphaTab's synthesizer in a second. Then play in the real page into a null sink and record its
 monitor (`parec`): bands, left/right correlation, holes. Both must agree.
 
-**Evidence:** 2026-12-23: the offline render was right, the app played the old sound: the web engine runs at 48000 Hz and the code only took 44100.
+**Evidence:** 2026-12-23: the offline render was right, the app played the old sound: the web engine runs at 48000 Hz and the code only took 44100. For the balance compare
+third-octave levels with openly licensed recordings of the style (archive.org, netlabels): it showed guitars 16 dB over the bass at once. A sample file
+that loads as nothing: alphaTab does not skip the padding byte of an odd chunk.
 
 ## 4. Git and PRs
 

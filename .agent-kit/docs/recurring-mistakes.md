@@ -522,6 +522,16 @@ object, its slot is silently never called (`DelayText` in `app/volume.py`, the s
 
 **Evidence:** 2026-12-22, `app/practice_page.py`, found by the user; `test_a_note_that_arrives_after_the_quiz_hurts_nobody` crashes the old code.
 
+### 4.11 The start hangs, or the window flashes, while pages load
+
+**Looks like:** the start picture stays for ever in one run of several; or the window closes and opens again at the first visit of Tabs.
+
+**Rule:** Wait for a page with `QCoreApplication.processEvents()` and a short sleep, against a deadline of your own:
+`processEvents(WaitForMoreEvents, ms)` can sleep on without an event. Create the first `QWebEngineView` before the window is shown: Qt makes a shown
+window anew for it.
+
+**Evidence:** `app/main.py` `_wait_for`, `MainWindow.prepare` (2026-12-23): one run hung for 60 s before; 6 of 6 starts in 4.4-4.5 s after.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity
