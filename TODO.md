@@ -44,11 +44,6 @@ there.
 * **How:** `sources/audio/effects/modulation/rotary.c:243` adds both inputs; use half the sum and check the output gain. Old presets get quieter.
 * **Proof:** `render.py`, level on and off within 1 dB.
 
-### T10 Pitch Shifter better on chords ❓ S
-* **Why:** a chord's common period is longer than the search looks.
-* **How:** `GP100_PITCH_LAG_SPAN` 704 → 1100 in `sources/audio/effects/pitch/pitch_shifter.h` (Pitch Bend already has 1100).
-* **Proof:** `pitchlab.py` on chords against now; the delay to the first sound must not grow; the charge stays 5 or is measured again.
-
 ### T11 Multi-Tap Echo: is its first echo right? ❓ S
 * **Why:** the first echo comes at a quarter of Time.
 * **How:** first find out whether Valeton's firmware does the same (their manual, a recording). Only then touch
