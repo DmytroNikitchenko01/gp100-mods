@@ -25,6 +25,7 @@ from .workers import Job
 _ARGV: list = []
 SHOW_STOCK_MODS = False        # the "Original firmware + mods" page (pages.StockPage) is hidden; True brings it back
 STOCK_PAGE = 1
+UPDATE_PAGE, EDITOR_PAGE = 2, 3
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 
 
@@ -120,11 +121,12 @@ class MainWindow(QMainWindow):
         self.stock = StockPage(self.settings, lambda: self.valeton_parts)
         self.update_page = UpdatePage(self.settings, lambda: self.valeton_parts,
                                       lambda: valeton.cache_file(self.valeton_dir, self.profile))
-        self.update_page.busyChanged.connect(lambda busy: self.change.setEnabled(not busy))
+        self.update_page.busyChanged.connect(self._pedal_busy)
         self.stack.addWidget(self.og)
         self.stack.addWidget(self.stock)
         self.stack.addWidget(self.update_page)
         self.editor_page = EditorPage()
+        self.editor_page.updateRequested.connect(lambda: self.show_page(UPDATE_PAGE))
         self.stack.addWidget(self.editor_page)
         cv.addWidget(self.stack, 1)
         outer.addWidget(content, 1)
@@ -148,6 +150,14 @@ class MainWindow(QMainWindow):
         if tag:
             self.update_link.setText(f" {tag} available")
             self.update_link.show()
+
+    def _pedal_busy(self, busy: bool):
+        """While the pedal is being written nothing else may talk to it, and the Editor would explain its state wrongly."""
+        self.change.setEnabled(not busy)
+        editor = self.nav_buttons[EDITOR_PAGE]
+        editor.setEnabled(not busy)
+        editor.setToolTip("Wait until the pedal update is finished" if busy else "")
+        self.editor_page.set_blocked(busy)
 
     def show_page(self, i):
         hidden = i == STOCK_PAGE and not SHOW_STOCK_MODS     # also a page remembered from an older version
