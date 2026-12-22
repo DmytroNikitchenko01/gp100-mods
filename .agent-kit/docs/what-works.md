@@ -248,7 +248,8 @@ times in one build, with the sound running (`panelstress.py`, `hw_bench.c`).
 unsaved, turns knobs, fills the chain, adds USB audio with `usbloop.py`, reads `nam_peak`, and takes the capture away again. A unit is
 10,000 cycles, a block 87.07 units. Measure before you raise the charge.
 
-**Evidence:** 2026-12-22, 48 kHz: 39 units estimated from the emulator's instructions, 33.5 measured; the charge stayed 35.
+**Evidence:** 2026-12-22, 48 kHz: 39 units estimated from the emulator's instructions; measured 33.5, with USB audio 36.1: charged 37.
+`stress.py 65 usb` beside it plays random full chains; it found the one late block that 35 allowed.
 
 ## 3. App and tests
 
