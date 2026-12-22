@@ -48,7 +48,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | What | Command | Time |
 |---|---|---|
 | set up | `python3 -m venv .venv && .venv/bin/pip install -e ".[app,tabs,dev]"` | |
-| Python tests | `.venv/bin/pytest -q` (818 pass, 5 skip with `GP100_V21_FILE` set; the skipped need `GP100_FW_LIB`: README) | 3 min; about 1 min as 6 processes with a part of the files each and a `--basetemp` of their own |
+| Python tests | `.venv/bin/pytest -q` (821 pass, 5 skip with `GP100_V21_FILE` set; the skipped need `GP100_FW_LIB`: README) | 3 min; about 1 min as 6 processes with a part of the files each and a `--basetemp` of their own |
 | the app | `.venv/bin/python -m gp100mods.app` | |
 | CLI | `.venv/bin/python -m gp100mods --help` (`info`, `opengp100-build`, `firmware-add`, `pedal`, `edit` ...) | |
 | C host tests | `make -C firmware/opengp100/sources host-check REFERENCE_FLASH=<dump>`: what-works §1.3 | |

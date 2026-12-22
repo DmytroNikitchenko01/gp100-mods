@@ -305,6 +305,15 @@ your own (`pactl load-module module-null-sink sink_name=NAME`, `PULSE_SINK=NAME`
 
 **Evidence:** 2026-12-22: 31 of 31 notes right at 100 % and at 60 % speed, attacks within 9 ms, common delay 38 ms.
 
+### 3.6 Measure the sound of the tabs in the app itself, not only beside it
+
+**Use when:** `data/alphatab/band.js`, the sound font or the volume of the tabs changes.
+
+**Do:** `node tests/band_check.js song.atex` renders with alphaTab's synthesizer in a second. Then play in the real page into a null sink and record its
+monitor (`parec`): bands, left/right correlation, holes. Both must agree.
+
+**Evidence:** 2026-12-23: the offline render was right, the app played the old sound: the web engine runs at 48000 Hz and the code only took 44100.
+
 ## 4. Git and PRs
 
 ### 4.1 Re-author a branch before pushing
