@@ -6,6 +6,7 @@
 #define SETTINGS_STORE_SLOT_COUNT \
     (GP100_SETTINGS_STORE_BYTES / GP100_SETTINGS_STORE_SLOT_BYTES)
 #define SETTINGS_WRITE_DELAY_TICKS 10u
+#define SETTINGS_WRITE_REST_TICKS 500u
 
 _Static_assert(GP100_SETTINGS_TEMPO_RECORD_SIZE <= GP100_FLASH_PAGE_SIZE,
     "One page must fit the settings payload");
@@ -141,13 +142,18 @@ void gp100_settings_writer_mark_dirty(gp100_settings_writer_t *writer)
     writer->dirty_countdown = SETTINGS_WRITE_DELAY_TICKS;
 }
 
+void gp100_settings_writer_mark_dirty_at_rest(gp100_settings_writer_t *writer)
+{
+    writer->dirty_countdown = SETTINGS_WRITE_REST_TICKS;
+}
+
 gp100_settings_writer_result_t gp100_settings_writer_service(
     gp100_settings_writer_t *writer, gp100_settings_record_t *record,
     const uint8_t *region, const gp100_flash_update_hooks_t *hooks)
 {
     if (writer == NULL || record == NULL || region == NULL || hooks == NULL ||
         hooks->read == NULL || hooks->erase_sector == NULL ||
-        hooks->program_page == NULL || writer->dirty_countdown > SETTINGS_WRITE_DELAY_TICKS) {
+        hooks->program_page == NULL || writer->dirty_countdown > SETTINGS_WRITE_REST_TICKS) {
         return GP100_SETTINGS_WRITER_INVALID;
     }
     if (writer->dirty_countdown == 0u) {

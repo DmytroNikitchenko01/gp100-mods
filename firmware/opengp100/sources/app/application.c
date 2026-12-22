@@ -1792,7 +1792,7 @@ static bool GP100_ApplicationSaveCalibration(void)
     return true;
 }
 
-static void GP100_ApplicationQueueSettings(void)
+static void GP100_ApplicationQueueSettings(bool presetLoaded)
 {
     gp100_settings_record_t next = GP100_SettingsForStorage();
 
@@ -1801,7 +1801,14 @@ static void GP100_ApplicationQueueSettings(void)
     if (!gp100_settings_equal(&next, &s_settingsToSave))
     {
         s_settingsToSave = next;
-        gp100_settings_writer_mark_dirty(&s_settingsWriter);
+        if (presetLoaded)
+        {
+            gp100_settings_writer_mark_dirty(&s_settingsWriter);
+        }
+        else
+        {
+            gp100_settings_writer_mark_dirty_at_rest(&s_settingsWriter);
+        }
     }
 }
 
@@ -1982,7 +1989,7 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     }
     if (result.settings_changed)
     {
-        GP100_ApplicationQueueSettings();
+        GP100_ApplicationQueueSettings(result.live.preset_loaded);
     }
     if (!GP100_ApplicationSyncAudio(result.live.preset_loaded,
             (result.live.ui_updates & GP100_UI_UPDATE_PRESET) != 0u &&
@@ -2109,7 +2116,7 @@ static void GP100_ApplicationApplyMidiResult(
     if ((updates & GP100_UI_UPDATE_SETTINGS) != 0u ||
         result->settings_changed)
     {
-        GP100_ApplicationQueueSettings();
+        GP100_ApplicationQueueSettings((updates & GP100_UI_UPDATE_PRESET_LOAD) != 0u);
     }
     if (!GP100_ApplicationSyncAudio((updates & GP100_UI_UPDATE_PRESET_LOAD) != 0u,
                                     (updates & GP100_UI_UPDATE_PRESET) != 0u))
