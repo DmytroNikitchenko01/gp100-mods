@@ -300,6 +300,57 @@ def test_opengp100_fine_master_checkbox_sets_the_flag(qapp, tmp_path, dialogs, m
     w.close()
 
 
+def test_screen_theme_is_kept_and_shows_its_screens(qapp, tmp_path):
+    from gp100mods import screen_themes
+    w = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "v")
+    w.settings.clear()
+    card = w.og.theme_card
+    card.set_theme(screen_themes.DEFAULT)
+    assert card.isVisibleTo(w.og) and list(card.buttons) == [t.id for t in screen_themes.THEMES]
+    assert all(not b.icon().isNull() for b in card.buttons.values())
+    before = card.screens[0].pixmap().toImage()
+    w.resize(w.minimumSize())
+    w.show_page(0)
+    w.show()
+    qapp.processEvents()
+    assert card.width() <= card.parentWidget().parentWidget().width()       # nothing is cut off in the smallest window
+    card.buttons["ocean"].click()
+    assert card.theme() == "ocean" and sum(b.isChecked() for b in card.buttons.values()) == 1
+    assert all(not s.pixmap().isNull() for s in card.screens) and card.screens[0].pixmap().toImage() != before
+    w.close()
+    again = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "v")
+    assert again.og.theme_card.theme() == "ocean"
+    again.settings.setValue("options/screen_theme", "from a newer app")
+    again.close()
+    third = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "v")
+    assert third.og.theme_card.theme() == screen_themes.DEFAULT
+    third.settings.clear()
+    third.close()
+
+
+@needs_official
+def test_screen_theme_is_written_into_the_update_file(qapp, tmp_path, dialogs, monkeypatch):
+    """The chosen colors are in the file; the usual look leaves the block empty; the switches are not touched by it."""
+    from gp100mods import features, screen_themes, update_file as U
+    w = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "vreal")
+    w.settings.clear()
+    w.set_valeton(V21_FILE)
+    w.show_page(0)
+    default_ready(w)
+    flags = set()
+    for theme in ("violet", screen_themes.DEFAULT):
+        w.og.theme_card.set_theme(theme)
+        out = tmp_path / f"{theme}.bin"
+        save_to(monkeypatch, out)
+        w.og.generate_file()
+        sec0 = U.section0_of(out.read_bytes())
+        assert (screen_themes.read_block(features.read_theme(sec0)) or screen_themes.DEFAULT) == theme
+        flags.add(features.read(sec0))
+    assert len(flags) == 1
+    w.settings.clear()
+    w.close()
+
+
 @needs_official
 def test_opengp100_live_preview_checkbox_sets_the_flag(qapp, tmp_path, dialogs, monkeypatch):
     """The preview is on by default (flag clear); unticking the box sets flag bit 2 (NO_LIVE_PREVIEW) and leaves the other flags alone."""
