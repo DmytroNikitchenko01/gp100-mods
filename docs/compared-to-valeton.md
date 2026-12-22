@@ -143,6 +143,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Backup | presets, settings, cabinets, amps and calibration in one file | 0.3.3 |
 | The Global menu on the computer | recording dry or with effects, levels, footswitches, tempo, limiter: changed at once, kept by the pedal | 0.13.0 |
 | Play along to tabs | Guitar Pro and MusicXML: notes and tab, all instruments, any speed, a part repeated | 0.13.0 |
+| Volumes always at hand | guitar and music, on every page; and how long a note takes from the string to the computer's output | 0.13.0 |
 | Marks your playing | tells right, wrong, missed, early and late notes and chords, and says so when it could not hear them. On 144 made-up performances: no right note called wrong, no wrong note called right | 0.13.0 |
 | Fretboard, scales, chords | for 4 to 9 strings and any tuning, also what you play now | 0.13.0 |
 | Exercises | computed for your tuning, with metronome, marks and a record of your progress | 0.13.0 |

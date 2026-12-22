@@ -65,6 +65,7 @@ class Session(QObject):
         self.timer.timeout.connect(self._look)
         self._started.connect(self._begin)
         studio.listeningChanged.connect(self._listening)
+        studio.volumeChanged.connect(self._volume)
 
     # ---- the clock
     def position(self) -> float | None:
@@ -94,6 +95,10 @@ class Session(QObject):
             self.player.start()
             self.player.add(plan.sound, self._started.emit)
         self.timer.start()
+
+    def _volume(self):
+        if self.player:
+            self.player.gain = self.studio.volume()
 
     def _player_failed(self, text):
         try:

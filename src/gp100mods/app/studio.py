@@ -41,6 +41,7 @@ class Studio(QObject):
     heard = Signal(object)                 # pitch.Heard, about 86 times a second while listening
     listeningChanged = Signal()
     historyChanged = Signal()
+    volumeChanged = Signal()
     practise = Signal(str, str)            # exercise id, root: another page asks the Practice page to open it
     showScale = Signal(str, str)           # scale id, root: the same for the Fretboard page
 
@@ -165,8 +166,18 @@ class Studio(QObject):
             player.stop()
 
     @staticmethod
-    def volume() -> float:
-        return (app_settings().value("practice/volume", 70, int) / 100) ** 2
+    def percent() -> int:
+        return max(0, min(100, app_settings().value("practice/volume", 40, int)))
+
+    def volume(self) -> float:
+        return (self.percent() / 100) ** 2
+
+    def set_volume(self, percent: int):
+        """At once, also for what plays now."""
+        app_settings().setValue("practice/volume", percent)
+        if getattr(self, "_player", None) is not None:
+            self._player.gain = self.volume()
+        self.volumeChanged.emit()
 
     # ---- what was practised: a line for every session, so that nothing old is ever rewritten
     def _read_history(self) -> list:

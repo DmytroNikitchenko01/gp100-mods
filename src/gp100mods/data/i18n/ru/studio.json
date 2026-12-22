@@ -433,5 +433,17 @@
  "This is not a link to Songsterr.": "Это не ссылка на Songsterr.",
  "Paste a link or type a name first.": "Сначала вставьте ссылку или введите название.",
  "The browser did not open.": "Браузер не открылся.",
- "Waiting for the Guitar Pro file in {folder}…": "Жду файл Guitar Pro в папке {folder}…"
+ "Waiting for the Guitar Pro file in {folder}…": "Жду файл Guitar Pro в папке {folder}…",
+ "Music": "Музыка",
+ "Hear the pedal on this computer: on or off": "Слышать педаль на этом компьютере: вкл или выкл",
+ "Volume of the guitar on this computer": "Громкость гитары на этом компьютере",
+ "Volume of tabs, metronome and examples": "Громкость табов, метронома и примеров",
+ "String to sound: about {ms} ms": "От струны до звука: около {ms} мс",
+ "From the string to this computer's output: about {pedal} ms in the pedal and the cable (computed) and {here} ms in this computer (as its sound system reports it). Wireless headphones add their own delay, which no program can see.": "От струны до выхода компьютера: около {pedal} мс в педали и кабеле (по расчёту) и {here} мс в компьютере (по данным его звуковой системы). Беспроводные наушники добавляют свою задержку, её программа не видит.",
+ "Other sounds…": "Другие звуки…",
+ "Play the songs with a sound font of your own (.sf2 or .sf3)": "Играть песни своим набором звуков (.sf2 или .sf3)",
+ "The usual ones": "Обычные",
+ "Sounds: {name}": "Звуки: {name}",
+ "Sound fonts": "Наборы звуков",
+ "This is not a sound font (.sf2 or .sf3) of at most 200 MB.": "Это не набор звуков (.sf2 или .sf3) размером до 200 МБ."
 }

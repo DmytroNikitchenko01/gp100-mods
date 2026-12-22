@@ -17,6 +17,7 @@ from gp100mods.i18n import tr, trn
 from . import effect_icons
 from .look import nav_icon
 from .computer_sound import ComputerSound
+from .volume import DelayText
 from . import theme
 from .theme import C, family_color
 from .add_effect_dialog import AddEffectDialog
@@ -254,6 +255,9 @@ class EditorPage(QWidget):
         line.setSpacing(10)
         self.message = label("", role="small")
         line.addWidget(self.message, 1)
+        self.delay = label("", role="small", wrap=False)
+        self.delay_text = DelayText(self.delay, self.computer)
+        line.addWidget(self.delay)
         self.undo_text = label("", role="small", wrap=False)
         line.addWidget(self.undo_text)
         self.undo_btn = QPushButton(tr("Undo"))

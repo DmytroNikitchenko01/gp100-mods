@@ -33,6 +33,7 @@ const tab = {
         if (api.score) api.render();
     },
     bytes: b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0)),
+    font(b64) { api.stop(); if (!api.loadSoundFont(tab.bytes(b64), false)) tell('error', 'sound'); },
     load(b64) { targets = {}; marks = []; section = null; api.stop(); if (!api.load(tab.bytes(b64), [0])) tell('error', 'format'); },
     about: s => ({ title: s.title, artist: s.artist, tempo: s.tempo, bars: s.masterBars.length, tracks: s.tracks.map(t => {
         const staff = t.staves[0];

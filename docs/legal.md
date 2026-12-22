@@ -39,5 +39,5 @@ licence texts are in `firmware/opengp100/sources/audio/effects/nam/NOTICE-NAM.md
 (`src/gp100mods/data/NOTICE-NAM.md`). Anyone distributing the firmware or the app must keep it.
 
 **Tab player (committed, `src/gp100mods/data/alphatab/`):** alphaTab 1.9.0 (MPL-2.0, Daniel Kuschny and contributors; source:
-https://github.com/CoderLine/alphaTab), the music font Bravura (SIL Open Font License 1.1, Steinberg) and the Sonivox sound font (Apache-2.0, see its licence
-file), all unmodified. Anyone distributing the app must keep the `LICENSE-*.txt` files with them. `index.html`, `page.css` and `page.js` are ours.
+https://github.com/CoderLine/alphaTab), the music font Bravura (SIL Open Font License 1.1, Steinberg), both unmodified, and the sound font
+GeneralUser GS 2.0.3 by S. Christian Collins (free to use and change in software; packed smaller by `tools/soundfont_sf3.py`). Anyone distributing the app must keep the `LICENSE-*.txt` files with them. `index.html`, `page.css` and `page.js` are ours.

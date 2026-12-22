@@ -29,6 +29,7 @@ FROM_LISTEN = (
 class ComputerSound(QObject):
     """Off when the app starts: nobody wants to be surprised by a loud guitar."""
     changed = Signal()
+    volumeChanged = Signal()
     starting = Signal()                                      # the pedal's sound card must be free now
     POSSIBLE = sys.platform.startswith("linux")
 
@@ -38,7 +39,7 @@ class ComputerSound(QObject):
         self.process, self.state, self.error, self.sides = None, {}, "", "both"
         self._room = tempfile.TemporaryDirectory(prefix="gp100-", ignore_cleanup_errors=True)
         self.tap = str(Path(self._room.name) / "tap")        # here the process hands on what it records (audio.SharedRecorder)
-        self.volume = max(0, min(100, app_settings().value(VOLUME, 70, type=int)))
+        self.volume = max(0, min(100, app_settings().value(VOLUME, 40, type=int)))
 
     @staticmethod
     def _command() -> list:
@@ -87,6 +88,7 @@ class ComputerSound(QObject):
     def set_volume(self, percent: int):
         self.volume = percent
         app_settings().setValue(VOLUME, percent)
+        self.volumeChanged.emit()
         if self.on:
             self.process.write(f"volume {self.gain()}\n".encode())
 
@@ -150,6 +152,7 @@ class ComputerCard(Card):
         self.slider.setToolTip(tr("Volume on this computer only"))
         self.slider.setValue(sound.volume)
         self.slider.valueChanged.connect(sound.set_volume)
+        sound.volumeChanged.connect(lambda: self.slider.setValue(sound.volume))
         row.addWidget(label(tr("Volume"), role="small", wrap=False))
         row.addWidget(self.slider)
         self.body.addLayout(row)

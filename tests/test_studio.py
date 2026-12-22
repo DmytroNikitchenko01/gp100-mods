@@ -280,7 +280,7 @@ def test_without_the_web_engine_the_page_offers_it(studio, tmp_path, monkeypatch
 
 def test_the_bundled_player_is_complete():
     from gp100mods.app import tab_view
-    for name in (*tab_view.FILES, "sonivox.sf3", "LICENSE-alphaTab.txt", "LICENSE-Bravura.txt", "LICENSE-sonivox.txt"):
+    for name in (*tab_view.FILES, "GeneralUser-GS.sf3", "LICENSE-alphaTab.txt", "LICENSE-Bravura.txt", "LICENSE-GeneralUser-GS.txt"):
         assert (tab_view.DIR / name).stat().st_size > 100
     page = (tab_view.DIR / "index.html").read_text()
     assert "http" not in page.replace("http-equiv", "") and "default-src 'self'" in page
@@ -452,3 +452,45 @@ def test_a_downloaded_tab_opens_by_itself(studio, tmp_path, monkeypatch):
     assert not page.songs.all                                        # it still grew
     fetch.downloads.look()
     assert [s["title"] for s in page.songs.all.values()] == ["Blind"] and not fetch.downloads.timer.isActive() and new.exists()
+
+
+# ---- volumes and the delay
+def test_the_volumes_in_the_sidebar_work_at_once(tmp_path, card):
+    import sys
+    from PySide6.QtCore import QObject
+    from gp100mods.app.computer_sound import ComputerCard, ComputerSound
+    from gp100mods.app.session import Plan, Session
+    from gp100mods.app.studio import Studio
+    from gp100mods.app.volume import PEDAL_MS, DelayText, VolumePanel
+    from gp100mods.app.widgets import label
+    import types
+    themed_app()
+
+    class Window(QObject):
+        editor_page = types.SimpleNamespace(computer=ComputerSound(command=[sys.executable, "-c", """
+import sys, json
+print(json.dumps({"playing": True, "delay_ms": 20.4}), flush=True)
+sys.stdin.read()"""]))
+    window = Window()
+    computer = window.editor_page.computer
+    computer.POSSIBLE = True
+    s = Studio(window, tmp_path, card.Recorder, card.Player)
+    panel, other, text = VolumePanel(s), ComputerCard(computer), label("")
+    DelayText(text, computer)
+    assert panel.music.value() == 40 and panel.guitar.value() == 40 and text.isHidden()           # careful with ears at the start
+    session = Session(s, marking=False)
+    session.start(Plan([], 5, 0, np.zeros(44100, np.float32)))
+    s.play(np.zeros(100, np.float32))
+    panel.music.setValue(50)
+    assert session.player.gain == s._player.gain == .25
+    session.stop()
+    panel.guitar.setValue(30)
+    assert computer.volume == 30 and other.slider.value() == 30
+    other.slider.setValue(60)
+    assert panel.guitar.value() == 60
+    panel.guitar_btn.click()
+    wait(lambda: not text.isHidden())
+    assert f"{20 + PEDAL_MS} ms" in text.text() and panel.guitar_btn.isChecked()
+    panel.guitar_btn.click()
+    assert text.isHidden() and not computer.on
+    s.close()

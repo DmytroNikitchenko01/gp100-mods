@@ -23,6 +23,7 @@ from .errors import ErrorReporter
 from .look import app_icon, help_button, nav_icon, update_icon
 from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
+from .volume import VolumePanel
 from .studio import TAB_FILES, Studio
 from .update_page import UpdatePage
 from .widgets import Card, app_settings, label
@@ -103,6 +104,8 @@ class MainWindow(QMainWindow):
         self.editor_page.updateRequested.connect(lambda: self.show_page(UPDATE_PAGE))
         self.stack.addWidget(self.editor_page)
         self.studio = Studio(self)
+        self.volumes = VolumePanel(self.studio)
+        self.volume_place.addWidget(self.volumes)
         self.made = {}                                      # page number -> page, for the pages that are built when they are first shown
         for _ in range(FRETBOARD_PAGE, PAGE_COUNT):
             self.stack.addWidget(QWidget())
@@ -164,6 +167,9 @@ class MainWindow(QMainWindow):
         add(FRETBOARD_PAGE, tr("Fretboard"), "fretboard")
         add(THEORY_PAGE, tr("Scales & chords"), "theory")
         add(PROGRESS_PAGE, tr("My progress"), "progress")
+        sv.addStretch(1)
+        self.volume_place = QVBoxLayout()                  # the panel needs what is made later
+        sv.addLayout(self.volume_place)
         sv.addStretch(1)
         add(PEDAL_PAGE, tr("Pedal settings"), "pedal")
         self.firmware_btn = add(None, tr("Firmware"), "build")

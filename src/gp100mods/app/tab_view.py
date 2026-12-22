@@ -17,9 +17,11 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from .theme import C, changed
+from .widgets import app_settings
 
 DIR = Path(__file__).resolve().parent.parent / "data" / "alphatab"
 SCHEME = b"gp100"
+SOUND = "tabs/sound_file"
 FILES = {"index.html": "text/html", "page.css": "text/css", "page.js": "text/javascript", "alphaTab.min.js": "text/javascript",
          "Bravura.woff2": "font/woff2"}
 
@@ -42,6 +44,19 @@ def prepare():
     scheme.setSyntax(QWebEngineUrlScheme.Syntax.Host)
     scheme.setFlags(QWebEngineUrlScheme.Flag.SecureScheme | QWebEngineUrlScheme.Flag.CorsEnabled)
     QWebEngineUrlScheme.registerScheme(scheme)
+
+
+def sound_file() -> Path:
+    """The instruments: the player's own sound font, or the one that comes with the app."""
+    own = app_settings().value(SOUND, "", str)
+    return Path(own) if own and Path(own).is_file() else DIR / "GeneralUser-GS.sf3"
+
+
+def _coded(path: Path) -> str:
+    try:
+        return base64.b64encode(path.read_bytes()).decode()
+    except OSError:
+        return base64.b64encode((DIR / "GeneralUser-GS.sf3").read_bytes()).decode()
 
 
 class _Bridge(QObject):
@@ -113,13 +128,17 @@ class TabView(QWidget):
 
     def _arrived(self, kind, data):
         if kind == "page":
-            font = base64.b64encode((DIR / "sonivox.sf3").read_bytes()).decode()
+            font = _coded(sound_file())
             self.page.runJavaScript(f"tab.start({json.dumps(self._colors())}, '{font}')")
             self.ready = True
             calls, self._calls = self._calls, []
             for c in calls:
                 self.page.runJavaScript(c)
         self.event.emit(kind, data)
+
+    def use_sound(self):
+        """After `SOUND` was changed."""
+        self.call("font", _coded(sound_file()))
 
     def _recolor(self):
         self.page.setBackgroundColor(QColor(C["card"]))

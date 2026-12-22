@@ -9,7 +9,7 @@ from gp100mods.music import exercises, fretboard, theory
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "gp100mods"
 PAGES = ("main", "studio", "session", "pedal_link", "learn_widgets", "neck", "fretboard_page", "theory_page", "practice_page", "progress_page",
-         "pedal_page", "app_settings_page", "tabs_page", "tab_view")
+         "pedal_page", "app_settings_page", "tabs_page", "tab_view", "volume")
 
 
 def used() -> dict:

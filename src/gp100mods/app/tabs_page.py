@@ -29,6 +29,7 @@ from .workers import Job
 PACKAGE = "PySide6-Addons"
 SIGNS = {score.MISSED: "×", score.WRONG: "×", score.UNSURE: "?"}
 BIGGEST_FILE = 30 * 2 ** 20
+BIGGEST_SOUND = 200 * 2 ** 20
 
 
 class Songs:
@@ -365,8 +366,39 @@ class Mixer(QDialog):
             self.rows.append((mute, solo, volume))
         grid.setColumnStretch(0, 1)
         v.addWidget(scrolled(inner))
-        v.addWidget(button(tr("Close"), self.accept), 0, Qt.AlignRight)
-        self.resize(560, min(520, 110 + 38 * len(self.rows)))
+        row = QHBoxLayout()
+        self.sound = label("", role="small")
+        row.addWidget(self.sound, 1)
+        self.own_btn = button(tr("Other sounds…"), self._other_sounds)
+        self.own_btn.setToolTip(tr("Play the songs with a sound font of your own (.sf2 or .sf3)"))
+        row.addWidget(self.own_btn)
+        self.usual_btn = button(tr("The usual ones"), lambda: self._use(""))
+        row.addWidget(self.usual_btn)
+        row.addWidget(button(tr("Close"), self.accept))
+        v.addLayout(row)
+        self._show_sound()
+        self.resize(600, min(520, 130 + 38 * len(self.rows)))
+
+    def _show_sound(self):
+        own = tab_view.sound_file().parent != tab_view.DIR
+        self.sound.setText(tr("Sounds: {name}", name=tab_view.sound_file().stem))
+        self.usual_btn.setVisible(own)
+
+    def _other_sounds(self):
+        file, _ = QFileDialog.getOpenFileName(self, tr("Other sounds…"), "", tr("Sound fonts") + " (*.sf2 *.sf3)")
+        if not file:
+            return
+        with open(file, "rb") as f:
+            head = f.read(12)
+        if head[:4] != b"RIFF" or head[8:] != b"sfbk" or Path(file).stat().st_size > BIGGEST_SOUND:
+            QMessageBox.warning(self, tr("Other sounds…"), tr("This is not a sound font (.sf2 or .sf3) of at most 200 MB."))
+            return
+        self._use(file)
+
+    def _use(self, file):
+        app_settings().setValue(tab_view.SOUND, file)
+        self.player.view.use_sound()
+        self._show_sound()
 
     def _changed(self, i):
         mute, solo, volume = self.rows[i]
@@ -471,6 +503,7 @@ class SongPlayer(QWidget):
         self.frame.setInterval(33)
         self.frame.timeout.connect(self._show_notes)
         self.studio.instrumentChanged.connect(self._instrument_changed)
+        self.studio.volumeChanged.connect(lambda: self.view.call("options", {"volume": self.studio.volume()}))
 
     # ---- opening
     def open(self, id_, section=None, speed=None, track=None):
@@ -592,7 +625,7 @@ class SongPlayer(QWidget):
         s.setValue("tabs/count_in", self.count_in.isChecked())
         s.setValue("tabs/metronome", self.metronome.isChecked())
         self.view.call("options", {"loop": self.loop.isChecked(), "countIn": .8 if self.count_in.isChecked() else 0,
-                                   "metronome": .8 if self.metronome.isChecked() else 0, "volume": self.studio.volume() * 1.4})
+                                   "metronome": .8 if self.metronome.isChecked() else 0, "volume": self.studio.volume()})
 
     def _profile(self, _):
         app_settings().setValue("tabs/profile", self.profile.currentData())
