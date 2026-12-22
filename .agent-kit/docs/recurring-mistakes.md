@@ -361,7 +361,9 @@ the pedal received 5-10 packets less than it sent.
 
 **Rule:** Check `"realtime": 1` in the output first. Without real-time priority Linux runs the program late, its driver has
 nothing to send, and the gap looks like a bug in the pedal's buffer. Judge the firmware by the recording side, by the packet
-counters, or with `aplay`/`arecord` (large buffers).
+counters, or with `aplay`/`arecord` (large buffers). `usbfill.py` shows the fill block by block. With real-time priority and 128 x 2
+1-3 gaps still come in the first seconds; then the delay has grown to what the computer needs. A larger starting reserve does
+not avoid that (76 to 114 frames tried, 25 runs: the same end delay); 128 x 3 has no gap.
 
 **Evidence:** 2026-12-22, build `usb-1`: 2-4 restarts in 12 s without, 0-2 with real-time priority (RealtimeKit), 0 in 5 min
 of `aplay` under full load.

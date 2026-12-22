@@ -51,7 +51,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | C host tests | `make -C firmware/opengp100/sources host-check REFERENCE_FLASH=<dump>`: what-works §1.3 | |
 | effects in the emulator | `.venv/bin/python .agent-kit/tools/emubench/emubench.py NAME --ref REF \| --worktree [--vs main]` | 1 min |
 | effects on the pedal | `.venv/bin/python .agent-kit/tools/hwbench/hwtest.py NAME --ref REF \| --worktree [--vs main] [--only 0:10]` | 1-2 min |
-| USB audio: delay, dropouts | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/usbloop.py`: what-works §2.4 | 1-3 min |
+| USB audio: delay, dropouts | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/usbloop.py` (`usbfill.py`: the buffer block by block; `pwloop.py`: through PipeWire): what-works §2.4 | 1-3 min |
 | the tuner, on made-up strings | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/tunertest.py`: what-works §2.6 | 30 s |
 | one effect, every block | `.venv/bin/python .agent-kit/tools/emubench/emubench.py NAME --worktree --blocks 0:10 [--glide]`, then `profile.py`: what-works §1.6 | 1 min |
 | render / listen | `.venv/bin/python .agent-kit/tools/render/render.py build NAME --worktree`, `render.py run ...`, `pitchlab.py NAME`: what-works §1.5 | seconds |

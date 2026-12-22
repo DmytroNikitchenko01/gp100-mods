@@ -17,6 +17,9 @@ size_t gp100_hw_bench_result(uint8_t *out, size_t capacity);
 extern volatile uint8_t gp100_hw_bench_loopback;
 void gp100_hw_bench_usb(uint32_t values[8]);
 void gp100_hw_bench_tuner(uint32_t values[8]);
+void gp100_hw_bench_pins(uint32_t values[8]);
+void gp100_hw_bench_fill_select(uint8_t page, uint8_t target);
+void gp100_hw_bench_fill_page(uint32_t values[8]);
 """
 
 OG_COMMANDS = f"""    {MARK}
@@ -30,16 +33,26 @@ OG_COMMANDS = f"""    {MARK}
         return n != 0u && reply(address, out, n, response, capacity, length)
             ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
     }}
-    if (address == UINT32_C(0x4f47007a) || address == UINT32_C(0x4f47007b)) {{
+    if (address == UINT32_C(0x4f47007a) || address == UINT32_C(0x4f47007b) || address == UINT32_C(0x4f47007c) ||
+        address == UINT32_C(0x4f47007d)) {{
         /* 7a: write 0/1/2 = USB loopback (2: as dry guitar), 3 = the computer plays into the tuner; read: the USB rings and
-         * counters. 7b: read what the tuner shows. */
+         * counters. 7b: read what the tuner shows. 7c: read the pins. 7d: the fill of the USB playback buffer
+         * at every block (usbfill.py): write [page, start reserve], page 255 starts a new trace. */
         uint32_t values[8];
+        if (!is_read && address == UINT32_C(0x4f47007d)) {{
+            gp100_hw_bench_fill_select(raw_length != 0u ? raw[0] : 0u, raw_length > 1u ? raw[1] : 0u);
+            return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+        }}
         if (!is_read) {{
             gp100_hw_bench_loopback = raw_length != 0u ? raw[0] : 0u;
             return done(address, GP100_OG_EDIT_OK, response, capacity, length);
         }}
         if (address == UINT32_C(0x4f47007b)) {{
             gp100_hw_bench_tuner(values);
+        }} else if (address == UINT32_C(0x4f47007c)) {{
+            gp100_hw_bench_pins(values);
+        }} else if (address == UINT32_C(0x4f47007d)) {{
+            gp100_hw_bench_fill_page(values);
         }} else {{
             gp100_hw_bench_usb(values);
         }}
@@ -161,6 +174,12 @@ def main():
             sys.exit(f"{app}: the tuner's read is not where it was")
         app.write_text(source.replace(TUNER_READ, TUNER_TIMED).replace(TUNER_DRAW, TUNER_DRAW_TIMED).replace("\n#include \"app/hw_bench.c\"\n",
                                                                        "\n#define HW_BENCH_TUNER 1\n#include \"app/hw_bench.c\"\n"))
+    playback = root / "protocol" / "usb" / "usb_audio_playback.c"
+    if "playback->target = GP100_USB_PLAYBACK_TARGET_FRAMES;" in playback.read_text():      # 0.7.0 and later
+        playback.write_text(playback.read_text().replace("playback->target = GP100_USB_PLAYBACK_TARGET_FRAMES;",
+            "playback->target = gp100_hw_bench_target != 0u ? gp100_hw_bench_target : GP100_USB_PLAYBACK_TARGET_FRAMES;"))
+        insert(playback, "#include <string.h>\n", f"{MARK}\nextern volatile uint8_t gp100_hw_bench_target;\nvoid gp100_hw_bench_fill(size_t available);\n")
+        insert(playback, "    available = gp100_usb_playback_available(playback);\n", f"    gp100_hw_bench_fill(available); {MARK}\n")
     adapter = root / "protocol" / "usb" / "usb_device_adapter.c"
     adapter.write_text(adapter.read_text() + USB_STATUS)
     insert(og, "#include <string.h>\n", OG_PROTOTYPES)

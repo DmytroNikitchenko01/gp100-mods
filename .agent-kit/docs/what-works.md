@@ -176,6 +176,17 @@ opens and closes the streams in every combination. Compare two builds with the s
 **Evidence:** 2026-12-22: 0.6.0 15.3-16.3 ms, 23 % of the bursts exact; 0.7.0 5.7-6.0 ms, 100 % exact (128 x 2). `--dry` times the way of the
 dry guitar, which leaves before the effects run: 3.6-4.0 ms.
 
+These figures are without the program's own buffer (128 x 2 adds 5.8 ms): say so when you quote them. `pwloop.py` times the whole
+way through PipeWire, in an instance of its own, so the user's sound goes on: 15-21 ms as it comes, 10-15 ms and bit for bit with
+the settings of `docs/usb-audio.md`.
+
+### 2.7 Look for a pin nobody documented
+
+**Use when:** a feature would need to know something about the hardware (a plugged jack, a switch).
+
+**Do:** `pins.py` prints every processor pin that changes while someone plugs and unplugs. At rest nothing changes in 5 s.
+Not tried with a jack yet: the headphone socket may have no switch at all.
+
 ### 2.5 Find the blocks that come late when something is switched
 
 **Use when:** `acceptance.py` counts late blocks only in its `toggles` or `knobs` phase, and the chain is under the limit.

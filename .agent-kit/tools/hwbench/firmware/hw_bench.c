@@ -343,3 +343,64 @@ void gp100_hw_bench_tuner(uint32_t values[8])
     memset(values, 0, 8u * sizeof(values[0]));
 }
 #endif
+
+/* The level and direction of every pin of GPIO1, 2, 3 and 5: pins.py watches them while someone plugs a jack. */
+void gp100_hw_bench_pins(uint32_t values[8])
+{
+    GPIO_Type *const ports[4] = {GPIO1, GPIO2, GPIO3, GPIO5};
+    CLOCK_EnableClock(kCLOCK_Gpio2);
+    CLOCK_EnableClock(kCLOCK_Gpio5);
+    for (size_t i = 0u; i < 4u; ++i) {
+        values[i] = ports[i]->PSR;
+        values[4u + i] = ports[i]->GDIR;
+    }
+}
+
+/* The fill of the USB playback buffer when an audio block reads it: the first 1024 blocks after the first packet one by
+ * one, then how often each fill was seen. target: the reserve a stream starts with (0: the firmware's own). */
+volatile uint8_t gp100_hw_bench_target;
+static uint8_t s_hwBenchFill[1024];
+static uint16_t s_hwBenchFillCount[256];
+static volatile uint16_t s_hwBenchFillAt;
+static uint8_t s_hwBenchFillPage;
+
+void gp100_hw_bench_fill(size_t available);
+void gp100_hw_bench_fill(size_t available)
+{
+    const uint8_t fill = available > 255u ? 255u : (uint8_t)available;
+
+    if (s_hwBenchFillAt == 0u && fill == 0u) {
+        return;
+    }
+    if (s_hwBenchFillAt < sizeof(s_hwBenchFill)) {
+        s_hwBenchFill[s_hwBenchFillAt++] = fill;
+    } else if (s_hwBenchFillCount[fill] != UINT16_MAX) {
+        ++s_hwBenchFillCount[fill];
+    }
+}
+
+void gp100_hw_bench_fill_select(uint8_t page, uint8_t target)
+{
+    if (page == 255u) {
+        const uint32_t mask = DisableGlobalIRQ();
+        memset(s_hwBenchFill, 0, sizeof(s_hwBenchFill));
+        memset(s_hwBenchFillCount, 0, sizeof(s_hwBenchFillCount));
+        s_hwBenchFillAt = 0u;
+        gp100_hw_bench_target = target;
+        EnableGlobalIRQ(mask);
+    } else {
+        s_hwBenchFillPage = page;
+    }
+}
+
+void gp100_hw_bench_fill_page(uint32_t values[8])
+{
+    const size_t at = 32u * s_hwBenchFillPage;
+
+    memset(values, 0, 32u);
+    if (at < sizeof(s_hwBenchFill)) {
+        memcpy(values, s_hwBenchFill + at, 32u);
+    } else if (at - sizeof(s_hwBenchFill) < sizeof(s_hwBenchFillCount)) {
+        memcpy(values, (const uint8_t *)s_hwBenchFillCount + (at - sizeof(s_hwBenchFill)), 32u);
+    }
+}
