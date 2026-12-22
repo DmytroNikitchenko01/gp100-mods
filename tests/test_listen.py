@@ -1,0 +1,174 @@
+"""The pedal's sound on the computer: the loop between two sound cards that do not run equally fast, and the switch in the app."""
+import sys
+import threading
+
+import numpy as np
+import pytest
+
+from gp100mods import listen as L
+
+TONE = 2 * np.pi * 441 / L.RATE
+
+
+def test_the_resampler_is_clean():
+    for hz in (441, 5000, 15000):
+        w, step, r = 2 * np.pi * hz / L.RATE, 1.0003, L.Resampler()
+        x = np.sin(w * np.arange(L.RATE))[:, None].repeat(2, 1).astype(np.float32)
+        y = np.concatenate([r.run(x[i:i + 64], step) for i in range(0, len(x) - 64, 64)])
+        assert y.dtype == np.float32 and abs(len(y) - len(x) / step) < 100
+        t = np.arange(len(y))[1000:]
+        waves = np.stack([np.sin(w * step * t), np.cos(w * step * t)], 1)
+        fit, *_ = np.linalg.lstsq(waves, y[1000:, 0], rcond=None)
+        assert abs(np.hypot(*fit) - 1) < 1e-3 and np.abs(y[1000:, 0] - waves @ fit).max() < 1e-4
+
+
+class Cards:
+    """Two sound cards on one clock (the pedal's): the output runs `ppm` faster and takes `period` frames at a time."""
+
+    def __init__(self, ppm, period, blocks, late_at=()):
+        self.ppm, self.taken, self.blocks, self.late_at = ppm, period, blocks, late_at
+        self.now = self.due = 0.0
+        self.count, self.queue, self.out, self.empty, self.low, self.lines = 0, 0, [], 0, [], []
+        self.head_start, self.stop = 0, threading.Event()
+
+    def __call__(self, name, stream, formats, period, buffer, nonblock=False):
+        card = self
+
+        class Pcm:
+            format = L.S32
+
+            def __init__(self):
+                self.period, self.buffer = card.taken, buffer
+
+            def read(self, raw):
+                at = np.arange(card.count, card.count + len(raw))
+                raw[:] = (np.sin(TONE * at) * 2 ** 30).astype(raw.dtype)[:, None]
+                card.count += len(raw)
+                card.now += len(raw) + (3000 if card.count // len(raw) in card.late_at else 0)      # the computer had no time
+                card.stop.set() if card.count >= card.blocks * len(raw) else None
+                return len(raw)
+
+            def queued(self):
+                while card.due <= card.now:
+                    card.due += card.taken / (1 + card.ppm * 1e-6)
+                    card.queue -= card.taken
+                    if card.queue < 0:
+                        card.queue = 0
+                        card.empty += 1
+                        return -1
+                card.low.append(card.queue)
+                return card.queue
+
+            def write(self, frames):
+                assert frames.dtype == np.float32
+                card.out.append(frames.copy())
+                card.queue += len(frames)
+                return True
+
+            def begin(self, silence):
+                card.queue, card.due = silence, card.now + card.taken + card.head_start
+
+            def delay(self):
+                return card.queue
+
+            def close(self):
+                pass
+        return Pcm()
+
+    def run(self, monkeypatch, volume=1.0):
+        monkeypatch.setattr(L, "Pcm", self)
+        L.listen("pedal", "output", [volume], lambda **line: self.lines.append(line), self.stop)
+        return np.concatenate(self.out)[:, 0]
+
+
+@pytest.mark.parametrize("ppm", (-200, 0, 90, 300))
+def test_the_buffer_stays_short_whatever_the_clocks_do(monkeypatch, ppm):
+    cards = Cards(ppm, 128, 30000)                                    # 43 seconds
+    y = cards.run(monkeypatch, volume=0.5)
+    assert cards.empty == 0
+    late = cards.low[15000:]
+    assert L.SPARE - 90 < min(late) and max(late) < L.SPARE + 128 + 90
+    y = y[len(y) // 2:]                                               # half as loud as the pedal's 0.5, and without a click
+    assert abs(np.abs(y).max() - 0.25) < 0.002
+    assert np.abs(y[2:] - 2 * np.cos(TONE) * y[1:-1] + y[:-2]).max() < 1e-4
+
+
+def test_what_piles_up_while_the_output_starts_is_left_out(monkeypatch):
+    cards = Cards(0, 128, 1500)
+    cards.head_start = 2500                                           # frames the output did not take while it was starting
+    y = cards.run(monkeypatch)
+    after = L.START * L.WINDOW + 60                                   # a third of a second
+    assert max(cards.low[:after - 60]) > 2500 and max(cards.low[after:]) < L.SPARE + 128 + 90 and cards.empty == 0
+    heard = np.flatnonzero(np.abs(y) > 0)[0]
+    assert heard > 2500 and np.abs(y[heard + 200:][2:] - 2 * np.cos(TONE) * y[heard + 200:][1:-1] + y[heard + 200:][:-2]).max() < 1e-4
+
+
+def test_after_a_gap_it_keeps_more_in_reserve(monkeypatch):
+    cards = Cards(50, 128, 20000, late_at=(3000, 6000))
+    cards.run(monkeypatch)
+    assert cards.empty >= 2 and min(cards.low[-3000:]) > L.SPARE + L.SPARE_STEP - 70
+
+
+def test_errors_say_what_to_do():
+    import errno
+    for number, word in ((errno.EBUSY, "Another program"), (errno.ENODEV, "does not see"), (errno.EIO, "settings")):
+        assert word in L.explain(OSError(number, "x", L.PEDAL), L.PEDAL)
+    assert "output does not work" in L.explain(OSError(errno.EIO, "x", "default"), L.PEDAL)
+
+
+# ---- the switch in the app
+pytest.importorskip("PySide6")
+from gp100mods.app.computer_sound import ComputerCard, ComputerSound  # noqa: E402
+from test_editor_gui import qapp, wait_for  # noqa: E402,F401
+
+PLAYS = """
+import json, sys
+print(json.dumps({"playing": True, "delay_ms": 8.6, "peak": float(sys.argv[2]), "gaps": 0}), flush=True)
+for line in sys.stdin:
+    print(json.dumps({"playing": True, "delay_ms": 9.6, "peak": float(line.split()[1]), "gaps": 0}), flush=True)
+"""
+FAILS = """print('{"error": "Another program is recording from the pedal."}'); raise SystemExit(1)"""
+
+
+@pytest.fixture
+def sound(qapp):                                                                                    # noqa: F811
+    s = ComputerSound(command=[sys.executable, "-c", PLAYS])
+    s.POSSIBLE = True
+    s.volume = 100
+    yield s
+    s.stop()
+
+
+def test_switch_volume_and_stop(sound, qapp):                                                       # noqa: F811
+    card = ComputerCard(sound)
+    assert not sound.on and "with its effects" in card.text.text()
+    card.switch.click()
+    assert wait_for(lambda: "about 9 ms" in card.text.text(), qapp) and sound.on and sound.state["peak"] == 1.0
+    card.slider.setValue(50)
+    assert wait_for(lambda: sound.state["peak"] == 0.25, qapp)        # half way is a quarter: how an ear hears it
+    process = sound.process
+    card.switch.click()
+    assert not sound.on and process.state() == process.ProcessState.NotRunning and not sound.error
+    assert ComputerSound().volume == 50                               # remembered, but never switched on by itself
+
+
+def test_a_problem_is_shown_and_can_be_tried_again(sound, qapp):                                    # noqa: F811
+    card = ComputerCard(sound)
+    sound.command = [sys.executable, "-c", FAILS]
+    card.switch.click()
+    assert wait_for(lambda: not sound.on, qapp)
+    assert card.text.text() == "Another program is recording from the pedal." and not card.switch.isChecked()
+    sound.command = ["/there/is/no/such/program"]
+    card.switch.click()
+    assert wait_for(lambda: not sound.on, qapp) and card.text.text() == "The sound on this computer stopped."
+
+
+def test_an_update_of_the_pedal_stops_it(qapp):                                                     # noqa: F811
+    from gp100mods.app.editor_page import EditorPage
+    from test_editor_sync import Pedal
+    page = EditorPage(connector=Pedal(protocol=11).connector)
+    page.computer.command = [sys.executable, "-c", PLAYS]
+    page.computer.start()
+    page.set_blocked(True)
+    assert not page.computer.on
+    page.shutdown()

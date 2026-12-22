@@ -12,11 +12,13 @@ extern "C" {
 #define GP100_USB_VENDOR_ID UINT16_C(0x84ef)
 #define GP100_USB_PRODUCT_ID UINT16_C(0x0021)
 #define GP100_USB_DEVICE_DESCRIPTOR_BYTES 18u
-#define GP100_USB_CONFIGURATION_DESCRIPTOR_BYTES 413u
+#define GP100_USB_CONFIGURATION_DESCRIPTOR_BYTES 427u
 #define GP100_USB_STRING_COUNT 7u
 
 #define GP100_USB_AUDIO_CAPTURE_ENDPOINT UINT8_C(0x82)
-#define GP100_USB_AUDIO_PLAYBACK_ENDPOINT UINT8_C(0x02)
+/* A feedback endpoint has the number of its data endpoint (USB 2.0, 9.6.6), and 0x82 records. */
+#define GP100_USB_AUDIO_PLAYBACK_ENDPOINT UINT8_C(0x01)
+#define GP100_USB_AUDIO_FEEDBACK_ENDPOINT UINT8_C(0x81)
 #define GP100_USB_AUDIO_CAPTURE_FEATURE UINT8_C(0x09)
 #define GP100_USB_AUDIO_PLAYBACK_FEATURE UINT8_C(0x0c)
 #define GP100_USB_MIDI_IN_ENDPOINT UINT8_C(0x83)
@@ -27,7 +29,8 @@ typedef struct gp100_usb_descriptor_view {
     size_t length;
 } gp100_usb_descriptor_view_t;
 
-/* Exact high-speed descriptors initialized by the factory scatter record. */
+/* The factory's high-speed descriptors, except that the pedal is the clock of the audio streams: both data endpoints
+ * are asynchronous (factory: adaptive playback, synchronous recording), and playback has a feedback endpoint. */
 gp100_usb_descriptor_view_t gp100_usb_device_descriptor(void);
 gp100_usb_descriptor_view_t gp100_usb_configuration_descriptor(void);
 

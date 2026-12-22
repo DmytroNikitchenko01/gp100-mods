@@ -11,6 +11,8 @@ void gp100_usb_capture_reset(
 {
     if (capture != NULL) {
         memset(capture, 0, sizeof(*capture));
+        capture->target = GP100_USB_CAPTURE_TARGET_FRAMES;
+        gp100_usb_audio_rate_reset(&capture->rate);
     }
 }
 
@@ -18,10 +20,12 @@ void gp100_usb_capture_clear_buffer(
     gp100_usb_capture_ring_t *capture)
 {
     if (capture != NULL) {
-        float gain = capture->current_gain;
+        const float gain = capture->current_gain;
+        const uint32_t restarts = capture->restarts;
 
         gp100_usb_capture_reset(capture);
         capture->current_gain = gain;
+        capture->restarts = restarts;
     }
 }
 
@@ -59,6 +63,12 @@ bool gp100_usb_capture_publish(
         capture->write_index >= GP100_USB_CAPTURE_RING_FRAMES ||
         !gp100_usb_capture_gain_for_db(gain_db, &target_gain)) {
         return false;
+    }
+    if (gp100_usb_capture_available(capture) + frame_count >= GP100_USB_CAPTURE_RING_FRAMES) {
+        /* The computer stopped reading: start again with what comes now. */
+        capture->read_index = capture->write_index;
+        capture->restarts += capture->started ? 1u : 0u;
+        capture->started = false;
     }
     for (frame = 0u; frame < frame_count; ++frame) {
         size_t sample = frame * 2u;
@@ -173,15 +183,25 @@ static void zero_frames(int32_t *interleaved_stereo, size_t frame_count)
     memset(interleaved_stereo, 0, frame_count * 2u * sizeof(int32_t));
 }
 
-static int32_t interpolate_sample(
-    int32_t previous,
-    int32_t current,
-    uint16_t phase)
+void gp100_usb_capture_block_start(gp100_usb_capture_ring_t *capture, bool early)
 {
-    int64_t sum = (int64_t)current * phase +
-                  (int64_t)previous * (64u - phase);
+    const size_t available = gp100_usb_capture_available(capture);
 
-    return (int32_t)(sum >> 6);
+    if (capture->early != early) {
+        /* The source changed: the block comes at another moment, so the stream starts again with the other fill. */
+        capture->early = early;
+        capture->target = early ? GP100_USB_CAPTURE_TARGET_EARLY_FRAMES : GP100_USB_CAPTURE_TARGET_FRAMES;
+        capture->started = false;
+    }
+    if (capture->started) {
+        gp100_usb_audio_rate_steer(&capture->rate, (int32_t)available - (int32_t)capture->target);
+    } else if (available >= capture->target) {
+        /* Drop what is over the target, so the delay is the same after every start. */
+        capture->read_index = (capture->read_index + available - capture->target) %
+                              GP100_USB_CAPTURE_RING_FRAMES;
+        gp100_usb_audio_rate_reset(&capture->rate);
+        capture->started = true;
+    }
 }
 
 gp100_usb_capture_read_result_t gp100_usb_capture_read(
@@ -189,61 +209,34 @@ gp100_usb_capture_read_result_t gp100_usb_capture_read(
     int32_t *interleaved_stereo,
     size_t frame_count)
 {
-    size_t available;
-    uint16_t phase_step;
     size_t frame;
 
     if (capture == NULL ||
         (frame_count != 0u && interleaved_stereo == NULL) ||
         frame_count > SIZE_MAX / (2u * sizeof(int32_t)) ||
         capture->write_index >= GP100_USB_CAPTURE_RING_FRAMES ||
-        capture->read_index >= GP100_USB_CAPTURE_RING_FRAMES ||
-        capture->phase >= 64u) {
+        capture->read_index >= GP100_USB_CAPTURE_RING_FRAMES) {
         return GP100_USB_CAPTURE_READ_ERROR;
     }
-
-    available = gp100_usb_capture_available(capture);
-    if (!capture->started) {
-        if (available >= 192u) {
-            capture->started = true;
+    if (capture->started && gp100_usb_capture_available(capture) < frame_count) {
+        capture->started = false;
+        ++capture->restarts;
+        if (capture->target < GP100_USB_CAPTURE_TARGET_FRAMES) {
+            capture->target += GP100_USB_CAPTURE_TARGET_STEP_FRAMES;
         }
+    }
+    if (!capture->started) {
         if (frame_count != 0u) {
             zero_frames(interleaved_stereo, frame_count);
         }
         return GP100_USB_CAPTURE_READ_BUFFERING;
     }
-
-    if (available >= 256u) {
-        phase_step = 65u;
-    } else if (available <= 128u) {
-        phase_step = 63u;
-    } else {
-        phase_step = 64u;
-    }
-
     for (frame = 0u; frame < frame_count; ++frame) {
-        size_t previous_index = capture->read_index == 0u
-            ? GP100_USB_CAPTURE_RING_FRAMES - 1u
-            : capture->read_index - 1u;
-        size_t sample = frame * 2u;
-        uint16_t advanced_phase;
-        size_t advance;
-
-        interleaved_stereo[sample] = interpolate_sample(
-            capture->left[previous_index],
-            capture->left[capture->read_index],
-            capture->phase);
-        interleaved_stereo[sample + 1u] = interpolate_sample(
-            capture->right[previous_index],
-            capture->right[capture->read_index],
-            capture->phase);
-
-        advanced_phase = (uint16_t)(capture->phase + phase_step);
-        advance = advanced_phase / 64u;
-        capture->phase = (uint16_t)(advanced_phase % 64u);
-        capture->read_index =
-            (capture->read_index + advance) %
-            GP100_USB_CAPTURE_RING_FRAMES;
+        interleaved_stereo[frame * 2u] = capture->left[capture->read_index];
+        interleaved_stereo[frame * 2u + 1u] = capture->right[capture->read_index];
+        if (++capture->read_index >= GP100_USB_CAPTURE_RING_FRAMES) {
+            capture->read_index = 0u;
+        }
     }
     return GP100_USB_CAPTURE_READ_AUDIO;
 }

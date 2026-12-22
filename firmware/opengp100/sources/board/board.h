@@ -39,7 +39,6 @@ enum
     kGP100_InitSdramTested = 1u << 10,
     kGP100_InitAnalogAcquisition = 1u << 11,
     kGP100_InitControlInput = 1u << 12,
-    kGP100_InitTunerCapture = 1u << 13,
     kGP100_InitAudioTransport = 1u << 14,
     kGP100_InitRhythmClock = 1u << 15,
     kGP100_InitDisplayTransport = 1u << 16,

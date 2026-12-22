@@ -110,7 +110,7 @@ class SettingsDialog(QDialog):
 
     `limits` = (standalone, usb) in pedal units, `default_limits` = the recommended ones; 100 % = default_limits[0]."""
 
-    def __init__(self, mode: str, limits=(76, 45), default_limits=(76, 45), parent=None):
+    def __init__(self, mode: str, limits=(76, 65), default_limits=(76, 65), parent=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.resize(780, 660)
@@ -159,10 +159,13 @@ class SettingsDialog(QDialog):
         self._clamp()
         foot = QHBoxLayout()
         foot.addStretch(1)
-        done = QPushButton("Done")
-        done.setProperty("primary", True)
-        done.clicked.connect(self.accept)
-        foot.addWidget(done)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        foot.addWidget(cancel)
+        save = QPushButton("Save")
+        save.setProperty("primary", True)
+        save.clicked.connect(self.accept)
+        foot.addWidget(save)
         right.addLayout(foot)
         self.pages.setCurrentRow(0)
 

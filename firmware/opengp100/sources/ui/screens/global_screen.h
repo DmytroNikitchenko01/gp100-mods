@@ -102,6 +102,7 @@ typedef struct gp100_global_screen_snapshot {
     size_t first_visible_item;
     gp100_global_control_t controls[GP100_GLOBAL_CONTROL_SLOTS];
     char detail[32];
+    const char *output;        /* "JACKS" or "PHONES": whose settings these are (NULL: they are common) */
     bool limiter_enabled;
 } gp100_global_screen_snapshot_t;
 

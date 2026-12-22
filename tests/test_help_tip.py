@@ -1,11 +1,12 @@
 """The "?" tooltips stay inside the window: at the right edge they open to the left."""
 from PySide6.QtWidgets import QApplication, QWidget, QHBoxLayout
 
+from conftest import themed_app
 from gp100mods.app import look
 
 
 def test_help_tip_moves_left_at_the_right_edge(monkeypatch):
-    app = QApplication.instance() or QApplication([])
+    app = themed_app()
     shown = []
     monkeypatch.setattr(look.QToolTip, "showText", lambda pos, text, widget=None: shown.append(pos.x()))
     w = QWidget()

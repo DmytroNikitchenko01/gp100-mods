@@ -76,6 +76,7 @@ add_library(gp100_core STATIC
     storage/flash_commit.c
     storage/flash_update.c
     ui/firmware_renderer.c
+    ui/ui_palette.c
     app/firmware_runtime.c
     audio/effects/amp/flagman_amplifier.c
     audio/effects/modulation/flanger.c
@@ -187,6 +188,7 @@ add_library(gp100_core STATIC
     audio/effects/delay/t_echo.c
     audio/effects/drive/taichi_overdrive.c
     tuner/tuner_model.c
+    tuner/tuner_pitch.c
     ui/screens/tuner_screen.c
     audio/effects/wah/touch_wah.c
     audio/effects/modulation/triangle_trem.c
@@ -200,7 +202,7 @@ add_library(gp100_core STATIC
     protocol/usb/usb_audio_level.c
     protocol/usb/usb_audio_packet.c
     protocol/usb/usb_audio_playback.c
-    protocol/usb/usb_audio_schedule.c
+    protocol/usb/usb_audio_rate.c
     protocol/usb/usb_descriptors.c
     protocol/usb/usb_device_state.c
     protocol/usb/usb_midi_packet.c

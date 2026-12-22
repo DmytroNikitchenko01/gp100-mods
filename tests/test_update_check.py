@@ -5,12 +5,13 @@ import time
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from conftest import themed_app
 from gp100mods import update_check as uc
 
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication(sys.argv)
+    return themed_app()
 
 
 def test_newer_than():

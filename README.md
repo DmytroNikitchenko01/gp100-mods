@@ -29,18 +29,25 @@ presets live. Valeton's bootloader and footswitch+PARA recovery stay untouched.
 ## Why OpenGP100
 
 OpenGP100 is a community firmware written from scratch by Aleksey Khristolyubov (Reddit: Natural-Mechanic7484). Compared to
-the original firmware it has:
+the original firmware it has the following ([the full list, with measurements](docs/compared-to-valeton.md)):
 
 * **A clearer pedal UI** with colored mode tags and a built-in guide (hold GLOBAL). See [pedal-ui](docs/pedal-ui.md).
 * **Looper and drums that work together:** count-in, sync to the drums, drums that follow the loop.
-* **A new tuner** with 12 tunings and better accuracy.
+* **A new tuner** with 12 tunings: the note shows within a twentieth of a second and is exact to a quarter of a cent.
+  The Editor's **Tuner** button shows it on the computer.
 * **NAM amp captures.** Load your own `.nam` captures from the app and play them before a cabinet. See [NAM](docs/nam.md).
-* **A free signal chain.** Any effect in any position (even the same one twice), any preset in any slot.
-* **Nine new effects** (Studio Comp, Limitter, Muff, OCTB, Balls, Envelope, C-Wah2, Rotary, Psyche delay) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).
+* **A free signal chain.** Any effect in any position (even the same one twice), as many as the pedal's power allows, any preset in any slot.
+* **Nine new effects** (Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah, Rotary Speaker, Psyche delay) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).
+* **Real names.** Every effect is called after the device it is modelled on: "Klon Centaur" instead of "Penesas". See [effect names](docs/effect-names.md).
 * **Preset reordering** and separate left/right output routing.
 * **USB updates and backups** from this app. You need Valeton firmware V2.1 installed first; get it from Valeton's site.
 * **Live editing** in the app's **Editor** tab, with a **Pedal power** bar showing how much of the pedal's processing power your chain uses.
 * **Knob lock.** Hold PARA in Play.
+* **Own settings for headphones:** volume, left/right balance, output sources, cabinet bypass and Global EQ, apart from those for the
+  output jacks. Hold EXIT in Play to switch, or do it all from the Editor's **Output** window.
+* **Hear the pedal on the computer's headphones** (Linux): the switch **This computer** in the same window.
+* **Screen themes.** Eight color schemes to choose from when you build the firmware.
+* **A sound card with a short delay** for playing through an amp program. See [playing through a computer](docs/usb-audio.md).
 
 **Trade-off:** while OpenGP100 is installed, the official GP-100 app only shows "Device Connected" and can't edit patches.
 Use this app's **Editor** tab instead. To use the official app again, restore Valeton's firmware from the **Update pedal**
@@ -58,8 +65,8 @@ from source or [build it yourself](#building-the-app-on-macos). macOS is unteste
 
 1. On first run, give it your copy of Valeton's official **GP-100 Firmware V2.1**. It checks
    the SHA-256, refuses anything else and keeps a local copy. Nothing is uploaded.
-2. On the **OpenGP100** tab, pick your options (finer MASTER volume steps, live preview, new drum sounds, left-footswitch tap tempo),
-   add `.prst` presets and choose a boot animation.
+2. On the **OpenGP100** tab, pick your options (finer MASTER volume steps, live preview, new drum sounds, left-footswitch tap tempo) and
+   the colors of the pedal's screen, add `.prst` presets and choose a boot animation.
 3. Click **Generate firmware**, then install the file (below).
 
 ## Updating the pedal
@@ -79,7 +86,7 @@ The **Update pedal** tab uses the updater by OpenGP100's author. Close the offic
 * Linux uses the pedal's MIDI device directly (your user needs access to it; under WSL attach `84ef:0021` and `84ef:0022`).
   Windows and macOS use `python-rtmidi` (Python 3.10 to 3.12 when running from source).
 
-**Tested** on Windows and WSL with firmware V2.1 and GP-100 app 1.5.0. Native Linux and macOS are untested; please report how it goes.
+**Tested** on Windows and WSL with firmware V2.1 and GP-100 app 1.5.0, and on Ubuntu 24.04. macOS is untested; please report how it goes.
 
 **Before you flash:** back up your presets, keep the pedal powered and the cable untouched, and know the [recovery](docs/recovery.md) steps.
 
@@ -89,16 +96,22 @@ Connect the pedal by USB and open the **Editor** tab. The pedal must run the Ope
 **Update pedal** tab; the app and its firmware share one version number). Valeton's update file is not needed.
 
 * Pick a preset from the list, then change its name, level and tempo.
-* Click an effect to turn its knobs and switches or swap it for another one. The switch on its tile bypasses it.
-* Add and remove effects (up to 8), and drag them to reorder the chain.
+* **Find a preset** above the list filters it by name or number; a right click on the list hides the empty slots.
+* **Delete a preset** with a right click on it: its effects, settings and name go, and the slot is empty. It asks first; there is no undo.
+* Click an effect to turn its knobs and switches or swap it for another one (**Browse all...** opens the big list). The switch on its tile bypasses it.
+* Add effects until the pedal's power is used up (at most 32), remove them, and drag them to reorder the chain.
+* The effect list searches every name an effect has: the device, its maker and Valeton's old name. It sorts by group, name or power, can hide
+  what no longer fits, and keeps your favorites together.
 * Link the expression pedal to a knob.
 * Choose which footswitch switches an effect on and off in STOMP mode.
-* **NAM captures...** loads your `.nam` files onto the pedal (ten slots); the NAM effect's Capture knob lists them by name.
+* **Captures...** loads your `.nam` files onto the pedal (ten slots); the NAM effect's Capture knob lists them by name.
 * **Cab IRs...** loads your own cabinet impulse responses (`.wav`) into the 20 user cab slots. See [cab IRs](docs/user-irs.md).
+* **Output...** changes the settings of the output jacks and of the headphones, and which of the two plays. These belong to the pedal,
+  not to a preset, and are stored without **Save**.
 * The **Pedal power** bar under the chain shows how full the pedal is, and the Add screen shows "uses X%" for every effect.
 
-Changes play at once but are only stored when you press **Save to pedal**; **Discard changes** throws them away.
-Changes made on the pedal show up after **Refresh**.
+Changes play at once but are only stored when you press **Save**; **Discard** throws them away.
+Changes made on the pedal show up by themselves (F5 reads everything again).
 
 ## How it works
 
@@ -110,7 +123,7 @@ build and everything else is from your official file.
   from your official file when you generate (hash-checked, see `firmware/opengp100/valeton_fills.json`).
 * `src/gp100mods/data/drums/`: the new drum sounds (CrocellKit, CC BY 4.0). See [drums](docs/drums.md).
 
-More: [NAM](docs/nam.md), [cab IRs](docs/user-irs.md), [new effects](docs/new-effects.md), [pedal UI](docs/pedal-ui.md), [drums](docs/drums.md), [architecture](docs/architecture.md), [boot chain](docs/boot-chain.md), [animation format](docs/boot-animation-format.md),
+More: [compared to Valeton's firmware](docs/compared-to-valeton.md), [to do](TODO.md), [effect names](docs/effect-names.md), [NAM](docs/nam.md), [cab IRs](docs/user-irs.md), [new effects](docs/new-effects.md), [pedal UI](docs/pedal-ui.md), [playing through a computer](docs/usb-audio.md), [drums](docs/drums.md), [architecture](docs/architecture.md), [boot chain](docs/boot-chain.md), [animation format](docs/boot-animation-format.md),
 [OpenGP100 port](docs/opengp100-port.md), [recovery](docs/recovery.md), [legal](docs/legal.md).
 
 ## Building (developers)

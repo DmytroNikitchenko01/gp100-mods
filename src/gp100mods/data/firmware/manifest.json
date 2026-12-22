@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.6.0",
+      "id": "opengp100-0.11.0",
       "label": "OpenGP100",
-      "version": "0.6.0",
-      "file": "opengp100-0.6.0.sec0",
-      "sha256": "957dae775274f7eb51fe8114535e95895c08f396794c9c7894351253694aec3c",
-      "notes": "Much lower CPU use: more effects fit in a preset, and knob moves no longer drop audio. Better Pitch, Hammy and P-Bend, smoother knobs, no clicks when an effect is switched, and many effect fixes.",
+      "version": "0.11.0",
+      "file": "opengp100-0.11.0.sec0",
+      "sha256": "682835ca193b1c304c0af5d972425dddeb3fb30da4b13a56a56eb8738535f2d9",
+      "notes": "As many effects in a preset as the pedal's power allows, up to 32, instead of 8. Effects are named after the gear they are modelled on. New in 0.10: the app opens and shows the pedal's tuner; the pedal restarts by itself after its user data is erased.",
       "features": [],
       "fills": [
         {

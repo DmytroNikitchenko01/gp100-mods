@@ -1,0 +1,169 @@
+# What is better than in Valeton's firmware
+
+A running list of everything OpenGP100 and this app do better than Valeton's own firmware and app: features, sound, speed, reliability.
+It also says [what is worse](#what-valetons-firmware-does-better). Add a line here with every change a player would notice. What is still
+to come is in [TODO.md](../TODO.md).
+
+## How to read it
+
+**Since** says who did it and when:
+
+| Since | Meaning |
+| --- | --- |
+| OpenGP100 | in the firmware of its author, Aleksey Khristolyubov |
+| 0.3 to 0.5.4 | added by [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods) |
+| 0.6.0 and later | added by this fork |
+
+**What the numbers compare.** Valeton's firmware cannot be measured from inside: it has no load display and no access to its audio
+blocks. So:
+
+* *Features* are compared with Valeton's
+  [manual for firmware V2.0](https://www.valeton.net/wpfd_file/gp-100_online-manual_en_firmware-v2-0-pdf/).
+* *Sound and speed* are compared with **OpenGP100 0.5.4**, whose effects follow Valeton's algorithms ("the factory algorithm" in our
+  commits). A flaw of 0.5.4 is therefore not always one of Valeton's firmware.
+* "Measured" means on one pedal, or, where it says so, in an emulator that gives the pedal's output bit for bit, or in a render on the
+  computer. What nobody measured is not given a number.
+
+## At a glance
+
+| | Valeton | Now |
+| --- | --- | --- |
+| Effects in a preset | 9 modules, one of each kind | up to 32, any kind, any order; the pedal's power is the limit |
+| Effect names | made up ("Penesas", "UK 50JP") | the gear they are modelled on ("Klon Centaur") |
+| Your own amps | none | 10 NAM captures |
+| Output settings | one set | two: jacks and headphones, with left/right balance |
+| Tuner | chromatic | 12 tunings with their strings; on the computer too |
+| Looper and drums | separate | start, stop and keep time together |
+| Load of the pedal | hidden | shown for every effect, and live |
+| USB audio | the pedal resamples to the computer's clock | the pedal is the clock, nothing is resampled |
+| App | Windows, macOS | Windows, Linux (macOS from source) |
+
+## Sound
+
+| What | How it got better | Measured | Since |
+| --- | --- | --- | --- |
+| Drives: less harshness on high notes | the points between two samples were spaced unevenly before the clipper, which folded overtones back into the audible range; now they are even | false tones at 2.5 kHz: Klon Centaur -38 → -60 dB, Tube Screamer -41 → -63 dB; 17 drives and the EP Booster improved (render) | 0.6.0 |
+| Amps: the same | the same fix in 34 amps | worst false tone: Marshall JMP50 Jumped -21 → -30 dB, Soldano SLO-100 Crunch -30 → -44 dB (render) | 0.6.0 |
+| Pitch in tune and steady | jumps by whole periods of the note instead of crossing two taps every 93 ms | 220 Hz up an octave: 18.5 cents flat → 0.0; false tones -30 → -75 dB; level wobble 0.8 → 0.02 dB (render) | 0.6.0 |
+| Pitch Bend and Whammy | the same method; the ends of the pedal's travel are reached exactly | Pitch Bend up an octave: 25 cents flat → 0; power chord far cleaner (render) | 0.6.0 |
+| No clicks when an effect is switched | effects fade over 2.9 ms instead of jumping | before: clicks up to +61 dB over the steady signal | 0.6.0 |
+| Knobs without steps | gain, tone and volume glide in drives, amps, wahs, EQs, cabinets, limiters | step noise: Klon Centaur volume -7 dB, Boss ODB-3 bass -14 dB (render) | 0.6.0 |
+| Modulation keeps its phase | changing Rate or tempo no longer makes the pitch jump | Boss VB-2 Vibrato, 0.5 → 5 Hz: a jump of 145 cents → 42, its normal swing (render) | 0.6.0 |
+| Stereo stays stereo | gates, EQs and Detune no longer turn a stereo signal into mono | bit-identical for mono input | 0.6.0 |
+| Four drives without DC | the asymmetric clippers shifted the zero line | -29…-33 dB → below -140 dB (render) | 0.6.0 |
+| Echoes that do not run away | Maxon AD900 Delay and Ping Pong stay stable at every feedback setting | before: up to +8.5 dBFS | 0.6.0 |
+| Knobs do what they say | Auto Wah Rate, the Sync switches of Sweep Echo, the speed of the choruses and the Demeter Tremulator, Whammy range, reverb Decay 0, 1 and 100 | | 0.6.0 |
+| Hard picks do not crack | samples above full scale became noise after the volume pedal | | 0.5.4 |
+| Finer master volume (option) | steps that suit the ear, 20 is about as loud as the old 2 | | 0.3 |
+| Output limiter | on the final mix, with threshold and ceiling | | OpenGP100 |
+
+## Speed
+
+The pedal has 1.45 ms for each block of 64 samples. A chain that needs longer crackles.
+
+| What | Before (0.5.4) | Now | Since |
+| --- | --- | --- | --- |
+| All 130 effect algorithms together (emulator) | 116.8 million instructions | 60.4 million: 48 % less | 0.6.0, 0.7.0 |
+| Empty chain | 9.3 % of a block | 4.1 % | 0.6.0 |
+| Heaviest chain the limits allow, knobs turning | peak 104.8 %, 5,891 late blocks in 75 s | peak 80 %, none late | 0.6.0 |
+| A typical amp | 16 of 76 units | 10 | 0.6.0 |
+| A typical drive | 13 units | 8 | 0.6.0 |
+| A typical reverb | 6 units | 4 | 0.6.0 |
+| First cabinet | 17 units | 4 (each further one 14) | 0.7.0 |
+| Effects with USB audio running (Auto) | 45 units | 65 | 0.8.0 |
+| Preset change | the screen was drawn first | the sound comes first: about 27 ms less silence | 0.6.0 |
+| Screen | 33 ms for every change | only what changed: 6 to 15 ms for the tuner | 0.8.0 |
+
+The second and third row compare with 0.5.4 plus the first two speed-ups (its own numbers are higher). The units are what the pedal charges an
+effect; 76 make a full chain.
+
+Most of it came from code that gives the same output, bit for bit: histories in rings instead of shifting them for every sample, math
+of a resting knob done once, hot code and data in the processor's fast memory. The table in
+[`firmware/opengp100/README.md`](../firmware/opengp100/README.md) has every change with its file.
+
+## The pedal
+
+| What | Valeton | Now | Since |
+| --- | --- | --- | --- |
+| Signal chain | nine modules, each once, order free | any effect anywhere, the same one twice, two amps, two cabinets | OpenGP100 |
+| Length of a preset | 9 | as many as the power allows, at most 32 (8 until 0.10.0). On the pedal: 16 random presets of 10 to 18 effects at the limit, half of them with USB audio, not one late block while knobs and switches moved | 0.11.0 |
+| Real names | hints in the manual only | on the pedal and in the app; the old names still find them | 0.11.0 |
+| New effects | | Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah, Rotary Speaker, Psyche delay: [new effects](new-effects.md) | OpenGP100, 0.5.4 |
+| NAM captures | | ten slots for real amps recorded by others or you: [NAM](nam.md) | 0.5.0 |
+| Your own cabinets | through Valeton's app | 20 slots, any sample rate, with names: [cab IRs](user-irs.md) | 0.5.0 |
+| Effect list | | plays the effect while you scroll; Remove has an undo | 0.3 |
+| Help | | on the pedal: hold GLOBAL | 0.3 |
+| Tuner | chromatic, 435 to 445 Hz | also 12 tunings; the note shows 33 to 56 ms after the pick (89 ms for a low B) and is exact to 0.25 cents | 0.5.2, 0.8.0 |
+| Looper with drums | separate | count-in, loop starts the drums, stays in time with them | 0.5.2, 0.5.3 |
+| Drum sounds | Valeton's | a sampled acoustic kit, or Valeton's: [drums](drums.md) | 0.3 |
+| Tempo | per preset | also one BPM for everything | 0.5.4 |
+| Headphones | same settings as the jacks | own volume, balance, cabinet, sources and Global EQ; hold EXIT to switch | 0.8.0 |
+| Left/right balance | | up to 20 dB in steps of 0.5 | 0.7.0 |
+| Outputs | FX | left and right each: effects with drums, effects, or drums | OpenGP100 |
+| Presets | | can be reordered; knobs can be locked; a warning before edits are lost | OpenGP100, 0.3 to 0.5 |
+| Look | | eight color themes, your own boot animation | 0.8.0, 0.3 |
+
+The headphones and the jacks share one converter, so only one set of output settings can play at a time.
+
+## With a computer
+
+| What | Before | Now | Since |
+| --- | --- | --- | --- |
+| Clock | the pedal follows the computer and resamples, which dulls the treble a little | the pedal is the clock; what the computer sends arrives bit for bit (100 % of the test bursts, before 23 %) | 0.7.0 |
+| Round trip, effects included, 128 x 2 | 15.3 to 16.3 ms | 5.7 to 6.0 ms | 0.7.0 |
+| Round trip, dry guitar for an amp program | the same | 3.6 to 4.0 ms; 2.4 ms with 32-frame periods | 0.8.0 |
+| Knob turned while the computer plays | the sound broke up (33 late blocks in 6 s) | none | 0.9.0 |
+| The pedal on the computer's headphones | | one switch in the app (Linux) | 0.10.0 |
+
+Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows and macOS were not measured.
+[Playing through a computer](usb-audio.md) has the settings and the whole way.
+
+## The app
+
+| What | Why it is better | Since |
+| --- | --- | --- |
+| Everything in one program | builds the firmware, installs it, backs up, edits presets | 0.3 to 0.4 |
+| Runs on Linux | Valeton's app is for Windows and macOS only | 0.4.0 |
+| Live editor | knobs, order, bypass, footswitches, expression; heard at once, stored only on Save | 0.4.0 |
+| Pedal power | what each effect uses, what the chain uses, and a live graph of the load | 0.5.0 |
+| Find an effect | search by the real name, the brand or Valeton's old name; filter by group and by what still fits; sort by name or power | 0.11.0 |
+| Long presets | the chain scrolls, and says why nothing more fits | 0.11.0 |
+| Groups in the order of a chain | the effect list goes from Dynamics to Reverb as the signal usually does | 0.12.0 |
+| Delete a preset | right click on it; the preset that plays goes on playing | 0.12.0 |
+| Follows the pedal | a knob, name or preset changed on the pedal shows up within a second | 0.8.0 |
+| Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |
+| Output window | everything for jacks and headphones, Global EQ included | 0.9.0 |
+| Tuner window | big note, needle, strings of the tuning, and which way to turn the peg | 0.10.0 |
+| Your presets come along | converts Valeton's `.prst` files; one bad preset no longer rejects the whole file | 0.3, 0.8.0 |
+| Your own sounds | loads `.nam` captures and `.wav` cabinets, and refuses what the pedal could not play | 0.5.0, 0.6.0 |
+| Your own look | screen theme, boot animation from a picture, GIF or video | 0.3, 0.8.0 |
+| Backup | presets, settings, cabinets, amps and calibration in one file | 0.3.3 |
+
+## Reliability
+
+| What went wrong in 0.5.4 or later | Now | Since |
+| --- | --- | --- |
+| One refused transfer to the screen at start left the pedal dark and silent | tried again; the sound starts anyway | 0.8.0 |
+| After erasing the user data the pedal stayed dark until it was unplugged | it starts again by itself | 0.10.0 |
+| The install stopped on the way into recovery mode | it carries on | 0.6.0 |
+| The Editor could take the port away from a running install | the install has the pedal for itself | 0.8.0 |
+| After a broken install only the same file was accepted | another one can follow | 0.8.0 |
+| "Failed", although the pedal already ran the new firmware | it looks first | 0.9.0 |
+| The app sometimes crashed in the background (3 of 24 test runs) | 0 of 24 | 0.8.0 |
+| A video as boot animation never worked, a big GIF took 1.7 GB of memory | works, 38 MB | 0.8.0 |
+
+Every release runs about 230 tests of the C code and 390 of the app. Ten of the C tests need Valeton's data and do not run here.
+
+## What Valeton's firmware does better
+
+* **Valeton's app works with it.** With OpenGP100 it only shows "Device Connected".
+* **The expression pedal can move three knobs at once.** Here it moves one.
+* **99 factory presets.** OpenGP100 comes without them; put your own `.prst` presets into the file you build.
+* **It is the manufacturer's.** OpenGP100 is unofficial, and flashing always carries a risk: [recovery](recovery.md).
+* **NAM captures sound about 8 % shifted in tone,** because they are trained at 48 kHz and the pedal runs at 44.1.
+* **Tested by many.** This fork's firmware was tested on one pedal, on Linux.
+
+## Adding a line
+
+Name what a player notices, not the code. Give the number with what it was measured against, or leave the cell empty. Put the version it
+ships in under **Since**. If something got worse, it belongs in the section above.

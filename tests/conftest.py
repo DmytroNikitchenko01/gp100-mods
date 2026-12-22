@@ -2,6 +2,7 @@
 import os
 import struct
 import sys
+import tempfile
 from pathlib import Path
 
 import hashlib
@@ -13,6 +14,12 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["GP100_NO_UPDATE_CHECK"] = "1"      # tests never touch the network
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from gp100mods.pedal import portable      # noqa: E402
+
+# A pedal may be plugged into the developer's computer, with somebody using it: tests never see it. Replaced for the whole run and
+# not per test, because a background thread can outlive the test that started it.
+portable._system = portable._System(usb=lambda: [], raw_midi=lambda: {})
 
 
 def make_stock(path: Path):
@@ -103,11 +110,69 @@ def _isolated_settings(tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def _stop_editor_threads():
-    """Every Editor page owns a USB thread; a test that built a whole window must not leave it running (it aborts the interpreter at exit)."""
+def _no_real_pedal(tmp_path, monkeypatch):
+    """A test may connect a fake pedal (portable.install); the next one starts without a pedal again. Device records and install
+    plans go into the test's own folder, not the user's."""
+    monkeypatch.setattr(portable, "_system", portable._system)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state-home"))
+    yield
+
+
+class Boxes:
+    """The message boxes of a test: nobody is there to click them, so the test names the button. `texts` has what they said."""
+
+    def __init__(self):
+        self.texts, self.click = [], None          # click: the text of the button to press, None = the one that changes nothing
+
+    def run(self, box):
+        from PySide6.QtWidgets import QMessageBox as B
+        self.texts.append(box.text())
+        named = next((b for b in box.buttons() if b.text().replace("&", "") == self.click), None)
+        (named or next(b for kind in (B.Close, B.Cancel, B.No, B.Ok) if (b := box.button(kind)))).click()
+        return box.result()
+
+    def question(self, _parent, _title, text, *_):
+        from PySide6.QtWidgets import QMessageBox as B
+        self.texts.append(text)
+        return B.Yes if self.click == "Yes" else B.No
+
+    def tell(self, _parent, _title, text, *_):
+        self.texts.append(text)
+
+
+@pytest.fixture(autouse=True)
+def boxes(monkeypatch):
+    seen = Boxes()
+    if "PySide6.QtWidgets" in sys.modules:
+        from PySide6.QtWidgets import QMessageBox
+        monkeypatch.setattr(QMessageBox, "exec", lambda box: seen.run(box))
+        monkeypatch.setattr(QMessageBox, "question", staticmethod(seen.question))
+        for kind in ("information", "warning", "critical"):
+            monkeypatch.setattr(QMessageBox, kind, staticmethod(seen.tell))
+    return seen
+
+
+def themed_app():
+    """The application as the user sees it, with its own theme and font. The style and the font of the system have other sizes on every
+    system: without the theme the layout tests passed on Linux and failed on Windows."""
+    from PySide6.QtWidgets import QApplication
+    from gp100mods.app import theme
+    app = QApplication.instance() or QApplication([])
+    if not app.styleSheet():
+        app.theme_pictures = tempfile.TemporaryDirectory()      # lives as long as the application
+        theme.apply(app, Path(app.theme_pictures.name))
+    return app
+
+
+@pytest.fixture(autouse=True)
+def _windows_end_with_their_test():
+    """Every Editor page owns a USB thread; a test that built a whole window must not leave it running (it aborts the interpreter at exit).
+    And a window that is only dropped waits for Python's cycle collector. If that runs in the thread of a conversion, Shiboken deletes
+    the widgets one by one in any order, and the interpreter dies in a later test. So they are deleted here, like app.main.run does."""
     yield
     if "PySide6.QtWidgets" not in sys.modules:
         return
+    from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtWidgets import QApplication
     if QApplication.instance() is None:
         return
@@ -115,6 +180,10 @@ def _stop_editor_threads():
     for widget in QApplication.allWidgets():
         if isinstance(widget, EditorPage):
             widget.shutdown()
+    for window in QApplication.topLevelWidgets():
+        window.hide()
+        window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 @pytest.fixture(autouse=True)

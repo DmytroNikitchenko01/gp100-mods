@@ -18,6 +18,7 @@ extern "C" {
 
 #define GP100_PLAY_STOMP_SWITCH_COUNT 2u
 #define GP100_PLAY_STOMP_ASSIGNMENTS_PER_SWITCH 3u
+#define GP100_PLAY_STOMP_ICONS 8u           /* what fits next to a footswitch: the first ones of the chain */
 #define GP100_PLAY_UNASSIGNED_FAMILY UINT16_MAX
 
 /* Factory encoder order: Quick 1..3 followed by PARA. */
@@ -79,7 +80,7 @@ typedef struct gp100_play_screen_snapshot {
     bool unavailable_effects;
     uint8_t stomp_count[GP100_PLAY_STOMP_SWITCH_COUNT];
     gp100_play_effect_t stomp_effects[GP100_PLAY_STOMP_SWITCH_COUNT]
-                                    [GP100_PATCH_MAX_BLOCKS];
+                                    [GP100_PLAY_STOMP_ICONS];
     bool expression_active;
     gp100_play_effect_t expression_pedal;
     bool preset_modified;
@@ -95,6 +96,8 @@ typedef struct gp100_play_screen_snapshot {
     bool lock_progress;        /* runtime state: the whole screen is the LOCKING / UNLOCKING progress screen */
     uint8_t lock_progress_percent;   /* 0..100 */
     bool lock_notice;          /* runtime state: "hold PARA to unlock" over the footswitch area */
+    bool phones;               /* the output settings for headphones play: the volume reads "Phones" */
+    bool output_notice;        /* runtime state: "PHONES" or "JACKS" over the footswitch area after a switch */
     bool tempo_global;         /* the BPM is the global tempo (Global > Global BPM): the label reads "G BPM" */
     bool tap_mode;             /* runtime state: tap-tempo mode is on */
     bool tap_flash;            /* runtime state: beat flash phase while tap-tempo mode is on */

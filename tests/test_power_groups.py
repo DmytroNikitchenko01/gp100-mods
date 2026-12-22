@@ -3,16 +3,17 @@
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from gp100mods.app.add_effect_dialog import OPENGP100, AddEffectDialog
+from conftest import themed_app
+from gp100mods.app.add_effect_dialog import AddEffectDialog
 from gp100mods.app.power import PowerCard
 from gp100mods.editor import model
 
-EXTRAS = {"STUDIO COMP", "LIMITTER", "OCTB", "BALLS", "ENVELOPE", "MUFF", "PSYCHE", "C-WAH2", "ROTARY"}
+EXTRAS = {"Studio Comp", "Limiter", "Analog Octaver", "EHX Bassballs", "MXR M82 Envelope", "EHX Big Muff '74", "Psyche", "Vocal Wah", "Rotary Speaker"}
 
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication([])
+    return themed_app()
 
 
 @pytest.fixture(scope="module")
@@ -23,19 +24,19 @@ def cat():
 def test_group_is_the_pedals_group(cat):
     og = cat.og_effects()
     assert [n for n, _ in cat.groups].count("OG100") == 1
-    assert {e.name.upper() for e in og} == EXTRAS | {"NAM"} and len(og) == 10
+    assert {e.name for e in og} == EXTRAS | {"NAM"} and len(og) == 10
 
 
 def test_nam_only_in_opengp100_extras_also_elsewhere(cat):
     others = {m for name, members in cat.groups if name != "OG100" for m in members}
     for e in cat.og_effects():
-        assert ((e.family, e.index) in others) == (e.name.upper() in EXTRAS), e.name
+        assert ((e.family, e.index) in others) == (e.name in EXTRAS), e.name
     assert "NAM" not in [e.name for e in cat.family_effects(0)]
-    assert EXTRAS & {e.name.upper() for e in cat.family_effects(0)}          # the Pre FX extras stay there
+    assert EXTRAS & {e.name for e in cat.family_effects(0)}          # the Pre FX extras stay there
 
 
 def test_costs_and_budget(cat):
-    assert cat.cpu_budget == 76 and cat.cpu_budget_usb == 45
+    assert cat.cpu_budget == 76 and cat.cpu_budget_usb == 65
     nam = next(e for e in cat.og_effects() if e.name == "NAM")
     assert nam.cost == 35 and cat.percent(nam.cost) == 46
     assert all(e.cost > 0 for e in cat.og_effects())
@@ -50,9 +51,8 @@ def test_costs_and_budget(cat):
 def test_add_dialog_lists_opengp100(qapp, cat):
     d = AddEffectDialog(cat)
     texts = [d.groups.item(i).text() for i in range(d.groups.count())]
-    assert texts[-1] == "OpenGP100  (10)" and "Pre FX  (22)" in texts
-    d.groups.setCurrentRow(d.groups.count() - 1)
-    assert d.groups.currentItem().data(0x0100) == OPENGP100
+    assert "OpenGP100  (10)" in texts and "Drive  (21)" in texts
+    d.groups.setCurrentRow(texts.index("OpenGP100  (10)"))
     assert d.effects.count() == 10
     names = [d.effects.item(i).text() for i in range(10)]
     assert names == sorted(names, key=str.lower)                # the pedal lists them by name too
@@ -76,12 +76,12 @@ def test_power_card(qapp, cat):
     assert list(card.history) == [(62.0, False), (90.4, False)] and "highest 90%" in card.summary.text()
     card.set_measured(None)
     assert card.measured.isHidden() and not card.history
-    assert card.usb_note.text() == "OK with USB audio"          # NAM + cabinet (39) fits the USB audio limit (45)
-    # a second cabinet does not: the card says so, and says what the pedal does when it streams
-    blocks.append(model.Block(2, 4, cab.id, True, [0] * 15, cab))
+    assert card.usb_note.text() == "OK with USB audio"          # NAM + cabinet (39) fits the USB audio limit (65)
+    # two more cabinets do not: the card says so, and says what the pedal does when it streams
+    blocks += [model.Block(2, 4, cab.id, True, [0] * 15, cab), model.Block(3, 4, cab.id, True, [0] * 15, cab)]
     card.set_chain(blocks, cat)
-    assert card.percent_used == cat.percent(35 + cab.cost + cat.cpu_next_cabinet)
-    assert "Above the USB line" in card.usb_note.text()
+    assert card.percent_used == cat.percent(35 + cab.cost + 2 * cat.cpu_next_cabinet)
+    assert "Too heavy for USB audio" in card.usb_note.text()
     card.set_measured({"cpu_last": 50.0, "cpu_peak": 60.0, "usb_audio": True, "usb_shed": 1})
     assert "USB audio is on: 1 effect is switched off" in card.usb_note.text()
     card.set_measured(None)
@@ -107,7 +107,7 @@ def test_bar_scale_is_fixed_when_the_limit_is_lowered(qapp, cat):
         assert card.bar.ref == 76 and card.bar.budget == 61 and card.bar.usb_budget == 30
         card.grab()
     finally:
-        cat.cpu_budget, cat.cpu_budget_usb = cat.cpu_ref, 45
+        cat.cpu_budget, cat.cpu_budget_usb = cat.cpu_ref, 65
 
 
 def test_every_opengp100_effect_is_documented_and_has_its_own_icon(cat):

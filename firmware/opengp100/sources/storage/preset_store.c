@@ -67,6 +67,8 @@ bool gp100_preset_store_save(const uint8_t *region, const uint8_t *legacy,
         !gp100_patch_validate_stored(record)) {
         return false;
     }
+    gp100_preset_record_t stored = *record;
+    gp100_patch_compact(&stored);
     const size_t group_index = slot / GP100_PRESET_STORE_GROUP_SIZE;
     const size_t group_offset = group_index * GROUP_SECTOR_BYTES;
     const uint8_t *first = region + group_offset;
@@ -82,12 +84,12 @@ bool gp100_preset_store_save(const uint8_t *region, const uint8_t *legacy,
         memset(workspace, UINT8_MAX, GROUP_PAYLOAD_BYTES);
         memcpy(workspace, legacy + legacy_offset, length);
     } else {
-        if (memcmp(current + record_offset, record->bytes, sizeof(*record)) == 0) {
+        if (memcmp(current + record_offset, stored.bytes, sizeof(stored)) == 0) {
             return true;
         }
         memcpy(workspace, current, GROUP_PAYLOAD_BYTES);
     }
-    memcpy(workspace + record_offset, record->bytes, sizeof(*record));
+    memcpy(workspace + record_offset, stored.bytes, sizeof(stored));
 
     const size_t target_offset = group_offset +
         (current == first ? GP100_FLASH_SECTOR_SIZE : 0u);

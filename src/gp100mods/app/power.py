@@ -59,7 +59,7 @@ class SegmentBar(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.segments, self.budget, self.usb_budget, self.ref = [], 76, 76, 76           # [(label, cost, colour)]
+        self.segments, self.budget, self.usb_budget, self.ref = [], 76, 76, 76           # [((name, short name), cost, colour)]
         self.setFixedHeight(40)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
@@ -84,13 +84,15 @@ class SegmentBar(QWidget):
         font = QFont()
         font.setPixelSize(9)
         p.setFont(font)
-        for name, cost, colour in self.segments:
+        text_width = QFontMetrics(font).horizontalAdvance
+        for names, cost, colour in self.segments:
             sw = w * cost / scale
             if sw < 1:
                 continue
             p.setBrush(QColor(colour))
             p.drawRoundedRect(QRectF(x, 1, max(2.0, sw - 2), h - 2), 3, 3)
-            if sw > 44:
+            name = next((n for n in names if text_width(n) + 6 <= sw), None)         # the longest one that fits, or none
+            if name:
                 p.setPen(QColor(C["input"]))
                 p.drawText(QRectF(x, 0, sw - 2, h), Qt.AlignCenter, name)
                 p.setPen(Qt.NoPen)
@@ -174,7 +176,7 @@ class LoadGraph(QWidget):
             p.setPen(QPen(QColor(C["border"]), 1, Qt.DotLine))
             p.drawLine(int(left), int(y(0)), int(x(n - 1)), int(y(0)))
             p.setPen(QColor(C["muted"]))
-            p.drawText(QRectF(left, top + 18, x(n - 1) - left, 14), Qt.AlignCenter, "waiting for data")
+            p.drawText(QRectF(left, y(25) - 7, x(n - 1) - left, 14), Qt.AlignCenter, "waiting for data")     # between two grid lines
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(224, 166, 64, 38))
         i = 0
@@ -238,9 +240,9 @@ class PowerCard(QFrame):
         usb.setSpacing(6)
         self.usb_note = QLabel("")
         self.usb_note.setProperty("role", "small")
-        usb.addWidget(self.usb_note)
-        usb.addWidget(help_button(USB_HELP))
-        usb.addStretch(1)
+        self.usb_note.setWordWrap(True)                            # two lines in a small window
+        usb.addWidget(self.usb_note, 1)
+        usb.addWidget(help_button(USB_HELP), 0, Qt.AlignTop)
         left.addLayout(usb)
         self.cost, self.usb_limit, self.usb_on, self.shed, self.refused = 0, 0, False, 0, False
         lay.addLayout(left, 60)
@@ -276,7 +278,7 @@ class PowerCard(QFrame):
     def set_chain(self, blocks, cat):
         """`blocks`: the patch's blocks (Block objects)."""
         costs = cat.block_costs([b.effect for b in blocks])
-        segments = [(cat.label(b.effect) if b.effect else "?", c, family_color(b.family)) for b, c in zip(blocks, costs)]
+        segments = [((cat.label(b.effect), b.effect.short) if b.effect else ("?",), c, family_color(b.family)) for b, c in zip(blocks, costs)]
         cost = sum(costs)
         percent = cat.percent(cost)
         self.percent_used = percent                    # shown by the bar ("this preset: NN%")
@@ -303,7 +305,7 @@ class PowerCard(QFrame):
             text = f"USB audio is on: {self.shed} effect{'s are' if self.shed > 1 else ' is'} switched off on the pedal"
             style = f"color:{C['warn']}"
         elif self.usb_limit and self.cost > self.usb_limit:
-            text, style = "Above the USB line: some effects switch off if this plays over USB audio", f"color:{C['warn']}"
+            text, style = "Too heavy for USB audio: some effects will switch off", f"color:{C['warn']}"
         else:
             text, style = ("OK with USB audio" if self.usb_limit else ""), muted
         self.usb_note.setText(text)

@@ -30,8 +30,12 @@ typedef struct gp100_effect_slot_state {
     float parameters[GP100_PARAMETERS_PER_FAMILY];
 } gp100_effect_slot_state_t;
 
+/* The slots of a chain: one for each block id of a native preset (at most 32, the masks of the slots have 32 bits). A factory
+ * preset uses the first GP100_EFFECT_FAMILY_COUNT, one for each family. */
+#define GP100_PATCH_MAX_BLOCKS 32u
+
 typedef struct gp100_effect_runtime {
-    gp100_effect_slot_state_t slots[GP100_EFFECT_FAMILY_COUNT];
+    gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS];
 } gp100_effect_runtime_t;
 
 typedef enum gp100_control_update_result {

@@ -1,7 +1,8 @@
 ENTRY(Reset_Handler)
 
 HEAP_SIZE  = DEFINED(__heap_size__)  ? __heap_size__  : 0x1000;
-STACK_SIZE = DEFINED(__stack_size__) ? __stack_size__ : 0x4000;
+STACK_SIZE = DEFINED(__stack_size__) ? __stack_size__ : 0x6000;   /* the deepest calls take 18.6 KB: a preset change with
+                                                                  * GP100_PATCH_MAX_BLOCKS slots, plus the interrupts */
 IMAGE_BASE = DEFINED(__stock_slot_build) ? 0x60081000 : 0x60000000;
 
 MEMORY
@@ -80,7 +81,7 @@ SECTIONS
         *usb_audio_packet.c.obj(.text .text.*)
         *usb_audio_capture.c.obj(.text .text.*)
         *usb_audio_playback.c.obj(.text .text.*)
-        *usb_audio_schedule.c.obj(.text .text.*)
+        *usb_audio_rate.c.obj(.text .text.*)
         *usb_device_state.c.obj(.text .text.*)
         *usb_midi_packet.c.obj(.text .text.*)
         /* Keep the ROM-call wrappers and their literals available while
@@ -197,7 +198,7 @@ SECTIONS
         KEEP(*(.sdram_noinit .sdram_noinit*))
         . = ALIGN(32);
         __effect_state_start__ = .;
-        . += 0x00300000;
+        . += 0x00E00000;   /* GP100_PATCH_DSP_BYTES */
         __effect_state_end__ = .;
         __sdram_noinit_end__ = .;
     } > SDRAM

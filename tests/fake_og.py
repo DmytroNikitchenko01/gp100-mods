@@ -9,40 +9,68 @@ def make_record(name, blocks, cat=None):
     """blocks: list of (family, algorithm id, enabled, {slot: value}) in signal order; block ids are 0, 1, 2 ..."""
     r = bytearray(model.RECORD_BYTES)
     r[2:2 + len(name)] = name.encode()
-    r[14], r[15] = 1, len(blocks)
-    for i, (family, algorithm_id, enabled, values) in enumerate(blocks):
-        r[16 + i] = i
-        o = model.BLOCK_START + model.BLOCK_SIZE * i
-        r[o], r[o + 1] = family + 1, int(enabled)
-        struct.pack_into("<I", r, o + 4, algorithm_id)
-        for slot, v in values.items():
-            struct.pack_into("<f", r, o + 8 + 4 * slot, v)
+    model.write_chain(r, [model.Block(i, family, algorithm_id, enabled, [float(values.get(slot, 0)) for slot in range(15)],
+                                      model.catalog().by_id(family, algorithm_id))
+                          for i, (family, algorithm_id, enabled, values) in enumerate(blocks)])
     struct.pack_into("<HH", r, 0x272, 120, 50)
     r[0x308:0x30A] = b"OG"
     return bytes(r)
 
 
 class FakeOg:
+    TUNINGS = (("Chromatic", ()), ("Standard", (24, 29, 34, 39, 43, 48)), ("Drop D", (22, 29, 34, 39, 43, 48)), ("Bass 4", (12, 17, 22, 27)))
+    OUTPUT = (0, 0, 0, 0, 0, 50, 0, 19, 20001, 100, 0.71, 0, 500, 0.71, 0, 1000, 0.71, 0, 5000, 0.71, 0)
+    OUTPUT_RANGES = ((0, 1), (0, 1), (0, 2), (0, 2), (-40, 40), (0, 99), (0, 1), (19, 20000), (20, 20001)) + ((20, 20000), (0.1, 10), (-20, 20)) * 4
+
     def __init__(self, presets=None):
         self.cat = model.catalog()
-        muff = next(e for e in self.cat.effects(1) if e.name == "Muff")
+        muff = next(e for e in self.cat.effects(1) if e.name == "EHX Big Muff '74")
         amp = self.cat.effects(2)[0]
         self.stored = presets or [make_record("WAH", [(1, muff.id, True, {0: 99, 1: 50, 2: 45}),
                                                       (2, amp.id, True, {0: 50, 1: 50, 2: 50})])] + [bytes(model.RECORD_BYTES)] * 98
         self.record = bytearray(self.stored[0])
         self.position, self.modified, self.calls, self.protocol, self.cpu_limit = 0, False, [], 5, None
+        self.power = None                        # refuse chains that cost more than this (the real pedal: 76)
         self.usb_allowed = True
         self.limits = None
         self.saved_limits = None
         self.load = None                         # (last, peak) cycles out of a budget of 1000, or None = no diagnostics
+        self.outputs, self.output = [list(self.OUTPUT), None], P.JACKS       # both sets of output settings, the one that plays
+        self.tuner = {"open": 0, "sounds": 0, "note": 0, "target": 0, "string": 0, "chosen": 255, "tuning": 0, "output": 0,
+                      "tuned": 0, "reference": 440, "note_cents": 0.0, "cents": 0.0}
         self.captures = [None] * 10          # slot -> capture file bytes
         self._stage = None                   # (slot, length, bytearray)
 
-    def _block(self, block_id):
-        o = model.BLOCK_START + model.BLOCK_SIZE * block_id
-        if block_id >= self.record[15] or self.record[o] == 0:
-            return None
-        return o, self.record[o] - 1, struct.unpack_from("<I", self.record, o + 4)[0]
+    def _chain(self):
+        """The working copy's effects with their catalog entries."""
+        blocks = model.read_chain(self.record)
+        for block in blocks:
+            block.effect = self.cat.by_id(block.family, block.algorithm_id)
+        return blocks
+
+    def _store(self, blocks):
+        """Like the pedal: the ids stay, and from the ninth effect on the chain is packed until it is saved."""
+        model.write_chain(self.record, blocks, self.record[14] == model.CHAIN_PACKED or len(blocks) > model.FIXED_BLOCKS)
+        self.modified = True
+        return bytes([0])
+
+    @staticmethod
+    def _defaults(effect):
+        defaults = {p.slot: float(p.default) for p in effect.params}
+        return [defaults.get(slot, 0.0) for slot in range(15)]
+
+    @staticmethod
+    def _flash(record):
+        """What the pedal stores: a chain that has become short enough goes back to version 1 (gp100_patch_compact)."""
+        record = bytearray(record)
+        ids = model.write_chain(record, model.read_chain(record))
+        if record[model.EXP_START] == model.EXP_TAG:
+            record[model.EXP_START + 1] = ids[record[model.EXP_START + 1]]
+        return bytes(record)
+
+    @property
+    def max_blocks(self):
+        return model.MAX_BLOCKS if self.protocol >= P.LONG_CHAIN_PROTOCOL else 8
 
     def _capture(self, address, raw):
         """NAM capture commands of protocol 6 (vendor_sysex_og_edit.c)."""
@@ -121,17 +149,70 @@ class FakeOg:
             return b""
         return b""
 
+    def _output(self, address, raw):
+        """The two sets of output settings of protocol 10 (settings_record.c)."""
+        if self.protocol < P.OUTPUTS_PROTOCOL or len(raw) > 0 and raw[0] > 1:
+            return bytes([1])
+        copy = [0, 0] + self.outputs[P.JACKS][2:]                  # what the headphones start with
+        if address == P.READ_OUTPUT:
+            which = raw[0] if raw else self.output
+            return (bytes([0, self.output, self.outputs[P.PHONES] is not None, which])
+                    + struct.pack("<21f", *(self.outputs[which] or copy)))
+        if address == P.SELECT_OUTPUT:
+            if raw[0] != self.output:
+                self.outputs[P.PHONES] = self.outputs[P.PHONES] or copy
+                self.output = raw[0]
+            return bytes([0])
+        which, index, value = struct.unpack("<BBf", raw)
+        if index >= len(self.OUTPUT):
+            return bytes([4])
+        low, high = self.OUTPUT_RANGES[index]
+        value = max(low, min(high, value))
+        self.outputs[which] = self.outputs[which] or copy
+        self.outputs[which][index] = float(int(value + 0.5) if index < 4 or 5 <= index <= 6 else round(value) if index == 4 else value)
+        return bytes([0]) + struct.pack("<f", self.outputs[which][index])
+
+    def _tuner(self, address, raw):
+        """The tuner of protocol 11 (vendor_sysex_og_edit.c). A test plays a string by changing `self.tuner`."""
+        t = self.tuner
+        if self.protocol < P.TUNER_PROTOCOL:
+            return bytes([1])
+        if address == P.READ_TUNING:
+            name, notes = self.TUNINGS[raw[0]]
+            return bytes([0, raw[0], len(self.TUNINGS), len(notes), *notes]).ljust(11, b"\0") + name.encode().ljust(12, b"\0")
+        if address == P.READ_TUNER:
+            return bytes([0]) + struct.pack("<9BH2f", *t.values())
+        what, value = struct.unpack("<BH", raw)
+        if what == P.TUNER_OPEN:
+            t["open"] = value
+            return bytes([0])
+        strings = len(self.TUNINGS[t["tuning"]][1])
+        if not t["open"]:
+            return bytes([8])
+        if (what == P.TUNER_TUNING and value >= len(self.TUNINGS) or what == P.TUNER_OUTPUT and value > 2
+                or what == P.TUNER_REFERENCE and not 435 <= value <= 445 or what == P.TUNER_STRING and value != 255 and value >= strings):
+            return bytes([4])
+        if what == P.TUNER_TUNING:
+            t.update(sounds=0, chosen=255, tuned=0)
+        t[{P.TUNER_TUNING: "tuning", P.TUNER_OUTPUT: "output", P.TUNER_REFERENCE: "reference", P.TUNER_STRING: "chosen"}[what]] = value
+        return bytes([0])
+
     def exchange(self, address, cls, raw):
         self.calls.append((address, cls, bytes(raw)))
+        if P.READ_OUTPUT <= address <= P.SELECT_OUTPUT:
+            return self._output(address, bytes(raw))
         if P.CAPTURE_LIST <= address <= P.CAPTURE_DELETE:
             return self._capture(address, raw)
+        if P.READ_TUNER <= address <= P.READ_TUNING:
+            return self._tuner(address, bytes(raw))
         if address == P.HELLO:
-            hello = bytes([0, self.protocol, 8, 96, 9]) + struct.pack("<H", model.RECORD_BYTES)
+            hello = bytes([0, self.protocol, self.max_blocks, 96, 9]) + struct.pack("<H", model.RECORD_BYTES)
             if self.protocol >= P.SAVED_LIMITS_PROTOCOL:
                 hello += bytes(self.saved_limits or (0, 0, 0))
             return hello
         if address == P.STATUS:
-            return bytes([0]) + struct.pack("<H", self.position) + bytes([int(self.modified), self.record[15]])
+            return (bytes([0]) + struct.pack("<H", self.position) + bytes([int(self.modified), self.record[15]])
+                    + (bytes([self.output]) if self.protocol >= P.OUTPUTS_PROTOCOL else b""))
         if address == P.READ_PATCH:
             c = raw[0]
             return bytes([0, c]) + bytes(self.record[c * 96:(c + 1) * 96]) if c < 9 else bytes([1])
@@ -141,44 +222,37 @@ class FakeOg:
                      for i in range(s, s + n)]
             return bytes([0, s, n]) + b"".join(x.ljust(12, b"\0") for x in names)
         if address == P.SET_PARAM:
-            block = self._block(raw[0])
+            blocks = self._chain()
+            block = next((b for b in blocks if b.id == raw[0]), None)
             if block is None:
                 return bytes([3])
-            o, family, algorithm_id = block
-            effect = self.cat.by_id(family, algorithm_id)
-            param = next((p for p in effect.params if p.index == raw[1]), None)
+            param = next((p for p in block.effect.params if p.index == raw[1]), None)
             if param is None:
                 return bytes([4])
-            values = list(struct.unpack_from("<15f", self.record, o + 8))
-            current = model.Block(raw[0], family, algorithm_id, True, values, effect)
-            rule = current.view(param)
+            rule = block.view(param)
             v = max(rule.min, min(rule.max, struct.unpack("<f", raw[2:])[0]))
-            changed = values[param.slot] != v
-            values[param.slot] = v
-            struct.pack_into("<f", self.record, o + 8 + 4 * param.slot, v)
+            changed = block.values[param.slot] != v
+            block.values[param.slot] = v
             if changed:                                      # a Sync switch restarts what it re-purposes
-                for p in current.synced_by(param):
-                    struct.pack_into("<f", self.record, o + 8 + 4 * p.slot, current.view(p).default)
-            self.modified = True
+                for p in block.synced_by(param):
+                    block.values[p.slot] = block.view(p).default
+            self._store(blocks)
             return bytes([0]) + struct.pack("<f", v)
         if address == P.SET_ENABLED:
-            block = self._block(raw[0])
+            blocks = self._chain()
+            block = next((b for b in blocks if b.id == raw[0]), None)
             if block is None:
                 return bytes([3])
-            self.record[block[0] + 1] = (self.record[block[0] + 1] & ~1) | raw[1]
-            self.modified = True
-            return bytes([0])
+            block.enabled = bool(raw[1])
+            return self._store(blocks)
         if address == P.REPLACE_BLOCK:
             position, family, algorithm = raw[0], raw[1], struct.unpack("<H", raw[2:])[0]
-            effect = self.cat._by_index.get((family, algorithm))
-            if position >= self.record[15] or effect is None:
+            effect, blocks = self.cat._by_index.get((family, algorithm)), self._chain()
+            if position >= len(blocks) or effect is None:
                 return bytes([8])
-            o = model.BLOCK_START + model.BLOCK_SIZE * self.record[16 + position]
-            struct.pack_into("<I", self.record, o + 4, effect.id)
-            for p in effect.params:
-                struct.pack_into("<f", self.record, o + 8 + 4 * p.slot, p.default)
-            self.modified = True
-            return bytes([0])
+            blocks[position].effect, blocks[position].family, blocks[position].algorithm_id = effect, family, effect.id
+            blocks[position].values = self._defaults(effect)
+            return self._store(blocks)
         if address == P.NEW_PATCH:
             self.record[14:0x240] = bytes(0x240 - 14)
             self.record[14] = 1
@@ -190,80 +264,58 @@ class FakeOg:
         if address == P.SET_FOOTSWITCH:
             if len(raw) != 2 or raw[1] > model.FS_TOE:
                 return bytes([1])
-            block = self._block(raw[0])
+            blocks = self._chain()
+            block = next((b for b in blocks if b.id == raw[0]), None)
             if block is None:
                 return bytes([3])
             e = model.EXP_START
             linked = self.record[e] == model.EXP_TAG and self.record[e + 1] == raw[0]
             if raw[1] == model.FS_TOE and not linked:
                 return bytes([4])
-            o = block[0]
-            self.record[o + 1] = (self.record[o + 1] & 1) | ((raw[1] & 3) << 1)
+            block.footswitch = raw[1] & 3
             if linked:
                 self.record[e + model.EXP_TOE_SWITCH] = int(raw[1] == model.FS_TOE)
-            self.modified = True
-            return bytes([0])
+            return self._store(blocks)
         if address == P.INSERT_BLOCK:
             position, family, algorithm = raw[0], raw[1], struct.unpack("<H", raw[2:])[0]
-            effect = self.cat._by_index.get((family, algorithm))
-            count = self.record[15]
-            if effect is None or position > count:
+            effect, blocks = self.cat._by_index.get((family, algorithm)), self._chain()
+            if effect is None or position > len(blocks):
                 return bytes([1])
-            if count >= 8:
+            if len(blocks) >= self.max_blocks:
                 return bytes([7])
-            if self.cpu_limit is not None and count >= self.cpu_limit:
+            if (self.cpu_limit is not None and len(blocks) >= self.cpu_limit
+                    or self.power is not None and self.cat.chain_cost([b.effect for b in blocks] + [effect]) > self.power):
                 return bytes([5])
-            used = set(self.record[16:16 + count])
-            block_id = next(i for i in range(8) if i not in used)
-            self.record[16 + position + 1:16 + count + 1] = self.record[16 + position:16 + count]
-            self.record[16 + position] = block_id
-            self.record[15] = count + 1
-            o = model.BLOCK_START + model.BLOCK_SIZE * block_id
-            self.record[o:o + model.BLOCK_SIZE] = bytes(model.BLOCK_SIZE)
-            self.record[o], self.record[o + 1] = family + 1, 1
-            struct.pack_into("<I", self.record, o + 4, effect.id)
-            for p in effect.params:
-                struct.pack_into("<f", self.record, o + 8 + 4 * p.slot, p.default)
-            self.modified = True
-            return bytes([0])
+            block_id = next(i for i in range(32) if i not in {b.id for b in blocks})
+            blocks.insert(position, model.Block(block_id, family, effect.id, True, self._defaults(effect), effect))
+            return self._store(blocks)
         if address == P.REMOVE_BLOCK:
-            count = self.record[15]
-            if raw[0] >= count:
+            blocks = self._chain()
+            if raw[0] >= len(blocks):
                 return bytes([3])
-            block_id = self.record[16 + raw[0]]
-            self.record[16 + raw[0]:16 + count - 1] = self.record[17 + raw[0]:16 + count]
-            self.record[16 + count - 1] = 0
-            self.record[15] = count - 1
-            o = model.BLOCK_START + model.BLOCK_SIZE * block_id
-            self.record[o:o + model.BLOCK_SIZE] = bytes(model.BLOCK_SIZE)
-            if self.record[model.EXP_START] == model.EXP_TAG and self.record[model.EXP_START + 1] == block_id:
+            block = blocks.pop(raw[0])
+            if self.record[model.EXP_START] == model.EXP_TAG and self.record[model.EXP_START + 1] == block.id:
                 self.record[model.EXP_START:model.EXP_START + 12] = bytes(12)
-            self.modified = True
-            return bytes([0])
+            return self._store(blocks)
         if address == P.MOVE_BLOCK:
-            count = self.record[15]
-            if raw[0] >= count or raw[1] >= count:
+            blocks = self._chain()
+            if raw[0] >= len(blocks) or raw[1] >= len(blocks):
                 return bytes([3])
-            order = list(self.record[16:16 + count])
-            order.insert(raw[1], order.pop(raw[0]))
-            self.record[16:16 + count] = bytes(order)
-            self.modified = True
-            return bytes([0])
+            blocks.insert(raw[1], blocks.pop(raw[0]))
+            return self._store(blocks)
         if address == P.SET_EXPRESSION:
             e = model.EXP_START
             if raw == b"\xff":
                 self.record[e:e + 12] = bytes(12)
             else:
-                block = self._block(raw[0])
+                block = next((b for b in self._chain() if b.id == raw[0]), None)
                 if block is None:
                     return bytes([3])
-                effect = self.cat.by_id(block[1], block[2])
-                param = next((p for p in effect.params if p.index == raw[1]), None)
+                param = next((p for p in block.effect.params if p.index == raw[1]), None)
                 if param is None:
                     return bytes([4])
                 heel, toe = struct.unpack("<ff", raw[2:10])
-                values = list(struct.unpack_from("<15f", self.record, block[0] + 8))
-                rule = model.Block(raw[0], block[1], block[2], True, values, effect).view(param)
+                rule = block.view(param)
                 keep = int(self.record[e] == model.EXP_TAG and self.record[e + 1] == raw[0]    # the same effect keeps its
                            and self.record[e + model.EXP_TOE_SWITCH] == 1)                     # toe switch, a new one does not
                 self.record[e:e + 12] = bytes([model.EXP_TAG, raw[0], raw[1], keep]) + struct.pack(
@@ -280,7 +332,7 @@ class FakeOg:
             self.modified = True
             return bytes([0])
         if address == P.SAVE:
-            self.stored[self.position] = bytes(self.record)
+            self.stored[self.position] = self._flash(self.record)
             self.modified = False
             return bytes([0])
         if address == P.SAVE_AS:
@@ -290,7 +342,7 @@ class FakeOg:
                 return bytes([1])
             copy = bytearray(self.record)
             copy[2:14] = name
-            self.stored[raw[0]] = bytes(copy)         # the working copy and its unsaved mark are left alone
+            self.stored[raw[0]] = self._flash(copy)   # the working copy and its unsaved mark are left alone
             return bytes([0])
         if address == P.SET_USB_AUDIO:
             if self.protocol < P.USB_AUDIO_PROTOCOL or len(raw) != 1 or raw[0] > 1:

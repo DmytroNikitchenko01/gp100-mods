@@ -7,9 +7,15 @@
 #include "preset_record.h"
 #include "rhythm/rhythm_engine.h"
 
+#include <math.h>
 #include <string.h>
 
 #define GLOBAL_EQ_OFFSET 0x44u
+#define GLOBAL_EQ_BYTES (GP100_SYSEX_GLOBAL_PARAMETER_COUNT * 4u)
+#define OUTPUTS_PHONES_OFFSET GP100_SETTINGS_OUTPUTS_OFFSET
+#define OUTPUTS_TWO_OFFSET (GP100_SETTINGS_OUTPUTS_OFFSET + 2u)
+#define OUTPUTS_WORDS_OFFSET (GP100_SETTINGS_OUTPUTS_OFFSET + 4u)
+#define OUTPUTS_EQ_OFFSET (OUTPUTS_WORDS_OFFSET + 6u * 2u)
 #define SETTINGS_RESERVED_FLAG_16_OFFSET 0x16u
 #define SETTINGS_RESERVED_FLAG_18_OFFSET 0x18u
 
@@ -145,7 +151,132 @@ bool gp100_settings_equal(const gp100_settings_record_t *left,
     return memcmp(left->bytes, right->bytes, GP100_SETTINGS_PAYLOAD_SIZE) == 0 &&
            memcmp(left->bytes + GP100_SETTINGS_RECORD_SIZE,
                   right->bytes + GP100_SETTINGS_RECORD_SIZE,
-                  GP100_SETTINGS_BALANCE_RECORD_SIZE - GP100_SETTINGS_RECORD_SIZE) == 0;
+                  GP100_SETTINGS_OUTPUTS_RECORD_SIZE - GP100_SETTINGS_RECORD_SIZE) == 0;
+}
+
+/* The words of an output set, in the order they wait in the record's extension. */
+static const uint8_t output_set_fields[] = {
+    GP100_SETTINGS_NO_CAB_LEFT, GP100_SETTINGS_NO_CAB_RIGHT, GP100_SETTINGS_OUTPUT_LEFT,
+    GP100_SETTINGS_OUTPUT_RIGHT, GP100_SETTINGS_OUTPUT_BALANCE, GP100_SETTINGS_MASTER_VOLUME
+};
+_Static_assert(OUTPUTS_WORDS_OFFSET + sizeof(output_set_fields) * 2u == OUTPUTS_EQ_OFFSET &&
+               OUTPUTS_EQ_OFFSET + GLOBAL_EQ_BYTES == GP100_SETTINGS_OUTPUTS_RECORD_SIZE,
+               "The second output set fills the extension");
+
+static void swap_bytes(uint8_t *left, uint8_t *right, size_t count)
+{
+    for (size_t i = 0u; i < count; ++i) {
+        const uint8_t byte = left[i];
+        left[i] = right[i];
+        right[i] = byte;
+    }
+}
+
+static void swap_output_sets(gp100_settings_record_t *record)
+{
+    for (size_t i = 0u; i < sizeof(output_set_fields); ++i) {
+        swap_bytes(record->bytes + output_set_fields[i], record->bytes + OUTPUTS_WORDS_OFFSET + i * 2u, 2u);
+    }
+    swap_bytes(record->bytes + GLOBAL_EQ_OFFSET, record->bytes + OUTPUTS_EQ_OFFSET, GLOBAL_EQ_BYTES);
+}
+
+/* Until the first use there is no second set. It starts as a copy of the jacks', with the cabinets on: headphones
+ * without a cabinet hiss, "no cab" is for a guitar amp on the jacks. It waits until a switch. */
+static void make_phones_set(gp100_settings_record_t *record)
+{
+    if (gp100_settings_has_two_outputs(record)) {
+        return;
+    }
+    for (size_t i = 0u; i < sizeof(output_set_fields); ++i) {
+        const uint8_t field = output_set_fields[i];
+        const bool no_cab = field == GP100_SETTINGS_NO_CAB_LEFT || field == GP100_SETTINGS_NO_CAB_RIGHT;
+        write_u16_le(record->bytes + OUTPUTS_WORDS_OFFSET + i * 2u, no_cab ? 0u : read_u16_le(record->bytes + field));
+    }
+    memcpy(record->bytes + OUTPUTS_EQ_OFFSET, record->bytes + GLOBAL_EQ_OFFSET, GLOBAL_EQ_BYTES);
+    write_u16_le(record->bytes + OUTPUTS_TWO_OFFSET, 1u);
+}
+
+bool gp100_settings_phones_active(const gp100_settings_record_t *record)
+{
+    return record != NULL && read_u16_le(record->bytes + OUTPUTS_PHONES_OFFSET) == 1u;
+}
+
+bool gp100_settings_has_two_outputs(const gp100_settings_record_t *record)
+{
+    return record != NULL && read_u16_le(record->bytes + OUTPUTS_TWO_OFFSET) == 1u;
+}
+
+void gp100_settings_switch_output(gp100_settings_record_t *record)
+{
+    if (record == NULL) {
+        return;
+    }
+    const bool phones = gp100_settings_phones_active(record);
+    make_phones_set(record);
+    swap_output_sets(record);
+    write_u16_le(record->bytes + OUTPUTS_PHONES_OFFSET, phones ? 0u : 1u);
+    gp100_settings_update_crc(record);
+}
+
+void gp100_settings_get_output_values(const gp100_settings_record_t *record, bool phones,
+                                      float values[GP100_SETTINGS_OUTPUT_VALUES])
+{
+    gp100_settings_record_t set = *record;
+    gp100_sysex_global_state_t equalizer;
+
+    if (gp100_settings_phones_active(&set) != phones) {
+        make_phones_set(&set);
+        swap_output_sets(&set);
+    }
+    for (size_t i = 0u; i < sizeof(output_set_fields); ++i) {
+        values[i] = (float)(int16_t)read_u16_le(set.bytes + output_set_fields[i]);
+    }
+    (void)gp100_settings_get_global_eq(&set, &equalizer);
+    memcpy(values + GP100_SETTINGS_OUTPUT_EQ_VALUE, equalizer.parameters, sizeof(equalizer.parameters));
+}
+
+bool gp100_settings_set_output_value(gp100_settings_record_t *record, bool phones, size_t index, float *value)
+{
+    static const int8_t ranges[sizeof(output_set_fields)][2] = {
+        {0, 1}, {0, 1}, {GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS},
+        {GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS},
+        {-GP100_AUDIO_BALANCE_MAX_HALF_DB, GP100_AUDIO_BALANCE_MAX_HALF_DB}, {0, 99}
+    };
+    gp100_global_eq_parameter_rule_t rule = {0.0f, 0.0f, 1.0f};
+    const bool equalizer = index >= GP100_SETTINGS_OUTPUT_EQ_VALUE;
+    const size_t parameter = index - GP100_SETTINGS_OUTPUT_EQ_VALUE;
+
+    if (index >= GP100_SETTINGS_OUTPUT_VALUES || !isfinite(*value)) {
+        return false;
+    }
+    if (equalizer) {
+        (void)gp100_global_eq_parameter_rule((gp100_global_eq_parameter_t)parameter, &rule);
+    } else {
+        rule.minimum = (float)ranges[index][0];
+        rule.maximum = (float)ranges[index][1];
+    }
+    if (*value < rule.minimum) *value = rule.minimum;
+    if (*value > rule.maximum) *value = rule.maximum;
+    if (!equalizer || parameter == GP100_GLOBAL_EQ_ENABLE) {
+        *value = floorf(*value + 0.5f);
+    }
+    const bool waiting = gp100_settings_phones_active(record) != phones;
+    if (waiting) {
+        make_phones_set(record);
+        swap_output_sets(record);
+    }
+    if (equalizer) {
+        uint32_t bits;
+        memcpy(&bits, value, sizeof(bits));
+        write_u32_le(record->bytes + GLOBAL_EQ_OFFSET + parameter * 4u, bits);
+    } else {
+        write_u16_le(record->bytes + output_set_fields[index], (uint16_t)(int16_t)*value);
+    }
+    if (waiting) {
+        swap_output_sets(record);
+    }
+    gp100_settings_update_crc(record);
+    return true;
 }
 
 bool gp100_settings_get_i16(
@@ -356,6 +487,53 @@ static bool repair_output_limiter(gp100_settings_record_t *record)
     return changed;
 }
 
+/* The settings that exist once per output set. Returns the repairs made. */
+static uint32_t repair_output_set(gp100_settings_record_t *record)
+{
+    uint32_t repairs = GP100_SETTINGS_REPAIR_NONE;
+    const int16_t balance = (int16_t)read_u16_le(record->bytes + GP100_SETTINGS_OUTPUT_BALANCE);
+    bool changed;
+
+    if (repair_i16_above(record->bytes, GP100_SETTINGS_MASTER_VOLUME, 99, 99)) {
+        repairs |= GP100_SETTINGS_REPAIR_LEVELS;
+    }
+    changed = repair_u16_boolean(record->bytes, GP100_SETTINGS_NO_CAB_LEFT);
+    changed |= repair_u16_boolean(record->bytes, GP100_SETTINGS_NO_CAB_RIGHT);
+    changed |= repair_i16_range(record->bytes, GP100_SETTINGS_OUTPUT_LEFT,
+                                GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS,
+                                GP100_OUTPUT_CHAIN_AND_DRUMS);
+    changed |= repair_i16_range(record->bytes, GP100_SETTINGS_OUTPUT_RIGHT,
+                                GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS,
+                                GP100_OUTPUT_CHAIN_AND_DRUMS);
+    changed |= (balance < -GP100_AUDIO_BALANCE_MAX_HALF_DB || balance > GP100_AUDIO_BALANCE_MAX_HALF_DB) &&
+               replace_i16(record->bytes, GP100_SETTINGS_OUTPUT_BALANCE, 0);
+    if (changed) {
+        repairs |= GP100_SETTINGS_REPAIR_OUTPUT;
+    }
+    if (repair_global_eq(record)) {
+        repairs |= GP100_SETTINGS_REPAIR_GLOBAL_EQ;
+    }
+    return repairs;
+}
+
+/* The set that waits: the same rules, applied to it in its place. */
+static uint32_t repair_waiting_output_set(gp100_settings_record_t *record)
+{
+    if (!gp100_settings_has_two_outputs(record)) {
+        static const uint8_t none[GP100_SETTINGS_OUTPUTS_BYTES] = {0};
+        if (memcmp(record->bytes + GP100_SETTINGS_OUTPUTS_OFFSET, none, sizeof(none)) == 0) {
+            return GP100_SETTINGS_REPAIR_NONE;
+        }
+        memset(record->bytes + GP100_SETTINGS_OUTPUTS_OFFSET, 0, sizeof(none));
+        return GP100_SETTINGS_REPAIR_OUTPUT;
+    }
+    const bool flag = repair_u16_boolean(record->bytes, OUTPUTS_PHONES_OFFSET);
+    swap_output_sets(record);
+    const uint32_t repairs = repair_output_set(record);
+    swap_output_sets(record);
+    return repairs | (flag ? (uint32_t)GP100_SETTINGS_REPAIR_OUTPUT : 0u);
+}
+
 uint32_t gp100_settings_normalize(
     gp100_settings_record_t *record,
     size_t language_count)
@@ -363,7 +541,6 @@ uint32_t gp100_settings_normalize(
     uint32_t repairs = GP100_SETTINGS_REPAIR_NONE;
     int16_t genre;
     int16_t relative_style;
-    int16_t balance;
     size_t offset;
     bool changed;
 
@@ -437,11 +614,7 @@ uint32_t gp100_settings_normalize(
     if (changed) {
         repairs |= GP100_SETTINGS_REPAIR_RESERVED_FLAGS;
     }
-    changed = repair_i16_above(
-        record->bytes, GP100_SETTINGS_MASTER_VOLUME, 99, 99);
-    changed |= repair_i16_above(
-        record->bytes, GP100_SETTINGS_INPUT_LEVEL_DB, 20, 0);
-    if (changed) {
+    if (repair_i16_above(record->bytes, GP100_SETTINGS_INPUT_LEVEL_DB, 20, 0)) {
         repairs |= GP100_SETTINGS_REPAIR_LEVELS;
     }
     changed = repair_i16_above(
@@ -464,28 +637,10 @@ uint32_t gp100_settings_normalize(
             repairs |= GP100_SETTINGS_REPAIR_TAP_SYNC;
         }
     }
-    changed = repair_u16_boolean(
-        record->bytes, GP100_SETTINGS_NO_CAB_LEFT);
-    changed |= repair_u16_boolean(
-        record->bytes, GP100_SETTINGS_NO_CAB_RIGHT);
-    changed |= repair_i16_range(record->bytes, GP100_SETTINGS_OUTPUT_LEFT,
-                                GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS,
-                                GP100_OUTPUT_CHAIN_AND_DRUMS);
-    changed |= repair_i16_range(record->bytes, GP100_SETTINGS_OUTPUT_RIGHT,
-                                GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS,
-                                GP100_OUTPUT_CHAIN_AND_DRUMS);
-    balance = (int16_t)read_u16_le(record->bytes + GP100_SETTINGS_OUTPUT_BALANCE);
-    changed |= (balance < -GP100_AUDIO_BALANCE_MAX_HALF_DB || balance > GP100_AUDIO_BALANCE_MAX_HALF_DB) &&
-               replace_i16(record->bytes, GP100_SETTINGS_OUTPUT_BALANCE, 0);
-    if (changed) {
-        repairs |= GP100_SETTINGS_REPAIR_OUTPUT;
-    }
+    repairs |= repair_output_set(record) | repair_waiting_output_set(record);
     if (replace_i16(record->bytes, GP100_SETTINGS_DATA_REVISION,
                     (int16_t)GP100_SETTINGS_V210_DATA_REVISION)) {
         repairs |= GP100_SETTINGS_REPAIR_REVISION;
-    }
-    if (repair_global_eq(record)) {
-        repairs |= GP100_SETTINGS_REPAIR_GLOBAL_EQ;
     }
     if (repair_output_limiter(record)) {
         repairs |= GP100_SETTINGS_REPAIR_LIMITER;

@@ -1,6 +1,6 @@
 """Translate the version 1 flash schema into portable OpenGP100 records."""
 
-from math import isfinite
+from math import floor, isfinite
 import struct
 from zlib import crc32
 
@@ -28,7 +28,7 @@ AMP_BLOB_STORE = 0x6c1000
 AMP_BLOB_BYTES = 0x2000
 DEFAULT_ORDER = list(range(PRESET_COUNT))
 SETTINGS_FORMATS = ((b"OGS1", 0x84), (b"OGS2", 0x8c), (b"OGS3", 0x90), (b"OGS4", 0x93), (b"OGS5", 0x97),
-                    (b"OGS6", 0x99))
+                    (b"OGS6", 0x99), (b"OGS7", 0xe5))
 LEGACY_EQ_DEFAULTS = (
     0, 0x41980000, 0x469c4200, 0x42c80000, 0x3f35c28f, 0, 0x43fa0000,
     0x3f35c28f, 0, 0x447a0000, 0x3f35c28f, 0, 0x459c4000, 0x3f35c28f, 0,
@@ -51,6 +51,12 @@ SETTINGS_FIELDS.update(enumerate((
 EQ_FIELDS = ("enabled", "low_cut_hz", "high_cut_hz") + tuple(
     f"band_{band}_{field}" for band in range(1, 5) for field in ("frequency_hz", "q", "gain_db")
 )
+OTHER_OUTPUT_FIELDS = ("no_cab_left", "no_cab_right", "output_left", "output_right", "balance", "master_volume")
+# Chain version 2 (storage/patch_chain.c): up to 32 effects, packed one after another from 0x10 to 0x240.
+MAX_EFFECTS = 32
+PACKED_START, PACKED_END = 0x10, 0x240
+ALGORITHM_GROUPS = (0x00000000, 0x01000000, 0x03000000, 0x04000000, 0x05000000, 0x07000000, 0x08000000,
+                    0x0a000000, 0x0a100000, 0x0b000000, 0x0c000000, 0x0f000000, 0x4f470000)
 CONTROL_RANGES = ((0x29e, 0x2a2), (0x2a6, 0x2b2), (0x2aa, 0x2b6), (0x2ae, 0x2ba))
 
 
@@ -147,14 +153,54 @@ def latest_crc_record(region, size):
     return None
 
 
+def packed_chain(record):
+    """The effects of a version 2 chain as (id, family, effect id, enabled, footswitches, 15 values)."""
+    offset, effects = PACKED_START, []
+    for _ in range(record[15]):
+        require(offset + 4 <= PACKED_END, "Invalid preset effect")
+        flags, kind, group, low = record[offset:offset + 4]
+        count = kind >> 4
+        require(kind & 15 and group < len(ALGORITHM_GROUPS) and offset + 4 + 2 * count <= PACKED_END,
+                "Invalid preset effect")
+        values = [float_value(struct.pack("<f", (value - 10000) / 10), 0)
+                  for value in struct.unpack_from("<%dH" % count, record, offset + 4)]
+        effects.append((flags & 31, (kind & 15) - 1, ALGORITHM_GROUPS[group] | low, bool(flags & 32), flags >> 6,
+                        values + [0.0] * (15 - count)))
+        offset += 4 + 2 * count
+    return effects
+
+
+def pack_chain(chain):
+    data = b""
+    for index, effect in enumerate(chain):
+        values = [effect["parameters"][str(i)] for i in range(15)]
+        require(all(type(value) in (float, int) and isfinite(value) for value in values), "Invalid numeric backup field")
+        while values and values[-1] == 0:
+            values.pop()
+        group = effect["effect_id"] & 0xffffff00
+        require(group in ALGORITHM_GROUPS and effect["family_id"] < 15,
+                "Preset has an effect that only fits a chain of 8")
+        data += bytes((index | effect["enabled"] << 5 | effect["footswitch_mask"] << 6,
+                       effect["family_id"] + 1 | len(values) << 4,
+                       ALGORITHM_GROUPS.index(group), effect["effect_id"] & 0xff))
+        data += struct.pack("<%dH" % len(values), *(min(max(floor(value * 10 + 0.5) + 10000, 0), 0xffff) for value in values))
+    require(len(data) <= PACKED_END - PACKED_START, "Preset has no room for its effects")
+    return data
+
+
 def decode_preset(record, slot):
     if record[0x308:0x30a] != b"OG" or word(record, PRESET_PAYLOAD) != crc32(record[:PRESET_PAYLOAD]):
         return None
-    require(record[14] == 1 and record[15] <= 8, "Unsupported preset chain version")
-    order = list(record[16:16 + record[15]])
-    require(len(set(order)) == len(order) and all(block < 8 for block in order), "Invalid preset chain order")
-    chain = []
-    for block in order:
+    require(record[14] == 1 and record[15] <= 8 or record[14] == 2 and record[15] <= MAX_EFFECTS,
+            "Unsupported preset chain version")
+    packed = packed_chain(record) if record[14] == 2 else []
+    order = [effect[0] for effect in packed] if record[14] == 2 else list(record[16:16 + record[15]])
+    require(len(set(order)) == len(order) and (record[14] == 2 or all(block < 8 for block in order)),
+            "Invalid preset chain order")
+    chain = [{"family_id": family, "effect_id": effect, "enabled": enabled, "footswitch_mask": footswitches,
+              "parameters": {str(i): value for i, value in enumerate(values)}}
+             for _, family, effect, enabled, footswitches, values in packed]
+    for block in order if record[14] == 1 else ():
         offset = 0x20 + 68 * block
         family, flags = record[offset:offset + 2]
         require(family > 0 and flags <= 7, "Invalid preset effect")
@@ -193,19 +239,23 @@ def encode_preset(preset):
     struct.pack_into("<H", record, 0, preset["number"])
     record[2:14] = fixed_text(preset["name"], 12)
     chain = preset["chain"]
-    require(len(chain) <= 8, "Preset has too many effects for schema 1")
-    record[14:16] = bytes((1, len(chain)))
-    record[16:16 + len(chain)] = bytes(range(len(chain)))
+    require(len(chain) <= MAX_EFFECTS, "Preset has too many effects for schema 1")
+    record[14:16] = bytes((1 if len(chain) <= 8 else 2, len(chain)))
+    if len(chain) <= 8:
+        record[16:16 + len(chain)] = bytes(range(len(chain)))
     for index, effect in enumerate(chain):
-        offset = 0x20 + index * 68
         enabled, footswitch = effect["enabled"], effect["footswitch_mask"]
         family = effect["family_id"]
         require(0 <= family < 255 and type(enabled) is bool and 0 <= footswitch <= 3,
                 "Invalid portable effect")
         parameters = effect["parameters"]
         require(set(parameters) == {str(i) for i in range(15)}, "Unsupported effect parameter IDs")
-        struct.pack_into("<2B2xI15I", record, offset, family + 1, (footswitch << 1) | enabled,
-                         effect["effect_id"], *(float_word(parameters[str(i)]) for i in range(15)))
+        if len(chain) <= 8:
+            struct.pack_into("<2B2xI15I", record, 0x20 + index * 68, family + 1, (footswitch << 1) | enabled,
+                             effect["effect_id"], *(float_word(parameters[str(i)]) for i in range(15)))
+    if len(chain) > 8:
+        data = pack_chain(chain)
+        record[PACKED_START:PACKED_START + len(data)] = data
     assignment = preset["expression"]
     if assignment is not None:
         position, parameter = assignment["effect_position"], assignment["parameter_id"]
@@ -255,6 +305,11 @@ def decode_settings(image):
         settings["tempo"] = list(struct.unpack_from("<2H", record, 0x93))     # tempo source (0 patch, 1 global), global BPM
     if len(record) >= 0x99:
         settings["balance"] = struct.unpack_from("<h", record, 0x97)[0]        # half dB, positive = right louder
+    if len(record) >= 0xe5:                                                     # the other output's settings (phones or jacks)
+        phones, _, *values = struct.unpack_from("<2H6h", record, 0x99)
+        settings["other_output"] = {**dict(zip(OTHER_OUTPUT_FIELDS, values)), "is_jacks": bool(phones),
+                                    "global_eq": {name: float_value(record, 0xa9 + 4 * index)
+                                                  for index, name in enumerate(EQ_FIELDS)}}
     return settings
 
 
@@ -270,20 +325,26 @@ def encode_settings(settings):
     struct.pack_into("<H", record, 0x2c, 0x0012)
     struct.pack_into("<15I", record, 0x44, *(float_word(settings["global_eq"][name]) for name in EQ_FIELDS))
     struct.pack_into("<I", record, 0x80, crc32(record[:0x80]))
-    if "dsp_limits" in settings or "tempo" in settings or "balance" in settings:
+    if any(name in settings for name in ("dsp_limits", "tempo", "balance", "other_output")):
         normal, usb, full = settings.get("dsp_limits", (0, 0, 0))                 # all zero = not configured yet
         if (normal, usb, full) != (0, 0, 0) and not (8 <= usb <= normal <= 76 and full in (0, 1)):
             raise ValueError("Invalid DSP limits")
         record += bytes((normal, usb, full))
-        if "tempo" in settings or "balance" in settings:
+        if any(name in settings for name in ("tempo", "balance", "other_output")):
             source, bpm = settings.get("tempo", (0, 0))
             if source not in (0, 1) or not (bpm == 0 or 40 <= bpm <= 250):
                 raise ValueError("Invalid global tempo")
             record += struct.pack("<2H", source, bpm)
-            if "balance" in settings:
-                if not -40 <= settings["balance"] <= 40:
+            if "balance" in settings or "other_output" in settings:
+                other = settings.get("other_output")
+                if not all(-40 <= values.get("balance", 0) <= 40 for values in (settings, other or {})):
                     raise ValueError("Invalid output balance")
-                return committed(record + struct.pack("<h", settings["balance"]), b"OGS6")
+                record += struct.pack("<h", settings.get("balance", 0))
+                if other is None:
+                    return committed(record, b"OGS6")
+                record += struct.pack("<2H6h", other["is_jacks"], 1, *(other[name] for name in OTHER_OUTPUT_FIELDS))
+                record += struct.pack("<15I", *(float_word(other["global_eq"][name]) for name in EQ_FIELDS))
+                return committed(record, b"OGS7")
             return committed(record, b"OGS5")
         return committed(record, b"OGS4")
     return committed(record, b"OGS3")

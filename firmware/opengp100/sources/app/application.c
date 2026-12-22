@@ -18,7 +18,6 @@
 #include "protocol/midi/midi_input.h"
 #include "board/peripherals.h"
 #include "board/stock_recovery.h"
-#include "board/input/tuner_capture.h"
 
 #include "assets/ui/development_font.h"
 #include "audio/effects/cab/cabinet.h"
@@ -32,6 +31,7 @@
 #include "storage/preset_store.h"
 #include "storage/settings_store.h"
 #include "ui/firmware_renderer.h"
+#include "ui/ui_palette.h"
 #include "storage/genre_record.h"
 #include "ui/screens/edit_screen.h"
 #include "ui/screens/language_screen.h"
@@ -56,7 +56,7 @@ static void GP100_ApplicationSetUsbAudioAllowed(bool allowed);
 #define GP100_EXPRESSION_FALLBACK_TOE 239u
 #define GP100_EXPRESSION_FALLBACK_TRIGGER 240u
 /* The tuner screen redraws when what it shows changes, at most this often. */
-#define GP100_TUNER_REDRAW_MS 50u
+#define GP100_TUNER_REDRAW_MS 30u
 #define GP100_DISPLAY_RETRY_DELAY_MS 20u
 /* The longest a redraw waits for a preset change to be prepared (see GP100_ApplicationRender). */
 #define GP100_RENDER_DEFER_MAX_MS 100u
@@ -98,7 +98,8 @@ static volatile uint16_t s_expressionValue;
 static volatile uint16_t s_hardwareTestTunerValue;
 static gp100_midi_stream_t s_midiStream;
 static gp100_midi_runtime_t s_midiRuntime;
-static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAPACITY];
+/* One message at a time, in the main loop: it does not need the fast memory, the stack does. */
+GP100_SDRAM_BSS_SECTION_ALIGN(static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAPACITY], 32);
 static uint8_t s_midiResponse[GP100_SYSEX_FACTORY_MAX_MESSAGE_BYTES];
 static size_t s_midiResponseSize;
 GP100_SDRAM_BSS_SECTION_ALIGN(
@@ -122,10 +123,8 @@ static bool s_sysexUserAmpPending;
 static bool s_sysexUserAmpDescriptorPending;
 static bool s_sysexUserAmpReloadPending;
 static bool s_sysexUserAmpDescriptorReloadPending;
-static uint32_t s_tunerTickMs;
-static uint32_t s_tunerSignalWindowMs;
-static uint32_t s_tunerSignalWindowSequence;
-static bool s_tunerSignalPresent;
+GP100_SDRAM_NOINIT_SECTION_ALIGN(static gp100_tuner_pitch_t s_tunerPitch, 32);
+static bool s_tunerListening;
 static uint32_t s_tunerRenderMs;
 static bool s_tunerRenderPending;
 static uint16_t s_hardwareTestPedalValue;
@@ -655,6 +654,14 @@ static bool GP100_ApplicationHandleSysEx(
         {
             s_sysexUiUpdates |= GP100_UI_UPDATE_SETTINGS;
         }
+        if (result.outputs_changed)
+        {
+            s_sysexUiUpdates |= GP100_UI_UPDATE_REDRAW;
+        }
+        if (result.tuner_changed)
+        {
+            s_sysexUiUpdates |= GP100_UI_UPDATE_MODE | GP100_UI_UPDATE_REDRAW;
+        }
         return true;
     }
     if (status == GP100_SYSEX_LIVE_APPLIED)
@@ -955,10 +962,6 @@ bool GP100_ApplicationInitialize(void)
     s_sysexUserAmpDescriptorPending = false;
     s_sysexUserAmpReloadPending = false;
     s_sysexUserAmpDescriptorReloadPending = false;
-    s_tunerTickMs = g_gp100_board_state.milliseconds;
-    s_tunerSignalWindowMs = s_tunerTickMs;
-    s_tunerSignalWindowSequence = 0u;
-    s_tunerSignalPresent = false;
     s_hardwareTestPedalValue = 0u;
     s_hardwareTestTickMs = g_gp100_board_state.milliseconds;
     s_lastSettingsServiceMs = g_gp100_board_state.milliseconds;
@@ -1054,14 +1057,15 @@ static void GP100_ApplicationSetUsbAudioAllowed(bool allowed)
  * 66 audio binding running   67 MPU regions   68 MPU region 8 RASR (cacheable OCRAM)
  * 72 host streams USB audio (the lower DSP limit is in force)   73 blocks switched off in what runs (over the limit)
  * 74 the USB sound card is switched off (the app asked the pedal to refuse audio streams)
- * 75 bit mask of the block ids switched off in what runs (bit n = block id n)
- * 76 DSP limit standalone   77 DSP limit while USB audio streams (charge units; the app can change them) */
+ * 75 bit mask of the block ids switched off in what runs (bit n = block id n), ids 0 to 7
+ * 76 DSP limit standalone   77 DSP limit while USB audio streams (charge units; the app can change them)
+ * 78 the whole mask of byte 75, 32 bits (protocol 12) */
 static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bool resetPeaks)
 {
     gp100_audio_load_t load;
     gp100_audio_binding_status_t audio;
 
-    if (capacity < 78u)
+    if (capacity < 82u)
     {
         return 0u;
     }
@@ -1116,10 +1120,11 @@ static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bo
         GP100_USB_DeviceGetStatus(&usb);
         out[74] = usb.audio_refused ? 1u : 0u;
     }
-    out[75] = audio.shed_mask;
+    out[75] = (uint8_t)audio.shed_mask;
     out[76] = (uint8_t)gp100_patch_cpu_budget_standalone();
     out[77] = (uint8_t)gp100_patch_cpu_budget_usb_audio();
-    return 78u;
+    GP100_ApplicationPutU32(&out[78], audio.shed_mask);
+    return 82u;
 }
 
 bool GP100_ApplicationRender(void)
@@ -1132,7 +1137,8 @@ bool GP100_ApplicationRender(void)
         return false;
     }
     /* A preset change fades the output out, then GP100_AudioBindingService prepares the new chain while it is
-     * silent. A full frame takes at least 32.8 ms on the 10 MHz panel bus (40,960 bytes, blocking): drawn first,
+     * silent. A full frame takes at least 32.8 ms on the 10 MHz panel bus (40,960 bytes, blocking; a preset
+     * changes most of it): drawn first,
      * it keeps the pedal silent that much longer. Draw after the preparation instead; ApplicationService does
      * that right after GP100_AudioBindingService. After 100 ms draw anyway, so the display never freezes. */
     if (GP100_AudioBindingPatchPending())
@@ -1331,12 +1337,14 @@ static void GP100_ApplicationShowBootLogo(void)
 bool GP100_ApplicationInitializeDisplay(void)
 {
     if (!s_status.initialized ||
-        GP100_DisplayInitialize() != kStatus_Success)
+        (GP100_DisplayInitialize() != kStatus_Success &&
+         GP100_DisplayInitialize() != kStatus_Success))
     {
         return false;
     }
     GP100_DisplayTransportGetFramebuffer(&s_framebuffer);
     GP100_DisplayTransportGetHooks(&s_displayHooks);
+    (void)gp100_ui_theme_load(gp100_feature_theme(), GP100_FEATURE_FLAGS_BYTES - GP100_FEATURE_THEME_OFFSET);
     /* GP100_UI_ASSET_REPLACEMENT: default font providers for the panel. */
     s_font = gp100_development_font_5x7();
     if (s_font == NULL ||
@@ -1353,7 +1361,8 @@ bool GP100_ApplicationInitializeDisplay(void)
     }
     GP100_ApplicationShowBootLogo();
     s_status.display_initialized = true;
-    if (!GP100_ApplicationRender())
+    /* A transfer that failed is repeated by GP100_ApplicationService, here as at any later time. */
+    if (!GP100_ApplicationRender() && !s_displayRetryPending)
     {
         s_displayRetryPending = false;
         s_status.display_initialized = false;
@@ -1612,34 +1621,6 @@ void GP100_ApplicationSetAudioEffectOps(
     GP100_AudioBindingSetEffectOps(ops);
 }
 
-bool GP100_ApplicationStartTunerCapture(void)
-{
-    if (!s_status.initialized)
-    {
-        return false;
-    }
-    if (s_status.tuner_running)
-    {
-        return true;
-    }
-    if (!GP100_TunerCaptureStart())
-    {
-        return false;
-    }
-    s_tunerTickMs = g_gp100_board_state.milliseconds;
-    s_tunerSignalWindowMs = s_tunerTickMs;
-    s_tunerSignalWindowSequence = 0u;
-    s_tunerSignalPresent = false;
-    s_status.tuner_running = true;
-    return true;
-}
-
-void GP100_ApplicationStopTunerCapture(void)
-{
-    GP100_TunerCaptureStop();
-    s_status.tuner_running = false;
-}
-
 static bool GP100_ApplicationEraseSector(void *context, uint32_t address)
 {
     (void)context;
@@ -1753,7 +1734,7 @@ static bool GP100_ApplicationSaveCalibration(void)
     return true;
 }
 
-static void GP100_ApplicationQueueSettings(void)
+static void GP100_ApplicationQueueSettings(bool presetLoaded)
 {
     gp100_settings_record_t next = GP100_SettingsForStorage();
 
@@ -1762,7 +1743,14 @@ static void GP100_ApplicationQueueSettings(void)
     if (!gp100_settings_equal(&next, &s_settingsToSave))
     {
         s_settingsToSave = next;
-        gp100_settings_writer_mark_dirty(&s_settingsWriter);
+        if (presetLoaded)
+        {
+            gp100_settings_writer_mark_dirty(&s_settingsWriter);
+        }
+        else
+        {
+            gp100_settings_writer_mark_dirty_at_rest(&s_settingsWriter);
+        }
     }
 }
 
@@ -1943,7 +1931,7 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     }
     if (result.settings_changed)
     {
-        GP100_ApplicationQueueSettings();
+        GP100_ApplicationQueueSettings(result.live.preset_loaded);
     }
     if (!GP100_ApplicationSyncAudio(result.live.preset_loaded,
             (result.live.ui_updates & GP100_UI_UPDATE_PRESET) != 0u &&
@@ -2071,7 +2059,7 @@ static void GP100_ApplicationApplyMidiResult(
     if ((updates & GP100_UI_UPDATE_SETTINGS) != 0u ||
         result->settings_changed)
     {
-        GP100_ApplicationQueueSettings();
+        GP100_ApplicationQueueSettings((updates & GP100_UI_UPDATE_PRESET_LOAD) != 0u);
     }
     if (!GP100_ApplicationSyncAudio((updates & GP100_UI_UPDATE_PRESET_LOAD) != 0u,
                                     (updates & GP100_UI_UPDATE_PRESET) != 0u))
@@ -2209,45 +2197,34 @@ static int GP100_TunerRoundedCents(float cents)
 
 static bool GP100_ApplicationServiceTuner(void)
 {
-    uint32_t intervals[GP100_TUNER_FACTORY_INTERVAL_COUNT];
     gp100_tuner_model_t *model = &s_runtime.ui.tuner;
-    gp100_tuner_reading_t previous;
-    uint8_t previousTuned;
+    const bool listen = s_runtime.ui.mode == GP100_UI_MODE_TUNER;
     const uint32_t now = g_gp100_board_state.milliseconds;
-    const uint32_t elapsed = now - s_tunerTickMs;
-    uint32_t sequence;
-    bool ready;
+    gp100_tuner_reading_t previous;
+    gp100_tuner_pitch_result_t result;
+    uint8_t previousTuned;
+    float hz = 0.0f;
+    bool attack;
 
-    if (!s_status.tuner_running || elapsed == 0u)
+    if (listen != s_tunerListening)
+    {
+        /* The audio callback fills s_tunerPitch only while the tuner is open. */
+        if (listen)
+        {
+            gp100_tuner_pitch_reset(&s_tunerPitch);
+            gp100_tuner_clear_history(model);
+        }
+        GP100_AudioBindingSetTuner(listen ? &s_tunerPitch : NULL);
+        s_tunerListening = listen;
+    }
+    if (!listen)
     {
         return false;
     }
     previous = model->reading;
     previousTuned = model->tuned_mask;
-    s_tunerTickMs = now;
-    ready = GP100_TunerCaptureReadIntervals(intervals, &sequence);
-    const bool fresh = ready && s_tunerSignalPresent && sequence != model->capture_sequence;
-    const bool accepted = gp100_tuner_track_capture(model, ready && s_tunerSignalPresent ? intervals : NULL,
-                                                     sequence, now);
-    if (fresh)
-    {
-        ++s_status.tuner_windows;
-        if (accepted) ++s_status.tuner_readings;
-        else ++s_status.tuner_rejected_windows;
-    }
-    if (now - s_tunerSignalWindowMs >= GP100_TUNER_SIGNAL_WINDOW_MS)
-    {
-        bool signalPresent = sequence - s_tunerSignalWindowSequence >=
-                             GP100_TUNER_SIGNAL_MINIMUM_EDGES;
-
-        if (!signalPresent && s_tunerSignalPresent)
-        {
-            gp100_tuner_clear_history(model);
-        }
-        s_tunerSignalPresent = signalPresent;
-        s_tunerSignalWindowSequence = sequence;
-        s_tunerSignalWindowMs = now;
-    }
+    result = gp100_tuner_pitch_read(&s_tunerPitch, &hz, &attack);
+    (void)gp100_tuner_track(model, result, hz, attack, now);
     if (previous.valid != model->reading.valid ||
         previous.stable_note_index != model->reading.stable_note_index ||
         previous.target_note_index != model->reading.target_note_index ||
@@ -2258,14 +2235,13 @@ static bool GP100_ApplicationServiceTuner(void)
     {
         s_tunerRenderPending = true;
     }
-    if (s_status.display_initialized && s_runtime.ui.mode == GP100_UI_MODE_TUNER &&
-        s_tunerRenderPending && now - s_tunerRenderMs >= GP100_TUNER_REDRAW_MS)
+    if (s_status.display_initialized && s_tunerRenderPending && now - s_tunerRenderMs >= GP100_TUNER_REDRAW_MS)
     {
         s_tunerRenderPending = false;
         s_tunerRenderMs = now;
         (void)GP100_ApplicationRender();
     }
-    return true;
+    return result != GP100_TUNER_PITCH_WAIT;
 }
 
 static bool GP100_ApplicationServiceSettingsWriter(void)
@@ -2443,6 +2419,16 @@ bool GP100_ApplicationService(void)
         (uint32_t)(g_gp100_board_state.milliseconds - s_runtime.ui.usb_notice_ms) >= GP100_LOCK_NOTICE_MS)
     {
         s_runtime.ui.usb_notice = false;
+        sawEvent = true;
+        if (s_status.display_initialized)
+        {
+            (void)GP100_ApplicationRender();
+        }
+    }
+    if (s_runtime.ui.output_notice &&
+        (uint32_t)(g_gp100_board_state.milliseconds - s_runtime.ui.output_notice_ms) >= GP100_LOCK_NOTICE_MS)
+    {
+        s_runtime.ui.output_notice = false;
         sawEvent = true;
         if (s_status.display_initialized)
         {

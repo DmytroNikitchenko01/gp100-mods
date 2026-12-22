@@ -20,6 +20,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -224,6 +225,26 @@ class _System:
 
 
 _port_lock = threading.Lock()
+_holder = None                     # the thread that keeps the port over several Midi sessions (hold_port)
+PORT_IN_USE = ("Another part of this app is still using the pedal (for example the Editor tab). Switch to another tab for a moment, "
+               "then try again.")
+
+
+@contextmanager
+def hold_port():
+    """Keep the pedal for this thread until the end of the block. The updater opens and closes the port several times in one
+    operation; without this another part of the app could take the port in between and stop it half way."""
+    global _holder
+    if not _port_lock.acquire(timeout=PORT_WAIT_S):
+        raise OSError(errno.EBUSY, PORT_IN_USE)
+    _holder = threading.get_ident()
+    try:
+        yield
+    finally:
+        _holder = None
+        _port_lock.release()
+
+
 _system = _System(raw_midi=linux_midi_paths if sys.platform.startswith("linux") else None)
 
 
@@ -308,10 +329,10 @@ def install(updater, system: _System | None = None):
         def __enter__(self):
             if self.device.midi is None:
                 raise OSError(errno.ENODEV, "The pedal's MIDI port is not available")
-            if not _port_lock.acquire(timeout=PORT_WAIT_S):
-                raise OSError(errno.EBUSY, "Another part of this app is still using the pedal (for example the Editor tab). "
-                                           "Switch to another tab for a moment, then try again.")
-            self.locked = True
+            if _holder != threading.get_ident():           # this thread may already have it for a whole operation
+                if not _port_lock.acquire(timeout=PORT_WAIT_S):
+                    raise OSError(errno.EBUSY, PORT_IN_USE)
+                self.locked = True
             try:
                 if isinstance(self.device.midi, Path):
                     self._open_raw(self.device.midi)

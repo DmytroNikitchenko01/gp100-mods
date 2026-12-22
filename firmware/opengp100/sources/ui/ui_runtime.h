@@ -47,6 +47,8 @@ typedef struct gp100_ui_runtime {
     bool usb_notice;               /* Play: "USB AUDIO, N effects switched off" is on screen for a moment */
     uint32_t usb_notice_ms;        /* clock_ms when it appeared */
     uint8_t usb_shed;              /* blocks switched off while USB audio streams (the preset is over that limit) */
+    bool output_notice;            /* Play: "PHONES" or "JACKS" is on screen for a moment after a switch */
+    uint32_t output_notice_ms;     /* clock_ms when it appeared */
     bool unsaved_warning;          /* Play: PARA was turned with unsaved edits; turn again to go on */
     uint32_t unsaved_warning_ms;   /* clock_ms when the warning appeared */
     /* Knob lock (hold PARA in Play): PARA, the Quick knobs and every button except the footswitches are

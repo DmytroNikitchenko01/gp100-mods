@@ -4,9 +4,12 @@
 #include "preset_record.h"
 #include "audio/effects/effect_runtime.h"
 
-#define GP100_PATCH_MAX_BLOCKS 8u
+/* GP100_PATCH_MAX_BLOCKS (effect_runtime.h) is what the slot masks can hold. The power limit ends a chain earlier: 32
+ * effects fit only if all are among the lightest. */
 #define GP100_PATCH_UNKNOWN_ALGORITHM UINT16_MAX
-#define GP100_PATCH_DSP_BYTES (3u * 1024u * 1024u)
+/* The working memory of all effects of a chain (__effect_state_start__ in the linker script has the same size): nine delays
+ * with any other effects that fit the power limit. */
+#define GP100_PATCH_DSP_BYTES (14u * 1024u * 1024u)
 #define GP100_PATCH_DSP_ALIGNMENT 8u
 #define GP100_PATCH_FOOTSWITCH_EXP (1u << GP100_STOMP_FOOTSWITCH_COUNT)
 
@@ -41,6 +44,9 @@ bool gp100_patch_is_native(const gp100_preset_record_t *preset);
 bool gp100_patch_validate(const gp100_preset_record_t *preset);
 /* Like gp100_patch_validate, but a chain over the CPU budget is accepted (loading and saving stored presets). */
 bool gp100_patch_validate_stored(const gp100_preset_record_t *preset);
+/* The form for the flash: a chain that has shrunk to 8 effects or less is stored as earlier versions know it. Block ids from
+ * 8 up change, so this is for a copy: the preset that is played and edited keeps its ids. */
+void gp100_patch_compact(gp100_preset_record_t *preset);
 size_t gp100_patch_count(const gp100_preset_record_t *preset);
 bool gp100_patch_block_at(const gp100_preset_record_t *preset, size_t position,
                           gp100_patch_block_t *block);

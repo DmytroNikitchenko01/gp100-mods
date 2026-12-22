@@ -1,0 +1,152 @@
+"""Starts and stops the process that plays the pedal's sound on the computer (gp100mods.listen), and the card that controls it."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel
+
+from .editor_widgets import Switch
+from .theme import C
+from .widgets import Card, NoWheelSlider, app_settings, label
+
+VOLUME = "editor/computer_volume"
+
+
+class ComputerSound(QObject):
+    """Off when the app starts: nobody wants to be surprised by a loud guitar."""
+    changed = Signal()
+    POSSIBLE = sys.platform.startswith("linux")
+
+    def __init__(self, parent=None, command=None):
+        super().__init__(parent)
+        self.command = command or self._command()
+        self.process, self.state, self.error = None, {}, ""
+        self.volume = max(0, min(100, app_settings().value(VOLUME, 70, type=int)))
+
+    @staticmethod
+    def _command() -> list:
+        return [sys.executable, "--listen"] if getattr(sys, "frozen", False) else [sys.executable, "-m", "gp100mods.listen"]
+
+    @property
+    def on(self) -> bool:
+        return self.process is not None
+
+    def gain(self) -> float:
+        return round((self.volume / 100) ** 2, 4)            # an ear hears equal steps rather this way
+
+    def start(self):
+        if self.on:
+            return
+        self.state, self.error = {}, ""
+        p = self.process = QProcess(self)
+        env = QProcessEnvironment.systemEnvironment()
+        if getattr(sys, "frozen", False):                    # the system's sound libraries must find the system's other libraries
+            env.remove("LD_LIBRARY_PATH")
+            if env.contains("LD_LIBRARY_PATH_ORIG"):
+                env.insert("LD_LIBRARY_PATH", env.value("LD_LIBRARY_PATH_ORIG"))
+        else:
+            source = str(Path(__file__).resolve().parents[2])
+            env.insert("PYTHONPATH", os.pathsep.join(x for x in (source, env.value("PYTHONPATH")) if x))
+        p.setProcessEnvironment(env)
+        p.readyReadStandardOutput.connect(lambda: self._read(p))
+        p.finished.connect(lambda *_: self._ended(p))
+        p.errorOccurred.connect(lambda what: what == QProcess.FailedToStart and self._ended(p))
+        p.start(self.command[0], [*self.command[1:], "--volume", str(self.gain())])
+        self.changed.emit()
+
+    def stop(self):
+        p, self.process = self.process, None
+        if p is None:
+            return
+        p.closeWriteChannel()                                # the process ends by itself when nobody talks to it any more
+        if not p.waitForFinished(1000):
+            p.kill()
+            p.waitForFinished(1000)
+        p.deleteLater()
+        self.state = {}
+        self.changed.emit()
+
+    def set_volume(self, percent: int):
+        self.volume = percent
+        app_settings().setValue(VOLUME, percent)
+        if self.on:
+            self.process.write(f"volume {self.gain()}\n".encode())
+
+    def _read(self, p):
+        while p is self.process and p.canReadLine():
+            try:
+                line = json.loads(bytes(p.readLine().data()))
+            except ValueError:
+                continue
+            if "error" in line:
+                self.error = line["error"]
+            else:
+                self.state = line
+            self.changed.emit()
+
+    def _ended(self, p):
+        if p is not self.process:
+            return                                           # stopped by us
+        self._read(p)
+        self.process, self.state = None, {}
+        self.error = self.error or "The sound on this computer stopped."
+        p.deleteLater()
+        self.changed.emit()
+
+
+class ComputerCard(Card):
+    WHAT = "Hear the guitar with its effects on this computer's own headphones or speakers."
+    NOT_HERE = ("Works on Linux only so far. On Windows: Sound settings > More sound settings > Recording > the pedal > Properties > "
+                "Listen to this device.")
+
+    def __init__(self, sound: ComputerSound):
+        super().__init__()
+        self.sound = sound
+        self.layout().setContentsMargins(14, 12, 14, 12)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        title = QLabel("THIS COMPUTER")
+        title.setObjectName("cardTitle")
+        row.addWidget(title)
+        self.switch = Switch()
+        self.switch.setAccessibleName("Play on this computer")
+        self.switch.setToolTip("Plays what the pedal records over USB. For the sound with effects, both recording sides on the pedal must be "
+                               "Effect (Global > USB Audio)")
+        self.switch.clicked.connect(lambda on: sound.start() if on else sound.stop())
+        row.addWidget(self.switch)
+        self.text = label("", role="small")
+        row.addWidget(self.text, 1)
+        self.slider = NoWheelSlider(Qt.Horizontal)
+        self.slider.setRange(0, 100)
+        self.slider.setFixedWidth(170)
+        self.slider.setAccessibleName("Volume on this computer")
+        self.slider.setToolTip("Volume on this computer only")
+        self.slider.setValue(sound.volume)
+        self.slider.valueChanged.connect(sound.set_volume)
+        row.addWidget(label("Volume", role="small", wrap=False))
+        row.addWidget(self.slider)
+        self.body.addLayout(row)
+        self.setEnabled(sound.POSSIBLE)
+        sound.changed.connect(self.show_state)
+        self.show_state()
+
+    def show_state(self):
+        s = self.sound
+        self.switch.setChecked(s.on)
+        bad = not s.on and bool(s.error)
+        if not s.POSSIBLE:
+            text = self.NOT_HERE
+        elif bad:
+            text = s.error
+        elif not s.on:
+            text = self.WHAT
+        elif not s.state:
+            text = "Starting…"
+        else:
+            text = f"Plays, about {round(s.state['delay_ms'])} ms behind the pedal."
+        self.text.setText(text)
+        self.text.setStyleSheet(f"color:{C['danger']}" if bad else "")

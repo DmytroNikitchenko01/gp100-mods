@@ -1,0 +1,332 @@
+"""Play what the pedal records over USB (the guitar with its effects) on the computer's sound output.
+
+`python -m gp100mods.listen` is the process that does it: apart from the app, so that drawing a window never stops the sound. It reads
+the pedal's sound card directly and writes to the system's default output (ALSA; with PipeWire or PulseAudio that is the output chosen in
+the system's sound settings). Two sound cards never run equally fast, so it resamples a little: the buffer stays as short as it can be.
+
+Lines on stdin: `volume 0.8` (0 to 1). The end of stdin (the app is gone) ends it. Every line on stdout is a JSON object: {"playing": true,
+"delay_ms", "peak", "gaps"} twice a second, or {"error": text} before it ends. Linux only so far.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import errno
+import gc
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+import numpy as np
+
+RATE, CHANNELS = 44100, 2
+BLOCK = 64                      # frames read from the pedal at a time (1.5 ms)
+PERIOD = 128                    # what the output takes at a time: asks PipeWire for 2.7 ms
+QUEUE = 4096                    # room in the output, not what is used of it
+TAPS, PHASES = 32, 512
+SPARE = 128                     # frames that shall be left in the output when it is at its emptiest ...
+SPARE_STEP, SPARE_MAX = 64, 1024                                      # ... and more after every gap
+WINDOW = 32                     # blocks over which the emptiest moment is looked for (46 ms)
+MAX_DRIFT = 0.004               # how much faster or slower it plays to correct the buffer: 7 cents, and only for a moment
+START = 7                       # windows of silence at the start: the system's output takes a while to run evenly
+SURPLUS = 1024                  # with so many frames too many (23 ms) it does not wait for the drift, it leaves them out
+MAX_CLOCKS = 0.0005              # how far apart the two sound cards' clocks can be
+PROPORTIONAL, INTEGRAL = 0.3, 0.001                                  # of the control: settles in about ten seconds
+PEDAL = "hw:CARD=OpenGP100"
+CAPTURE_STREAM, PLAYBACK_STREAM, NONBLOCK, INTERLEAVED = 1, 0, 1, 3
+S16, S32, FLOAT = 2, 10, 14     # snd_pcm_format_t, little endian
+
+
+class SoundError(Exception):
+    pass
+
+
+# ---- resampling
+def sinc_table() -> np.ndarray:
+    """PHASES + 1 rows of TAPS weights: the value between two samples, for every fraction."""
+    at = np.arange(TAPS) - (TAPS // 2 - 1) - np.arange(PHASES + 1)[:, None] / PHASES
+    window = np.i0(9.0 * np.sqrt(np.clip(1 - (at / (TAPS / 2)) ** 2, 0, 1))) / np.i0(9.0)
+    table = np.sinc(at) * window
+    return (table / table.sum(axis=1, keepdims=True)).astype(np.float32)
+
+
+class Resampler:
+    """Reads its input a little faster or slower; `step` may change from block to block."""
+
+    def __init__(self):
+        self.table = sinc_table()
+        self.kept = np.zeros((TAPS, CHANNELS), np.float32)
+        self.at = 0.0                                                 # where the next output frame lies, in `kept`
+
+    def run(self, block: np.ndarray, step: float) -> np.ndarray:
+        x = np.concatenate((self.kept, block))
+        count = max(0, int(np.ceil((len(x) - TAPS - self.at) / step)))
+        at = self.at + step * np.arange(count)
+        first = at.astype(np.int64)
+        phase = (at - first) * PHASES
+        row = phase.astype(np.int64)
+        part = (phase - row).astype(np.float32)[:, None]
+        weights = self.table[row]
+        weights += (self.table[row + 1] - weights) * part
+        windows = np.lib.stride_tricks.as_strided(x, (len(x) - TAPS + 1, CHANNELS, TAPS), (x.strides[0], x.strides[1], x.strides[0]))
+        out = (windows[first] @ weights[:, :, None])[:, :, 0]
+        used = min(len(x) - TAPS, int(self.at + step * count))
+        self.at += step * count - used
+        self.kept = x[used:]
+        return out
+
+
+class Pace:
+    """Keeps the output's emptiest moment at `spare` frames: the only place where a longer or shorter delay is decided."""
+
+    def __init__(self):
+        self.spare, self.step = SPARE, 1.0
+        self._drift, self._low, self._seen = 0.0, None, 0
+        self.windows = 0
+        self.leave_out = 0                                            # frames not to write: read it and set it back to 0
+
+    def look(self, queued: int) -> float:
+        """`queued` = frames waiting in the output, asked just before every write. Returns the step for the resampler."""
+        self._low = queued if self._low is None else min(self._low, queued)
+        self._seen += 1
+        if self._seen >= WINDOW:
+            self.windows += 1
+            surplus, self._low, self._seen = self._low - self.spare, None, 0
+            if surplus > (0 if self.windows == START else SURPLUS):
+                self.leave_out = surplus
+                return self.step
+            if self.windows < START:
+                return self.step
+            off = surplus / RATE                                      # seconds too many (+) or too few (-)
+            self._drift = max(-MAX_CLOCKS, min(MAX_CLOCKS, self._drift + off * INTEGRAL))
+            self.step = 1.0 + max(-MAX_DRIFT, min(MAX_DRIFT, self._drift + off * PROPORTIONAL))
+        return self.step
+
+    def gap(self):
+        self.spare = min(SPARE_MAX, self.spare + SPARE_STEP)
+        self._low, self._seen = None, 0
+
+
+# ---- ALSA
+class Pcm:
+    lib = None
+
+    def __init__(self, name: str, stream: int, formats, period: int, buffer: int, nonblock: bool = False):
+        a = self._library()
+        self.h, self.name = ctypes.c_void_p(), name
+        self._check(a.snd_pcm_open(ctypes.byref(self.h), name.encode(), stream, NONBLOCK))      # never wait for a busy card
+        try:
+            self._check(a.snd_pcm_nonblock(self.h, int(nonblock)))
+            hw = ctypes.c_void_p()
+            self._check(a.snd_pcm_hw_params_malloc(ctypes.byref(hw)))
+            self._check(a.snd_pcm_hw_params_any(self.h, hw))
+            self._check(a.snd_pcm_hw_params_set_access(self.h, hw, INTERLEAVED))
+            self.format = next((f for f in formats if a.snd_pcm_hw_params_test_format(self.h, hw, f) == 0), None)
+            if self.format is None:
+                raise SoundError(f"{name} has none of the sample formats this program knows")
+            self._check(a.snd_pcm_hw_params_set_format(self.h, hw, self.format))
+            self._check(a.snd_pcm_hw_params_set_channels(self.h, hw, CHANNELS))
+            self._check(a.snd_pcm_hw_params_set_rate(self.h, hw, RATE, 0))
+            size = ctypes.c_ulong(period)
+            self._check(a.snd_pcm_hw_params_set_period_size_near(self.h, hw, ctypes.byref(size), None))
+            self.period = size.value
+            size = ctypes.c_ulong(buffer)
+            self._check(a.snd_pcm_hw_params_set_buffer_size_near(self.h, hw, ctypes.byref(size)))
+            self.buffer = size.value
+            self._check(a.snd_pcm_hw_params(self.h, hw))
+            a.snd_pcm_hw_params_free(hw)
+            sw = ctypes.c_void_p()
+            self._check(a.snd_pcm_sw_params_malloc(ctypes.byref(sw)))
+            self._check(a.snd_pcm_sw_params_current(self.h, sw))
+            self._check(a.snd_pcm_sw_params_set_start_threshold(self.h, sw, 1 if stream == CAPTURE_STREAM else self.buffer * 4))
+            self._check(a.snd_pcm_sw_params_set_avail_min(self.h, sw, self.period))
+            self._check(a.snd_pcm_sw_params(self.h, sw))
+            a.snd_pcm_sw_params_free(sw)
+        except Exception:
+            self.close()
+            raise
+
+    @classmethod
+    def _library(cls):
+        if cls.lib is None:
+            try:
+                cls.lib = ctypes.CDLL("libasound.so.2")
+            except OSError:
+                raise SoundError("The system's sound library (libasound2) is missing.") from None
+            cls.lib.snd_strerror.restype = ctypes.c_char_p
+            for name in ("readi", "writei", "avail", "avail_update"):
+                getattr(cls.lib, f"snd_pcm_{name}").restype = ctypes.c_long
+            for name in ("readi", "writei"):
+                getattr(cls.lib, f"snd_pcm_{name}").argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong)
+            cls.lib.snd_pcm_sw_params_set_start_threshold.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong)
+            cls.lib.snd_pcm_sw_params_set_avail_min.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong)
+        return cls.lib
+
+    def _check(self, code: int) -> int:
+        if code < 0:
+            raise OSError(-code, self.lib.snd_strerror(int(code)).decode(errors="replace"), self.name)
+        return code
+
+    def close(self):
+        if self.h:
+            self.lib.snd_pcm_close(self.h)
+            self.h = ctypes.c_void_p()
+
+    def read(self, raw: np.ndarray) -> int:
+        """Frames read, 0 after an overrun."""
+        got = self.lib.snd_pcm_readi(self.h, raw.ctypes.data, len(raw))
+        if got == -errno.EPIPE:
+            self._check(self.lib.snd_pcm_prepare(self.h))
+            return 0
+        return self._check(got)
+
+    def write(self, frames: np.ndarray) -> bool:
+        """False = the output had run empty."""
+        frames = np.ascontiguousarray(frames, np.float32)             # numpy likes to make doubles of int32 times float32
+        put = self.lib.snd_pcm_writei(self.h, frames.ctypes.data, len(frames)) if len(frames) else 0
+        if put in (-errno.EPIPE, -errno.ESTRPIPE):
+            return False
+        if put != -errno.EAGAIN:                                      # full: these frames are left out, the pace corrects it
+            self._check(put)
+        return True
+
+    def queued(self) -> int:
+        """Frames that wait in the output, or less than 0 after it ran empty."""
+        free = self.lib.snd_pcm_avail_update(self.h)
+        return -1 if free < 0 else self.buffer - free
+
+    def delay(self) -> int:
+        frames = ctypes.c_long()
+        return frames.value if self.lib.snd_pcm_delay(self.h, ctypes.byref(frames)) == 0 else 0
+
+    def begin(self, silence: int):
+        self._check(self.lib.snd_pcm_prepare(self.h))
+        self.write(np.zeros((silence, CHANNELS), np.float32))
+        self._check(self.lib.snd_pcm_start(self.h))
+
+
+# ---- the loop
+def plays_on_the_pedal() -> bool:
+    """The computer's sound goes to the pedal itself: then the guitar would come back to it a second time."""
+    if not shutil.which("pactl"):
+        return False
+    try:
+        out = subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "OpenGP100" in out
+
+
+def explain(error: OSError, name: str) -> str:
+    if error.filename == name:
+        if error.errno == errno.EBUSY:
+            return "Another program is recording from the pedal. Close it first."
+        if error.errno in (errno.ENOENT, errno.ENODEV, errno.ENXIO):
+            return "The computer does not see the pedal's sound card."
+        return ("The pedal does not send its sound. Is its USB sound card switched off in the Editor's settings? "
+                f"({error.strerror})")
+    return f"The computer's sound output does not work: {error.strerror}."
+
+
+def listen(capture: str, playback: str, volume: list, say, stop: threading.Event, period: int = PERIOD):
+    source = Pcm(capture, CAPTURE_STREAM, (S32, S16), BLOCK, 16 * BLOCK)
+    try:
+        sink = Pcm(playback, PLAYBACK_STREAM, (FLOAT,), period, QUEUE, nonblock=True)
+    except Exception:
+        source.close()
+        raise
+    try:
+        raw = np.zeros((BLOCK, CHANNELS), np.int32 if source.format == S32 else np.int16)
+        scale = np.float32(1 / 2 ** (31 if source.format == S32 else 15))
+        ramp = (np.arange(1, 4 * BLOCK + 1, dtype=np.float32) / BLOCK).clip(0, 1)[:, None]
+        resampler, pace = Resampler(), Pace()
+        gain, gaps, peak, told = 0.0, 0, 0.0, time.monotonic()
+        start = 2 * sink.period + 2 * BLOCK
+        sink.begin(pace.spare + start)
+        before, late = time.monotonic(), 0.0
+        while not stop.is_set():
+            got = source.read(raw)
+            if not got:
+                gaps += 1
+                continue
+            queued = sink.queued()
+            frames = resampler.run(raw[:got].astype(np.float32) * scale, pace.look(max(0, queued)))
+            wanted = np.float32(volume[0] if pace.windows >= START else 0)
+            if pace.leave_out:
+                left, frames = min(pace.leave_out, len(frames)), frames[min(pace.leave_out, len(frames)):]
+                pace.leave_out -= left
+            if len(frames):
+                frames = frames * (gain + (wanted - gain) * ramp[:len(frames)])
+                gain = wanted
+                peak = max(peak, float(np.abs(frames).max()))
+            if queued < 0 or not sink.write(frames):
+                gaps += 1
+                pace.gap()
+                sink.begin(pace.spare + start)
+                sink.write(frames)
+            now = time.monotonic()
+            late, before = max(late, now - before), now
+            if now - told >= 0.5:
+                say(playing=True, delay_ms=round((sink.delay() + BLOCK + TAPS // 2) / RATE * 1000, 1), peak=round(peak, 4), gaps=gaps,
+                    spare=pace.spare, drift_ppm=round((pace.step - 1) * 1e6), late_ms=round(late * 1000, 1))
+                told, peak, late = now, 0.0, 0.0
+    finally:
+        source.close()
+        sink.close()
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m gp100mods.listen", description="Play the pedal's sound on the computer's sound output.")
+    ap.add_argument("--volume", type=float, default=1.0)
+    ap.add_argument("--period", type=int, default=PERIOD, help="frames the output takes at a time")
+    ap.add_argument("--from", dest="capture", default=PEDAL, help=argparse.SUPPRESS)
+    ap.add_argument("--to", dest="playback", default="default", help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    volume, stop = [max(0.0, min(1.0, a.volume))], threading.Event()
+
+    def say(**line):
+        try:
+            print(json.dumps(line), flush=True)
+        except OSError:                                               # nobody listens any more
+            stop.set()
+
+    def commands():
+        for line in sys.stdin:
+            word, _, value = line.strip().partition(" ")
+            if word == "volume":
+                try:
+                    volume[0] = max(0.0, min(1.0, float(value)))
+                except ValueError:
+                    pass
+        stop.set()
+
+    if not sys.platform.startswith("linux"):
+        say(error="This works on Linux only so far.")
+        return 2
+    os.environ.setdefault("PIPEWIRE_ALSA", '{ application.name = "GP-100" node.name = "gp100-listen" media.name = "Guitar" }')
+    threading.Thread(target=commands, daemon=True).start()
+    try:
+        os.nice(-10)                                                  # allowed on most desktops; without it a busy computer makes gaps
+    except OSError:
+        pass
+    gc.collect()
+    gc.disable()
+    try:
+        if a.playback == "default" and plays_on_the_pedal():
+            raise SoundError("The computer's own sound goes to the pedal. Choose other headphones or speakers in the sound settings first.")
+        listen(a.capture, a.playback, volume, say, stop, a.period)
+    except SoundError as e:
+        say(error=str(e))
+        return 1
+    except OSError as e:
+        say(error=explain(e, a.capture))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
