@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.8.0",
+      "id": "opengp100-0.9.0",
       "label": "OpenGP100",
-      "version": "0.8.0",
-      "file": "opengp100-0.8.0.sec0",
-      "sha256": "71620af0b418193524cc255eac1d046e6b2cff261328747ff7d413469d6e84a7",
-      "notes": "Own output settings for headphones and for the jacks: hold EXIT in Play to switch between them. A new tuner that shows the note within a twentieth of a second. Screen themes to choose from below. The dry guitar reaches the computer about 2 ms sooner, and in Auto mode the pedal keeps more effects on while it is the computer's sound card.",
+      "version": "0.9.0",
+      "file": "opengp100-0.9.0.sec0",
+      "sha256": "53006ef72b33c41182d599730280d68781d414b73c8e8dd8c314cc329a35508b",
+      "notes": "The app's Editor now changes the output settings for the jacks and for headphones: volume, balance, cabinet, what each side plays and Global EQ, and which of the two plays. Since 0.8: own output settings for headphones (hold EXIT in Play), a new tuner, screen themes to choose from below, and a shorter way of the dry guitar to the computer.",
       "features": [],
       "fills": [
         {
