@@ -36,7 +36,7 @@ preset's NAM block silent (it passes the audio through) until you pick another.
 ## Things to know
 
 * **CPU:** one NAM block uses about 45 % of the processor on its own (a cabinet is about 20 %, a high-gain amp 15 to 40 %). It is
-  charged 35 of the preset's 76 processing units, so NAM + cabinet fits with room for a few light
+  charged 37 of the preset's 76 processing units, so NAM + cabinet fits with room for a few light
   effects (a gate, an EQ or a compressor); the pedal refuses an effect that does not fit. While your computer plays audio through the pedal (USB audio) the limit
   is a little lower (65): NAM + cabinet and a light effect or two still fit. In Auto mode the pedal switches off what no longer fits (the
   screen says "USB -1") and switches it back on when USB audio stops.
@@ -48,7 +48,7 @@ preset's NAM block silent (it passes the audio through) until you pick another.
 * **Tone:** captures are trained at 48 kHz and the pedal runs at 44.1 kHz. Since 0.12.0 the pedal converts the audio to 48.1 kHz for the
   network and back, so a capture sounds as it was made (before, everything in it sat about 8 % too low). It adds 0.58 ms of delay, is
   flat within 0.1 dB up to 16 kHz and rolls off above 18 kHz. Captures already on the pedal need no new conversion; presets with NAM sound a
-  little different and take as much of the pedal's power as before.
+  little different and take 2 of the 76 units more; one that was full before may need a lighter effect.
 * Only A2 captures work (the older A1 kind does not), and only their A2-Lite part.
 
 ## Credits

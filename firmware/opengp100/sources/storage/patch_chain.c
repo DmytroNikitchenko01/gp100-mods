@@ -523,9 +523,10 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
  * Exceptions: Ping Pong counts the extra filter it runs from FdBk 73 up. Cabinet: an IR that keeps all 16 partitions; the
  * first cabinet of a chain (3.9) has its state in DTCM, the others (13.6) wait for SDRAM when other blocks have used the cache. User amp
  * profiles have a fixed conservative charge. NAM (tone3000 float kernel at 48.1 kHz, nam_rate.h): 30.0 units, 33.5 in its
- * worst block, in a full chain and with moving knobs; 36.1 with USB audio, whose interrupts it contains. The charge is
- * the standalone cost; the USB audio limit is lower because of the USB interrupts. Only one NAM block per chain: its
- * ring buffers (116 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 70 units. */
+ * worst block, in a full chain and with moving knobs. With USB audio 34.8 and 36.1, because the longest effect catches most
+ * of the interrupts; charged 37 for that (with 35, one of six random chains at the USB limit reached 96.7 % of a block and
+ * was late once). For all others the charge is the standalone cost; the USB audio limit is lower because of the USB interrupts. Only one NAM block per chain: its
+ * ring buffers (116 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 74 units. */
 static unsigned cpu_cost(const gp100_patch_block_t *block)
 {
 #if defined(GP100_NAM_UNLIMITED)
@@ -538,7 +539,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         9, 5, 3, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 4,
         [GP100_PRE_FX_BALLS] = 6, [GP100_PRE_FX_ENVELOPE] = 3,
         [GP100_PRE_FX_STUDIO_COMP] = 3,
-        [GP100_PRE_FX_NAM] = 35, [GP100_PRE_FX_C_WAH2] = 3,
+        [GP100_PRE_FX_NAM] = 37, [GP100_PRE_FX_C_WAH2] = 3,
     };
     static const uint8_t distortion[] = {
         19, 8, 5, 7, 7, 10, 8, 7, 8, 8, 11, 2,
