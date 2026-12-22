@@ -1,8 +1,9 @@
 /* Host tool: prints every effect family, algorithm and parameter (index, storage slot, name, range) as JSON. Parameters that
  * are a switch or a list on the pedal also get "choices" (the pedal's own texts, one per value from min to max), and
  * parameters that turn into note values when a Sync switch is on get "sync": {that switch's slot, the note values}.
- * Every algorithm also gets "cost" (what the pedal charges it against "cpu_budget", the chain limit) and the picker's groups are
- * listed under "groups" (the pedal's own shelves, in its order, each effect as {family, index}).
+ * Every algorithm also gets "short" (its name in the chain on the pedal) and "cost" (what the pedal charges it against
+ * "cpu_budget", the chain limit). The picker's groups are listed under "groups" (the pedal's own shelves, in its order, each
+ * effect as {family, index}).
  * The Editor tab uses this (src/gp100mods/data/opengp100_params.json) so its labels come from the firmware itself.
  * Build and run (from sources/, after a host build that made libgp100_core.a):
  *   gcc -I. tools/dump_effect_catalog.c <host-build>/libgp100_core.a -lm -o dump_effect_catalog && ./dump_effect_catalog */
@@ -95,6 +96,8 @@ int main(void)
             (void)gp100_effect_algorithm_id(family, a, &id);
             printf("%s{\"index\":%zu,\"id\":%u,\"name\":", a ? "," : "", a, id);
             quote(gp100_effect_algorithm_name(family, a));
+            printf(",\"short\":");
+            quote(gp100_effect_algorithm_short_name(family, a));
             printf(",\"cost\":%u,\"available\":%s,\"user_slot\":%s,\"params\":[",
                    gp100_patch_effect_cpu_cost(family, a),
                    gp100_effect_available(family, a) ? "true" : "false",

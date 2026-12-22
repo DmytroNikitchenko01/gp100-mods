@@ -142,7 +142,9 @@ static void verify_user_cab_names(void)
     size_t first = 0u;
 
     while (!gp100_effect_algorithm_is_user_slot(GP100_EFFECT_CABINET, first)) {
-        ++first;
+        if (++first >= gp100_effect_algorithm_count(GP100_EFFECT_CABINET)) {
+            return; /* a reduced build without user cabinets */
+        }
     }
     gp100_edit_screen_set_user_cab_names(NULL);
     assert(strcmp(gp100_edit_screen_model_name(GP100_EFFECT_CABINET, first + 2u, buffer), "User 03") == 0);

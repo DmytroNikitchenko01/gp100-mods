@@ -20,6 +20,8 @@ extern "C" {
 #define GP100_EDIT_CHAIN_SIZE 9u            /* a factory preset: one place for each family */
 #define GP100_EDIT_VISIBLE_EFFECTS 4u
 #define GP100_EDIT_PARAMETER_SLOTS 3u
+#define GP100_EDIT_NAME_WIDTH 138u          /* pixels for the name of the selected effect, between the two arrows */
+#define GP100_EDIT_CARD_LABEL_WIDTH 31u     /* and for the short one under a picture in the chain */
 
 typedef enum gp100_edit_slot_kind {
     GP100_EDIT_SLOT_EMPTY = 0,

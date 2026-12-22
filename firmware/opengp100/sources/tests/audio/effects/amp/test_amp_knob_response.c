@@ -109,7 +109,7 @@ int main(void)
         if (!gp100_effect_available(GP100_EFFECT_AMPLIFIER, algorithm) ||
             gp100_effect_algorithm_is_user_slot(GP100_EFFECT_AMPLIFIER,
                                                 algorithm) ||
-            (name != NULL && strcmp(name, "UK 900") == 0))
+            (name != NULL && strcmp(name, "Marshall JCM900") == 0))
             continue;
         for (knob = 0u; knob < gp100_effect_parameter_count(
                                    GP100_EFFECT_AMPLIFIER, algorithm);
