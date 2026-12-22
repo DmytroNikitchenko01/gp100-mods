@@ -478,6 +478,43 @@ static void cut_order_save(const gp100_preset_order_t *previous,
     assert(gp100_preset_order_save(region, &hooks, next));
 }
 
+/* A knob that is being turned must not write at every step (each write silences the audio): one write, half a second after
+ * the last change. A preset load brings its own gap and is written at once, with everything that still waits. */
+static void test_settings_wait_for_rest(void)
+{
+    const uint8_t *region = at(GP100_SETTINGS_STORE_BASE);
+    gp100_settings_writer_t writer = {0};
+    gp100_settings_record_t record = {0};
+
+    memset(flash.bytes, 0xff, sizeof(flash.bytes));
+    reset_controller(0u, CUT_BEFORE);
+    for (int16_t volume = 0; volume < 60; ++volume) {
+        assert(gp100_settings_set_i16(&record, GP100_SETTINGS_MASTER_VOLUME, volume));
+        gp100_settings_writer_mark_dirty_at_rest(&writer);
+        for (size_t tick = 0u; tick < 400u; ++tick) {
+            assert(gp100_settings_writer_service(&writer, &record, region, &hooks) == GP100_SETTINGS_WRITER_WAITING);
+        }
+    }
+    assert(!gp100_settings_store_has_record(region));
+    for (size_t tick = 400u; tick < 499u; ++tick) {
+        assert(gp100_settings_writer_service(&writer, &record, region, &hooks) == GP100_SETTINGS_WRITER_WAITING);
+    }
+    assert(gp100_settings_writer_service(&writer, &record, region, &hooks) == GP100_SETTINGS_WRITER_WRITTEN);
+    assert(gp100_settings_writer_service(&writer, &record, region, &hooks) == GP100_SETTINGS_WRITER_IDLE);
+    expect_settings(&record);
+
+    assert(gp100_settings_set_i16(&record, GP100_SETTINGS_MASTER_VOLUME, 33));
+    gp100_settings_writer_mark_dirty_at_rest(&writer);
+    assert(gp100_settings_writer_service(&writer, &record, region, &hooks) == GP100_SETTINGS_WRITER_WAITING);
+    set_preset_selection(&record, 7);
+    gp100_settings_writer_mark_dirty(&writer);
+    for (size_t tick = 0u; tick < 9u; ++tick) {
+        assert(gp100_settings_writer_service(&writer, &record, region, &hooks) == GP100_SETTINGS_WRITER_WAITING);
+    }
+    assert(gp100_settings_writer_service(&writer, &record, region, &hooks) == GP100_SETTINGS_WRITER_WRITTEN);
+    expect_settings(&record);
+}
+
 static void test_preset_order(void)
 {
     memset(flash.bytes, 0xff, sizeof(flash.bytes));
@@ -579,6 +616,7 @@ int main(int argc, char **argv)
     assert(argc == 1 || argc == 2);
     test_presets();
     test_settings();
+    test_settings_wait_for_rest();
     test_preset_order();
     test_drum_settings_checkpoint();
     if (argc == 2) {
