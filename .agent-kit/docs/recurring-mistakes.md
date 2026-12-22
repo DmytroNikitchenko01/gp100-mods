@@ -512,6 +512,15 @@ log for "Done:", because `build > log; tail log` exits with 0 after a failed bui
 
 **Evidence:** 2026-12-22: the same call failed with `../gp100-deps/...` and passed with `$(realpath ../gp100-deps)/...`.
 
+### 4.10 A slot runs on an object of another class, or the app dies
+
+**Looks like:** `AttributeError: 'Mark' object has no attribute 'waiting'` in a method of `Quiz`, or a segmentation fault.
+
+**Rule:** An object whose methods are connected to a signal from another thread must be a `QObject`. For a plain Python object PySide keeps
+only its address: a signal still on its way after `disconnect` calls the method on whatever lies there now. Emit from a real thread in the test.
+
+**Evidence:** 2026-12-22, `app/practice_page.py`, found by the user; `test_a_note_that_arrives_after_the_quiz_hurts_nobody` crashes the old code.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity
