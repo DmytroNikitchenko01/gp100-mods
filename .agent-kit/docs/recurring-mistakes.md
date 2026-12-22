@@ -304,6 +304,10 @@ shell does not stop the child that flashes.
 
 **Evidence:** 2026-12-21: SIGTERM to a measuring loop's bash left its install of main running (finished, no harm).
 
+The opposite trap: `nohup setsid COMMAND` can return at once with exit code 0 while the install goes on, and the checks after it then
+talk to a pedal in recovery (`Not editing: Pedal in recovery mode.`). Start the install without `setsid`; it has ended when
+`pgrep -f "gp100mods pedal"` finds nothing and the log says `device-record readback matched`. (2026-12-22, no harm done.)
+
 ### 3.4 The pedal looks unknown right after it boots
 
 **Looks like:** `Pedal running OpenGP100, checking its version…` or a missing bench reply for a few seconds after an install.
