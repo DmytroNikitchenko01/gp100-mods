@@ -29,6 +29,7 @@ typedef struct gp100_sysex_live_result {
     gp100_sysex_domain_t domain;
     bool preset_changed;
     bool settings_changed;
+    bool outputs_changed;      /* the settings that changed are on the screen: draw it again */
     bool looper_changed;
     bool rhythm_changed;
     bool audio_changed;

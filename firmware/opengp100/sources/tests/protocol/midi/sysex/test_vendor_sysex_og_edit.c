@@ -58,6 +58,138 @@ static void fake_usb_audio(bool allowed) { g_usb_allowed = allowed; }
 
 static uint32_t f2u(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 
+/* The two sets of output settings (protocol 10). */
+static float read_output(gp100_firmware_runtime_t *rt, int set, size_t index, uint8_t *head)
+{
+    uint8_t reply[256];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+    float value;
+    const uint8_t raw[1] = {(uint8_t)set};
+
+    assert(send(rt, NULL, 0x11, GP100_OG_EDIT_READ_OUTPUT, raw, set < 0 ? 0u : 1u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE);
+    assert(len == 4u + 4u * GP100_SETTINGS_OUTPUT_VALUES && reply[0] == GP100_OG_EDIT_OK && !res.settings_changed);
+    memcpy(head, reply + 1, 3u);
+    memcpy(&value, reply + 4u + 4u * index, 4u);
+    return value;
+}
+
+static float write_output(gp100_firmware_runtime_t *rt, uint8_t set, uint8_t index, float value, bool changes)
+{
+    uint8_t raw[6] = {set, index}, reply[256];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+
+    memcpy(raw + 2, &value, 4u);
+    rt->settings_dirty = false;
+    assert(send(rt, NULL, 0x12, GP100_OG_EDIT_SET_OUTPUT, raw, 6u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(len == 5u && reply[0] == GP100_OG_EDIT_OK);
+    assert(res.settings_changed == changes && res.outputs_changed == changes && rt->settings_dirty == changes);
+    assert(!res.preset_changed && gp100_settings_validate(&rt->settings));
+    memcpy(&value, reply + 1, 4u);
+    return value;
+}
+
+static void test_outputs(void)
+{
+    enum { NO_CAB_L, NO_CAB_R, OUT_L, OUT_R, BALANCE, VOLUME, EQ };
+    gp100_firmware_runtime_t rt;
+    uint8_t reply[256], head[3];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+    const uint8_t jacks[1] = {0u}, phones[1] = {1u}, other[1] = {2u};
+    int16_t word;
+
+    init(&rt);
+    (void)gp100_settings_normalize(&rt.settings, 9u);
+    assert(write_output(&rt, 0u, VOLUME, 80.0f, true) == 80.0f);
+    assert(write_output(&rt, 0u, NO_CAB_L, 1.0f, true) == 1.0f);
+    assert(write_output(&rt, 0u, NO_CAB_L, 1.0f, false) == 1.0f);
+
+    /* Reading the phones before there is a set for them shows what they would get, and makes nothing. */
+    const gp100_settings_record_t one = rt.settings;
+    assert(read_output(&rt, 1, VOLUME, head) == 80.0f && head[0] == 0u && head[1] == 0u && head[2] == 1u);
+    assert(read_output(&rt, 1, NO_CAB_L, head) == 0.0f && read_output(&rt, -1, NO_CAB_L, head) == 1.0f && head[2] == 0u);
+    assert(memcmp(&rt.settings, &one, sizeof(one)) == 0);
+
+    /* A change for the phones makes their set; the jacks go on playing with their own values. */
+    assert(write_output(&rt, 1u, VOLUME, 33.4f, true) == 33.0f);
+    assert(read_output(&rt, 1, VOLUME, head) == 33.0f && head[0] == 0u && head[1] == 1u);
+    assert(read_output(&rt, 0, VOLUME, head) == 80.0f);
+    assert(memcmp(rt.settings.bytes, one.bytes, GP100_SETTINGS_OUTPUTS_OFFSET) == 0);
+
+    /* Every value of both sets keeps to its range and to itself. */
+    for (uint8_t set = 0u; set < 2u; ++set) {
+        for (uint8_t index = 0u; index < GP100_SETTINGS_OUTPUT_VALUES; ++index) {
+            float before[2][GP100_SETTINGS_OUTPUT_VALUES], after[2][GP100_SETTINGS_OUTPUT_VALUES];
+            gp100_global_eq_parameter_rule_t rule = {0.0f, index < OUT_L ? 1.0f : 2.0f, 1.0f};
+            if (index == BALANCE) rule.minimum = -40.0f, rule.maximum = 40.0f;
+            if (index == VOLUME) rule.maximum = 99.0f;
+            if (index >= EQ) assert(gp100_global_eq_parameter_rule((gp100_global_eq_parameter_t)(index - EQ), &rule));
+            uint8_t raw[6] = {set, index};
+            const float edges[] = {-1e9f, 1e9f, rule.minimum + rule.step};
+            for (size_t i = 0u; i < 3u; ++i) {
+                gp100_settings_get_output_values(&rt.settings, false, before[0]);
+                gp100_settings_get_output_values(&rt.settings, true, before[1]);
+                memcpy(raw + 2, &edges[i], 4u);
+                assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_OUTPUT, raw, 6u, reply, &len, &res) ==
+                       GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK);
+                gp100_settings_get_output_values(&rt.settings, false, after[0]);
+                gp100_settings_get_output_values(&rt.settings, true, after[1]);
+                before[set][index] = i == 0u ? rule.minimum : i == 1u ? rule.maximum : edges[2];
+                assert(memcmp(before, after, sizeof(before)) == 0 && memcmp(reply + 1, &after[set][index], 4u) == 0);
+                assert(gp100_settings_normalize(&rt.settings, 9u) == GP100_SETTINGS_REPAIR_NONE);
+            }
+        }
+    }
+
+    /* Let the phones' set play, and the jacks' again. Selecting what plays changes nothing. */
+    const gp100_settings_record_t both = rt.settings;
+    assert(write_output(&rt, 0u, BALANCE, -7.0f, true) == -7.0f && write_output(&rt, 1u, BALANCE, 9.0f, true) == 9.0f);
+    const gp100_settings_record_t start = rt.settings;
+    assert(!gp100_settings_equal(&start, &both));
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SELECT_OUTPUT, jacks, 1u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK && !res.settings_changed);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SELECT_OUTPUT, phones, 1u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK && res.settings_changed && res.outputs_changed);
+    assert(gp100_settings_phones_active(&rt.settings) && gp100_settings_validate(&rt.settings));
+    assert(gp100_settings_get_i16(&rt.settings, GP100_SETTINGS_OUTPUT_BALANCE, &word) && word == 9);
+    assert(read_output(&rt, 0, BALANCE, head) == -7.0f && head[0] == 1u && read_output(&rt, -1, BALANCE, head) == 9.0f);
+    assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_STATUS, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE &&
+           len == 6u && reply[5] == 1u);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SELECT_OUTPUT, jacks, 1u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && res.settings_changed);
+    assert(gp100_settings_equal(&rt.settings, &start));
+
+    /* Refused without a change. */
+    const float nan = NAN, volume = 5.0f;
+    uint8_t bad[6] = {0u, VOLUME};
+    memcpy(bad + 2, &nan, 4u);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_OUTPUT, bad, 6u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_PARAMETER && !res.settings_changed);
+    memcpy(bad + 2, &volume, 4u);
+    bad[1] = GP100_SETTINGS_OUTPUT_VALUES;
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_OUTPUT, bad, 6u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_PARAMETER);
+    bad[0] = 2u;
+    bad[1] = VOLUME;
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_OUTPUT, bad, 6u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_OUTPUT, bad, 5u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SELECT_OUTPUT, other, 1u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+    assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_OUTPUT, other, 1u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+    assert(gp100_settings_equal(&rt.settings, &start));
+
+    /* A preset that is not native has output settings too. */
+    rt.preset.bytes[0x308] = 0u;
+    assert(!gp100_patch_is_native(&rt.preset));
+    assert(write_output(&rt, 0u, VOLUME, 41.0f, true) == 41.0f);
+}
+
 static bool g_diag_reset;
 static size_t fake_diagnostics(uint8_t *out, size_t capacity, bool reset_peaks)
 {
@@ -543,6 +675,7 @@ int main(void)
         assert(gp100_patch_cpu_budget_usb_audio() == 30u);
         assert(gp100_patch_set_budgets(standalone, usb));
     }
+    test_outputs();
     puts("og edit ok");
     return 0;
 }
