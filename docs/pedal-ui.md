@@ -59,7 +59,7 @@ Press **EDIT** for tuning, string, output and reference pitch. The tuning is rem
 ## Presets and outputs (GLOBAL)
 
 * **Presets:** press PARA on a preset to pick it up, turn to move it, press again to drop it. EXIT cancels.
-* **I/O:** input gain and cabinet bypass per side; on page 2, what each output plays (FX + drums, chain, or drums).
+* **I/O:** input gain and cabinet bypass per side; on page 2, what each output plays (FX + drums, chain, or drums) and the **Balance**: the side that should be louder and by how much (up to 20 dB, in steps of 0.5). It turns the other side down, on the headphones and on both output jacks; USB recordings stay as they are.
 * **Output Limiter:** on/off, threshold and ceiling.
 * **Global BPM:** one BPM for every patch (knob, tap tempo and the Editor change it). Play, Drums and the Looper show **G BPM** while it is on, and the drums follow it. Off gives each patch its own BPM back. On by default after a new install or factory reset (the app's Global BPM option can change that); an updated pedal keeps its setting.
 

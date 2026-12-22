@@ -7,7 +7,7 @@
     (GP100_SETTINGS_STORE_BYTES / GP100_SETTINGS_STORE_SLOT_BYTES)
 #define SETTINGS_WRITE_DELAY_TICKS 10u
 
-_Static_assert(GP100_SETTINGS_TEMPO_RECORD_SIZE <= GP100_FLASH_PAGE_SIZE,
+_Static_assert(GP100_SETTINGS_BALANCE_RECORD_SIZE <= GP100_FLASH_PAGE_SIZE,
     "One page must fit the settings payload");
 _Static_assert(GP100_SETTINGS_SECTOR_COUNT >= 2u,
     "Settings rollover needs a sector outside the current copy");
@@ -20,7 +20,8 @@ static const struct {
     {GP100_SETTINGS_LIMITER_RECORD_SIZE,  UINT32_C(0x3253474f)}, /* OGS2 */
     {GP100_SETTINGS_OUTPUT_RECORD_SIZE,   UINT32_C(0x3353474f)}, /* OGS3 */
     {GP100_SETTINGS_EXTENDED_RECORD_SIZE, UINT32_C(0x3453474f)}, /* OGS4 */
-    {GP100_SETTINGS_TEMPO_RECORD_SIZE,    UINT32_C(0x3553474f)}  /* OGS5 */
+    {GP100_SETTINGS_TEMPO_RECORD_SIZE,    UINT32_C(0x3553474f)}, /* OGS5 */
+    {GP100_SETTINGS_BALANCE_RECORD_SIZE,  UINT32_C(0x3653474f)}  /* OGS6 */
 };
 
 #define SETTINGS_FORMAT_COUNT (sizeof(settings_formats) / sizeof(settings_formats[0]))
@@ -92,7 +93,7 @@ static bool append_settings(const uint8_t *region,
                             const gp100_flash_update_hooks_t *hooks,
                             const gp100_settings_record_t *record)
 {
-    static const uint8_t default_extension[GP100_SETTINGS_TEMPO_RECORD_SIZE -
+    static const uint8_t default_extension[GP100_SETTINGS_BALANCE_RECORD_SIZE -
                                            GP100_SETTINGS_RECORD_SIZE] = {0};
     uint32_t generation = 0u;
     const size_t latest = find_latest(region, &generation, NULL);

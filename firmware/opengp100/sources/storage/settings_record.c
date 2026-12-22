@@ -102,6 +102,7 @@ static bool field_is_known(gp100_settings_field_t field)
     case GP100_SETTINGS_OUTPUT_RIGHT:
     case GP100_SETTINGS_TEMPO_SOURCE:
     case GP100_SETTINGS_GLOBAL_BPM:
+    case GP100_SETTINGS_OUTPUT_BALANCE:
         return true;
     default:
         return false;
@@ -144,7 +145,7 @@ bool gp100_settings_equal(const gp100_settings_record_t *left,
     return memcmp(left->bytes, right->bytes, GP100_SETTINGS_PAYLOAD_SIZE) == 0 &&
            memcmp(left->bytes + GP100_SETTINGS_RECORD_SIZE,
                   right->bytes + GP100_SETTINGS_RECORD_SIZE,
-                  GP100_SETTINGS_TEMPO_RECORD_SIZE - GP100_SETTINGS_RECORD_SIZE) == 0;
+                  GP100_SETTINGS_BALANCE_RECORD_SIZE - GP100_SETTINGS_RECORD_SIZE) == 0;
 }
 
 bool gp100_settings_get_i16(
@@ -362,6 +363,7 @@ uint32_t gp100_settings_normalize(
     uint32_t repairs = GP100_SETTINGS_REPAIR_NONE;
     int16_t genre;
     int16_t relative_style;
+    int16_t balance;
     size_t offset;
     bool changed;
 
@@ -472,6 +474,9 @@ uint32_t gp100_settings_normalize(
     changed |= repair_i16_range(record->bytes, GP100_SETTINGS_OUTPUT_RIGHT,
                                 GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS,
                                 GP100_OUTPUT_CHAIN_AND_DRUMS);
+    balance = (int16_t)read_u16_le(record->bytes + GP100_SETTINGS_OUTPUT_BALANCE);
+    changed |= (balance < -GP100_AUDIO_BALANCE_MAX_HALF_DB || balance > GP100_AUDIO_BALANCE_MAX_HALF_DB) &&
+               replace_i16(record->bytes, GP100_SETTINGS_OUTPUT_BALANCE, 0);
     if (changed) {
         repairs |= GP100_SETTINGS_REPAIR_OUTPUT;
     }

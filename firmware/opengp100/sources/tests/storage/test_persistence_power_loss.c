@@ -366,7 +366,23 @@ static void test_settings(void)
         assert(gp100_settings_get_i16(&current, GP100_SETTINGS_GLOBAL_BPM, &bpm) && bpm == 87);
     }
 
-    for (size_t slot = 5u; slot < slots; ++slot) {
+    /* OGS6: the output balance; back at centre, the record is an OGS5 again. */
+    const gp100_settings_record_t tempo_only = current;
+    assert(gp100_settings_set_i16(&current, GP100_SETTINGS_OUTPUT_BALANCE, -7));
+    assert(!gp100_settings_equal(&current, &tempo_only));
+    cut_settings_save(&tempo_only, &current, 0u);
+    uint8_t *balance_byte = at(GP100_SETTINGS_STORE_BASE + 5u * GP100_SETTINGS_STORE_SLOT_BYTES +
+                               GP100_SETTINGS_OUTPUT_BALANCE);
+    *balance_byte ^= 1u;
+    expect_settings(&tempo_only);
+    *balance_byte ^= 1u;
+    expect_settings(&current);
+    {
+        int16_t balance = 0;
+        assert(gp100_settings_get_i16(&current, GP100_SETTINGS_OUTPUT_BALANCE, &balance) && balance == -7);
+    }
+
+    for (size_t slot = 6u; slot < slots; ++slot) {
         set_preset_selection(&current, (int16_t)(slot + 4u));
         reset_controller(0u, CUT_BEFORE);
         assert(write_settings(&current) == GP100_SETTINGS_WRITER_WRITTEN);
