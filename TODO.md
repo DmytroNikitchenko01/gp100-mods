@@ -188,8 +188,36 @@ there.
 * **How:** `gp100mods/listen.py` uses ALSA. A sound library (`sounddevice`) would serve all three: a new dependency. The resampler and the pace
   control stay.
 
-### T36 The app in Russian M
-* **How:** Qt's `tr()` and a `.qm` file; about all texts are written in the code. The pedal's own texts stay English.
+### T45 Everything on the pedal also from the computer ❓ L
+* **Why:** the owner wants to do on the computer all that the pedal can do.
+* **Done:** presets and effects (Effects page), outputs and Global EQ, tuner, the Global menu's switches (Pedal settings page, protocol 13).
+* **How:** what is left: looper (record, play, undo, volume), drums (pattern, volume, tempo; Valeton's own commands for these volumes and the
+  tempo are in `sources/protocol/midi/sysex/vendor_sysex_performance.c`, look there first), tap tempo as a button, expression pedal calibration, order of
+  the presets (T27), language, factory reset. New commands go into `vendor_sysex_og_edit.c` like `SET_SETTING` ❓.
+* **Proof:** a C host test per command, `tests/fake_og.py`, then on the pedal: change it here, see it there.
+
+### T46 Tabs in the packaged app ❓ S
+* **Why:** the ready-made download cannot show tabs, because the web engine (about 170 MB) is not in it.
+* **How:** a second artifact in `.github/workflows/release.yml` with `PySide6-Addons` installed (PyInstaller collects QtWebEngine by its own hook), or a
+  download into the app's data folder. `tab_view.available()` decides at the start.
+
+### T47 Practice on Windows and macOS ❓ M
+* **Why:** listening to the guitar, the metronome and marking work on Linux only.
+* **How:** `Recorder` and `Player` in `src/gp100mods/music/audio.py` use ALSA. Same library as T35; both need the time at which a sample was played.
+
+### T48 MIDI files as tabs M
+* **Why:** alphaTab reads Guitar Pro, MusicXML and alphaTex, not MIDI.
+* **How:** read the file in Python, quantise to 16ths and triplets, choose places on the neck by the least movement, write alphaTex and load that.
+* **Proof:** a song exported from Guitar Pro as .gp and as .mid gives the same pitches and times in `tabs.section`.
+
+### T49 The marking with a real guitar 🎧 S
+* **Why:** it was tested with computed strings and with the tab player's own sound, never with a person playing.
+* **How:** play `pent1`, `chords_145` and a song, recording dry on one side; keep the takes (`Take.since`) and tune the limits in `music/score.py` on them.
+  First find out: palm mutes, vibrato, heavy distortion, 8-string low notes.
+
+### T50 Free playing with a metronome or a chord loop S
+* **Why:** to improvise over a scale without being marked.
+* **How:** an entry on the Practice page: scale on the neck, chords from `triads_in` strummed by `synth`, `Session(marking=False)`.
 
 ## Project
 

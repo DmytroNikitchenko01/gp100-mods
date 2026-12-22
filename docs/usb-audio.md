@@ -5,7 +5,7 @@ through it, so you hear the program in the pedal's headphones.
 
 ## Only listening: the pedal on the computer's headphones
 
-On Linux the app can do this by itself: **Editor > Output > This computer**. It plays what the pedal records over USB, with the effects,
+On Linux the app can do this by itself: **Effects > Output > This computer**. It plays what the pedal records over USB, with the effects,
 on the output chosen in the system's sound settings, together with everything else that plays there. Both recording sides must be
 **Effect** (Global > USB Audio, the default). The volume there and in the system's mixer change only the computer's side.
 
@@ -17,7 +17,8 @@ same: Sound settings > More sound settings > Recording > the pedal > Properties 
 
 ## Settings for the shortest delay
 
-1. **Record the dry guitar.** On the pedal: Global > USB Audio, set both recording sides to **Dry**. The guitar then leaves before the
+1. **Record the dry guitar.** In the app: **Pedal settings > The dry guitar** (needs the firmware that comes with this version), or on the
+   pedal: Global > USB Audio, set both recording sides to **Dry**. The guitar then leaves before the
    pedal's own effects run, about 2 ms sooner. (With one side on Effect the pedal sends both when the effects are done.)
 2. **44.1 kHz in the program.** Any other rate makes the computer convert, which costs time.
 3. **The smallest buffer that does not crackle.** This is most of the delay: a program at 128 frames x 2 holds 5.8 ms by itself.

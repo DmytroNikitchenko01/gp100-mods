@@ -37,3 +37,7 @@ Anyone distributing the app must keep `data/fonts/LICENSE.txt` with it.
 the tools of OpenGP5/NAM-Loader (MIT). Names, links and
 licence texts are in `firmware/opengp100/sources/audio/effects/nam/NOTICE-NAM.md`, and a copy ships with the app
 (`src/gp100mods/data/NOTICE-NAM.md`). Anyone distributing the firmware or the app must keep it.
+
+**Tab player (committed, `src/gp100mods/data/alphatab/`):** alphaTab 1.9.0 (MPL-2.0, Daniel Kuschny and contributors; source:
+https://github.com/CoderLine/alphaTab), the music font Bravura (SIL Open Font License 1.1, Steinberg) and the Sonivox sound font (Apache-2.0, see its licence
+file), all unmodified. Anyone distributing the app must keep the `LICENSE-*.txt` files with them. `index.html`, `page.css` and `page.js` are ours.

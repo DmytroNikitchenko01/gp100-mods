@@ -141,6 +141,12 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Your own sounds | loads `.nam` captures and `.wav` cabinets, and refuses what the pedal could not play | 0.5.0, 0.6.0 |
 | Your own look | screen theme, boot animation from a picture, GIF or video | 0.3, 0.8.0 |
 | Backup | presets, settings, cabinets, amps and calibration in one file | 0.3.3 |
+| The Global menu on the computer | recording dry or with effects, levels, footswitches, tempo, limiter: changed at once, kept by the pedal | next |
+| Play along to tabs | Guitar Pro and MusicXML: notes and tab, all instruments, any speed, a part repeated | next |
+| Marks your playing | tells right, wrong, missed, early and late notes and chords, and says so when it could not hear them. On 144 made-up performances: no right note called wrong, no wrong note called right | next |
+| Fretboard, scales, chords | for 4 to 9 strings and any tuning, also what you play now | next |
+| Exercises | computed for your tuning, with metronome, marks and a record of your progress | next |
+| Six color themes, English and Russian | changed in the running app; the language with the next start | next |
 
 ## Reliability
 

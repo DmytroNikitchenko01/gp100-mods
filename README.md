@@ -41,7 +41,7 @@ the original firmware it has the following ([the full list, with measurements](d
 * **Real names.** Every effect is called after the device it is modelled on: "Klon Centaur" instead of "Penesas". See [effect names](docs/effect-names.md).
 * **Preset reordering** and separate left/right output routing.
 * **USB updates and backups** from this app. You need Valeton firmware V2.1 installed first; get it from Valeton's site.
-* **Live editing** in the app's **Editor** tab, with a **Pedal power** bar showing how much of the pedal's processing power your chain uses.
+* **Live editing** on the app's **Effects** page, with a **Pedal power** bar showing how much of the pedal's processing power your chain uses.
 * **Knob lock.** Hold PARA in Play.
 * **Own settings for headphones:** volume, left/right balance, output sources, cabinet bypass and Global EQ, apart from those for the
   output jacks. Hold EXIT in Play to switch, or do it all from the Editor's **Output** window.
@@ -50,12 +50,28 @@ the original firmware it has the following ([the full list, with measurements](d
 * **A sound card with a short delay** for playing through an amp program. See [playing through a computer](docs/usb-audio.md).
 
 **Trade-off:** while OpenGP100 is installed, the official GP-100 app only shows "Device Connected" and can't edit patches.
-Use this app's **Editor** tab instead. To use the official app again, restore Valeton's firmware from the **Update pedal**
+Use this app's **Effects** page instead. To use the official app again, restore Valeton's firmware from the **Update pedal**
 tab, or flash another firmware in **recovery mode** ([docs/recovery.md](docs/recovery.md)).
 
 This app can convert your Valeton `.prst` presets and install them with OpenGP100.
 
+## Practising
+
+The app is also a practice room; the pedal is its sound card. Everything follows your own instrument: 4 to 9 strings, any tuning.
+
+* **Tabs:** drop a Guitar Pro or MusicXML file on the window. It shows notes and tab, plays every instrument at any speed, repeats a part, and
+  **Play along and mark me** listens and colors every note: right, early, late, wrong, missed, or not sure.
+* **Practice:** exercises for the neck, technique, scales, chords and arpeggios, with a metronome and the same marks.
+* **Fretboard** and **Scales & chords:** notes, intervals, positions, CAGED, grips, and what you are playing right now.
+* **My progress:** how often, how well, and what goes wrong most.
+
+Listening needs Linux for now. Tabs need one more part, about 170 MB: the page offers to install it, or `pip install -e ".[app,tabs]"`. The app hears
+best with **Pedal settings > Dry on the left, effects on the right**.
+
 ## Using the app
+
+The colors and the language (English, Russian) are in **App settings**. Building and installing the firmware is under **Firmware**.
+
 
 Run the packaged **GP-100 Firmware Builder**, or from source: `pip install -e ".[app]"`, `python -m gp100mods.app`
 (Python 3.10+).
@@ -65,13 +81,13 @@ from source or [build it yourself](#building-the-app-on-macos). macOS is unteste
 
 1. On first run, give it your copy of Valeton's official **GP-100 Firmware V2.1**. It checks
    the SHA-256, refuses anything else and keeps a local copy. Nothing is uploaded.
-2. On the **OpenGP100** tab, pick your options (finer MASTER volume steps, live preview, new drum sounds, left-footswitch tap tempo) and
+2. On the **Firmware > Build** page, pick your options (finer MASTER volume steps, live preview, new drum sounds, left-footswitch tap tempo) and
    the colors of the pedal's screen, add `.prst` presets and choose a boot animation.
 3. Click **Generate firmware**, then install the file (below).
 
 ## Updating the pedal
 
-The **Update pedal** tab uses the updater by OpenGP100's author. Close the official GP-100 app and other MIDI software first.
+**Firmware > Update pedal** uses the updater by OpenGP100's author. Close the official GP-100 app and other MIDI software first.
 
 | Action | Pedal must be running |
 | --- | --- |
@@ -92,7 +108,7 @@ The **Update pedal** tab uses the updater by OpenGP100's author. Close the offic
 
 ## Editing presets
 
-Connect the pedal by USB and open the **Editor** tab. The pedal must run the OpenGP100 that comes with this app (install it on the
+Connect the pedal by USB and open the **Effects** page. The pedal must run the OpenGP100 that comes with this app (install it on the
 **Update pedal** tab; the app and its firmware share one version number). Valeton's update file is not needed.
 
 * Pick a preset from the list, then change its name, level and tempo.
