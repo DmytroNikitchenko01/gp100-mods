@@ -195,9 +195,9 @@ int main(void)
                     kGP100_ErrorDisplayInit;
             }
 #if defined(GP100_AUTOSTART_AUDIO)
-            /* The first application frame has reached the panel. Start the
-             * codec and transport with the current expression level. */
-            else if (!GP100_ApplicationStartAudio())
+            /* Start the codec and transport with the current expression level,
+             * even without a panel: a dark pedal must still play. */
+            if (!GP100_ApplicationStartAudio())
             {
                 g_gp100_board_state.peripheral_errors |= kGP100_ErrorAudioStart;
             }
