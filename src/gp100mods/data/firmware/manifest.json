@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.9.0",
+      "id": "opengp100-0.10.0",
       "label": "OpenGP100",
-      "version": "0.9.0",
-      "file": "opengp100-0.9.0.sec0",
-      "sha256": "53006ef72b33c41182d599730280d68781d414b73c8e8dd8c314cc329a35508b",
-      "notes": "The app's Editor now changes the output settings for the jacks and for headphones: volume, balance, cabinet, what each side plays and Global EQ, and which of the two plays. Since 0.8: own output settings for headphones (hold EXIT in Play), a new tuner, screen themes to choose from below, and a shorter way of the dry guitar to the computer.",
+      "version": "0.10.0",
+      "file": "opengp100-0.10.0.sec0",
+      "sha256": "ebf39cfe5a3271647b90d1ad1c611d85dc94aa8da67b2d16656fd1a037d796b1",
+      "notes": "The app opens and shows the pedal's tuner. Erasing the user data and Factory Reset restart the pedal by themselves again; before, it could stay dark until it was unplugged. New in 0.9: the app's Editor changes the output settings for the jacks and for headphones, and the sound no longer breaks up while a global knob is turned.",
       "features": [],
       "fills": [
         {

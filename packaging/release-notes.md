@@ -1,15 +1,25 @@
-GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.9.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.10.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods), whose last release was 0.5.4.
 
+## New in 0.10.0
+
+* **The tuner on the computer.** The Editor's **Tuner** button opens the pedal's tuner and shows the note, the strings and the tunings on the
+  computer's screen.
+* **The pedal on the computer's headphones** (Linux): the switch **This computer** in the Editor's **Output** window plays the guitar with its
+  effects on the computer's own sound output, next to everything else that plays there.
+* **Erasing the user data restarts the pedal again.** After *Erase all user data* or *Factory Reset* the pedal could stay dark until it was
+  unplugged.
+* **The Editor says how many effects a preset holds** ("8 of 8 effects") instead of only hiding the Add button.
+
 ## New since 0.5.4
 
 * **Own settings for headphones.** Volume, left/right balance, cabinet, what each side plays and Global EQ, apart from those for the 6.3 mm
-  jacks. Switch by holding **EXIT** in Play, or change everything from the Editor's **Output** window (new in 0.9.0). The pedal has one
+  jacks. Switch by holding **EXIT** in Play, or change everything from the Editor's **Output** window. The pedal has one
   converter for all outputs, so one set plays at a time.
-* **More effects fit into a preset.** The effects were rewritten to need less processing power: a cabinet takes 4 of the pedal's 76 units
-  instead of 17, a typical amp 10 instead of 16, a typical distortion 8 instead of 13.
+* **More effects fit into a preset.** The effects were rewritten to need less processing power: the first cabinet takes 4 of the pedal's 76
+  units instead of 17 (every further one 14), a typical amp 10 instead of 16, a typical distortion 8 instead of 13.
 * **Cleaner sound.** Knobs move without clicks and steps, effects fade when switched, stereo stays stereo through gates and EQs, and several
   effects no longer run away or start at the wrong setting. A preset can sound slightly different from 0.5.4.
 * **A new tuner** that shows the note within a twentieth of a second.
