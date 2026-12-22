@@ -163,6 +163,8 @@ void gp100_nam_chain_reset(void)
 }
 
 #define INPUT_LIMIT 0.999f
+_Static_assert(NAM_A2LITE_MAX_BUFFER_SIZE == GP100_NAM_RATE_MAX_FRAMES && GP100_NAM_BLOCK == GP100_NAM_RATE_FRAMES,
+               "the network takes what the resampler gives it (cmake/core.cmake)");
 
 static gp100_nam_user_capture_reader_t s_user_reader;
 
@@ -379,6 +381,7 @@ void gp100_nam_process(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_
     if (!nam->running) {
         /* Switched on: start from silence, stay muted while the network settles, then fade in. */
         nam_a2lite_reset(engine_at(nam->slot));
+        gp100_nam_rate_reset(&core->rate);
         nam->fade = 0.0f;
         nam->settle = GP100_NAM_SETTLE_SAMPLES;
         nam->running = true;
@@ -411,9 +414,11 @@ void gp100_nam_process(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_
             core->input[i] = value;
         }
         {
-            const float *const engine_in[1] = {core->input};
-            float *const engine_out[1] = {core->output};
-            nam_a2lite_process(engine_at(nam->slot), engine_in, engine_out, (int)GP100_NAM_BLOCK);
+            const float *const engine_in[1] = {core->net_input};
+            float *const engine_out[1] = {core->net_output};
+            const size_t count = gp100_nam_rate_up(&core->rate, core->input, core->net_input);
+            nam_a2lite_process(engine_at(nam->slot), engine_in, engine_out, (int)count);
+            gp100_nam_rate_down(&core->rate, core->net_output, count, core->output);
         }
         for (size_t i = 0u; i < GP100_NAM_BLOCK; ++i) {
             float value = core->output[i] * output_gain * nam->fade;

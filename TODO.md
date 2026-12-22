@@ -20,13 +20,6 @@ there.
 
 ## Sound
 
-### T6 NAM captures at their own 48 kHz ❓ M
-* **Why:** captures are trained at 48 kHz and run at 44.1, so everything sits about 8 % too low.
-* **How:** resample around `gp100_nam_process` in `sources/audio/effects/nam/nam.c`: 64 frames in, 69 or 70 through the network, 64 out.
-  A polyphase filter 160:147 with its state beside the network's. The charge rises by about 3.5 units (audit estimate) in
-  `storage/patch_chain.c`, then regenerate `opengp100_params.json`.
-* **Proof:** a render against the same capture played at 48 kHz on the computer; `hwtest.py` for the cost; NAM + cabinet must still fit 65.
-
 ### T7 Noise gate with hold and hysteresis ❓ S
 * **Why:** a fading note near the threshold makes the gate open and close quickly.
 * **How:** `sources/audio/effects/dynamics/noise_gate.c`: hold 20 ms, close at half the opening level. The patch exists:
