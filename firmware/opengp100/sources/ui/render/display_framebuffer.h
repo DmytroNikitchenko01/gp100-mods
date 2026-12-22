@@ -36,13 +36,16 @@ typedef enum gp100_display_flush_result {
 
 /*
  * V2.1 renders into one RGB565 buffer and keeps a second DMA-visible copy.
- * dirty is retained explicitly because the factory routine also carries it
- * between calls, although normal blocking transfers clear it immediately.
+ * A whole frame blocks the main loop for 33 ms on the 10 MHz panel bus, so
+ * only what changed is sent: the panel is cut into strips along its long side
+ * (each 16 lines of the landscape picture), and each strip goes out from its
+ * first to its last changed row.
  */
 typedef struct gp100_display_framebuffer {
     uint16_t *render_pixels;
-    uint16_t *transfer_pixels;
-    bool dirty;
+    uint16_t *transfer_pixels;      /* what the panel shows */
+    uint16_t *packed_pixels;        /* the changed part, row after row; GP100_DISPLAY_PIXEL_COUNT long */
+    bool dirty;                     /* the panel may show something else: send everything */
 } gp100_display_framebuffer_t;
 
 typedef struct gp100_display_hooks {
