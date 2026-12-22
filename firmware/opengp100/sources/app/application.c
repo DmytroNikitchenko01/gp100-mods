@@ -1326,7 +1326,8 @@ static void GP100_ApplicationShowBootLogo(void)
 bool GP100_ApplicationInitializeDisplay(void)
 {
     if (!s_status.initialized ||
-        GP100_DisplayInitialize() != kStatus_Success)
+        (GP100_DisplayInitialize() != kStatus_Success &&
+         GP100_DisplayInitialize() != kStatus_Success))
     {
         return false;
     }
@@ -1349,7 +1350,8 @@ bool GP100_ApplicationInitializeDisplay(void)
     }
     GP100_ApplicationShowBootLogo();
     s_status.display_initialized = true;
-    if (!GP100_ApplicationRender())
+    /* A transfer that failed is repeated by GP100_ApplicationService, here as at any later time. */
+    if (!GP100_ApplicationRender() && !s_displayRetryPending)
     {
         s_displayRetryPending = false;
         s_status.display_initialized = false;
