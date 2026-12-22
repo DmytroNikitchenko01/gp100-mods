@@ -1,11 +1,12 @@
 """Time the way from the computer through the pedal and back, over USB (bench build: hwtest.py installs it).
 
-usage: python usbloop.py [--period 64,128] [--periods 2] [--seconds 20] [--repeat 3] | --cycles 60
+usage: python usbloop.py [--dry] [--period 64,128] [--periods 2] [--seconds 20] [--repeat 3] | [--dry] --cycles 60
 Prints for every run what an audio program sees (frames between writing a burst and reading it back, without the
 program's own buffer), the fill of the pedal's two USB buffers during the run, packets lost on the way, and how often
 a buffer ran dry and restarted ([recording, playback]; the last sample usually has a few from the stream's end).
 "exact" counts bursts that came back bit for bit but for the level. --cycles opens and closes the streams in every
-combination and format instead.
+combination and format instead. --dry times the way of the dry guitar (both recording sides on Dry), which leaves before
+the effects run; without it, the way of a recording with effects.
 """
 import argparse
 import json
@@ -65,6 +66,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=20)
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--cycles", type=int, default=0)
+    ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         tool = Path(tmp) / "usbloop"
@@ -72,7 +74,7 @@ def main():
         midi, make = client()
         with midi:
             c = make()
-            c._call(LOOP, WRITE, [1])
+            c._call(LOOP, WRITE, [2 if a.dry else 1])
             try:
                 if a.cycles:
                     return cycles(c, a.cycles)

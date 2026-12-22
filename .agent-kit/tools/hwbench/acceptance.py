@@ -291,7 +291,7 @@ def main():
     ch.add_argument("--need-csv", default=str(NEED_CSV))
     ch.add_argument("--seconds", type=float, default=30.0, help="per phase (idle, knobs; toggles get half)")
     ch.add_argument("--knob-hz", type=float, default=30.0, help="knob moves per second in the knob phase")
-    ch.add_argument("--peak-limit", type=float, default=90.0, help="cpu_peak limit, % of a block")
+    ch.add_argument("--peak-limit", type=float, default=90.0, help="cpu_peak limit, %% of a block")
     ch.add_argument("--seed", type=int, default=1)
     ch.add_argument("--json")
     fe = sub.add_parser("features")

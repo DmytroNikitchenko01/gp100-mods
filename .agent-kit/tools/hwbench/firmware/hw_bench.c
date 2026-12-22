@@ -298,3 +298,48 @@ void gp100_hw_bench_service(void)
     hw_bench_run();
     s_hwBenchState = HW_BENCH_DONE;
 }
+
+/* --- what the tuner shows (tunertest.py) --- */
+void gp100_hw_bench_tuner(uint32_t values[8]);
+#if defined(HW_BENCH_TUNER)
+static uint32_t s_hwBenchLooks, s_hwBenchLookSum;
+static uint32_t s_hwBenchAttackMs;
+static uint32_t s_hwBenchDraws, s_hwBenchDrawSum;
+
+static void gp100_hw_bench_tuner_draw(uint32_t cycles)
+{
+    ++s_hwBenchDraws;
+    s_hwBenchDrawSum += cycles / 64u;
+}
+
+static void gp100_hw_bench_tuner_look(int result, uint32_t cycles, bool attack)
+{
+    if (result == GP100_TUNER_PITCH_WAIT) {
+        return;
+    }
+    ++s_hwBenchLooks;
+    s_hwBenchLookSum += cycles / 64u;
+    if (attack) {
+        s_hwBenchAttackMs = g_gp100_board_state.milliseconds;
+    }
+}
+
+void gp100_hw_bench_tuner(uint32_t values[8])
+{
+    const gp100_tuner_reading_t *reading = &s_runtime.ui.tuner.reading;
+
+    values[0] = g_gp100_board_state.milliseconds;
+    values[1] = reading->valid ? 1u + reading->stable_note_index : 0u;
+    memcpy(&values[2], &reading->pitch_cents, 4u);
+    values[3] = s_hwBenchAttackMs;
+    values[4] = s_hwBenchLooks;
+    values[5] = s_hwBenchLookSum;               /* in 64 cycles */
+    values[6] = s_hwBenchDraws;
+    values[7] = s_hwBenchDrawSum;
+}
+#else
+void gp100_hw_bench_tuner(uint32_t values[8])
+{
+    memset(values, 0, 8u * sizeof(values[0]));
+}
+#endif

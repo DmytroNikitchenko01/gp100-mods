@@ -173,7 +173,8 @@ refuses when the preset has unsaved edits). `chain` and `features` test the limi
 pedal sends back what it gets; the tool times noise bursts (no cable, no ears) and checks them bit for bit. `--cycles 60`
 opens and closes the streams in every combination. Compare two builds with the same period and the same priority.
 
-**Evidence:** 2026-12-22: 0.6.0 15.3-16.3 ms, 23 % of the bursts exact; 0.7.0 5.7-6.0 ms, 100 % exact (128 x 2).
+**Evidence:** 2026-12-22: 0.6.0 15.3-16.3 ms, 23 % of the bursts exact; 0.7.0 5.7-6.0 ms, 100 % exact (128 x 2). `--dry` times the way of the
+dry guitar, which leaves before the effects run: 3.6-4.0 ms.
 
 ### 2.5 Find the blocks that come late when something is switched
 
@@ -184,6 +185,18 @@ each; do not guess from the charges.
 
 **Evidence:** a chain with a new cabinet memory failed; the culprit was Shimmer (31 of 42 late blocks): a reverb switched on
 again cleared the rest of its memory in one block. Fixed in f928c70.
+
+### 2.6 Test the tuner on the pedal without touching a string
+
+**Use when:** a change touches `tuner/`, the main loop or the drawing of the screen.
+
+**Do:** install a bench build (`hwtest.py NAME --worktree --only 0:0`), then `tunertest.py`. It opens the tuner by MIDI, plays
+plucked strings from B0 to E6 over USB instead of the guitar, and reads what the screen shows, with the pedal's own clock.
+Change the detector first on the host (`tests/tuner/test_tuner_pitch.c`): an attack, a weak fundamental, hum and a fading note
+show there in a second. Made-up strings are not real ones: ask the human to try the guitar before a release.
+
+**Evidence:** 2026-12-22: the host said 37 ms to the first answer, the pedal 75. The rest was the redraw (33 ms for a whole
+frame on the panel bus), which no host test sees; sending only the changed strips made it 33-56 ms.
 
 ## 3. App and tests
 

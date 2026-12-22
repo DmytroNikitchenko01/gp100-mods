@@ -14,8 +14,9 @@ MARK = "/* hw-bench */"
 OG_PROTOTYPES = f"""{MARK}
 bool gp100_hw_bench_request(const uint8_t *raw, size_t length);
 size_t gp100_hw_bench_result(uint8_t *out, size_t capacity);
-extern volatile bool gp100_hw_bench_loopback;
+extern volatile uint8_t gp100_hw_bench_loopback;
 void gp100_hw_bench_usb(uint32_t values[8]);
+void gp100_hw_bench_tuner(uint32_t values[8]);
 """
 
 OG_COMMANDS = f"""    {MARK}
@@ -29,13 +30,19 @@ OG_COMMANDS = f"""    {MARK}
         return n != 0u && reply(address, out, n, response, capacity, length)
             ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
     }}
-    if (address == UINT32_C(0x4f47007a)) {{        /* write 0/1: USB loopback; read: the USB rings and counters */
+    if (address == UINT32_C(0x4f47007a) || address == UINT32_C(0x4f47007b)) {{
+        /* 7a: write 0/1/2 = USB loopback (2: as dry guitar), 3 = the computer plays into the tuner; read: the USB rings and
+         * counters. 7b: read what the tuner shows. */
         uint32_t values[8];
         if (!is_read) {{
-            gp100_hw_bench_loopback = raw_length != 0u && raw[0] != 0u;
+            gp100_hw_bench_loopback = raw_length != 0u ? raw[0] : 0u;
             return done(address, GP100_OG_EDIT_OK, response, capacity, length);
         }}
-        gp100_hw_bench_usb(values);
+        if (address == UINT32_C(0x4f47007b)) {{
+            gp100_hw_bench_tuner(values);
+        }} else {{
+            gp100_hw_bench_usb(values);
+        }}
         out[0] = GP100_OG_EDIT_OK;
         for (size_t i = 0u; i < 32u; ++i) {{
             out[1u + i] = (uint8_t)(values[i / 4u] >> (8u * (i % 4u)));
@@ -45,11 +52,48 @@ OG_COMMANDS = f"""    {MARK}
     }}
 """
 
-# What the computer plays goes back to it, instead of the guitar: tools/hwbench/usbloop.c times the way round.
+# What the computer plays goes back to it, instead of the guitar: tools/hwbench/usbloop.c times the way round. 1: as a
+# recording with effects (written when the block is done), 2: as the dry guitar on both sides (written at its start).
 LOOPBACK = f"""    {MARK}
-    if (gp100_hw_bench_loopback) {{
+    if (gp100_hw_bench_loopback == 1u || gp100_hw_bench_loopback == 2u) {{
         return GP100_USB_CaptureWrite(s_usbPlaybackPcm, GP100_AUDIO_BLOCK_FRAMES);
     }}
+"""
+
+DRY_ANCHOR = "    const bool captureDryOnly = "
+DRY_CHOICE = "gp100_hw_bench_loopback != 0u ? gp100_hw_bench_loopback == 2u : "
+DRY_WRITE = "    captureWritten = captureStreaming && captureDryOnly && usbDryReady &&\n"
+DRY_LOOPBACK = f"""    {MARK}
+    if (gp100_hw_bench_loopback != 0u) {{
+        memcpy(s_usbDryPcm, s_usbPlaybackPcm, sizeof(s_usbDryPcm));
+    }}
+"""
+
+# The tuner listens to the computer instead of the guitar: tools/hwbench/tunertest.py.
+TUNER_FEED = "    if (s_tunerPitch != NULL)\n"
+TUNER_CHOICE = "    if (s_tunerPitch != NULL && gp100_hw_bench_loopback != 3u)\n"
+TUNER_FROM_USB = f"""    {MARK}
+    if (s_tunerPitch != NULL && gp100_hw_bench_loopback == 3u)
+    {{
+        float mono[GP100_AUDIO_BLOCK_FRAMES];
+        for (frame = 0u; frame < GP100_AUDIO_BLOCK_FRAMES; ++frame)
+        {{
+            mono[frame] = (float)s_usbPlaybackPcm[2u * frame] / GP100_PCM24_SCALE;
+        }}
+        gp100_tuner_pitch_feed(s_tunerPitch, mono, GP100_AUDIO_BLOCK_FRAMES, 1u);
+    }}
+"""
+TUNER_READ = "    result = gp100_tuner_pitch_read(&s_tunerPitch, &hz, &attack);\n"
+TUNER_TIMED = f"""    {MARK}
+    const uint32_t lookStart = DWT->CYCCNT;
+{TUNER_READ}    gp100_hw_bench_tuner_look(result, DWT->CYCCNT - lookStart, attack);
+"""
+TUNER_DRAW = "        s_tunerRenderMs = now;\n        (void)GP100_ApplicationRender();\n"
+TUNER_DRAW_TIMED = f"""        s_tunerRenderMs = now;
+        {MARK}
+        const uint32_t drawStart = DWT->CYCCNT;
+        (void)GP100_ApplicationRender();
+        gp100_hw_bench_tuner_draw(DWT->CYCCNT - drawStart);
 """
 
 USB_STATUS = f"""
@@ -91,7 +135,9 @@ def main():
     if MARK in app.read_text():
         print(f"{root}: already patched (hw_bench.c refreshed)")
         return
-    insert(app, '#include "protocol/midi/sysex/vendor_sysex_live.h"\n', f"{MARK}\nvoid gp100_hw_bench_service(void);\n")
+    insert(app, '#include "protocol/midi/sysex/vendor_sysex_live.h"\n', f"{MARK}\nvoid gp100_hw_bench_service(void);\n"
+           "static void gp100_hw_bench_tuner_look(int result, uint32_t cycles, bool attack);\n"
+           "static void gp100_hw_bench_tuner_draw(uint32_t cycles);\n")
     insert(app, "            GP100_ApplicationServiceCaptureJob();\n", f"            gp100_hw_bench_service(); {MARK}\n")
     # Since the first cabinet of a chain lives in DTCM the bench measures it there (and in SDRAM on request).
     binding = root / "audio" / "engine" / "audio_binding.c"
@@ -101,9 +147,20 @@ def main():
         binding.write_text(binding.read_text().replace(fast, f"{MARK} extern gp100_cabinet_t s_firstCabinet;\n{fast[7:]}"))
         define = "#define HW_BENCH_FAST_CABINET 1\n"
     app.write_text(app.read_text() + f'\n{MARK}\n{define}#include "app/hw_bench.c"\n')
-    insert(binding, "static bool GP100_AudioBindingWriteUsbCapture(", f"{MARK} volatile bool gp100_hw_bench_loopback;\n",
+    insert(binding, "static bool GP100_AudioBindingWriteUsbCapture(", f"{MARK} volatile uint8_t gp100_hw_bench_loopback;\n",
            after=False)
     insert(binding, "        return GP100_USB_CaptureIdle(GP100_AUDIO_BLOCK_FRAMES);\n    }\n", LOOPBACK)
+    if DRY_ANCHOR in binding.read_text():       # 0.8.0 and later: the dry guitar is written at the start of the block
+        insert(binding, DRY_ANCHOR, DRY_CHOICE)
+        insert(binding, DRY_WRITE, DRY_LOOPBACK, after=False)
+    if TUNER_FEED in binding.read_text():       # 0.8.0 and later: the tuner listens to the audio
+        binding.write_text(binding.read_text().replace(TUNER_FEED, TUNER_CHOICE))
+        insert(binding, "    if (preLooper)\n    {\n        looperWetReady", TUNER_FROM_USB, after=False)
+        source = app.read_text()
+        if source.count(TUNER_READ) != 1 or source.count(TUNER_DRAW) != 1:
+            sys.exit(f"{app}: the tuner's read is not where it was")
+        app.write_text(source.replace(TUNER_READ, TUNER_TIMED).replace(TUNER_DRAW, TUNER_DRAW_TIMED).replace("\n#include \"app/hw_bench.c\"\n",
+                                                                       "\n#define HW_BENCH_TUNER 1\n#include \"app/hw_bench.c\"\n"))
     adapter = root / "protocol" / "usb" / "usb_device_adapter.c"
     adapter.write_text(adapter.read_text() + USB_STATUS)
     insert(og, "#include <string.h>\n", OG_PROTOTYPES)

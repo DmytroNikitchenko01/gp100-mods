@@ -52,6 +52,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | effects in the emulator | `.venv/bin/python .agent-kit/tools/emubench/emubench.py NAME --ref REF \| --worktree [--vs main]` | 1 min |
 | effects on the pedal | `.venv/bin/python .agent-kit/tools/hwbench/hwtest.py NAME --ref REF \| --worktree [--vs main] [--only 0:10]` | 1-2 min |
 | USB audio: delay, dropouts | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/usbloop.py`: what-works §2.4 | 1-3 min |
+| the tuner, on made-up strings | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/tunertest.py`: what-works §2.6 | 30 s |
 | one effect, every block | `.venv/bin/python .agent-kit/tools/emubench/emubench.py NAME --worktree --blocks 0:10 [--glide]`, then `profile.py`: what-works §1.6 | 1 min |
 | render / listen | `.venv/bin/python .agent-kit/tools/render/render.py build NAME --worktree`, `render.py run ...`, `pitchlab.py NAME`: what-works §1.5 | seconds |
 | release-style firmware | `python -m gp100mods opengp100-build --stock-fw <V2.1> --fetch-deps --out <file>` (README, *Building*) | |
@@ -60,7 +61,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 ## Firmware facts
 
 * i.MX RT1052, Cortex-M7 at 600 MHz. Audio: 44.1 kHz in 64-frame blocks, so one block has 870,748 cycles. The chain limit
-  counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (45 with USB audio) may be charged
+  counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (65 with USB audio in Auto mode) may be charged
   (`storage/patch_chain.c`, `cpu_cost()`). Charges are a static table, not a measurement; the Editor's "uses X %" is the
   charge over 76.
 * Memory: ITCM 128 KiB for hot code (`.ram_function`; about 31 KB free since 0.7.0, check the map file before adding), DTCM 128 KiB (about 12 KB free: the first cabinet's
