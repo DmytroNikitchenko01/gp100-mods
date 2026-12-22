@@ -37,6 +37,7 @@ class ComputerSound(QObject):
         super().__init__(parent)
         self.command = command or self._command()
         self.process, self.state, self.error, self.sides = None, {}, "", "both"
+        self.all_dry = False                                 # the pedal records the guitar without its effects on both sides
         self._room = tempfile.TemporaryDirectory(prefix="gp100-", ignore_cleanup_errors=True)
         self.tap = str(Path(self._room.name) / "tap")        # here the process hands on what it records (audio.SharedRecorder)
         self.volume = max(0, min(100, app_settings().value(VOLUME, 40, type=int)))
@@ -95,6 +96,7 @@ class ComputerSound(QObject):
     def set_recording(self, settings: dict):
         """What the pedal records (its settings): with one side dry, only the side with the effects is played, in both ears."""
         dry = [settings.get(s) == protocol.DRY for s in ("usb_left", "usb_right")]
+        self.all_dry = all(dry)
         sides = "right" if dry == [True, False] else "left" if dry == [False, True] else "both"
         if sides != self.sides:
             self.sides = sides

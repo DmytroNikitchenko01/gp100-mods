@@ -227,6 +227,12 @@ there.
 * **How:** first find out what `/mcp/server-card` offers and in which format; OAuth with a local address for the answer; keep the token in the system's
   keyring. The public search (`/api/search`) could list songs in the app instead of the browser.
 
+### T52 A target curve for your sound 🎧 M
+* **Why:** the frequency display shows what stands out and compares with a held curve; it does not know how a Korn or a blues guitar should look.
+* **How:** `music/spectrum.py`, `app/spectrum_card.py`: a list of targets drawn like the held curve, or "Hold" from a sound file. First find out: openly
+  licensed recordings of guitars alone; whole mixes, as measured for `band.js`, have bass and drums in them and would mislead.
+* **Also:** check on the pedal with a guitar that +6 dB on an EQ knob shows as +6 dB, and whether the hints say what the ears say.
+
 ## Project
 
 ### T37 Offer our fixes to the author ❓ S

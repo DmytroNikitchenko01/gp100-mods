@@ -1,13 +1,31 @@
 """Background jobs so the window stays responsive."""
 from __future__ import annotations
 
+import gc
 import re
 import threading
 
-from PySide6.QtCore import QCoreApplication, QObject, QThreadPool, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QThreadPool, QTimer, Signal
 from shiboken6 import isValid
 
 from gp100mods.i18n import tr
+
+
+def collect_garbage_here(app):
+    """Python's cycle collector, but only in this, the main thread. By itself it runs in whichever thread allocates something, and may delete a
+    Qt object there at the moment when the main thread hands that object an event: the program dies, once in a hundred starts."""
+    if getattr(app, "garbage", None) is not None:
+        return
+    limits = gc.get_threshold()
+    gc.disable()
+
+    def look():
+        full = [n for n, (count, most) in enumerate(zip(gc.get_count(), limits)) if count > most]
+        if full:
+            gc.collect(full[-1])
+    app.garbage = QTimer(app)
+    app.garbage.timeout.connect(look)
+    app.garbage.start(200)
 
 
 class Cancelled(Exception):

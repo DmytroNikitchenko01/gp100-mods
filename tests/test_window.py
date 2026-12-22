@@ -279,6 +279,27 @@ def test_a_job_that_fails_with_an_odd_error_says_what_kind(qapp):               
     assert error_text(AssertionError()) == "AssertionError"
 
 
+def test_garbage_is_collected_in_the_main_thread_only(qapp):                                              # noqa: F811
+    """In the thread of a conversion it deleted a QSettings while the main thread handed it an event: a segmentation fault."""
+    where = []
+
+    class Cycle:
+        def __init__(self):
+            self.me = self
+
+        def __del__(self):
+            where.append(threading.current_thread() is threading.main_thread())
+
+    def work():
+        for _ in range(5000):
+            Cycle()
+    t = threading.Thread(target=work)
+    t.start()
+    t.join()
+    assert not where
+    assert wait_for(lambda: len(where) == 5000) and all(where)
+
+
 def test_a_result_that_comes_too_late_is_dropped(qapp):                                                  # noqa: F811
     """It was reported to a window that had been deleted: "Signal source has been deleted"."""
     from PySide6.QtWidgets import QWidget

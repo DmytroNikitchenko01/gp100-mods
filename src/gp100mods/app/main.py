@@ -28,7 +28,7 @@ from .volume import VolumePanel
 from .studio import TAB_FILES, Studio
 from .update_page import UpdatePage
 from .widgets import Card, app_settings, label
-from .workers import Job
+from .workers import Job, collect_garbage_here
 
 _ARGV: list = []
 SHOW_STOCK_MODS = False        # the "Original firmware + mods" page (pages.StockPage) is hidden; True brings it back
@@ -130,6 +130,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.editor_page)
         self.studio = Studio(self)
         self.volumes = VolumePanel(self.studio)
+        self.editor_page.spectrum.set_studio(self.studio)
         self.volume_place.addWidget(self.volumes)
         self.made = {}                                      # page number -> page, for the pages that are built when they are first shown
         for _ in range(FRETBOARD_PAGE, PAGE_COUNT):
@@ -463,6 +464,7 @@ def run(argv=None):
     tab_view.prepare()
     scaled = not selftest and scale.before()
     app = QApplication(_ARGV)
+    collect_garbage_here(app)
     if scaled:
         scale.after(app)
     translator = QTranslator(app)                      # Qt's own buttons: Cancel, Save, Yes

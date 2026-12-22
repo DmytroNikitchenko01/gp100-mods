@@ -292,5 +292,7 @@
 "Modelled on: {gear}, as far as Valeton's description tells.": "Прототип: {gear}, судя по описанию Valeton.",
 "Modelled on: {gear}.": "Прототип: {gear}.",
 "Its old name: {name}.": "Старое название: {name}.",
-"Valeton calls it: {name}.": "У Valeton: {name}."
+"Valeton calls it: {name}.": "У Valeton: {name}.",
+"Shows live how loud the sound is from bass to treble, behind all effects. The pedal sends its sound to the computer for it, which leaves less power for effects": "Показывает вживую, сколько в звуке низа, середины и верха после всех эффектов. Для этого педаль отдаёт звук в компьютер, и на эффекты остаётся меньше мощности",
+"Frequencies": "Частоты"
 }

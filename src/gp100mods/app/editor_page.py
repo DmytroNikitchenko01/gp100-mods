@@ -19,6 +19,7 @@ from .look import nav_icon
 from .computer_sound import ComputerSound
 from .volume import DelayText
 from . import theme
+from .spectrum_card import SpectrumCard
 from .theme import C, family_color
 from .add_effect_dialog import AddEffectDialog
 from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainScroll, ChainStrip, ExpressionBox, FootswitchLine,
@@ -34,6 +35,7 @@ POWER_MS = 1000                # how often the measured load is asked for (one p
 RETRY_MS = 1500                # while the pedal is not found, look again this often
 USB_LIMIT_BEFORE_0_8 = 45      # the recommended USB limit then: saved as it was, it means "recommended", not a choice
 HIGH_WINDOW = 540              # height of the area under the chain from which the heel and toe knobs are stacked
+POWER_AND_FREQUENCIES = 560                          # pixels under the chain that are enough for both cards and the knobs
 SCROLL_BAR = 8                 # the width of a scroll bar (theme.py)
 SLOW_RETRY_MS = 3000           # the same after a problem that the user has to solve first (another firmware, recovery mode)
 
@@ -237,6 +239,14 @@ class EditorPage(QWidget):
         self.tuner_btn.clicked.connect(self._open_tuner)
         self.tuner_btn.hide()
         head.addWidget(self.tuner_btn)
+        self.spectrum_btn = QPushButton(tr("Frequencies"))
+        self.spectrum_btn.setCheckable(True)
+        self.spectrum_btn.setProperty("chip", True)
+        self.spectrum_btn.setFixedHeight(36)
+        self.spectrum_btn.setToolTip(tr("Shows live how loud the sound is from bass to treble, behind all effects. The pedal sends its sound to the computer "
+                                        "for it, which leaves less power for effects"))
+        self.spectrum_btn.hide()
+        head.addWidget(self.spectrum_btn)
         self.live = QLabel("")
         self.live.setObjectName("pill")
         head.addWidget(self.live)
@@ -361,6 +371,10 @@ class EditorPage(QWidget):
         self.power.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         under.addWidget(self.power)
         self.power.set_mode(self.usb_mode())
+        self.spectrum = SpectrumCard(self.computer)
+        self.spectrum_btn.toggled.connect(self.spectrum.set_open)
+        self.spectrum_btn.toggled.connect(self._show_power)
+        under.addWidget(self.spectrum)
         self.empty_btn = QPushButton(tr("Start an empty OpenGP100 preset in this slot"))
         self.empty_btn.setToolTip(tr("Replaces the working copy of this slot (nothing is stored until you press Save)"))
         self.empty_btn.clicked.connect(self._start_empty)
@@ -477,7 +491,7 @@ class EditorPage(QWidget):
         self.blocked = on
         if on:
             self.computer.stop()
-        if on:
+            self.spectrum.stop()
             self._disconnect.emit()
             self._say(self.UPDATING)
         elif self.isVisible() and not self.connected_ok:
@@ -516,12 +530,14 @@ class EditorPage(QWidget):
     def eventFilter(self, watched, e):
         if e.type() == QEvent.Resize and watched is self.lower.viewport():
             self.exp_row.set_tall(e.size().height() >= HIGH_WINDOW)
+            self._show_power()
         elif e.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) and watched is self.preset_list.viewport():
             return e.button() == Qt.RightButton             # it opens the menu; without this it would also load the preset
         return super().eventFilter(watched, e)
 
     def shutdown(self):
         self.computer.stop()
+        self.spectrum.stop()
         self.retry_timer.stop()
         self.power_timer.stop()
         self.state_timer.stop()
@@ -535,6 +551,7 @@ class EditorPage(QWidget):
         self.connected_ok = ok
         self.connect_btn.setVisible(not ok)
         self.tuner_btn.setVisible(ok)
+        self.spectrum_btn.setVisible(ok and self.computer.POSSIBLE)
         self.online.setVisible(ok)
         self.footer.setVisible(ok)
         self.offline.setVisible(not ok)
@@ -870,6 +887,11 @@ class EditorPage(QWidget):
             self.effect_combo.setCurrentIndex(self.effect_combo.findData(block.effect.index))
             self.effect_combo.blockSignals(False)
 
+    def _show_power(self, _on=None):
+        """The frequencies take its place in a window where both would push the knobs out of sight: one wants to turn and look."""
+        room = self.lower.viewport().height() >= POWER_AND_FREQUENCIES
+        self.power.setVisible(self.patch is not None and (room or not self.spectrum_btn.isChecked()))
+
     def _mark_usb_off(self):
         """Dim the blocks the pedal switched off because USB audio streams (the preset itself is unchanged)."""
         ids = self.usb_off_ids if self.patch is not None else set()
@@ -1009,6 +1031,7 @@ class EditorPage(QWidget):
             fallback = min(self.selected, max(0, len(self.patch.blocks) - 1))
             self.selected = (inserted if inserted is not None and 0 <= inserted < len(self.patch.blocks)
                              else next((i for i, b in enumerate(self.patch.blocks) if b.id == selected_id), fallback))
+        self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
         self._rebuild()
         self._update_state()
         if self.names:
@@ -1048,6 +1071,7 @@ class EditorPage(QWidget):
         self._show_fields()
         for w in (self.chain_card, self.power, self.panel):             # nothing to show for a slot without an OpenGP100 preset
             w.setVisible(self.patch is not None)
+        self._show_power()
         if self.patch is None:
             self._clear_knobs()
             self.effect_title.setText("")

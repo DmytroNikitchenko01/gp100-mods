@@ -64,6 +64,7 @@ class Studio(QObject):
         self.index = min(max(0, int(saved.get("current", 0))), len(self.instruments) - 1)
         self.history = self._read_history()
         self.recorder, self.taps, self.owners, self.error = None, [], set(), ""
+        self.wholes, self.deaf, self._pitch = [], set(), False
         self._failed.connect(self._recorder_failed)
         self.shared = False                                          # True = the recorder gets its sound from `computer`
         self.computer = getattr(getattr(window, "editor_page", None), "computer", None)
@@ -90,9 +91,15 @@ class Studio(QObject):
     def listening(self) -> bool:
         return self.recorder is not None
 
-    def listen(self, owner, tap=None) -> None:
-        """Start listening for `owner`; `tap(block, end)` gets the raw sound, in the recording thread. `release` ends it."""
+    def listen(self, owner, tap=None, whole=None, pitch=True) -> None:
+        """Start listening for `owner`; `tap(block, end)` gets the raw sound, in the recording thread, `whole(block)` both sides of it.
+        Without `pitch` nobody has to find out the notes. `release` ends it."""
         self.owners.add(owner)
+        if whole:
+            self.wholes.append((owner, whole))
+        if not pitch:
+            self.deaf.add(owner)
+        self._pitch = bool(self.owners - self.deaf)
         if tap:
             self.taps.append((owner, tap))
         if self.recorder is None:
@@ -102,8 +109,9 @@ class Studio(QObject):
             def heard(block, end):
                 for _, t in list(taps):
                     t(block, end)
-                for h in tracker.feed(block, end):
-                    self.heard.emit(h)
+                if self._pitch:
+                    for h in tracker.feed(block, end):
+                        self.heard.emit(h)
 
             self._feed = heard
             self._record()
@@ -116,7 +124,12 @@ class Studio(QObject):
             self.recorder = self.shared_class(self._feed, self._failed.emit, self.computer.tap, channel=channel)
         else:
             self.recorder = self.recorder_class(self._feed, self._failed.emit, channel=channel)
+        self.recorder.whole = self._whole
         self.recorder.start()
+
+    def _whole(self, block):
+        for _, w in list(self.wholes):
+            w(block)
 
     def _make_room(self):
         if self.recorder is not None:
@@ -130,7 +143,10 @@ class Studio(QObject):
 
     def release(self, owner):
         self.owners.discard(owner)
-        self.taps[:] = [t for t in self.taps if t[0] is not owner]
+        self.deaf.discard(owner)
+        self._pitch = bool(self.owners - self.deaf)
+        for hooks in (self.taps, self.wholes):
+            hooks[:] = [t for t in hooks if t[0] is not owner]
         if not self.owners and self.recorder is not None:
             recorder, self.recorder = self.recorder, None
             recorder.stop()
@@ -142,6 +158,8 @@ class Studio(QObject):
         self.recorder, self.error = None, tr(text)
         self.owners.clear()
         self.taps.clear()
+        self.wholes.clear()
+        self.deaf.clear()
         self.listeningChanged.emit()
 
     # ---- playing
@@ -207,6 +225,8 @@ class Studio(QObject):
         self.stop_playing()
         self.owners.clear()
         self.taps.clear()
+        self.wholes.clear()
+        self.deaf.clear()
         self.release(None)
 
 

@@ -9,6 +9,7 @@ This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-
   tuning, and your progress. Listening works on Linux only so far; the packaged app cannot show tabs yet, the app from source can.
 * **The pedal's Global menu in the app,** first of all what it records over USB: with effects, dry, or one side of each.
 * **The tab player:** a map of the song, instruments at the side, repeats that get faster, keys, zoom, and a recorded metal band for songs with distorted guitars.
+* **Frequencies** in the effect editor: see live, behind all effects, where the sound is muddy, harsh or thin; hold a curve and compare knobs and presets (Linux).
 * **The interface grows with the screen** (or as you choose under App settings), and everything loads at the start.
 * **Volumes of guitar and music on every page,** and the delay from the string to the computer's sound beside the preset.
 * **Six color themes, English and Russian.**

@@ -78,6 +78,7 @@ class Recorder:
     """`heard(block, end)` is called from the recording thread with mono sound and the time (time.monotonic) of its last sample;
     `failed(text)` once, when it cannot go on."""
     BLOCK = 256
+    whole = staticmethod(lambda block: None)                      # gets both channels of the same sound
 
     def __init__(self, heard, failed, device: str = listen.PEDAL, channel: Channel | None = None):
         self.heard, self.failed, self.device, self.channel = heard, failed, device, channel or Channel()
@@ -111,7 +112,9 @@ class Recorder:
                 if not got:
                     clock = Clock()
                     continue
-                self.heard(self.channel.pick(raw[:got].astype(np.float32) * scale), clock.end(got, time.monotonic()))
+                now, block = time.monotonic(), raw[:got].astype(np.float32) * scale
+                self.whole(block)
+                self.heard(self.channel.pick(block), clock.end(got, now))
         except OSError as e:
             if not self._stop.is_set():
                 self.failed(explain(e, self.device))
@@ -146,6 +149,7 @@ class SharedRecorder(Recorder):
                 if last is not None and number != last + len(block):
                     clock = Clock()                               # some are missing
                 last = number
+                self.whole(block)
                 self.heard(self.channel.pick(block), clock.end(len(block), now))
 
 

@@ -158,7 +158,9 @@ def themed_app():
     system: without the theme the layout tests passed on Linux and failed on Windows."""
     from PySide6.QtWidgets import QApplication
     from gp100mods.app import theme
+    from gp100mods.app.workers import collect_garbage_here
     app = QApplication.instance() or QApplication([])
+    collect_garbage_here(app)
     if not app.styleSheet():
         app.theme_pictures = tempfile.TemporaryDirectory()      # lives as long as the application
         theme.apply(app, Path(app.theme_pictures.name))
