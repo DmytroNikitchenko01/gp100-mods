@@ -330,3 +330,125 @@ os._exit(0)
     assert got["loaded"]["tracks"][0]["tuning"] == [40, 45, 50, 55, 59, 64] and got["ready"]["bars"] == 6          # the repeat is played twice
     t = got["targets"]["targets"]
     assert len(t) == 31 and t[3]["slur"] and t[9]["bend"] == 2 and t[8]["pitches"] == [40, 47, 52, 56, 59, 64] and t[-1]["dead"]
+
+
+# ---- the guitar goes on sounding on the computer while the app listens
+def test_listening_and_hearing_the_pedal_on_the_computer_go_together(tmp_path, card):
+    import types
+    from PySide6.QtCore import QObject, Signal
+    from gp100mods.app.studio import Studio
+    themed_app()
+    log = []
+
+    class Computer(QObject):
+        starting, changed = Signal(), Signal()
+        on, tap = True, "/the/tap"
+
+        def switch(self, on):
+            if on:
+                self.starting.emit()
+            self.on = on
+            self.changed.emit()
+
+    def kind(name):
+        class Recorder:
+            def __init__(self, heard, failed, path=None, channel=None):
+                self.path = path
+
+            def start(self):
+                log.append((name, self.path))
+
+            def stop(self):
+                log.append((name, "stop"))
+        return Recorder
+
+    class Window(QObject):
+        editor_page = types.SimpleNamespace(computer=Computer())
+    window = Window()
+    computer = window.editor_page.computer
+    s = Studio(window, tmp_path, kind("card"), card.Player, kind("shared"))
+    s.listen("me")
+    assert computer.on and log == [("shared", "/the/tap")]            # it was not switched off
+    computer.changed.emit()                                          # its numbers change twice a second
+    assert len(log) == 1
+    computer.switch(False)
+    assert log[1:] == [("shared", "stop"), ("card", None)] and s.listening
+    del log[:]
+    computer.switch(True)
+    assert log[0] == ("card", "stop") and log[-1] == ("shared", "/the/tap")          # the card was free before the other one started
+    s.release("me")
+    del log[:]
+    computer.switch(False)
+    assert not log and not s.listening
+
+
+def test_a_note_that_arrives_after_the_quiz_hurts_nobody(studio):
+    """`heard` comes from the recording thread: some are still on their way when the quiz ends."""
+    import gc
+    from gp100mods.app.neck import Mark
+    from gp100mods.app.practice_page import PracticePage
+    themed_app()
+    page, errors = PracticePage(studio), []
+    page.open("find_low")
+    import sys
+    hook, sys.excepthook = sys.excepthook, lambda *e: errors.append(e)
+    try:
+        for _ in range(20):
+            page.player.toggle()
+            t = threading.Thread(target=lambda: [studio.heard.emit(Heard(0, -20, 45.0, .95)) for _ in range(50)])
+            t.start()
+            t.join()
+            page.player.toggle()
+            gc.collect()
+            keep = [Mark("A", "#fff") for _ in range(300)]            # takes the memory the quiz had
+            wait_some = time.monotonic() + .02
+            wait(lambda: time.monotonic() > wait_some)
+            del keep
+    finally:
+        sys.excepthook = hook
+    assert not errors
+
+
+def test_a_gap_in_the_recording_moves_nothing():
+    take, one = audio.Take(), np.ones(4410, np.float32)
+    take.add(one, 10.1)
+    take.add(one, 10.6)                                              # 0.4 s are missing
+    x = take.since(10.0)
+    assert len(x) == round(.6 * audio.RATE) // 2 and x[2000] == 1 and x[5000] == 0 and x[-100] == 1 and x[-2300] == 0
+
+
+# ---- Songsterr
+def test_songsterr_links_and_names():
+    from gp100mods.app.tabs_page import songsterr_address
+    link = "https://www.songsterr.com/a/wsa/korn-blind-tab-s2743"
+    assert songsterr_address(link) == link and songsterr_address("songsterr.com/a/wsa/x-s1") == "https://songsterr.com/a/wsa/x-s1"
+    assert songsterr_address("Korn Blind") == "https://www.songsterr.com/?pattern=Korn+Blind"
+    for bad in ("", "https://example.com/songsterr.com", "https://songsterr.com.example.org/x", "https://songsterr.com@example.org/"):
+        assert songsterr_address(bad) is None
+
+
+def test_a_downloaded_tab_opens_by_itself(studio, tmp_path, monkeypatch):
+    from gp100mods.app import tab_view, tabs_page
+    monkeypatch.setattr(tab_view, "available", lambda: False)
+    opened = []
+    monkeypatch.setattr(tabs_page.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()) or True)
+    page = tabs_page.TabsPage(studio)
+    fetch, folder = page.library.fetch, tmp_path / "downloads"
+    folder.mkdir()
+    (folder / "old.gp5").write_bytes(b"old")
+    fetch.downloads.directory = folder
+    fetch.link.setText("https://example.com")
+    fetch.go()
+    assert not opened and not fetch.downloads.timer.isActive()
+    fetch.link.setText("Korn Blind")
+    fetch.go()
+    assert opened and fetch.downloads.timer.isActive()
+    (folder / "letter.pdf").write_bytes(b"x")
+    new = folder / "Blind.gp"
+    new.write_bytes(b"half")
+    fetch.downloads.look()
+    new.write_bytes(b"the whole file")
+    fetch.downloads.look()
+    assert not page.songs.all                                        # it still grew
+    fetch.downloads.look()
+    assert [s["title"] for s in page.songs.all.values()] == ["Blind"] and not fetch.downloads.timer.isActive() and new.exists()

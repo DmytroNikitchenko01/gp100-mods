@@ -1,6 +1,7 @@
 """The pedal's sound on the computer: the loop between two sound cards that do not run equally fast, and the switch in the app."""
 import sys
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -172,3 +173,37 @@ def test_an_update_of_the_pedal_stops_it(qapp):                                 
     page.set_blocked(True)
     assert not page.computer.on
     page.shutdown()
+
+
+def test_what_is_recorded_is_handed_on_and_one_side_can_play_in_both_ears(monkeypatch, tmp_path):
+    from gp100mods.music import audio
+    path, got = str(tmp_path / "tap"), []
+    recorder = audio.SharedRecorder(lambda block, end: got.append((block, end)), pytest.fail, path, audio.Channel(audio.LEFT))
+    recorder.start()
+    end = time.monotonic() + 5
+    while not (tmp_path / "tap").exists() and time.monotonic() < end:
+        time.sleep(.005)
+    tap, at = L.Tap(path), 0
+    for n in range(400):                                             # 0.58 s; the left side counts, the right one is silent
+        block = np.zeros((L.BLOCK, 2), np.float32)
+        block[:, 0] = np.arange(at, at + L.BLOCK)
+        at += L.BLOCK
+        tap.add(block)
+        if n == 199:
+            tap.lost()
+        time.sleep(.0002)
+    while sum(len(b) for b, _ in got) < at and time.monotonic() < end:
+        time.sleep(.005)
+    recorder.stop()
+    assert np.array_equal(np.concatenate([b for b, _ in got]), np.arange(at)) and abs(got[-1][1] - time.monotonic()) < 2
+    tap.add(block)                                                   # nobody is there any more: it goes on
+
+    cards = Cards(0, 128, 1500)
+    monkeypatch.setattr(L, "Pcm", cards)
+
+    class OneSide(L.Tap):
+        def add(self, heard):
+            heard[:, 0] = 0                                          # the left side is silent, the right one has the tone
+    L.listen("pedal", "output", [1.0], lambda **_: None, cards.stop, tap=OneSide(path), sides=["right"])
+    out = np.concatenate(cards.out)
+    assert np.array_equal(out[:, 0], out[:, 1]) and np.abs(out).max() > .4

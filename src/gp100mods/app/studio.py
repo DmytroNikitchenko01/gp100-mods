@@ -46,11 +46,12 @@ class Studio(QObject):
 
     _failed = Signal(str)
 
-    def __init__(self, window=None, directory: Path | None = None, recorder=audio.Recorder, player=audio.Player):
+    def __init__(self, window=None, directory: Path | None = None, recorder=audio.Recorder, player=audio.Player,
+                 shared=audio.SharedRecorder):
         super().__init__(window)
         self.window = window
         self.directory = Path(directory) if directory else valeton.user_data_dir() / "studio"
-        self.recorder_class, self.player_class = recorder, player
+        self.recorder_class, self.player_class, self.shared_class = recorder, player, shared
         saved = read_json(self.directory / "instruments.json", {})
         self.instruments = []
         for d in saved.get("instruments", []):
@@ -63,6 +64,11 @@ class Studio(QObject):
         self.history = self._read_history()
         self.recorder, self.taps, self.owners, self.error = None, [], set(), ""
         self._failed.connect(self._recorder_failed)
+        self.shared = False                                          # True = the recorder gets its sound from `computer`
+        self.computer = getattr(getattr(window, "editor_page", None), "computer", None)
+        if self.computer is not None:                                # it plays the pedal here, and only one can have the pedal's sound card
+            self.computer.starting.connect(self._make_room)
+            self.computer.changed.connect(self._computer_changed)
 
     # ---- instruments
     @property
@@ -98,13 +104,28 @@ class Studio(QObject):
                 for h in tracker.feed(block, end):
                     self.heard.emit(h)
 
-            sound = getattr(getattr(self.window, "editor_page", None), "computer", None)
-            if sound is not None and sound.on:                        # it holds the pedal's sound card, which only one can have
-                sound.stop()
-            channel = audio.Channel(app_settings().value("practice/channel", audio.AUTO, str))
-            self.recorder = self.recorder_class(heard, self._failed.emit, channel=channel)
-            self.recorder.start()
+            self._feed = heard
+            self._record()
             self.listeningChanged.emit()
+
+    def _record(self):
+        channel = audio.Channel(app_settings().value("practice/channel", audio.AUTO, str))
+        self.shared = self.computer is not None and self.computer.on
+        if self.shared:
+            self.recorder = self.shared_class(self._feed, self._failed.emit, self.computer.tap, channel=channel)
+        else:
+            self.recorder = self.recorder_class(self._feed, self._failed.emit, channel=channel)
+        self.recorder.start()
+
+    def _make_room(self):
+        if self.recorder is not None:
+            self.recorder.stop()
+
+    def _computer_changed(self):
+        """Its switch was used while the app listens: go on listening the other way."""
+        if self.recorder is not None and self.shared != self.computer.on:
+            self.recorder.stop()
+            self._record()
 
     def release(self, owner):
         self.owners.discard(owner)
@@ -125,6 +146,8 @@ class Studio(QObject):
     # ---- playing
     def output(self) -> str | None:
         """The system's name of the output for practice sounds, None = the system's own choice."""
+        if self.computer is not None and self.computer.on:           # the guitar is heard there, so everything else belongs there
+            return audio.default_output()
         return audio.pedal_output() if app_settings().value("practice/output", TO_PEDAL, str) == TO_PEDAL else None
 
     def play(self, sound):

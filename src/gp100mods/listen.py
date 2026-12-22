@@ -4,7 +4,10 @@
 the pedal's sound card directly and writes to the system's default output (ALSA; with PipeWire or PulseAudio that is the output chosen in
 the system's sound settings). Two sound cards never run equally fast, so it resamples a little: the buffer stays as short as it can be.
 
-Lines on stdin: `volume 0.8` (0 to 1). The end of stdin (the app is gone) ends it. Every line on stdout is a JSON object: {"playing": true,
+With `--tap PATH` it also hands on what it records, unchanged, to whoever has a datagram socket there (gp100mods.music.audio.SharedRecorder):
+only one program can read the pedal's sound card.
+
+Lines on stdin: `volume 0.8` (0 to 1), `sides both|left|right` (which recorded side is heard; one side is heard in both ears). The end of stdin (the app is gone) ends it. Every line on stdout is a JSON object: {"playing": true,
 "delay_ms", "peak", "gaps"} twice a second, or {"error": text} before it ends. Linux only so far.
 """
 from __future__ import annotations
@@ -16,6 +19,8 @@ import gc
 import json
 import os
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -39,6 +44,9 @@ PROPORTIONAL, INTEGRAL = 0.3, 0.001                                  # of the co
 PEDAL = "hw:CARD=OpenGP100"
 CAPTURE_STREAM, PLAYBACK_STREAM, NONBLOCK, INTERLEAVED = 1, 0, 1, 3
 S16, S32, FLOAT = 2, 10, 14     # snd_pcm_format_t, little endian
+SIDES = {"both": [0, 1], "left": [0, 0], "right": [1, 1]}
+TAP_HEAD = struct.Struct("<qd")  # of a datagram: the number of its last frame, when that was read (time.monotonic); then float32 left, right, ...
+TAP_BLOCKS = 4                  # blocks in one datagram
 
 
 class SoundError(Exception):
@@ -209,6 +217,30 @@ class Pcm:
         self._check(self.lib.snd_pcm_start(self.h))
 
 
+class Tap:
+    """Hands the recorded sound on. Never waits: when nobody listens, or not fast enough, the datagram is dropped."""
+
+    def __init__(self, path: str):
+        self.path, self.frames, self.parts = path, 0, []
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.socket.setblocking(False)
+
+    def add(self, block: np.ndarray):
+        self.frames += len(block)
+        self.parts.append(block.tobytes())
+        if len(self.parts) == TAP_BLOCKS:
+            try:
+                self.socket.sendto(TAP_HEAD.pack(self.frames, time.monotonic()) + b"".join(self.parts), self.path)
+            except OSError:
+                pass
+            self.parts.clear()
+
+    def lost(self):
+        """An overrun: the numbers jump, so that the other side sees it."""
+        self.parts.clear()
+        self.frames += 1
+
+
 # ---- the loop
 def plays_on_the_pedal() -> bool:
     """The computer's sound goes to the pedal itself: then the guitar would come back to it a second time."""
@@ -232,7 +264,7 @@ def explain(error: OSError, name: str) -> str:
     return f"The computer's sound output does not work: {error.strerror}."
 
 
-def listen(capture: str, playback: str, volume: list, say, stop: threading.Event, period: int = PERIOD):
+def listen(capture: str, playback: str, volume: list, say, stop: threading.Event, period: int = PERIOD, tap=None, sides=None):
     source = Pcm(capture, CAPTURE_STREAM, (S32, S16), BLOCK, 16 * BLOCK)
     try:
         sink = Pcm(playback, PLAYBACK_STREAM, (FLOAT,), period, QUEUE, nonblock=True)
@@ -252,9 +284,16 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
             got = source.read(raw)
             if not got:
                 gaps += 1
+                if tap:
+                    tap.lost()
                 continue
+            heard = raw[:got].astype(np.float32) * scale
+            if tap:
+                tap.add(heard)
+            if sides and sides[0] != "both":
+                heard = heard[:, SIDES[sides[0]]]
             queued = sink.queued()
-            frames = resampler.run(raw[:got].astype(np.float32) * scale, pace.look(max(0, queued)))
+            frames = resampler.run(heard, pace.look(max(0, queued)))
             wanted = np.float32(volume[0] if pace.windows >= START else 0)
             if pace.leave_out:
                 left, frames = min(pace.leave_out, len(frames)), frames[min(pace.leave_out, len(frames)):]
@@ -283,10 +322,12 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m gp100mods.listen", description="Play the pedal's sound on the computer's sound output.")
     ap.add_argument("--volume", type=float, default=1.0)
     ap.add_argument("--period", type=int, default=PERIOD, help="frames the output takes at a time")
+    ap.add_argument("--sides", choices=SIDES, default="both")
+    ap.add_argument("--tap", help=argparse.SUPPRESS)
     ap.add_argument("--from", dest="capture", default=PEDAL, help=argparse.SUPPRESS)
     ap.add_argument("--to", dest="playback", default="default", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
-    volume, stop = [max(0.0, min(1.0, a.volume))], threading.Event()
+    volume, sides, stop = [max(0.0, min(1.0, a.volume))], [a.sides], threading.Event()
 
     def say(**line):
         try:
@@ -302,6 +343,8 @@ def main(argv=None) -> int:
                     volume[0] = max(0.0, min(1.0, float(value)))
                 except ValueError:
                     pass
+            elif word == "sides" and value in SIDES:
+                sides[0] = value
         stop.set()
 
     if not sys.platform.startswith("linux"):
@@ -318,7 +361,7 @@ def main(argv=None) -> int:
     try:
         if a.playback == "default" and plays_on_the_pedal():
             raise SoundError("The computer's own sound goes to the pedal. Choose other headphones or speakers in the sound settings first.")
-        listen(a.capture, a.playback, volume, say, stop, a.period)
+        listen(a.capture, a.playback, volume, say, stop, a.period, Tap(a.tap) if a.tap else None, sides)
     except SoundError as e:
         say(error=str(e))
         return 1

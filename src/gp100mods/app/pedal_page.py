@@ -173,6 +173,8 @@ class PedalPage(QWidget):
 
     def _loaded(self, values, can_change):
         self.values, self.can_change = values, can_change
+        if self.studio.computer is not None:
+            self.studio.computer.set_recording(values)
         self.dot.set_color(C["ok"])
         self.state.setText(tr("Connected"))
         self.old.setVisible(not can_change)

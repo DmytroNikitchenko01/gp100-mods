@@ -4,7 +4,7 @@ from __future__ import annotations
 import random
 import time
 
-from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtCore import QObject, QTimer, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QPushButton, QSpinBox, QStackedWidget, QVBoxLayout,
                                QWidget)
 
@@ -474,11 +474,13 @@ class ExercisePlayer(QWidget):
                                   "answer_seconds": round(seconds, 2)})
 
 
-class Quiz:
+class Quiz(QObject):
     """Asks for notes until enough were asked. A note counts when it was heard steadily; the string cannot be heard, so only notes that
-    this string does not have are refused."""
+    this string does not have are refused. A QObject: `heard` comes from the recording thread, and only for one of these Qt drops what is still
+    on its way when the quiz is over."""
 
     def __init__(self, page: ExercisePlayer):
+        super().__init__(page)
         self.page, self.studio = page, page.studio
         pool = list(page.steps)
         random.shuffle(pool)
@@ -487,7 +489,7 @@ class Quiz:
         self.questions, self.at = pool[:QUESTIONS], -1
         self.right, self.times, self.slips, self.steady, self.last = 0, [], False, 0, None
         self.waiting = False
-        self.timer = QTimer(page)
+        self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.next)
 
@@ -553,6 +555,7 @@ class Quiz:
         self.studio.listeningChanged.disconnect(self._lost)
         self.studio.release(self)
         self.page.quiz_over(self.right, len(self.times), sum(self.times) / max(1, len(self.times)))
+        self.deleteLater()
 
 
 NATURALLY = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")

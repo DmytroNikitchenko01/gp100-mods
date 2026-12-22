@@ -559,6 +559,7 @@ class EditorPage(QWidget):
             self._disconnect.emit()
             return
         self.protocol, self.max_blocks = hello["protocol"], hello["max_blocks"]
+        self.computer.set_recording(hello.get("settings", {}))
         self.redraw = True
         self._set_connected(True)
         self.captures_btn.setEnabled(self.protocol >= CAPTURE_PROTOCOL)

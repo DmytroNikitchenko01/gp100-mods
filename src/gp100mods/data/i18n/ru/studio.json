@@ -426,5 +426,12 @@
  "Sixths along the neck": "Сексты вдоль грифа",
  "Sweet pairs for soul and country fills.": "Мягкие пары нот для соула и кантри.",
  "Listening to the guitar works on Linux only so far.": "Слушать гитару приложение пока умеет только в Linux.",
- "Playing sounds works on Linux only so far.": "Проигрывать звуки приложение пока умеет только в Linux."
+ "Playing sounds works on Linux only so far.": "Проигрывать звуки приложение пока умеет только в Linux.",
+ "A link from Songsterr, or the name of a song": "Ссылка с Songsterr или название песни",
+ "Open in the browser": "Открыть в браузере",
+ "Sign in there and download the tab as Guitar Pro (that needs Songsterr Plus). The app sees the file in your downloads and opens it here by itself.": "Войдите там в аккаунт и скачайте таб в формате Guitar Pro (нужен Songsterr Plus). Приложение само заметит файл в загрузках и откроет его здесь.",
+ "This is not a link to Songsterr.": "Это не ссылка на Songsterr.",
+ "Paste a link or type a name first.": "Сначала вставьте ссылку или введите название.",
+ "The browser did not open.": "Браузер не открылся.",
+ "Waiting for the Guitar Pro file in {folder}…": "Жду файл Guitar Pro в папке {folder}…"
 }

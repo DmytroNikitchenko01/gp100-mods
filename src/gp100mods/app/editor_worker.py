@@ -195,6 +195,10 @@ class EditorWorker(QObject):
             self._drop(); self.unavailable.emit(tr("This pedal's editing protocol is newer than this app. Update the app.")); return
         if os.environ.get("GP100_EDITOR_DEBUG"):
             print(f"[editor] connected in {time.monotonic() - t0:.2f} s, protocol {hello['protocol']}", flush=True)
+        try:
+            hello["settings"] = self.client.settings()          # which sides are recorded dry: ComputerSound wants to know
+        except Exception:                                      # noqa: BLE001 - old firmware; nothing else needs it
+            pass
         self.connected.emit(hello)
         self.refresh()
 

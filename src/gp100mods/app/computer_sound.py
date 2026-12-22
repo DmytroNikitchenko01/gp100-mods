@@ -4,11 +4,13 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel
 
+from gp100mods.editor import protocol
 from gp100mods.i18n import tr
 
 from .editor_widgets import Switch
@@ -27,12 +29,15 @@ FROM_LISTEN = (
 class ComputerSound(QObject):
     """Off when the app starts: nobody wants to be surprised by a loud guitar."""
     changed = Signal()
+    starting = Signal()                                      # the pedal's sound card must be free now
     POSSIBLE = sys.platform.startswith("linux")
 
     def __init__(self, parent=None, command=None):
         super().__init__(parent)
         self.command = command or self._command()
-        self.process, self.state, self.error = None, {}, ""
+        self.process, self.state, self.error, self.sides = None, {}, "", "both"
+        self._room = tempfile.TemporaryDirectory(prefix="gp100-", ignore_cleanup_errors=True)
+        self.tap = str(Path(self._room.name) / "tap")        # here the process hands on what it records (audio.SharedRecorder)
         self.volume = max(0, min(100, app_settings().value(VOLUME, 70, type=int)))
 
     @staticmethod
@@ -50,6 +55,7 @@ class ComputerSound(QObject):
         if self.on:
             return
         self.state, self.error = {}, ""
+        self.starting.emit()
         p = self.process = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         if getattr(sys, "frozen", False):                    # the system's sound libraries must find the system's other libraries
@@ -63,7 +69,7 @@ class ComputerSound(QObject):
         p.readyReadStandardOutput.connect(lambda: self._read(p))
         p.finished.connect(lambda *_: self._ended(p))
         p.errorOccurred.connect(lambda what: what == QProcess.FailedToStart and self._ended(p))
-        p.start(self.command[0], [*self.command[1:], "--volume", str(self.gain())])
+        p.start(self.command[0], [*self.command[1:], "--volume", str(self.gain()), "--sides", self.sides, "--tap", self.tap])
         self.changed.emit()
 
     def stop(self):
@@ -83,6 +89,15 @@ class ComputerSound(QObject):
         app_settings().setValue(VOLUME, percent)
         if self.on:
             self.process.write(f"volume {self.gain()}\n".encode())
+
+    def set_recording(self, settings: dict):
+        """What the pedal records (its settings): with one side dry, only the side with the effects is played, in both ears."""
+        dry = [settings.get(s) == protocol.DRY for s in ("usb_left", "usb_right")]
+        sides = "right" if dry == [True, False] else "left" if dry == [False, True] else "both"
+        if sides != self.sides:
+            self.sides = sides
+            if self.on:
+                self.process.write(f"sides {sides}\n".encode())
 
     def _read(self, p):
         while p is self.process and p.canReadLine():

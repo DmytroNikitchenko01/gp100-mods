@@ -7,8 +7,10 @@ import re
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
-from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtCore import QObject, QStandardPaths, QTimer, QUrl, Qt, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QSpinBox,
                                QStackedWidget, QVBoxLayout, QWidget)
 
@@ -109,6 +111,106 @@ class TabsPage(QWidget):
         self.stack.setCurrentWidget(self.library)
 
 
+def songsterr_address(text: str) -> str | None:
+    """The page to open for a pasted link or for the name of a song; None = a link to somewhere else."""
+    text = text.strip()
+    if re.match(r"(https?://|www\.|songsterr\.com)", text, re.I):
+        url = QUrl.fromUserInput(text)
+        if url.host().lower() not in ("songsterr.com", "www.songsterr.com") or url.userInfo():
+            return None
+        url.setScheme("https")
+        return url.toString()
+    return "https://www.songsterr.com/?" + urlencode({"pattern": text}) if text else None
+
+
+class Downloads(QObject):
+    """Waits for a tab that the player downloads in the browser. Looks at names and times in the one folder, and only while it waits."""
+    arrived = Signal(object)
+    ended = Signal()
+    LOOK_MS, PATIENCE_S = 1000, 15 * 60
+
+    def __init__(self, parent=None, directory: Path | None = None):
+        super().__init__(parent)
+        self.directory = directory or Path(QStandardPaths.writableLocation(QStandardPaths.DownloadLocation))
+        self.timer = QTimer(self)
+        self.timer.setInterval(self.LOOK_MS)
+        self.timer.timeout.connect(self.look)
+
+    def _files(self) -> dict:
+        found = {}
+        try:
+            for p in self.directory.iterdir():
+                if p.suffix.lower() in TAB_FILES and p.is_file():
+                    s = p.stat()
+                    found[p] = (s.st_mtime_ns, s.st_size)
+        except OSError:
+            pass
+        return found
+
+    def wait(self):
+        self.known, self.fresh, self.until = self._files(), {}, time.monotonic() + self.PATIENCE_S
+        self.timer.start()
+
+    def look(self):
+        now = self._files()
+        fresh = {p: v for p, v in now.items() if self.known.get(p) != v and v[1]}
+        done = [p for p, v in fresh.items() if self.fresh.get(p) == v]           # it did not grow since the last look
+        self.fresh = fresh
+        if done:
+            self.stop()
+            self.arrived.emit(max(done, key=lambda p: fresh[p]))
+        elif time.monotonic() > self.until:
+            self.stop()
+
+    def stop(self):
+        self.timer.stop()
+        self.ended.emit()
+
+
+class SongsterrCard(Card):
+    """Songsterr lets nobody else's program read its tabs, but its subscribers may download them: the browser, where the player is signed in,
+    does that, and the app takes the file from there."""
+
+    def __init__(self, page: TabsPage):
+        super().__init__("Songsterr")
+        self.page = page
+        row = QHBoxLayout()
+        self.link = QLineEdit()
+        self.link.setPlaceholderText(tr("A link from Songsterr, or the name of a song"))
+        self.link.returnPressed.connect(self.go)
+        row.addWidget(self.link, 1)
+        self.open_btn = button(tr("Open in the browser"), self.go, primary=True)
+        row.addWidget(self.open_btn)
+        self.body.addLayout(row)
+        self.text = label("", role="small")
+        self.body.addWidget(self.text)
+        self.downloads = Downloads(self)
+        self.downloads.arrived.connect(self._arrived)
+        self.downloads.ended.connect(self._explain)
+        self._explain()
+
+    def _explain(self):
+        self.text.setText(tr("Sign in there and download the tab as Guitar Pro (that needs Songsterr Plus). The app sees the file in your downloads and "
+                             "opens it here by itself."))
+
+    def go(self):
+        address = songsterr_address(self.link.text())
+        if address is None:
+            self.text.setText(tr("This is not a link to Songsterr.") if self.link.text().strip() else tr("Paste a link or type a name first."))
+            return
+        self.downloads.wait()
+        if not QDesktopServices.openUrl(QUrl(address)):
+            self.downloads.stop()
+            self.text.setText(tr("The browser did not open."))
+            return
+        self.text.setText(tr("Waiting for the Guitar Pro file in {folder}…", folder=self.downloads.directory))
+
+    def _arrived(self, path):
+        self.hide()
+        self.link.clear()
+        self.page.add_files([path])
+
+
 class SongLibrary(QWidget):
     def __init__(self, page: TabsPage):
         super().__init__()
@@ -121,7 +223,11 @@ class SongLibrary(QWidget):
         self.search.setFixedWidth(200)
         self.search.textChanged.connect(self.refresh)
         self.add = button(tr("Add tabs…"), self._choose, primary=True)
-        v.addLayout(heading(tr("Tabs"), self.search, self.add))
+        self.songsterr = button("Songsterr…", self._songsterr)
+        v.addLayout(heading(tr("Tabs"), self.search, self.songsterr, self.add))
+        self.fetch = SongsterrCard(self.page)
+        self.fetch.hide()
+        v.addWidget(self.fetch)
         self.need = Card(tr("One more part is needed"))
         self.need.set_warn(True)
         self.need.body.addWidget(label(tr("Drawing and playing tabs needs a web engine. It is a separate part because of its size: about 170 MB to download.")))
@@ -168,6 +274,11 @@ class SongLibrary(QWidget):
                 row.remove.connect(self._remove)
                 self.list.addWidget(row)
         self.list.addStretch(1)
+
+    def _songsterr(self):
+        self.fetch.setVisible(not self.fetch.isVisible())
+        if self.fetch.isVisible():
+            self.fetch.link.setFocus()
 
     def _choose(self):
         s = app_settings()

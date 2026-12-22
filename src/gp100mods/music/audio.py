@@ -1,16 +1,18 @@
 """The pedal's sound card for playing along: a recorder that knows when every sample was played, and a player that knows when every sample is
 heard. Both run in threads of their own. Linux only so far (ALSA, like gp100mods.listen); `POSSIBLE` tells.
 
-The recorder needs the card for itself. The player goes through the system's mixer, so tabs, clicks and other programs can sound together;
+The recorder needs the card for itself; while gp100mods.listen has it, SharedRecorder takes the sound from there. The player goes through the system's mixer, so tabs, clicks and other programs can sound together;
 `to` is the system's name of an output, None = the one chosen in its settings."""
 from __future__ import annotations
 
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -32,6 +34,14 @@ def pedal_output() -> str | None:
     return next((line.split("\t")[1] for line in out.splitlines() if "OpenGP100" in line and "\t" in line), None)
 
 
+def default_output() -> str | None:
+    """The system's name of the output chosen in its sound settings."""
+    try:
+        return subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=3).stdout.strip() or None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
 class Channel:
     """Which of the two recorded channels to listen to. Auto: the one that looks like a dry guitar, which has sharp peaks; effects squash
     or smear them. Both sound the same on most pedals until one side is set to Dry."""
@@ -48,6 +58,20 @@ class Channel:
         if (rms > 1e-3).all():
             self.sharp += .02 * (np.abs(block).max(axis=0) / rms - self.sharp)
         return block[:, int(self.sharp[1] > self.sharp[0] * 1.05)].copy()
+
+
+class Clock:
+    """When the last frame of a block was recorded. A block can be read late but never early: the earliest reading is the true one. It
+    may creep, for clocks that differ."""
+
+    def __init__(self):
+        self.frames, self.zero = 0, None                          # zero: when frame 0 was recorded
+
+    def end(self, count: int, now: float) -> float:
+        self.frames += count
+        here = now - self.frames / RATE
+        self.zero = here if self.zero is None else min(here, self.zero + 2e-7)
+        return self.zero + self.frames / RATE
 
 
 class Recorder:
@@ -81,22 +105,48 @@ class Recorder:
         try:
             raw = np.zeros((self.BLOCK, 2), np.int32 if source.format == S32 else np.int16)
             scale = np.float32(1 / 2 ** (31 if source.format == S32 else 15))
-            frames, zero = 0, None                                # zero: when frame 0 was recorded
+            clock = Clock()
             while not self._stop.is_set():
                 got = source.read(raw)
                 if not got:
-                    frames, zero = 0, None
+                    clock = Clock()
                     continue
-                frames += got
-                # A block can be read late but never early: the earliest reading is the true one. It may creep, for clocks that differ.
-                here = time.monotonic() - frames / RATE
-                zero = here if zero is None else min(here, zero + 2e-7)
-                self.heard(self.channel.pick(raw[:got].astype(np.float32) * scale), zero + frames / RATE)
+                self.heard(self.channel.pick(raw[:got].astype(np.float32) * scale), clock.end(got, time.monotonic()))
         except OSError as e:
             if not self._stop.is_set():
                 self.failed(explain(e, self.device))
         finally:
             source.close()
+
+
+class SharedRecorder(Recorder):
+    """The same, while gp100mods.listen plays the pedal on the computer: it has the sound card and hands on what it records to the socket
+    `path`. When it ends nothing comes any more: whoever started it knows."""
+
+    def __init__(self, heard, failed, path: str, channel: Channel | None = None):
+        super().__init__(heard, failed, path, channel)
+
+    def _run(self):
+        try:
+            Path(self.device).unlink(missing_ok=True)
+            source = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            source.bind(self.device)
+            source.settimeout(.2)
+        except OSError as e:
+            return self.failed(explain(e, self.device))
+        with source:
+            clock, last = Clock(), None
+            while not self._stop.is_set():
+                try:
+                    data = source.recv(65536)
+                except TimeoutError:
+                    continue
+                number, now = listen.TAP_HEAD.unpack_from(data)
+                block = np.frombuffer(data, np.float32, offset=listen.TAP_HEAD.size).reshape(-1, 2)
+                if last is not None and number != last + len(block):
+                    clock = Clock()                               # some are missing
+                last = number
+                self.heard(self.channel.pick(block), clock.end(len(block), now))
 
 
 class Player:
@@ -196,12 +246,19 @@ class Take:
     def __init__(self):
         self._parts, self._lock, self._rest = [], threading.Lock(), np.zeros(0, np.float32)
         self.start = None                                         # the time of the first sample
+        self.count = 0                                            # samples so far
 
     def add(self, block: np.ndarray, end: float):
         with self._lock:
             x = np.concatenate((self._rest, block))
             if self.start is None:
                 self.start = end - len(x) / RATE
+            missing = end - len(block) / RATE - self.start - self.count / RATE
+            if missing > .03:                                     # the recorder was changed, or the computer was too slow
+                gap = np.zeros(round(min(missing, 60) * RATE), np.float32)
+                x = np.concatenate((self._rest, gap, block))
+                self.count += len(gap)
+            self.count += len(block)
             even = len(x) // 2 * 2
             self._parts.append((x[0:even:2] + x[1:even:2]) / 2)
             self._rest = x[even:]
