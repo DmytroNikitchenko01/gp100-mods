@@ -66,7 +66,8 @@ class EditorWorker(QObject):
     capturesLoaded = Signal(object)       # list of 10: {"name", "length", "crc"} or None for an empty slot
     captureStage = Signal(str, int, int)  # what is going on ("Converting", "Sending", ...), sent bytes, total (0 = unknown)
     cabsLoaded = Signal(object)           # list of 20: {"name", ...} or None for an empty user cab slot
-    captureFinished = Signal()            # an add / delete ended (the slots were re-read, or `failed` said why)
+    captureFinished = Signal(bool)        # an add / delete ended. True = it worked and the slots were re-read; False = `failed` or
+                                          # `disconnected` said why
     stateLoaded = Signal(bytes, object)   # a poll: the pedal's current record and status (footswitches change it by themselves)
     diagnosticsLoaded = Signal(object)    # the pedal's own load numbers (dict), or None if this firmware cannot tell
     failed = Signal(str)
@@ -248,28 +249,28 @@ class EditorWorker(QObject):
         self.captureStage.emit("Converting the capture (a few seconds)...", 0, 0)
         try:
             blob = convert_nam(Path(path).read_bytes(), name)
-        except OSError as e:
-            self.failed.emit(f"Cannot read that file: {e}")
-            self.captureFinished.emit()
+        except Exception as e:                                 # noqa: BLE001 - a damaged file can break anything in there
+            self._cannot_convert(e, "It is not an A2 capture, or it is damaged.")
             return
-        except ValueError as e:
-            self.failed.emit(str(e))
-            self.captureFinished.emit()
-            return
+
         def go():
             self.captureStage.emit("Sending to the pedal...", 0, len(blob))
             self.client.capture_upload(slot, blob, lambda sent, total: self.captureStage.emit("Sending to the pedal...", sent, total))
             self.capturesLoaded.emit(self.client.captures())
-        self._run(go)
-        self.captureFinished.emit()
+        self.captureFinished.emit(self._run(go))
+
+    def _cannot_convert(self, error, why):
+        self.failed.emit(f"Cannot read that file: {error}" if isinstance(error, OSError)
+                         else str(error) if type(error) is ValueError                # the converters' own words
+                         else f"This file could not be converted. {why}")
+        self.captureFinished.emit(False)
 
     @Slot(int)
     def delete_capture(self, slot):
         def go():
             self.client.capture_delete(slot)
             self.capturesLoaded.emit(self.client.captures())
-        self._run(go)
-        self.captureFinished.emit()
+        self.captureFinished.emit(self._run(go))
 
     @Slot()
     def load_cabs(self):
@@ -283,28 +284,22 @@ class EditorWorker(QObject):
         self.captureStage.emit("Converting...", 0, 0)
         try:
             record = convert_wav(Path(path).read_bytes(), name)
-        except OSError as e:
-            self.failed.emit(f"Cannot read that file: {e}")
-            self.captureFinished.emit()
+        except Exception as e:                                 # noqa: BLE001 - a damaged file can break anything in there
+            self._cannot_convert(e, "It is not a WAV file, or it is damaged.")
             return
-        except ValueError as e:
-            self.failed.emit(str(e))
-            self.captureFinished.emit()
-            return
+
         def go():
             self.captureStage.emit("Sending to the pedal...", 0, 295)
             self.client.cab_upload(slot, record, lambda sent, total: self.captureStage.emit("Sending to the pedal...", sent, total))
             self.cabsLoaded.emit([i if i["name"] else None for i in self.client.cabs()])
-        self._run(go)
-        self.captureFinished.emit()
+        self.captureFinished.emit(self._run(go))
 
     @Slot(int, str)
     def rename_cab(self, slot, name):
         def go():
             self.client.cab_rename(slot, name)
             self.cabsLoaded.emit([i if i["name"] else None for i in self.client.cabs()])
-        self._run(go)
-        self.captureFinished.emit()
+        self.captureFinished.emit(self._run(go))
 
     @Slot(object)
     def set_dsp_limits(self, limits):
