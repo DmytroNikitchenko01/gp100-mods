@@ -279,8 +279,7 @@ def test_a_job_that_fails_with_an_odd_error_says_what_kind(qapp):               
 
 
 def test_conversions_outlive_their_window(qapp, tmp_path):
-    """Windows that go away while their conversions run: the jobs were freed twice now and then, and the
-    whole interpreter died."""
+    """Windows that go away while their conversions run: some jobs were freed twice, and the interpreter died in 3 of 24 runs."""
     import gc
     make_gif(tmp_path / "a.gif", 4)
     for i in range(20):

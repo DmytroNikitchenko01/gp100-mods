@@ -152,11 +152,14 @@ def boxes(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _stop_editor_threads():
-    """Every Editor page owns a USB thread; a test that built a whole window must not leave it running (it aborts the interpreter at exit)."""
+def _windows_end_with_their_test():
+    """Every Editor page owns a USB thread; a test that built a whole window must not leave it running (it aborts the interpreter at exit).
+    And a window that is only dropped waits for Python's cycle collector. If that runs in the thread of a conversion, Shiboken deletes
+    the widgets one by one in any order, and the interpreter dies in a later test. So they are deleted here, like app.main.run does."""
     yield
     if "PySide6.QtWidgets" not in sys.modules:
         return
+    from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtWidgets import QApplication
     if QApplication.instance() is None:
         return
@@ -164,6 +167,10 @@ def _stop_editor_threads():
     for widget in QApplication.allWidgets():
         if isinstance(widget, EditorPage):
             widget.shutdown()
+    for window in QApplication.topLevelWidgets():
+        window.hide()
+        window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 @pytest.fixture(autouse=True)
