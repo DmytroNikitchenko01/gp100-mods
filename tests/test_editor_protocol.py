@@ -56,7 +56,7 @@ class FakeOg:
 def test_reads():
     fake = FakeOg(); c = P.Client(fake)
     assert c.hello() == {"protocol": 1, "max_blocks": 8, "chunk_bytes": 96, "chunks": 9, "record_bytes": 0x30e}
-    assert c.status() == {"position": 3, "modified": False, "blocks": 1}
+    assert c.status() == {"position": 3, "modified": False, "blocks": 1, "output": None}
     assert c.read_patch() == bytes(fake.record)
     assert c.names(0, 20) == [f"P{i:02d}" for i in range(20)]       # chunks of at most 8
     assert all(len(raw) == 2 and raw[1] <= 8 for a, _, raw in fake.calls if a == P.READ_NAMES)

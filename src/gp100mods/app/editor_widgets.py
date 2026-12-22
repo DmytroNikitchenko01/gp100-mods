@@ -176,7 +176,7 @@ class Knob(Control):
     def start_typing(self):
         if self._edit:
             return
-        edit = self._edit = QLineEdit(self.text(), self)
+        edit = self._edit = QLineEdit(Control.text(self), self)          # the number, also where the knob shows words
         v = QDoubleValidator(self.min, self.max, self.decimals, edit)
         v.setNotation(QDoubleValidator.StandardNotation)
         edit.setValidator(v)

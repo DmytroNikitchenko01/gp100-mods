@@ -74,6 +74,9 @@ QPushButton[primary="true"]:hover {{ background: {C['accent_hover']}; }}
 QPushButton[primary="true"]:disabled {{ background: #3a2b22; border-color: #3a2b22; color: #8c7364; }}
 QPushButton:focus {{ border: 2px solid {C['accent']}; padding: 7px 13px; }}
 QPushButton[primary="true"]:focus {{ border: 2px solid {C['text']}; padding: 10px 17px; }}
+QPushButton[segment="true"] {{ background: {C['card']}; border-color: {C['border']}; color: {C['muted']}; font-weight: 600; padding: 9px 14px; }}
+QPushButton[segment="true"]:hover {{ background: {C['raised']}; color: {C['text']}; }}
+QPushButton[segment="true"]:checked {{ background: #33261d; border-color: {C['accent']}; color: {C['accent_hover']}; }}
 QPushButton[nav="true"]:disabled {{ background: transparent; border-color: transparent; color: #5b6272; }}
 QPushButton[nav="true"]:focus {{ border: 2px solid {C['accent']}; border-left-width: 3px; padding: 8px 8px 8px 10px; }}
 QPushButton[link="true"] {{ background: transparent; border: none; color: {C['accent']}; padding: 2px 0; text-align: left; }}

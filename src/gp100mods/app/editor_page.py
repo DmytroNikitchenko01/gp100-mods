@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
 from gp100mods.editor import model
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, LIMITS_PROTOCOL, SAVED_LIMITS_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, LIMITS_PROTOCOL, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, USB_AUDIO_PROTOCOL
 
 from . import effect_icons
 from .look import nav_icon
@@ -62,12 +62,17 @@ class EditorPage(QWidget):
     _loadCabs = Signal()
     _addCab = Signal(int, str, str)
     _renameCab = Signal(int, str)
+    _loadOutput = Signal(int)
+    _setOutput = Signal(int, int, object)
+    _selectOutput = Signal(int, int)
     _stop = Signal()
     updateRequested = Signal()              # the user wants the Update pedal page
 
     LOOKING = "Looking for the pedal…"
     UPDATING = "The pedal is being updated. Wait until this is finished."
     CAPTURES_TIP = "NAM captures: load your own Neural Amp Modeler captures (.nam files) onto the pedal"
+    OUTPUT_TIP = "Volume, balance, cabinet and Global EQ of the output jacks and of headphones: two sets, one plays"
+    TOO_OLD = "Needs the newest OpenGP100 firmware (Update pedal tab)"
 
     def __init__(self, connector=real_connector):
         super().__init__()
@@ -112,7 +117,9 @@ class EditorPage(QWidget):
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
                           (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
                           (self._addCapture, self.worker.add_capture), (self._deleteCapture, self.worker.delete_capture),
-                          (self._loadCabs, self.worker.load_cabs), (self._addCab, self.worker.add_cab), (self._renameCab, self.worker.rename_cab)):
+                          (self._loadCabs, self.worker.load_cabs), (self._addCab, self.worker.add_cab), (self._renameCab, self.worker.rename_cab),
+                          (self._loadOutput, self.worker.load_output), (self._setOutput, self.worker.set_output),
+                          (self._selectOutput, self.worker.select_output)):
             sig.connect(slot)
         w = self.worker
         w.connected.connect(self._on_connected)
@@ -374,6 +381,9 @@ class EditorPage(QWidget):
         self.cabs_btn.clicked.connect(self._open_cabs)
         foot.addWidget(self.captures_btn)
         foot.addWidget(self.cabs_btn)
+        self.output_btn = QPushButton("Output…")
+        self.output_btn.clicked.connect(self._open_output)
+        foot.addWidget(self.output_btn)
         foot.addStretch(1)
         foot.addWidget(self.state_label)
         foot.addSpacing(6)
@@ -466,7 +476,8 @@ class EditorPage(QWidget):
         self.message.setVisible(ok)                         # the card in the middle says it
         if not ok:
             self._offer_undo(None)
-        for b in (self.save_btn, self.save_as_btn, self.discard_btn, self.preset_list, self.panel, self.captures_btn, self.cabs_btn):
+        for b in (self.save_btn, self.save_as_btn, self.discard_btn, self.preset_list, self.panel, self.captures_btn, self.cabs_btn,
+                  self.output_btn):
             b.setEnabled(ok)
         self.live.setText(f'<span style="color:{C["ok"]}">●</span>  Live' if ok
                           else f'<span style="color:{C["muted"]}">●</span>  Not connected')
@@ -491,7 +502,9 @@ class EditorPage(QWidget):
         self._set_connected(True)
         self.captures_btn.setEnabled(self.protocol >= CAPTURE_PROTOCOL)
         self.captures_btn.setToolTip(self.CAPTURES_TIP if self.protocol >= CAPTURE_PROTOCOL
-                                     else "Needs the newest OpenGP100 firmware (Update pedal tab)")
+                                     else self.TOO_OLD)
+        self.output_btn.setEnabled(self.protocol >= OUTPUTS_PROTOCOL)
+        self.output_btn.setToolTip(self.OUTPUT_TIP if self.protocol >= OUTPUTS_PROTOCOL else self.TOO_OLD)
         self.gear.setVisible(self.protocol >= USB_AUDIO_PROTOCOL)
         self._pedal_config = hello.get("saved_limits")
         moved = bool(self._pedal_config) and self._pedal_config[1] == USB_LIMIT_BEFORE_0_8
@@ -642,6 +655,16 @@ class EditorPage(QWidget):
         from .cabs_dialog import CabsDialog
         CabsDialog(self, path=path).exec()
 
+    def _open_output(self):
+        from .outputs_dialog import OutputsDialog
+        OutputsDialog(self).exec()
+
+    def _show_output(self, status):
+        """The button names the output settings that play: they change on the pedal too (hold EXIT)."""
+        name = {None: "Output…", PHONES: "Output: Phones…"}.get(status.get("output"), "Output: Jacks…")
+        if self.output_btn.text() != name:
+            self.output_btn.setText(name)
+
     def drop_file(self, path) -> bool:
         """A file was dropped on this page. False = it is not one for the Editor."""
         kinds = {".nam": (self.captures_btn, self._open_captures), ".wav": (self.cabs_btn, self._open_cabs)}
@@ -673,6 +696,7 @@ class EditorPage(QWidget):
         """The pedal's patch as it is now: footswitch presses and knobs turned on the pedal show up here. If the pedal switched to
         another preset or changed the chain, load it as a whole."""
         self.poll_sent = 0.0
+        self._show_output(status)
         if (self.pending or self.sent or self.pending_exp or self.pending_inserts
                 or self.fields_edited or time.monotonic() - self.last_edit < 1.5):
             return                                           # an answer that may predate our own change
@@ -858,6 +882,7 @@ class EditorPage(QWidget):
 
     def _on_patch(self, record, status, inserted=None):
         selected_id = None
+        self._show_output(status)
         if self.position != status["position"]:
             self._forget_edits()                             # they were meant for the preset before
             self._offer_undo(None)

@@ -23,6 +23,9 @@ def make_record(name, blocks, cat=None):
 
 
 class FakeOg:
+    OUTPUT = (0, 0, 0, 0, 0, 50, 0, 19, 20001, 100, 0.71, 0, 500, 0.71, 0, 1000, 0.71, 0, 5000, 0.71, 0)
+    OUTPUT_RANGES = ((0, 1), (0, 1), (0, 2), (0, 2), (-40, 40), (0, 99), (0, 1), (19, 20000), (20, 20001)) + ((20, 20000), (0.1, 10), (-20, 20)) * 4
+
     def __init__(self, presets=None):
         self.cat = model.catalog()
         muff = next(e for e in self.cat.effects(1) if e.name == "Muff")
@@ -35,6 +38,7 @@ class FakeOg:
         self.limits = None
         self.saved_limits = None
         self.load = None                         # (last, peak) cycles out of a budget of 1000, or None = no diagnostics
+        self.outputs, self.output = [list(self.OUTPUT), None], P.JACKS       # both sets of output settings, the one that plays
         self.captures = [None] * 10          # slot -> capture file bytes
         self._stage = None                   # (slot, length, bytearray)
 
@@ -121,8 +125,33 @@ class FakeOg:
             return b""
         return b""
 
+    def _output(self, address, raw):
+        """The two sets of output settings of protocol 10 (settings_record.c)."""
+        if self.protocol < P.OUTPUTS_PROTOCOL or len(raw) > 0 and raw[0] > 1:
+            return bytes([1])
+        copy = [0, 0] + self.outputs[P.JACKS][2:]                  # what the headphones start with
+        if address == P.READ_OUTPUT:
+            which = raw[0] if raw else self.output
+            return (bytes([0, self.output, self.outputs[P.PHONES] is not None, which])
+                    + struct.pack("<21f", *(self.outputs[which] or copy)))
+        if address == P.SELECT_OUTPUT:
+            if raw[0] != self.output:
+                self.outputs[P.PHONES] = self.outputs[P.PHONES] or copy
+                self.output = raw[0]
+            return bytes([0])
+        which, index, value = struct.unpack("<BBf", raw)
+        if index >= len(self.OUTPUT):
+            return bytes([4])
+        low, high = self.OUTPUT_RANGES[index]
+        value = max(low, min(high, value))
+        self.outputs[which] = self.outputs[which] or copy
+        self.outputs[which][index] = float(int(value + 0.5) if index < 4 or 5 <= index <= 6 else round(value) if index == 4 else value)
+        return bytes([0]) + struct.pack("<f", self.outputs[which][index])
+
     def exchange(self, address, cls, raw):
         self.calls.append((address, cls, bytes(raw)))
+        if P.READ_OUTPUT <= address <= P.SELECT_OUTPUT:
+            return self._output(address, bytes(raw))
         if P.CAPTURE_LIST <= address <= P.CAPTURE_DELETE:
             return self._capture(address, raw)
         if address == P.HELLO:
@@ -131,7 +160,8 @@ class FakeOg:
                 hello += bytes(self.saved_limits or (0, 0, 0))
             return hello
         if address == P.STATUS:
-            return bytes([0]) + struct.pack("<H", self.position) + bytes([int(self.modified), self.record[15]])
+            return (bytes([0]) + struct.pack("<H", self.position) + bytes([int(self.modified), self.record[15]])
+                    + (bytes([self.output]) if self.protocol >= P.OUTPUTS_PROTOCOL else b""))
         if address == P.READ_PATCH:
             c = raw[0]
             return bytes([0, c]) + bytes(self.record[c * 96:(c + 1) * 96]) if c < 9 else bytes([1])

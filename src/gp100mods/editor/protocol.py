@@ -20,6 +20,7 @@ SET_FOOTSWITCH = BASE + 0x22
 INSERT_BLOCK, REMOVE_BLOCK, MOVE_BLOCK, NEW_PATCH = BASE + 0x31, BASE + 0x32, BASE + 0x33, BASE + 0x34
 SET_EXPRESSION, SET_FIELDS = BASE + 0x40, BASE + 0x41
 SET_USB_AUDIO, SET_DSP_LIMIT = BASE + 0x50, BASE + 0x51
+READ_OUTPUT, SET_OUTPUT, SELECT_OUTPUT = BASE + 0x52, BASE + 0x53, BASE + 0x54
 SAVE, SAVE_AS, RECALL = BASE + 0x60, BASE + 0x61, BASE + 0x62
 CAPTURE_LIST, CAPTURE_BEGIN, CAPTURE_DATA = BASE + 0x70, BASE + 0x71, BASE + 0x72
 CAPTURE_COMMIT, CAPTURE_DELETE = BASE + 0x73, BASE + 0x74
@@ -28,10 +29,18 @@ CAPTURE_PROTOCOL = 6                       # the first protocol that has capture
 USB_AUDIO_PROTOCOL = 7                     # the first protocol that can switch the USB sound card off
 LIMITS_PROTOCOL = 8                        # the first protocol that can change the DSP limits (experiments)
 SAVED_LIMITS_PROTOCOL = 9                  # the pedal stores both limits and the USB mode
+OUTPUTS_PROTOCOL = 10                      # the first protocol with the two sets of output settings
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 9          # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
-                              # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch) or 8 (+ DSP limits)
+PROTOCOL_VERSION = 10         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+                              # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
+                              # 9 (+ saved DSP limits) or 10 (+ output settings)
 NAME_BYTES, NAMES_MAX = 12, 8
+# The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
+JACKS, PHONES = 0, 1
+OUT_NO_CAB_LEFT, OUT_NO_CAB_RIGHT, OUT_LEFT, OUT_RIGHT, OUT_BALANCE, OUT_VOLUME = range(6)      # the balance is in half decibels
+EQ_ENABLED, EQ_LOW_CUT, EQ_HIGH_CUT, EQ_BANDS = 6, 7, 8, 9      # from EQ_BANDS on: frequency, Q and gain of four bands
+OUTPUT_VALUES = EQ_BANDS + 4 * 3
+EQ_FLAT = {EQ_LOW_CUT: 19.0, EQ_HIGH_CUT: 20001.0, **{EQ_BANDS + 3 * band + 2: 0.0 for band in range(4)}}     # both cuts off, 0 dB
 # Valeton's own user cab commands (class 0x12 = write, 0x11 = read); payloads are raw, not nibble coded here
 CAB_RENAME, CAB_RESET, CAB_DATA = 0x12001000, 0x12001001, 0x12001002
 CAB_SLOTS, CAB_RECORD, CAB_CHUNKS, CAB_CHUNK_NIBBLES = 20, 0x1020, 295, 28
@@ -92,7 +101,8 @@ class Client:
     def status(self) -> dict:
         r = self._call(STATUS, READ)
         return {"position": struct.unpack("<H", r[0:2])[0], "modified": bool(r[2]),
-                "blocks": None if r[3] == 0xFF else r[3]}      # None = not a native patch
+                "blocks": None if r[3] == 0xFF else r[3],      # None = not a native patch
+                "output": r[4] if len(r) > 4 else None}        # the output settings that play: JACKS or PHONES (protocol 10)
 
     def diagnostics(self, reset_peaks: bool = False) -> dict:
         """Load and health numbers (firmware with NAM support; older firmware answers 'bad request').
@@ -175,6 +185,23 @@ class Client:
         self._call(SET_DSP_LIMIT, WRITE, raw)
         if full_power is not None and getattr(self, "_hello", None):
             self._hello["saved_limits"] = (standalone, usb, full_power)
+
+    # -- the two sets of output settings (protocol 10)
+    def output(self, which: int | None = None) -> dict:
+        """One set of output settings, JACKS or PHONES (None = the one that plays): {"set", "playing", "both" (False = there is no
+        set for headphones yet), "values" (OUTPUT_VALUES numbers)}."""
+        r = self._call(READ_OUTPUT, READ, [] if which is None else [which])
+        if len(r) != 3 + 4 * OUTPUT_VALUES or r[0] > 1 or r[2] > 1:
+            raise PedalError(1)
+        return {"playing": r[0], "both": bool(r[1]), "set": r[2], "values": struct.unpack(f"<{OUTPUT_VALUES}f", r[3:])}
+
+    def set_output(self, which: int, index: int, value: float) -> float:
+        """Change one value of a set, also of the one that does not play. Returns what the pedal stored (it clamps)."""
+        return struct.unpack("<f", self._call(SET_OUTPUT, WRITE, bytes([which, index]) + struct.pack("<f", value))[:4])[0]
+
+    def select_output(self, which: int):
+        """Let this set play."""
+        self._call(SELECT_OUTPUT, WRITE, [which])
 
     def set_footswitch(self, block_id: int, value: int):
         """model.FS_*: none, -, +, both, or the toe switch (only for the block the expression pedal is linked to)."""

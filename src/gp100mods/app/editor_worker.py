@@ -75,6 +75,7 @@ class EditorWorker(QObject):
                                           # `disconnected` said why
     stateLoaded = Signal(bytes, object)   # a poll: the pedal's current record and status (footswitches change it by themselves)
     diagnosticsLoaded = Signal(object)    # the pedal's own load numbers (dict), or None if this firmware cannot tell
+    outputLoaded = Signal(object, int)    # Client.output() after a question or a change with this number; None = it did not work
     failed = Signal(str)
 
     def __init__(self, connector=real_connector):
@@ -364,6 +365,30 @@ class EditorWorker(QObject):
     @Slot(object)
     def set_dsp_limits(self, limits):
         self._run(lambda: self.client.set_dsp_limits(*limits))
+
+    # -- the output settings: the window numbers its questions, so it can tell which answer is older than its last change
+    def _output(self, number, change=lambda: None):
+        state = None
+
+        def go():
+            nonlocal state
+            change()
+            state = self.client.output()
+        self._run(go)
+        self.outputLoaded.emit(state, number)
+
+    @Slot(int)
+    def load_output(self, number):
+        self._output(number)
+
+    @Slot(int, int, object)
+    def set_output(self, number, which, changes):
+        """changes: list of (value number, value) for the set `which`."""
+        self._output(number, lambda: [self.client.set_output(which, index, value) for index, value in changes])
+
+    @Slot(int, int)
+    def select_output(self, number, which):
+        self._output(number, lambda: self.client.select_output(which))
 
     @Slot(int)
     def recall(self, position):

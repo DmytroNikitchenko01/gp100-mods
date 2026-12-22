@@ -42,7 +42,7 @@ the original firmware it has:
 * **Live editing** in the app's **Editor** tab, with a **Pedal power** bar showing how much of the pedal's processing power your chain uses.
 * **Knob lock.** Hold PARA in Play.
 * **Own settings for headphones:** volume, left/right balance, output sources, cabinet bypass and Global EQ, apart from those for the
-  output jacks. Hold EXIT in Play to switch.
+  output jacks. Hold EXIT in Play to switch, or do it all from the Editor's **Output** window.
 * **Screen themes.** Eight color schemes to choose from when you build the firmware.
 * **A sound card with a short delay** for playing through an amp program. See [playing through a computer](docs/usb-audio.md).
 
