@@ -520,15 +520,12 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
  * caches flushed before it, as after the other blocks of a full chain, and its worst block while the knobs move. An
  * effect up to 0.1 over a whole unit is not rounded up: another build of the same code moves the numbers by more. The
  * budget leaves 11 units for the engine (3.7 with an empty chain), transport and variation.
- * Exceptions: Pitch has one unit more than its last measurement (4.0; 4.4 to 5.7 in other builds) and Ping Pong
- * counts the extra filter it runs from FdBk 73 up. Cabinet: an IR that keeps all 16 partitions; the first cabinet of
- * a chain (3.9) has its state in DTCM, the others (13.6) wait for SDRAM when other blocks have used the cache. User amp
- * profiles have a fixed conservative charge. NAM (tone3000 float kernel) is an ESTIMATE until the pedal measures it: at
- * 44.1 kHz the owner measured 42.7 % of a block last, 46.7 % peak without USB audio (base load 9 % included, so 29.3 and
- * 32.8 units; charged 35). At 48.1 kHz (nam_rate.h) it runs 8 % more instructions on average and 11 % more in the worst
- * block (emulator): 31.7 and 36.5, charged 39 with the same margin. The charge is
+ * Exceptions: Ping Pong counts the extra filter it runs from FdBk 73 up. Cabinet: an IR that keeps all 16 partitions; the
+ * first cabinet of a chain (3.9) has its state in DTCM, the others (13.6) wait for SDRAM when other blocks have used the cache. User amp
+ * profiles have a fixed conservative charge. NAM (tone3000 float kernel at 48.1 kHz, nam_rate.h): 30.0 units, 33.5 in its
+ * worst block, in a full chain and with moving knobs; 36.1 with USB audio, whose interrupts it contains. The charge is
  * the standalone cost; the USB audio limit is lower because of the USB interrupts. Only one NAM block per chain: its
- * ring buffers (116 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 78 units. */
+ * ring buffers (116 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 70 units. */
 static unsigned cpu_cost(const gp100_patch_block_t *block)
 {
 #if defined(GP100_NAM_UNLIMITED)
@@ -541,7 +538,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         9, 5, 3, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 4,
         [GP100_PRE_FX_BALLS] = 6, [GP100_PRE_FX_ENVELOPE] = 3,
         [GP100_PRE_FX_STUDIO_COMP] = 3,
-        [GP100_PRE_FX_NAM] = 39, [GP100_PRE_FX_C_WAH2] = 3,
+        [GP100_PRE_FX_NAM] = 35, [GP100_PRE_FX_C_WAH2] = 3,
     };
     static const uint8_t distortion[] = {
         19, 8, 5, 7, 7, 10, 8, 7, 8, 8, 11, 2,
