@@ -22,6 +22,7 @@ from .widgets import app_settings
 DIR = Path(__file__).resolve().parent.parent / "data" / "alphatab"
 SCHEME = b"gp100"
 SOUND = "tabs/sound_file"
+PLAYER, BAND = "alphaTab.min.js", "band.js"               # band.js: amplifiers and a room for the player's instruments
 FILES = {"index.html": "text/html", "page.css": "text/css", "page.js": "text/javascript", "alphaTab.min.js": "text/javascript",
          "Bravura.woff2": "font/woff2"}
 
@@ -84,6 +85,8 @@ class TabView(QWidget):
                     data, kind = bytes(source.readAll().data()), "text/javascript"
                 elif name in FILES:
                     data, kind = (DIR / name).read_bytes(), FILES[name]
+                    if name == PLAYER:                            # one file, because the synthesizer's worker loads it again by itself
+                        data += b"\n" + (DIR / BAND).read_bytes()
                 else:
                     job.fail(job.Error.UrlNotFound)
                     return

@@ -8,6 +8,7 @@ This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-
 * **A practice room:** tabs that play along and mark what you play, exercises, the fretboard, scales and chords for 4 to 9 strings in any
   tuning, and your progress. Listening works on Linux only so far; the packaged app cannot show tabs yet, the app from source can.
 * **The pedal's Global menu in the app,** first of all what it records over USB: with effects, dry, or one side of each.
+* **The tab player:** a map of the song, instruments at the side, repeats that get faster, keys, zoom, and guitars that go through an amplifier.
 * **Volumes of guitar and music on every page,** and the delay from the string to the computer's sound beside the preset.
 * **Six color themes, English and Russian.**
 

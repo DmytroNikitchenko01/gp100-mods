@@ -19,21 +19,22 @@ class VolumePanel(QWidget):
         grid.setContentsMargins(12, 2, 6, 0)
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(2)
-        self.guitar_btn = QPushButton(tr("Guitar"))
-        self.guitar_btn.setCheckable(True)
-        self.guitar_btn.setProperty("chip", True)
-        self.guitar_btn.setToolTip(tr("Hear the pedal on this computer: on or off"))
-        self.guitar_btn.clicked.connect(lambda on: self.computer.start() if on else self.computer.stop())
+        self.here = QPushButton()
+        self.here.setCheckable(True)
+        self.here.setProperty("chip", True)
+        self.here.setStyleSheet("padding: 5px 4px;")                    # the Russian text needs the width
+        self.here.clicked.connect(self._switch)
+        grid.addWidget(self.here, 0, 0, 1, 2)
         self.guitar = self._slider(tr("Volume of the guitar on this computer"), self.computer.volume, self.computer.set_volume)
         self.music = self._slider(tr("Volume of tabs, metronome and examples"), studio.percent(), studio.set_volume)
-        name = label(tr("Music"), wrap=False)
-        name.setAlignment(Qt.AlignCenter)
-        for row, (left, right) in enumerate(((self.guitar_btn, self.guitar), (name, self.music))):
+        self.guitar_name = label(tr("Guitar"), role="small", wrap=False)
+        for row, (left, right) in enumerate(((self.guitar_name, self.guitar), (label(tr("Music"), role="small", wrap=False), self.music)), 1):
             grid.addWidget(left, row, 0)
             grid.addWidget(right, row, 1)
-        if not self.computer.POSSIBLE:
-            self.guitar_btn.hide()
-            self.guitar.hide()
+        grid.setColumnStretch(1, 1)
+        grid.setRowMinimumHeight(0, 34)
+        for w in (self.here, self.guitar_name, self.guitar):
+            w.setVisible(self.computer.POSSIBLE)
         self.computer.changed.connect(self._show)
         self.computer.volumeChanged.connect(self._show)
         studio.volumeChanged.connect(self._show)
@@ -50,8 +51,19 @@ class VolumePanel(QWidget):
         s.valueChanged.connect(moved)
         return s
 
+    def _switch(self, on):
+        if on:
+            self.computer.start()
+        else:
+            self.computer.stop()
+
     def _show(self):
-        self.guitar_btn.setChecked(self.computer.on)
+        on, error = self.computer.on, "" if self.computer.on else self.computer.error
+        self.here.setChecked(on)
+        self.here.setText(tr("Sound did not start") if error else tr("Sound on this computer"))
+        self.here.setToolTip(error or tr("Hear the guitar and everything else on this computer's headphones or speakers: on or off"))
+        self.guitar.setEnabled(on)
+        self.guitar_name.setEnabled(on)
         for slider, value in ((self.guitar, self.computer.volume), (self.music, self.studio.percent())):
             if slider.value() != value and not slider.isSliderDown():
                 slider.blockSignals(True)

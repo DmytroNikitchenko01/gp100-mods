@@ -13,7 +13,7 @@ const tab = {
         });
         tab.css(colors);
         api.error.on(e => tell('error', String(e && e.message || e)));
-        api.scoreLoaded.on(score => { track = 0; tell('loaded', tab.about(score)); });
+        api.scoreLoaded.on(score => { track = 0; tab.voices(score); tell('loaded', tab.about(score)); });
         api.soundFontLoaded.on(() => tell('sound', null));
         api.playerReady.on(() => tell('ready', { bars: api.tickCache ? api.tickCache.masterBars.length : 0 }));
         api.playerStateChanged.on(e => tell('state', { playing: e.state === 1, stopped: !!e.stopped }));
@@ -35,12 +35,28 @@ const tab = {
     bytes: b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0)),
     font(b64) { api.stop(); if (!api.loadSoundFont(tab.bytes(b64), false)) tell('error', 'sound'); },
     load(b64) { targets = {}; marks = []; section = null; api.stop(); if (!api.load(tab.bytes(b64), [0])) tell('error', 'format'); },
+    /* A sung line comes as a bassoon or an oboe in many files. A soft electric piano shows the melody without getting in the way. */
+    voices(s) {
+        const PIANO = 4;
+        for (const t of s.tracks) if (/vocal|voice|sing|вокал|голос/i.test(t.name) && !t.staves[0].isPercussion) {
+            t.playbackInfo.program = PIANO;
+            t.playbackInfo.volume = Math.round(t.playbackInfo.volume * .8);
+            for (const f of t.staves) for (const b of f.bars) for (const v of b.voices) for (const x of v.beats) for (const a of x.automations)
+                if (a.type === alphaTab.model.AutomationType.Instrument) a.value = PIANO;
+        }
+    },
     about: s => ({ title: s.title, artist: s.artist, tempo: s.tempo, bars: s.masterBars.length, tracks: s.tracks.map(t => {
         const staff = t.staves[0];
-        return { name: t.name, percussion: staff.isPercussion, tuning: staff.isPercussion ? [] : [...staff.tuning].reverse(), capo: staff.capo };
+        return { name: t.name, percussion: staff.isPercussion, program: t.playbackInfo.program, tuning: staff.isPercussion ? [] : [...staff.tuning].reverse(), capo: staff.capo };
     }) }),
     showTrack(i) { track = i; marks = []; api.renderTracks([api.score.tracks[i]]); },
-    profile(name) { api.settings.display.staveProfile = alphaTab.StaveProfile[name]; api.updateSettings(); api.render(); },
+    look(o) {
+        const d = api.settings.display;
+        d.staveProfile = alphaTab.StaveProfile[o.profile]; d.scale = o.scale; d.layoutMode = o.line ? alphaTab.LayoutMode.Horizontal : alphaTab.LayoutMode.Page;
+        document.getElementById('scroll').classList.toggle('line', !!o.line);
+        api.updateSettings();
+        if (api.score) api.render();
+    },
     mixer(i, mute, solo, volume) {
         const t = [api.score.tracks[i]];
         api.changeTrackMute(t, mute); api.changeTrackSolo(t, solo); api.changeTrackVolume(t, volume);
@@ -65,6 +81,7 @@ const tab = {
         const bars = api.tickCache.masterBars, at = t => Math.max(0, bars.findIndex(b => t >= b.start && t < b.end));
         tell('range', { first: at(r.startTick), last: at(Math.max(r.startTick, r.endTick - 1)) });
     },
+    seek(n) { api.tickPosition = api.tickCache.masterBars[n].start; if (!api.isReadyForPlayback) return; api.scrollToCursor(); },
     play() { api.play(); }, pause() { api.pause(); }, stop() { api.stop(); },
     from(first) { api.tickPosition = first === null ? 0 : api.tickCache.masterBars[first].start; api.play(); },
 
@@ -92,7 +109,8 @@ const tab = {
                 }
             }
         });
-        return JSON.stringify({ targets: out, tempo, bars: bars.map(b => [b.start, b.end, b.masterBar.index]) });
+        return JSON.stringify({ targets: out, tempo, bars: bars.map(b => [b.start, b.end, b.masterBar.index]),
+                                sections: bars.flatMap((b, n) => b.masterBar.section ? [[n, b.masterBar.section.text || b.masterBar.section.marker || '']] : []) });
     },
 
     /* marks: coloured boxes on the notes. verdicts = [{id, color, ink, sign, bad: [string...]}] */

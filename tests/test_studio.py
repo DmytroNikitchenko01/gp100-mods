@@ -280,7 +280,7 @@ def test_without_the_web_engine_the_page_offers_it(studio, tmp_path, monkeypatch
 
 def test_the_bundled_player_is_complete():
     from gp100mods.app import tab_view
-    for name in (*tab_view.FILES, "GeneralUser-GS.sf3", "LICENSE-alphaTab.txt", "LICENSE-Bravura.txt", "LICENSE-GeneralUser-GS.txt"):
+    for name in (*tab_view.FILES, tab_view.BAND, "GeneralUser-GS.sf3", "LICENSE-alphaTab.txt", "LICENSE-Bravura.txt", "LICENSE-GeneralUser-GS.txt"):
         assert (tab_view.DIR / name).stat().st_size > 100
     page = (tab_view.DIR / "index.html").read_text()
     assert "http" not in page.replace("http-equiv", "") and "default-src 'self'" in page
@@ -488,9 +488,62 @@ sys.stdin.read()"""]))
     assert computer.volume == 30 and other.slider.value() == 30
     other.slider.setValue(60)
     assert panel.guitar.value() == 60
-    panel.guitar_btn.click()
+    panel.here.click()
     wait(lambda: not text.isHidden())
-    assert f"{20 + PEDAL_MS} ms" in text.text() and panel.guitar_btn.isChecked()
-    panel.guitar_btn.click()
+    assert f"{20 + PEDAL_MS} ms" in text.text() and panel.here.isChecked()
+    panel.here.click()
     assert text.isHidden() and not computer.on
     s.close()
+
+
+# ---- the map of a song and its instruments
+def test_the_map_of_a_song_finds_bars_and_sections():
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from gp100mods.app.song_parts import SongMap
+    themed_app()
+    m, got = SongMap(), []
+    m.resize(400 + m.TIME, 34)
+    m.set_song([0, 2, 4, 6], 8.0, [(1, "Verse"), (3, "Chorus")])
+    m.seek.connect(lambda n: got.append(n))
+    m.chosen.connect(lambda a, b: got.append((a, b)))
+    m.show()
+    assert m.sections[0] == (0, "") and m.section_bars(2) == (1, 2) and m.section_bars(3) == (3, 3)
+    QTest.mouseClick(m, Qt.LeftButton, pos=QPoint(250, 10))
+    QTest.mousePress(m, Qt.LeftButton, pos=QPoint(320, 10))
+    QTest.mouseMove(m, QPoint(120, 10))
+    QTest.mouseRelease(m, Qt.LeftButton, pos=QPoint(120, 10))
+    m.set_place(4.5)
+    assert got == [2, (1, 3)] and m.bar() == 2
+    QTest.mouseClick(m, Qt.LeftButton, pos=QPoint(450, 10))                  # on the time: nothing
+    assert len(got) == 2
+    m.hide()
+
+
+def test_the_panel_of_instruments_keeps_the_mix():
+    from gp100mods.app.song_parts import TrackPanel, kind_of
+    themed_app()
+    tracks = [{"name": "Someone | Vocals", "program": 4, "percussion": False}, {"name": "", "program": 30, "percussion": False},
+              {"name": "Kit", "program": 0, "percussion": True}]
+    panel, mix, changed = TrackPanel(), {2: [True, False, .5]}, []
+    panel.changed.connect(changed.append)
+    panel.set_tracks(tracks, mix)
+    assert panel.rows[2][1].isChecked() and panel.rows[2][3].value() == 50 and mix[1] == [False, False, 1.0] and not changed
+    panel.set_mute(1, True)
+    panel.rows[0][3].setValue(120)
+    assert mix[1][0] and mix[0][2] == 1.2 and changed == [1, 0]
+    assert len({kind_of(t) for t in tracks}) == 3
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="needs node")
+def test_the_band_plays_distorted_guitars_through_an_amplifier(tmp_path):
+    """The real synthesizer without a browser: sound in every part, volume that is only volume, no broken samples."""
+    import subprocess
+    from pathlib import Path
+    (tmp_path / "s.atex").write_text(SONG.replace('\\track "Lead" ', '\\track "Lead" {instrument 30} '))
+    out = subprocess.run(["node", str(Path(__file__).parent / "band_check.js"), str(tmp_path / "s.atex")], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr[-1500:]
+    r = json.loads(out.stdout.splitlines()[-1])
+    assert r["patched"] and r["program"] == 30 and r["broken"] == 0 and .02 < r["loud"] < .4 and r["peak"] <= .81
+    assert abs(r["quiet"] / r["loud"] - .25) < .02                    # a quarter of the volume: the same sound, a quarter as strong
+    assert abs(r["loud"] / r["plain"] - 1) > .05 and abs(r["other"] / r["loud"] - 1) < .1        # it works, and at every rate

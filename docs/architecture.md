@@ -50,4 +50,7 @@ hands on what it records to a local socket (`listen.Tap`, `audio.SharedRecorder`
 waits for the file the player downloads there; the app itself sends nothing.
 
 **Tabs** are drawn and played by alphaTab (`data/alphatab/`) in a web view (`app/tab_view.py`), which needs the optional `PySide6-Addons`. The page
-gets its files from the program under its own address scheme and can reach neither the disk nor the network.
+gets its files from the program under its own address scheme and can reach neither the disk nor the network. `data/alphatab/band.js` is appended to
+alphaTab when it is served, because the synthesizer runs in a worker that loads that one file again. It plays distorted guitars with the clean samples
+through an amplifier and a cabinet per track (a sound font distorts every note by itself, so chords do not growl), gives the bass an amplifier,
+and adds a small room and a limiter. The map of the song and the panel of instruments are in `app/song_parts.py`.
