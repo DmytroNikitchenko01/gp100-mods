@@ -91,6 +91,9 @@ bool gp100_tuner_set_tuning(gp100_tuner_model_t *model, uint8_t index);
  * Switches to manual. False for Chromatic. */
 bool gp100_tuner_step_string(gp100_tuner_model_t *model, int direction);
 
+/* Choose a string of the tuning by its number (0 = the lowest). Switches to manual. False if there is no such string. */
+bool gp100_tuner_set_string(gp100_tuner_model_t *model, uint8_t string);
+
 /* Back to the nearest string (manual off) or manual on the current target. */
 void gp100_tuner_set_string_manual(gp100_tuner_model_t *model, bool manual);
 
