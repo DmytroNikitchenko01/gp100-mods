@@ -110,7 +110,7 @@ build and everything else is from your official file.
   from your official file when you generate (hash-checked, see `firmware/opengp100/valeton_fills.json`).
 * `src/gp100mods/data/drums/`: the new drum sounds (CrocellKit, CC BY 4.0). See [drums](docs/drums.md).
 
-More: [NAM](docs/nam.md), [cab IRs](docs/user-irs.md), [new effects](docs/new-effects.md), [pedal UI](docs/pedal-ui.md), [drums](docs/drums.md), [architecture](docs/architecture.md), [boot chain](docs/boot-chain.md), [animation format](docs/boot-animation-format.md),
+More: [NAM](docs/nam.md), [cab IRs](docs/user-irs.md), [new effects](docs/new-effects.md), [pedal UI](docs/pedal-ui.md), [playing through a computer](docs/usb-audio.md), [drums](docs/drums.md), [architecture](docs/architecture.md), [boot chain](docs/boot-chain.md), [animation format](docs/boot-animation-format.md),
 [OpenGP100 port](docs/opengp100-port.md), [recovery](docs/recovery.md), [legal](docs/legal.md).
 
 ## Building (developers)

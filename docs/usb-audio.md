@@ -1,0 +1,60 @@
+# Playing through a computer
+
+The pedal is a USB sound card: 44.1 kHz, two channels in, two out, 24 bit. An amp program can take the guitar from it and play back
+through it, so you hear the program in the pedal's headphones.
+
+## Settings for the shortest delay
+
+1. **Record the dry guitar.** On the pedal: Global > USB Audio, set both recording sides to **Dry**. The guitar then leaves before the
+   pedal's own effects run, about 2 ms sooner. (With one side on Effect the pedal sends both when the effects are done.)
+2. **44.1 kHz in the program.** Any other rate makes the computer convert, which costs time.
+3. **The smallest buffer that does not crackle.** This is most of the delay: a program at 128 frames x 2 holds 5.8 ms by itself.
+4. **Talk to the pedal directly:** ASIO on Windows, Core Audio on macOS, ALSA on Linux (device `hw:OpenGP100`).
+
+## What to expect
+
+Measured on Linux with firmware 0.8.0, from the program's output through the pedal back to its input, the program's own buffer
+included, recording the dry guitar:
+
+| Way | Delay |
+|---|---|
+| ALSA directly, 128 frames x 2 | 9-12 ms |
+| PipeWire as it comes, 64 or 128 frames | 15-21 ms, and it drifts |
+| PipeWire with the settings below, 64 frames | 8-14 ms |
+| PipeWire with the settings below, 128 frames | 10-15 ms |
+
+The analog input and output of the pedal add about 3 ms (computed, not measured), the program's own processing comes on top.
+In the first seconds the delay can grow by 1 to 3 ms: when the computer is late with its data the pedal plays on with a little more in
+reserve, so that it does not happen again. Windows and macOS were not measured.
+
+## Linux: PipeWire
+
+PipeWire asks for a very large buffer, treats the pedal's two directions as two different clocks, and resamples to match them. Both
+run on the pedal's clock, so none of that is needed. For WirePlumber 0.4 (`wireplumber --version`; Ubuntu 24.04 has it) save this
+as `~/.config/wireplumber/main.lua.d/51-opengp100.lua`:
+
+```lua
+table.insert(alsa_monitor.rules, {
+  matches = { { { "node.name", "matches", "alsa_*OpenGP100*" } } },
+  apply_properties = {
+    ["clock.name"] = "opengp100",           -- one clock for both directions: no resampling
+    ["api.alsa.period-size"] = 32,
+    ["api.alsa.period-num"] = 8,            -- a small ring: the kernel queues less
+    ["api.alsa.headroom"] = 0,
+    ["api.alsa.disable-batch"] = true,
+  },
+})
+```
+
+Then `systemctl --user restart wireplumber` (this interrupts sound for a moment). PipeWire runs at 48 kHz by default; start the
+program with `PIPEWIRE_LATENCY=64/44100 pw-jack <program>` and allow the pedal's rate in
+`~/.config/pipewire/pipewire.conf.d/rates.conf`:
+
+```
+context.properties = { default.clock.allowed-rates = [ 44100 48000 ] }
+```
+
+The pedal does not show up in the sound settings? Unplug and plug the USB cable, or restart WirePlumber as above.
+
+WirePlumber 0.5 and newer reads another format (`wireplumber.conf.d/*.conf`, `monitor.alsa.rules`); the same properties apply, but we
+have not tried it.
