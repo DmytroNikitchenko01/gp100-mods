@@ -27,8 +27,9 @@ bool GP100_USB_DeviceInitialize(void);
 void GP100_USB_DeviceStop(void);
 void GP100_USB_DeviceGetStatus(gp100_usb_device_status_t *status);
 
-/* First thing in every audio block, before its processing time varies: steers the recording stream's pace. */
-void GP100_USB_AudioBlockStart(void);
+/* First thing in every audio block, before its processing time varies: steers the recording stream's pace.
+ * captureEarly: this block's recording is written before the effects run (gp100_usb_capture_block_start). */
+void GP100_USB_AudioBlockStart(bool captureEarly);
 
 /* Publish the recovered Global USB Audio gains. Host playback uses the
  * monitor level (-20..+6 dB); device capture uses the recording level

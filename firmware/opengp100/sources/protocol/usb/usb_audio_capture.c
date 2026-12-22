@@ -11,6 +11,7 @@ void gp100_usb_capture_reset(
 {
     if (capture != NULL) {
         memset(capture, 0, sizeof(*capture));
+        capture->target = GP100_USB_CAPTURE_TARGET_FRAMES;
         gp100_usb_audio_rate_reset(&capture->rate);
     }
 }
@@ -182,15 +183,21 @@ static void zero_frames(int32_t *interleaved_stereo, size_t frame_count)
     memset(interleaved_stereo, 0, frame_count * 2u * sizeof(int32_t));
 }
 
-void gp100_usb_capture_block_start(gp100_usb_capture_ring_t *capture)
+void gp100_usb_capture_block_start(gp100_usb_capture_ring_t *capture, bool early)
 {
     const size_t available = gp100_usb_capture_available(capture);
 
+    if (capture->early != early) {
+        /* The source changed: the block comes at another moment, so the stream starts again with the other fill. */
+        capture->early = early;
+        capture->target = early ? GP100_USB_CAPTURE_TARGET_EARLY_FRAMES : GP100_USB_CAPTURE_TARGET_FRAMES;
+        capture->started = false;
+    }
     if (capture->started) {
-        gp100_usb_audio_rate_steer(&capture->rate, (int32_t)available - (int32_t)GP100_USB_CAPTURE_TARGET_FRAMES);
-    } else if (available >= GP100_USB_CAPTURE_TARGET_FRAMES) {
+        gp100_usb_audio_rate_steer(&capture->rate, (int32_t)available - (int32_t)capture->target);
+    } else if (available >= capture->target) {
         /* Drop what is over the target, so the delay is the same after every start. */
-        capture->read_index = (capture->read_index + available - GP100_USB_CAPTURE_TARGET_FRAMES) %
+        capture->read_index = (capture->read_index + available - capture->target) %
                               GP100_USB_CAPTURE_RING_FRAMES;
         gp100_usb_audio_rate_reset(&capture->rate);
         capture->started = true;
@@ -214,6 +221,9 @@ gp100_usb_capture_read_result_t gp100_usb_capture_read(
     if (capture->started && gp100_usb_capture_available(capture) < frame_count) {
         capture->started = false;
         ++capture->restarts;
+        if (capture->target < GP100_USB_CAPTURE_TARGET_FRAMES) {
+            capture->target += GP100_USB_CAPTURE_TARGET_STEP_FRAMES;
+        }
     }
     if (!capture->started) {
         if (frame_count != 0u) {

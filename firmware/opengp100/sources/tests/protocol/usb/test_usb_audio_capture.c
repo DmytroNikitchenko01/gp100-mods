@@ -162,14 +162,14 @@ static int test_reader(void)
         capture.right[i] = -(int32_t)i - 1;
     }
     capture.write_index = GP100_USB_CAPTURE_TARGET_FRAMES - 1u;
-    gp100_usb_capture_block_start(&capture);
+    gp100_usb_capture_block_start(&capture, false);
     output[0] = 1;
     if (capture.started || gp100_usb_capture_read(&capture, output, 6u) != GP100_USB_CAPTURE_READ_BUFFERING ||
         output[0] != 0 || capture.read_index != 0u) {
         return 1;
     }
     capture.write_index = GP100_USB_CAPTURE_TARGET_FRAMES + 20u;
-    gp100_usb_capture_block_start(&capture);
+    gp100_usb_capture_block_start(&capture, false);
     if (!capture.started || capture.read_index != 20u ||        /* the start drops what is over the target */
         gp100_usb_capture_read(&capture, output, 6u) != GP100_USB_CAPTURE_READ_AUDIO ||
         output[0] != 21 || output[1] != -21 || output[10] != 26 || capture.read_index != 26u) {
@@ -198,14 +198,14 @@ static int test_steering_and_overrun(void)
     capture.started = true;
     capture.write_index = GP100_USB_CAPTURE_TARGET_FRAMES + 3u;
     for (unsigned block = 0u; block < 500u; ++block) {
-        gp100_usb_capture_block_start(&capture);
+        gp100_usb_capture_block_start(&capture, false);
     }
     if (capture.rate.step <= GP100_USB_RATE_NOMINAL_Q16) {
         return 1;
     }
     capture.write_index = GP100_USB_CAPTURE_TARGET_FRAMES - 3u;
     for (unsigned block = 0u; block < 500u; ++block) {
-        gp100_usb_capture_block_start(&capture);
+        gp100_usb_capture_block_start(&capture, false);
     }
     if (capture.rate.step >= GP100_USB_RATE_NOMINAL_Q16) {
         return 2;
@@ -217,6 +217,46 @@ static int test_steering_and_overrun(void)
     }
     return !capture.started && capture.restarts == 1u &&
            gp100_usb_capture_available(&capture) < GP100_USB_CAPTURE_RING_FRAMES - 64u ? 0 : 4;
+}
+
+/* Dry on both sides: a small fill, more after every time it ran dry, never more than the full block; a change of the
+ * source starts the stream again with the other fill. */
+static int test_early_target(void)
+{
+    static gp100_usb_capture_ring_t capture;
+    int32_t output[12];
+
+    gp100_usb_capture_reset(&capture);
+    capture.write_index = GP100_USB_CAPTURE_TARGET_EARLY_FRAMES;
+    gp100_usb_capture_block_start(&capture, true);
+    if (!capture.started || capture.target != GP100_USB_CAPTURE_TARGET_EARLY_FRAMES) {
+        return 1;
+    }
+    for (unsigned dry = 1u; dry <= 20u; ++dry) {
+        const unsigned expected = GP100_USB_CAPTURE_TARGET_EARLY_FRAMES + dry * GP100_USB_CAPTURE_TARGET_STEP_FRAMES;
+        capture.read_index = capture.write_index = 0u;
+        (void)gp100_usb_capture_read(&capture, output, 6u);
+        if (capture.started || capture.restarts != dry ||
+            capture.target != (expected < GP100_USB_CAPTURE_TARGET_FRAMES ? expected : GP100_USB_CAPTURE_TARGET_FRAMES)) {
+            return 2;
+        }
+        capture.write_index = capture.target;
+        gp100_usb_capture_block_start(&capture, true);
+        if (!capture.started) {
+            return 3;
+        }
+    }
+    gp100_usb_capture_clear_buffer(&capture);           /* the next stream tries the small fill again */
+    capture.write_index = GP100_USB_CAPTURE_TARGET_EARLY_FRAMES + 5u;
+    gp100_usb_capture_block_start(&capture, true);
+    if (!capture.started || capture.read_index != 5u) {
+        return 4;
+    }
+    gp100_usb_capture_block_start(&capture, false);
+    if (capture.started || capture.target != GP100_USB_CAPTURE_TARGET_FRAMES || capture.restarts != 20u) {
+        return 5;
+    }
+    return 0;
 }
 
 static int test_clear_live_buffer(void)
@@ -364,6 +404,11 @@ int main(int argc, char **argv)
     if (result != 0) {
         fprintf(stderr, "steering test failed: %d\n", result);
         return 50 + result;
+    }
+    result = test_early_target();
+    if (result != 0) {
+        fprintf(stderr, "early target test failed: %d\n", result);
+        return 100 + result;
     }
     result = test_reader_validation();
     if (result != 0) {

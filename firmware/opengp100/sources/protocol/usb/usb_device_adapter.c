@@ -851,7 +851,7 @@ void GP100_USB_SetAudioActive(bool active)
     EnableGlobalIRQ(interruptMask);
 }
 
-void GP100_USB_AudioBlockStart(void)
+void GP100_USB_AudioBlockStart(bool captureEarly)
 {
     uint32_t interruptMask;
 
@@ -859,7 +859,7 @@ void GP100_USB_AudioBlockStart(void)
         return;
     }
     interruptMask = DisableGlobalIRQ();
-    gp100_usb_capture_block_start(&s_captureRing);
+    gp100_usb_capture_block_start(&s_captureRing, captureEarly);
     EnableGlobalIRQ(interruptMask);
 }
 
