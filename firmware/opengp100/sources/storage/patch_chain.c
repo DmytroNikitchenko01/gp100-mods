@@ -602,10 +602,11 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
  * Cabinet uses its measured cost in a stacked chain. User amp profiles
  * use a fixed conservative charge. Envelope and Studio Comp use estimates; C-Wah2 and Rotary use the sim/perf_emu
  * profile plus the same margin as their neighbours. NAM (tone3000 float kernel): the owner measured
- * 42.7 % of a block last, 46.7 % peak on the pedal without USB audio (base load 9 % included): 35 units. The charge is
- * the standalone cost; the USB audio limit is lower because of the USB interrupts, which is why NAM + cabinet (52) does
+ * 42.7 % of a block last, 46.7 % peak on the pedal without USB audio (base load 9 % included) at 44.1 kHz. At 48.1 kHz
+ * (nam_rate.h) the pedal measured 34.8 units, 36.1 in the worst block: 37. The charge is the standalone cost;
+ * the USB audio limit is lower because of the USB interrupts, which is why NAM + cabinet (54) does
  * not fit while the host streams audio (the pedal measured 94 % peak and late blocks). Only one NAM block per chain: its
- * ring buffers (111 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 70 units. */
+ * ring buffers (116 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 74 units. */
 static unsigned cpu_cost(const gp100_patch_block_t *block)
 {
 #if defined(GP100_NAM_UNLIMITED)
@@ -618,7 +619,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         9, 8, 4, 2, [GP100_PRE_FX_LIMITTER] = 5, [GP100_PRE_FX_OCTB] = 4,
         [GP100_PRE_FX_BALLS] = 7, [GP100_PRE_FX_ENVELOPE] = 3,
         [GP100_PRE_FX_STUDIO_COMP] = 6,
-        [GP100_PRE_FX_NAM] = 35, [GP100_PRE_FX_C_WAH2] = 3,
+        [GP100_PRE_FX_NAM] = 37, [GP100_PRE_FX_C_WAH2] = 3,
     };
     static const uint8_t distortion[] = {
         24, 12, 8, 11, 14, 12, 14, 11, 14, 15, 18, 5,

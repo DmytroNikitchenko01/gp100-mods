@@ -107,7 +107,7 @@ def test_cpu_charges_are_the_firmwares():
     """The converter drops blocks by the pedal's own charges and limit (the firmware's dumped table), not a copy of them."""
     budget, costs = P._cpu_table()
     assert budget == 76
-    assert P._cost(0, 21) == 35 and P._cost(0, 22) == 3            # NAM, C-Wah2: Pre FX past the stock sixteen
+    assert P._cost(0, 21) == 37 and P._cost(0, 22) == 3            # NAM, C-Wah2: Pre FX past the stock sixteen
     assert P._cost(1, 19) == 21 and P._cost(7, 12) == 16           # Muff, Psyche
     assert P._cost(2, 12) == 33 and P._cost(2, 60) == 35           # UK 50JP; an amp profile past the table
     assert P._cost(4, 37) == costs[(4, 0)]                         # every cabinet costs the same

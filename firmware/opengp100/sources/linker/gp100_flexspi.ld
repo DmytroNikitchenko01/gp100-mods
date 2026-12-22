@@ -62,6 +62,7 @@ SECTIONS
         *audio_biquad.c.obj(.text .text.* .rodata .rodata.*)
         *nam_a2lite.c.obj(.text .text.*)
         *nam.c.obj(.text .text.*)
+        *nam_rate.c.obj(.text .text.*)
         *audio_engine.c.obj(.text .text.* .rodata .rodata.*)
         *audio_output.c.obj(.text .text.* .rodata .rodata.*)
         *output_limiter.c.obj(.text .text.* .rodata .rodata.*)
@@ -144,7 +145,7 @@ SECTIONS
     } > OCRAM
 
     /* BOARD_ConfigMPU makes OCRAM from 0x20210000 up cacheable (write-back, write-allocate): the NAM network
-     * (audio/effects/nam/nam.c) reads and writes about 111 KB here in every audio block. Nothing the DMA
+     * (audio/effects/nam/nam.c) reads and writes about 116 KB here in every audio block. Nothing the DMA
      * controllers touch may go here. */
     .ocram_cached 0x20210000 (NOLOAD) :
     {
