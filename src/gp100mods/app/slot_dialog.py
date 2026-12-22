@@ -7,6 +7,8 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton,
                                QVBoxLayout)
 
+from gp100mods.i18n import tr
+
 from .theme import C
 from .widgets import ask_pedal_name, label, pedal_text
 
@@ -40,7 +42,7 @@ class SlotDialog(QDialog):
         self.add_btn.setProperty("primary", True)
         self.add_btn.clicked.connect(lambda: self._add())
         self.slot_btn = self.slot_button()                  # works on the selected slot
-        self.close_btn = QPushButton("Close")
+        self.close_btn = QPushButton(tr("Close"))
         self.close_btn.clicked.connect(self.accept)
         row.addWidget(self.add_btn)
         row.addWidget(self.slot_btn)
@@ -57,7 +59,7 @@ class SlotDialog(QDialog):
         for signal, slot in self._signals:
             signal.connect(slot)
         self.finished.connect(self._disconnect_signals)
-        self._show("Reading the pedal...")
+        self._show(tr("Reading the pedal..."))
         load.emit()
 
     def slot_button(self) -> QPushButton:
@@ -87,7 +89,7 @@ class SlotDialog(QDialog):
         row = self.list.currentRow()
         self.list.clear()
         for i, info in enumerate(self.slots):
-            item = QListWidgetItem(f"{i + 1:2d}    {info['name'] if info else '(empty)'}")
+            item = QListWidgetItem(f"{i + 1:2d}    {info['name'] if info else tr('(empty)')}")
             if not info:
                 item.setForeground(Qt.gray)
             self.list.addItem(item)
@@ -131,7 +133,7 @@ class SlotDialog(QDialog):
         self.busy = False
         self.bar.hide()
         if ok:
-            self._show("Done.")                               # otherwise _failed or _lost has said why
+            self._show(tr("Done."))                               # otherwise _failed or _lost has said why
         self._enable()
 
     def _failed(self, text):
@@ -139,8 +141,8 @@ class SlotDialog(QDialog):
 
     def _lost(self, _why):
         self.pedal_ok = False
-        self._show("The pedal was disconnected, so this did not finish. Connect it again and check the slot." if self.busy else
-                   "The pedal was disconnected. Connect it again.", bad=True)
+        self._show(tr("The pedal was disconnected, so this did not finish. Connect it again and check the slot.") if self.busy else
+                   tr("The pedal was disconnected. Connect it again."), bad=True)
         self.busy = False
         self.bar.hide()
         self._enable()
@@ -166,8 +168,8 @@ class SlotDialog(QDialog):
         if name is None:
             return
         if self.slots[row] is not None and not self._ask(
-                self.REPLACE, f"Slot {row + 1} holds “{self.slots[row]['name']}”. Replace it?"):
+                self.REPLACE, tr("Slot {slot} holds “{name}”. Replace it?", slot=row + 1, name=self.slots[row]["name"])):
             return
         if self.pedal_ok:                                    # it may have been unplugged while the questions were open
-            self._start("Reading the file...")
+            self._start(tr("Reading the file..."))
             self.send(row, path, name)

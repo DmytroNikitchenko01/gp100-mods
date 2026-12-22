@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from gp100mods import __version__, valeton
+from gp100mods.i18n import tr
 
 MAX_LOG_BYTES = 256 * 1024
 
@@ -60,11 +61,11 @@ class ErrorReporter(QObject):
         self._open = True
         self._shown.add(text)
         try:
-            box = QMessageBox(QMessageBox.Warning, "Something went wrong",
-                              "The last action did not work. If it happens again, please report it and add the details.",
+            box = QMessageBox(QMessageBox.Warning, tr("Something went wrong"),
+                              tr("The last action did not work. If it happens again, please report it and add the details."),
                               QMessageBox.Close, QApplication.activeWindow())
-            copy = box.addButton("Copy details", QMessageBox.ActionRole)
-            box.setDetailedText(f"Version {__version__}\n{text}\nLog file: {self.path}")
+            copy = box.addButton(tr("Copy details"), QMessageBox.ActionRole)
+            box.setDetailedText(tr("Version {version}", version=__version__) + f"\n{text}\n" + tr("Log file: {path}", path=self.path))
             box.exec()
             if box.clickedButton() is copy:
                 QApplication.clipboard().setText(box.detailedText())

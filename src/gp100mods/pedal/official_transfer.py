@@ -16,6 +16,8 @@ from __future__ import annotations
 import errno
 import struct
 
+from ..i18n import tr
+
 ANNOUNCE = 0x0B
 ANNOUNCE_DATA = b"\x01V210"
 END_DATA = b"\x7b"
@@ -83,7 +85,7 @@ def install(updater):
         try:
             his_program_recovery(device, application, cabinets, record, log, factory_presets)
         except _LeftAtTheLastStep as left:
-            log("The pedal restarted before it confirmed the last step. Waiting for it to start.")
+            log(tr("The pedal restarted before it confirmed the last step. Waiting for it to start."))
             try:
                 updater.wait_for_device(device, updater.NORMAL_PID)
             except TimeoutError:

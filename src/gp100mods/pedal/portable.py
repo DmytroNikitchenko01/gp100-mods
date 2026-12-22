@@ -24,6 +24,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..i18n import tr
+
 VENDOR_ID = 0x84EF
 PORT_PATTERN = re.compile(r"gp[- ]?100|valeton", re.I)
 SECOND_PORT = re.compile(r"^MIDI(IN|OUT)\d", re.I)
@@ -77,10 +79,10 @@ def _windows_usb() -> list:
     flags = 0x1 | 0x100                                         # this enumerator ("USB"), present devices only
     size = ctypes.c_ulong()
     if cm.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), "USB", flags):
-        raise OSError("Windows could not list the USB devices")
+        raise OSError(tr("Windows could not list the USB devices"))
     ids = ctypes.create_unicode_buffer(size.value)
     if cm.CM_Get_Device_ID_ListW("USB", ids, size, flags):
-        raise OSError("Windows could not list the USB devices")
+        raise OSError(tr("Windows could not list the USB devices"))
 
     def read_property(instance_id, key):
         node = ctypes.c_uint32()
@@ -120,7 +122,7 @@ def mac_pedals(ioreg_plist: bytes) -> list:
 def _mac_usb() -> list:
     result = subprocess.run(["/usr/sbin/ioreg", "-p", "IOUSB", "-l", "-a"], capture_output=True, timeout=10)
     if result.returncode:
-        raise OSError("macOS could not list the USB devices")
+        raise OSError(tr("macOS could not list the USB devices"))
     return mac_pedals(result.stdout)
 
 
@@ -178,7 +180,7 @@ def who_has_open(path: Path) -> list:
             name = (proc / "comm").read_text().strip()
         except OSError:
             continue
-        names.append("this app itself" if int(proc.name) == me else f"{name} (process {proc.name})")
+        names.append(tr("this app itself") if int(proc.name) == me else tr("{program} (process {number})", program=name, number=proc.name))
     return names
 
 
@@ -226,8 +228,8 @@ class _System:
 
 _port_lock = threading.Lock()
 _holder = None                     # the thread that keeps the port over several Midi sessions (hold_port)
-PORT_IN_USE = ("Another part of this app is still using the pedal (for example the Editor tab). Switch to another tab for a moment, "
-               "then try again.")
+PORT_IN_USE = tr("Another part of this app is still using the pedal (for example the Editor tab). Switch to another tab for a moment, "
+                 "then try again.")
 
 
 @contextmanager
@@ -303,17 +305,18 @@ def install(updater, system: _System | None = None):
             else:
                 seen = None
             time.sleep(0.2)
-        mode = "recovery mode" if pid == "0022" else "normal mode"
+        mode = tr("recovery mode") if pid == "0022" else tr("normal mode")
         try:
             visible = [d for d in _system.usb() if d.pid == pid]
         except Exception:                                      # noqa: BLE001 - only used to choose the message
             visible = []
         if visible:
             raise TimeoutError(
-                f"The pedal is on USB in {mode} ({pid}), but its MIDI port could not be opened. Close the GP-100 app and other "
-                "MIDI software, make sure the pedal is not shared with WSL/usbipd (`usbipd list`: it must say Not shared), "
-                "then unplug and replug the pedal and try again.")
-        raise TimeoutError(f"The pedal did not come back on USB ({pid}). Check the cable, then replug the pedal and try again.")
+                tr("The pedal is on USB in {mode} ({pid}), but its MIDI port could not be opened. Close the GP-100 app and other "
+                   "MIDI software, make sure the pedal is not shared with WSL/usbipd (`usbipd list`: it must say Not shared), "
+                   "then unplug and replug the pedal and try again.", mode=mode, pid=pid))
+        raise TimeoutError(tr("The pedal did not come back on USB ({pid}). Check the cable, then replug the pedal and try again.",
+                              pid=pid))
 
     class Midi:
         """The same interface as the updater's Linux class. One program can hold the pedal's port only once, so inside this
@@ -328,7 +331,7 @@ def install(updater, system: _System | None = None):
 
         def __enter__(self):
             if self.device.midi is None:
-                raise OSError(errno.ENODEV, "The pedal's MIDI port is not available")
+                raise OSError(errno.ENODEV, tr("The pedal's MIDI port is not available"))
             if _holder != threading.get_ident():           # this thread may already have it for a whole operation
                 if not _port_lock.acquire(timeout=PORT_WAIT_S):
                     raise OSError(errno.EBUSY, PORT_IN_USE)
@@ -340,12 +343,12 @@ def install(updater, system: _System | None = None):
                     self._open_rtmidi(self.device.midi)
             except PermissionError as error:
                 self.__exit__()
-                raise OSError(errno.EACCES, "Linux does not let this user use the pedal's MIDI port. Add yourself to the "
-                                            "'audio' group (sudo usermod -aG audio $USER), then log out and in again.") from error
+                raise OSError(errno.EACCES, tr("Linux does not let this user use the pedal's MIDI port. Add yourself to the "
+                                               "'audio' group (sudo usermod -aG audio $USER), then log out and in again.")) from error
             except Exception as error:                     # noqa: BLE001 - the library raises its own types
                 self.__exit__()
-                raise OSError(errno.EBUSY, "Could not open the pedal's MIDI port. Close the GP-100 app and other MIDI "
-                                           f"software, then try again. ({error})") from error
+                raise OSError(errno.EBUSY, tr("Could not open the pedal's MIDI port. Close the GP-100 app and other MIDI "
+                                              "software, then try again. ({error})", error=error)) from error
             return self
 
         def _open_rtmidi(self, names):
@@ -366,8 +369,9 @@ def install(updater, system: _System | None = None):
                     if error.errno != errno.EBUSY or attempt == 5:
                         if error.errno == errno.EBUSY:
                             holders = who_has_open(path)
-                            raise OSError(errno.EBUSY, f"{path} is already open in " + (", ".join(holders) if holders else
-                                          "another program (run `sudo fuser -v " + str(path) + "` to see which)")) from error
+                            raise OSError(errno.EBUSY, tr("{path} is already open in {programs}", path=path, programs=", ".join(holders))
+                                          if holders else tr("{path} is already open in another program (run `sudo fuser -v {path}` "
+                                                             "to see which)", path=path)) from error
                         raise
                     time.sleep(0.25)
             self.stop = threading.Event()
@@ -425,14 +429,14 @@ def install(updater, system: _System | None = None):
 
         def _check_connected(self):
             if not any(p.port == self.device.port and p.session == self.device.number for p in _system.usb()):
-                raise OSError(errno.ENODEV, "Pedal disconnected")
+                raise OSError(errno.ENODEV, tr("Pedal disconnected"))
 
         def send(self, message, timeout=5):
             try:
                 self.output(bytes(message))
             except Exception as error:                     # noqa: BLE001
                 self._check_connected()
-                raise OSError(errno.EIO, f"USB MIDI write failed ({error})") from error
+                raise OSError(errno.EIO, tr("USB MIDI write failed ({error})", error=error)) from error
 
         def receive(self, matches, timeout):
             end = time.monotonic() + timeout
@@ -459,7 +463,7 @@ def install(updater, system: _System | None = None):
                     elif byte < 0xf8:
                         self.frame.clear()
             self._check_connected()                        # a silent port may mean the pedal re-connected
-            raise TimeoutError("Pedal did not reply")
+            raise TimeoutError(tr("Pedal did not reply"))
 
         def exchange(self, request, matches, timeout=3):
             self.send(request)

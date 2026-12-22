@@ -17,6 +17,8 @@ import sys
 import time
 from pathlib import Path
 
+from ..i18n import tr
+
 _updater = None
 # his modules the updater imports, dependencies first
 MODULES = ("compose_factory_assets", "pack_stock_update", "user_data_v1", "user_backup", "stock_usb_update")
@@ -42,7 +44,7 @@ def updater():
             from ..opengp100.build import default_sources
             tools = default_sources() / "tools"
             if not (tools / "stock_usb_update.py").is_file():
-                raise RuntimeError(f"The pedal updater was not found in {tools}. Run the app from the repository.")
+                raise RuntimeError(tr("The pedal updater was not found in {folder}. Run the app from the repository.", folder=tools))
             if str(tools) not in sys.path:
                 sys.path.append(str(tools))
         import stock_usb_update
@@ -109,30 +111,30 @@ def status() -> tuple:
     if not devices:
         from . import portable
         if portable.pedals_without_midi():
-                return OTHER, ("A GP-100 is connected by USB, but its MIDI port was not found. Close the GP-100 app and other "
-                               "MIDI software, then reconnect the pedal.")
-        return NONE, "No pedal found. Connect the powered GP-100 by USB."
+                return OTHER, tr("A GP-100 is connected by USB, but its MIDI port was not found. Close the GP-100 app and other "
+                                 "MIDI software, then reconnect the pedal.")
+        return NONE, tr("No pedal found. Connect the powered GP-100 by USB.")
     if len(devices) > 1:
-        return OTHER, "More than one GP-100 is connected. Leave only one plugged in."
+        return OTHER, tr("More than one GP-100 is connected. Leave only one plugged in.")
     d = devices[0]
     if d.is_recovery:
-        return RECOVERY, "Pedal in recovery mode."
+        return RECOVERY, tr("Pedal in recovery mode.")
     if d.is_opengp100:
         state = _opengp100_state(u, d)
         if state is None:
-            return OTHER, ("Pedal running OpenGP100, checking its version… If this stays, close the GP-100 app and other MIDI "
-                           "software.")
-        return state, {OPENGP100: "Pedal running OpenGP100.",
-                       OPENGP100_OLD: "Pedal running OpenGP100 0.3.2 or older.",
-                       OPENGP100_NO_RECOVERY: "Pedal running OpenGP100. It cannot enter recovery by itself."}[state]
+            return OTHER, tr("Pedal running OpenGP100, checking its version… If this stays, close the GP-100 app and other MIDI "
+                             "software.")
+        return state, {OPENGP100: tr("Pedal running OpenGP100."),
+                       OPENGP100_OLD: tr("Pedal running OpenGP100 0.3.2 or older."),
+                       OPENGP100_NO_RECOVERY: tr("Pedal running OpenGP100. It cannot enter recovery by itself.")}[state]
     if d.is_stock:
-        return STOCK, "Pedal running Valeton's firmware."
-    return OTHER, f"Unknown product on the pedal's USB port: {d.product!r}"
+        return STOCK, tr("Pedal running Valeton's firmware.")
+    return OTHER, tr("Unknown product on the pedal's USB port: {name}", name=repr(d.product))
 
 
 NO_RECORD = "No saved device record"           # his updater's error when it has no device record to write back
-REBUILT = ("This computer has no copy of this pedal's device record, so it was rebuilt from the pedal's memory chip ID, "
-           "the same way the official GP-100 app does.")
+REBUILT = tr("This computer has no copy of this pedal's device record, so it was rebuilt from the pedal's memory chip ID, "
+             "the same way the official GP-100 app does.")
 
 
 OTHER_PACKAGE = "Resume with the same OpenGP100 update package"     # his error when another file was being installed before
@@ -152,10 +154,10 @@ def _forget_interrupted_install(u, state, allowed):
     except (KeyError, TypeError, ValueError):
         backup = None                             # a damaged plan names no backup either
     if backup is not None:
-        raise ValueError("The last install was interrupted, and your presets are waiting in a backup to be put back "
-                         f"({plan.parent / backup}). Install the same file as last time to finish it.")
+        raise ValueError(tr("The last install was interrupted, and your presets are waiting in a backup to be put back "
+                            "({path}). Install the same file as last time to finish it.", path=plan.parent / backup))
     if not allowed:
-        raise InterruptedInstall("The last install was interrupted. It was another file.")
+        raise InterruptedInstall(tr("The last install was interrupted. It was another file."))
     plan.unlink()
 
 
@@ -186,7 +188,7 @@ def install(path, log, erase=False, state=None, replace=False):
         if OTHER_PACKAGE not in str(error):
             raise
         _forget_interrupted_install(u, state, replace)
-        log("The interrupted install is dropped; this file is installed instead.")
+        log(tr("The interrupted install is dropped; this file is installed instead."))
         device = attempt()
     if erase:
         u.erase_user_data(device, log)

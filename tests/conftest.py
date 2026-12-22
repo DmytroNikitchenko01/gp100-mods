@@ -12,6 +12,7 @@ import pytest
 # GUI tests must never open real windows on the developer's screen
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["GP100_NO_UPDATE_CHECK"] = "1"      # tests never touch the network
+os.environ["GP100_LANG"] = "en"                # not the language the developer uses the app in
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 

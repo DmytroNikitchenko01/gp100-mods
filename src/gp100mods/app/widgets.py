@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFrame, Q
                                QSlider, QVBoxLayout, QWidget)
 
 from gp100mods.bootanim import format as F
+from gp100mods.i18n import tr, trn
 
 
 def label(text="", role=None, muted=False, wrap=True) -> QLabel:
@@ -76,7 +77,7 @@ def form_row(text: str, widget: QWidget, width: int = 120) -> QWidget:
 
 
 PEDAL_TEXT = QRegularExpression("[ -~]*")            # what the pedal can store and show: printable ASCII
-PEDAL_TEXT_HINT = "The pedal can show only Latin letters, digits and signs."
+PEDAL_TEXT_HINT = tr("The pedal can show only Latin letters, digits and signs.")
 
 
 def pedal_text(text: str) -> str:
@@ -103,7 +104,8 @@ def ask_pedal_name(parent, title: str, question: str, text: str, length: int) ->
         text = text.strip()
         if text and len(text) <= length and PEDAL_TEXT.match(text).capturedLength() == len(text):
             return text
-        note = "\n" + (f"Give it a name (1 to {length} characters)." if not text or len(text) > length else PEDAL_TEXT_HINT)
+        note = "\n" + (trn(length, "Give it a name (1 to {n} characters).", "Give it a name (1 to {n} characters).")
+                       if not text or len(text) > length else PEDAL_TEXT_HINT)
 
 
 def ask_save_path(parent, title: str, start: str, file_filter: str, ending: str) -> str:
@@ -115,7 +117,7 @@ def ask_save_path(parent, title: str, start: str, file_filter: str, ending: str)
             return path
         path += ending
         if not Path(path).exists() or QMessageBox.question(
-                parent, "Replace file", f"{Path(path).name} already exists. Replace it?",
+                parent, tr("Replace file"), tr("{file} already exists. Replace it?", file=Path(path).name),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             return path
         start = path
@@ -136,7 +138,7 @@ class PreviewScreen(QLabel):
         self.setAlignment(Qt.AlignCenter)
         self.setStyleSheet("background:#050607; border:2px solid #2f3440; border-radius:14px; color:#5b6272;")
         self.movie = None
-        self.show_text("No animation")
+        self.show_text(tr("No animation"))
 
     def show_text(self, text):
         self._stop()

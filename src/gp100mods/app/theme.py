@@ -1,16 +1,93 @@
-"""One dark theme for the whole app, like an audio plugin (a QSS stylesheet). Small icons are drawn at start-up; the Inter
-font (SIL Open Font License) ships in data/fonts."""
+"""The colour themes and the stylesheet (QSS) of the whole app. Small icons are drawn at start-up; the Inter font (SIL Open Font
+License) ships in data/fonts."""
+import re
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QObject, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPalette, QPen, QPixmap
-from PySide6.QtWidgets import QAbstractButton
+from PySide6.QtWidgets import QAbstractButton, QLabel
 
-C = dict(bg="#111318", card="#191c23", sidebar="#0b0d10", input="#0e1014", text="#e9ebf0", muted="#8d95a6",
-         accent="#ff8c42", accent_hover="#ffa266", on_accent="#1a0f07", border="#272b35", button="#252a34",
-         button_hover="#303643", raised="#20242d", warn="#f2c14e", danger="#ff6b6b", ok="#4fd18b", off="#3a404d", track="#2c313d")
+# The colours in use. Everything that draws looks them up here while it draws, so a theme can change at any time (set_theme).
+C: dict = {}
 # one colour per effect group, taken from the pedal's own effect pictures
-FAMILY = ("#6ea8e8", "#ec7f72", "#e0ac52", "#a3b1bf", "#cf9366", "#85cc8a", "#55c6b1", "#a78be0", "#e796b4")
+FAMILY: list = []
+
+
+def mix(a: str, b: str, part: float) -> str:
+    """`part` of colour b in colour a."""
+    x, y = (tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in (a, b))
+    return "#" + "".join(f"{round(m + (n - m) * part):02x}" for m, n in zip(x, y))
+
+
+def _palette(light: bool = False, **c) -> dict:
+    """A whole palette from its main colours. The rest is mixed from them unless it is given."""
+    bg, text, accent, card = c["bg"], c["text"], c["accent"], c["card"]
+    rest = dict(
+        accent_hover=mix(accent, "#000000" if light else "#ffffff", .16), border=mix(card, text, .10), button=mix(card, text, .07),
+        button_hover=mix(card, text, .14), raised=mix(card, text, .05), off=mix(card, text, .22), track=mix(card, text, .13),
+        soft=mix(card, accent, .16), ok_soft=mix(card, c["ok"], .16), warn_soft=mix(card, c["warn"], .08), warn_edge=mix(card, c["warn"], .45),
+        button_border=mix(card, text, .15), edge_hover=mix(card, text, .28), disabled=mix(card, text, .38), disabled_bg=mix(card, text, .03),
+        primary_off=mix(card, accent, .22), primary_off_text=mix(card, accent, .62), empty=mix(card, text, .32), led_off=mix(card, text, .36),
+        knob_top=mix(card, text, .02 if light else .15), knob_bottom=mix(card, text, .12) if light else mix(bg, "#000000", .1),
+        knob_edge=mix(card, text, .24), wood=mix(card, text, .06), string=mix(card, text, .45), fret=mix(card, text, .24))
+    return {**rest, **c}
+
+
+_DARK_FAMILY = ("#6ea8e8", "#ec7f72", "#e0ac52", "#a3b1bf", "#cf9366", "#85cc8a", "#55c6b1", "#a78be0", "#e796b4")
+_LIGHT_FAMILY = ("#2f6fb5", "#bf4234", "#94650a", "#566675", "#94552a", "#33803a", "#127a68", "#6d4cb5", "#b0446f")
+# id -> (name, palette, colours of the effect groups)
+THEMES = {
+    "stage": ("Stage", _palette(
+        bg="#111318", card="#191c23", sidebar="#0b0d10", input="#0e1014", text="#e9ebf0", muted="#8d95a6", accent="#ff8c42",
+        accent_hover="#ffa266", on_accent="#1a0f07", border="#272b35", button="#252a34", button_hover="#303643", raised="#20242d",
+        warn="#f2c14e", danger="#ff6b6b", ok="#4fd18b", off="#3a404d", track="#2c313d", soft="#33261d", ok_soft="#17301f",
+        warn_soft="#1f1b12", warn_edge="#6b5524", button_border="#333947", disabled="#5b6272", disabled_bg="#1c1f27",
+        primary_off="#3a2b22", primary_off_text="#8c7364", edge_hover="#414859", empty="#4d5463", led_off="#5a5d66",
+        knob_top="#303645", knob_bottom="#161920", knob_edge="#3a4152"), _DARK_FAMILY),
+    "midnight": ("Midnight", _palette(
+        bg="#0f1526", card="#172037", sidebar="#0a0f1c", input="#0c1222", text="#e7ecfa", muted="#93a0c2", accent="#8aa8ff",
+        on_accent="#0a1130", warn="#f0c661", danger="#ff7a85", ok="#5ad6a0"), _DARK_FAMILY),
+    "surf": ("Surf", _palette(
+        bg="#0c1a1c", card="#12262a", sidebar="#081214", input="#0a1618", text="#e3f1ef", muted="#86a5a4", accent="#5ddcc0",
+        on_accent="#04211b", warn="#f0c35a", danger="#ff7d70", ok="#8fdc7a"), _DARK_FAMILY),
+    "velvet": ("Velvet", _palette(
+        bg="#1a121d", card="#251a2a", sidebar="#120c15", input="#150e18", text="#f3e9f3", muted="#ab96ad", accent="#f08bb8",
+        on_accent="#2b0a1a", warn="#f0c160", danger="#ff7468", ok="#7dd69a"), _DARK_FAMILY),
+    "tweed": ("Tweed", _palette(
+        light=True, bg="#efe4d0", card="#faf4e8", sidebar="#e2d3b8", input="#fffcf5", text="#33261a", muted="#735f49", accent="#a23a28",
+        on_accent="#fff7ee", warn="#8f5c00", danger="#b3261e", ok="#3a7a35"), _LIGHT_FAMILY),
+    "daylight": ("Daylight", _palette(
+        light=True, bg="#f1f4f7", card="#ffffff", sidebar="#e3e9ef", input="#f7f9fb", text="#1b2430", muted="#5b6878", accent="#0b746d",
+        on_accent="#ffffff", warn="#8a5b00", danger="#c02a2a", ok="#1f7f45"), _LIGHT_FAMILY),
+}
+DEFAULT_THEME = "stage"
+
+
+class _Changed(QObject):
+    signal = Signal()
+
+
+changed = _Changed()                 # .signal: the colours are other ones now; for what keeps pictures it has drawn
+_current, _directory, _round = DEFAULT_THEME, None, 0
+
+
+def current() -> str:
+    return _current
+
+
+def is_light() -> bool:
+    return QColor(C["bg"]).lightness() > 128
+
+
+def _take(theme: str):
+    global _current
+    _current = theme if theme in THEMES else DEFAULT_THEME
+    C.clear()
+    C.update(THEMES[_current][1])
+    FAMILY[:] = THEMES[_current][2]
+
+
+_take(DEFAULT_THEME)
 
 
 def family_color(i: int) -> str:
@@ -56,29 +133,35 @@ QLabel[role="caps"] {{ color: {C['muted']}; font-size: 11px; font-weight: 700; l
 
 QWidget#sidebar {{ background: {C['sidebar']}; }}
 QLabel#brand {{ font-size: 15px; font-weight: 700; }}
-QPushButton[nav="true"] {{ background: transparent; border: none; border-left: 3px solid transparent; border-radius: 8px; padding: 10px 10px; text-align: left; color: {C['muted']}; font-weight: 600; }}
+QPushButton[nav="true"] {{ background: transparent; border: none; border-left: 3px solid transparent; border-radius: 8px; padding: 9px 9px; text-align: left; color: {C['muted']}; font-weight: 600; }}
 QPushButton[nav="true"]:hover {{ background: {C['card']}; color: {C['text']}; }}
 QPushButton[nav="true"]:checked {{ background: {C['raised']}; border-left-color: {C['accent']}; color: {C['text']}; }}
 
 QFrame#card {{ background: {C['card']}; border: 1px solid {C['border']}; border-radius: 12px; }}
-QFrame#card[warn="true"] {{ border-color: #6b5524; background: #1f1b12; }}
+QFrame#card[warn="true"] {{ border-color: {C['warn_edge']}; background: {C['warn_soft']}; }}
 QLabel#cardTitle {{ font-size: 11px; font-weight: 700; color: {C['muted']}; letter-spacing: 1px; }}
 QFrame#expBox {{ background: {C['input']}; border: 1px solid {C['border']}; border-radius: 10px; }}
 QFrame#divider {{ background: {C['border']}; border: none; max-height: 1px; min-height: 1px; }}
 
-QPushButton {{ background: {C['button']}; border: 1px solid #333947; border-radius: 8px; padding: 8px 14px; color: {C['text']}; font-weight: 500; }}
+QPushButton {{ background: {C['button']}; border: 1px solid {C['button_border']}; border-radius: 8px; padding: 8px 14px; color: {C['text']}; font-weight: 500; }}
 QPushButton:hover {{ background: {C['button_hover']}; }}
-QPushButton:disabled {{ color: #5b6272; background: #1c1f27; border-color: {C['border']}; }}
+QPushButton:disabled {{ color: {C['disabled']}; background: {C['disabled_bg']}; border-color: {C['border']}; }}
 QPushButton[primary="true"] {{ background: {C['accent']}; border-color: {C['accent']}; color: {C['on_accent']}; font-weight: 700; font-size: 14px; padding: 11px 18px; }}
 QPushButton[primary="true"]:hover {{ background: {C['accent_hover']}; }}
-QPushButton[primary="true"]:disabled {{ background: #3a2b22; border-color: #3a2b22; color: #8c7364; }}
+QPushButton[primary="true"]:disabled {{ background: {C['primary_off']}; border-color: {C['primary_off']}; color: {C['primary_off_text']}; }}
 QPushButton:focus {{ border: 2px solid {C['accent']}; padding: 7px 13px; }}
 QPushButton[primary="true"]:focus {{ border: 2px solid {C['text']}; padding: 10px 17px; }}
 QPushButton[segment="true"] {{ background: {C['card']}; border-color: {C['border']}; color: {C['muted']}; font-weight: 600; padding: 9px 14px; }}
 QPushButton[segment="true"]:hover {{ background: {C['raised']}; color: {C['text']}; }}
-QPushButton[segment="true"]:checked {{ background: #33261d; border-color: {C['accent']}; color: {C['accent_hover']}; }}
-QPushButton[nav="true"]:disabled {{ background: transparent; border-color: transparent; color: #5b6272; }}
-QPushButton[nav="true"]:focus {{ border: 2px solid {C['accent']}; border-left-width: 3px; padding: 8px 8px 8px 10px; }}
+QPushButton[segment="true"]:checked {{ background: {C['soft']}; border-color: {C['accent']}; color: {C['accent_hover']}; }}
+QPushButton[chip="true"] {{ background: transparent; border: 1px solid {C['border']}; color: {C['muted']}; font-weight: 600; padding: 5px 11px; border-radius: 14px; }}
+QPushButton[chip="true"]:hover {{ color: {C['text']}; border-color: {C['edge_hover']}; }}
+QPushButton[chip="true"]:checked {{ background: {C['soft']}; border-color: {C['accent']}; color: {C['text']}; }}
+QPushButton[chip="true"]:focus {{ border: 1px solid {C['text']}; padding: 5px 11px; }}
+QLabel[role="number"] {{ font-size: 24px; font-weight: 700; }}
+QLabel[role="ask"] {{ font-size: 44px; font-weight: 700; color: {C['accent']}; }}
+QPushButton[nav="true"]:disabled {{ background: transparent; border-color: transparent; color: {C['disabled']}; }}
+QPushButton[nav="true"]:focus {{ border: 2px solid {C['accent']}; border-left-width: 3px; padding: 7px 7px 7px 9px; }}
 QPushButton[link="true"] {{ background: transparent; border: none; color: {C['accent']}; padding: 2px 0; text-align: left; }}
 QPushButton#updateLink {{ background: {C['raised']}; border: 1px solid {C['ok']}; border-radius: 8px; color: {C['ok']}; padding: 6px 8px; text-align: left; font-weight: 600; }}
 QPushButton#updateLink:hover {{ background: {C['button_hover']}; }}
@@ -91,9 +174,9 @@ QPushButton[help="true"]:hover {{ color: {C['text']}; border-color: {C['muted']}
 QPushButton[help="true"]:focus {{ border: 1px solid {C['accent']}; padding: 0; color: {C['accent']}; }}
 
 QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {{ background: {C['input']}; border: 1px solid {C['border']}; border-radius: 8px; padding: 6px 10px; min-height: 18px; selection-background-color: {C['accent']}; selection-color: {C['on_accent']}; }}
-QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover {{ border-color: #414859; }}
+QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover {{ border-color: {C['edge_hover']}; }}
 QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {{ border-color: {C['accent']}; }}
-QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QLineEdit:disabled {{ color: #5b6272; }}
+QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QLineEdit:disabled {{ color: {C['disabled']}; }}
 QComboBox::drop-down {{ border: none; width: 26px; }}
 QComboBox::down-arrow {{ image: url({a['arrow']}); width: 16px; height: 16px; }}
 QComboBox QAbstractItemView {{ background: {C['raised']}; border: 1px solid {C['border']}; selection-background-color: {C['button_hover']}; outline: none; padding: 4px; }}
@@ -110,7 +193,7 @@ QLabel#slotBadge {{ background: {C['raised']}; border: 1px solid {C['border']}; 
 QLabel#pill {{ background: {C['raised']}; border: 1px solid {C['border']}; border-radius: 13px; padding: 4px 12px; font-size: 12px; }}
 
 QCheckBox {{ spacing: 10px; background: transparent; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px; background: {C['input']}; border: 1px solid #414859; }}
+QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px; background: {C['input']}; border: 1px solid {C['edge_hover']}; }}
 QCheckBox::indicator:hover {{ border-color: {C['accent']}; }}
 QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; image: url({a['check']}); }}
 
@@ -135,7 +218,7 @@ QPlainTextEdit {{ background: {C['input']}; border: 1px solid {C['border']}; bor
 QListWidget {{ background: transparent; border: none; outline: none; }}
 QListWidget::item {{ padding: 7px 8px; border-radius: 7px; }}
 QListWidget::item:hover {{ background: {C['raised']}; }}
-QListWidget::item:selected {{ background: #33261d; color: {C['accent_hover']}; }}
+QListWidget::item:selected {{ background: {C['soft']}; color: {C['accent_hover']}; }}
 
 QScrollArea {{ background: transparent; border: none; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
@@ -164,14 +247,22 @@ def keyboard_focus(window):
             button.setFocusPolicy(Qt.TabFocus)
 
 
-def apply(app, assets_dir: Path):
-    """Fusion style + dark palette (so no widget can fall back to light grey) + the stylesheet."""
+def apply(app, assets_dir: Path, theme: str = DEFAULT_THEME):
+    """Fusion style + our palette (so no widget can fall back to the system's colours) + the stylesheet."""
+    global _directory
+    _directory = Path(assets_dir)
     app.setStyle("Fusion")
     for f in sorted((Path(__file__).resolve().parent.parent / "data" / "fonts").glob("*.ttf")):
         QFontDatabase.addApplicationFont(str(f))
     font = QFont("Inter")
     font.setPixelSize(13)
     app.setFont(font)
+    _take(theme)
+    _dress(app)
+
+
+def _dress(app):
+    global _round
     pal = QPalette()
     for role, key in ((QPalette.Window, "bg"), (QPalette.Base, "input"), (QPalette.AlternateBase, "card"), (QPalette.Button, "button"),
                       (QPalette.ToolTipBase, "raised")):
@@ -181,4 +272,29 @@ def apply(app, assets_dir: Path):
     pal.setColor(QPalette.Highlight, QColor(C["accent"]))
     pal.setColor(QPalette.HighlightedText, QColor(C["on_accent"]))
     app.setPalette(pal)
-    app.setStyleSheet(stylesheet(make_assets(assets_dir)))
+    _round += 1                                                       # Qt remembers pictures by their name: a new name every time
+    app.setStyleSheet(stylesheet(make_assets(_directory / str(_round))))
+
+
+def set_theme(app, theme: str):
+    """Change the colours of the running app. Colours that a widget has written into its own style, text or attributes are exchanged
+    there: they are looked up by their value in the old palette."""
+    old = [*C.items()], [*FAMILY]
+    _take(theme)
+    swap = {value.lower(): C[key] for key, value in reversed(old[0])}
+    swap.update({a.lower(): b for a, b in zip(old[1], FAMILY) if a.lower() not in swap})
+
+    def new(text: str) -> str:
+        return re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: swap.get(m[0].lower(), m[0]), text)
+
+    for w in app.allWidgets():
+        if "#" in w.styleSheet():
+            w.setStyleSheet(new(w.styleSheet()))
+        if isinstance(w, QLabel) and "color:#" in w.text().replace(" ", ""):
+            w.setText(new(w.text()))
+        for name in ("accent", "color"):
+            value = w.__dict__.get(name)
+            if isinstance(value, str) and value.startswith("#"):
+                setattr(w, name, new(value))
+    _dress(app)
+    changed.signal.emit()

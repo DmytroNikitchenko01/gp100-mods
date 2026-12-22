@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QButtonGroup, QDialog, QDoubleS
 
 from gp100mods.editor.protocol import (EQ_BANDS, EQ_ENABLED, EQ_FLAT, EQ_HIGH_CUT, EQ_LOW_CUT, JACKS, OUT_BALANCE, OUT_LEFT, OUT_NO_CAB_LEFT,
                                        OUT_NO_CAB_RIGHT, OUT_RIGHT, OUT_VOLUME, PHONES)
+from gp100mods.i18n import tr
 
 from .computer_sound import ComputerCard
 from .editor_widgets import Control, Knob, ListControl, Switch, SwitchControl
@@ -24,7 +25,7 @@ class BalanceKnob(Knob):
 
     def text(self, value: float | None = None) -> str:
         v = self.value() if value is None else value
-        return "Center" if v == 0 else f"{'R' if v > 0 else 'L'}+{abs(v):g}"
+        return tr("Center") if v == 0 else f"{'R' if v > 0 else 'L'}+{abs(v):g}"
 
 
 class CutBox(QSpinBox):
@@ -37,18 +38,24 @@ class CutBox(QSpinBox):
         self.setStepType(QAbstractSpinBox.AdaptiveDecimalStepType)
 
     def textFromValue(self, value: int) -> str:
-        return "Off" if value == self.off else f"{value} Hz"
+        return tr("Off") if value == self.off else f"{value} {tr('Hz')}"
+
+    @staticmethod
+    def _typed(text: str) -> str:
+        return text.lower().removesuffix("hz").removesuffix(tr("Hz").lower()).strip()
 
     def valueFromText(self, text: str) -> int:
-        number = text.lower().removesuffix("hz").strip()
+        number = self._typed(text)
         return int(number) if number.isdecimal() else self.off
 
     def validate(self, text: str, pos: int):
-        word = text.lower().removesuffix("hz").strip()
+        word = self._typed(text)
         if word.isdecimal():
             state = QValidator.Acceptable if self.minimum() <= int(word) <= self.maximum() else QValidator.Intermediate
         else:
-            state = QValidator.Acceptable if word == "off" else QValidator.Intermediate if "off".startswith(word) else QValidator.Invalid
+            offs = "off", tr("Off").lower()
+            state = (QValidator.Acceptable if word in offs else
+                     QValidator.Intermediate if any(off.startswith(word) for off in offs) else QValidator.Invalid)
         return state, text, pos
 
     def stepBy(self, steps: int):
@@ -60,14 +67,15 @@ class CutBox(QSpinBox):
 
 class OutputsDialog(QDialog):
     """`page` is the EditorPage: its signals reach the pedal's thread, its worker answers with `outputLoaded`."""
-    SETS = ((JACKS, "Output jacks", "For an amp, a PA or an audio interface on the big 6.3 mm jacks."),
-            (PHONES, "Headphones", "For the small headphones jack. Starts as a copy of the settings for the jacks, with the cabinet on."))
-    SOURCES = ("All", "FX only", "Drums")
+    SETS = ((JACKS, tr("Output jacks"), tr("For an amp, a PA or an audio interface on the big 6.3 mm jacks.")),
+            (PHONES, tr("Headphones"), tr("For the small headphones jack. Starts as a copy of the settings for the jacks, with the "
+                                          "cabinet on.")))
+    SOURCES = (tr("All"), tr("FX only"), tr("Drums"))
 
     def __init__(self, page, parent=None):
         super().__init__(parent or page)
         self.page = page
-        self.setWindowTitle("Output settings")
+        self.setWindowTitle(tr("Output settings"))
         self.which = None                            # the set the window shows (None = not read yet)
         self.pending = {}                            # value number -> value: changes that are not sent yet
         self.asked = self.answered = 0               # questions and changes sent / the last one the pedal answered
@@ -77,8 +85,8 @@ class OutputsDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 16, 20, 16)
         lay.setSpacing(12)
-        lay.addWidget(label("The pedal keeps two sets of these settings and plays one of them, on all outputs at the same time. Choose the "
-                            "one for what you listen on. On the pedal: hold EXIT in Play.", role="small"))
+        lay.addWidget(label(tr("The pedal keeps two sets of these settings and plays one of them, on all outputs at the same time. Choose the "
+                               "one for what you listen on. On the pedal: hold EXIT in Play."), role="small"))
         row = QHBoxLayout()
         row.setSpacing(8)
         self.group = QButtonGroup(self)
@@ -90,7 +98,7 @@ class OutputsDialog(QDialog):
             row.addWidget(b, 1)
         self.group.idClicked.connect(self._select)
         lay.addLayout(row)
-        self.status = label("Reading the pedal…", role="small")
+        self.status = label(tr("Reading the pedal…"), role="small")
         lay.addWidget(self.status)
         self.content = QWidget()
         body = QVBoxLayout(self.content)
@@ -102,8 +110,8 @@ class OutputsDialog(QDialog):
         self.computer = ComputerCard(page.computer)
         lay.addWidget(self.computer)
         foot = QHBoxLayout()
-        foot.addWidget(label("The pedal stores every change by itself. These settings are not part of a preset.", role="small"), 1)
-        self.close_btn = QPushButton("Close")
+        foot.addWidget(label(tr("The pedal stores every change by itself. These settings are not part of a preset."), role="small"), 1)
+        self.close_btn = QPushButton(tr("Close"))
         self.close_btn.clicked.connect(self.accept)
         foot.addWidget(self.close_btn)
         lay.addLayout(foot)
@@ -141,17 +149,18 @@ class OutputsDialog(QDialog):
         card.layout().setContentsMargins(14, 10, 14, 4)
         row = QHBoxLayout()
         row.setSpacing(2)
-        row.addWidget(self._bind(OUT_VOLUME, Knob("Volume", 0, 99, 1, 0, 50)))
-        balance = BalanceKnob("Balance", -20, 20, 0.5, 1, 0)
-        balance.setToolTip("Which side is louder, and by how many dB. The other side gets quieter by that much.\n" + balance.toolTip())
+        row.addWidget(self._bind(OUT_VOLUME, Knob(tr("Volume"), 0, 99, 1, 0, 50)))
+        balance = BalanceKnob(tr("Balance"), -20, 20, 0.5, 1, 0)
+        balance.setToolTip(tr("Which side is louder, and by how many dB. The other side gets quieter by that much.") + "\n" + balance.toolTip())
         row.addWidget(self._bind(OUT_BALANCE, balance, lambda v: v / 2, lambda v: v * 2))
-        for index, name in ((OUT_LEFT, "Left plays"), (OUT_RIGHT, "Right plays")):
+        for index, name in ((OUT_LEFT, tr("Left plays")), (OUT_RIGHT, tr("Right plays"))):
             source = ListControl(name, self.SOURCES, 0, 0)
-            source.setToolTip("What this side plays: the preset and the drums (All), only the preset, or only the drums")
+            source.setToolTip(tr("What this side plays: the preset and the drums (All), only the preset, or only the drums"))
             row.addWidget(self._bind(index, source))
-        for index, name in ((OUT_NO_CAB_LEFT, "Cabinet left"), (OUT_NO_CAB_RIGHT, "Cabinet right")):
-            cab = SwitchControl(name, ("Off", "On"), 0, 1)
-            cab.setToolTip("Off = this side plays without the preset's cabinet: for a guitar amp or a cabinet of your own.\n" + cab.toolTip())
+        for index, name in ((OUT_NO_CAB_LEFT, tr("Cabinet left")), (OUT_NO_CAB_RIGHT, tr("Cabinet right"))):
+            cab = SwitchControl(name, (tr("Off"), tr("On")), 0, 1)
+            cab.setToolTip(tr("Off = this side plays without the preset's cabinet: for a guitar amp or a cabinet of your own.") + "\n"
+                           + cab.toolTip())
             row.addWidget(self._bind(index, cab, lambda v: 1 - v, lambda v: 1 - v))
         card.body.addLayout(row)
         return card
@@ -161,17 +170,17 @@ class OutputsDialog(QDialog):
         card.layout().setContentsMargins(14, 12, 14, 12)
         head = QHBoxLayout()
         head.setSpacing(8)
-        title = QLabel("GLOBAL EQ")
+        title = QLabel(tr("GLOBAL EQ"))
         title.setObjectName("cardTitle")
         head.addWidget(title)
         switch = Switch()
-        switch.setAccessibleName("Global EQ")
+        switch.setAccessibleName(tr("Global EQ"))
         head.addWidget(self._bind(EQ_ENABLED, switch, bool, float))
-        self.flat_btn = QPushButton("Flat")
-        self.flat_btn.setToolTip("Set all bands to 0 dB and both cuts to Off")
+        self.flat_btn = QPushButton(tr("Flat"))
+        self.flat_btn.setToolTip(tr("Set all bands to 0 dB and both cuts to Off"))
         self.flat_btn.clicked.connect(self._flat)
         head.addStretch(1)
-        for index, name, box in ((EQ_LOW_CUT, "Low cut", CutBox(19, 20000, 19)), (EQ_HIGH_CUT, "High cut", CutBox(20, 20001, 20001))):
+        for index, name, box in ((EQ_LOW_CUT, tr("Low cut"), CutBox(19, 20000, 19)), (EQ_HIGH_CUT, tr("High cut"), CutBox(20, 20001, 20001))):
             head.addWidget(label(name, role="small", wrap=False))
             head.addWidget(self._box(index, box, name))
             head.addSpacing(6)
@@ -183,18 +192,18 @@ class OutputsDialog(QDialog):
             first = EQ_BANDS + 3 * n
             column = QVBoxLayout()
             column.setSpacing(8)
-            column.addWidget(self._bind(first + 2, Knob(f"Band {n + 1}, dB", -20, 20, 1, 0, 0)), 0, Qt.AlignHCenter)
+            column.addWidget(self._bind(first + 2, Knob(tr("Band {n}, dB", n=n + 1), -20, 20, 1, 0, 0)), 0, Qt.AlignHCenter)
             frequency = QSpinBox()
             frequency.setRange(20, 20000)
-            frequency.setSuffix(" Hz")
+            frequency.setSuffix(" " + tr("Hz"))
             frequency.setStepType(QAbstractSpinBox.AdaptiveDecimalStepType)
-            column.addWidget(self._box(first, frequency, f"Band {n + 1} frequency"))
+            column.addWidget(self._box(first, frequency, tr("Band {n} frequency", n=n + 1)))
             q = QDoubleSpinBox()
             q.setRange(0.1, 10)
             q.setSingleStep(0.1)
             q.setPrefix("Q ")
-            column.addWidget(self._box(first + 1, q, f"Band {n + 1} Q"))
-            q.setToolTip("Width of the band: a high Q changes only the sound close to the frequency")
+            column.addWidget(self._box(first + 1, q, tr("Band {n} Q", n=n + 1)))
+            q.setToolTip(tr("Width of the band: a high Q changes only the sound close to the frequency"))
             bands.addLayout(column, 1)
         card.body.addLayout(bands)
         return card
@@ -277,7 +286,7 @@ class OutputsDialog(QDialog):
         self.which, self.answered = None, self.asked
         self.pending.clear()
         self._enable(False)
-        self._say(why or "Not connected.", bad=True)
+        self._say(why or tr("Not connected."), bad=True)
 
     def _say(self, text, bad=False):
         self.status.setText(text)

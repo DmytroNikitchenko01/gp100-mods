@@ -1,10 +1,13 @@
 """Background jobs so the window stays responsive."""
 from __future__ import annotations
 
+import re
 import threading
 
 from PySide6.QtCore import QCoreApplication, QObject, QThreadPool, Signal
 from shiboken6 import isValid
+
+from gp100mods.i18n import tr
 
 
 class Cancelled(Exception):
@@ -16,6 +19,16 @@ def error_text(exc: Exception) -> str:
     one can be as short as "'x'", so it gets its type."""
     text = str(exc)
     return text if text and isinstance(exc, (OSError, ValueError, RuntimeError)) else f"{type(exc).__name__}: {text}".rstrip(": ")
+
+
+def tr_foreign(text: str, templates=()) -> str:
+    """The translation of a text from a program that only speaks English (the USB updater, the process that plays the sound).
+    `templates`: its texts that have something of their own in them, like "Saved user data to {path}"."""
+    for template in templates:
+        found = re.fullmatch(re.sub(r"\\\{(\w+)\\\}", r"(?P<\1>.+)", re.escape(template)), text, re.S)
+        if found:
+            return tr(template, **found.groupdict())
+    return tr(text)
 
 
 class _Signals(QObject):

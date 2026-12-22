@@ -1,0 +1,186 @@
+"""What the learning pages share: the player's instruments, what the pedal hears, where practice sounds go, and the record of what was
+practised. One object for the whole window; the pages know it, not each other."""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Signal
+
+from gp100mods import valeton
+from gp100mods.i18n import tr
+from gp100mods.music import audio
+from gp100mods.music.fretboard import Instrument
+from gp100mods.music.pitch import Tracker
+
+from .widgets import app_settings
+
+TAB_FILES = (".gp", ".gp3", ".gp4", ".gp5", ".gpx", ".xml", ".musicxml", ".mxl", ".atex", ".alphatex")
+TO_PEDAL, TO_SYSTEM = "pedal", "system"
+CLOSE_TO = .5
+
+
+def read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path: Path, data):
+    """Through a second file: a crash never leaves half of it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_suffix(".new")
+    new.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    new.replace(path)
+
+
+class Studio(QObject):
+    instrumentChanged = Signal()
+    heard = Signal(object)                 # pitch.Heard, about 86 times a second while listening
+    listeningChanged = Signal()
+    historyChanged = Signal()
+    practise = Signal(str, str)            # exercise id, root: another page asks the Practice page to open it
+    showScale = Signal(str, str)           # scale id, root: the same for the Fretboard page
+
+    _failed = Signal(str)
+
+    def __init__(self, window=None, directory: Path | None = None, recorder=audio.Recorder, player=audio.Player):
+        super().__init__(window)
+        self.window = window
+        self.directory = Path(directory) if directory else valeton.user_data_dir() / "studio"
+        self.recorder_class, self.player_class = recorder, player
+        saved = read_json(self.directory / "instruments.json", {})
+        self.instruments = []
+        for d in saved.get("instruments", []):
+            try:
+                self.instruments.append(Instrument.from_json(d))
+            except (KeyError, ValueError, TypeError):
+                pass
+        self.instruments = self.instruments or [Instrument(tr("Guitar"))]
+        self.index = min(max(0, int(saved.get("current", 0))), len(self.instruments) - 1)
+        self.history = self._read_history()
+        self.recorder, self.taps, self.owners, self.error = None, [], set(), ""
+        self._failed.connect(self._recorder_failed)
+
+    # ---- instruments
+    @property
+    def instrument(self) -> Instrument:
+        return self.instruments[self.index]
+
+    def set_instruments(self, instruments, index: int):
+        self.instruments, self.index = list(instruments), index
+        write_json(self.directory / "instruments.json", {"current": index, "instruments": [i.to_json() for i in self.instruments]})
+        self.instrumentChanged.emit()
+
+    def choose(self, index: int):
+        if index != self.index:
+            self.set_instruments(self.instruments, index)
+
+    # ---- listening
+    @property
+    def listening(self) -> bool:
+        return self.recorder is not None
+
+    def listen(self, owner, tap=None) -> None:
+        """Start listening for `owner`; `tap(block, end)` gets the raw sound, in the recording thread. `release` ends it."""
+        self.owners.add(owner)
+        if tap:
+            self.taps.append((owner, tap))
+        if self.recorder is None:
+            self.error, tracker = "", Tracker(lowest=max(30.0, 440 * 2 ** ((self.instrument.strings[0] - 69 - 2) / 12)))
+            taps = self.taps
+
+            def heard(block, end):
+                for _, t in list(taps):
+                    t(block, end)
+                for h in tracker.feed(block, end):
+                    self.heard.emit(h)
+
+            sound = getattr(getattr(self.window, "editor_page", None), "computer", None)
+            if sound is not None and sound.on:                        # it holds the pedal's sound card, which only one can have
+                sound.stop()
+            channel = audio.Channel(app_settings().value("practice/channel", audio.AUTO, str))
+            self.recorder = self.recorder_class(heard, self._failed.emit, channel=channel)
+            self.recorder.start()
+            self.listeningChanged.emit()
+
+    def release(self, owner):
+        self.owners.discard(owner)
+        self.taps[:] = [t for t in self.taps if t[0] is not owner]
+        if not self.owners and self.recorder is not None:
+            recorder, self.recorder = self.recorder, None
+            recorder.stop()
+            self.listeningChanged.emit()
+
+    def _recorder_failed(self, text):
+        if self.recorder is None:
+            return
+        self.recorder, self.error = None, tr(text)
+        self.owners.clear()
+        self.taps.clear()
+        self.listeningChanged.emit()
+
+    # ---- playing
+    def output(self) -> str | None:
+        """The system's name of the output for practice sounds, None = the system's own choice."""
+        return audio.pedal_output() if app_settings().value("practice/output", TO_PEDAL, str) == TO_PEDAL else None
+
+    def play(self, sound):
+        """A short example. A new one replaces the one that still plays."""
+        self.stop_playing()
+        self._player = self.player_class(to=self.output())
+        self._player.gain = self.volume()
+        self._player.start()
+        self._player.add(sound)
+        self._player.finish()
+
+    def stop_playing(self):
+        player, self._player = getattr(self, "_player", None), None
+        if player is not None:
+            player.stop()
+
+    @staticmethod
+    def volume() -> float:
+        return (app_settings().value("practice/volume", 70, int) / 100) ** 2
+
+    # ---- what was practised: a line for every session, so that nothing old is ever rewritten
+    def _read_history(self) -> list:
+        try:
+            lines = (self.directory / "history.jsonl").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return []
+        out = []
+        for line in lines:
+            try:
+                entry = json.loads(line)
+                if isinstance(entry, dict) and "when" in entry and "id" in entry:
+                    out.append(entry)
+            except ValueError:
+                pass
+        return out
+
+    def remember(self, entry: dict):
+        entry = {"when": time.time(), **entry}
+        self.history.append(entry)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        with (self.directory / "history.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        self.historyChanged.emit()
+
+    def close(self):
+        self.stop_playing()
+        self.owners.clear()
+        self.taps.clear()
+        self.release(None)
+
+
+def report_entry(kind: str, id_: str, title: str, report, seconds: float, bpm: float, **more) -> dict:
+    """What is remembered of a marked session."""
+    worst = report.worst_bars()
+    r = lambda v: None if v is None else round(v, 4)                                         # noqa: E731
+    return {"kind": kind, "id": id_, "title": title, "seconds": round(seconds), "bpm": round(bpm), "notes": r(report.notes), "timing": r(report.timing),
+            "overall": r(report.overall), "certainty": r(report.certainty), "targets": len(report.verdicts), "missed": report.count("missed"),
+            "wrong": report.count("wrong"), "unsure": report.count("unsure"), "extra": len(report.extras), "mistakes": dict(report.mistakes()),
+            "worst": list(worst) if worst else None, **more}

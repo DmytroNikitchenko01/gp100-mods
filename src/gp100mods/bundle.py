@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import update_file
+from .i18n import tr
 
 DATA_DIR = Path(__file__).resolve().parent / "data" / "firmware"
 
@@ -69,7 +70,7 @@ class Firmware:
         """Section 0, verified against the manifest hash."""
         data = self.path.read_bytes()
         if hashlib.sha256(data).hexdigest() != self.sha256:
-            raise ValueError(f"{self.path.name} is damaged (checksum mismatch). Reinstall the app.")
+            raise ValueError(tr("{file} is damaged (checksum mismatch). Reinstall the app.", file=self.path.name))
         return data
 
 

@@ -113,9 +113,9 @@ class FoldCard(Card):
 
 
 class Dot(QWidget):
-    def __init__(self, color: str = C["muted"], size: int = 12):
+    def __init__(self, color: str = "", size: int = 12):
         super().__init__()
-        self.color = color
+        self.color = color or C["muted"]
         self.setFixedSize(size + 10, size + 10)
 
     def set_color(self, color):
@@ -154,7 +154,7 @@ class StepNumber(QWidget):
         done, now = self.state == "done", self.state == "now"
         edge = C["ok"] if done else C["accent"] if now else C["border"]
         p.setPen(QPen(QColor(edge), 2))
-        p.setBrush(QColor("#17301f" if done else "#33261d" if now else C["input"]))
+        p.setBrush(QColor(C["ok_soft"] if done else C["soft"] if now else C["input"]))
         p.drawEllipse(QRectF(1, 1, 26, 26))
         if done:
             p.setPen(QPen(QColor(C["ok"]), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
@@ -201,6 +201,38 @@ def nav_icon(kind: str) -> QIcon:
             p.drawPolyline([QPointF(6, 8), QPointF(10, 12), QPointF(14, 8)])
             p.drawLine(QPointF(10, 3), QPointF(10, 12))
             p.drawPolyline([QPointF(3.5, 13), QPointF(3.5, 17), QPointF(16.5, 17), QPointF(16.5, 13)])
+        elif kind == "tabs":                                 # strings with fret numbers on them
+            for y in (4, 8, 12, 16):
+                p.drawLine(QPointF(2, y), QPointF(18, y))
+            p.setBrush(QColor(color))
+            for x, y in ((6, 12), (10, 8), (14, 4)):
+                p.drawEllipse(QPointF(x, y), 1.6, 1.6)
+        elif kind == "practice":                             # a metronome
+            p.drawPolygon([QPointF(7.5, 3), QPointF(12.5, 3), QPointF(16, 17), QPointF(4, 17)])
+            p.drawLine(QPointF(10, 13), QPointF(15.5, 5))
+        elif kind == "fretboard":
+            p.drawRoundedRect(QRectF(2, 5, 16, 10), 1.5, 1.5)
+            for x in (6, 10, 14):
+                p.drawLine(QPointF(x, 5), QPointF(x, 15))
+            p.setBrush(QColor(color))
+            p.drawEllipse(QPointF(12, 10), 1.3, 1.3)
+        elif kind == "theory":                               # a note
+            p.drawPolyline([QPointF(8, 15), QPointF(8, 4), QPointF(15.5, 3), QPointF(15.5, 13)])
+            p.setBrush(QColor(color))
+            for x, y in ((6, 15), (13.5, 13)):
+                p.drawEllipse(QPointF(x, y), 2.1, 1.7)
+        elif kind == "progress":
+            for x, y in ((4, 12), (8, 9), (12, 10), (16, 4)):
+                p.drawLine(QPointF(x, 17), QPointF(x, y))
+        elif kind == "pedal":                                # a pedal: knobs and a footswitch
+            p.drawRoundedRect(QRectF(3.5, 2.5, 13, 15), 2, 2)
+            for x in (7, 13):
+                p.drawEllipse(QPointF(x, 7), 1.5, 1.5)
+            p.drawEllipse(QPointF(10, 13), 2.2, 2.2)
+        elif kind == "settings":                             # half light, half dark
+            p.drawEllipse(QPointF(10, 10), 7, 7)
+            p.setBrush(QColor(color))
+            p.drawPie(QRectF(3, 3, 14, 14), 90 * 16, 180 * 16)
         else:                                                # sliders
             for x, y in ((5, 12), (10, 7), (15, 10)):
                 p.drawLine(QPointF(x, 3), QPointF(x, 17))

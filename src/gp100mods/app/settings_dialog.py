@@ -6,19 +6,21 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton, QRadioButton, QSlider,
                                QStackedWidget, QVBoxLayout, QWidget)
 
+from gp100mods.i18n import tr
+
 from .theme import C
 
 AUTO, FULLPOWER = "auto", "fullpower"
 DEFAULT_MODE = FULLPOWER
-WHY = ("When your computer plays sound through the pedal (music, videos, calls), the pedal has to receive and send that sound over USB. "
-       "That uses part of its processing power, so there is less room for effects.")
+WHY = tr("When your computer plays sound through the pedal (music, videos, calls), the pedal has to receive and send that sound over USB. "
+         "That uses part of its processing power, so there is less room for effects.")
 MODES = [
-    (FULLPOWER, "Full power", "Recommended",
-     "No effects are ever switched off and your computer's sound plays through the pedal. A heavy preset can make the sound crackle "
-     "while it does. If that happens, use Auto."),
-    (AUTO, "Auto", "",
-     "While your computer plays sound through the pedal, effects that no longer fit are switched off, then come back when the sound "
-     "stops. The Editor and the pedal's screen tell you."),
+    (FULLPOWER, tr("Full power"), tr("Recommended"),
+     tr("No effects are ever switched off and your computer's sound plays through the pedal. A heavy preset can make the sound crackle "
+        "while it does. If that happens, use Auto.")),
+    (AUTO, tr("Auto"), "",
+     tr("While your computer plays sound through the pedal, effects that no longer fit are switched off, then come back when the sound "
+        "stops. The Editor and the pedal's screen tell you.")),
 ]
 class ModePicker(QFrame):
     """Radio cards, one per mode."""
@@ -87,7 +89,7 @@ class LimitCard(QFrame):
         self.slider.setRange(lo, hi)
         self.slider.setValue(pct)
         row.addWidget(self.slider, 1)
-        self.reset = QPushButton(f"Recommended: {rec}%")
+        self.reset = QPushButton(tr("Recommended: {percent}%", percent=rec))
         self.reset.clicked.connect(lambda: self.slider.setValue(self.rec))
         row.addWidget(self.reset)
         v.addLayout(row)
@@ -99,7 +101,8 @@ class LimitCard(QFrame):
 
     def _show(self):
         self.value.setText(f"{self.slider.value()}%")
-        self.units.setText(f"= {self.units_value()} of the pedal's {self.ref} units. {self.note}".strip())
+        self.units.setText(tr("= {units} of the pedal's {all} units. {note}", units=self.units_value(), all=self.ref,
+                              note=self.note).strip())
 
     def units_value(self) -> int:
         return round(self.slider.value() * self.ref / 100)
@@ -112,7 +115,7 @@ class SettingsDialog(QDialog):
 
     def __init__(self, mode: str, limits=(76, 65), default_limits=(76, 65), parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Settings")
+        self.setWindowTitle(tr("Settings"))
         self.resize(780, 660)
         self.default_limits = tuple(default_limits)
         ref = self.default_limits[0]
@@ -121,7 +124,7 @@ class SettingsDialog(QDialog):
         row.setSpacing(0)
         self.pages = QListWidget()
         self.pages.setFixedWidth(190)
-        self.pages.addItems(["USB audio", "Advanced"])
+        self.pages.addItems([tr("USB audio"), tr("Advanced")])
         row.addWidget(self.pages)
         right = QVBoxLayout()
         right.setContentsMargins(24, 20, 24, 18)
@@ -131,21 +134,22 @@ class SettingsDialog(QDialog):
         right.addWidget(self.stack, 1)
         self.pages.currentRowChanged.connect(self.stack.setCurrentIndex)
         # page 1: USB audio
-        page, body = self._page("USB audio", WHY + " Choose what the pedal should do about that.")
+        page, body = self._page(tr("USB audio"), WHY + " " + tr("Choose what the pedal should do about that."))
         self.picker = ModePicker(mode)
         body.addWidget(self.picker)
         body.addStretch(1)
         self.stack.addWidget(page)
         # page 2: Advanced
-        page, body = self._page("Advanced", "How much effect load the pedal accepts. 100% is the recommended limit. Change this only if you have a "
-                                            "reason: a limit that is too high makes the sound crackle or the screen slow, so 100% is the most you can set.")
+        page, body = self._page(tr("Advanced"), tr(
+            "How much effect load the pedal accepts. 100% is the recommended limit. Change this only if you have a "
+            "reason: a limit that is too high makes the sound crackle or the screen slow, so 100% is the most you can set."))
         rec_usb = round(100 * self.default_limits[1] / ref)
         usb_pct = round(100 * limits[1] / ref)
-        self.normal = LimitCard("Normal limit", "How full a preset may get when the pedal is on its own.",
+        self.normal = LimitCard(tr("Normal limit"), tr("How full a preset may get when the pedal is on its own."),
                                 60, 100, min(100, round(100 * limits[0] / ref)), 100, ref, "")
-        self.usb = LimitCard("Limit while the computer plays sound through the pedal",
-                             "Effects past this line switch off while USB audio plays, and come back when it stops. Never above the normal limit. "
-                             "Only used in Auto mode.", 20, 100, min(usb_pct, 100), rec_usb, ref, "")
+        self.usb = LimitCard(tr("Limit while the computer plays sound through the pedal"),
+                             tr("Effects past this line switch off while USB audio plays, and come back when it stops. Never above the normal "
+                                "limit. Only used in Auto mode."), 20, 100, min(usb_pct, 100), rec_usb, ref, "")
         self.normal.slider.valueChanged.connect(self._clamp)
         self.usb.slider.valueChanged.connect(self._warn)
         body.addWidget(self.normal)
@@ -159,10 +163,10 @@ class SettingsDialog(QDialog):
         self._clamp()
         foot = QHBoxLayout()
         foot.addStretch(1)
-        cancel = QPushButton("Cancel")
+        cancel = QPushButton(tr("Cancel"))
         cancel.clicked.connect(self.reject)
         foot.addWidget(cancel)
-        save = QPushButton("Save")
+        save = QPushButton(tr("Save"))
         save.setProperty("primary", True)
         save.clicked.connect(self.accept)
         foot.addWidget(save)
@@ -191,9 +195,10 @@ class SettingsDialog(QDialog):
 
     def _warn(self):
         rec = self.usb.rec
-        self.warning.setText(f"Above the recommended: with {self.usb.slider.value()}% the sound can crackle while USB audio plays. "
-                             f"The recommended limit is {rec}%." if self.usb.slider.value() > rec else
-                             f"Below the recommended: {self.normal.slider.value()}% leaves less room for effects."
+        self.warning.setText(tr("Above the recommended: with {percent}% the sound can crackle while USB audio plays. "
+                                "The recommended limit is {recommended}%.", percent=self.usb.slider.value(), recommended=rec)
+                             if self.usb.slider.value() > rec else
+                             tr("Below the recommended: {percent}% leaves less room for effects.", percent=self.normal.slider.value())
                              if self.normal.slider.value() < 100 else "")
 
     def mode(self) -> str:
@@ -212,19 +217,19 @@ class FirstRunDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Welcome")
+        self.setWindowTitle(tr("Welcome"))
         self.resize(640, 500)
         body = QVBoxLayout(self)
         body.setContentsMargins(30, 26, 30, 22)
         body.setSpacing(10)
-        step = QLabel("FIRST TIME SETUP")
+        step = QLabel(tr("FIRST TIME SETUP"))
         step.setProperty("role", "caps")
         body.addWidget(step)
-        title = QLabel("Your pedal can also be your computer's sound card")
+        title = QLabel(tr("Your pedal can also be your computer's sound card"))
         title.setProperty("role", "h2")
         title.setWordWrap(True)
         body.addWidget(title)
-        sub = QLabel(WHY + " Choose what it should do about that.")
+        sub = QLabel(WHY + " " + tr("Choose what it should do about that."))
         sub.setProperty("role", "small")
         sub.setWordWrap(True)
         body.addWidget(sub)
@@ -232,11 +237,11 @@ class FirstRunDialog(QDialog):
         body.addWidget(self.picker)
         body.addStretch(1)
         foot = QHBoxLayout()
-        note = QLabel("You can change this any time with the ⚙ button.")
+        note = QLabel(tr("You can change this any time with the ⚙ button."))
         note.setProperty("role", "small")
         foot.addWidget(note)
         foot.addStretch(1)
-        go = QPushButton("Continue")
+        go = QPushButton(tr("Continue"))
         go.setProperty("primary", True)
         go.clicked.connect(self.accept)
         foot.addWidget(go)

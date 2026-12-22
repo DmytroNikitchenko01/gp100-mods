@@ -9,11 +9,19 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel
 
+from gp100mods.i18n import tr
+
 from .editor_widgets import Switch
 from .theme import C
 from .widgets import Card, NoWheelSlider, app_settings, label
+from .workers import tr_foreign
 
 VOLUME = "editor/computer_volume"
+# What gp100mods.listen says with something of its own in it (it speaks English only); its other texts are looked up as they are
+FROM_LISTEN = (
+    "The pedal does not send its sound. Is its USB sound card switched off in the Editor's settings? ({reason})",
+    "The computer's sound output does not work: {reason}.", "{name} has none of the sample formats this program knows",
+)
 
 
 class ComputerSound(QObject):
@@ -83,7 +91,7 @@ class ComputerSound(QObject):
             except ValueError:
                 continue
             if "error" in line:
-                self.error = line["error"]
+                self.error = tr_foreign(line["error"], FROM_LISTEN)
             else:
                 self.state = line
             self.changed.emit()
@@ -93,15 +101,15 @@ class ComputerSound(QObject):
             return                                           # stopped by us
         self._read(p)
         self.process, self.state = None, {}
-        self.error = self.error or "The sound on this computer stopped."
+        self.error = self.error or tr("The sound on this computer stopped.")
         p.deleteLater()
         self.changed.emit()
 
 
 class ComputerCard(Card):
-    WHAT = "Hear the guitar with its effects on this computer's own headphones or speakers."
-    NOT_HERE = ("Works on Linux only so far. On Windows: Sound settings > More sound settings > Recording > the pedal > Properties > "
-                "Listen to this device.")
+    WHAT = tr("Hear the guitar with its effects on this computer's own headphones or speakers.")
+    NOT_HERE = tr("Works on Linux only so far. On Windows: Sound settings > More sound settings > Recording > the pedal > Properties > "
+                  "Listen to this device.")
 
     def __init__(self, sound: ComputerSound):
         super().__init__()
@@ -109,13 +117,13 @@ class ComputerCard(Card):
         self.layout().setContentsMargins(14, 12, 14, 12)
         row = QHBoxLayout()
         row.setSpacing(10)
-        title = QLabel("THIS COMPUTER")
+        title = QLabel(tr("THIS COMPUTER"))
         title.setObjectName("cardTitle")
         row.addWidget(title)
         self.switch = Switch()
-        self.switch.setAccessibleName("Play on this computer")
-        self.switch.setToolTip("Plays what the pedal records over USB. For the sound with effects, both recording sides on the pedal must be "
-                               "Effect (Global > USB Audio)")
+        self.switch.setAccessibleName(tr("Play on this computer"))
+        self.switch.setToolTip(tr("Plays what the pedal records over USB. For the sound with effects, both recording sides on the pedal must be "
+                                  "Effect (Global > USB Audio)"))
         self.switch.clicked.connect(lambda on: sound.start() if on else sound.stop())
         row.addWidget(self.switch)
         self.text = label("", role="small")
@@ -123,11 +131,11 @@ class ComputerCard(Card):
         self.slider = NoWheelSlider(Qt.Horizontal)
         self.slider.setRange(0, 100)
         self.slider.setFixedWidth(170)
-        self.slider.setAccessibleName("Volume on this computer")
-        self.slider.setToolTip("Volume on this computer only")
+        self.slider.setAccessibleName(tr("Volume on this computer"))
+        self.slider.setToolTip(tr("Volume on this computer only"))
         self.slider.setValue(sound.volume)
         self.slider.valueChanged.connect(sound.set_volume)
-        row.addWidget(label("Volume", role="small", wrap=False))
+        row.addWidget(label(tr("Volume"), role="small", wrap=False))
         row.addWidget(self.slider)
         self.body.addLayout(row)
         self.setEnabled(sound.POSSIBLE)
@@ -145,8 +153,8 @@ class ComputerCard(Card):
         elif not s.on:
             text = self.WHAT
         elif not s.state:
-            text = "Starting…"
+            text = tr("Starting…")
         else:
-            text = f"Plays, about {round(s.state['delay_ms'])} ms behind the pedal."
+            text = tr("Plays, about {ms} ms behind the pedal.", ms=round(s.state["delay_ms"]))
         self.text.setText(text)
         self.text.setStyleSheet(f"color:{C['danger']}" if bad else "")

@@ -10,6 +10,8 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
+from gp100mods.i18n import tr
+
 RECORD_BYTES = 0x30E
 EMPTY_NAME = "Empty"                # what the pedal calls a slot nobody has used, and what a deleted preset leaves behind
 NATIVE_MAGIC_AT = 0x308
@@ -130,12 +132,12 @@ class Catalog:
         """One or two sentences: what the effect is modelled on, and its name before 0.11.0."""
         text = []
         if effect.described:
-            text.append(f"Modelled on: {effect.gear}, as far as Valeton's description tells.")
+            text.append(tr("Modelled on: {gear}, as far as Valeton's description tells.", gear=effect.gear))
         elif effect.gear:
-            text.append(f"Modelled on: {effect.gear}.")
+            text.append(tr("Modelled on: {gear}.", gear=effect.gear))
         if effect.old_name:
             own = (effect.family, effect.index) in {(e.family, e.index) for e in self.og_effects()}
-            text.append(f"{'Its old name' if own else 'Valeton calls it'}: {effect.old_name}.")
+            text.append(tr("Its old name: {name}.", name=effect.old_name) if own else tr("Valeton calls it: {name}.", name=effect.old_name))
         return " ".join(text)
 
     def matches(self, effect, query: str) -> bool:
@@ -244,20 +246,20 @@ def read_chain(record) -> list:
     if version == CHAIN_FIXED and count <= FIXED_BLOCKS:
         for block_id in record[PACKED_START:PACKED_START + count]:
             if block_id >= FIXED_BLOCKS:
-                raise ValueError("unsupported chain")
+                raise ValueError(tr("unsupported chain"))
             o = BLOCK_START + BLOCK_SIZE * block_id
             flags, algorithm_id = record[o + 1], struct.unpack_from("<I", record, o + 4)[0]
             blocks.append(Block(block_id, record[o] - 1, algorithm_id, bool(flags & 1),
                                 list(struct.unpack_from("<15f", record, o + 8)), None, flags >> 1))
         return blocks
     if version != CHAIN_PACKED or count > MAX_BLOCKS:
-        raise ValueError("unsupported chain")
+        raise ValueError(tr("unsupported chain"))
     o = PACKED_START
     for _ in range(count):
         flags, kind, group, low = record[o:o + 4]
         n = kind >> 4
         if not kind & 15 or o + 4 + 2 * n > CHAIN_END:
-            raise ValueError("unsupported chain")
+            raise ValueError(tr("unsupported chain"))
         # the pedal counts in binary32: the nearest one to the decimal, as in the firmware
         values = struct.unpack(f"<{n}f", struct.pack(f"<{n}f", *((v - PACKED_ZERO) / 10 for v in struct.unpack_from(f"<{n}H", record, o + 4))))
         blocks.append(Block(flags & 31, (kind & 15) - 1,
@@ -265,7 +267,7 @@ def read_chain(record) -> list:
                             bool(flags & 32), list(values) + [0.0] * (PARAMS_PER_BLOCK - n), None, flags >> 6))
         o += 4 + 2 * n
     if len({b.id for b in blocks}) != count:
-        raise ValueError("unsupported chain")
+        raise ValueError(tr("unsupported chain"))
     return blocks
 
 
@@ -332,9 +334,9 @@ class NotNative(ValueError):
 def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
     cat = cat or catalog()
     if len(record) != RECORD_BYTES:
-        raise ValueError("a preset record is 782 bytes")
+        raise ValueError(tr("a preset record is 782 bytes"))
     if record[NATIVE_MAGIC_AT:NATIVE_MAGIC_AT + 2] != b"OG":
-        raise NotNative("This preset is not an OpenGP100 patch.")
+        raise NotNative(tr("This preset is not an OpenGP100 patch."))
     blocks = read_chain(record)
     patch = Patch(record[2:14].split(b"\0")[0].decode("ascii", "replace"), *struct.unpack_from("<HH", record, 0x272))
     for block in blocks:

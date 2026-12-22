@@ -10,6 +10,8 @@ from PySide6.QtGui import QColor, QDoubleValidator, QDrag, QFont, QFontMetrics, 
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QMenu, QScrollArea, QVBoxLayout, QWidget)
 
+from gp100mods.i18n import tr
+
 from .theme import C
 from .widgets import NoWheelComboBox
 
@@ -90,7 +92,7 @@ class Control(QWidget):
     # -- menu
     def _menu(self) -> QMenu:
         menu = QMenu(self)
-        menu.addAction(f"Reset to {self.text(self.default)}", lambda: self._user_set(self.default))
+        menu.addAction(tr("Reset to {value}", value=self.text(self.default)), lambda: self._user_set(self.default))
         return menu
 
     def contextMenuEvent(self, e):
@@ -98,9 +100,9 @@ class Control(QWidget):
         if self.exp_state is not None:
             menu.addSeparator()
             if self.exp_state:
-                menu.addAction("Remove expression pedal link", lambda: self.expressionToggled.emit(False))
+                menu.addAction(tr("Remove expression pedal link"), lambda: self.expressionToggled.emit(False))
             else:
-                menu.addAction("Control with expression pedal", lambda: self.expressionToggled.emit(True))
+                menu.addAction(tr("Control with expression pedal"), lambda: self.expressionToggled.emit(True))
         menu.exec(e.globalPos())
 
     # -- drawing
@@ -123,7 +125,7 @@ class Knob(Control):
         self._drag = None
         self._edit = None
         self.setCursor(Qt.SizeVerCursor)
-        self.setToolTip("Drag up/down (Shift = fine)  ·  scroll  ·  double-click to type  ·  right-click to reset")
+        self.setToolTip(tr("Drag up/down (Shift = fine)  ·  scroll  ·  double-click to type  ·  right-click to reset"))
 
     # -- mouse / keyboard
     def mousePressEvent(self, e):
@@ -150,7 +152,7 @@ class Knob(Control):
 
     def _menu(self) -> QMenu:
         menu = super()._menu()
-        menu.addAction("Type a value…", self.start_typing)
+        menu.addAction(tr("Type a value…"), self.start_typing)
         return menu
 
     def wheelEvent(self, e):
@@ -233,10 +235,10 @@ class Knob(Control):
             p.drawArc(track, 225 * 16, int(-270 * frac * 16))
         cap = QRectF(cx - 33, cy - 33, 66, 66)
         shade = QLinearGradient(cap.topLeft(), cap.bottomLeft())
-        shade.setColorAt(0, QColor("#303645"))
-        shade.setColorAt(1, QColor("#161920"))
+        shade.setColorAt(0, QColor(C["knob_top"]))
+        shade.setColorAt(1, QColor(C["knob_bottom"]))
         p.setBrush(shade)
-        p.setPen(QPen(accent if self.hasFocus() else QColor("#3a4152"), 1.5))
+        p.setPen(QPen(accent if self.hasFocus() else QColor(C["knob_edge"]), 1.5))
         p.drawEllipse(cap)
         angle = math.radians(225 - 270 * frac)
         dx, dy = math.cos(angle), -math.sin(angle)
@@ -279,7 +281,7 @@ class SwitchControl(ChoiceControl):
     def __init__(self, name: str, choices: tuple, minimum: float, default: float):
         super().__init__(name, choices, minimum, default)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Click to switch  ·  right-click for more")
+        self.setToolTip(tr("Click to switch  ·  right-click for more"))
 
     def flip(self):
         self._user_set(self.min if self.index() else self.max)
@@ -308,7 +310,7 @@ class SwitchControl(ChoiceControl):
         p.setRenderHint(QPainter.Antialiasing)
         on = bool(self.index())
         p.setPen(QPen(QColor(C["text"]), 1) if self.hasFocus() else Qt.NoPen)
-        p.setBrush(QColor(C["accent"] if on else "#5a5d66"))
+        p.setBrush(QColor(C["accent"] if on else C["led_off"]))
         p.drawRoundedRect(QRectF(22, 30, 68, 34), 17, 17)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("white"))
@@ -325,7 +327,7 @@ class ButtonsControl(ChoiceControl):
     def __init__(self, name: str, choices: tuple, minimum: float, default: float):
         super().__init__(name, choices, minimum, default)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Click a choice  ·  right-click for more")
+        self.setToolTip(tr("Click a choice  ·  right-click for more"))
 
     def button_rect(self, i: int) -> QRectF:
         return QRectF(10, 19 + 30 * i, 92, 28)
@@ -404,7 +406,7 @@ class Switch(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(C["ok"] if self.isChecked() else "#5a5d66"))
+        p.setBrush(QColor(C["ok"] if self.isChecked() else C["led_off"]))
         p.drawRoundedRect(self.rect(), 9, 9)
         p.setBrush(QColor("white"))
         x = self.width() - 16 if self.isChecked() else 2
@@ -414,7 +416,7 @@ class Switch(QAbstractButton):
 MIME = "application/x-gp100-block"
 
 # what switches an effect on and off (model.FS_*): the short name, and the tags drawn on its tile
-FOOTSWITCH_NAMES = ("None", "−", "+", "Both", "Toe")
+FOOTSWITCH_NAMES = (tr("None"), "−", "+", tr("Both"), tr("Toe"))
 FOOTSWITCH_TAGS = ((), ("−",), ("+",), ("−", "+"), ("TOE",))
 
 
@@ -434,7 +436,7 @@ def _footswitch_tags(p: QPainter, value: int):
 
 class FootswitchLine(QWidget):
     """What each footswitch switches, in one line under the chain; long lists are shortened (the tooltip has all of it)."""
-    EMPTY = "No effect is assigned to a footswitch."
+    EMPTY = tr("No effect is assigned to a footswitch.")
     CHIP_GAP, GROUP_GAP = 6, 18
 
     def __init__(self):
@@ -496,10 +498,10 @@ class Tile(QWidget):
     W, H, MIN_W = 112, 134, 64
 
     def __init__(self, family: str, name: str, enabled: bool, selected: bool, picture=None, position: int = 0, exp: bool = False,
-                 color: str = C["muted"], footswitch: int = 0):
+                 color: str = "", footswitch: int = 0):
         super().__init__()
         self.family, self.name, self.selected, self.picture, self.position, self.exp = family, name, selected, picture, position, exp
-        self.color, self.footswitch = color, footswitch
+        self.color, self.footswitch = color or C["muted"], footswitch
         self.usb_off = False       # the pedal switched this block off because USB audio streams
         self._press = None
         self.setMinimumSize(self.MIN_W, self.H)
@@ -508,11 +510,11 @@ class Tile(QWidget):
         # one stop for the Tab key in the whole chain, the arrow keys do the rest
         self.setFocusPolicy(Qt.StrongFocus if selected else Qt.ClickFocus)
         self.setAccessibleName(f"{family}: {name}")
-        on_switch = f"\nFootswitch: {FOOTSWITCH_NAMES[footswitch]}" if 0 < footswitch < len(FOOTSWITCH_NAMES) else ""
-        self.setToolTip(f"{family}: {name}{on_switch}\nClick to edit  ·  drag to move  ·  right-click for more")
+        on_switch = "\n" + tr("Footswitch: {name}", name=FOOTSWITCH_NAMES[footswitch]) if 0 < footswitch < len(FOOTSWITCH_NAMES) else ""
+        self.setToolTip(f"{family}: {name}{on_switch}\n" + tr("Click to edit  ·  drag to move  ·  right-click for more"))
         self.switch = Switch()
         self.switch.setFocusPolicy(Qt.NoFocus)                  # the tile takes the keys: Space switches it
-        self.switch.setAccessibleName(f"{name} on")
+        self.switch.setAccessibleName(tr("{name} on", name=name))
         self.switch.setParent(self)
         self.switch.setChecked(enabled)
         self.switch.toggled.connect(self.toggled)
@@ -622,7 +624,7 @@ class Tile(QWidget):
             f = QFont(self.font()); f.setPixelSize(11); f.setBold(True)
             p.setFont(f)
             p.setPen(warn)
-            p.drawText(QRectF(2, 40, self.width() - 4, 18), Qt.AlignCenter, "USB: off")
+            p.drawText(QRectF(2, 40, self.width() - 4, 18), Qt.AlignCenter, tr("USB: off"))
         if self.hasFocus():
             focus_ring(p, box, 10)
 
@@ -636,9 +638,9 @@ class AddTile(QWidget):
         self.setFixedSize(44, Tile.H)
         self.setEnabled(enabled)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Add an effect")
+        self.setToolTip(tr("Add an effect"))
         self.setFocusPolicy(Qt.TabFocus)
-        self.setAccessibleName("Add an effect")
+        self.setAccessibleName(tr("Add an effect"))
 
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
@@ -665,7 +667,7 @@ class AddTile(QWidget):
         p.drawLine(int(cx - 9), int(cy), int(cx + 9), int(cy))
         p.drawLine(int(cx), int(cy - 9), int(cx), int(cy + 9))
         f = QFont(self.font()); f.setPointSize(9); p.setFont(f)
-        p.drawText(QRectF(0, cy + 14, self.width(), 20), Qt.AlignCenter, "Add")
+        p.drawText(QRectF(0, cy + 14, self.width(), 20), Qt.AlignCenter, tr("Add ").strip())      # a key of its own: this tile is narrow
         if self.hasFocus():
             focus_ring(p, QRectF(1, 1, self.width() - 2, self.height() - 2), 8)
 

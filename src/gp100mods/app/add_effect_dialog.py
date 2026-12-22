@@ -7,14 +7,17 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QVBoxLayout)
 
+from gp100mods.i18n import tr
+
 from . import effect_icons
 from .power import usage_pixmap
 from .theme import C
 from .widgets import NoWheelComboBox, app_settings, label
 
-ALL, FAVORITES = "All effects", "Favorites"
+ALL, FAVORITES = "All effects", "Favorites"        # the names in the settings; the screen shows TITLES
+TITLES = {ALL: tr("All effects"), FAVORITES: "★ " + tr("Favorites")}
 BY_GROUP, BY_NAME, LIGHT_FIRST, HEAVY_FIRST = range(4)
-SORTS = ("By group", "By name", "Least power first", "Most power first")
+SORTS = (tr("By group"), tr("By name"), tr("Least power first"), tr("Most power first"))
 
 
 def _dimmed(picture: QPixmap) -> QPixmap:
@@ -39,33 +42,33 @@ class AddEffectDialog(QDialog):
         self.favorites = {tuple(map(int, k.split(":"))) for k in self._saved("favorites", "").split() if k.count(":") == 1}
         self.choice = None                       # (family, algorithm index)
         self.group_before_search = None
-        title = "Change effect" if current else "Add effect"
+        title = tr("Change effect") if current else tr("Add effect")
         self.setWindowTitle(title)
         self.setMinimumSize(860, 620)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 18, 20, 18)
         outer.setSpacing(12)
         outer.addWidget(label(title, role="h2"))
-        free = f"{max(0, catalog.percent(self.free))} % of the pedal's power is free."
+        free = tr("{percent} % of the pedal's power is free.", percent=max(0, catalog.percent(self.free)))
         outer.addWidget(label(f"{position_text} {free}".strip(), role="small"))
 
         tools = QHBoxLayout()
         tools.setSpacing(12)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search: Marshall, TS808, chorus ... or Valeton's name")
-        self.search.setAccessibleName("Search effects")
+        self.search.setPlaceholderText(tr("Search: Marshall, TS808, chorus ... or Valeton's name"))
+        self.search.setAccessibleName(tr("Search effects"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._searched)
         self.search.installEventFilter(self)
         tools.addWidget(self.search, 1)
         self.sort = NoWheelComboBox()
-        self.sort.setAccessibleName("Order")
+        self.sort.setAccessibleName(tr("Order"))
         self.sort.addItems(SORTS)
         self.sort.setCurrentIndex(min(max(int(self._saved("sort", 0)), 0), len(SORTS) - 1))
         self.sort.currentIndexChanged.connect(lambda i: (self.settings.setValue("effects/sort", i), self._fill()))
         tools.addWidget(self.sort)
-        self.fits = QCheckBox("Only what still fits")
-        self.fits.setToolTip("Hide the effects that need more power than the pedal has left")
+        self.fits = QCheckBox(tr("Only what still fits"))
+        self.fits.setToolTip(tr("Hide the effects that need more power than the pedal has left"))
         self.fits.setChecked(str(self._saved("fits", "false")).lower() == "true")
         self.fits.toggled.connect(lambda on: (self.settings.setValue("effects/fits", on), self._show_groups(), self._fill()))
         tools.addWidget(self.fits)
@@ -73,12 +76,12 @@ class AddEffectDialog(QDialog):
 
         row = QHBoxLayout()
         self.groups = QListWidget()
-        self.groups.setAccessibleName("Groups")
+        self.groups.setAccessibleName(tr("Groups"))
         self.groups.setFixedWidth(200)
         self.groups.setIconSize(QSize(27, 25))
         self.groups.setStyleSheet("QListWidget::item { padding: 3px 8px; }")          # all of them without a scroll bar
         self.effects = QListWidget()
-        self.effects.setAccessibleName("Effects")
+        self.effects.setAccessibleName(tr("Effects"))
         self.effects.setIconSize(QSize(104, 84))
         self.effects.setViewMode(QListWidget.IconMode)
         self.effects.setMovement(QListWidget.Static)
@@ -115,7 +118,7 @@ class AddEffectDialog(QDialog):
         self.info.setMinimumHeight(self.info.fontMetrics().lineSpacing() * 3 + 4)       # no jump when a text is longer
         foot.addWidget(self.info, 1)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
-        self.add_btn = self.buttons.addButton("Change" if current else "Add", QDialogButtonBox.AcceptRole)
+        self.add_btn = self.buttons.addButton(tr("Change") if current else tr("Add"), QDialogButtonBox.AcceptRole)
         self.add_btn.setProperty("primary", True)
         self.buttons.accepted.connect(self._accept)
         self.buttons.rejected.connect(self.reject)
@@ -189,7 +192,7 @@ class AddEffectDialog(QDialog):
             item = self.groups.item(i)
             name = item.data(Qt.UserRole)
             n = len(self._listed(name))
-            item.setText(f"{'★ ' if name == FAVORITES else ''}{name}  ({n})")
+            item.setText(f"{TITLES.get(name, name)}  ({n})")
             item.setForeground(self.palette().text() if n else Qt.darkGray)
 
     def _fill(self):
@@ -216,11 +219,12 @@ class AddEffectDialog(QDialog):
 
     def _why_nothing(self) -> str:
         if self.search.text().strip():
-            hidden = "" if not self.fits.isChecked() else " Effects that do not fit are hidden."
-            return f"No effect is called “{self.search.text().strip()}”.{hidden}"
+            query = self.search.text().strip()
+            return (tr("No effect is called “{name}”. Effects that do not fit are hidden.", name=query) if self.fits.isChecked()
+                    else tr("No effect is called “{name}”.", name=query))
         if self._group() == FAVORITES and not self.favorites:
-            return "No favorites yet. Choose an effect and press ☆ Favorite."
-        return "Nothing here fits into the power the pedal has left."
+            return tr("No favorites yet. Choose an effect and press ☆ Favorite.")
+        return tr("Nothing here fits into the power the pedal has left.")
 
     # ---------------------------------------------------------------- the chosen effect
     def _chosen(self):
@@ -235,8 +239,8 @@ class AddEffectDialog(QDialog):
             self.info.setText("")
             return
         starred = (e.family, e.index) in self.favorites
-        self.star.setText("★ Favorite" if starred else "☆ Favorite")
-        self.star.setToolTip("Remove it from the favorites" if starred else "Put it into the group Favorites")
+        self.star.setText(tr("★ Favorite") if starred else tr("☆ Favorite"))
+        self.star.setToolTip(tr("Remove it from the favorites") if starred else tr("Put it into the group Favorites"))
         text = f"<b>{self.cat.label(e)}</b><br>{self.cat.about(e)}"
         if self._need(e) > self.free:
             text += f" <span style='color:{C['accent']}'>{self._too_much(e)}</span>"
@@ -244,9 +248,9 @@ class AddEffectDialog(QDialog):
 
     def _too_much(self, e) -> str:
         if e.name == "NAM" and any(x is not None and x.name == "NAM" for x in self.chain):
-            return "The pedal can run only one NAM at a time."
-        return (f"It needs {self.cat.percent(self._need(e))} % of the pedal's power, {max(0, self.cat.percent(self.free))} % is free. "
-                "Remove an effect first, or change one for a lighter one.")
+            return tr("The pedal can run only one NAM at a time.")
+        return tr("It needs {need} % of the pedal's power, {free} % is free. Remove an effect first, or change one for a lighter one.",
+                  need=self.cat.percent(self._need(e)), free=max(0, self.cat.percent(self.free)))
 
     def _toggle_favorite(self):
         e = self._chosen()

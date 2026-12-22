@@ -14,54 +14,63 @@ from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, Q
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from gp100mods import pedal
+from gp100mods.i18n import tr
 from gp100mods.pedal import portable
 
 from .look import Dot, FoldCard, Step, ToggleRow
 from .theme import C
 from .widgets import Card, ask_save_path, label
-from .workers import Job
+from .workers import Job, tr_foreign
 
 PACKETS = re.compile(r"^(.*): (\d+)/(\d+) packets$")
 ERROR_NUMBER = re.compile(r"^\[Errno \d+\] ")
-BACKUP_FILTER = "OpenGP100 user-data backup (*.ogpbackup)"
-MANUAL_RECOVERY = ("Unplug the power adapter (keep USB connected), then hold BOTH footswitches and the PARA knob while you "
-                   "plug the power back in.")
-UNSAVED = ("The pedal has preset changes that are not saved. Open the Editor tab and click Save or Discard, then try again.")
+BACKUP_FILTER = tr("OpenGP100 user-data backup") + " (*.ogpbackup)"
+MANUAL_RECOVERY = tr("Unplug the power adapter (keep USB connected), then hold BOTH footswitches and the PARA knob while you "
+                     "plug the power back in.")
+UNSAVED = tr("The pedal has preset changes that are not saved. Open the Editor tab and click Save or Discard, then try again.")
 # Errors from the updater that say it in words that do not fit this app: (text in the error, what to say instead)
 REPLACED = (
     ("Save or discard preset edits", UNSAVED),
-    ("Save or discard edits", "The pedal is busy, or it has preset changes that are not saved. Open the Editor tab and click Save or "
-                              "Discard, then try again."),
-    ("Pedal disconnected", "The pedal was disconnected. Check the USB cable and the power, then try again. A pedal in recovery mode "
-                           "keeps waiting for the install."),
+    ("Save or discard edits", tr("The pedal is busy, or it has preset changes that are not saved. Open the Editor tab and click Save or "
+                                 "Discard, then try again.")),
+    ("Pedal disconnected", tr("The pedal was disconnected. Check the USB cable and the power, then try again. A pedal in recovery mode "
+                              "keeps waiting for the install.")),
 )
 # Errors from the updater that need to be told what to do about them in this app: (text in the error, what to do)
 HINTS = (
-    ("No backup response", "OpenGP100 0.3.2 and older cannot do this. For an update: put the pedal in recovery mode by hand. "
-                           + MANUAL_RECOVERY + " Then install again."),
-    ("could not export its device record", "Put the pedal in recovery mode by hand. " + MANUAL_RECOVERY
-     + " Then install again."),
+    ("No backup response", tr("OpenGP100 0.3.2 and older cannot do this. For an update: put the pedal in recovery mode by hand. "
+                              "{how} Then install again.", how=MANUAL_RECOVERY)),
+    ("could not export its device record", tr("Put the pedal in recovery mode by hand. {how} Then install again.", how=MANUAL_RECOVERY)),
+)
+# What the updater says with something of its own in it. It speaks English only; its other texts are looked up as they are.
+FROM_UPDATER = (
+    "Application: {done}/{total} packets", "Factory cabinets: {done}/{total} packets", "Factory presets: {done}/{total} packets",
+    "GP-100 at {port} ({product}, USB {pid})", "Saved user data to {path}", "Saved current user data to {path}",
+    "Saved user-data migration backup to {path}", "recovery rejected command {number}", "unrecognized firmware product {product}",
+    "Choose the original Valeton v2.1 package {file}.", "Restore readback differs. The original data is saved in {path}.",
+    "User-data schema {number} is unsupported by this updater.", "Backup entry {name} exceeds its size limit.",
+    "unexpected v2.1 section {number} layout",
 )
 
 
 # What the updater writes in its log when a part of the work begins: (start of the line, what to call it)
-PREPARE = ("", "preparing")
-INSTALL_STAGES = (PREPARE, ("Waiting for Valeton recovery", "restarting the pedal"), ("Application:", "sending the firmware"),
-                  ("Factory cabinets:", "sending the cabinets"), ("Device record restored", "starting the new firmware"))
-VALETON_STAGES = (PREPARE, ("Restarting the pedal into Valeton recovery", "restarting the pedal"),
-                  ("Application:", "sending the firmware"), ("Factory cabinets:", "sending the cabinets"),
-                  ("Factory presets:", "sending the presets"), ("Device record restored", "starting Valeton's firmware"))
+PREPARE = ("", tr("preparing"))
+INSTALL_STAGES = (PREPARE, ("Waiting for Valeton recovery", tr("restarting the pedal")), ("Application:", tr("sending the firmware")),
+                  ("Factory cabinets:", tr("sending the cabinets")), ("Device record restored", tr("starting the new firmware")))
+VALETON_STAGES = (PREPARE, ("Restarting the pedal into Valeton recovery", tr("restarting the pedal")),
+                  ("Application:", tr("sending the firmware")), ("Factory cabinets:", tr("sending the cabinets")),
+                  ("Factory presets:", tr("sending the presets")), ("Device record restored", tr("starting Valeton's firmware")))
 
 
 def explain(message: str) -> str:
     message = ERROR_NUMBER.sub("", message)
     for text, better in REPLACED:
-        if text in message:
+        if text in message or tr(text) in message:
             return better
     for text, hint in HINTS:
         if text in message:
-            return f"{message}\n\n{hint}"
-    return message
+            return f"{tr_foreign(message, FROM_UPDATER)}\n\n{hint}"
+    return tr_foreign(message, FROM_UPDATER)
 
 
 class UpdatePage(QWidget):
@@ -94,8 +103,8 @@ class UpdatePage(QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         outer.addWidget(scroll)
 
-        lv.addWidget(label("Update pedal", role="h1"))
-        lv.addWidget(label("Close the official GP-100 app and other MIDI software first.", muted=True))
+        lv.addWidget(label(tr("Update pedal"), role="h1"))
+        lv.addWidget(label(tr("Close the official GP-100 app and other MIDI software first."), muted=True))
 
         c = Card()
         row = QHBoxLayout()
@@ -104,7 +113,7 @@ class UpdatePage(QWidget):
         row.addWidget(self.dot, 0, Qt.AlignVCenter)
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        self.status = label("Looking for the pedal…", role="h2")
+        self.status = label(tr("Looking for the pedal…"), role="h2")
         texts.addWidget(self.status)
         self.status_note = label("", role="small")
         texts.addWidget(self.status_note)
@@ -112,29 +121,29 @@ class UpdatePage(QWidget):
         c.body.addLayout(row)
         lv.addWidget(c)
 
-        c = Card("Install OpenGP100")
+        c = Card(tr("Install OpenGP100"))
         c.body.setSpacing(16)
-        self.step_connect = Step(1, "Connect the pedal by USB")
+        self.step_connect = Step(1, tr("Connect the pedal by USB"))
         c.body.addWidget(self.step_connect)
-        self.step_recovery = Step(2, "Put the pedal in recovery mode")       # only for a pedal that cannot do it by itself
-        self.step_recovery.body.addWidget(label(MANUAL_RECOVERY + " The card above then shows recovery mode.", role="small"))
+        self.step_recovery = Step(2, tr("Put the pedal in recovery mode"))       # only for a pedal that cannot do it by itself
+        self.step_recovery.body.addWidget(label(tr("{how} The card above then shows recovery mode.", how=MANUAL_RECOVERY), role="small"))
         self.step_recovery.hide()
         c.body.addWidget(self.step_recovery)
-        self.step_file = Step(2, "Choose a firmware file")
+        self.step_file = Step(2, tr("Choose a firmware file"))
         row = QHBoxLayout()
         self.package = QLineEdit()
-        self.package.setPlaceholderText("Made on the OpenGP100 tab (.bin, 0.3.3 or newer)")
+        self.package.setPlaceholderText(tr("Made on the OpenGP100 tab (.bin, 0.3.3 or newer)"))
         self.package.textChanged.connect(self._update_buttons)
-        self.browse_btn = QPushButton("Choose file…")
+        self.browse_btn = QPushButton(tr("Choose file…"))
         self.browse_btn.clicked.connect(self.pick_package)
         row.addWidget(self.package, 1)
         row.addWidget(self.browse_btn)
         self.step_file.body.addLayout(row)
         c.body.addWidget(self.step_file)
-        self.step_install = Step(3, "Install")
-        self.step_install.body.addWidget(label("Presets and settings on the pedal are kept.", role="small"))
-        self.erase = ToggleRow("Erase all user data after updating", "")
-        self.install_btn = QPushButton("Install on pedal")
+        self.step_install = Step(3, tr("Install"))
+        self.step_install.body.addWidget(label(tr("Presets and settings on the pedal are kept."), role="small"))
+        self.erase = ToggleRow(tr("Erase all user data after updating"), "")
+        self.install_btn = QPushButton(tr("Install on pedal"))
         self.install_btn.setProperty("primary", True)
         self.install_btn.clicked.connect(self.install)
         self.step_install.body.addWidget(self.erase)
@@ -142,8 +151,8 @@ class UpdatePage(QWidget):
         c.body.addWidget(self.step_install)
         lv.addWidget(c)
 
-        self.progress_card = Card("Progress")
-        self.step = label("Nothing running.", role="h2")
+        self.progress_card = Card(tr("Progress"))
+        self.step = label(tr("Nothing running."), role="h2")
         self.progress_card.body.addWidget(self.step)
         self.stage = label("", role="strong")
         self.progress_card.body.addWidget(self.stage)
@@ -158,34 +167,34 @@ class UpdatePage(QWidget):
         self.progress_card.hide()
         lv.addWidget(self.progress_card)
 
-        c = Card("Back up your OpenGP100 data")
+        c = Card(tr("Back up your OpenGP100 data"))
         row = QHBoxLayout()
-        row.addWidget(self._two_lines("Back up and restore", "Presets, settings, user cabinets and amps. Needs 0.3.3 or newer; "
-                                      "save preset edits first."), 1)
-        self.backup_btn = QPushButton("Back up…")
+        row.addWidget(self._two_lines(tr("Back up and restore"), tr("Presets, settings, user cabinets and amps. Needs 0.3.3 or newer; "
+                                         "save preset edits first.")), 1)
+        self.backup_btn = QPushButton(tr("Back up…"))
         self.backup_btn.clicked.connect(self.backup)
-        self.restore_btn = QPushButton("Restore…")
+        self.restore_btn = QPushButton(tr("Restore…"))
         self.restore_btn.clicked.connect(self.restore)
         row.addWidget(self.backup_btn)
         row.addWidget(self.restore_btn)
         c.body.addLayout(row)
         lv.addWidget(c)
 
-        c = Card("Return to Valeton firmware")
+        c = Card(tr("Return to Valeton firmware"))
         row = QHBoxLayout()
-        row.addWidget(self._two_lines("Install Valeton V2.1", "Replaces OpenGP100 and wipes ALL user data. Back it up first."), 1)
-        self.valeton_btn = QPushButton("Restore Valeton…")
+        row.addWidget(self._two_lines(tr("Install Valeton V2.1"), tr("Replaces OpenGP100 and wipes ALL user data. Back it up first.")), 1)
+        self.valeton_btn = QPushButton(tr("Restore Valeton…"))
         self.valeton_btn.clicked.connect(self.restore_valeton)
         row.addWidget(self.valeton_btn)
         c.body.addLayout(row)
-        self.valeton_note = label("Needs the official Valeton file: add it on the OpenGP100 tab.", role="small")
+        self.valeton_note = label(tr("Needs the official Valeton file: add it on the OpenGP100 tab."), role="small")
         c.body.addWidget(self.valeton_note)
         lv.addWidget(c)
 
-        lv.addWidget(FoldCard("If something goes wrong",
-                              "Keep the pedal powered and run the same action again; an interrupted transfer starts over. "
-                              + MANUAL_RECOVERY + " Recovery mode accepts a new firmware file, from this tab or from the "
-                              "official GP-100 app."))
+        lv.addWidget(FoldCard(tr("If something goes wrong"),
+                              tr("Keep the pedal powered and run the same action again; an interrupted transfer starts over. "
+                                 "{how} Recovery mode accepts a new firmware file, from this tab or from the "
+                                 "official GP-100 app.", how=MANUAL_RECOVERY)))
         lv.addStretch(1)
 
         self._polling = False
@@ -227,7 +236,7 @@ class UpdatePage(QWidget):
             try:
                 result = pedal.status()
             except Exception as e:                            # noqa: BLE001 - e.g. the MIDI library is missing
-                result = (pedal.OTHER, f"USB updating is not available: {e}")
+                result = (pedal.OTHER, tr("USB updating is not available: {error}", error=e))
             self._polled.emit(result)
         threading.Thread(target=ask, daemon=True).start()
 
@@ -236,18 +245,18 @@ class UpdatePage(QWidget):
         if self.busy or not self.isVisible():
             return
         self.state, self.state_text = result
-        self.status.setText("No pedal found" if self.state == pedal.NONE else self.state_text)
+        self.status.setText(tr("No pedal found") if self.state == pedal.NONE else self.state_text)
         self.status_note.setText({
-            pedal.NONE: "Connect the GP-100 by USB and switch it on. This page notices it by itself.",
-            pedal.OPENGP100: "Everything on this tab is available.",
-            pedal.OPENGP100_OLD: "To install, put the pedal in recovery mode by hand (step 2). Backup, restore and going back to "
-                                 "Valeton need 0.3.3 or newer on the pedal.",
-            pedal.OPENGP100_NO_RECOVERY: "Back up and restore work. Install the newest firmware once with the pedal in recovery "
-                                         "mode (step 2); after that the app can do it by itself.",
-            pedal.STOCK: "You can install OpenGP100. Your pedal must have Valeton V2.1. Check it on the pedal, and update it with "
-                         "the official app first if it is older.",
-            pedal.RECOVERY: "You can install OpenGP100. If the pedal stays in recovery after a power cycle, install a firmware to "
-                            "leave it.",
+            pedal.NONE: tr("Connect the GP-100 by USB and switch it on. This page notices it by itself."),
+            pedal.OPENGP100: tr("Everything on this tab is available."),
+            pedal.OPENGP100_OLD: tr("To install, put the pedal in recovery mode by hand (step 2). Backup, restore and going back to "
+                                    "Valeton need 0.3.3 or newer on the pedal."),
+            pedal.OPENGP100_NO_RECOVERY: tr("Back up and restore work. Install the newest firmware once with the pedal in recovery "
+                                            "mode (step 2); after that the app can do it by itself."),
+            pedal.STOCK: tr("You can install OpenGP100. Your pedal must have Valeton V2.1. Check it on the pedal, and update it with "
+                            "the official app first if it is older."),
+            pedal.RECOVERY: tr("You can install OpenGP100. If the pedal stays in recovery after a power cycle, install a firmware to "
+                               "leave it."),
         }.get(self.state, ""))
         self._update_buttons()
 
@@ -288,7 +297,8 @@ class UpdatePage(QWidget):
 
     def pick_package(self):
         start = self.package.text().strip() or self.settings.value("out_dir", str(Path.home()))
-        p, _ = QFileDialog.getOpenFileName(self, "OpenGP100 firmware file", start, "Firmware (*.bin);;All files (*)")
+        p, _ = QFileDialog.getOpenFileName(self, tr("OpenGP100 firmware file"), start,
+                                           tr("Firmware") + " (*.bin);;" + tr("All files") + " (*)")
         if p:
             self.set_package(p)
 
@@ -303,14 +313,14 @@ class UpdatePage(QWidget):
         try:
             u.load_update(path)                           # refuse a wrong file before anything touches the pedal
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "This file cannot be installed", str(e))
+            QMessageBox.warning(self, tr("This file cannot be installed"), tr_foreign(str(e), FROM_UPDATER))
             return
         erase = self.erase.isChecked()
         go, want_backup = self._ask_install(path)
         if not go:
             return
-        if erase and not self._ask("Erase user data", "Delete all user presets, settings and expression calibration after "
-                                   "the update?"):
+        if erase and not self._ask(tr("Erase user data"), tr("Delete all user presets, settings and expression calibration after "
+                                      "the update?")):
             return
         backup = None
         if want_backup:
@@ -321,13 +331,13 @@ class UpdatePage(QWidget):
 
     def _ask_install(self, path) -> tuple:
         """-> (install it, make a backup first)"""
-        text = f"Install {path.name} on the pedal?\n\n"
+        text = tr("Install {file} on the pedal?", file=path.name) + "\n\n"
         if self.state == pedal.STOCK:
-            text += "Export your presets with the official GP-100 app first. They cannot be read from here.\n\n"
-        box = QMessageBox(QMessageBox.Question, "Install on pedal",
-                          text + "Keep the power and USB connected until it is done.", QMessageBox.Yes | QMessageBox.No, self)
+            text += tr("Export your presets with the official GP-100 app first. They cannot be read from here.") + "\n\n"
+        box = QMessageBox(QMessageBox.Question, tr("Install on pedal"),
+                          text + tr("Keep the power and USB connected until it is done."), QMessageBox.Yes | QMessageBox.No, self)
         box.setDefaultButton(QMessageBox.Yes)
-        backup = QCheckBox("Back up my presets and settings first", box)      # keep it: the box does not, and would crash without it
+        backup = QCheckBox(tr("Back up my presets and settings first"), box)      # keep it: the box does not, and would crash without it
         if self.state == pedal.OPENGP100:
             backup.setChecked(True)
             box.setCheckBox(backup)
@@ -348,16 +358,17 @@ class UpdatePage(QWidget):
                 return e                              # nothing was written: ask, then try again
 
         def interrupted(_error):
-            if self._ask("Interrupted install", "The last install was interrupted, and it was another file. Install this file "
-                         f"instead?\n\n{path.name}", True):
+            if self._ask(tr("Interrupted install"), tr("The last install was interrupted, and it was another file. Install this file "
+                         "instead?") + f"\n\n{path.name}", True):
                 self._install(path, erase, replace=True)
-        done = "The new firmware is installed and running."
-        self.run("Installing. This takes about a minute.", work, f"{done} The backup is {Path(backup).name}." if backup else done,
+        done = tr("The new firmware is installed and running.")
+        self.run(tr("Installing. This takes about a minute."), work,
+                 tr("{done} The backup is {file}.", done=done, file=Path(backup).name) if backup else done,
                  INSTALL_STAGES, interrupted)
 
     def _backup_path(self) -> str:
         name = f"OpenGP100-{datetime.now():%Y-%m-%d}.ogpbackup"
-        p = ask_save_path(self, "Back up user data", str(self._dir("backup_dir") / name), BACKUP_FILTER, ".ogpbackup")
+        p = ask_save_path(self, tr("Back up user data"), str(self._dir("backup_dir") / name), BACKUP_FILTER, ".ogpbackup")
         if p:
             self.settings.setValue("backup_dir", str(Path(p).parent))
         return p
@@ -367,27 +378,28 @@ class UpdatePage(QWidget):
         if not p:
             return
         u = pedal.updater()
-        self.run("Backing up.", lambda log: u.backup_user_data(Path(p), None, log), f"Saved {Path(p).name}.")
+        self.run(tr("Backing up."), lambda log: u.backup_user_data(Path(p), None, log), tr("Saved {file}.", file=Path(p).name))
 
     def restore(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Restore user data", str(self._dir("backup_dir")),
-                                           BACKUP_FILTER + ";;All files (*)")
-        if not p or not self._ask("Restore user data", "Replace the pedal's user data with this backup? A copy of the current "
-                                  "data is saved first."):
+        p, _ = QFileDialog.getOpenFileName(self, tr("Restore user data"), str(self._dir("backup_dir")),
+                                           BACKUP_FILTER + ";;" + tr("All files") + " (*)")
+        if not p or not self._ask(tr("Restore user data"), tr("Replace the pedal's user data with this backup? A copy of the current "
+                                     "data is saved first.")):
             return
         self.settings.setValue("backup_dir", str(Path(p).parent))
         u = pedal.updater()
-        self.run("Restoring.", lambda log: u.restore_user_data(Path(p), None, pedal.state_dir(), log),
-                 "The user data is restored and verified.")
+        self.run(tr("Restoring."), lambda log: u.restore_user_data(Path(p), None, pedal.state_dir(), log),
+                 tr("The user data is restored and verified."))
 
     def restore_valeton(self):
         u = pedal.updater()
-        if not self._ask("Restore Valeton firmware", u.VALETON_ERASE_WARNING + "\n\nRestore the original Valeton V2.1 firmware?"):
+        if not self._ask(tr("Restore Valeton firmware"), tr(u.VALETON_ERASE_WARNING) + "\n\n"
+                         + tr("Restore the original Valeton V2.1 firmware?")):
             return
         official = self.official_file()
-        self.run("Restoring Valeton firmware.",
+        self.run(tr("Restoring Valeton firmware."),
                  lambda log: u.restore_valeton_firmware(official, None, pedal.state_dir(), log),
-                 "Valeton V2.1 is installed and running.", VALETON_STAGES)
+                 tr("Valeton V2.1 is installed and running."), VALETON_STAGES)
 
     # ---- background work
     def run(self, title, work, success, stages=(), otherwise=None):
@@ -404,7 +416,7 @@ class UpdatePage(QWidget):
         self.progress_card.show()
         self.busyChanged.emit(True)
         self.log.clear()
-        self.step.setText(f"{title} Do not unplug the pedal or its power.")
+        self.step.setText(tr("{action} Do not unplug the pedal or its power.", action=title))
         self.progress.setRange(0, 0)                      # moving bar until the first packet count arrives
         self._update_buttons()
         QTimer.singleShot(50, self._show_progress)        # once the card has its place on the page
@@ -421,11 +433,12 @@ class UpdatePage(QWidget):
     def _show_stage(self, percent=None):
         self.stage.setVisible(bool(self.stages))
         if self.stages:
-            self.stage.setText(f"Step {self.stage_now + 1} of {len(self.stages)}: {self.stages[self.stage_now][1]}"
-                               + ("" if percent is None else f", {percent} %"))
+            now = {"step": self.stage_now + 1, "count": len(self.stages), "what": self.stages[self.stage_now][1]}
+            self.stage.setText(tr("Step {step} of {count}: {what}", **now) if percent is None else
+                               tr("Step {step} of {count}: {what}, {percent} %", percent=percent, **now))
 
     def _line(self, _job_id, message, _progress=0.0):
-        self.log.appendPlainText(message)
+        self.log.appendPlainText(tr_foreign(message, FROM_UPDATER))
         self.stage_now = next((i for i, (start, _name) in enumerate(self.stages) if start and message.startswith(start)), self.stage_now)
         m = PACKETS.match(message)
         percent = int(100 * int(m[2]) / int(m[3])) if m else None
@@ -440,7 +453,7 @@ class UpdatePage(QWidget):
             self._finished(success, None)
             return
         self._idle()
-        self.step.setText("Not started.")
+        self.step.setText(tr("Not started."))
         self.poll()
         otherwise(result)
 
@@ -459,13 +472,13 @@ class UpdatePage(QWidget):
         self._idle(worked=not error)
         if error:
             text = explain(error)
-            self.step.setText("Stopped.")
+            self.step.setText(tr("Stopped."))
             self.log.appendPlainText(text)
         else:
             self.step.setText(success)
             self.log.appendPlainText(success)
         self.poll()
         if error:
-            QMessageBox.warning(self, "Operation stopped", text)
+            QMessageBox.warning(self, tr("Operation stopped"), text)
         else:
-            QMessageBox.information(self, "Done", success)
+            QMessageBox.information(self, tr("Done"), success)

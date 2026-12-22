@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QButtonGroup, QDialog, QHBoxLayout, QPushButton, Q
 
 from gp100mods.editor.protocol import (TUNER_DRY, TUNER_EFFECTS, TUNER_MUTE, TUNER_NEAREST, TUNER_OPEN, TUNER_OUTPUT, TUNER_REFERENCE,
                                        TUNER_STRING, TUNER_TUNING, note_name)
+from gp100mods.i18n import tr, trn
 
 from .theme import C, keyboard_focus
 from .widgets import NoWheelComboBox, label
@@ -88,14 +89,14 @@ class Meter(QWidget):
 
 class TunerDialog(QDialog):
     """`page` is the EditorPage: its signals reach the pedal's thread, its worker answers with `tunerLoaded` and `tuningsLoaded`."""
-    SOUNDS = ((TUNER_MUTE, "Silent", "Nothing plays while you tune"),
-              (TUNER_EFFECTS, "With effects", "The preset goes on playing"),
-              (TUNER_DRY, "Clean", "The guitar without any effect"))
+    SOUNDS = ((TUNER_MUTE, tr("Silent"), tr("Nothing plays while you tune")),
+              (TUNER_EFFECTS, tr("With effects"), tr("The preset goes on playing")),
+              (TUNER_DRY, tr("Clean"), tr("The guitar without any effect")))
 
     def __init__(self, page, parent=None):
         super().__init__(parent or page)
         self.page = page
-        self.setWindowTitle("Tuner")
+        self.setWindowTitle(tr("Tuner"))
         self.asked = self.answered = 0               # questions and changes sent / the last one the pedal answered
         self.tunings = []
         self.state = None                            # the last reading, None = not read yet
@@ -106,7 +107,7 @@ class TunerDialog(QDialog):
         lay.setContentsMargins(20, 18, 20, 16)
         lay.setSpacing(12)
         self.meter = Meter()
-        self.meter.show_reading(None, None, "Opening the tuner on the pedal…")
+        self.meter.show_reading(None, None, tr("Opening the tuner on the pedal…"))
         lay.addWidget(self.meter, 1)
         self.string_box = QWidget()
         self.string_row = QHBoxLayout(self.string_box)
@@ -119,16 +120,16 @@ class TunerDialog(QDialog):
         row.setContentsMargins(0, 4, 0, 0)
         row.setSpacing(8)
         self.tuning_box = NoWheelComboBox()
-        self.tuning_box.setAccessibleName("Tuning")
+        self.tuning_box.setAccessibleName(tr("Tuning"))
         self.tuning_box.setMinimumWidth(130)
         self.tuning_box.activated.connect(lambda i: self._set(TUNER_TUNING, i))
-        row.addWidget(label("Tuning", role="small", wrap=False))
+        row.addWidget(label(tr("Tuning"), role="small", wrap=False))
         row.addWidget(self.tuning_box)
         self.reference = QSpinBox()
         self.reference.setRange(435, 445)
-        self.reference.setSuffix(" Hz")
-        self.reference.setAccessibleName("Reference pitch A4")
-        self.reference.setToolTip("The pitch of A4. 440 Hz unless the others are tuned differently")
+        self.reference.setSuffix(tr(" Hz"))
+        self.reference.setAccessibleName(tr("Reference pitch A4"))
+        self.reference.setToolTip(tr("The pitch of A4. 440 Hz unless the others are tuned differently"))
         self.reference.setKeyboardTracking(False)
         self.reference.setMinimumWidth(100)
         self.reference.lineEdit().setTextMargins(8, 0, 0, 0)
@@ -146,8 +147,8 @@ class TunerDialog(QDialog):
         self.sound.idClicked.connect(lambda value: self._set(TUNER_OUTPUT, value))
         lay.addWidget(self.controls)
         foot = QHBoxLayout()
-        foot.addWidget(label("This is the pedal's own tuner. It closes together with this window.", role="small"), 1)
-        self.close_btn = QPushButton("Close")
+        foot.addWidget(label(tr("This is the pedal's own tuner. It closes together with this window."), role="small"), 1)
+        self.close_btn = QPushButton(tr("Close"))
         self.close_btn.setAutoDefault(False)
         self.close_btn.clicked.connect(self.accept)
         foot.addWidget(self.close_btn)
@@ -223,15 +224,16 @@ class TunerDialog(QDialog):
         fixed = bool(self.strings) and state["chosen"] is not None
         if not state["sounds"]:
             self.meter.show_reading(state["target"] if fixed else None, None,
-                                    f"Play the {spell(state['target'])} string" if fixed else "Play a string")
+                                    tr("Play the {note} string", note=spell(state["target"])) if fixed else tr("Play a string"))
             return
         cents = round(state["cents"])
         if abs(state["cents"]) <= IN_TUNE_CENTS:
-            hint = "In tune"
+            hint = tr("In tune")
         else:
-            hint = f"{abs(cents)} cents too {'high' if cents > 0 else 'low'}: {'loosen' if cents > 0 else 'tighten'} the string"
+            hint = (trn(cents, "{n} cents too high: loosen the string", "{n} cents too high: loosen the string") if cents > 0 else
+                    trn(-cents, "{n} cents too low: tighten the string", "{n} cents too low: tighten the string"))
             if abs(cents) > SCALE_CENTS:
-                hint += f" (it sounds like {spell(state['note'])})"
+                hint = tr("{hint} (it sounds like {note})", hint=hint, note=spell(state["note"]))
         self.meter.show_reading(state["target"], round(state["cents"], 1), hint)
 
     def _build_strings(self, notes):
@@ -243,11 +245,11 @@ class TunerDialog(QDialog):
         self.nearest_btn, self.strings = None, []
         if not notes:
             return
-        self.nearest_btn = self._segment("Auto", "Follow the string that is played")
+        self.nearest_btn = self._segment(tr("Auto"), tr("Follow the string that is played"))
         self.nearest_btn.clicked.connect(lambda: self._set(TUNER_STRING, TUNER_NEAREST))
         self.string_row.addWidget(self.nearest_btn)
         for i, note in enumerate(notes):
-            b = self._segment(spell(note), "Tune only this string")
+            b = self._segment(spell(note), tr("Tune only this string"))
             b.clicked.connect(lambda _checked=False, i=i: self._set(TUNER_STRING, i))
             self.strings.append(b)
             self.string_row.addWidget(b, 1)
@@ -273,7 +275,7 @@ class TunerDialog(QDialog):
         self.answered = self.asked
         self.controls.setEnabled(False)
         self.string_box.setEnabled(False)
-        self.meter.show_reading(None, None, why.partition(". ")[0] or "Not connected")
+        self.meter.show_reading(None, None, why.partition(". ")[0] or tr("Not connected"))
 
     def _closed(self, _result=0):
         self.poll_timer.stop()

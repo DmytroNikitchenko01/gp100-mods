@@ -1,0 +1,171 @@
+"""The part that draws and plays tabs: alphaTab (data/alphatab) in a web view. The web engine is an optional part of the app (PySide6-Addons,
+about 170 MB); without it `AVAILABLE` is False and nothing here may be created.
+
+The page is served from this program under its own address scheme, so it can read the few files listed here and nothing else: not the
+disk, not the network."""
+from __future__ import annotations
+
+import base64
+import importlib.util
+import json
+import os
+import subprocess
+from pathlib import Path
+
+from PySide6.QtCore import QBuffer, QFile, QIODevice, QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+from .theme import C, changed
+
+DIR = Path(__file__).resolve().parent.parent / "data" / "alphatab"
+SCHEME = b"gp100"
+FILES = {"index.html": "text/html", "page.css": "text/css", "page.js": "text/javascript", "alphaTab.min.js": "text/javascript",
+         "Bravura.woff2": "font/woff2"}
+
+
+def available() -> bool:
+    return importlib.util.find_spec("PySide6.QtWebEngineWidgets") is not None and importlib.util.find_spec("PySide6.QtWebChannel") is not None
+
+
+def prepare():
+    """Before the application exists: the engine must know the address scheme from the start."""
+    if not available():
+        return
+    try:
+        from PySide6.QtWebEngineCore import QWebEngineUrlScheme
+    except ImportError:                                           # installed, but a system library is missing
+        return
+    if QWebEngineUrlScheme.schemeByName(SCHEME).name():
+        return
+    scheme = QWebEngineUrlScheme(SCHEME)
+    scheme.setSyntax(QWebEngineUrlScheme.Syntax.Host)
+    scheme.setFlags(QWebEngineUrlScheme.Flag.SecureScheme | QWebEngineUrlScheme.Flag.CorsEnabled)
+    QWebEngineUrlScheme.registerScheme(scheme)
+
+
+class _Bridge(QObject):
+    arrived = Signal(str, object)
+
+    @Slot(str, str)
+    def event(self, kind, data):
+        self.arrived.emit(kind, json.loads(data))
+
+
+class TabView(QWidget):
+    event = Signal(str, object)               # what the page tells: see page.js
+
+    def __init__(self):
+        from PySide6.QtWebChannel import QWebChannel
+        from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlSchemeHandler
+        from PySide6.QtWebEngineWidgets import QWebEngineView
+
+        class Handler(QWebEngineUrlSchemeHandler):
+            def requestStarted(self, job):
+                name = job.requestUrl().path().lstrip("/")
+                if name == "qwebchannel.js":
+                    source = QFile(":/qtwebchannel/qwebchannel.js")
+                    source.open(QIODevice.ReadOnly)
+                    data, kind = bytes(source.readAll().data()), "text/javascript"
+                elif name in FILES:
+                    data, kind = (DIR / name).read_bytes(), FILES[name]
+                else:
+                    job.fail(job.Error.UrlNotFound)
+                    return
+                buffer = QBuffer(job)
+                buffer.setData(data)
+                buffer.open(QIODevice.ReadOnly)
+                job.reply(kind.encode(), buffer)
+
+        class Page(QWebEnginePage):
+            def acceptNavigationRequest(self, url, _kind, _main):
+                return url.scheme().encode() == SCHEME or url.scheme() == "blob"
+
+            def javaScriptConsoleMessage(self, level, text, line, source):
+                if os.environ.get("GP100_TAB_LOG"):
+                    print("tab page:", text, f"{source}:{line}", flush=True)
+
+        super().__init__()
+        self.ready, self._calls = False, []
+        self.profile = QWebEngineProfile(self)                    # keeps nothing on the disk
+        self.handler = Handler(self)
+        self.profile.installUrlSchemeHandler(SCHEME, self.handler)
+        self.view, self.page = QWebEngineView(self), None
+        self.page = Page(self.profile, self.view)
+        self.page.setBackgroundColor(QColor(C["card"]))
+        self.page.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
+        self.view.setPage(self.page)
+        self.view.setContextMenuPolicy(Qt.NoContextMenu)
+        self.view.setAcceptDrops(False)                           # files dropped here are for the window
+        self.bridge = _Bridge(self)
+        self.bridge.arrived.connect(self._arrived)
+        self.channel = QWebChannel(self)
+        self.channel.registerObject("bridge", self.bridge)
+        self.page.setWebChannel(self.channel)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.view)
+        changed.signal.connect(self._recolor)
+        self.view.load(QUrl("gp100://app/index.html"))
+
+    def _colors(self) -> dict:
+        return {"text": C["text"], "muted": C["muted"], "line": C["off"], "accent": C["accent"], "bg": C["card"]}
+
+    def _arrived(self, kind, data):
+        if kind == "page":
+            font = base64.b64encode((DIR / "sonivox.sf3").read_bytes()).decode()
+            self.page.runJavaScript(f"tab.start({json.dumps(self._colors())}, '{font}')")
+            self.ready = True
+            calls, self._calls = self._calls, []
+            for c in calls:
+                self.page.runJavaScript(c)
+        self.event.emit(kind, data)
+
+    def _recolor(self):
+        self.page.setBackgroundColor(QColor(C["card"]))
+        self.call("colors", self._colors())
+
+    def call(self, name: str, *args, then=None):
+        """tab.name(args) in the page; `then(result)` gets what it returned."""
+        code = f"tab.{name}({', '.join(json.dumps(a) for a in args)})"
+        if then:
+            self.page.runJavaScript(code, 0, then)
+        elif self.ready:
+            self.page.runJavaScript(code)
+        else:
+            self._calls.append(code)
+
+    def close_page(self):
+        """The page must go before its profile."""
+        self.view.setPage(None)
+        self.page.deleteLater()
+
+
+def send_sound_to(output: str | None):
+    """Linux: move what the web engine plays to this output of the system. Only sounds of this program are touched."""
+    if not output:
+        return
+    try:
+        listing = subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], capture_output=True, text=True, timeout=3).stdout
+        ours = _family()
+        for stream in json.loads(listing or "[]"):
+            p = stream.get("properties", {})
+            if p.get("application.process.id") in ours and p.get("node.name") != "gp100-practice":
+                subprocess.run(["pactl", "move-sink-input", str(stream["index"]), output], capture_output=True, timeout=3)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+
+
+def _family() -> set:
+    """The numbers of this process and of the ones it started."""
+    parents = {}
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            parents[stat.parent.name] = stat.read_text().rsplit(")", 1)[1].split()[1]
+        except OSError:
+            pass
+    found, more = {str(os.getpid())}, True
+    while more:
+        more = {p for p, parent in parents.items() if parent in found} - found
+        found |= more
+    return found

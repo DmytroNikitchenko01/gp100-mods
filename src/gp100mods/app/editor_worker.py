@@ -10,9 +10,11 @@ import time
 from PySide6.QtCore import QObject, Signal, Slot
 
 from gp100mods.editor import protocol
+from gp100mods.i18n import tr
 
 
 PRESET_CHECK_S = 0.25
+NO_PEDAL = tr("No pedal found. Connect the powered GP-100 by USB.")
 
 
 class NotReady(ConnectionError):
@@ -34,16 +36,16 @@ def real_connector():
     devices = u.discover()
     if not devices:
         if pedal.portable.pedals_without_midi():
-            raise NotReady("The pedal's MIDI port is not available yet. Another program, such as the GP-100 app, may be using it: "
-                           "close it.")
-        raise NotReady("No pedal found. Connect the powered GP-100 by USB.")
+            raise NotReady(tr("The pedal's MIDI port is not available yet. Another program, such as the GP-100 app, may be using it: "
+                              "close it."))
+        raise NotReady(NO_PEDAL)
     if len(devices) > 1:
-        raise Unavailable("More than one GP-100 is connected. Leave only one plugged in.")
+        raise Unavailable(tr("More than one GP-100 is connected. Leave only one plugged in."))
     d = devices[0]
     if d.is_recovery:
-        raise Unavailable("The pedal is in recovery mode. Install firmware on the Update pedal tab, or restart the pedal.")
+        raise Unavailable(tr("The pedal is in recovery mode. Install firmware on the Update pedal tab, or restart the pedal."))
     if d.is_stock or not d.is_opengp100:
-        raise Unavailable("The pedal runs Valeton's firmware. Live editing needs OpenGP100: install it on the Update pedal tab.")
+        raise Unavailable(tr("The pedal runs Valeton's firmware. Live editing needs OpenGP100: install it on the Update pedal tab."))
     midi = u.Midi(d)
     try:
         midi.__enter__()
@@ -92,7 +94,7 @@ class EditorWorker(QObject):
         self._drop()
         if os.environ.get("GP100_EDITOR_DEBUG"):
             print(f"[editor] lost the connection: {error or 'no answer'}", flush=True)
-        self.disconnected.emit("Lost the connection to the pedal. Reconnect the USB cable; the Editor continues by itself.")
+        self.disconnected.emit(tr("Lost the connection to the pedal. Reconnect the USB cable; the Editor continues by itself."))
 
     def _drop(self):
         if self._close:
@@ -111,7 +113,7 @@ class EditorWorker(QObject):
             fn()
             return True
         except protocol.PedalError as e:
-            self.failed.emit(f"The pedal said: {e}.")
+            self.failed.emit(tr("The pedal said: {error}.", error=e))
         except (TimeoutError, OSError, RuntimeError) as e:
             self._lost(e)
         return False
@@ -128,7 +130,7 @@ class EditorWorker(QObject):
     def _send_patch(self):
         return self._run(lambda: self.patchLoaded.emit(*self._read_patch()))
 
-    SWITCHED = "The pedal switched to another preset. Nothing was changed."
+    SWITCHED = tr("The pedal switched to another preset. Nothing was changed.")
 
     def _edit(self, fn, preset=None, switched=SWITCHED) -> bool:
         """Make one change to the patch, then send the window what the pedal has now, also after a refusal: it may already show the
@@ -142,7 +144,7 @@ class EditorWorker(QObject):
             else:
                 fn()
         except protocol.PedalError as e:
-            problem = f"The pedal said: {e}."
+            problem = tr("The pedal said: {error}.", error=e)
         except (TimeoutError, OSError, RuntimeError) as e:
             self._lost(e)
             return False
@@ -174,7 +176,7 @@ class EditorWorker(QObject):
         except ConnectionError as e:
             self.unavailable.emit(str(e)); return
         except Exception as e:                                 # noqa: BLE001
-            self.searching.emit(f"The pedal's MIDI port did not open yet. {e}"); return
+            self.searching.emit(tr("The pedal's MIDI port did not open yet. {error}", error=e)); return
         hello = None
         for _ in range(3):                                     # a pedal that just started may miss the first questions
             try:
@@ -183,14 +185,14 @@ class EditorWorker(QObject):
             except (TimeoutError, OSError):
                 continue
             except protocol.PedalError as e:
-                self._drop(); self.unavailable.emit(f"The pedal said: {e}."); return
+                self._drop(); self.unavailable.emit(tr("The pedal said: {error}.", error=e)); return
         if hello is None:
             self._drop()
-            self.searching.emit("The pedal does not answer yet. If this stays, it needs OpenGP100 0.3.4 or newer "
-                                "(Update pedal tab).")
+            self.searching.emit(tr("The pedal does not answer yet. If this stays, it needs OpenGP100 0.3.4 or newer "
+                                   "(Update pedal tab)."))
             return
         if hello["protocol"] > protocol.PROTOCOL_VERSION:
-            self._drop(); self.unavailable.emit("This pedal's editing protocol is newer than this app. Update the app."); return
+            self._drop(); self.unavailable.emit(tr("This pedal's editing protocol is newer than this app. Update the app.")); return
         if os.environ.get("GP100_EDITOR_DEBUG"):
             print(f"[editor] connected in {time.monotonic() - t0:.2f} s, protocol {hello['protocol']}", flush=True)
         self.connected.emit(hello)
@@ -233,7 +235,7 @@ class EditorWorker(QObject):
                 self.applied.emit(block, index, self.client.set_param(block, index, value))
             except protocol.PedalError as e:                   # the other knobs are still worth sending
                 self.refused.emit(block, index)
-                problem = f"The pedal said: {e}."
+                problem = tr("The pedal said: {error}.", error=e)
             except (TimeoutError, OSError, RuntimeError) as e:
                 self._lost(e)
                 return
@@ -264,12 +266,12 @@ class EditorWorker(QObject):
         """Only write the copy if the dialog still describes the pedal."""
         def go():
             if self.client.status()["position"] != source:
-                self.failed.emit("The active preset changed. Open Save as again.")
+                self.failed.emit(tr("The active preset changed. Open Save as again."))
                 return
             actual = self.client.names(slot, 1)[0]
             if actual != expected:
                 self.slotNameLoaded.emit(slot, actual)
-                self.failed.emit(f"Slot {slot + 1:02d} changed. Nothing was written. Open Save as again.")
+                self.failed.emit(tr("Slot {slot} changed. Nothing was written. Open Save as again.", slot=f"{slot + 1:02d}"))
                 return
             self.client.save_as(slot, name)
             time.sleep(0.4)                    # the pedal writes its flash after answering
@@ -329,23 +331,23 @@ class EditorWorker(QObject):
         """Convert a .nam file (slow, a few seconds) and store it in capture slot `slot` (0-9)."""
         from pathlib import Path
         from gp100mods.nam.convert import convert_nam
-        self.captureStage.emit("Converting the capture (a few seconds)...", 0, 0)
+        self.captureStage.emit(tr("Converting the capture (a few seconds)..."), 0, 0)
         try:
             blob = convert_nam(Path(path).read_bytes(), name)
         except Exception as e:                                 # noqa: BLE001 - a damaged file can break anything in there
-            self._cannot_convert(e, "It is not an A2 capture, or it is damaged.")
+            self._cannot_convert(e, tr("It is not an A2 capture, or it is damaged."))
             return
 
         def go():
-            self.captureStage.emit("Sending to the pedal...", 0, len(blob))
-            self.client.capture_upload(slot, blob, lambda sent, total: self.captureStage.emit("Sending to the pedal...", sent, total))
+            self.captureStage.emit(tr("Sending to the pedal..."), 0, len(blob))
+            self.client.capture_upload(slot, blob, lambda sent, total: self.captureStage.emit(tr("Sending to the pedal..."), sent, total))
             self.capturesLoaded.emit(self.client.captures())
         self.captureFinished.emit(self._run(go))
 
     def _cannot_convert(self, error, why):
-        self.failed.emit(f"Cannot read that file: {error}" if isinstance(error, OSError)
+        self.failed.emit(tr("Cannot read that file: {error}", error=error) if isinstance(error, OSError)
                          else str(error) if type(error) is ValueError                # the converters' own words
-                         else f"This file could not be converted. {why}")
+                         else tr("This file could not be converted. {why}", why=why))
         self.captureFinished.emit(False)
 
     @Slot(int)
@@ -364,16 +366,16 @@ class EditorWorker(QObject):
         """Convert an impulse-response .wav and store it in user cab slot `slot` (0-19). Uses the capture dialog's signals."""
         from pathlib import Path
         from gp100mods.cab.convert import convert_wav
-        self.captureStage.emit("Converting...", 0, 0)
+        self.captureStage.emit(tr("Converting..."), 0, 0)
         try:
             record = convert_wav(Path(path).read_bytes(), name)
         except Exception as e:                                 # noqa: BLE001 - a damaged file can break anything in there
-            self._cannot_convert(e, "It is not a WAV file, or it is damaged.")
+            self._cannot_convert(e, tr("It is not a WAV file, or it is damaged."))
             return
 
         def go():
-            self.captureStage.emit("Sending to the pedal...", 0, 295)
-            self.client.cab_upload(slot, record, lambda sent, total: self.captureStage.emit("Sending to the pedal...", sent, total))
+            self.captureStage.emit(tr("Sending to the pedal..."), 0, 295)
+            self.client.cab_upload(slot, record, lambda sent, total: self.captureStage.emit(tr("Sending to the pedal..."), sent, total))
             self.cabsLoaded.emit([i if i["name"] else None for i in self.client.cabs()])
         self.captureFinished.emit(self._run(go))
 
@@ -430,7 +432,7 @@ class EditorWorker(QObject):
         if self._run(lambda: self.client.recall(position)):
             self._send_patch()
 
-    NOT_ADDED = "The pedal switched to another preset. Nothing was added."
+    NOT_ADDED = tr("The pedal switched to another preset. Nothing was added.")
 
     @Slot(int, int, int, int)
     def insert_block(self, preset, position, family, algorithm):

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .editor import model
+from .i18n import tr, trn
 
 RECORD_SIZE = 0x30E
 CRC_OFFSET = 0x30A
@@ -51,7 +52,7 @@ def _num(el, key, default=0.0):
     try:
         return float(v)
     except ValueError:
-        raise PresetError(f"{key}={v!r} is not a number") from None
+        raise PresetError(tr("{key}={value} is not a number", key=key, value=repr(v))) from None
 
 
 def _text(s: str, size: int) -> bytes:
@@ -139,18 +140,18 @@ def convert_preset(el: ET.Element) -> Preset:
                     exp_target = (int(_num(node, "expMId")), int(_num(node, "expIndex")),
                                   _num(node, "expMin", 0), _num(node, "expMax", 99))
                 else:
-                    warnings.append("only one expression-pedal target is supported; the others were dropped")
+                    warnings.append(tr("only one expression-pedal target is supported; the others were dropped"))
                 break
 
     blocks, seen = [], set()
     for e in el.findall("Effect"):
         mod = e.get("effectModuleName", "")
         if mod not in FAMILIES:
-            warnings.append(f"unknown effect block {mod!r} ignored")
+            warnings.append(tr("unknown effect block {name} ignored", name=repr(mod)))
             continue
         fam = FAMILIES.index(mod)
         if fam in seen:
-            raise PresetError(f"{name}: two {mod} blocks")
+            raise PresetError(tr("{preset}: two {kind} blocks", preset=name, kind=mod))
         seen.add(fam)
         code = int(_num(e, "effectCode"))
         alg = next((i for i, a in enumerate(cat["families"][fam]) if a["id"] == code), None)
@@ -159,12 +160,12 @@ def convert_preset(el: ET.Element) -> Preset:
         if not (on or fs_of.get(fam) or linked):
             continue                                                       # a switched-off block nobody can turn on adds nothing
         if alg is None:
-            warnings.append(f"{e.get('effectName', mod)} is not available in OpenGP100; left out")
+            warnings.append(tr("{effect} is not available in OpenGP100; left out", effect=e.get("effectName", mod)))
             continue
         params = [_num(e, f"params_{i}") for i in range(15)]
         blocks.append({"fam": fam, "alg": alg, "on": on, "fs": fs_of.get(fam, 0), "pos": _num(e, "x"), "params": params})
     if len(seen) != len(FAMILIES):
-        raise PresetError(f"{name}: has {len(seen)} of 9 effect blocks")
+        raise PresetError(tr("{preset}: has {n} of 9 effect blocks", preset=name, n=len(seen)))
     blocks.sort(key=lambda b: b["pos"])
     for fam in _DROP_ORDER:
         if _fits(blocks):
@@ -172,9 +173,10 @@ def convert_preset(el: ET.Element) -> Preset:
         drop = [b for b in blocks if b["fam"] == fam and not (exp_target and exp_target[0] == fam)]
         if drop:
             blocks.remove(drop[0])
-            warnings.append(f"too much for the pedal's processor: {cat['families'][fam][drop[0]['alg']]['name']} left out")
+            warnings.append(tr("too much for the pedal's processor: {effect} left out",
+                               effect=cat["families"][fam][drop[0]["alg"]]["name"]))
     if not _fits(blocks):
-        raise PresetError(f"{name}: does not fit the pedal's processor even after dropping blocks")
+        raise PresetError(tr("{preset}: does not fit the pedal's processor even after dropping blocks", preset=name))
 
     rec[2:2 + NAME_BYTES] = _text(name, NAME_BYTES).ljust(NAME_BYTES, b"\0")
     rec[CHAIN_HEADER:COMMON_START] = bytes(COMMON_START - CHAIN_HEADER)
@@ -186,7 +188,7 @@ def convert_preset(el: ET.Element) -> Preset:
         params = cat["families"][fam][blocks[bi]["alg"]]["params"]
         idx = next((i for i, p in enumerate(params) if p[0] == slot), None)
         if idx is None:
-            warnings.append("the expression-pedal parameter does not exist in OpenGP100; pedal set to volume")
+            warnings.append(tr("the expression-pedal parameter does not exist in OpenGP100; pedal set to volume"))
         else:
             _, pmin, pmax = params[idx]
             rec[EXP_START:EXP_START + 12] = bytes(12)
@@ -230,10 +232,10 @@ def read_prst(path) -> tuple:
     try:
         root = _parse_xml(Path(path).read_bytes())
     except (ET.ParseError, OSError, ValueError, LookupError) as e:
-        raise PresetError(f"{Path(path).name}: not a readable preset file ({e})") from None
+        raise PresetError(tr("{file}: not a readable preset file ({error})", file=Path(path).name, error=e)) from None
     els = root.findall("presets")
     if not els:
-        raise PresetError(f"{Path(path).name}: contains no presets")
+        raise PresetError(tr("{file}: contains no presets", file=Path(path).name))
 
     def slot(p):
         try:
@@ -262,7 +264,7 @@ def build_block(records) -> bytes:
     """The GPPR block for `records` (bytes or None for an empty slot), slot P01 first. Not padded."""
     records = list(records)
     if len(records) > MAX_PRESETS:
-        raise PresetError(f"at most {MAX_PRESETS} presets fit, got {len(records)}")
+        raise PresetError(trn(MAX_PRESETS, "at most {n} presets fit, got {count}", "at most {n} presets fit, got {count}", count=len(records)))
     for r in records:
         if r is not None and len(r) != RECORD_SIZE:
             raise PresetError("bad record size")
