@@ -132,6 +132,17 @@ Read only: nothing from that file goes into a commit.
 
 **Evidence:** Z38 CL's jump at 1.275 is Valeton's (offset 0x81961); d566c64 keeps the level and removes only the jump.
 
+### 1.12 Measure and compare the pedal's screens without the pedal
+
+**Use when:** you change drawing, a screen or the main loop's redraws.
+
+**Do:** `$GP100_DEPS/audit/ui-speed/`: `stage.py NAME [REF]` builds the core for Arm and the host, `run.sh NAME` the walk
+(`uidrive.c`: real button and knob events). `uirun.py builds/NAME/ui.elf` prints instructions of event, drawing and flush per
+step, and the panel bus time; `uifuzz 60000 LOG` writes a hash of the picture after each of 60,000 random events: `cmp` two logs.
+
+**Evidence:** 2026-12-22: 83 % of the drawing was `fill_rect` and `memcmp`, not text or pictures; a fifth of the
+instructions was left after c636e69, with 60,000 of 60,000 pictures identical.
+
 ## 2. The pedal
 
 ### 2.1 Back up the user's data before the first install

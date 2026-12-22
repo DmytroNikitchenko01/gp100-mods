@@ -43,6 +43,22 @@ typedef struct strip {
     uint16_t last;
 } strip_t;
 
+/* One row of a strip, in words: newlib-nano's memcmp compares a byte at a time, and every redraw compares it all. */
+static bool same_pixels(const uint16_t *shown, const uint16_t *render)
+{
+    uint32_t difference = 0u;
+
+    for (size_t i = 0u; i < STRIP_WIDTH; i += 2u) {
+        uint32_t old_pixels;
+        uint32_t new_pixels;
+
+        memcpy(&old_pixels, &shown[i], sizeof(old_pixels));
+        memcpy(&new_pixels, &render[i], sizeof(new_pixels));
+        difference |= old_pixels ^ new_pixels;
+    }
+    return difference == 0u;
+}
+
 /* Takes the new picture over and finds the changed rows of every strip. Returns how many pixels they cover. */
 static size_t find_changes(gp100_display_framebuffer_t *framebuffer, strip_t strips[STRIP_COUNT])
 {
@@ -57,7 +73,7 @@ static size_t find_changes(gp100_display_framebuffer_t *framebuffer, strip_t str
         uint16_t *shown = &framebuffer->transfer_pixels[row * GP100_DISPLAY_WIDTH];
 
         for (size_t strip = 0u; strip < STRIP_COUNT; ++strip, render += STRIP_WIDTH, shown += STRIP_WIDTH) {
-            if (memcmp(shown, render, STRIP_WIDTH * sizeof(*shown)) != 0) {
+            if (!same_pixels(shown, render)) {
                 memcpy(shown, render, STRIP_WIDTH * sizeof(*shown));
                 strips[strip].first = strips[strip].first > row ? row : strips[strip].first;
                 strips[strip].last = row;
