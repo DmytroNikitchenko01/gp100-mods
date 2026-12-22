@@ -440,7 +440,12 @@ cab-nam 987f85f passed `tail -15` with `test_patch_chain.c:1700` failing (fixed 
 the version in `sources/VERSION`, `pyproject.toml` and `src/gp100mods/__init__.py`, run `opengp100-build --register-version`
 and delete the previous `.sec0` and its manifest entry (`tests/test_committed_bundle.py` allows one build).
 
-**Evidence:** 74f4c8f had the audit's sources with the 0.5.4 build; fixed in 264dbf3 (0.6.0).
+The same symptom from a second worktree: the venv's `gp100mods` is the main checkout, so a script without
+`PYTHONPATH=<worktree>/src` builds the file from the published version. Before an install, look for the version in the file:
+`grep -c 0.11.0 <file>`; after it, `hello()` must show the new protocol.
+
+**Evidence:** 74f4c8f had the audit's sources with the 0.5.4 build; fixed in 264dbf3 (0.6.0). 2026-12-22: 0.9.0 went onto the pedal
+instead of 0.11.0; `max_blocks: 8` gave it away.
 
 ### 4.4 A Qt test dies in a line that does nothing wrong
 
