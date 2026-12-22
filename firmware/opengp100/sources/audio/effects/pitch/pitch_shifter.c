@@ -50,6 +50,7 @@ _Static_assert(192u + GP100_PITCH_MONO_LAG_SPAN + 12u <= 2600u, "the mono voice 
 #define FADE_BUDGET 192.0f            /* fade length times the pointer's drift, in samples */
 #define LAG_BIAS 0.1f                 /* prefer the jump that keeps the voice closer to the input */
 #define DOWN_LAG_MIN 384u             /* the lower voice's shortest jump: fewer jumps for high notes */
+#define SILENT_LAG 352u
 #define ATTACK_RISE 2.5f              /* an attack: the treble has this many times the energy of any block before it */
 #define ATTACK_FLOOR 1.0e-7f
 #define ATTACK_GAP 16u                /* blocks: the strings of one strum are one attack */
@@ -251,8 +252,10 @@ static float best_lag(const gp100_pitch_shifter_t *shifter, uint32_t end, int di
     uint32_t count;
     uint32_t lag;
 
-    if (shifter->energy <= 1.0e-9f) {                 /* silence: any jump will do, the best one ends close to the input */
-        return (float)(shifter->mono ? (low + high) / 2u : direction < 0 ? low : high);
+    if (shifter->energy <= 1.0e-9f) {
+        /* silence: any jump will do. The lower voice ends as close to the input as it can. The upper one must not: when a
+         * note starts it soon needs the next jump, and by then a whole period of the note has to be there. */
+        return (float)(shifter->mono ? (low + high) / 2u : direction < 0 ? low + SILENT_LAG : high);
     }
     if (lag16_low < 4u) {
         lag16_low = 4u;
@@ -668,6 +671,9 @@ bool gp100_pitch_shifter_process(gp100_pitch_shifter_t *shifter,
         /* the voices read at least MIN_DELAY behind each frame, so the whole run can enter the history first */
         write_history(shifter, interleaved_stereo, run);
         if (attack_in(shifter, first, run) && low_ratio < 1.0f && shifter->low.delay > ATTACK_DELAY + (float)LAG_MIN) {
+            if (shifter->low.fade_left != 0u && shifter->low.fade_cos > 0.0f) {
+                shifter->low.delay = shifter->low.fade_delay;       /* in the middle of a fade: go on from the louder one */
+            }
             splice(&shifter->low, ATTACK_DELAY, ATTACK_FADE);
         }
         run_voice(shifter, &shifter->high, first, high_step, high, run);
