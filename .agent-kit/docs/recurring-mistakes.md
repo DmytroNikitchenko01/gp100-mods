@@ -394,7 +394,8 @@ IOMUXC_GPR16/17) back first. After a bare `NVIC_SystemReset()` the factory's boo
 ones: `arm-none-eabi-objdump -d` of the .elf, every `AIRCR` write.
 
 **Evidence:** 2026-12-22, kernel log of the user's install of 0.9.0: off USB at 12:30:31, back at 12:31:38; a restart takes 6 s.
-Factory Reset in the pedal's menu took the same way (`app/main.c`, `GP100_ServiceFactoryReset`); fixed in ccee060, not tried on the pedal yet.
+Factory Reset in the pedal's menu took the same way (`app/main.c`, `GP100_ServiceFactoryReset`); fixed in ccee060. 0.10.0
+on the pedal, the same erase over USB: off at 13:27:45, back at 13:27:52. Factory Reset from the menu was not tried.
 
 ## 4. App, tests, update files
 
