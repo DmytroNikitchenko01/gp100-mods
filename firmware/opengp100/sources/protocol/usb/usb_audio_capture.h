@@ -17,6 +17,11 @@ extern "C" {
 /* Fill at the start of an audio block. The block's own 64 frames arrive when its effects are done, so the packets of
  * up to a whole block come out of this; 8 more frames cover the packet size and the clock difference. */
 #define GP100_USB_CAPTURE_TARGET_FRAMES 72u
+/* The same when both sides record the dry guitar: it is written right after the input stage, a few percent into the
+ * block, so only the packets until then come out of the buffer. A stream that still runs dry (the block started late)
+ * goes on with GP100_USB_CAPTURE_TARGET_STEP_FRAMES more each time, up to the full block above. */
+#define GP100_USB_CAPTURE_TARGET_EARLY_FRAMES 16u
+#define GP100_USB_CAPTURE_TARGET_STEP_FRAMES 8u
 #define GP100_USB_CAPTURE_GAIN_MIN_DB GP100_USB_AUDIO_GAIN_MIN_DB
 #define GP100_USB_CAPTURE_GAIN_MAX_DB GP100_USB_AUDIO_GAIN_MAX_DB
 
@@ -28,6 +33,8 @@ typedef struct gp100_usb_capture_ring {
     gp100_usb_audio_rate_t rate;
     float current_gain;
     uint32_t restarts;      /* times the stream ran dry or over and started again */
+    uint16_t target;        /* fill at the start of a block */
+    bool early;             /* the block is written at its start, not when the effects are done */
     bool started;
 } gp100_usb_capture_ring_t;
 
@@ -74,8 +81,9 @@ bool gp100_usb_capture_select_sources(
 size_t gp100_usb_capture_available(
     const gp100_usb_capture_ring_t *capture);
 
-/* At the start of every audio block: starts the stream once the target is reached, then keeps it there. */
-void gp100_usb_capture_block_start(gp100_usb_capture_ring_t *capture);
+/* At the start of every audio block: starts the stream once the target is reached, then keeps it there. `early`: this
+ * block is published right away (dry guitar on both sides), not after its effects. */
+void gp100_usb_capture_block_start(gp100_usb_capture_ring_t *capture, bool early);
 
 /* Reads the frames of one packet as they were recorded; silence until the stream has started. */
 gp100_usb_capture_read_result_t gp100_usb_capture_read(

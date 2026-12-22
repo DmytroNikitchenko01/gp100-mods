@@ -43,9 +43,9 @@ static int test_packets(void)
 
 /* A pedal and a computer with different clocks. Time runs in microframes of the computer (USB). The pedal's blocks start
  * by its own clock; a block delivers its recording `load` of a block later, and `load` jumps between nothing and nearly
- * the whole block. The computer follows the feedback `delay` microframes late. Every frame must come through once, in
+ * the whole block; with `early` (dry guitar) it always comes 3 % into the block. The computer follows the feedback `delay` microframes late. Every frame must come through once, in
  * order, and the delay must stay where it was. */
-static int test_two_clocks(double pedal_ppm, unsigned delay)
+static int test_two_clocks(double pedal_ppm, unsigned delay, bool early)
 {
     static gp100_usb_capture_ring_t capture;
     static gp100_usb_playback_ring_t playback;
@@ -81,7 +81,7 @@ static int test_two_clocks(double pedal_ppm, unsigned delay)
                 continue;
             }
             int32_t heard[128];
-            gp100_usb_capture_block_start(&capture);
+            gp100_usb_capture_block_start(&capture, early);
             const bool was = playback.started;
             const gp100_usb_playback_read_result_t read = gp100_usb_playback_read(&playback, heard, 64u);
             if (was && read != GP100_USB_PLAYBACK_READ_AUDIO) {
@@ -98,7 +98,7 @@ static int test_two_clocks(double pedal_ppm, unsigned delay)
                 recorded = (recorded + 1) % 8000000;
             }
             seed = seed * 1664525u + 1013904223u;
-            const double load = (microframe / 4000u) % 2u == 0u ? 0.03 : 0.90 + 0.08 * (double)(seed >> 24) / 255.0;
+            const double load = early || (microframe / 4000u) % 2u == 0u ? 0.03 : 0.90 + 0.08 * (double)(seed >> 24) / 255.0;
             next_write = next_block + load * block_length;
             next_block += block_length;
         }
@@ -138,7 +138,7 @@ static int test_two_clocks(double pedal_ppm, unsigned delay)
         }
     }
     if (capture.restarts != 0u || playback.restarts != 0u || high - low > 64 + 6 + 8) {
-        fprintf(stderr, "ppm %g delay %u: restarts %u %u, recording delay %d..%d\n", pedal_ppm, delay,
+        fprintf(stderr, "ppm %g delay %u early %d: restarts %u %u, recording delay %d..%d\n", pedal_ppm, delay, (int)early,
                 (unsigned)capture.restarts, (unsigned)playback.restarts, (int)low, (int)high);
         return result != 0 ? result : 7;
     }
@@ -156,7 +156,8 @@ int main(void)
     }
     for (size_t i = 0u; i < sizeof(clocks) / sizeof(clocks[0]); ++i) {
         for (unsigned delay = 8u; delay <= 400u; delay *= 7u) {         /* 1, 7 and 49 ms */
-            result = test_two_clocks(clocks[i], delay);
+            result = test_two_clocks(clocks[i], delay, false);
+            result = result != 0 ? result : test_two_clocks(clocks[i], delay, true);
             if (result != 0) {
                 fprintf(stderr, "two clocks (%g ppm, feedback %u microframes late) failed: %d\n", clocks[i], delay, result);
                 return 10 + result;
