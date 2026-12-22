@@ -36,7 +36,7 @@ LIMITS_PROTOCOL = 8                        # the first protocol that can change 
 SAVED_LIMITS_PROTOCOL = 9                  # the pedal stores both limits and the USB mode
 READ, WRITE = 0x11, 0x12
 FX_SLOT_PROTOCOL = 10                      # the first protocol that has user effect slots (effect builder)
-PROTOCOL_VERSION = 12                      # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 13                      # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch) or 8 (+ DSP limits)
 NAME_BYTES, NAMES_MAX = 12, 8
 # Valeton's own user cab commands (class 0x12 = write, 0x11 = read); payloads are raw, not nibble coded here
