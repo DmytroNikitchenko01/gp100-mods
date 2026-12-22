@@ -39,6 +39,33 @@ def make_prst(path, count=1, name="Test", ctrl=True, exp=True):
     return path
 
 
+def bank_with_a_bad_preset(path):
+    """Five presets; the third one has a second reverb instead of its delay."""
+    before, after = make_prst(path, 5).read_text().split('ppID="2"')
+    path.write_text(before + 'ppID="2"' + after.replace('effectModuleName="DLY"', 'effectModuleName="RVB"', 1))
+    return path
+
+
+def test_one_bad_preset_does_not_reject_the_whole_bank(tmp_path):
+    path = bank_with_a_bad_preset(tmp_path / "bank.prst")
+    presets, problems = P.read_prst(path)
+    assert [p.record[2:7] for p in presets] == [b"Test0", b"Test1", b"Test3", b"Test4"]
+    assert len(problems) == 1 and problems[0].startswith("Test2: ") and problems[0].count("Test2") == 1
+    with pytest.raises(P.PresetError, match="Test2"):       # the command line still takes all or nothing
+        P.load_prst(path)
+
+
+@pytest.mark.parametrize("encoding", ["gb2312", "GBK", "gb18030", "big5"])
+def test_encodings_the_xml_parser_does_not_know(tmp_path, encoding):
+    path = make_prst(tmp_path / "a.prst")
+    text = path.read_text().replace('version="1.0"', f'version="1.0" encoding="{encoding}"').replace('ppAuthor="me"', 'ppAuthor="中"')
+    path.write_bytes(text.encode(encoding))
+    assert P.load_prst(path)[0].record[2:7] == b"Test0"
+    path.write_bytes(text.replace(encoding, "no-such-code", 1).encode(encoding))
+    with pytest.raises(P.PresetError, match="not a readable preset file"):
+        P.load_prst(path)
+
+
 def test_conversion_makes_a_native_valid_record(tmp_path):
     (p,) = P.load_prst(make_prst(tmp_path / "a.prst"))
     r = p.record
