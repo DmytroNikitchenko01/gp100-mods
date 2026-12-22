@@ -86,7 +86,7 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | What | Valeton | Now | Since |
 | --- | --- | --- | --- |
 | Signal chain | nine modules, each once, order free | any effect anywhere, the same one twice, two amps, two cabinets | OpenGP100 |
-| Length of a preset | 9 | as many as the power allows, at most 32 (8 until 0.10.0) | 0.11.0 |
+| Length of a preset | 9 | as many as the power allows, at most 32 (8 until 0.10.0). On the pedal: 16 random presets of 10 to 18 effects at the limit, half of them with USB audio, not one late block while knobs and switches moved | 0.11.0 |
 | Real names | hints in the manual only | on the pedal and in the app; the old names still find them | 0.11.0 |
 | New effects | | Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah, Rotary Speaker, Psyche delay: [new effects](new-effects.md) | OpenGP100, 0.5.4 |
 | NAM captures | | ten slots for real amps recorded by others or you: [NAM](nam.md) | 0.5.0 |

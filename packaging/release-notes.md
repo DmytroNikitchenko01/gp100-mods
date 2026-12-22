@@ -1,7 +1,20 @@
-GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.10.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.11.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods), whose last release was 0.5.4.
+
+## New in 0.11.0
+
+* **As many effects in a preset as the pedal's power allows,** at most 32. Until now eight were the end, however much power was left. A preset
+  with more than eight cannot be loaded by earlier versions.
+* **Real names.** Every effect is called after the device it is modelled on: "Klon Centaur" instead of "Penesas", "Marshall JCM800"
+  instead of "UK 800". [The whole list](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/effect-names.md). Your presets and
+  their sound stay the same.
+* **Find effects.** The effect list searches the device, its maker and Valeton's old name, sorts by name or power, can hide what no longer
+  fits, and keeps your favorites. **Browse all...** changes an effect for any other one in place.
+* **Find presets** by name or number, and hide the empty slots.
+* [What is better than in Valeton's firmware](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/compared-to-valeton.md), with
+  measurements, and [what is planned](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/TODO.md).
 
 ## New in 0.10.0
 
@@ -11,7 +24,6 @@ This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-
   effects on the computer's own sound output, next to everything else that plays there.
 * **Erasing the user data restarts the pedal again.** After *Erase all user data* or *Factory Reset* the pedal could stay dark until it was
   unplugged.
-* **The Editor says how many effects a preset holds** ("8 of 8 effects") instead of only hiding the Add button.
 
 ## New since 0.5.4
 

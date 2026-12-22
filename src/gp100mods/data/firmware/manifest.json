@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.10.0",
+      "id": "opengp100-0.11.0",
       "label": "OpenGP100",
-      "version": "0.10.0",
-      "file": "opengp100-0.10.0.sec0",
-      "sha256": "ebf39cfe5a3271647b90d1ad1c611d85dc94aa8da67b2d16656fd1a037d796b1",
-      "notes": "The app opens and shows the pedal's tuner. Erasing the user data and Factory Reset restart the pedal by themselves again; before, it could stay dark until it was unplugged. New in 0.9: the app's Editor changes the output settings for the jacks and for headphones, and the sound no longer breaks up while a global knob is turned.",
+      "version": "0.11.0",
+      "file": "opengp100-0.11.0.sec0",
+      "sha256": "682835ca193b1c304c0af5d972425dddeb3fb30da4b13a56a56eb8738535f2d9",
+      "notes": "As many effects in a preset as the pedal's power allows, up to 32, instead of 8. Effects are named after the gear they are modelled on. New in 0.10: the app opens and shows the pedal's tuner; the pedal restarts by itself after its user data is erased.",
       "features": [],
       "fills": [
         {
