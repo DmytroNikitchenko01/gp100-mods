@@ -162,8 +162,19 @@ bool gp100_tuner_step_string(gp100_tuner_model_t *model, int direction)
     if (current >= count) {
         current = 0u;
     }
-    model->manual_string = direction < 0 ? (uint8_t)((current + count - 1u) % count)
-                                         : (uint8_t)((current + 1u) % count);
+    return gp100_tuner_set_string(model, direction < 0 ? (uint8_t)((current + count - 1u) % count)
+                                                       : (uint8_t)((current + 1u) % count));
+}
+
+bool gp100_tuner_set_string(gp100_tuner_model_t *model, uint8_t string)
+{
+    const gp100_tuner_tuning_t *tuning;
+
+    if (model == NULL || (tuning = gp100_tuner_tuning(model->tuning)) == NULL ||
+        string >= tuning->string_count) {
+        return false;
+    }
+    model->manual_string = string;
     model->string_manual = true;
     model->in_tune_ms = 0u;
     if (model->reading.valid) {

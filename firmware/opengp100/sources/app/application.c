@@ -657,6 +657,10 @@ static bool GP100_ApplicationHandleSysEx(
         {
             s_sysexUiUpdates |= GP100_UI_UPDATE_REDRAW;
         }
+        if (result.tuner_changed)
+        {
+            s_sysexUiUpdates |= GP100_UI_UPDATE_MODE | GP100_UI_UPDATE_REDRAW;
+        }
         return true;
     }
     if (status == GP100_SYSEX_LIVE_APPLIED)
