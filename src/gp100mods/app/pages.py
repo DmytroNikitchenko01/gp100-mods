@@ -17,6 +17,7 @@ from gp100mods.stock import about_text, boot_gif, master_volume, wah_in_mod
 
 from .widgets import Card, PreviewScreen, centred, form_row, label
 from .look import FoldCard, ToggleRow, help_button
+from .screen_theme_card import ScreenThemeCard
 from .workers import Job
 
 MEDIA_FILTER = ("Animations, videos and images (*.gif *.apng *.webp *.png *.jpg *.jpeg *.bmp "
@@ -497,6 +498,9 @@ class OpenGP100Page(BasePage):
             self.options_card.body.addWidget(row)
         self.fine_master_note, self.live_preview_note, self.new_drums_note = self.fine_master, self.live_preview, self.new_drums
 
+        self.theme_card = ScreenThemeCard(settings)
+        self.left.addWidget(self.theme_card)
+
         self.presets_card = Card("Presets")
         top = QHBoxLayout()
         top.addWidget(label("Put Valeton .prst presets in slots P01, P02, …", role="small"), 1)
@@ -532,6 +536,7 @@ class OpenGP100Page(BasePage):
         if not self.current:
             self.notes.setText("No firmware is installed in this copy of the app. Reinstall the app.")
             self.options_card.hide()
+            self.theme_card.hide()
             return
         self._version_changed()
 
@@ -569,6 +574,7 @@ class OpenGP100Page(BasePage):
             self.options_card.body.addWidget(row)
             self.feature_boxes[ft.id] = row
         self.options_card.setVisible(bool(fw.features) or has_fine or has_preview or has_left_hold or has_global_bpm)
+        self.theme_card.setVisible(features.supports_screen_theme(fw.load()))
         self.presets_card.setVisible(features.supports_presets(fw.load()))
         self.refresh()
 
@@ -651,7 +657,8 @@ class OpenGP100Page(BasePage):
                 flags = (flags & ~features.PATCH_BPM_DEFAULT) if self.global_bpm.isChecked() else (flags | features.PATCH_BPM_DEFAULT)
         kit = drums.load_kit() if self.new_drums.isEnabled() and self.new_drums.isChecked() else None
         return update_file.compose(sec0, self.get_parts(), self.media.animation, self.selected_patches(),
-                                   flags=flags, fills=fw.fills, presets=recs, drums=kit)
+                                   flags=flags, fills=fw.fills, presets=recs, drums=kit,
+                                   theme=self.theme_card.theme() if features.supports_screen_theme(sec0) else None)
 
     def default_name(self):
         return f"GP100_{self.current_firmware().id}{'_animation' if self.media.uses_animation else ''}.bin"
