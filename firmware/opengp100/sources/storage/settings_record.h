@@ -34,6 +34,13 @@ extern "C" {
 #define GP100_SETTINGS_BALANCE_OFFSET GP100_SETTINGS_TEMPO_RECORD_SIZE
 #define GP100_SETTINGS_BALANCE_BYTES 2u
 #define GP100_SETTINGS_BALANCE_RECORD_SIZE (GP100_SETTINGS_BALANCE_OFFSET + GP100_SETTINGS_BALANCE_BYTES)
+/* OGS7 appends a second set of output settings: one for the 6.3 mm jacks, one for headphones. One converter feeds all
+ * of them, so one set plays at a time. It is in the usual words; the other one waits here, and a switch swaps them.
+ * Words: 1 = the phones' set plays; 1 = a second set exists; no cab L, no cab R, out L, out R, balance, master volume;
+ * then the 15 Global EQ values. All zero = only the jacks' set, as before. */
+#define GP100_SETTINGS_OUTPUTS_OFFSET GP100_SETTINGS_BALANCE_RECORD_SIZE
+#define GP100_SETTINGS_OUTPUTS_BYTES (8u * 2u + GP100_SYSEX_GLOBAL_PARAMETER_COUNT * 4u)
+#define GP100_SETTINGS_OUTPUTS_RECORD_SIZE (GP100_SETTINGS_OUTPUTS_OFFSET + GP100_SETTINGS_OUTPUTS_BYTES)
 #define GP100_SETTINGS_PAYLOAD_SIZE 0x80u
 #define GP100_SETTINGS_CRC_OFFSET 0x80u
 #define GP100_SETTINGS_SLOT_COUNT 279u
@@ -69,7 +76,7 @@ typedef enum gp100_settings_format {
 } gp100_settings_format_t;
 
 typedef struct gp100_settings_record {
-    uint8_t bytes[GP100_SETTINGS_BALANCE_RECORD_SIZE];
+    uint8_t bytes[GP100_SETTINGS_OUTPUTS_RECORD_SIZE];
 } gp100_settings_record_t;
 
 typedef enum gp100_settings_field {
@@ -145,6 +152,13 @@ bool gp100_settings_set_i16(
     gp100_settings_record_t *record,
     gp100_settings_field_t field,
     int16_t value);
+
+/* Two sets of output settings (see OGS7 above): master volume, balance, no cab, output sources and Global EQ. */
+bool gp100_settings_phones_active(const gp100_settings_record_t *record);
+/* True once a second set exists, so the screens name the set they show. */
+bool gp100_settings_has_two_outputs(const gp100_settings_record_t *record);
+/* Swaps the two sets. The first switch makes the phones' set: a copy of the jacks' with the cabinets on. */
+void gp100_settings_switch_output(gp100_settings_record_t *record);
 
 /* Copy the five drum settings and report whether any value changed. */
 bool gp100_settings_copy_drums(gp100_settings_record_t *target,

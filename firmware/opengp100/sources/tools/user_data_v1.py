@@ -28,7 +28,7 @@ AMP_BLOB_STORE = 0x6c1000
 AMP_BLOB_BYTES = 0x2000
 DEFAULT_ORDER = list(range(PRESET_COUNT))
 SETTINGS_FORMATS = ((b"OGS1", 0x84), (b"OGS2", 0x8c), (b"OGS3", 0x90), (b"OGS4", 0x93), (b"OGS5", 0x97),
-                    (b"OGS6", 0x99))
+                    (b"OGS6", 0x99), (b"OGS7", 0xe5))
 LEGACY_EQ_DEFAULTS = (
     0, 0x41980000, 0x469c4200, 0x42c80000, 0x3f35c28f, 0, 0x43fa0000,
     0x3f35c28f, 0, 0x447a0000, 0x3f35c28f, 0, 0x459c4000, 0x3f35c28f, 0,
@@ -51,6 +51,7 @@ SETTINGS_FIELDS.update(enumerate((
 EQ_FIELDS = ("enabled", "low_cut_hz", "high_cut_hz") + tuple(
     f"band_{band}_{field}" for band in range(1, 5) for field in ("frequency_hz", "q", "gain_db")
 )
+OTHER_OUTPUT_FIELDS = ("no_cab_left", "no_cab_right", "output_left", "output_right", "balance", "master_volume")
 CONTROL_RANGES = ((0x29e, 0x2a2), (0x2a6, 0x2b2), (0x2aa, 0x2b6), (0x2ae, 0x2ba))
 
 
@@ -349,6 +350,11 @@ def decode_settings(image):
         settings["tempo"] = list(struct.unpack_from("<2H", record, 0x93))     # tempo source (0 patch, 1 global), global BPM
     if len(record) >= 0x99:
         settings["balance"] = struct.unpack_from("<h", record, 0x97)[0]        # half dB, positive = right louder
+    if len(record) >= 0xe5:                                                     # the other output's settings (phones or jacks)
+        phones, _, *values = struct.unpack_from("<2H6h", record, 0x99)
+        settings["other_output"] = {**dict(zip(OTHER_OUTPUT_FIELDS, values)), "is_jacks": bool(phones),
+                                    "global_eq": {name: float_value(record, 0xa9 + 4 * index)
+                                                  for index, name in enumerate(EQ_FIELDS)}}
     return settings
 
 
@@ -364,20 +370,26 @@ def encode_settings(settings):
     struct.pack_into("<H", record, 0x2c, 0x0012)
     struct.pack_into("<15I", record, 0x44, *(float_word(settings["global_eq"][name]) for name in EQ_FIELDS))
     struct.pack_into("<I", record, 0x80, crc32(record[:0x80]))
-    if "dsp_limits" in settings or "tempo" in settings or "balance" in settings:
+    if any(name in settings for name in ("dsp_limits", "tempo", "balance", "other_output")):
         normal, usb, full = settings.get("dsp_limits", (0, 0, 0))                 # all zero = not configured yet
         if (normal, usb, full) != (0, 0, 0) and not (8 <= usb <= normal <= 76 and full in (0, 1)):
             raise ValueError("Invalid DSP limits")
         record += bytes((normal, usb, full))
-        if "tempo" in settings or "balance" in settings:
+        if any(name in settings for name in ("tempo", "balance", "other_output")):
             source, bpm = settings.get("tempo", (0, 0))
             if source not in (0, 1) or not (bpm == 0 or 40 <= bpm <= 250):
                 raise ValueError("Invalid global tempo")
             record += struct.pack("<2H", source, bpm)
-            if "balance" in settings:
-                if not -40 <= settings["balance"] <= 40:
+            if "balance" in settings or "other_output" in settings:
+                other = settings.get("other_output")
+                if not all(-40 <= values.get("balance", 0) <= 40 for values in (settings, other or {})):
                     raise ValueError("Invalid output balance")
-                return committed(record + struct.pack("<h", settings["balance"]), b"OGS6")
+                record += struct.pack("<h", settings.get("balance", 0))
+                if other is None:
+                    return committed(record, b"OGS6")
+                record += struct.pack("<2H6h", other["is_jacks"], 1, *(other[name] for name in OTHER_OUTPUT_FIELDS))
+                record += struct.pack("<15I", *(float_word(other["global_eq"][name]) for name in EQ_FIELDS))
+                return committed(record, b"OGS7")
             return committed(record, b"OGS5")
         return committed(record, b"OGS4")
     return committed(record, b"OGS3")

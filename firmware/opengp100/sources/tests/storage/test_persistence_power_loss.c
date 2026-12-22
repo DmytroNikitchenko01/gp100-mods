@@ -382,7 +382,48 @@ static void test_settings(void)
         assert(gp100_settings_get_i16(&current, GP100_SETTINGS_OUTPUT_BALANCE, &balance) && balance == -7);
     }
 
-    for (size_t slot = 6u; slot < slots; ++slot) {
+    /* OGS7: a second set of output settings. The first switch copies the jacks' set, with the cabinets on. */
+    const gp100_settings_record_t one_output = current;
+    int16_t word = 0;
+    assert(gp100_settings_set_i16(&current, GP100_SETTINGS_NO_CAB_LEFT, 1));
+    assert(gp100_settings_set_i16(&current, GP100_SETTINGS_MASTER_VOLUME, 80));
+    gp100_settings_update_crc(&current);
+    const gp100_settings_record_t jacks = current;
+    assert(!gp100_settings_phones_active(&current) && !gp100_settings_has_two_outputs(&current));
+    gp100_settings_switch_output(&current);
+    assert(gp100_settings_phones_active(&current) && gp100_settings_has_two_outputs(&current) &&
+           gp100_settings_validate(&current) && !gp100_settings_equal(&current, &jacks));
+    assert(gp100_settings_get_i16(&current, GP100_SETTINGS_NO_CAB_LEFT, &word) && word == 0);
+    assert(gp100_settings_get_i16(&current, GP100_SETTINGS_OUTPUT_BALANCE, &word) && word == -7);
+    assert(gp100_settings_get_i16(&current, GP100_SETTINGS_MASTER_VOLUME, &word) && word == 80);
+    /* What is changed now belongs to the phones. */
+    gp100_sysex_global_state_t eq;
+    assert(gp100_settings_set_i16(&current, GP100_SETTINGS_OUTPUT_BALANCE, 9));
+    assert(gp100_settings_set_i16(&current, GP100_SETTINGS_MASTER_VOLUME, 33));
+    assert(gp100_settings_get_global_eq(&current, &eq));
+    eq.parameters[0] ^= UINT32_C(0x3f800000);
+    assert(gp100_settings_set_global_eq(&current, &eq));
+    gp100_settings_update_crc(&current);
+    cut_settings_save(&one_output, &current, 0u);
+    const gp100_settings_record_t phones = current;
+    /* Back on the jacks, everything is as it was. */
+    gp100_settings_switch_output(&current);
+    assert(!gp100_settings_phones_active(&current) && gp100_settings_has_two_outputs(&current) &&
+           memcmp(current.bytes, jacks.bytes, GP100_SETTINGS_BALANCE_RECORD_SIZE) == 0);
+    gp100_settings_switch_output(&current);
+    assert(gp100_settings_equal(&current, &phones));
+    /* The set that waits is repaired like the one that plays, and the one that plays is left alone. */
+    (void)gp100_settings_normalize(&current, 9u);          /* this test's record is made up: make it sound first */
+    assert(gp100_settings_normalize(&current, 9u) == GP100_SETTINGS_REPAIR_NONE);
+    const gp100_settings_record_t sound = current;
+    current.bytes[GP100_SETTINGS_OUTPUTS_OFFSET + 4u + 4u * 2u + 1u] = 3u;      /* its balance: far outside */
+    assert(gp100_settings_normalize(&current, 9u) == GP100_SETTINGS_REPAIR_OUTPUT);
+    assert(memcmp(current.bytes, sound.bytes, GP100_SETTINGS_BALANCE_RECORD_SIZE) == 0);
+    gp100_settings_switch_output(&current);
+    assert(gp100_settings_get_i16(&current, GP100_SETTINGS_OUTPUT_BALANCE, &word) && word == 0);
+    current = phones;
+
+    for (size_t slot = 7u; slot < slots; ++slot) {
         set_preset_selection(&current, (int16_t)(slot + 4u));
         reset_controller(0u, CUT_BEFORE);
         assert(write_settings(&current) == GP100_SETTINGS_WRITER_WRITTEN);

@@ -100,6 +100,7 @@ static bool render_play(
     snapshot.unsaved_warning = runtime->ui.unsaved_warning && runtime->preset_modified;
     snapshot.usb_shed = runtime->ui.usb_shed;
     snapshot.usb_notice = runtime->ui.usb_notice && runtime->ui.usb_shed != 0u && !runtime->ui.lock_notice;
+    snapshot.output_notice = runtime->ui.output_notice;
     snapshot.locked = runtime->ui.locked;
     snapshot.lock_notice = runtime->ui.locked && runtime->ui.lock_notice;
     snapshot.tap_mode = runtime->ui.tap_tempo_enabled;

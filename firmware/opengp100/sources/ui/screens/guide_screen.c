@@ -54,7 +54,7 @@ static const guide_page_t pages[GP100_GUIDE_PAGE_COUNT] = {
     {"Play",
      {"PARA turn: preset", "PARA press: edit", "Hold PARA: lock / unlock",
       "{1}Master  {2}BPM", "{3}Preset volume", "SAVE: store preset",
-      "GLOBAL: settings", "I/O: check Global > I/O"}}
+      "Hold EXIT: phones / jacks", "I/O: check Global > I/O"}}
 };
 
 size_t gp100_guide_page_for_mode(gp100_ui_mode_t mode, bool picker_open)
