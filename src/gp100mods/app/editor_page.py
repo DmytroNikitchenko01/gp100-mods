@@ -127,6 +127,7 @@ class EditorPage(QWidget):
         w.cabsLoaded.connect(self.cabs_changed)
         w.diagnosticsLoaded.connect(self._on_diagnostics)
         w.stateLoaded.connect(self._on_state_poll)
+        w.outputLoaded.connect(self._output_loaded)
         w.disconnected.connect(self._on_disconnected)
         w.searching.connect(self._on_searching)
         w.unavailable.connect(self._on_unavailable)
@@ -664,6 +665,10 @@ class EditorPage(QWidget):
         name = {None: "Output…", PHONES: "Output: Phones…"}.get(status.get("output"), "Output: Jacks…")
         if self.output_btn.text() != name:
             self.output_btn.setText(name)
+
+    def _output_loaded(self, state, _number):
+        if state is not None:
+            self._show_output({"output": state["playing"]})
 
     def drop_file(self, path) -> bool:
         """A file was dropped on this page. False = it is not one for the Editor."""
