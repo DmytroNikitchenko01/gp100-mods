@@ -458,9 +458,10 @@ instead of 0.11.0; `max_blocks: 8` gave it away.
 **Rule:** Do not trust the Python line, get the native stack (what-works §3.3). Tens of thousands of frames: a layout that
 recurses, because a widget chose its width by its own height; keep `ScrollBarAlwaysOn` where the content gets higher when it
 gets narrower. `runDeletionInMainThread`: a window was dropped, not deleted; close it and `deleteLater()`. A `QRunnable` that
-Python holds too is freed twice: give the pool a function (`app/workers.py`).
+Python holds too is freed twice: give the pool a function (`app/workers.py`). `getOverride` in the main thread and `~QSettings` (or another Qt
+destructor) in a worker: the cycle collector ran there; keep `collect_garbage_here(app)`.
 
-**Evidence:** 8af7635 (92,255 frames, 6 of 6 runs); f0b17b0 (3 of 24 runs, then 0); 4a3b07d (3 of 3 forced runs, then 0).
+**Evidence:** 8af7635 (92,255 frames, 6 of 6 runs); f0b17b0 (3 of 24 runs, then 0); 4a3b07d (3 of 3 forced runs, then 0); 2026-12-23: 4 of 19 runs, then 0 of 41.
 
 ### 4.5 The Editor never connects in a script of your own
 

@@ -283,7 +283,9 @@ the dump into `/var/lib/apport/coredump`, 1.4 GB: empty it afterwards), then
 `gdb -batch -ex "bt 40" /usr/bin/python3.12 <dump>`. Then force the condition the stack names, and show that it dies every time
 before the fix and never after it; for the cycle collector: `-p gc_in_worker` (`.agent-kit/tools/gc_in_worker.py`).
 
-**Evidence:** 18 runs under gdb showed nothing, the 9th run with dumps did; 4a3b07d.
+Whether it comes depends on the number of allocations: 0 of 35 runs of the old code do not acquit it. Look at all threads of the dump.
+
+**Evidence:** 18 runs under gdb showed nothing, the 9th run with dumps did; 4a3b07d. 2026-12-23: 97 under gdb nothing, 4 of 19 with dumps.
 
 ### 3.4 Test a program that plays sound without touching the user's sound
 
