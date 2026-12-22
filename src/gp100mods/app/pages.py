@@ -5,8 +5,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLineEdit,
-                               QMessageBox, QProgressBar, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QColorDialog, QFileDialog, QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QPushButton,
+                               QScrollArea, QVBoxLayout, QWidget)
 
 from gp100mods import drums, features, frmw, presets as presets_mod, update_file
 from gp100mods.bundle import latest
@@ -15,7 +15,7 @@ from gp100mods.bootanim import encode as E
 from gp100mods.bootanim import format as F
 from gp100mods.stock import about_text, boot_gif, master_volume, wah_in_mod
 
-from .widgets import Card, PreviewScreen, form_row, label
+from .widgets import (Card, NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSlider, PreviewScreen, ask_save_path, form_row, label)
 from .look import FoldCard, ToggleRow, help_button
 from .workers import Job
 
@@ -85,15 +85,18 @@ class MediaCard(Card):
         self.kind, self.settings = kind, settings
         self.mode = "default"
         self.media = None
+        self.missing = ""                 # last time's file, if it is gone
         self.result = None                # converted custom animation
         self.default_result = None        # the bundled default, converted once at start-up
         self.encoding = False
+        self.broken = False               # the chosen file could not be converted
         self.job_id = 0
+        self._job = self._default_job = None
         self.bg = QColor(0, 0, 0)
         self.debounce = QTimer(self, singleShot=True, interval=350)
         self.debounce.timeout.connect(self.start_encode)
 
-        self.mode_box = QComboBox()
+        self.mode_box = NoWheelComboBox()
         for text, key in self.MODES:
             self.mode_box.addItem(text, key)
         # Re-laying-out the page while the popup is still closing can leave the popup stuck open on some desktops,
@@ -122,16 +125,16 @@ class MediaCard(Card):
         lv = QVBoxLayout(self.look)
         lv.setContentsMargins(0, 4, 0, 0)
         lv.setSpacing(10)
-        self.fit = QComboBox()
+        self.fit = NoWheelComboBox()
         self.fit.addItem("Fit inside (bars)", "contain")
         self.fit.addItem("Fill the screen (crop)", "cover")
         self.fit.addItem("Stretch", "stretch")
-        self.fps = QDoubleSpinBox(); self.fps.setRange(2, 30); self.fps.setValue(15); self.fps.setSuffix(" fps")
-        self.speed = QDoubleSpinBox(); self.speed.setRange(0.25, 4); self.speed.setSingleStep(0.25); self.speed.setValue(1.0)
-        self.maxs = QDoubleSpinBox(); self.maxs.setRange(0.5, 10); self.maxs.setValue(5.0); self.maxs.setSuffix(" s")
+        self.fps = NoWheelDoubleSpinBox(); self.fps.setRange(2, 30); self.fps.setValue(15); self.fps.setSuffix(" fps")
+        self.speed = NoWheelDoubleSpinBox(); self.speed.setRange(0.25, 4); self.speed.setSingleStep(0.25); self.speed.setValue(1.0)
+        self.maxs = NoWheelDoubleSpinBox(); self.maxs.setRange(0.5, 10); self.maxs.setValue(5.0); self.maxs.setSuffix(" s")
         for box in (self.fps, self.speed, self.maxs):
             box.lineEdit().setTextMargins(8, 0, 0, 0)
-        self.colors = QSlider(Qt.Horizontal)
+        self.colors = NoWheelSlider(Qt.Horizontal)
         self.colors.setRange(8, 256 if kind == "gpba" else 127)
         self.colors.setValue(128 if kind == "gpba" else 127)
         self.colors_label = label(str(self.colors.value()), muted=True, wrap=False)
@@ -158,6 +161,8 @@ class MediaCard(Card):
         self.look.setEnabled(False)
         cv.addWidget(self.look)
         self.body.addWidget(self.custom)
+        if kind == "gpba":
+            self._restore()
 
         for w in (self.fps, self.speed, self.maxs):
             w.valueChanged.connect(self.changed)
@@ -166,6 +171,42 @@ class MediaCard(Card):
         self.dither.toggled.connect(self.changed)
         self._mode_changed()
         QTimer.singleShot(0, self.start_default)
+        QTimer.singleShot(0, self.start_encode)             # the file of last time, if there is one
+
+    # ---- remembered from one start to the next (the OpenGP100 page)
+    def _saved_controls(self):
+        """[(settings key, read, write, type)]"""
+        return [("fit", self.fit.currentIndex, self.fit.setCurrentIndex, int), ("fps", self.fps.value, self.fps.setValue, float),
+                ("speed", self.speed.value, self.speed.setValue, float), ("max_seconds", self.maxs.value, self.maxs.setValue, float),
+                ("colors", self.colors.value, self.colors.setValue, int),
+                ("dither", self.dither.isChecked, self.dither.setChecked, bool)]
+
+    def _restore(self):
+        def saved(key, default, kind):
+            return self.settings.value(f"animation/{key}", default, type=kind)
+        for key, read, write, kind in self._saved_controls():
+            write(saved(key, read(), kind))
+        self.colors_label.setText(str(self.colors.value()))
+        self.bg = QColor(saved("bars", self.bg.name(), str))
+        self._paint_bg()
+        mode, path = saved("mode", "default", str), saved("file", "", str)
+        if mode == "custom" and not path:
+            mode = "default"
+        self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(mode)))
+        if path and Path(path).exists():
+            self._show_media(path)
+        elif path and mode == "custom":                     # do not quietly install something else instead
+            self.missing = path
+            self.media_label.setText(f"{Path(path).name} is no longer there. Choose it again.")
+
+    def _remember(self):
+        if self.kind != "gpba":
+            return
+        for key, read, _write, _kind in self._saved_controls():
+            self.settings.setValue(f"animation/{key}", read())
+        self.settings.setValue("animation/bars", self.bg.name())
+        self.settings.setValue("animation/mode", self.mode)
+        self.settings.setValue("animation/file", self.media or self.missing)
 
     # ---- inputs
     def _paint_bg(self):
@@ -195,22 +236,27 @@ class MediaCard(Card):
 
     def set_media(self, path):
         """Use the user's own file (switches to 'My own animation')."""
-        self.media = path
-        self.media_label.setText(Path(path).name)
-        self.media_label.setProperty("muted", False)
-        self.media_label.style().polish(self.media_label)
+        self._show_media(path)
         self.settings.setValue("media_dir", str(Path(path).parent))
-        self.look.setEnabled(True)
         self.result = None
         self.set_mode("custom")
         self.start_encode()
 
+    def _show_media(self, path):
+        self.media = path
+        self.media_label.setText(Path(path).name)
+        self.media_label.setProperty("muted", False)
+        self.media_label.style().polish(self.media_label)
+        self.look.setEnabled(True)
+
     def changed(self):
+        self._remember()
         if self.media:
             self.debounce.start()
 
     def _mode_changed(self):
         self.mode = self.mode_box.currentData()
+        self._remember()
         self.custom.setVisible(self.mode == "custom")
         self.hint.setText({"default": "Our dog boot animation with a loading bar. This is what you get unless you pick something else.",
                            "custom": "", "original": "Keeps the logo that comes with the firmware."}[self.mode])
@@ -328,12 +374,21 @@ class MediaCard(Card):
         else:
             self.stateChanged.emit()
 
+    def cancel(self):
+        """Nobody waits for the conversions that are still running."""
+        self.debounce.stop()
+        for job in (self._job, self._default_job):
+            if job:
+                job.cancel()
+
     def start_encode(self):
         if not self.media:
             return
+        if self._job:
+            self._job.cancel()                      # it converts with settings that are out of date
         self.job_id += 1
         self.result = None
-        self.encoding = True
+        self.encoding, self.broken = True, False
         self._job = self._start(self._work_for(self.media, True), self.job_id, self._done)
         self.progressChanged.emit(5)
         self.publish()
@@ -350,7 +405,7 @@ class MediaCard(Card):
             return
         if job_id == self.job_id:
             self.result = None
-            self.encoding = False
+            self.encoding, self.broken = False, True
         self.failed.emit(msg)
         self.stateChanged.emit()
 
@@ -431,6 +486,8 @@ class BasePage(QWidget):
             return ready
         if self.media.mode == "custom" and not self.media.media:
             return "Choose an animation file."
+        if self.media.mode == "custom" and self.media.broken:
+            return "This file could not be converted. Choose another one, or set Boot animation to the default."
         return "Waiting for the animation…"
 
     def refresh(self):
@@ -441,7 +498,7 @@ class BasePage(QWidget):
 
     def save_dialog(self, default_name):
         start = str(Path(self.settings.value("out_dir", str(Path.home()))) / default_name)
-        dst, _ = QFileDialog.getSaveFileName(self, "Save firmware", start, "Firmware (*.bin)")
+        dst = ask_save_path(self, "Save firmware", start, "Firmware (*.bin)", ".bin")
         if dst:
             self.settings.setValue("out_dir", str(Path(dst).parent))
         return dst
@@ -455,6 +512,8 @@ class BasePage(QWidget):
 class OpenGP100Page(BasePage):
     install_help = OPENGP100_HELP
     erase_note = "To install it, use the Update pedal tab."
+    generated = Signal(str)               # the path of a finished firmware file
+    installRequested = Signal(str)
 
     def __init__(self, settings, get_parts, firmwares):
         super().__init__("OpenGP100", "The new community firmware.", settings, get_parts)
@@ -489,8 +548,14 @@ class OpenGP100Page(BasePage):
                                     "On: every patch plays one shared BPM. Off: each patch keeps its own BPM. This only sets the "
                                     "start on a new install or after a factory reset; an updated pedal keeps its setting. You can "
                                     "change it any time on the pedal: Global > Global BPM.")
-        for row in (self.fine_master, self.live_preview, self.new_drums, self.left_hold_tap, self.global_bpm):
-            row.setChecked(True)                            # every option is on by default
+        self.saved_options = {}                             # settings key -> (switch row, default)
+        self.reset_btn = QPushButton("Reset to defaults")
+        self.reset_btn.setProperty("link", True)
+        self.reset_btn.clicked.connect(self.reset_options)
+        self.options_card.layout().addWidget(self.reset_btn, 0, Qt.AlignLeft)
+        for key in ("fine_master", "live_preview", "new_drums", "left_hold_tap", "global_bpm"):
+            row = getattr(self, key)
+            self._remember_option(key, row, True)           # every option is on by default
             self.options_card.body.addWidget(row)
         self.fine_master_note, self.live_preview_note, self.new_drums_note = self.fine_master, self.live_preview, self.new_drums
 
@@ -562,12 +627,30 @@ class OpenGP100Page(BasePage):
         self.feature_boxes = {}
         for ft in fw.features:
             row = ToggleRow(ft.label, ft.description or "")
-            row.setChecked(ft.default)
+            self._remember_option(f"feature_{ft.id}", row, ft.default)
             self.options_card.body.addWidget(row)
             self.feature_boxes[ft.id] = row
         self.options_card.setVisible(bool(fw.features) or has_fine or has_preview or has_left_hold or has_global_bpm)
         self.presets_card.setVisible(features.supports_presets(fw.load()))
         self.refresh()
+
+    # -- options: the switches start as they were last time
+    def _remember_option(self, key, row, default):
+        self.saved_options[key] = row, default
+        row.setChecked(self.settings.value(f"options/{key}", default, type=bool))
+
+        def changed(on):
+            self.settings.setValue(f"options/{key}", on)
+            self._show_reset()
+        row.toggle.toggled.connect(changed)
+        self._show_reset()
+
+    def _show_reset(self):
+        self.reset_btn.setVisible(any(row.isChecked() != default for row, default in self.saved_options.values()))
+
+    def reset_options(self):
+        for row, default in self.saved_options.values():
+            row.setChecked(default)
 
     # -- presets
     def choose_preset_files(self):
@@ -582,9 +665,13 @@ class OpenGP100Page(BasePage):
         errors, added = [], []
         for path in paths:
             try:
-                new = presets_mod.load_prst(path)
+                new, bad = presets_mod.read_prst(path)
             except presets_mod.PresetError as e:
                 errors.append(str(e))
+                continue
+            if bad:
+                errors.append(f"{Path(path).name}: {len(new)} of {len(new) + len(bad)} added; not added:\n" + "\n".join(bad))
+            if not new:
                 continue
             room = presets_mod.MAX_PRESETS - len(self.presets)
             if len(new) > room:
@@ -665,12 +752,18 @@ class OpenGP100Page(BasePage):
         except Exception as e:                            # noqa: BLE001
             QMessageBox.critical(self, "Could not generate the firmware", str(e))
             return
-        self.settings.setValue("last_package", dst)       # preselected on the Update pedal tab
+        self.settings.setValue("last_package", dst)       # the Update pedal tab starts with it next time
+        self.generated.emit(str(dst))                     # and shows it now, whatever it had before
         self.done_message(dst)
 
     def done_message(self, dst):
-        QMessageBox.information(self, "Firmware ready", f"Saved {Path(dst).name}.\n\nInstall it from the Update pedal tab, or "
-                                "with the official GP-100 app (see the notes below the options).")
+        box = QMessageBox(QMessageBox.Information, "Firmware ready", f"Saved {Path(dst).name}.", parent=self)
+        install = box.addButton("Install on pedal…", QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Close)
+        box.setDefaultButton(install)
+        box.exec()
+        if box.clickedButton() is install:
+            self.installRequested.emit(str(dst))
 
 
 # --------------------------------------------------------------------------------------------- mode 2: original firmware + mods

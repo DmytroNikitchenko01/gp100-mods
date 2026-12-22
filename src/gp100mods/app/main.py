@@ -1,7 +1,9 @@
 """GP-100 Firmware Builder: build OpenGP100 (bundled new firmware), update the pedal over USB and edit its presets."""
 from __future__ import annotations
 
+import hashlib
 import os
+import struct
 import sys
 import tempfile
 from pathlib import Path
@@ -11,10 +13,12 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from gp100mods import __version__, pedal, update_check, valeton
+from gp100mods import __version__, pedal, update_check, update_file, valeton
+from gp100mods.bootanim.encode import IMAGE_EXT, VIDEO_EXT
 from gp100mods.bundle import load_manifest
 
 from . import theme
+from .errors import ErrorReporter
 from .look import app_icon, help_button, nav_icon, update_icon
 from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
@@ -27,6 +31,13 @@ SHOW_STOCK_MODS = False        # the "Original firmware + mods" page (pages.Stoc
 STOCK_PAGE = 1
 UPDATE_PAGE, EDITOR_PAGE = 2, 3
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
+START_SIZE, MIN_SIZE = QSize(1080, 780), QSize(1040, 600)
+WINDOW_FRAME = 40              # room for the title bar, which is not part of the window's own size
+
+
+def start_size(available: QSize) -> QSize:
+    """The size to open with on a screen with this much room (a Full HD laptop at 150 % has about 1280x670)."""
+    return QSize(available.width(), available.height() - WINDOW_FRAME).boundedTo(START_SIZE).expandedTo(MIN_SIZE)
 
 
 class MainWindow(QMainWindow):
@@ -122,6 +133,8 @@ class MainWindow(QMainWindow):
         self.update_page = UpdatePage(self.settings, lambda: self.valeton_parts,
                                       lambda: valeton.cache_file(self.valeton_dir, self.profile))
         self.update_page.busyChanged.connect(self._pedal_busy)
+        self.og.generated.connect(self.update_page.set_package)
+        self.og.installRequested.connect(self._install_file)
         self.stack.addWidget(self.og)
         self.stack.addWidget(self.stock)
         self.stack.addWidget(self.update_page)
@@ -135,8 +148,10 @@ class MainWindow(QMainWindow):
             b.clicked.connect(lambda _=False, i=i: self.show_page(i))
         self.show_page(int(self.settings.value("page", 0)))
         self._refresh_valeton()
-        self.resize(1080, 780)
-        self.setMinimumSize(1040, 680)
+        theme.keyboard_focus(self)
+        content.setFocus()                                  # else the first button would show the keyboard's border at the start
+        self.setMinimumSize(MIN_SIZE)
+        self.resize(start_size(self.screen().availableGeometry().size()))
         self._check_for_update()
 
     def _check_for_update(self):
@@ -159,6 +174,10 @@ class MainWindow(QMainWindow):
         editor.setToolTip("Wait until the pedal update is finished" if busy else "")
         self.editor_page.set_blocked(busy)
 
+    def _install_file(self, path):
+        self.update_page.set_package(path)
+        self.show_page(UPDATE_PAGE)
+
     def show_page(self, i):
         hidden = i == STOCK_PAGE and not SHOW_STOCK_MODS     # also a page remembered from an older version
         i = i if 0 <= i < self.stack.count() and not hidden else 0
@@ -176,7 +195,8 @@ class MainWindow(QMainWindow):
             self.status.setText(f"✔ {self.profile.name} loaded")
         else:
             self.status.setText("Official firmware not loaded yet")
-            self.banner_text.setText(f"{self.profile.name} update file, unmodified. It stays on this computer.")
+            self.banner_text.setText("You need Valeton's official V2.1 update file. The official GP-100 app can download it. It "
+                                     "stays on this computer.")
             self.banner_help.setToolTip(
                 "<div style='width:300px'>To protect your pedal, this app only builds on top of the unmodified official update file "
                 "(the official GP-100 app can download it). Other versions or modified files are refused. Valeton's files are "
@@ -203,36 +223,89 @@ class MainWindow(QMainWindow):
         self.settings.setValue("valeton_dir", str(Path(path).parent))
         self._refresh_valeton()
 
-    # ---- drag and drop: a .bin is the official firmware, anything else is an animation for the visible page
+    # ---- drag and drop: what a file is for depends on its kind and on the visible page
+    @staticmethod
+    def _dropped(e) -> list:
+        """The files and folders of this computer that are being dragged (a link from a browser is not one)."""
+        return [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile() and Path(u.toLocalFile()).exists()]
+
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls():
+        if self._dropped(e) and not self.update_page.busy:
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        urls = e.mimeData().urls()
-        if not urls:
-            return
-        p = urls[0].toLocalFile()
-        if self.update_page.busy:
-            return
-        page = self.stack.currentWidget()
-        if page is self.update_page:                          # a .bin here is the official file or the one to install
-            if p.lower().endswith(".bin"):
-                if Path(p).stat().st_size == self.profile.size and self.valeton_parts is None:
-                    self.set_valeton(p)
-                else:
-                    page.set_package(p)
-        elif p.lower().endswith(".bin"):
-            self.set_valeton(p)
+        paths = self._dropped(e)
+        if paths and not self.update_page.busy:
+            self.drop_files(paths)
+
+    def drop_files(self, paths):
+        page, first = self.stack.currentWidget(), paths[0]
+        kind = first.suffix.lower()
+        if page is self.editor_page:
+            if not page.drop_file(first):
+                self._not_here(first, "The Editor takes NAM captures (.nam) and cabinet IRs (.wav).")
+        elif kind == ".bin":
+            self._drop_bin(first)
+        elif page is self.update_page:
+            self._not_here(first, "Update pedal takes firmware files (.bin). To put back a backup, click Restore…")
+        elif kind == ".prst" and page is self.og:
+            page.add_preset_files([str(p) for p in paths if p.suffix.lower() == ".prst"])
+        elif first.is_dir() or kind in IMAGE_EXT | VIDEO_EXT:
+            page.media.set_media(str(first))
         else:
-            page.media.set_media(p)
+            self._not_here(first, "This page takes presets (.prst), a GIF, video or image for the boot animation, and the official "
+                                  "firmware file (.bin).")
+
+    def _not_here(self, path, text):
+        QMessageBox.information(self, "This file cannot be used here", f"{path.name}\n\n{text}")
+
+    def _drop_bin(self, path):
+        """The official file and the ones made here have the same ending and the same size: look inside."""
+        try:
+            data = path.read_bytes()
+        except OSError as e:
+            QMessageBox.warning(self, "Could not read the file", str(e))
+            return
+        if hashlib.sha256(data).hexdigest() == self.profile.sha256:
+            self.set_valeton(str(path))
+            return
+        try:
+            ours = bool(update_file.split_schema(update_file.section0_of(data))[1])
+        except (ValueError, KeyError, IndexError, TypeError, struct.error):          # not a firmware file at all
+            ours = False
+        if self.stack.currentWidget() is self.update_page and (ours or self.valeton_parts is not None):
+            self.update_page.set_package(path)
+        elif ours:
+            self._not_here(path, "This is a finished OpenGP100 firmware. Drop it on the Update pedal page to install it.")
+        else:
+            self.set_valeton(str(path))                       # explains itself when it is not the official file
 
     def closeEvent(self, e):
         if self.update_page.busy:                             # closing now would interrupt writing to the pedal
             QMessageBox.warning(self, "The pedal is being updated", "Wait until the operation is finished before closing.")
             e.ignore()
             return
+        if not self._may_lose_edits():
+            e.ignore()
+            return
+        self.og.media.cancel()                                # nobody waits for these results any more
+        self.stock.media.cancel()
         super().closeEvent(e)
+
+    def _may_lose_edits(self) -> bool:
+        """Ask about preset changes that are not saved. "Save" closes the window later, once the pedal has said that it saved them."""
+        page = self.editor_page
+        if not page.unsaved():
+            return True
+        box = QMessageBox(QMessageBox.Question, "Unsaved changes",
+                          f"Preset {page.slot_badge.text()} has changes that are not saved on the pedal. They are lost when you change "
+                          "the preset or switch the pedal off.",
+                          QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, self)
+        box.button(QMessageBox.Discard).setText("Close without saving")
+        answer = box.exec()
+        if answer == QMessageBox.Save:
+            page.save_and(self.close)
+        return answer == QMessageBox.Discard
 
 
 def run(argv=None):
@@ -241,7 +314,11 @@ def run(argv=None):
     selftest = "--selftest" in argv
     _ARGV = [a for a in argv if a != "--selftest"]        # Qt keeps pointers into argv: it must outlive the app
     app = QApplication(_ARGV)
-    theme.apply(app, Path(tempfile.mkdtemp(prefix="gp100mods-theme-")))
+    reporter = ErrorReporter()
+    if not selftest:                                   # the self-test has nobody to click a message away: it must just fail
+        reporter.install()
+    pictures = tempfile.TemporaryDirectory(prefix="gp100mods-theme-")      # the style's small icons, needed until the app ends
+    theme.apply(app, Path(pictures.name))
     app.setDesktopFileName("GP100FirmwareBuilder")   # Wayland matches the icon through the .desktop file of this name
     app.setWindowIcon(app_icon())                      # every window and dialog inherits it
     w = MainWindow()
@@ -265,6 +342,8 @@ def run(argv=None):
     w.deleteLater()
     app.processEvents()
     del w
+    reporter.remove()
+    pictures.cleanup()
     return code
 
 
