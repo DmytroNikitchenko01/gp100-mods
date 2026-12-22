@@ -20,6 +20,8 @@ void gp100_hw_bench_tuner(uint32_t values[8]);
 void gp100_hw_bench_pins(uint32_t values[8]);
 void gp100_hw_bench_fill_select(uint8_t page, uint8_t target);
 void gp100_hw_bench_fill_page(uint32_t values[8]);
+void gp100_hw_bench_panel_start(uint8_t mode);
+void gp100_hw_bench_panel_result(uint32_t values[8]);
 """
 
 OG_COMMANDS = f"""    {MARK}
@@ -34,13 +36,18 @@ OG_COMMANDS = f"""    {MARK}
             ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
     }}
     if (address == UINT32_C(0x4f47007a) || address == UINT32_C(0x4f47007b) || address == UINT32_C(0x4f47007c) ||
-        address == UINT32_C(0x4f47007d)) {{
+        address == UINT32_C(0x4f47007d) || address == UINT32_C(0x4f47007e)) {{
         /* 7a: write 0/1/2 = USB loopback (2: as dry guitar), 3 = the computer plays into the tuner; read: the USB rings and
          * counters. 7b: read what the tuner shows. 7c: read the pins. 7d: the fill of the USB playback buffer
-         * at every block (usbfill.py): write [page, start reserve], page 255 starts a new trace. */
+         * at every block (usbfill.py): write [page, start reserve], page 255 starts a new trace.
+         * 7e: transfers to the panel that failed (panelstress.py). */
         uint32_t values[8];
         if (!is_read && address == UINT32_C(0x4f47007d)) {{
             gp100_hw_bench_fill_select(raw_length != 0u ? raw[0] : 0u, raw_length > 1u ? raw[1] : 0u);
+            return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+        }}
+        if (!is_read && address == UINT32_C(0x4f47007e)) {{
+            gp100_hw_bench_panel_start(raw_length != 0u ? raw[0] : 0u);
             return done(address, GP100_OG_EDIT_OK, response, capacity, length);
         }}
         if (!is_read) {{
@@ -53,6 +60,8 @@ OG_COMMANDS = f"""    {MARK}
             gp100_hw_bench_pins(values);
         }} else if (address == UINT32_C(0x4f47007d)) {{
             gp100_hw_bench_fill_page(values);
+        }} else if (address == UINT32_C(0x4f47007e)) {{
+            gp100_hw_bench_panel_result(values);
         }} else {{
             gp100_hw_bench_usb(values);
         }}
@@ -180,6 +189,25 @@ def main():
             "playback->target = gp100_hw_bench_target != 0u ? gp100_hw_bench_target : GP100_USB_PLAYBACK_TARGET_FRAMES;"))
         insert(playback, "#include <string.h>\n", f"{MARK}\nextern volatile uint8_t gp100_hw_bench_target;\nvoid gp100_hw_bench_fill(size_t available);\n")
         insert(playback, "    available = gp100_usb_playback_available(playback);\n", f"    gp100_hw_bench_fill(available); {MARK}\n")
+    # Every transfer to the panel reports how it ended (panelstress.py).
+    panel = root / "display" / "gp100_display.c"
+    insert(panel, "static void GP100_DisplayDelayMs(", f"{MARK}\nstatus_t gp100_hw_bench_panel(status_t status, bool pixels);\n", after=False)
+    source = panel.read_text()
+    waits = "    if (status == kStatus_Success && !GP100_DisplayWaitIdle())\n    {\n        status = kStatus_LPSPI_Timeout;\n    }\n    return status;\n"
+    old = "    return LPSPI_MasterTransferBlocking(LPSPI1, &transfer);\n"              # up to 0.7.0
+    if source.count(waits) + source.count(old) != 1:
+        sys.exit(f"{panel}: the transfer is not where it was")
+    source = source.replace(waits, waits.replace("return status", "return gp100_hw_bench_panel(status, false)"))
+    panel.write_text(source.replace(old, "    return gp100_hw_bench_panel(LPSPI_MasterTransferBlocking(LPSPI1, &transfer), false);\n"))
+    transport = root / "display" / "display_transport.c"
+    insert(transport, "static volatile bool s_initialized;\n", f"{MARK}\nstatus_t gp100_hw_bench_panel(status_t status, bool pixels);\n", after=False)
+    source = transport.read_text()
+    for end in ("        return kStatus_LPSPI_Timeout;\n", "    return s_transferError ? kStatus_LPSPI_Error : kStatus_Success;\n"):
+        if source.count(end) != 1:
+            sys.exit(f"{transport}: anchor not found exactly once: {end!r}")
+        what = end.strip()[len("return "):-1]
+        source = source.replace(end, end.replace(what, f"gp100_hw_bench_panel({what}, true)"))
+    transport.write_text(source)
     adapter = root / "protocol" / "usb" / "usb_device_adapter.c"
     adapter.write_text(adapter.read_text() + USB_STATUS)
     insert(og, "#include <string.h>\n", OG_PROTOTYPES)

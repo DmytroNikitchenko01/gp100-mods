@@ -290,8 +290,11 @@ size_t gp100_hw_bench_result(uint8_t *out, size_t capacity)
     return n;
 }
 
+static void hw_bench_panel_service(void);
+
 void gp100_hw_bench_service(void)
 {
+    hw_bench_panel_service();
     if (s_hwBenchState != HW_BENCH_RUNNING) {
         return;
     }
@@ -402,5 +405,103 @@ void gp100_hw_bench_fill_page(uint32_t values[8])
         memcpy(values, s_hwBenchFill + at, 32u);
     } else if (at - sizeof(s_hwBenchFill) < sizeof(s_hwBenchFillCount)) {
         memcpy(values, (const uint8_t *)s_hwBenchFillCount + (at - sizeof(s_hwBenchFill)), 32u);
+    }
+}
+
+/* --- transfers to the panel that fail (panelstress.py) ---
+ * Counted since boot: byte transfers, pixel transfers, how many of each failed; the status and the number of the first failure;
+ * how often a byte transfer "ended" while the module was still sending; the longest time it stayed busy after a refusal. */
+#include "display/display_transport.h"
+#include "display/gp100_display.h"
+#include "fsl_gpio.h"
+#include "fsl_lpspi.h"
+
+status_t gp100_hw_bench_panel(status_t status, bool pixels);
+void gp100_hw_bench_panel_start(uint8_t mode);
+void gp100_hw_bench_panel_result(uint32_t values[8]);
+
+static volatile uint32_t s_hwBenchPanel[8];
+static volatile uint8_t s_hwBenchPanelMode;
+
+status_t gp100_hw_bench_panel(status_t status, bool pixels)
+{
+    ++s_hwBenchPanel[pixels ? 1 : 0];
+    if (status != kStatus_Success) {
+        const uint32_t start = DWT->CYCCNT;
+        while ((LPSPI_GetStatusFlags(LPSPI1) & (uint32_t)kLPSPI_ModuleBusyFlag) != 0u && DWT->CYCCNT - start < 600000u) {
+        }
+        const uint32_t cycles = DWT->CYCCNT - start;
+        if (s_hwBenchPanel[2] + s_hwBenchPanel[3] == 0u) {
+            s_hwBenchPanel[4] = (uint32_t)status;
+            s_hwBenchPanel[5] = s_hwBenchPanel[0] + s_hwBenchPanel[1];
+        }
+        ++s_hwBenchPanel[pixels ? 3 : 2];
+        s_hwBenchPanel[7] = cycles > s_hwBenchPanel[7] ? cycles : s_hwBenchPanel[7];
+    } else if (!pixels && (LPSPI_GetStatusFlags(LPSPI1) & (uint32_t)kLPSPI_ModuleBusyFlag) != 0u) {
+        ++s_hwBenchPanel[6];
+    }
+    return status;
+}
+
+/* The way up to 0.7.0: nothing waits for the last byte. */
+static void hw_bench_panel_window_without_wait(void)
+{
+    static const uint8_t bytes[5][4] = {{0x2au}, {0u, 0u, 0u, 15u}, {0x2bu}, {0u, 0u, 0u, 15u}, {0x2cu}};
+
+    for (size_t i = 0u; i < 5u; ++i) {
+        lpspi_transfer_t transfer = {.txData = (uint8_t *)(uintptr_t)bytes[i], .rxData = NULL,
+                                     .dataSize = (i & 1u) != 0u ? 4u : 1u, .configFlags = kLPSPI_MasterPcs0};
+        GPIO_PinWrite(GPIO3, 15u, (uint8_t)(i & 1u));                      /* D/C */
+        if (gp100_hw_bench_panel(LPSPI_MasterTransferBlocking(LPSPI1, &transfer), false) != kStatus_Success) {
+            break;
+        }
+    }
+    GPIO_PinWrite(GPIO3, 15u, 1u);
+}
+
+/* Every message with mode 1 or 2 sets 4000 windows (20,000 byte transfers): 1 without the wait for the last byte, 2 as the
+ * firmware does it, 3 the same with a pixel transfer after each (400 windows). 0: the picture comes back. 255: clear the
+ * counters. */
+void gp100_hw_bench_panel_start(uint8_t mode)
+{
+    if (mode == 255u) {
+        for (size_t i = 0u; i < 8u; ++i) {
+            s_hwBenchPanel[i] = 0u;
+        }
+        return;
+    }
+    s_hwBenchPanelMode = mode;
+}
+
+void gp100_hw_bench_panel_result(uint32_t values[8])
+{
+    for (size_t i = 0u; i < 8u; ++i) {
+        values[i] = s_hwBenchPanel[i];
+    }
+}
+
+static void hw_bench_panel_service(void)
+{
+    static bool working;
+    const uint8_t mode = s_hwBenchPanelMode;
+
+    if (mode == 0u) {
+        if (working) {                              /* the picture comes back */
+            working = false;
+            s_framebuffer.dirty = true;
+            (void)GP100_ApplicationRender();
+        }
+        return;
+    }
+    working = true;
+    for (size_t i = 0u; i < (mode == 3u ? 400u : 4000u); ++i) {
+        if (mode == 1u) {
+            hw_bench_panel_window_without_wait();
+        } else {
+            (void)GP100_DisplaySetWindow(0u, 0u, 16u, 16u);
+        }
+        if (mode == 3u) {
+            (void)GP100_DisplayTransferRgb565Blocking(s_framebuffer.transfer_pixels, 256u);
+        }
     }
 }

@@ -209,6 +209,16 @@ frame on the panel bus), which no host test sees; sending only the changed strip
 **Do:** `pins.py` prints every processor pin that changes while someone plugs and unplugs. At rest nothing changes in 5 s.
 Not tried with a jack yet: the headphone socket may have no switch at all.
 
+### 2.8 Turn a fault of one start in many into a rate
+
+**Use when:** the pedal fails once and works after a restart.
+
+**Do:** read `edit diag` before anything restarts it; `peripheral_errors` names the step (`board/peripherals.h`). Then count in a
+bench build instead of restarting: every return value of the suspect call since boot, and the old and the new way a million
+times in one build, with the sound running (`panelstress.py`, `hw_bench.c`).
+
+**Evidence:** two refused transfers in a start that looked fine, 0.09 % under load, 0 after the change.
+
 ## 3. App and tests
 
 ### 3.1 Test the Editor and GUI without a pedal or a display

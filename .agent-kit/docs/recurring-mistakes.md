@@ -368,6 +368,18 @@ not avoid that (76 to 114 frames tried, 25 runs: the same end delay); 128 x 3 ha
 **Evidence:** 2026-12-22, build `usb-1`: 2-4 restarts in 12 s without, 0-2 with real-time priority (RealtimeKit), 0 in 5 min
 of `aplay` under full load.
 
+### 3.11 The install succeeded, but the pedal stays dark and silent
+
+**Looks like:** `OpenGP100 booted and device-record readback matched`, the user data reads back right, yet the screen is off;
+`edit diag` says `'peripheral_errors': '0x400'` and `'app_audio_running': False`.
+
+**Rule:** After every install run `python -m gp100mods edit diag`: `peripheral_errors` must be `0x0` and `app_audio_running` True;
+USB and the user data work without either. `0x400` was one refused transfer to the panel while starting: the SPI driver returns
+before the last byte is out when an interrupt lets its queue run empty. Up to 0.7.0 that also kept the sound off.
+
+**Evidence:** 2026-12-22, seen by the user, not by the install script; `panelstress.py`: 892 of 999,099 transfers refused, 0 of
+1,000,005 since `GP100_DisplayWaitIdle` (`display/gp100_display.c`).
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
