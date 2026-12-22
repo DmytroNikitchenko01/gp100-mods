@@ -103,6 +103,35 @@ there.
 * **How:** `sources/ui/screens/effect_picker.c`: a group "Favorites" first, marked with a held button and stored in the settings; jump by first letter
   with Q2. The app's favorites could be sent over.
 
+### T40 Footswitches act when pressed, not when released ❓ 🎧 M
+* **Why:** an effect switches only when the foot lifts, so every press comes late by as long as the foot stays down. Nothing else in the
+  pedal's controls costs that much time.
+* **How:** `sources/ui/screens/play_screen.c:563` and `sources/board/input/control_input.c`: act on the press; a hold or both switches
+  together (tuner, looper) must then undo it. Only for effects and tap tempo at first: a preset change is hard to undo.
+* **Proof:** host tests for press, hold and both together; then the owner's feet.
+
+### T41 A press does not wait for a picture that is being sent M
+* **Why:** a full picture blocks the main loop for up to 33 ms; a press in that time is heard later.
+* **How:** `sources/ui/render/display_framebuffer.c`, `sources/display/display_transport.c`, `sources/app/application.c`: send one strip per pass of the main loop and look
+  at the controls in between. Risk: a picture half old, half new for a moment.
+* **Proof:** the longest pass of the main loop on the pedal, now about 33 ms, then about 4.
+
+### T42 Panel bus at 15 MHz instead of 10 ❓ 🎧 S
+* **Why:** a new screen in 22 ms instead of 33.
+* **How:** `GP100_PANEL_SPI_BAUD_HZ`, used in `sources/board/peripherals.c:225`. First find out the panel's limit; Valeton drives it at 10.
+* **Proof:** `hwbench/panelstress.py`, and somebody looks at the picture for faults.
+
+### T43 The expression pedal's curve is computed only when the pedal moves S
+* **Why:** under 1 % of the processor (estimated), all the time, for a value that rarely changes.
+* **How:** `sources/input/analog_control.c`: keep the last input and its result.
+* **Proof:** the same values for every input in a host test; `cpu_last` of an empty preset before and after.
+
+### T44 The pedal's effect list in the order of a chain S
+* **Why:** the app shows Dynamics, Wah, Pitch, Drive, Amp, Cabinet ... since 0.12.0; the pedal has its old order.
+* **How:** the order of `gp100_effect_group_t` in `sources/ui/screens/effect_picker.h` and its tables in `effect_picker.c`; the app's
+  is `Catalog.CHAIN_ORDER` in `editor/model.py`. First find out whether the number of a group is stored anywhere.
+* **Proof:** the host test of the picker, `tests/test_power_groups.py`.
+
 ### T22 Build without drum machine or looper S
 * **Why:** asked for once. Little to win: switched off they cost almost nothing and hold 6 KB of fast memory.
 * **How:** a CMake option around `rhythm/` and `looper/`; the app can only install finished builds, so each option is a second firmware to ship.
