@@ -34,8 +34,8 @@ Paths below are from the repository root.
 | `firmware/opengp100/sources/` | OpenGP100 C sources with our changes on top (no patch files): `audio/effects/` (effects), `audio/engine/`, `storage/patch_chain.c` (CPU charges, limits), `protocol/midi/sysex/` (live edit), `app/application.c` (main loop), `board/`, `linker/`, `tests/` (C host tests) |
 | `firmware/opengp100/README.md`, `UPSTREAM.md` | what we changed in his tree; what is left out (Valeton data) |
 | `tests/` | pytest: app, update files, protocol (with `fake_og.py`), converters |
-| `docs/` | user and design docs (`architecture.md`, `recovery.md`, `nam.md`, `legal.md` ...) |
-| `.agent-kit/tools/` | `emubench/` (all effects in an emulator), `hwbench/` (all effects on the pedal), `render/` (host render to WAV), `synth_flash.py`, `common.py` |
+| `docs/` | user and design docs (`architecture.md`, `memory.md`, `recovery.md`, `nam.md`, `legal.md` ...) |
+| `.agent-kit/tools/` | `emubench/` (all effects in an emulator), `hwbench/` (all effects on the pedal), `render/` (host render to WAV), `memreport.py` (what fills each memory), `synth_flash.py`, `common.py` |
 
 Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, the NXP SDK, the official V2.1 file
 (`valeton/`), bench results (`emu/`, `hw/bench/`) and pedal backups (`hw/backup/`). See `.agent-kit/tools/common.py`.
@@ -45,7 +45,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | What | Command | Time |
 |---|---|---|
 | set up | `python3 -m venv .venv && .venv/bin/pip install -e ".[app,dev]"` | |
-| Python tests | `.venv/bin/pytest -q` (413 pass, 5 skip with `GP100_V21_FILE` set; the skipped need `GP100_FW_LIB`: README) | 3 min |
+| Python tests | `.venv/bin/pytest -q` (422 pass, 5 skip with `GP100_V21_FILE` set; the skipped need `GP100_FW_LIB`: README) | 3 min |
 | the app | `.venv/bin/python -m gp100mods.app` | |
 | CLI | `.venv/bin/python -m gp100mods --help` (`info`, `opengp100-build`, `firmware-add`, `pedal`, `edit` ...) | |
 | C host tests | `make -C firmware/opengp100/sources host-check REFERENCE_FLASH=<dump>`: what-works §1.3 | |
@@ -53,6 +53,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | effects on the pedal | `.venv/bin/python .agent-kit/tools/hwbench/hwtest.py NAME --ref REF \| --worktree [--vs main] [--only 0:10]` | 1-2 min |
 | USB audio: delay, dropouts | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/usbloop.py` (`usbfill.py`: the buffer block by block; `pwloop.py`: through PipeWire): what-works §2.4 | 1-3 min |
 | the tuner, on made-up strings | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/tunertest.py`: what-works §2.6 | 30 s |
+| room left in every memory | `python3 .agent-kit/tools/memreport.py NAME --build DIR --vs 0.12.0` (DIR has `gp100_stock_slot.elf` and `.map`) | seconds |
 | one effect, every block | `.venv/bin/python .agent-kit/tools/emubench/emubench.py NAME --worktree --blocks 0:10 [--glide]`, then `profile.py`: what-works §1.6 | 1 min |
 | render / listen | `.venv/bin/python .agent-kit/tools/render/render.py build NAME --worktree`, `render.py run ...`, `pitchlab.py NAME`: what-works §1.5 | seconds |
 | release-style firmware | `python -m gp100mods opengp100-build --stock-fw <V2.1> --fetch-deps --out <file>` (README, *Building*) | |
@@ -64,10 +65,10 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (65 with USB audio in Auto mode) may be charged
   (`storage/patch_chain.c`, `cpu_cost()`). Charges are a static table, not a measurement; the Editor's "uses X %" is the
   charge over 76.
-* Memory: ITCM 128 KiB for hot code (`.ram_function`; about 30 KB free in 0.8.0, check the map file before adding), DTCM 128 KiB (about 12 KB free: the first cabinet's
-  state lives there), 32 MiB SDRAM
-  (effect state: a 14 MiB bump allocator from `__effect_state_start__`). The D-cache makes SDRAM-heavy effects (delays,
-  reverbs) vary from run to run.
+* Memory, free in 0.12.0: flash for code 73 of 719 KB, ITCM (hot code, `.ram_function`) 30 of 128, DTCM (engine data, first cabinet, stack) **10 of
+  128**, cached OCRAM (NAM) 77 of 192, OCRAM for DMA 59 of 64, SDRAM **0.9 of 32 MB** (looper 15.3, effect state 14: a bump allocator from
+  `__effect_state_start__`). What fills each, by release, and the map of the flash chip: [`docs/memory.md`](docs/memory.md). Look there before you add
+  a table, a buffer or an effect. The D-cache makes SDRAM-heavy effects (delays, reverbs) vary from run to run.
 * The emulator bench and the pedal give the same output hash for every algorithm (258 of 258 checked), so a change that
   keeps every emubench hash is bit-exact on the pedal. A change that is meant to sound different says so in the PR.
 * MIDI requests run in the main loop with interrupts off: a slow handler stops audio. Live edit is SysEx at
@@ -107,6 +108,16 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 * Before you start a job, read its entry, and correct the plan there when it turns out differently.
 * When it ships, delete the entry and add its line to [`docs/compared-to-valeton.md`](docs/compared-to-valeton.md) on the same branch: what a player
   notices, the number with what it was measured against, the version.
+
+## With every release
+
+Keep the build (`opengp100-build --workdir $GP100_DEPS/release-VERSION`), then, on the release branch:
+
+1. `python3 .agent-kit/tools/memreport.py VERSION --write` adds the row to `docs/memory.md` and lists what fills each memory
+   (`tests/test_memory_record.py` fails without it). A number that jumps gets a line under *What the big steps were*.
+2. Correct the numbers in the *Memory* line above, and the flash map and the processor table in `docs/memory.md` if they changed. Processor numbers are
+   measured on the pedal, never estimated.
+3. Tell the human what got tighter.
 
 ## Learn from the last agent, teach the next one
 
