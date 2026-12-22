@@ -1607,7 +1607,7 @@ static void test_expression_assignment(void)
 }
 
 
-/* The DSP limit follows USB audio: much lower while the host streams. */
+/* The DSP limit follows USB audio: lower while the host streams. */
 static void test_usb_audio_budget(void)
 {
     gp100_preset_record_t preset;
@@ -1721,10 +1721,10 @@ static void test_first_cabinet_is_cheaper(void)
 static void test_shed_keeps_the_pedal_alive(void)
 {
     gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS];
-    const unsigned usb = gp100_patch_cpu_budget_usb_audio();
+    const unsigned usb = 45u;                           /* a user's own, low limit */
     const unsigned standalone = gp100_patch_cpu_budget_standalone();
 
-    /* NAM + cabinet fits the USB limit too. A second cabinet does not: it alone is enough, so the others stay. */
+    /* NAM + cabinet fits this limit too. A second cabinet does not: it alone is enough, so the others stay. */
     memset(slots, 0, sizeof(slots));
     set_slot(&slots[0], GP100_EFFECT_PRE_FX, GP100_PRE_FX_NAM, true);
     set_slot(&slots[1], GP100_EFFECT_CABINET, 0u, true);

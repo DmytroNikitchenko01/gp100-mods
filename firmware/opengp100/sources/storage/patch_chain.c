@@ -27,10 +27,11 @@ enum {
     COMMON_FIELDS_START = 0x272,
     CHAIN_MAGIC = 0x308,
     /* Limits in the same units as the charges. Standalone: the chain may fill most of the block. While the host streams USB
-     * audio the pedal loses about a quarter of its cycles to the USB interrupts, so the limit is much lower (see
-     * notes/DSP_LIMIT_EXPERIMENT_2026-12-07.md). */
+     * audio the USB interrupts take a part of it. Measured on the pedal with the computer playing and recording: 8 random
+     * chains charged 67 or 68 had no late block and peaked at 78 to 88 % of the block; at 72, 3 of 8 failed (peaks up to
+     * 97 %, late blocks). */
     CPU_BUDGET_STANDALONE = 76,        /* default and maximum saved limit */
-    CPU_BUDGET_USB_AUDIO = 45,
+    CPU_BUDGET_USB_AUDIO = 65,
     CPU_NEVER_FITS = 255,              /* charge of a block that must never fit (a second NAM, an unknown effect) */
 };
 

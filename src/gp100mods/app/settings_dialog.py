@@ -110,7 +110,7 @@ class SettingsDialog(QDialog):
 
     `limits` = (standalone, usb) in pedal units, `default_limits` = the recommended ones; 100 % = default_limits[0]."""
 
-    def __init__(self, mode: str, limits=(76, 45), default_limits=(76, 45), parent=None):
+    def __init__(self, mode: str, limits=(76, 65), default_limits=(76, 65), parent=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.resize(780, 660)
