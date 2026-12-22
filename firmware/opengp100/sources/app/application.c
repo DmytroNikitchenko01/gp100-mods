@@ -1192,7 +1192,8 @@ bool GP100_ApplicationRender(void)
         return false;
     }
     /* A preset change fades the output out, then GP100_AudioBindingService prepares the new chain while it is
-     * silent. A full frame takes at least 32.8 ms on the 10 MHz panel bus (40,960 bytes, blocking): drawn first,
+     * silent. A full frame takes at least 32.8 ms on the 10 MHz panel bus (40,960 bytes, blocking; a preset
+     * changes most of it): drawn first,
      * it keeps the pedal silent that much longer. Draw after the preparation instead; ApplicationService does
      * that right after GP100_AudioBindingService. After 100 ms draw anyway, so the display never freezes. */
     if (GP100_AudioBindingPatchPending())

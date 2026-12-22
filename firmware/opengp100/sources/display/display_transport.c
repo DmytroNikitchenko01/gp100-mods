@@ -27,6 +27,8 @@ GP100_SDRAM_BSS_SECTION_ALIGN(
     static uint16_t s_renderPixels[GP100_DISPLAY_PIXEL_COUNT], 32);
 GP100_SDRAM_BSS_SECTION_ALIGN(
     static uint16_t s_transferPixels[GP100_DISPLAY_PIXEL_COUNT], 32);
+GP100_SDRAM_NOINIT_SECTION_ALIGN(
+    static uint16_t s_packedPixels[GP100_DISPLAY_PIXEL_COUNT], 32);
 
 static void GP100_DisplayClearDmaStatus(uint32_t channel)
 {
@@ -258,7 +260,8 @@ void GP100_DisplayTransportGetFramebuffer(
     {
         framebuffer->render_pixels = s_renderPixels;
         framebuffer->transfer_pixels = s_transferPixels;
-        framebuffer->dirty = false;
+        framebuffer->packed_pixels = s_packedPixels;
+        framebuffer->dirty = true;      /* the panel starts with whatever its memory holds */
     }
 }
 
