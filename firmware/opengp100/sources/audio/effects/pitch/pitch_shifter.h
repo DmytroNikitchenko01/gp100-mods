@@ -10,10 +10,12 @@
 #define GP100_PITCH_HISTORY_SAMPLES 4096u
 #define GP100_PITCH_COARSE_SAMPLES (GP100_PITCH_HISTORY_SAMPLES / 8u)
 #define GP100_PITCH_GROUPS 128u
-#define GP100_PITCH_ACF_LAGS 65u           /* Pitch: lags 4..68 groups (64..1088 samples) */
-#define GP100_PITCH_ACF_LAGS_MAX 77u       /* the mono voice: lags up to 80 groups (1292 samples) */
-#define GP100_PITCH_LAG_SPAN 704u          /* Pitch: one period of 63 Hz, every guitar note has a whole one */
-#define GP100_PITCH_MONO_LAG_SPAN 1100u    /* P-Bend: also a chord's common period (E5 power chord: 1070) */
+#define GP100_PITCH_ACF_LAGS 90u           /* Pitch: lags 4..93 groups (64..1488 samples) */
+#define GP100_PITCH_ACF_LAGS_MAX 90u
+#define GP100_PITCH_MONO_ACF_LAGS 77u      /* the mono voice: lags up to 80 groups (1292 samples) */
+#define GP100_PITCH_LAG_SPAN 1100u         /* also a chord's common period (E5 power chord: 1070) */
+#define GP100_PITCH_MONO_LAG_SPAN 1100u
+#define GP100_PITCH_ATTACK_BLOCKS 20u      /* blocks an attack is compared with (29 ms: longer than any common period) */
 
 /* One shifted voice: a read pointer that moves through the history at the pitch ratio. When it gets too close to the
  * newest input (pitch up) or too far behind it (pitch down) it jumps by a whole number of periods of the signal, found by
@@ -48,6 +50,10 @@ typedef struct gp100_pitch_shifter {
     float dry_mix;
     float high_mix;
     float low_mix;
+    bool mono;                                 /* gp100_pitch_mono_t: no attacks, shorter search */
+    float treble[GP100_PITCH_ATTACK_BLOCKS];   /* energy of the last blocks' second difference, for finding attacks */
+    uint32_t treble_at;
+    uint32_t attack_wait;                      /* blocks until the next attack may be found */
     bool configured;
 } gp100_pitch_shifter_t;
 

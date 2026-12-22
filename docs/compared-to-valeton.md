@@ -45,6 +45,7 @@ blocks. So:
 | Drives: less harshness on high notes | the points between two samples were spaced unevenly before the clipper, which folded overtones back into the audible range; now they are even | false tones at 2.5 kHz: Klon Centaur -38 → -60 dB, Tube Screamer -41 → -63 dB; 17 drives and the EP Booster improved (render) | 0.6.0 |
 | Amps: the same | the same fix in 34 amps | worst false tone: Marshall JMP50 Jumped -21 → -30 dB, Soldano SLO-100 Crunch -30 → -44 dB (render) | 0.6.0 |
 | Pitch in tune and steady | jumps by whole periods of the note instead of crossing two taps every 93 ms | 220 Hz up an octave: 18.5 cents flat → 0.0; false tones -30 → -75 dB; level wobble 0.8 → 0.02 dB (render) | 0.6.0 |
+| Power chords and chords through Pitch | the jump fits the common period of all strings; a struck string is heard at once | 7 semitones down: energy beside the notes of power chords -7 → -26 dB, of chords -2 → -18; delay of an attack 13.5 → 1.6 ms on average, 17.7 → 3.2 at most (render, against 0.11.0) | 0.12.0 |
 | Pitch Bend and Whammy | the same method; the ends of the pedal's travel are reached exactly | Pitch Bend up an octave: 25 cents flat → 0; power chord far cleaner (render) | 0.6.0 |
 | No clicks when an effect is switched | effects fade over 2.9 ms instead of jumping | before: clicks up to +61 dB over the steady signal | 0.6.0 |
 | Knobs without steps | gain, tone and volume glide in drives, amps, wahs, EQs, cabinets, limiters | step noise: Klon Centaur volume -7 dB, Boss ODB-3 bass -14 dB (render) | 0.6.0 |

@@ -11,18 +11,25 @@
  * behind it (down), it jumps back or forward by L samples, where L is the lag at which the signal before the pointer
  * best matches itself: a whole number of periods for a note, the best compromise for a chord. The old pointer then fades
  * out over a raised cosine while the new one fades in. Because the two pointers read the same waveform in phase, the
- * level does not wobble and the spectrum stays a clean line, and the voice stays 5 to 20 ms behind the input.
+ * level does not wobble and the spectrum stays a clean line.
+ *
+ * A chord repeats only after the common period of its notes (a power chord on the low E: 1070 samples, 24 ms). The lower
+ * voice therefore jumps as soon as the input repeats itself in what lies ahead of the pointer: after one or a few periods
+ * of a single note, later only for a chord. And when a string is struck it jumps to the newest input at once, where no lag
+ * would fit anyway: the attack is heard about 2 ms late instead of up to 24, and it is not cut by a splice.
  *
  * The search: a running autocorrelation of the input (16-sample sums, kept up to date as the input arrives) picks the
  * period multiple, 8-sample sums place it to within a few samples, and the full signal places it between samples. At
- * most one search runs per audio block: the two voices take turns.
+ * most one search runs per audio block: the two voices take turns. Trying every lag of the full signal instead gave no
+ * cleaner chords, nor did shifting two or three frequency bands apart from each other.
  *
  * P-Bend and Hammy use one voice of the same engine (gp100_pitch_mono_*) at a ratio that may change every block. */
 
 /* The longest jump (lag_min at most 192 below an octave of drift, then the span) stays inside the autocorrelation, the
  * 16-sample groups and, with the pointer at its furthest, the search windows inside the history. */
-_Static_assert(GP100_PITCH_ACF_LAGS_MAX + 3u >= (192u + GP100_PITCH_MONO_LAG_SPAN) / 16u,
+_Static_assert(GP100_PITCH_MONO_ACF_LAGS + 3u >= (192u + GP100_PITCH_MONO_LAG_SPAN) / 16u,
                "ACF lags cover the mono span");
+_Static_assert(GP100_PITCH_ACF_LAGS + 3u >= (384u + GP100_PITCH_LAG_SPAN) / 16u, "ACF lags cover Pitch's span at +24");
 _Static_assert(GP100_PITCH_ACF_LAGS_MAX + 4u <= GP100_PITCH_GROUPS, "ACF lags fit the group ring");
 _Static_assert(192u + GP100_PITCH_MONO_LAG_SPAN + 12u <= 2600u, "the mono voice falls back at most MAX_DELAY");
 
@@ -35,12 +42,19 @@ _Static_assert(192u + GP100_PITCH_MONO_LAG_SPAN + 12u <= 2600u, "the mono voice 
 #define COARSE_RADIUS 3u              /* 8-sample groups either side of the autocorrelation's pick */
 #define REFINE_RADIUS 3u              /* the 8-sample search places the lag to within about two samples */
 #define REFINE_WINDOW 64u
+#define CHORD_REFINE_WINDOW 128u      /* Pitch: a chord needs the longer one */
 #define SEARCH_LAGS (2u * (COARSE_RADIUS > REFINE_RADIUS ? COARSE_RADIUS : REFINE_RADIUS) + 1u)
-#define SEARCH_WINDOW (COARSE_WINDOW > REFINE_WINDOW ? COARSE_WINDOW : REFINE_WINDOW)
+#define SEARCH_WINDOW CHORD_REFINE_WINDOW
 #define DOWN_MARGIN 12.0f             /* a pointer that jumps forward stays this far behind the newest input */
 #define FADE_MAX 256u
 #define FADE_BUDGET 192.0f            /* fade length times the pointer's drift, in samples */
 #define LAG_BIAS 0.1f                 /* prefer the jump that keeps the voice closer to the input */
+#define DOWN_LAG_MIN 384u             /* the lower voice's shortest jump: fewer jumps for high notes */
+#define ATTACK_RISE 2.5f              /* an attack: the treble has this many times the energy of any block before it */
+#define ATTACK_FLOOR 1.0e-7f
+#define ATTACK_GAP 16u                /* blocks: the strings of one strum are one attack */
+#define ATTACK_DELAY 32.0f            /* where the voice goes on: the attack may have begun just before the block */
+#define ATTACK_FADE 96u
 #define WET_GAIN 1.5f
 #define RUN_FRAMES 64u                /* frames per pass of the voice loops */
 
@@ -237,8 +251,8 @@ static float best_lag(const gp100_pitch_shifter_t *shifter, uint32_t end, int di
     uint32_t count;
     uint32_t lag;
 
-    if (shifter->energy <= 1.0e-9f) {
-        return (float)((low + high) / 2u);            /* silence: any jump will do */
+    if (shifter->energy <= 1.0e-9f) {                 /* silence: any jump will do, the best one ends close to the input */
+        return (float)(shifter->mono ? (low + high) / 2u : direction < 0 ? low : high);
     }
     if (lag16_low < 4u) {
         lag16_low = 4u;
@@ -285,23 +299,42 @@ static float best_lag(const gp100_pitch_shifter_t *shifter, uint32_t end, int di
         stop = start;
     }
     count = stop - start + 1u;
-    reference = run_of(shifter->history, HISTORY_MASK, end - (REFINE_WINDOW - 1u), REFINE_WINDOW, reference_copy);
-    first = direction < 0 ? end - stop - (REFINE_WINDOW - 1u) : end + start - (REFINE_WINDOW - 1u);
-    candidates = run_of(shifter->history, HISTORY_MASK, first, REFINE_WINDOW + count - 1u, candidates_copy);
-    centre = best_window(reference, candidates, REFINE_WINDOW, count);
+    {
+        const uint32_t window = shifter->mono ? REFINE_WINDOW : CHORD_REFINE_WINDOW;
+
+        reference = run_of(shifter->history, HISTORY_MASK, end - (window - 1u), window, reference_copy);
+        first = direction < 0 ? end - stop - (window - 1u) : end + start - (window - 1u);
+        candidates = run_of(shifter->history, HISTORY_MASK, first, window + count - 1u, candidates_copy);
+        centre = best_window(reference, candidates, window, count);
+    }
     /* window index -> lag: going back, later windows are shorter lags */
     return direction < 0 ? (float)stop - centre : (float)start + centre;
 }
 
-static void jump(gp100_pitch_shifter_t *shifter, gp100_pitch_voice_t *voice, float ratio)
+/* The pointer goes on at `new_delay`; the old one fades out over `fade` samples. */
+static void splice(gp100_pitch_voice_t *voice, float new_delay, uint32_t fade)
+{
+    /* the fade turns the phasor by pi/fade per sample (at most pi/16): short series are exact in float */
+    float angle = fade > 0u ? 3.14159265f / (float)fade : 0.0f;
+    float a2 = angle * angle;
+
+    voice->fade_delay = voice->delay;
+    voice->delay = new_delay;
+    voice->fade_left = fade;
+    voice->fade_cos = 1.0f;
+    voice->fade_sin = 0.0f;
+    voice->fade_turn_cos = 1.0f - a2 * (0.5f - a2 * (1.0f / 24.0f - a2 * (1.0f / 720.0f)));
+    voice->fade_turn_sin = angle * (1.0f - a2 * (1.0f / 6.0f - a2 * (1.0f / 120.0f)));
+}
+
+/* `low` and `high`: the lags the jump may have. */
+static void jump_within(gp100_pitch_shifter_t *shifter, gp100_pitch_voice_t *voice, float ratio, uint32_t low,
+                        uint32_t high)
 {
     uint32_t newest = shifter->written - 1u;
     uint32_t end = newest - (uint32_t)voice->delay;     /* the input sample at the pointer */
-    uint32_t low = lag_min(ratio);
-    uint32_t high = low + shifter->lag_span;
     uint32_t fade = fade_length(ratio);
     float new_delay;
-    float angle;
 
     if (ratio > 1.0f) {
         float lag = best_lag(shifter, end, -1, low, high);
@@ -332,37 +365,121 @@ static void jump(gp100_pitch_shifter_t *shifter, gp100_pitch_voice_t *voice, flo
     if (new_delay > MAX_DELAY) {
         new_delay = MAX_DELAY;
     }
-    voice->fade_delay = voice->delay;
-    voice->delay = new_delay;
-    voice->fade_left = fade;
-    voice->fade_cos = 1.0f;
-    voice->fade_sin = 0.0f;
-    /* the fade turns the phasor by pi/fade per sample (at most pi/16): short series are exact in float */
-    angle = fade > 0u ? 3.14159265f / (float)fade : 0.0f;
-    {
-        float a2 = angle * angle;
-        voice->fade_turn_cos = 1.0f - a2 * (0.5f - a2 * (1.0f / 24.0f - a2 * (1.0f / 720.0f)));
-        voice->fade_turn_sin = angle * (1.0f - a2 * (1.0f / 6.0f - a2 * (1.0f / 120.0f)));
+    splice(voice, new_delay, fade);
+}
+
+static void jump(gp100_pitch_shifter_t *shifter, gp100_pitch_voice_t *voice, float ratio)
+{
+    uint32_t low = lag_min(ratio);
+
+    jump_within(shifter, voice, ratio, low, low + shifter->lag_span);
+}
+
+/* The lag, in 16-sample groups within [low, high], after which the input of the last 20 to 40 ms repeats itself best; of
+ * equally good ones the shortest. It costs a look at the running autocorrelation, so it can be asked in every block. */
+static uint32_t common_period(const gp100_pitch_shifter_t *shifter, uint32_t low, uint32_t high)
+{
+    uint32_t group = (shifter->written >> 4) - 1u;
+    uint32_t last = high >> 4;
+    uint32_t lag = (low + 15u) >> 4;
+    uint32_t best = lag;
+    float inverse_root_now = shifter->inverse_root[group & (GP100_PITCH_GROUPS - 1u)];
+    float bias = 0.0f;
+    float best_score = -1.0e30f;
+    float bias_step;
+
+    if (shifter->energy <= 1.0e-9f) {
+        return best;
+    }
+    if (last > 3u + shifter->acf_lags) {
+        last = 3u + shifter->acf_lags;
+    }
+    bias_step = last > lag ? LAG_BIAS / (float)(last - lag) : 0.0f;
+    for (; lag <= last; ++lag) {
+        float score = shifter->acf[lag - 4u] * inverse_root_now *
+                      shifter->inverse_root[(group - lag) & (GP100_PITCH_GROUPS - 1u)] - bias;
+
+        bias += bias_step;
+        if (score > best_score) {
+            best_score = score;
+            best = lag;
+        }
+    }
+    return best;
+}
+
+/* The lower voice falls behind the input. As soon as the input repeats itself within what lies ahead of the pointer, it
+ * jumps forward by that lag: a single note keeps it close to the input, only a chord lets it fall back a whole common
+ * period. */
+static void plan_down_jump(gp100_pitch_shifter_t *shifter, float ratio)
+{
+    gp100_pitch_voice_t *voice = &shifter->low;
+    uint32_t low = lag_min(ratio);
+    uint32_t high = low + shifter->lag_span;
+    uint32_t period;
+
+    if (low < DOWN_LAG_MIN) {
+        low = DOWN_LAG_MIN;
+    }
+    if (voice->fade_left != 0u || voice->delay < (float)(low + 8u) + DOWN_MARGIN) {
+        return;
+    }
+    period = 16u * common_period(shifter, low, high);
+    if (voice->delay >= (float)(period + 8u) + DOWN_MARGIN) {
+        jump_within(shifter, voice, ratio, period - 24u, period + 24u);
     }
 }
 
-/* At the start of a block: start the jump that is due first, up to three blocks early. A block never searches twice
- * (that would double its worst case): the voices take turns, which is enough because one voice needs a jump at most every
- * other block (lag_min). Only right after a knob change can the waiting voice reach MIN_DELAY; it then holds there until
- * the next block. */
+/* At the start of a block: start the jump that is due first. The upper voice jumps up to three blocks early. A block never
+ * searches twice (that would double its worst case): the voices take turns, which is enough because one voice needs a jump
+ * at most every other block (lag_min). Only right after a knob change can the waiting voice reach MIN_DELAY; it then holds
+ * there until the next block. */
 static void plan_jumps(gp100_pitch_shifter_t *shifter, float high_ratio, float low_ratio, size_t frame_count)
 {
-    float high_left = samples_until_jump(&shifter->high, high_ratio, shifter->lag_span);
-    float low_left = samples_until_jump(&shifter->low, low_ratio, shifter->lag_span);
     float soon = 3.0f * (float)frame_count;
 
-    if (high_left <= low_left) {
-        if (high_left <= soon) {
-            jump(shifter, &shifter->high, high_ratio);
-        }
-    } else if (low_left <= soon) {
+    if (samples_until_jump(&shifter->high, high_ratio, shifter->lag_span) <= soon) {
+        jump(shifter, &shifter->high, high_ratio);
+    } else if (low_ratio < 1.0f) {
+        plan_down_jump(shifter, low_ratio);
+    } else if (samples_until_jump(&shifter->low, low_ratio, shifter->lag_span) <= soon) {
         jump(shifter, &shifter->low, low_ratio);
     }
+}
+
+/* Was a string struck in the run of input that starts at `first`? Its treble (the second difference) then has far more
+ * energy than any block before it. Held notes, chords that beat, vibrato and hiss do not reach that. */
+static bool attack_in(gp100_pitch_shifter_t *shifter, uint32_t first, size_t run)
+{
+    float before = history_at(shifter, first - 1u);
+    float step_before = before - history_at(shifter, first - 2u);
+    float energy = 0.0f;
+    float loudest = ATTACK_FLOOR;
+    size_t i;
+
+    for (i = 0u; i < run; ++i) {
+        float now = history_at(shifter, first + (uint32_t)i);
+        float step = now - before;
+        float bend = step - step_before;
+
+        energy += bend * bend;
+        before = now;
+        step_before = step;
+    }
+    for (i = 0u; i < GP100_PITCH_ATTACK_BLOCKS; ++i) {
+        loudest = shifter->treble[i] > loudest ? shifter->treble[i] : loudest;
+    }
+    shifter->treble[shifter->treble_at] = energy;
+    shifter->treble_at = shifter->treble_at + 1u < GP100_PITCH_ATTACK_BLOCKS ? shifter->treble_at + 1u : 0u;
+    if (shifter->attack_wait != 0u) {
+        --shifter->attack_wait;
+        return false;
+    }
+    if (energy <= ATTACK_RISE * loudest) {
+        return false;
+    }
+    shifter->attack_wait = ATTACK_GAP;
+    return true;
 }
 
 /* Every 16 samples: the newest 16-sample sum enters the running autocorrelation (time constant about 18 ms). */
@@ -550,6 +667,9 @@ bool gp100_pitch_shifter_process(gp100_pitch_shifter_t *shifter,
 
         /* the voices read at least MIN_DELAY behind each frame, so the whole run can enter the history first */
         write_history(shifter, interleaved_stereo, run);
+        if (attack_in(shifter, first, run) && low_ratio < 1.0f && shifter->low.delay > ATTACK_DELAY + (float)LAG_MIN) {
+            splice(&shifter->low, ATTACK_DELAY, ATTACK_FADE);
+        }
         run_voice(shifter, &shifter->high, first, high_step, high, run);
         run_voice(shifter, &shifter->low, first, low_step, low, run);
         for (frame = 0u; frame < run; ++frame) {
@@ -626,7 +746,8 @@ void gp100_pitch_mono_reset(gp100_pitch_mono_t *mono, float ratio)
 {
     memset(mono, 0, sizeof(*mono));
     mono->shifter.high.delay = MIN_DELAY + 1.0f;
-    mono->shifter.acf_lags = GP100_PITCH_ACF_LAGS_MAX;
+    mono->shifter.acf_lags = GP100_PITCH_MONO_ACF_LAGS;
+    mono->shifter.mono = true;
     mono->shifter.lag_span = GP100_PITCH_MONO_LAG_SPAN;
     mono->shifter.configured = true;
     mono->ratio = ratio;
