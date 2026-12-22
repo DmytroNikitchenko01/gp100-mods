@@ -23,6 +23,9 @@ bool GP100_ControlInputIsRunning(void);
  * full-versus-empty ambiguity. */
 bool GP100_ControlInputPop(gp100_event_t *event);
 
+/* Events that wait for GP100_ControlInputPop. */
+bool GP100_ControlInputPending(void);
+
 /* Number of events rejected because the foreground queue was full. */
 uint32_t GP100_ControlInputDroppedEvents(void);
 
