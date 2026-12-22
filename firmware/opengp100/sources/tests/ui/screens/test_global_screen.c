@@ -163,7 +163,31 @@ int main(void)
         strcmp(snapshot.controls[2].label, "Out R") != 0 ||
         strcmp(snapshot.controls[0].value, "FX+Drum") != 0 ||
         strcmp(snapshot.controls[2].value, "FX+Drum") != 0 ||
-        snapshot.controls[1].present) {
+        strcmp(snapshot.controls[1].label, "Balance") != 0 ||
+        strcmp(snapshot.controls[1].value, "CENTER") != 0) {
+        return 3;
+    }
+    /* Balance: half a decibel per click, named after the louder side, 20 dB at most. */
+    for (index = 0u; index < 45u; ++index) {
+        static const char *const expected[] = {"R+0.5dB", "R+1dB", "R+1.5dB"};
+        event.code = gp100_encoder_event_code(GP100_ENCODER_QUICK_2, true, 1u);
+        if (gp100_global_controller_handle_event(&controller, &settings, &event, &next_mode) !=
+                GP100_GLOBAL_EVENT_SETTINGS_CHANGED ||
+            !gp100_global_controller_snapshot(&controller, &snapshot, &settings, NULL) ||
+            strcmp(snapshot.controls[1].value, index < 3u ? expected[index] : snapshot.controls[1].value) != 0 ||
+            strlen(snapshot.controls[1].value) > 7u) {
+            return 3;
+        }
+    }
+    if (strcmp(snapshot.controls[1].value, "R+20dB") != 0) {
+        return 3;
+    }
+    for (index = 0u; index < 43u; ++index) {
+        event.code = gp100_encoder_event_code(GP100_ENCODER_QUICK_2, false, 1u);
+        (void)gp100_global_controller_handle_event(&controller, &settings, &event, &next_mode);
+    }
+    if (!gp100_global_controller_snapshot(&controller, &snapshot, &settings, NULL) ||
+        strcmp(snapshot.controls[1].value, "L+1.5dB") != 0 || !gp100_settings_validate(&settings)) {
         return 3;
     }
     event.code = gp100_encoder_event_code(GP100_ENCODER_QUICK_1, true, 1u);

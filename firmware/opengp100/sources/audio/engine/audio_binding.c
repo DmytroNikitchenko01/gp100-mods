@@ -55,6 +55,7 @@ static gp100_global_equalizer_t s_globalEqualizer;
 static gp100_audio_master_level_t s_masterLevel;
 static volatile char s_markerTouch;
 static gp100_audio_master_fine_t s_masterFine;
+static gp100_audio_balance_t s_balance;
 static bool s_masterFineEnabled;     /* feature flag, read once at start-up (the flag block lives in flash) */
 static gp100_output_source_t s_outputLeft;
 static gp100_output_source_t s_outputRight;
@@ -877,6 +878,7 @@ static void GP100_AudioBindingProcess(
         }
         gp100_output_limiter_process(&s_outputLimiter, &s_outputLimiterConfig,
                                      s_interleaved, GP100_AUDIO_BLOCK_FRAMES);
+        gp100_audio_balance_apply(&s_balance, s_interleaved, GP100_AUDIO_BLOCK_FRAMES);
     }
     if (result == GP100_AUDIO_BLOCK_INVALID ||
         !masterApplied ||
@@ -909,6 +911,9 @@ static bool GP100_AudioBindingSyncRuntime(
     int16_t inputLevel;
     int16_t outputLeft;
     int16_t outputRight;
+    int16_t balance;
+    float balanceLeft;
+    float balanceRight;
     int16_t limiterEnabled;
     int16_t limiterThreshold;
     int16_t limiterCeiling;
@@ -935,6 +940,9 @@ static bool GP100_AudioBindingSyncRuntime(
                                &outputLeft) ||
         !gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_OUTPUT_RIGHT,
                                &outputRight) ||
+        !gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_OUTPUT_BALANCE,
+                               &balance) ||
+        !gp100_audio_balance_gains(balance, &balanceLeft, &balanceRight) ||
         !gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_LIMITER_ENABLED,
                                &limiterEnabled) ||
         !gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_LIMITER_THRESHOLD_DB,
@@ -1069,6 +1077,8 @@ static bool GP100_AudioBindingSyncRuntime(
     s_outputLimiterConfig = limiterConfiguration;
     s_masterLevel.target_percent = (uint8_t)masterVolume;
     s_masterFine.target_percent = (uint8_t)masterVolume;
+    s_balance.target_left = balanceLeft;
+    s_balance.target_right = balanceRight;
     s_inputLevel.target_db = inputLevel;
     __DMB();
     EnableGlobalIRQ(interruptMask);
@@ -1257,6 +1267,7 @@ bool GP100_AudioBindingInitialize(
     gp100_global_equalizer_reset(&s_globalEqualizer);
     gp100_audio_master_level_reset(&s_masterLevel);
     gp100_audio_master_fine_reset(&s_masterFine);
+    gp100_audio_balance_reset(&s_balance);
     s_masterFineEnabled = gp100_feature_enabled(GP100_FEATURE_FINE_MASTER_VOLUME);
     s_markerTouch = gp100_fine_master_marker[0];      /* referenced, so --gc-sections keeps the marker string */
     memset(&s_outputLimiter, 0, sizeof(s_outputLimiter));
