@@ -26,6 +26,9 @@ Paths below are from the repository root.
 | Path | What |
 |---|---|
 | `src/gp100mods/app/` | the Qt app: `main.py` (`run`), `pages.py` (firmware builder), `update_page.py`, `editor_*.py`, `settings_dialog.py`, `power.py` |
+| `src/gp100mods/app/studio.py`, `session.py`, `*_page.py` | playing and learning: `studio.py` (instruments, recorder, history), `session.py` (one marked session), `tab_view.py` + `data/alphatab/page.js` (tabs), `pedal_link.py` + `pedal_page.py` (the Global menu) |
+| `src/gp100mods/music/` | notes, neck, exercises, sound card, pitch, marking: no Qt in it (`docs/architecture.md`, *Practice*) |
+| `src/gp100mods/i18n.py`, `data/i18n/ru/` | `tr("English text")`; a new text needs its Russian line, `tests/test_i18n_*.py` fail without |
 | `src/gp100mods/editor/` | live-edit protocol (`protocol.py`: SysEx client), preset model (`model.py`: `cpu_ref` = 76, `percent()`) |
 | `src/gp100mods/pedal/` | install, backup, restore over USB; wraps the author's `sources/tools/stock_usb_update.py` |
 | `src/gp100mods/update_file.py`, `bundle.py`, `valeton.py`, `features.py`, `frmw.py` | composing an update file from the bundled section 0, the user's official V2.1 parts and option flags |
@@ -44,8 +47,8 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 
 | What | Command | Time |
 |---|---|---|
-| set up | `python3 -m venv .venv && .venv/bin/pip install -e ".[app,dev]"` | |
-| Python tests | `.venv/bin/pytest -q` (422 pass, 5 skip with `GP100_V21_FILE` set; the skipped need `GP100_FW_LIB`: README) | 3 min |
+| set up | `python3 -m venv .venv && .venv/bin/pip install -e ".[app,tabs,dev]"` | |
+| Python tests | `.venv/bin/pytest -q` (811 pass, 5 skip with `GP100_V21_FILE` set; the skipped need `GP100_FW_LIB`: README) | 3 min; about 1 min as 6 processes with a part of the files each and a `--basetemp` of their own |
 | the app | `.venv/bin/python -m gp100mods.app` | |
 | CLI | `.venv/bin/python -m gp100mods --help` (`info`, `opengp100-build`, `firmware-add`, `pedal`, `edit` ...) | |
 | C host tests | `make -C firmware/opengp100/sources host-check REFERENCE_FLASH=<dump>`: what-works §1.3 | |

@@ -295,6 +295,16 @@ record both monitors with one `pw-cat -r --channels 4`: the bursts give the dela
 **Evidence:** `listen.py`, 2026-12-22: 8.0 ms, 0 clicks in 20 s, and the garbage of recurring-mistakes §4.7. On the user's own
 headset at `--volume 0` afterwards: 22 ms, 0 gaps in 30 s.
 
+### 3.5 Prove the marking of a performance without a guitar
+
+**Use when:** you change `music/score.py`, `music/audio.py` or the tab player.
+
+**Do:** `tests/test_music_score.py` plays computed strings with known mistakes. For the whole way, let the tab player play into a silent output of
+your own (`pactl load-module module-null-sink sink_name=NAME`, `PULSE_SINK=NAME`), record it with
+`PIPEWIRE_ALSA='{ target.object = "NAME" stream.capture.sink = true }'` and mark that: it must get 100 %. Unload the module in a `finally`.
+
+**Evidence:** 2026-12-22: 31 of 31 notes right at 100 % and at 60 % speed, attacks within 9 ms, common delay 38 ms.
+
 ## 4. Git and PRs
 
 ### 4.1 Re-author a branch before pushing

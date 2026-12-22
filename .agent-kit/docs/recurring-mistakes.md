@@ -499,6 +499,15 @@ it is killed: look for the line with `passed`.
 
 **Evidence:** `EditorPage._fill_preset_menu`, `_fill_footswitch_menu`; `preset_menu` in `tests/test_editor_gui.py` (42c8e0a).
 
+### 4.9 `opengp100-build` says a compiler is missing, although it is given
+
+**Looks like:** `CMake was unable to find a build program corresponding to "Unix Makefiles"`, `CMAKE_C_COMPILER not set, after EnableLanguage`.
+
+**Rule:** Give `--workdir`, `--sdk`, `--usb` and `--toolchain` as absolute paths: CMake reads the relative toolchain file from another folder. And read the
+log for "Done:", because `build > log; tail log` exits with 0 after a failed build.
+
+**Evidence:** 2026-12-22: the same call failed with `../gp100-deps/...` and passed with `$(realpath ../gp100-deps)/...`.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity
