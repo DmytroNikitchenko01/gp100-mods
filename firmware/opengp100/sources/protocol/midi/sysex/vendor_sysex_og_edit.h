@@ -21,7 +21,8 @@ extern "C" {
 
 /* 12: up to GP100_PATCH_MAX_BLOCKS effects (HELLO tells how many), stored as chain version 2 from the ninth on
  * (storage/patch_chain.c) */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 12u
+/* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
+#define GP100_OG_EDIT_PROTOCOL_VERSION 13u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 10: 0 jacks, 1 phones)] */
@@ -57,6 +58,12 @@ extern "C" {
 #define GP100_OG_EDIT_SET_OUTPUT UINT32_C(0x4f470053)
 /* write, raw [set]: let this set play */
 #define GP100_OG_EDIT_SELECT_OUTPUT UINT32_C(0x4f470054)
+/* The settings of the Global menu that have no command of their own (protocol 13). They are numbered by
+ * gp100_og_edit_setting_t; a new one goes to the end. Changes work at once and are saved, as on the pedal. */
+/* read, no payload: [OK, count, values i16 le] */
+#define GP100_OG_EDIT_READ_SETTINGS UINT32_C(0x4f470058)
+/* write, raw [number, value i16 le]: [OK, i16 le that was stored]: the value is limited to its range */
+#define GP100_OG_EDIT_SET_SETTING UINT32_C(0x4f470059)
 #define GP100_OG_EDIT_SAVE UINT32_C(0x4f470060)         /* write, no payload: save current preset in place */
 /* write, raw [slot, name 12 bytes NUL padded]: store a COPY of the edit buffer under that name in another slot; the edit
  * buffer, its name and its unsaved mark are left as they are (protocol 5) */
@@ -99,6 +106,27 @@ typedef enum gp100_og_edit_tuner_value {
     GP100_OG_EDIT_TUNER_STRING = 4   /* 0 = the lowest, GP100_OG_EDIT_TUNER_NEAREST = follow the played string */
 } gp100_og_edit_tuner_value_t;
 
+typedef enum gp100_og_edit_setting {
+    GP100_OG_EDIT_SETTING_USB_RECORD_LEFT = 0,  /* 0 dry, 1 effect */
+    GP100_OG_EDIT_SETTING_USB_RECORD_RIGHT,
+    GP100_OG_EDIT_SETTING_USB_RECORD_LEVEL,     /* dB */
+    GP100_OG_EDIT_SETTING_USB_MONITOR_LEVEL,    /* dB: the computer's sound in the pedal's outputs */
+    GP100_OG_EDIT_SETTING_INPUT_LEVEL,          /* dB */
+    GP100_OG_EDIT_SETTING_FOOTSWITCH_MODE,      /* 0 patch, 1 stomp */
+    GP100_OG_EDIT_SETTING_TAP_PRE,
+    GP100_OG_EDIT_SETTING_TAP_MODULATION,
+    GP100_OG_EDIT_SETTING_TAP_DELAY,
+    GP100_OG_EDIT_SETTING_TEMPO_SOURCE,         /* 0 every patch its own, 1 one for all */
+    GP100_OG_EDIT_SETTING_GLOBAL_BPM,
+    GP100_OG_EDIT_SETTING_LIMITER,
+    GP100_OG_EDIT_SETTING_LIMITER_THRESHOLD,
+    GP100_OG_EDIT_SETTING_LIMITER_CEILING,
+    GP100_OG_EDIT_SETTING_LIMITER_RELEASE,
+    GP100_OG_EDIT_SETTING_QUICK_REMOVE,
+    GP100_OG_EDIT_SETTING_NO_UNSAVED_WARNING,
+    GP100_OG_EDIT_SETTING_COUNT
+} gp100_og_edit_setting_t;
+
 #define GP100_OG_EDIT_CHUNK_BYTES 96u
 #define GP100_OG_EDIT_CHUNK_COUNT \
     ((GP100_PRESET_RECORD_SIZE + GP100_OG_EDIT_CHUNK_BYTES - 1u) / GP100_OG_EDIT_CHUNK_BYTES)
@@ -124,7 +152,7 @@ typedef enum gp100_og_edit_result {
 
 typedef struct gp100_og_edit_effect {
     uint8_t saved_limits[GP100_SETTINGS_DSP_BYTES]; /* zero if unchanged */
-    bool outputs_changed;                           /* take over `settings` */
+    bool outputs_changed;                           /* take over `settings` (output sets and SET_SETTING) */
     gp100_settings_record_t settings;
     bool preset_changed;   /* edit buffer was modified: rebuild audio */
     bool save_requested;

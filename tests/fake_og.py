@@ -35,6 +35,7 @@ class FakeOg:
         self.limits = None
         self.saved_limits = None
         self.load = None                         # (last, peak) cycles out of a budget of 1000, or None = no diagnostics
+        self.settings = {name: 1 if name in ("usb_left", "usb_right") else max(0, low) for name, (low, _, _) in P.SETTINGS.items()}
         self.outputs, self.output = [list(self.OUTPUT), None], P.JACKS       # both sets of output settings, the one that plays
         self.tuner = {"open": 0, "sounds": 0, "note": 0, "target": 0, "string": 0, "chosen": 255, "tuning": 0, "output": 0,
                       "tuned": 0, "reference": 440, "note_cents": 0.0, "cents": 0.0}
@@ -116,6 +117,12 @@ class FakeOg:
         self.calls.append((address, cls, bytes(payload)))
         if any(b > 0x7F for b in payload):
             raise AssertionError("a SysEx payload byte above 0x7F")
+        if address == P.SETTINGS_SNAPSHOT and cls == P.READ:
+            data = bytearray(128)
+            for name, (_, _, at) in P.SETTINGS.items():
+                if at is not None:
+                    struct.pack_into("<h", data, at, self.settings[name])
+            return bytes(n for b in data for n in (b >> 4, b & 15))
         if address == P.CAB_DATA and cls == P.READ:
             if len(payload) != 1 or payload[0] >= P.CAB_SLOTS:
                 return b""
@@ -197,8 +204,24 @@ class FakeOg:
         t[{P.TUNER_TUNING: "tuning", P.TUNER_OUTPUT: "output", P.TUNER_REFERENCE: "reference", P.TUNER_STRING: "chosen"}[what]] = value
         return bytes([0])
 
+    def _settings(self, address, raw):
+        """The settings of the Global menu of protocol 13 (vendor_sysex_og_edit.c)."""
+        if self.protocol < P.SETTINGS_PROTOCOL:
+            return bytes([1])
+        if address == P.READ_SETTINGS:
+            return bytes([0, len(self.settings)]) + struct.pack(f"<{len(self.settings)}h", *self.settings.values())
+        number, value = struct.unpack("<Bh", raw)
+        if number >= len(P.SETTINGS):
+            return bytes([4])
+        name = list(P.SETTINGS)[number]
+        low, high, _ = P.SETTINGS[name]
+        self.settings[name] = max(low, min(high, value))
+        return bytes([0]) + struct.pack("<h", self.settings[name])
+
     def exchange(self, address, cls, raw):
         self.calls.append((address, cls, bytes(raw)))
+        if P.READ_SETTINGS <= address <= P.SET_SETTING:
+            return self._settings(address, bytes(raw))
         if P.READ_OUTPUT <= address <= P.SELECT_OUTPUT:
             return self._output(address, bytes(raw))
         if P.CAPTURE_LIST <= address <= P.CAPTURE_DELETE:

@@ -91,6 +91,85 @@ static float write_output(gp100_firmware_runtime_t *rt, uint8_t set, uint8_t ind
     return value;
 }
 
+/* The Global menu from the computer (protocol 13). */
+static int16_t read_setting(gp100_firmware_runtime_t *rt, size_t number)
+{
+    uint8_t reply[256];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+    int16_t value;
+
+    assert(send(rt, NULL, 0x11, GP100_OG_EDIT_READ_SETTINGS, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(len == 2u + 2u * GP100_OG_EDIT_SETTING_COUNT && reply[0] == GP100_OG_EDIT_OK &&
+           reply[1] == GP100_OG_EDIT_SETTING_COUNT && !res.settings_changed);
+    memcpy(&value, reply + 2u + 2u * number, 2u);
+    return value;
+}
+
+static int16_t write_setting(gp100_firmware_runtime_t *rt, uint8_t number, int16_t value, bool changes)
+{
+    uint8_t raw[3] = {number}, reply[256];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+
+    memcpy(raw + 1, &value, 2u);
+    rt->settings_dirty = false;
+    assert(send(rt, NULL, 0x12, GP100_OG_EDIT_SET_SETTING, raw, 3u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(len == 3u && reply[0] == GP100_OG_EDIT_OK);
+    assert(res.settings_changed == changes && rt->settings_dirty == changes && !res.preset_changed);
+    assert(gp100_settings_validate(&rt->settings));
+    memcpy(&value, reply + 1, 2u);
+    return value;
+}
+
+static void test_settings(void)
+{
+    gp100_firmware_runtime_t rt;
+    uint8_t reply[256];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+    int16_t word;
+
+    init(&rt);
+    (void)gp100_settings_normalize(&rt.settings, 9u);
+
+    /* One side dry, one with the effects: what an amp program and note recognition need. */
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_USB_RECORD_LEFT, 1, read_setting(&rt, 0u) != 1);
+    assert(write_setting(&rt, GP100_OG_EDIT_SETTING_USB_RECORD_LEFT, 0, true) == 0);
+    assert(write_setting(&rt, GP100_OG_EDIT_SETTING_USB_RECORD_LEFT, 0, false) == 0);
+    assert(gp100_settings_get_i16(&rt.settings, GP100_SETTINGS_USB_RECORD_SOURCE_LEFT, &word) && word == 0);
+
+    /* Every setting keeps to its range, changes nothing but itself and survives the check made at the start. */
+    for (uint8_t number = 0u; number < GP100_OG_EDIT_SETTING_COUNT; ++number) {
+        int16_t before[GP100_OG_EDIT_SETTING_COUNT];
+        const int16_t extremes[2] = {INT16_MIN, INT16_MAX};
+        int16_t stored[2];
+        for (size_t i = 0u; i < GP100_OG_EDIT_SETTING_COUNT; ++i) before[i] = read_setting(&rt, i);
+        for (size_t e = 0u; e < 2u; ++e) {
+            uint8_t raw[3] = {number};
+            memcpy(raw + 1, &extremes[e], 2u);
+            assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_SETTING, raw, 3u, reply, &len, &res) ==
+                   GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK);
+            memcpy(&stored[e], reply + 1, 2u);
+            assert(read_setting(&rt, number) == stored[e]);
+            gp100_settings_record_t repaired = rt.settings;
+            (void)gp100_settings_normalize(&repaired, 9u);
+            rt.settings = repaired;
+            assert(read_setting(&rt, number) == stored[e]);
+        }
+        assert(stored[0] < stored[1]);
+        for (size_t i = 0u; i < GP100_OG_EDIT_SETTING_COUNT; ++i)
+            assert(i == number || read_setting(&rt, i) == before[i]);
+    }
+
+    /* Unknown number, wrong length. */
+    const uint8_t unknown[3] = {GP100_OG_EDIT_SETTING_COUNT, 0u, 0u};
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_SETTING, unknown, 3u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_PARAMETER && !res.settings_changed);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_SETTING, unknown, 2u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+}
+
 static void test_outputs(void)
 {
     enum { NO_CAB_L, NO_CAB_R, OUT_L, OUT_R, BALANCE, VOLUME, EQ };
@@ -774,6 +853,7 @@ int main(void)
         assert(gp100_patch_cpu_budget_usb_audio() == 30u);
         assert(gp100_patch_set_budgets(standalone, usb));
     }
+    test_settings();
     test_outputs();
     test_tuner();
     puts("og edit ok");

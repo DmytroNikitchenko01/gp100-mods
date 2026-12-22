@@ -1,5 +1,6 @@
 #include "vendor_sysex_og_edit.h"
 
+#include "audio/effects/dynamics/output_limiter.h"
 #include "audio/effects/effect_catalog.h"
 #include "audio/effects/nam/nam.h"
 #include "storage/capture_store.h"
@@ -301,6 +302,34 @@ bool gp100_og_edit_decode_tuner(const gp100_sysex_view_t *request, gp100_og_edit
     return true;
 }
 
+/* The ranges are those of the Global menu (ui/screens/global_screen.c). */
+static const struct {
+    uint8_t field;
+    int16_t minimum;
+    int16_t maximum;
+} s_settings[GP100_OG_EDIT_SETTING_COUNT] = {
+    [GP100_OG_EDIT_SETTING_USB_RECORD_LEFT] = {GP100_SETTINGS_USB_RECORD_SOURCE_LEFT, 0, 1},
+    [GP100_OG_EDIT_SETTING_USB_RECORD_RIGHT] = {GP100_SETTINGS_USB_RECORD_SOURCE_RIGHT, 0, 1},
+    [GP100_OG_EDIT_SETTING_USB_RECORD_LEVEL] = {GP100_SETTINGS_USB_RECORD_LEVEL_DB, -20, 20},
+    [GP100_OG_EDIT_SETTING_USB_MONITOR_LEVEL] = {GP100_SETTINGS_USB_MONITOR_LEVEL_DB, -20, 6},
+    [GP100_OG_EDIT_SETTING_INPUT_LEVEL] = {GP100_SETTINGS_INPUT_LEVEL_DB, -20, 20},
+    [GP100_OG_EDIT_SETTING_FOOTSWITCH_MODE] = {GP100_SETTINGS_FOOTSWITCH_MODE, 0, 1},
+    [GP100_OG_EDIT_SETTING_TAP_PRE] = {GP100_SETTINGS_TAP_SYNC_PRE, 0, 1},
+    [GP100_OG_EDIT_SETTING_TAP_MODULATION] = {GP100_SETTINGS_TAP_SYNC_MODULATION, 0, 1},
+    [GP100_OG_EDIT_SETTING_TAP_DELAY] = {GP100_SETTINGS_TAP_SYNC_DELAY, 0, 1},
+    [GP100_OG_EDIT_SETTING_TEMPO_SOURCE] = {GP100_SETTINGS_TEMPO_SOURCE, 0, 1},
+    [GP100_OG_EDIT_SETTING_GLOBAL_BPM] = {GP100_SETTINGS_GLOBAL_BPM, 40, 250},
+    [GP100_OG_EDIT_SETTING_LIMITER] = {GP100_SETTINGS_LIMITER_ENABLED, 0, 1},
+    [GP100_OG_EDIT_SETTING_LIMITER_THRESHOLD] = {GP100_SETTINGS_LIMITER_THRESHOLD_DB,
+        GP100_LIMITER_MIN_THRESHOLD_DB, GP100_LIMITER_MAX_THRESHOLD_DB},
+    [GP100_OG_EDIT_SETTING_LIMITER_CEILING] = {GP100_SETTINGS_LIMITER_CEILING_DB,
+        GP100_LIMITER_MIN_CEILING_DB, GP100_LIMITER_MAX_CEILING_DB},
+    [GP100_OG_EDIT_SETTING_LIMITER_RELEASE] = {GP100_SETTINGS_LIMITER_RELEASE_DB_PER_SEC,
+        GP100_LIMITER_MIN_RELEASE_DB_PER_SEC, GP100_LIMITER_MAX_RELEASE_DB_PER_SEC},
+    [GP100_OG_EDIT_SETTING_QUICK_REMOVE] = {GP100_SETTINGS_QUICK_REMOVE, 0, 1},
+    [GP100_OG_EDIT_SETTING_NO_UNSAVED_WARNING] = {GP100_SETTINGS_UNSAVED_WARNING_OFF, 0, 1},
+};
+
 gp100_og_edit_result_t gp100_og_edit_handle(
     const gp100_sysex_view_t *request,
     gp100_preset_record_t *preset,
@@ -370,6 +399,18 @@ gp100_og_edit_result_t gp100_og_edit_handle(
             return reply(address, out, 4u + sizeof(values), response, capacity, length)
                 ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
         }
+        if (address == GP100_OG_EDIT_READ_SETTINGS && raw_length == 0u) {
+            _Static_assert(2u + 2u * GP100_OG_EDIT_SETTING_COUNT <= sizeof(out), "The settings fit a reply");
+            out[0] = GP100_OG_EDIT_OK;
+            out[1] = GP100_OG_EDIT_SETTING_COUNT;
+            for (size_t i = 0u; i < GP100_OG_EDIT_SETTING_COUNT; ++i) {
+                int16_t value = 0;
+                (void)gp100_settings_get_i16(settings, (gp100_settings_field_t)s_settings[i].field, &value);
+                memcpy(out + 2u + 2u * i, &value, sizeof(value));
+            }
+            return reply(address, out, 2u + 2u * GP100_OG_EDIT_SETTING_COUNT, response, capacity, length)
+                ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+        }
         if (address == GP100_OG_EDIT_DIAGNOSTICS) {
             if (s_diagnostics_reader == NULL || raw_length > 1u || (raw_length == 1u && raw[0] > 1u)) {
                 return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
@@ -423,6 +464,28 @@ gp100_og_edit_result_t gp100_og_edit_handle(
         }
         return done(address, gp100_patch_set_budgets(raw[0], raw[1]) ? GP100_OG_EDIT_OK : GP100_OG_EDIT_BAD_PARAMETER,
                     response, capacity, length);
+    }
+    if (address == GP100_OG_EDIT_SET_SETTING) {
+        int16_t value;
+        if (raw_length != 3u) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        if (raw[0] >= GP100_OG_EDIT_SETTING_COUNT) {
+            return done(address, GP100_OG_EDIT_BAD_PARAMETER, response, capacity, length);
+        }
+        memcpy(&value, raw + 1, sizeof(value));
+        if (value < s_settings[raw[0]].minimum) value = s_settings[raw[0]].minimum;
+        if (value > s_settings[raw[0]].maximum) value = s_settings[raw[0]].maximum;
+        effect->settings = *settings;
+        if (!gp100_settings_set_i16(&effect->settings, (gp100_settings_field_t)s_settings[raw[0]].field, value)) {
+            return done(address, GP100_OG_EDIT_REJECTED, response, capacity, length);
+        }
+        gp100_settings_update_crc(&effect->settings);
+        effect->outputs_changed = !gp100_settings_equal(&effect->settings, settings);
+        out[0] = GP100_OG_EDIT_OK;
+        memcpy(out + 1, &value, sizeof(value));
+        return reply(address, out, 3u, response, capacity, length)
+            ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
     }
     if (address == GP100_OG_EDIT_SELECT_OUTPUT) {
         if (raw_length != 1u || raw[0] > 1u) {
