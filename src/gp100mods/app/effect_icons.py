@@ -14,6 +14,8 @@ DIR = Path(__file__).resolve().parent.parent / "data" / "effect_art"
 def pixmap(family: int, algorithm: int | None, scale: int = 1) -> QPixmap:
     """algorithm None (an effect this app does not know) gives the family's "?" picture. Scaled without smoothing."""
     pm = QPixmap(str(DIR / (f"f{family}_{algorithm}.png" if algorithm is not None else f"f{family}_unknown.png")))
+    if pm.isNull() and algorithm is not None:        # no picture of its own (a user effect from the effect builder): the family's "?"
+        pm = QPixmap(str(DIR / f"f{family}_unknown.png"))
     if pm.isNull() or scale == 1:
         return pm
     return pm.scaled(pm.width() * scale, pm.height() * scale, Qt.KeepAspectRatio, Qt.FastTransformation)

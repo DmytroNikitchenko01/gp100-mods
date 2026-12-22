@@ -47,8 +47,8 @@ def test_costs_and_budget(cat):
 def test_add_dialog_lists_opengp100(qapp, cat):
     d = AddEffectDialog(cat)
     texts = [d.groups.item(i).text() for i in range(d.groups.count())]
-    assert texts[-1] == "OpenGP100  (10)" and "Pre FX  (22)" in texts
-    d.groups.setCurrentRow(d.groups.count() - 1)
+    assert "OpenGP100  (10)" in texts and "Pre FX  (22)" in texts
+    d.groups.setCurrentRow(texts.index("OpenGP100  (10)"))
     assert d.groups.currentItem().data(0x0100) == OPENGP100
     assert d.effects.count() == 10
     names = [d.effects.item(i).text() for i in range(10)]

@@ -2,6 +2,8 @@
 
 #include "edit_screen.h"
 
+#include "audio/effects/builder/fx_slots.h"
+
 #include <ctype.h>
 
 typedef struct effect_span {
@@ -68,6 +70,8 @@ static const effect_span_t og100[] = {
 static const effect_span_t cab[] = {{GP100_EFFECT_CABINET, 0, 0}};
 static const effect_span_t delay[] = {{GP100_EFFECT_DELAY, 0, 0}};
 static const effect_span_t reverb[] = {{GP100_EFFECT_REVERB, 0, 0}};
+/* Only the filled slots are offered (prepare_choices skips the others). */
+static const effect_span_t user[] = {{GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX, GP100_USER_FX_COUNT}};
 
 #define GROUP(name, spans) {name, spans, sizeof(spans) / sizeof((spans)[0])}
 static const effect_group_t groups[GP100_EFFECT_GROUP_COUNT] = {
@@ -81,15 +85,17 @@ static const effect_group_t groups[GP100_EFFECT_GROUP_COUNT] = {
     [GP100_EFFECT_GROUP_OG100] = GROUP("OG100", og100),
     [GP100_EFFECT_GROUP_CAB] = GROUP("Cab", cab),
     [GP100_EFFECT_GROUP_DELAY] = GROUP("Delay", delay),
-    [GP100_EFFECT_GROUP_REVERB] = GROUP("Reverb", reverb)
+    [GP100_EFFECT_GROUP_REVERB] = GROUP("Reverb", reverb),
+    [GP100_EFFECT_GROUP_USER] = GROUP("User", user)
 };
 #undef GROUP
 
 /* Every algorithm once, plus the OG100 extras that are listed a second time. */
-#define OG100_REPEATS 10u
+#define OG100_REPEATS 11u
 static gp100_picker_effect_t choices[GP100_TOTAL_EFFECT_ALGORITHMS + OG100_REPEATS];
 static size_t group_offsets[GP100_EFFECT_GROUP_COUNT + 1u];
 static bool choices_ready;
+static uint32_t choices_generation;   /* user effect slots the list was built from */
 
 static size_t span_count(const effect_span_t *span)
 {
@@ -128,10 +134,11 @@ static void insert_choice(size_t first, size_t end, gp100_picker_effect_t effect
 
 static void prepare_choices(void)
 {
-    if (choices_ready) {
+    if (choices_ready && choices_generation == gp100_fx_slots_generation()) {
         return;
     }
-    /* Build the index once. The enabled models are fixed for this firmware build. */
+    choices_generation = gp100_fx_slots_generation();
+    /* Build the index. The enabled models are fixed for this firmware build; only the user effect slots come and go. */
     size_t next = 0u;
     for (size_t group = 0u; group < GP100_EFFECT_GROUP_COUNT; ++group) {
         const size_t first = next;
@@ -139,6 +146,11 @@ static void prepare_choices(void)
             const effect_span_t *span = &groups[group].spans[i];
             const size_t end = span->first + span_count(span);
             for (size_t model = span->first; model < end; ++model) {
+                unsigned user_slot;
+                if (span->family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(model, &user_slot) &&
+                    gp100_fx_slot_info(user_slot)->state != GP100_FX_SLOT_OK) {
+                    continue;   /* empty, refused or damaged slots are not offered */
+                }
                 if (gp100_effect_available(span->family, model)) {
                     insert_choice(first, next, (gp100_picker_effect_t){span->family, (uint16_t)model});
                     ++next;

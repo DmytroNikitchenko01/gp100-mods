@@ -19,8 +19,8 @@ jobs:
         with: { python-version: "3.12" }
       - name: Qt system libraries (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0
-      - run: pip install -e ".[app,dev]"
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libportaudio2
+      - run: pip install -e ".[app,dev,audition]" ziglang
       - name: Tests
         run: pytest -q
         env: { QT_QPA_PLATFORM: offscreen }
@@ -28,18 +28,25 @@ jobs:
         shell: bash
         run: |
           sep=":"; [ "$RUNNER_OS" = "Windows" ] && sep=";"
+          # The effect builder's audition engine (the pedal's own effect code as a small library) and the sound output library.
+          if [ "$RUNNER_OS" = "Windows" ]; then python -m gp100mods.fxbuilder.audition build --zig; else python -m gp100mods.fxbuilder.audition build; fi
+          extra="--add-data src/gp100mods/fxbuilder/blocks.json${sep}gp100mods/fxbuilder --add-data src/gp100mods/fxbuilder/native/*gp100fxb.*${sep}gp100mods/fxbuilder/native --collect-all sounddevice"
+          # Windows: the PortAudio DLL comes in the _sounddevice_data package.
+          if [ "$RUNNER_OS" = "Windows" ]; then extra="$extra --collect-all _sounddevice_data"; fi
+          # Linux: PortAudio is a system library; ship it inside the app so users install nothing.
+          if [ "$RUNNER_OS" = "Linux" ]; then extra="$extra --add-binary $(ldconfig -p | awk '/libportaudio\.so\.2 /{print $NF; exit}'):."; fi
           pyinstaller --noconfirm --windowed --name GP100FirmwareBuilder --icon packaging/gp100.ico --collect-all imageio_ffmpeg \
             --add-data "src/gp100mods/data${sep}gp100mods/data" --paths src \
             --paths firmware/opengp100/sources/tools --hidden-import stock_usb_update --exclude-module tkinter \
             --add-data "firmware/opengp100/sources/tools/*.py${sep}opengp100/tools" \
             --add-data "firmware/opengp100/sources/storage/flash_layout.h${sep}opengp100/storage" \
-            packaging/entry.py
+            $extra packaging/entry.py
       - name: Smoke test the packaged app
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then exe=dist/GP100FirmwareBuilder/GP100FirmwareBuilder.exe
           else exe=dist/GP100FirmwareBuilder/GP100FirmwareBuilder; fi
-          QT_QPA_PLATFORM=offscreen "$exe" --selftest
+          GP100_REQUIRE_AUDITION=1 QT_QPA_PLATFORM=offscreen "$exe" --selftest
       - name: Zip
         shell: bash
         run: |

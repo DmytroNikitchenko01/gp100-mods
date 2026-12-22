@@ -1,0 +1,149 @@
+{
+ "format": 1,
+ "name": "Multi Echo",
+ "short": "MltEch",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Time",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 40.0
+  },
+  {
+   "name": "Feedbk",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 20.0
+  },
+  {
+   "name": "Damp",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 30.0
+  },
+  {
+   "name": "Mix",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 50.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "multitap",
+   "in": [
+    0,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "taps": 4,
+    "time1": 120,
+    "time2": 240,
+    "time3": 360,
+    "time4": 480,
+    "level1": 0.8,
+    "level2": 0.6,
+    "level3": 0.45,
+    "level4": 0.3,
+    "feedback": 0.2,
+    "damp": 0.3
+   },
+   "ui": {
+    "x": 20,
+    "y": 90
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "gain_a": 1,
+    "gain_b": 0.7
+   },
+   "ui": {
+    "x": 270,
+    "y": 120
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "time1",
+   "curve": "linear",
+   "min": 30.0,
+   "max": 220.0
+  },
+  {
+   "control": 0,
+   "block": 0,
+   "param": "time2",
+   "curve": "linear",
+   "min": 60.0,
+   "max": 440.0
+  },
+  {
+   "control": 0,
+   "block": 0,
+   "param": "time3",
+   "curve": "linear",
+   "min": 90.0,
+   "max": 660.0
+  },
+  {
+   "control": 0,
+   "block": 0,
+   "param": "time4",
+   "curve": "linear",
+   "min": 120.0,
+   "max": 880.0
+  },
+  {
+   "control": 1,
+   "block": 0,
+   "param": "feedback",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 0.8
+  },
+  {
+   "control": 2,
+   "block": 0,
+   "param": "damp",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.0
+  },
+  {
+   "control": 3,
+   "block": 1,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.5
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   520.0,
+   120.0
+  ]
+ }
+}

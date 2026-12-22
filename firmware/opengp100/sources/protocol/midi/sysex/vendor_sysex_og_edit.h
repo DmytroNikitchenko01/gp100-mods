@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-#define GP100_OG_EDIT_PROTOCOL_VERSION 9u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 10u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 #define GP100_OG_EDIT_STATUS UINT32_C(0x4f470001)       /* read */
@@ -67,6 +67,29 @@ extern "C" {
 #define GP100_OG_EDIT_CAPTURE_DELETE UINT32_C(0x4f470074)
 #define GP100_OG_EDIT_CAPTURE_PIECE 64u
 
+/* User effect slots (protocol 10): effect-builder recipes (audio/effects/builder/fx_builder.h, blob "Format v1") in
+ * GP100_FX_SLOT_COUNT flash slots (storage/fx_slot_store.h); slot numbers are 0-based, the effect shows as modulation
+ * algorithm id 0x4f470100 + slot. Same style as the NAM capture store: staged transfer, commit and delete are done by
+ * the main loop after the reply, so the client reads FXSLOT_LIST to see the result. */
+/* read, raw [slot]: [OK, slot, state (0 empty, 1 ok, 2 needs newer firmware, 3 damaged), length u16 le, cost,
+ * control count, name 13 bytes NUL padded, recipe engine version this firmware runs (GP100_FXB_ENGINE_VERSION)] */
+#define GP100_OG_EDIT_FXSLOT_LIST UINT32_C(0x4f470078)
+/* read, raw [slot, offset u16 le]: [OK, slot, state, length u16 le, up to GP100_OG_EDIT_FXSLOT_PIECE bytes of the blob] */
+#define GP100_OG_EDIT_FXSLOT_READ UINT32_C(0x4f470079)
+/* write, raw [slot, length u16 le]: start a new transfer (forgets an unfinished one) */
+#define GP100_OG_EDIT_FXSLOT_BEGIN UINT32_C(0x4f47007a)
+/* write, raw [offset u16 le, up to GP100_OG_EDIT_FXSLOT_PIECE bytes]: offset must not leave a gap */
+#define GP100_OG_EDIT_FXSLOT_DATA UINT32_C(0x4f47007b)
+/* write, raw [slot]: check the whole blob (gp100_fxb_parse) and store it in the slot. BAD_PARAMETER if it does not parse. */
+#define GP100_OG_EDIT_FXSLOT_COMMIT UINT32_C(0x4f47007c)
+/* write, raw [slot]: erase the slot */
+#define GP100_OG_EDIT_FXSLOT_DELETE UINT32_C(0x4f47007d)
+/* read, raw [slot]: [OK, count, positions...] the stored presets (0-based positions, at most 40) that use the slot's effect;
+ * the app warns before it overwrites a slot that presets use. BAD_REQUEST when the application cannot tell. */
+#define GP100_OG_EDIT_FXSLOT_USAGE UINT32_C(0x4f47007e)
+#define GP100_OG_EDIT_FXSLOT_PIECE 64u
+#define GP100_OG_EDIT_FXSLOT_USAGE_MAX 40u
+
 #define GP100_OG_EDIT_CHUNK_BYTES 96u
 #define GP100_OG_EDIT_CHUNK_COUNT \
     ((GP100_PRESET_RECORD_SIZE + GP100_OG_EDIT_CHUNK_BYTES - 1u) / GP100_OG_EDIT_CHUNK_BYTES)
@@ -112,6 +135,13 @@ typedef struct gp100_og_edit_capture_job {
     size_t size;
 } gp100_og_edit_capture_job_t;
 bool gp100_og_edit_take_capture_job(gp100_og_edit_capture_job_t *job);
+
+/* Which stored presets use user effect slot `slot`: fills positions (at most capacity), returns the count; set by the application. */
+typedef size_t (*gp100_og_edit_fx_usage_reader_t)(uint8_t slot, uint16_t *positions, size_t capacity);
+void gp100_og_edit_set_fx_usage_reader(gp100_og_edit_fx_usage_reader_t reader);
+
+/* The same for the user effect slots: data points at a whole slot (GP100_FX_SLOT_BYTES, the unused part 0xff). */
+bool gp100_og_edit_take_fx_slot_job(gp100_og_edit_capture_job_t *job);
 
 /* Reports a stored capture (NULL data = empty slot); set by the application. */
 typedef const uint8_t *(*gp100_og_edit_capture_reader_t)(uint8_t slot, size_t *size);

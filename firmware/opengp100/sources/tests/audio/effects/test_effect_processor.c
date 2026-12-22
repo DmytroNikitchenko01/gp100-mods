@@ -153,11 +153,13 @@ int main(void)
     size_t algorithm;
 
     static gp100_effect_processor_storage_t storage;
+    /* Effect builder effects need their own, bigger state (gp100_effect_processor_state_size_for). */
+    static uint8_t modulation_pool[512u * 1024u] __attribute__((aligned(32)));
     gp100_effect_processor_reset(&processor);
     gp100_effect_processor_bind(&processor, GP100_EFFECT_PRE_FX, &storage.pre_fx);
     gp100_effect_processor_bind(&processor, GP100_EFFECT_DISTORTION, &storage.distortion);
     gp100_effect_processor_bind(&processor, GP100_EFFECT_AMPLIFIER, &storage.amplifier);
-    gp100_effect_processor_bind(&processor, GP100_EFFECT_MODULATION, &storage.modulation);
+    gp100_effect_processor_bind(&processor, GP100_EFFECT_MODULATION, modulation_pool);
     gp100_effect_processor_bind(&processor, GP100_EFFECT_DELAY, &storage.delay);
     gp100_effect_processor_bind(&processor, GP100_EFFECT_REVERB, &storage.reverb);
     gp100_effect_processor_bind(&processor, GP100_EFFECT_NOISE_REDUCTION, &storage.noise_reduction);

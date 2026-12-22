@@ -1,5 +1,6 @@
 #include "patch_chain.h"
 
+#include "audio/effects/builder/fx_slots.h"
 #include "audio/effects/effect_catalog.h"
 #include "audio/effects/effect_processor.h"
 
@@ -325,12 +326,19 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         { reverb, sizeof(reverb) },
     };
 
+    unsigned user_slot;
+
     if (block->family == GP100_EFFECT_CABINET) {
         return cabinet[0];
     }
     if (block->family == GP100_EFFECT_AMPLIFIER &&
         block->algorithm >= sizeof(amplifier)) {
         return 35u;
+    }
+    if (block->family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(block->algorithm, &user_slot)) {
+        /* user effect slot: the cost is computed from the recipe in the slot (empty / refused = 1) */
+        const unsigned cost = gp100_fx_slot_info(user_slot)->cost;
+        return cost != 0u ? cost : 1u;
     }
     return block->algorithm < profiles[block->family].count
         ? profiles[block->family].costs[block->algorithm] : (unsigned)CPU_NEVER_FITS;

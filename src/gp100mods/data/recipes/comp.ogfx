@@ -1,0 +1,96 @@
+{
+ "format": 1,
+ "name": "Comp",
+ "short": "Comp",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Thresh",
+   "unit": "dB",
+   "min": -60.0,
+   "max": 0.0,
+   "default": -24.0
+  },
+  {
+   "name": "Ratio",
+   "unit": "x",
+   "min": 1.0,
+   "max": 20.0,
+   "default": 4.0
+  },
+  {
+   "name": "Attack",
+   "unit": "ms",
+   "min": 0.5,
+   "max": 100.0,
+   "default": 10.0
+  },
+  {
+   "name": "Level",
+   "unit": "dB",
+   "min": 0.0,
+   "max": 24.0,
+   "default": 4.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "comp",
+   "in": [
+    0,
+    null
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "threshold": -24,
+    "ratio": 4,
+    "attack": 10,
+    "release": 150,
+    "makeup": 4
+   },
+   "ui": {
+    "x": 20,
+    "y": 90
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "threshold",
+   "curve": "direct"
+  },
+  {
+   "control": 1,
+   "block": 0,
+   "param": "ratio",
+   "curve": "direct"
+  },
+  {
+   "control": 2,
+   "block": 0,
+   "param": "attack",
+   "curve": "direct"
+  },
+  {
+   "control": 3,
+   "block": 0,
+   "param": "makeup",
+   "curve": "direct"
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   300.0,
+   120.0
+  ]
+ }
+}

@@ -1,8 +1,10 @@
 #include "vendor_sysex_og_edit.h"
 
+#include "audio/effects/builder/fx_slots.h"
 #include "audio/effects/effect_catalog.h"
 #include "audio/effects/nam/nam.h"
 #include "storage/capture_store.h"
+#include "storage/fx_slot_store.h"
 #include "storage/patch_chain.h"
 #include "storage/preset_normalize.h"
 
@@ -11,6 +13,20 @@
 
 #define RAW_MAX (3u + GP100_OG_EDIT_CAPTURE_PIECE)
 #define REPLY_MAX (4u + 2u * GP100_OG_EDIT_CHUNK_BYTES + 8u)
+
+/* The address travels as four raw SysEx bytes, so none of them may be 0x80 or more: the USB MIDI stack would take it for a status byte and cut
+ * the message (found on a real pedal: 0x4f470080 got no reply, the sim does not go through that stack). */
+#define OG_ADDRESS_IS_7BIT(a) ((((a) >> 24) & 0x80u) == 0u && (((a) >> 16) & 0x80u) == 0u && (((a) >> 8) & 0x80u) == 0u && ((a) & 0x80u) == 0u)
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_HELLO), "HELLO: an address byte must be below 0x80");
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_FXSLOT_LIST), "FXSLOT_LIST: an address byte must be below 0x80");
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_FXSLOT_READ), "FXSLOT_READ: an address byte must be below 0x80");
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_FXSLOT_BEGIN), "FXSLOT_BEGIN: an address byte must be below 0x80");
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_FXSLOT_DATA), "FXSLOT_DATA: an address byte must be below 0x80");
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_FXSLOT_COMMIT), "FXSLOT_COMMIT: an address byte must be below 0x80");
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_FXSLOT_DELETE), "FXSLOT_DELETE: an address byte must be below 0x80");
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_FXSLOT_USAGE), "FXSLOT_USAGE: an address byte must be below 0x80");
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_CAPTURE_LIST), "CAPTURE_LIST: an address byte must be below 0x80");
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_CAPTURE_DELETE), "CAPTURE_DELETE: an address byte must be below 0x80");
 
 bool gp100_og_edit_is_address(uint32_t address)
 {
@@ -168,6 +184,150 @@ static gp100_og_edit_result_t handle_capture(
     return GP100_OG_EDIT_UNHANDLED;
 }
 
+/* User effect slots: the same staging as the captures, with its own buffer. */
+static uint8_t s_fx_stage[GP100_FX_SLOT_BYTES] __attribute__((aligned(4)));
+static uint8_t s_fx_stage_slot = 0xffu;
+static size_t s_fx_stage_length;
+static size_t s_fx_stage_received;
+static bool s_fx_job_pending;
+static uint8_t s_fx_job_slot;
+static gp100_og_edit_fx_usage_reader_t s_fx_usage_reader;
+
+void gp100_og_edit_set_fx_usage_reader(gp100_og_edit_fx_usage_reader_t reader)
+{
+    s_fx_usage_reader = reader;
+}
+
+bool gp100_og_edit_take_fx_slot_job(gp100_og_edit_capture_job_t *job)
+{
+    if (!s_fx_job_pending) {
+        return false;
+    }
+    job->slot = s_fx_job_slot;
+    job->erase = false;
+    job->data = s_fx_stage;
+    job->size = sizeof(s_fx_stage);
+    s_fx_job_pending = false;
+    return true;
+}
+
+static gp100_og_edit_result_t handle_fx_slot(
+    uint32_t address, bool is_read, const uint8_t *raw, size_t raw_length,
+    uint8_t *response, size_t capacity, size_t *length)
+{
+    uint8_t out[16u + GP100_OG_EDIT_FXSLOT_PIECE];
+
+    if (is_read && address == GP100_OG_EDIT_FXSLOT_USAGE) {
+        uint16_t positions[GP100_OG_EDIT_FXSLOT_USAGE_MAX];
+        if (raw_length != 1u || raw[0] >= GP100_FX_SLOT_COUNT || s_fx_usage_reader == NULL) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        size_t count = s_fx_usage_reader(raw[0], positions, GP100_OG_EDIT_FXSLOT_USAGE_MAX);
+        if (count > GP100_OG_EDIT_FXSLOT_USAGE_MAX) count = GP100_OG_EDIT_FXSLOT_USAGE_MAX;
+        memset(out, 0, sizeof(out));
+        out[0] = GP100_OG_EDIT_OK;
+        out[1] = (uint8_t)count;
+        for (size_t i = 0u; i < count; ++i) out[2u + i] = (uint8_t)positions[i];
+        return reply(address, out, 2u + count, response, capacity, length)
+            ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    }
+    if (is_read) {
+        const bool list = address == GP100_OG_EDIT_FXSLOT_LIST;
+        if ((!list && address != GP100_OG_EDIT_FXSLOT_READ) || raw_length != (list ? 1u : 3u) ||
+            raw[0] >= GP100_FX_SLOT_COUNT) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        const gp100_fx_slot_info_t *info = gp100_fx_slot_info(raw[0]);
+        size_t used = 6u;
+        memset(out, 0, sizeof(out));
+        out[0] = GP100_OG_EDIT_OK;
+        out[1] = raw[0];
+        out[2] = info->state;
+        out[3] = (uint8_t)info->length;
+        out[4] = (uint8_t)(info->length >> 8);
+        out[5] = info->cost;
+        if (list) {
+            out[6] = info->control_count;
+            memcpy(&out[7], info->name, GP100_FXB_NAME_MAX + 1u);
+            out[7u + GP100_FXB_NAME_MAX + 1u] = (uint8_t)GP100_FXB_ENGINE_VERSION;
+            used = 8u + GP100_FXB_NAME_MAX + 1u;
+        } else {
+            size_t blob_length = 0u;
+            const uint8_t *blob = gp100_fx_slot_blob(raw[0], &blob_length);
+            const size_t offset = (size_t)raw[1] | (size_t)raw[2] << 8;
+            if (blob != NULL && offset < blob_length) {
+                size_t n = blob_length - offset;
+                if (n > GP100_OG_EDIT_FXSLOT_PIECE) n = GP100_OG_EDIT_FXSLOT_PIECE;
+                memcpy(&out[6], blob + offset, n);
+                used += n;
+            }
+        }
+        return reply(address, out, used, response, capacity, length)
+            ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    }
+    if (address == GP100_OG_EDIT_FXSLOT_BEGIN) {
+        const size_t blob_length = raw_length == 3u ? (size_t)raw[1] | (size_t)raw[2] << 8 : 0u;
+        if (raw_length != 3u || raw[0] >= GP100_FX_SLOT_COUNT || blob_length < 16u || blob_length > GP100_FXB_MAX_BLOB) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        if (s_fx_job_pending) {
+            return done(address, GP100_OG_EDIT_REJECTED, response, capacity, length);
+        }
+        s_fx_stage_slot = raw[0];
+        s_fx_stage_length = blob_length;
+        s_fx_stage_received = 0u;
+        memset(s_fx_stage, 0xff, sizeof(s_fx_stage));
+        return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+    }
+    if (address == GP100_OG_EDIT_FXSLOT_DATA) {
+        const size_t offset = raw_length >= 3u ? (size_t)raw[0] | (size_t)raw[1] << 8 : 0u;
+        const size_t n = raw_length >= 3u ? raw_length - 2u : 0u;
+        if (s_fx_stage_slot == 0xffu || raw_length < 3u || offset > s_fx_stage_received ||
+            offset + n > s_fx_stage_length) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        memcpy(&s_fx_stage[offset], &raw[2], n);
+        if (offset + n > s_fx_stage_received) {
+            s_fx_stage_received = offset + n;
+        }
+        return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+    }
+    if (address == GP100_OG_EDIT_FXSLOT_COMMIT) {
+        gp100_fxb_recipe_t *recipe;
+        if (raw_length != 1u || raw[0] >= GP100_FX_SLOT_COUNT || raw[0] != s_fx_stage_slot ||
+            s_fx_stage_received != s_fx_stage_length) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        if (s_fx_job_pending) {
+            return done(address, GP100_OG_EDIT_REJECTED, response, capacity, length);
+        }
+        {
+            static gp100_fxb_recipe_t scratch;
+            recipe = &scratch;
+        }
+        if (gp100_fxb_parse(s_fx_stage, s_fx_stage_length, recipe) != GP100_FXB_OK) {
+            return done(address, GP100_OG_EDIT_BAD_PARAMETER, response, capacity, length);
+        }
+        s_fx_job_slot = raw[0];
+        s_fx_job_pending = true;
+        return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+    }
+    if (address == GP100_OG_EDIT_FXSLOT_DELETE) {
+        if (raw_length != 1u || raw[0] >= GP100_FX_SLOT_COUNT) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        if (s_fx_job_pending) {
+            return done(address, GP100_OG_EDIT_REJECTED, response, capacity, length);
+        }
+        s_fx_job_slot = raw[0];
+        s_fx_stage_slot = 0xffu;
+        memset(s_fx_stage, 0xff, sizeof(s_fx_stage));
+        s_fx_job_pending = true;
+        return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+    }
+    return GP100_OG_EDIT_UNHANDLED;
+}
+
 void gp100_og_edit_set_usb_audio_handler(gp100_og_edit_usb_audio_handler_t handler)
 {
     s_usb_audio_handler = handler;
@@ -258,6 +418,9 @@ gp100_og_edit_result_t gp100_og_edit_handle(
     }
     if (address >= GP100_OG_EDIT_CAPTURE_LIST && address <= GP100_OG_EDIT_CAPTURE_DELETE) {
         return handle_capture(address, is_read, raw, raw_length, response, capacity, length);
+    }
+    if (address >= GP100_OG_EDIT_FXSLOT_LIST && address <= GP100_OG_EDIT_FXSLOT_USAGE) {
+        return handle_fx_slot(address, is_read, raw, raw_length, response, capacity, length);
     }
     if (is_read) {
         if (address == GP100_OG_EDIT_HELLO && raw_length == 0u) {

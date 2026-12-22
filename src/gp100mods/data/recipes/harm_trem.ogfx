@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "name": "Harm Trem",
+  "short": "HarmTr",
+  "group": "modulation",
+  "controls": [
+    {"name": "Rate", "unit": "Hz", "min": 0.5, "max": 12, "default": 4},
+    {"name": "Depth", "min": 0, "max": 99, "default": 60},
+    {"name": "Tone", "min": 0, "max": 99, "default": 50},
+    {"name": "VOL", "min": 0, "max": 99, "default": 50}
+  ],
+  "blocks": [
+    {"type": "split", "in": [0], "out": [1, 2], "params": {"crossover": 800}, "ui": {"x": 20, "y": 190}},
+    {"type": "lfo", "out": [3, 4], "params": {"rate": 4, "depth": 0.6, "wave": 0}, "ui": {"x": 20, "y": 10}},
+    {"type": "vca", "in": [2, 3], "out": [2], "params": {"gain": 1}, "ui": {"x": 225, "y": 40}},
+    {"type": "vca", "in": [1, 4], "out": [1], "params": {"gain": 1}, "ui": {"x": 225, "y": 240}},
+    {"type": "mix", "in": [1, 2], "out": [0], "params": {"gain_a": 1, "gain_b": 1}, "ui": {"x": 430, "y": 130}}
+  ],
+  "ui": {"in": [-100, 180], "out": [630, 150]},
+  "maps": [
+    {"control": "Rate", "block": 1, "param": "rate", "curve": "direct"},
+    {"control": "Depth", "block": 1, "param": "depth", "curve": "linear", "min": 0, "max": 1},
+    {"control": "Tone", "block": 0, "param": "crossover", "curve": "exp", "min": 200, "max": 3000},
+    {"control": "VOL", "block": 4, "param": "gain_a", "curve": "linear", "min": 0, "max": 2},
+    {"control": "VOL", "block": 4, "param": "gain_b", "curve": "linear", "min": 0, "max": 2}
+  ]
+}

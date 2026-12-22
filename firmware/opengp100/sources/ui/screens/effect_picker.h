@@ -15,6 +15,7 @@ typedef enum gp100_effect_group {
     GP100_EFFECT_GROUP_CAB,
     GP100_EFFECT_GROUP_DELAY,
     GP100_EFFECT_GROUP_REVERB,
+    GP100_EFFECT_GROUP_USER,    /* effect builder recipes in the user slots; empty (and skipped by the group buttons) while no slot is filled */
     GP100_EFFECT_GROUP_COUNT
 } gp100_effect_group_t;
 

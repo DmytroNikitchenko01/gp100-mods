@@ -1,5 +1,6 @@
 #include "effect_catalog.h"
 
+#include "audio/effects/builder/fx_slots.h"
 #include "audio/effects/dynamics/studio_comp.h"
 #include "audio/effects/nam/nam.h"
 #include "gp100_effect_profile.h"
@@ -122,7 +123,15 @@ static const uint32_t modulation_algorithms[] = {
     UINT32_C(0x04000019), UINT32_C(0x0400001f),
     UINT32_C(0x04000021), UINT32_C(0x04000026),
     UINT32_C(0x04000027), UINT32_C(0x04000028),
-    UINT32_C(0x4f470009)
+    UINT32_C(0x4f470009), UINT32_C(0x4f470100),
+    UINT32_C(0x4f470101),
+    UINT32_C(0x4f470102), UINT32_C(0x4f470103),
+    UINT32_C(0x4f470104), UINT32_C(0x4f470105),
+    UINT32_C(0x4f470106), UINT32_C(0x4f470107),
+    UINT32_C(0x4f470108), UINT32_C(0x4f470109),
+    UINT32_C(0x4f47010a), UINT32_C(0x4f47010b),
+    UINT32_C(0x4f47010c), UINT32_C(0x4f47010d),
+    UINT32_C(0x4f47010e), UINT32_C(0x4f47010f)
 };
 
 static const uint32_t delay_algorithms[] = {
@@ -194,7 +203,9 @@ static const char *const equalizer_names[] = {"EQ 1", "EQ 2", "Mess EQ"};
 static const char *const modulation_names[] = {
     "A-Chorus", "G-Chorus", "B-Chorus", "Detune", "Flanger", "Vibrato",
     "Phaser", "Vibe", "Opto Trem", "Sine Trem", "Triangle Trem", "Bias Trem",
-    "Rotary"
+    "Rotary",
+    "User FX 1", "User FX 2", "User FX 3", "User FX 4", "User FX 5", "User FX 6", "User FX 7", "User FX 8",
+    "User FX 9", "User FX 10", "User FX 11", "User FX 12", "User FX 13", "User FX 14", "User FX 15", "User FX 16"
 };
 
 static const char *const delay_names[] = {
@@ -248,7 +259,9 @@ static const uint8_t cabinet_parameter_counts[] = {
 static const uint8_t equalizer_parameter_counts[] = {6u, 6u, 5u};
 
 static const uint8_t modulation_parameter_counts[] = {
-    4u, 4u, 4u, 3u, 5u, 3u, 2u, 3u, 3u, 4u, 4u, 5u, 10u
+    4u, 4u, 4u, 3u, 5u, 3u, 2u, 3u, 3u, 4u, 4u, 5u, 10u,
+    /* the 16 user effect slots: 10 stored parameters each; the real count comes from the recipe (fx_slot_store) */
+    10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u
 };
 
 static const uint8_t delay_parameter_counts[] = {
@@ -399,8 +412,13 @@ const char *gp100_effect_algorithm_name(
 {
     const family_descriptor_t *descriptor = family_descriptor(family);
 
+    unsigned slot;
+
     if (descriptor == NULL || !gp100_effect_available(family, algorithm_index)) {
         return NULL;
+    }
+    if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &slot)) {
+        return gp100_fx_slot_display_name(slot);
     }
     return descriptor->algorithm_names[algorithm_index];
 }
@@ -451,8 +469,13 @@ size_t gp100_effect_parameter_count(
 {
     const family_descriptor_t *descriptor = family_descriptor(family);
 
+    unsigned slot;
+
     if (descriptor == NULL || !gp100_effect_available(family, algorithm_index)) {
         return 0u;
+    }
+    if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &slot)) {
+        return gp100_fx_slot_parameter_count(slot);
     }
     return descriptor->parameter_counts[algorithm_index];
 }

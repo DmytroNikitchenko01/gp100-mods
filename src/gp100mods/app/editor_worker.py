@@ -65,16 +65,23 @@ class EditorWorker(QObject):
     savedAs = Signal(int, str)
     capturesLoaded = Signal(object)       # list of 10: {"name", "length", "crc"} or None for an empty slot
     captureStage = Signal(str, int, int)  # what is going on ("Converting", "Sending", ...), sent bytes, total (0 = unknown)
+    fxLoaded = Signal(object)             # {slot: recipe dict | {"name"} | None} for the 16 user effect slots (protocol 10)
+    fxStage = Signal(str, int, int)       # sending a user effect: text, bytes sent, total
+    fxWritten = Signal(int)               # slot stored (the slots were re-read: fxLoaded follows)
+    fxUsage = Signal(int, object)         # slot, positions of the presets that use it
     cabsLoaded = Signal(object)           # list of 20: {"name", ...} or None for an empty user cab slot
     captureFinished = Signal()            # an add / delete ended (the slots were re-read, or `failed` said why)
     stateLoaded = Signal(bytes, object)   # a poll: the pedal's current record and status (footswitches change it by themselves)
     diagnosticsLoaded = Signal(object)    # the pedal's own load numbers (dict), or None if this firmware cannot tell
+    dumpStage = Signal(str, float)        # memory dump: what is read, 0..1
+    dumpDone = Signal(bytes)              # memory dump: the .zip (empty = cancelled or failed; `failed` says why)
     failed = Signal(str)
 
     def __init__(self, connector=real_connector):
         super().__init__()
         self._position = None
         self.connector, self.client, self._close = connector, None, None
+        self.cancel_dump = False               # set from the window's thread; read between memory reads
 
     # -- helpers
     def _lost(self, error):
@@ -270,6 +277,49 @@ class EditorWorker(QObject):
             self.capturesLoaded.emit(self.client.captures())
         self._run(go)
         self.captureFinished.emit()
+
+    @Slot(int, bytes)
+    def write_fx(self, slot, blob):
+        def go():
+            self.fxStage.emit("Sending to the pedal...", 0, len(blob))
+            self.client.fx_slot_write(slot, blob, lambda sent, total: self.fxStage.emit("Sending to the pedal...", sent, total))
+            self.fxLoaded.emit(self.client.fx_recipes())
+            self.fxWritten.emit(slot)
+        self._run(go)
+
+    @Slot(int)
+    def delete_fx(self, slot):
+        def go():
+            self.client.fx_slot_delete(slot)
+            self.fxLoaded.emit(self.client.fx_recipes())
+            self.fxWritten.emit(slot)
+        self._run(go)
+
+    @Slot(int)
+    def usage_fx(self, slot):
+        self._run(lambda: self.fxUsage.emit(slot, self.client.fx_slot_usage(slot)))
+
+    @Slot(object, str)
+    def dump_memory(self, names, pedal):
+        """Read the pedal's memory (pedal/memory_dump.py) over this connection. Read only."""
+        from gp100mods.pedal import memory_dump
+        self.cancel_dump = False
+        result = []
+
+        def go():
+            try:
+                result.append(memory_dump.dump(self.client.t, tuple(names), pedal,
+                                               lambda text, f: self.dumpStage.emit(text, f), lambda: self.cancel_dump))
+            except memory_dump.Cancelled:
+                pass
+            except ValueError as e:
+                self.failed.emit(str(e))
+        self._run(go)
+        self.dumpDone.emit(result[0] if result else b"")
+
+    @Slot()
+    def load_fx(self):
+        self._run(lambda: self.fxLoaded.emit(self.client.fx_recipes()))
 
     @Slot()
     def load_cabs(self):

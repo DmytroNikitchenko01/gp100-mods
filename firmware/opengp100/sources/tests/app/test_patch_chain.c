@@ -289,13 +289,13 @@ static void test_native_render(void)
 static void test_effect_picker_groups(void)
 {
     const char *const names[] = {
-        "Dynamics", "Drive", "Wah", "Pitch", "Tone", "Modulation", "AMP", "OG100", "Cab", "Delay", "Reverb"
+        "Dynamics", "Drive", "Wah", "Pitch", "Tone", "Modulation", "AMP", "OG100", "Cab", "Delay", "Reverb", "User"
     };
     size_t choices = 0u;
     for (gp100_effect_group_t group = 0; group < GP100_EFFECT_GROUP_COUNT; ++group) {
         assert(strcmp(gp100_effect_picker_group_name(group), names[group]) == 0);
         const size_t count = gp100_effect_picker_count(group);
-        assert(count > 0u);
+        assert(count > 0u || group == GP100_EFFECT_GROUP_USER);   /* the User group is empty while no slot is filled */
         choices += count;
         for (size_t i = 0u; i < count; ++i) {
             gp100_picker_effect_t effect;
@@ -309,11 +309,12 @@ static void test_effect_picker_groups(void)
             assert((found_group == group && found_index == i) || group == GP100_EFFECT_GROUP_OG100);
         }
     }
-    assert(choices == GP100_TOTAL_EFFECT_ALGORITHMS - 2u + 9u);   /* two boosts shared, nine extras listed twice */
+    assert(choices == GP100_TOTAL_EFFECT_ALGORITHMS - 2u - GP100_USER_FX_COUNT + 9u);   /* two boosts shared, nine extras listed twice */
     for (gp100_effect_family_t family = 0; family < GP100_EFFECT_FAMILY_COUNT; ++family) {
         for (size_t i = 0u; i < gp100_effect_algorithm_count(family); ++i) {
             gp100_effect_group_t group;
             uint16_t index;
+            if (family == GP100_EFFECT_MODULATION && i >= GP100_MODULATION_USER_FX) continue;   /* empty user slots */
             assert(gp100_effect_picker_find((gp100_picker_effect_t){family, (uint16_t)i},
                                              &group, &index));
             if (family == GP100_EFFECT_DISTORTION && (i == 17u || i == 18u)) {

@@ -748,10 +748,16 @@ def _open(qapp, protocol, fake=None):
     return fake, p
 
 
-def test_usb_mode_older_pedal_has_no_gear(qapp):
+def test_usb_mode_older_pedal_settings_are_locked(qapp):
     fake, p = _open(qapp, 5)
     try:
-        assert not p.gear.isVisible() and not hasattr(p, "_first_run")
+        assert not hasattr(p, "_first_run")
+        dlg = p.open_settings()
+        assert not dlg.settings_ok and not dlg.picker.isEnabled() and not dlg.normal.isEnabled()
+        assert "firmware does not have these settings" in dlg.offline_notes[0].text()
+        assert dlg.memory.save_btn.isEnabled()                              # the memory dump works on any connected pedal
+        dlg.accept()                                                        # nothing is sent for locked settings
+        assert fake.limits != (61, 30)
     finally:
         p.shutdown(); p.close()
 
@@ -760,14 +766,14 @@ def test_usb_mode_first_run_then_settings(qapp):
     st = _settings()
     fake, p = _open(qapp, 8)
     try:
-        assert p.gear.isVisible() and p._first_run.isVisible()             # asked once, Full power until answered
+        assert p._first_run.isVisible()                                    # asked once, Full power until answered
         assert p._first_run.mode() == "fullpower" and p.usb_mode() == "fullpower"
         assert list(p._first_run.picker.buttons) == ["fullpower", "auto"]
         p._first_run.picker.buttons["auto"].setChecked(True)
         p._first_run.accept()                                              # the user picks Auto
         assert wait_for(lambda: fake.limits == p.default_limits, qapp)
         assert st.value("editor/usb_mode", "", type=str) == "auto"
-        p._open_settings()                                                 # the gear: the same choice
+        p.open_settings()                                                 # the gear: the same choice
         assert p._settings.picker.mode() == "auto"
         p._settings.picker.buttons["fullpower"].setChecked(True)
         p._settings.accept()
@@ -789,7 +795,7 @@ def test_pedal_remembers_mode_and_both_limits(qapp):
     try:
         p._first_run.accept()  # explicitly choosing the default also saves it
         assert wait_for(lambda: fake.saved_limits == (*p.default_limits, True), qapp)
-        p._open_settings()
+        p.open_settings()
         p._settings.normal.slider.setValue(80)
         p._settings.usb.slider.setValue(40)
         p._settings.accept()
@@ -805,7 +811,7 @@ def test_pedal_remembers_mode_and_both_limits(qapp):
     try:
         assert not hasattr(p, "_first_run") and p.usb_mode() == "fullpower"
         assert not any(addr == SET_DSP_LIMIT for addr, _, _ in fake.calls)
-        p._open_settings()
+        p.open_settings()
         assert p._settings.limits() == (61, 30)
         p._settings.picker.buttons["auto"].setChecked(True)
         p._settings.accept()
@@ -837,7 +843,7 @@ def test_advanced_limits(qapp):
         p._first_run.picker.buttons["auto"].setChecked(True)
         p._first_run.accept()
         assert wait_for(lambda: fake.limits == p.default_limits, qapp)      # the recommended numbers in Auto
-        p._open_settings()
+        p.open_settings()
         dlg = p._settings
         assert (dlg.normal.slider.maximum(), dlg.normal.slider.value()) == (100, 100)   # never above the recommended limit
         assert dlg.limits() == p.default_limits
@@ -847,7 +853,7 @@ def test_advanced_limits(qapp):
         dlg.accept()
         assert wait_for(lambda: fake.limits == (61, 30), qapp)
         assert p.power.bar.ref == 76 and wait_for(lambda: p.cat.cpu_budget == 61, qapp)
-        p._open_settings()                                                  # remembered, and the USB limit follows the normal one down
+        p.open_settings()                                                  # remembered, and the USB limit follows the normal one down
         p._settings.normal.slider.setValue(30)                              # the slider stops at 60 %
         assert p._settings.normal.slider.value() == 60 and p._settings.usb.slider.maximum() == 60
         p._settings.normal.reset.click()

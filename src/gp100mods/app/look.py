@@ -191,6 +191,21 @@ def nav_icon(kind: str) -> QIcon:
             p.drawPolyline([QPointF(6, 8), QPointF(10, 12), QPointF(14, 8)])
             p.drawLine(QPointF(10, 3), QPointF(10, 12))
             p.drawPolyline([QPointF(3.5, 13), QPointF(3.5, 17), QPointF(16.5, 17), QPointF(16.5, 13)])
+        elif kind == "fx":                                   # two nodes and a cable
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(2.5, 3.5, 6, 5), 1.5, 1.5)
+            p.drawRoundedRect(QRectF(11.5, 11.5, 6, 5), 1.5, 1.5)
+            p.drawLine(QPointF(8.5, 6), QPointF(10, 6))
+            p.drawLine(QPointF(10, 6), QPointF(10, 14))
+            p.drawLine(QPointF(10, 14), QPointF(11.5, 14))
+        elif kind == "settings":                             # a gear
+            import math
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QPointF(10, 10), 5, 5)
+            p.drawEllipse(QPointF(10, 10), 1.8, 1.8)
+            for k in range(8):
+                a = k * math.pi / 4
+                p.drawLine(QPointF(10 + 5 * math.cos(a), 10 + 5 * math.sin(a)), QPointF(10 + 7.5 * math.cos(a), 10 + 7.5 * math.sin(a)))
         else:                                                # sliders
             for x, y in ((5, 12), (10, 7), (15, 10)):
                 p.drawLine(QPointF(x, 3), QPointF(x, 17))

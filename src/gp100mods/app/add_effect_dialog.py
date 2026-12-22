@@ -7,9 +7,12 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QLabel, Q
 
 from . import effect_icons
 from .power import usage_pixmap
+from gp100mods.editor.model import MODULATION_FAMILY
+
 from .theme import C
 
 
+USER_FX = -2                                     # the group list entry of the user effects made in the Effect builder
 OPENGP100 = -1                                   # the group list entry of the OpenGP100 effects (the others are family numbers)
 
 
@@ -53,6 +56,13 @@ class AddEffectDialog(QDialog):
             item = QListWidgetItem(effect_icons.icon(*next((e.family, e.index) for e in og if e.name == "NAM")), f"OpenGP100  ({len(og)})")
             item.setData(Qt.UserRole, OPENGP100)
             self.groups.addItem(item)
+        user = catalog.user_fx_effects()
+        if any(f == MODULATION_FAMILY for f in range(len(catalog.families))):     # always listed, so people find where their own effects go
+            first = next(iter(catalog.effects(MODULATION_FAMILY)[-1:]), None)
+            item = QListWidgetItem(effect_icons.icon(MODULATION_FAMILY, (user[0] if user else first).index) if first else QIcon(),
+                                   f"User effects  ({len(user)})")
+            item.setData(Qt.UserRole, USER_FX)
+            self.groups.addItem(item)
         row.addWidget(self.groups)
         row.addWidget(self.effects, 1)
         outer.addLayout(row, 1)
@@ -73,7 +83,12 @@ class AddEffectDialog(QDialog):
         if item is None:
             return
         f = item.data(Qt.UserRole)
-        for e in (self.cat.og_effects() if f == OPENGP100 else self.cat.family_effects(f)):
+        if f == USER_FX and not self.cat.user_fx_effects():
+            note = QListWidgetItem("No user effects on the pedal yet.\nMake one in the Effect builder and send it.")
+            note.setFlags(Qt.NoItemFlags)
+            self.effects.addItem(note)
+            return
+        for e in (self.cat.og_effects() if f == OPENGP100 else self.cat.user_fx_effects() if f == USER_FX else self.cat.family_effects(f)):
             picture = usage_pixmap(effect_icons.pixmap(e.family, e.index, 2), self.cat.percent(e.cost))
             it = QListWidgetItem(QIcon(picture), self.cat.label(e))
             it.setTextAlignment(Qt.AlignHCenter)

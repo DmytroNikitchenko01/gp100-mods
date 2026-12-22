@@ -25,6 +25,8 @@
 #include "storage/expression_calibration_record.h"
 #include "input/expression_runtime.h"
 #include "storage/capture_store.h"
+#include "storage/fx_slot_store.h"
+#include "audio/effects/builder/fx_slots.h"
 #include "storage/flash_update.h"
 #include "protocol/usb/usb_device_adapter.h"
 #include "storage/patch_chain.h"
@@ -868,6 +870,62 @@ static void GP100_ApplicationServiceCaptureJob(void)
     }
 }
 
+/* The user effect slots (effect builder recipes) sit in flash and are read in place. */
+static const uint8_t *GP100_FxSlotReader(uint8_t slot, size_t *size)
+{
+    if (slot >= GP100_FX_SLOT_COUNT)
+    {
+        return NULL;
+    }
+    if (size != NULL)
+    {
+        *size = GP100_FX_SLOT_BYTES;
+    }
+    return GP100_FlashPointer(GP100_FX_SLOT_ADDRESS(slot), GP100_FX_SLOT_BYTES);
+}
+
+/* Which stored presets use user effect slot `slot` (for the app's "used by presets" warning). */
+static size_t GP100_FxSlotUsage(uint8_t slot, uint16_t *positions, size_t capacity)
+{
+    size_t count = 0u;
+    static gp100_preset_record_t preset;
+
+    for (uint16_t position = 0u; position < GP100_PRESETS_PER_BANK && count < capacity; ++position)
+    {
+        if (!GP100_LoadStoredPreset(NULL, position, &preset) || !gp100_patch_is_native(&preset))
+        {
+            continue;
+        }
+        for (size_t i = 0u; i < gp100_patch_count(&preset); ++i)
+        {
+            gp100_patch_block_t block;
+            if (gp100_patch_block_at(&preset, i, &block) && block.family == GP100_EFFECT_MODULATION &&
+                block.algorithm == GP100_MODULATION_USER_FX + slot)
+            {
+                positions[count++] = position;
+                break;
+            }
+        }
+    }
+    return count;
+}
+
+/* A user effect slot store or delete that the SysEx handler left for us. */
+static void GP100_ApplicationServiceFxSlotJob(void)
+{
+    gp100_og_edit_capture_job_t job;
+
+    if (!gp100_og_edit_take_fx_slot_job(&job))
+    {
+        return;
+    }
+    if (GP100_ApplicationUpdateFlash(GP100_FX_SLOT_ADDRESS(job.slot), job.data, job.size))
+    {
+        ++s_status.sysex_writes;
+        gp100_fx_slots_changed();
+    }
+}
+
 bool GP100_ApplicationInitialize(void)
 {
     gp100_edit_screen_set_user_cab_names(GP100_UserCabinetName);
@@ -884,6 +942,8 @@ bool GP100_ApplicationInitialize(void)
     gp100_og_edit_set_diagnostics_reader(GP100_ApplicationReadDiagnostics);
     gp100_og_edit_set_usb_audio_handler(GP100_ApplicationSetUsbAudioAllowed);
     gp100_og_edit_set_capture_reader(GP100_CaptureSlotReader);
+    gp100_fx_slots_set_reader(GP100_FxSlotReader);
+    gp100_og_edit_set_fx_usage_reader(GP100_FxSlotUsage);
     gp100_nam_set_user_capture_reader(GP100_CaptureSlotReader);
     s_settingsWriter = (gp100_settings_writer_t){0};
     s_stockRecoveryAvailable = GP100_StockRecoveryAvailable();
@@ -2110,6 +2170,7 @@ static bool GP100_ApplicationServiceMidi(void)
                 &s_midiRuntime, s_midiMessage, messageLength, &result);
             EnableGlobalIRQ(interruptMask);
             GP100_ApplicationServiceCaptureJob();
+            GP100_ApplicationServiceFxSlotJob();
             if (handled && s_sysexSavePending)
             {
                 handled = GP100_ApplicationSaveSysExPreset(

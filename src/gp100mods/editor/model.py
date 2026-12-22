@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
+USER_FX_FIRST, USER_FX_COUNT, MODULATION_FAMILY = 13, 16, 6     # user effects (effect builder): Modulation algorithms 13..28
 RECORD_BYTES = 0x30E
 NATIVE_MAGIC_AT = 0x308
 BLOCK_START, BLOCK_SIZE, MAX_BLOCKS = 0x20, 68, 8
@@ -87,6 +88,36 @@ class Catalog:
                 self._by_index[(f["id"], a["index"])] = e
                 self._by_id[(f["id"], a["id"])] = e
 
+    def set_user_fx(self, slots: dict):
+        """The user effects stored on the pedal (effect builder): {slot 0-15: recipe dict from blob_to_recipe, or {"name": text} for
+        a slot the pedal refuses, or None for an empty one}. Names and knob ranges come from the recipe, like the pedal does."""
+        for i in range(USER_FX_COUNT):
+            old = self._by_index.get((MODULATION_FAMILY, USER_FX_FIRST + i))
+            if old is None:
+                continue
+            rec = slots.get(i)
+            if rec is None:
+                params, name = (Param(0, 0, "-", 0, 99, 0),), "(empty)"
+            elif "controls" not in rec:
+                params, name = (Param(0, 0, "-", 0, 99, 0),), rec.get("name") or "(bad FX)"
+            else:
+                params = tuple(Param(k, k, c["name"], c["min"], c["max"], c["default"]) for k, c in enumerate(rec["controls"]))
+                name = rec["name"]
+            cost = old.cost
+            if rec is not None and "controls" in rec:
+                from ..fxbuilder import cost_units
+                cost = cost_units(rec)
+            e = Effect(old.family, old.index, old.id, name, params, cost)
+            self._by_index[(e.family, e.index)] = e
+            self._by_id[(e.family, e.id)] = e
+
+    def user_fx_effects(self) -> list:
+        """The user effects (effect builder) stored on the pedal, filled slots only: they are Modulation algorithms 13..28."""
+        return [e for e in self.effects(MODULATION_FAMILY) if e.index >= USER_FX_FIRST and not self.is_free_user_fx(e)]
+
+    def is_free_user_fx(self, effect) -> bool:
+        return effect.family == MODULATION_FAMILY and effect.index >= USER_FX_FIRST and effect.name in ("(empty)", "(bad FX)", "Newer FW", "Bad FX")
+
     def label(self, effect) -> str:
         """What to show for an effect: a user cab slot shows the name of the impulse response stored in it."""
         if effect.family == 4 and effect.name.startswith("User "):
@@ -108,7 +139,7 @@ class Catalog:
         """`effects(family)` without the ones that live in the OpenGP100 group only (NAM)."""
         others = {m for name, members in self.groups if name != "OG100" for m in members}
         og = {(e.family, e.index) for e in self.og_effects()}
-        return [e for e in self.effects(family) if (e.family, e.index) not in og or (e.family, e.index) in others]
+        return [e for e in self.effects(family) if ((e.family, e.index) not in og or (e.family, e.index) in others) and not self.is_free_user_fx(e)]
 
     def percent(self, cost: int) -> int:
         """A cost as a share of the recommended limit, for people (100 = full at the recommended limit; stays put when the user lowers the limits)."""

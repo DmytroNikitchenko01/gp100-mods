@@ -110,7 +110,7 @@ class SettingsDialog(QDialog):
 
     `limits` = (standalone, usb) in pedal units, `default_limits` = the recommended ones; 100 % = default_limits[0]."""
 
-    def __init__(self, mode: str, limits=(76, 45), default_limits=(76, 45), parent=None):
+    def __init__(self, mode: str, limits=(76, 45), default_limits=(76, 45), parent=None, editor=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.resize(780, 660)
@@ -121,7 +121,7 @@ class SettingsDialog(QDialog):
         row.setSpacing(0)
         self.pages = QListWidget()
         self.pages.setFixedWidth(190)
-        self.pages.addItems(["USB audio", "Advanced"])
+        self.pages.addItems(["USB audio", "Advanced"] + (["Pedal memory"] if editor is not None else []))
         row.addWidget(self.pages)
         right = QVBoxLayout()
         right.setContentsMargins(24, 20, 24, 18)
@@ -132,6 +132,7 @@ class SettingsDialog(QDialog):
         self.pages.currentRowChanged.connect(self.stack.setCurrentIndex)
         # page 1: USB audio
         page, body = self._page("USB audio", WHY + " Choose what the pedal should do about that.")
+        self.offline_notes = [self._offline_note(body)]
         self.picker = ModePicker(mode)
         body.addWidget(self.picker)
         body.addStretch(1)
@@ -139,6 +140,7 @@ class SettingsDialog(QDialog):
         # page 2: Advanced
         page, body = self._page("Advanced", "How much effect load the pedal accepts. 100% is the recommended limit. Change this only if you have a "
                                             "reason: a limit that is too high makes the sound crackle or the screen slow, so 100% is the most you can set.")
+        self.offline_notes.append(self._offline_note(body))
         rec_usb = round(100 * self.default_limits[1] / ref)
         usb_pct = round(100 * limits[1] / ref)
         self.normal = LimitCard("Normal limit", "How full a preset may get when the pedal is on its own.",
@@ -157,6 +159,16 @@ class SettingsDialog(QDialog):
         body.addStretch(1)
         self.stack.addWidget(page)
         self._clamp()
+        self.memory = None
+        if editor is not None:                              # page 3: Pedal memory
+            from .memory_page import MemoryPage
+            page, body = self._page("Pedal memory", "Save a copy of the pedal's memory to a file, for example to send with a "
+                                                    "bug report. It only reads: nothing on the pedal changes.")
+            self.memory = MemoryPage(editor)
+            body.addWidget(self.memory)
+            body.addStretch(1)
+            self.stack.addWidget(page)
+        self.settings_ok = True
         foot = QHBoxLayout()
         foot.addStretch(1)
         done = QPushButton("Done")
@@ -165,6 +177,32 @@ class SettingsDialog(QDialog):
         foot.addWidget(done)
         right.addLayout(foot)
         self.pages.setCurrentRow(0)
+
+    @staticmethod
+    def _offline_note(body):
+        note = QLabel()
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color:{C['warn']}")
+        note.hide()
+        body.addWidget(note)
+        return note
+
+    def set_pedal(self, connected: bool, settings_ok: bool, why: str = ""):
+        """USB audio and Advanced are stored on the pedal: only with a pedal that has them. Pedal memory needs a connection."""
+        self.settings_ok = settings_ok
+        if settings_ok:
+            text = ""
+        elif connected:
+            text = "This pedal's firmware does not have these settings. Update it on the Update pedal tab."
+        else:
+            text = why or "Connecting to the pedal\u2026 These settings are stored on the pedal."
+        for note in self.offline_notes:
+            note.setText(text)
+            note.setVisible(bool(text))
+        for w in (self.picker, self.normal, self.usb):
+            w.setEnabled(settings_ok)
+        if self.memory is not None:
+            self.memory.set_connected(connected)
 
     @staticmethod
     def _page(title: str, sub: str):

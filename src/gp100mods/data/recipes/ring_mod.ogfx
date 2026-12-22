@@ -1,0 +1,115 @@
+{
+ "format": 1,
+ "name": "Ring Mod",
+ "short": "RingMd",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Freq",
+   "unit": "Hz",
+   "min": 20.0,
+   "max": 2000.0,
+   "default": 300.0
+  },
+  {
+   "name": "Mix",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 70.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "osc",
+   "in": [
+    null,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "wave": 0,
+    "freq": 300,
+    "mod": 0,
+    "level": 1
+   },
+   "ui": {
+    "x": 20,
+    "y": 10
+   }
+  },
+  {
+   "type": "ring",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "level": 1
+   },
+   "ui": {
+    "x": 250,
+    "y": 90
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "gain_a": 1,
+    "gain_b": 1
+   },
+   "ui": {
+    "x": 480,
+    "y": 120
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "freq",
+   "curve": "direct"
+  },
+  {
+   "control": 1,
+   "block": 2,
+   "param": "gain_a",
+   "curve": "linear",
+   "min": 1.0,
+   "max": 0.0
+  },
+  {
+   "control": 1,
+   "block": 2,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.5
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   700.0,
+   120.0
+  ]
+ }
+}

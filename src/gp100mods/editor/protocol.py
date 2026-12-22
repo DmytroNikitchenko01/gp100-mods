@@ -23,13 +23,20 @@ SET_USB_AUDIO, SET_DSP_LIMIT = BASE + 0x50, BASE + 0x51
 SAVE, SAVE_AS, RECALL = BASE + 0x60, BASE + 0x61, BASE + 0x62
 CAPTURE_LIST, CAPTURE_BEGIN, CAPTURE_DATA = BASE + 0x70, BASE + 0x71, BASE + 0x72
 CAPTURE_COMMIT, CAPTURE_DELETE = BASE + 0x73, BASE + 0x74
+FXSLOT_LIST, FXSLOT_READ, FXSLOT_BEGIN = BASE + 0x78, BASE + 0x79, BASE + 0x7a
+FXSLOT_DATA, FXSLOT_COMMIT, FXSLOT_DELETE = BASE + 0x7b, BASE + 0x7c, BASE + 0x7d
+FXSLOT_USAGE = BASE + 0x7e
+FXSLOT_SLOTS, FXSLOT_PIECE, FXSLOT_BASE_ID = 16, 64, 0x4F470100   # user effect slots; bytes per FXSLOT_DATA message; algorithm id of slot 0
+FXSLOT_MAX_BLOB = 4096                      # one slot sector
+FXSLOT_STATES = {0: "empty", 1: "ok", 2: "needs newer firmware", 3: "damaged"}
 CAPTURE_SLOTS, CAPTURE_PIECE = 10, 64      # user capture slots on the pedal; bytes per CAPTURE_DATA message
 CAPTURE_PROTOCOL = 6                       # the first protocol that has capture commands
 USB_AUDIO_PROTOCOL = 7                     # the first protocol that can switch the USB sound card off
 LIMITS_PROTOCOL = 8                        # the first protocol that can change the DSP limits (experiments)
 SAVED_LIMITS_PROTOCOL = 9                  # the pedal stores both limits and the USB mode
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 9          # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+FX_SLOT_PROTOCOL = 10                      # the first protocol that has user effect slots (effect builder)
+PROTOCOL_VERSION = 10                      # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch) or 8 (+ DSP limits)
 NAME_BYTES, NAMES_MAX = 12, 8
 # Valeton's own user cab commands (class 0x12 = write, 0x11 = read); payloads are raw, not nibble coded here
@@ -38,7 +45,8 @@ CAB_SLOTS, CAB_RECORD, CAB_CHUNKS, CAB_CHUNK_NIBBLES = 20, 0x1020, 295, 28
 
 STATUS_TEXT = {10: "the pedal did not accept the impulse response (try again)", 1: "bad request", 2: "this preset is not a native OpenGP100 patch", 3: "no such block",
                4: "no such parameter or bad value", 5: "the pedal does not have enough processing power for that effect in this preset. Remove or change another effect first (the limit is lower while your computer plays audio through the pedal)",
-               9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "a preset holds at most 8 effects", 8: "the pedal refused it"}
+               9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "a preset holds at most 8 effects", 8: "the pedal refused it",
+               11: "its firmware is too old for this effect. Update the pedal's firmware to use it"}
 
 
 class PedalError(Exception):
@@ -256,6 +264,82 @@ class Client:
         for _ in range(40):
             time.sleep(0.1)
             if self.capture_info(slot) is None:
+                return
+        raise PedalError(9)
+
+    # -- user effect slots (protocol 10): effect-builder recipes, see gp100mods.fxbuilder
+    def fx_slot_info(self, slot: int) -> dict:
+        """What user effect slot `slot` (0-15) holds: {"slot", "state" (0 empty, 1 ok, 2 needs newer firmware, 3 damaged), "length",
+        "cost" (DSP units), "controls", "name"}."""
+        r = self._call(FXSLOT_LIST, READ, [slot])
+        if len(r) < 19 or r[0] != slot:
+            raise PedalError(1)
+        return {"slot": slot, "state": r[1], "length": struct.unpack("<H", r[2:4])[0], "cost": r[4], "controls": r[5],
+                "name": r[6:19].split(b"\0")[0].decode("ascii", "replace"), "engine": r[19] if len(r) > 19 else 1}
+
+    def fx_slot_usage(self, slot: int) -> list:
+        """Positions (0-based) of the stored presets that use user effect slot `slot`."""
+        r = self._call(FXSLOT_USAGE, READ, [slot])
+        if not r or len(r) < 1 + r[0]:
+            raise PedalError(1)
+        return list(r[1:1 + r[0]])
+
+    def fx_slots(self) -> list:
+        return [self.fx_slot_info(i) for i in range(FXSLOT_SLOTS)]
+
+    def fx_slot_blob(self, slot: int) -> bytes | None:
+        """The recipe blob stored in the slot (None when empty)."""
+        info = self.fx_slot_info(slot)
+        if info["state"] == 0:
+            return None
+        out = b""
+        while len(out) < info["length"]:
+            r = self._call(FXSLOT_READ, READ, bytes([slot]) + struct.pack("<H", len(out)))
+            if len(r) < 6 or r[0] != slot or len(r) == 5:
+                raise PedalError(1)
+            out += bytes(r[5:])
+        return out[:info["length"]]
+
+    def fx_slot_write(self, slot: int, blob: bytes, progress=None):
+        """Send a recipe blob (gp100mods.fxbuilder.compile_recipe) into slot 0-15 and check the pedal stored it."""
+        if not 0 <= slot < FXSLOT_SLOTS or not 16 <= len(blob) <= FXSLOT_MAX_BLOB or blob[:4] != b"OGFX":
+            raise ValueError("not an effect recipe")
+        if struct.unpack_from("<H", blob, 6)[0] > self.fx_slot_info(slot)["engine"]:
+            raise PedalError(11)              # the recipe needs a newer engine than the pedal's firmware has
+        self._call(FXSLOT_BEGIN, WRITE, bytes([slot]) + struct.pack("<H", len(blob)))
+        for offset in range(0, len(blob), FXSLOT_PIECE):
+            self._call(FXSLOT_DATA, WRITE, struct.pack("<H", offset) + blob[offset:offset + FXSLOT_PIECE])
+            if progress:
+                progress(min(offset + FXSLOT_PIECE, len(blob)), len(blob))
+        self._call(FXSLOT_COMMIT, WRITE, [slot])
+        for _ in range(40):                    # the pedal writes its flash after answering
+            time.sleep(0.1)
+            info = self.fx_slot_info(slot)
+            if info["state"] != 0 and info["length"] == len(blob) and self.fx_slot_blob(slot) == blob:
+                return
+        raise PedalError(9)
+
+    def fx_recipes(self) -> dict:
+        """All user effect slots as recipes: {slot: recipe dict (gp100mods.fxbuilder.blob_to_recipe), {"name"} if the pedal refuses
+        it (newer firmware / damaged), None if empty}."""
+        from ..fxbuilder import blob_to_recipe
+        out = {}
+        for i in range(FXSLOT_SLOTS):
+            info = self.fx_slot_info(i)
+            if info["state"] == 0:
+                out[i] = None
+                continue
+            try:
+                out[i] = blob_to_recipe(self.fx_slot_blob(i)) if info["state"] == 1 else {"name": info["name"]}
+            except Exception:
+                out[i] = {"name": "Bad FX"}
+        return out
+
+    def fx_slot_delete(self, slot: int):
+        self._call(FXSLOT_DELETE, WRITE, [slot])
+        for _ in range(40):
+            time.sleep(0.1)
+            if self.fx_slot_info(slot)["state"] == 0:
                 return
         raise PedalError(9)
 

@@ -1,5 +1,7 @@
 #include "effect_catalog.h"
 
+#include "audio/effects/builder/fx_slots.h"
+
 /* V2.1 display strings followed by the OpenGP100 effect controls. */
 static const char *const parameter_names[] = {
     "Sustain", "Output", "Attack", "Clip", "Gain", "Bright", "Body",
@@ -159,7 +161,24 @@ static const uint8_t modulation_parameter_name_codes[] = {
     14, 15, 8, 18, /* algorithm 9 */
     14, 15, 8, 18, /* algorithm 10 */
     14, 15, 8, 18, 80, /* algorithm 11 */
-    119, 13, 56, 120, 117, 121, 122, 123, 124, 125 /* algorithm 12: Rotary */
+    119, 13, 56, 120, 117, 121, 122, 123, 124, 125, /* algorithm 12: Rotary */
+    /* algorithms 13..28: user effect slots; names come from the recipe (fx_slots) */
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15
 };
 
 static const uint8_t delay_parameter_name_codes[] = {
@@ -207,7 +226,7 @@ _Static_assert(ARRAY_COUNT(cabinet_parameter_name_codes) == 60u,
                "cabinet parameter names must be complete");
 _Static_assert(ARRAY_COUNT(equalizer_parameter_name_codes) == 17u,
                "equalizer parameter names must be complete");
-_Static_assert(ARRAY_COUNT(modulation_parameter_name_codes) == 54u,
+_Static_assert(ARRAY_COUNT(modulation_parameter_name_codes) == 214u,
                "modulation parameter names must be complete");
 _Static_assert(ARRAY_COUNT(delay_parameter_name_codes) == 79u,
                "delay parameter names must be complete");
@@ -237,6 +256,11 @@ const char *gp100_effect_parameter_name(
 
     if (algorithm_index >= algorithm_count || parameter_index >= parameter_count) {
         return NULL;
+    }
+    unsigned slot;
+
+    if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &slot)) {
+        return gp100_fx_slot_parameter_name(slot, parameter_index);
     }
     const size_t offset = gp100_effect_parameter_offset(family, algorithm_index) + parameter_index;
     return parameter_names[family_parameter_name_codes[(size_t)family][offset]];

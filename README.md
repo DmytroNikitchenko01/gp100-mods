@@ -37,6 +37,7 @@ the original firmware it has:
 * **NAM amp captures.** Load your own `.nam` captures from the app and play them before a cabinet. See [NAM](docs/nam.md).
 * **A free signal chain.** Any effect in any position (even the same one twice), any preset in any slot.
 * **Nine new effects** (Studio Comp, Limitter, Muff, OCTB, Balls, Envelope, C-Wah2, Rotary, Psyche delay) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).
+* **Effect builder (experimental).** Build your own effects from small blocks in the app, hear them right away, and send them to 16 user slots on the pedal. See [effect builder](docs/effect-builder.md).
 * **Preset reordering** and separate left/right output routing.
 * **USB updates and backups** from this app. You need Valeton firmware V2.1 installed first; get it from Valeton's site.
 * **Live editing** in the app's **Editor** tab, with a **Pedal power** bar showing how much of the pedal's processing power your chain uses.
@@ -110,7 +111,7 @@ build and everything else is from your official file.
   from your official file when you generate (hash-checked, see `firmware/opengp100/valeton_fills.json`).
 * `src/gp100mods/data/drums/`: the new drum sounds (CrocellKit, CC BY 4.0). See [drums](docs/drums.md).
 
-More: [NAM](docs/nam.md), [cab IRs](docs/user-irs.md), [new effects](docs/new-effects.md), [pedal UI](docs/pedal-ui.md), [drums](docs/drums.md), [architecture](docs/architecture.md), [boot chain](docs/boot-chain.md), [animation format](docs/boot-animation-format.md),
+More: [NAM](docs/nam.md), [cab IRs](docs/user-irs.md), [new effects](docs/new-effects.md), [effect builder](docs/effect-builder.md), [pedal UI](docs/pedal-ui.md), [drums](docs/drums.md), [architecture](docs/architecture.md), [boot chain](docs/boot-chain.md), [animation format](docs/boot-animation-format.md),
 [OpenGP100 port](docs/opengp100-port.md), [recovery](docs/recovery.md), [legal](docs/legal.md).
 
 ## Building (developers)

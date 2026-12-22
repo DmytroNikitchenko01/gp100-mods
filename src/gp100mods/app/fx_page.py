@@ -1,0 +1,1063 @@
+"""Effect builder page: wire blocks into your own effect, hear it on a riff, send it to a user effect slot on the pedal (OpenGP100)."""
+from __future__ import annotations
+
+import math
+import random
+import time
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QEvent, QObject, QPointF, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDockWidget, QMainWindow, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
+                               QMessageBox, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget)
+
+from gp100mods import fxbuilder as fx
+from gp100mods.editor import model as editor_model
+from gp100mods.fxbuilder import audition, library
+from gp100mods.fxbuilder.graph import Graph, GraphError
+
+from gp100mods.editor.protocol import FX_SLOT_PROTOCOL as FX_PROTOCOL
+
+from . import theme
+from .fx_graph_view import CATEGORY, TITLE, GraphScene, GraphView
+from .fx_library import AskAiWindow, LibraryWidget
+from .look import help_button
+from .widgets import Card, app_settings, label
+
+C = theme.C
+UNITS = ["", "Hz", "ms", "%", "dB", "x"]
+CURVES = ["linear", "exp", "direct"]
+CURVE_NAMES = {"linear": "Straight", "exp": "Exponential", "direct": "As is"}
+
+
+class CpuBar(QWidget):
+    """The effect's cost as a health bar: fills, turns amber past half and red (and shakes) when it does not fit."""
+
+    def __init__(self, what="{pct}% of the DSP"):
+        super().__init__()
+        self.setFixedHeight(26)
+        self.setMinimumWidth(150)
+        self.what = what
+        self.cost, self.limit, self.calm = 0, 76, False
+        self._shake = 0.0
+        self._t = QTimer(self)
+        self._t.timeout.connect(self._tick)
+        self._t.start(33)
+
+    def set_cost(self, cost, limit):
+        self.cost, self.limit = cost, limit
+        self.update()
+
+    @property
+    def over(self):
+        return self.cost > self.limit
+
+    def _tick(self):
+        want = self.over and not self.calm
+        if want or self._shake:
+            self._shake = math.sin(time.monotonic() * 55) * 3.0 if want else 0.0
+            self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        frac = min(1.0, self.cost / self.limit) if self.limit else 0.0
+        pct = round(100 * self.cost / self.limit) if self.limit else 0
+        col = QColor(C["danger"] if self.over else C["warn"] if frac > 0.5 else C["ok"])
+        r = self.rect().adjusted(2, 3, -2, -3)
+        r.translate(int(self._shake), 0)
+        p.setPen(QPen(QColor(C["border"]), 1))
+        p.setBrush(QColor(C["input"]))
+        p.drawRoundedRect(r, 9, 9)
+        if frac > 0:
+            fill = r.adjusted(2, 2, -2, -2)
+            fill.setWidth(max(14, int(fill.width() * frac)))
+            p.setPen(Qt.NoPen)
+            p.setBrush(col)
+            p.drawRoundedRect(fill, 7, 7)
+        p.setPen(QColor(C["text"]))
+        text = self.what.format(pct=pct, cost=self.cost, limit=self.limit) + ("  too much: it does not fit" if self.over else "")
+        p.drawText(r.adjusted(12, 0, -12, 0), Qt.AlignVCenter | Qt.AlignRight, text)
+
+
+class SendDialog(QDialog):
+    """Pick a user effect slot; says what is in it and which presets use it."""
+    pick_usage = Signal(int)
+
+    def __init__(self, page, blob: bytes, name: str, slots: dict):
+        super().__init__(page)
+        self.setWindowTitle("Send to the pedal")
+        self.setMinimumWidth(460)
+        self.blob, self.slots = blob, slots
+        self.usage = {}
+        lay = QVBoxLayout(self)
+        lay.addWidget(label(f"Put “{name}” into one of the pedal's 16 user effect slots. It then shows in the User group, "
+                            "on the pedal and in the Editor."))
+        self.combo = QComboBox()
+        for i in range(16):
+            rec = slots.get(i)
+            self.combo.addItem(f"{i + 1:2d}    " + ("(empty)" if rec is None else rec.get("name", "?")))
+        free = next((i for i in range(16) if slots.get(i) is None), 0)
+        same = next((i for i in range(16) if slots.get(i) and slots[i].get("name") == name), None)
+        self.combo.setCurrentIndex(free if same is None else same)
+        lay.addWidget(self.combo)
+        self.warn = label("", role="small")
+        self.warn.setWordWrap(True)
+        lay.addWidget(self.warn)
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.hide()
+        lay.addWidget(self.bar)
+        self.status = label("", role="small")
+        lay.addWidget(self.status)
+        row = QHBoxLayout()
+        self.send_btn = QPushButton("Send")
+        self.send_btn.setProperty("primary", True)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        row.addStretch(1)
+        row.addWidget(cancel)
+        row.addWidget(self.send_btn)
+        lay.addLayout(row)
+        self.combo.currentIndexChanged.connect(self._changed)
+        self._changed()
+
+    def slot(self) -> int:
+        return self.combo.currentIndex()
+
+    def set_usage(self, slot, positions):
+        self.usage[slot] = positions
+        self._changed()
+
+    def _changed(self):
+        s = self.slot()
+        rec = self.slots.get(s)
+        if rec is None:
+            self.warn.setText("")
+            self.warn.setStyleSheet("")
+            return
+        used = self.usage.get(s)
+        text = f"Slot {s + 1} holds “{rec.get('name', '?')}”. Replacing it changes every preset that uses it."
+        if used:
+            text += "  Used by presets " + ", ".join(str(p + 1) for p in used) + "."
+        elif used == []:
+            text += "  No preset uses it."
+        self.warn.setText(text)
+        self.warn.setStyleSheet(f"color:{C['warn']}")
+        if s not in self.usage:
+            self.pick_usage.emit(s)
+
+    def progress(self, text, sent, total):
+        self.status.setText(text)
+        self.bar.show()
+        self.bar.setRange(0, total or 0)
+        if total:
+            self.bar.setValue(sent)
+
+
+class _WheelGuard(QObject):
+    """Spin boxes, sliders and drop-downs only take the mouse wheel when they have keyboard focus; otherwise the wheel scrolls the panel."""
+
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.Wheel and not obj.hasFocus():
+            e.ignore()
+            return True
+        return False
+
+
+_WHEEL_GUARD = _WheelGuard()
+
+
+def guard_wheel(root):
+    """Apply the wheel guard to every spin box, slider and drop-down under `root` (call after building the widgets)."""
+    for kind in (QDoubleSpinBox, QSpinBox, QSlider, QComboBox):
+        for w in root.findChildren(kind):
+            w.setFocusPolicy(Qt.StrongFocus)
+            w.removeEventFilter(_WHEEL_GUARD)
+            w.installEventFilter(_WHEEL_GUARD)
+
+
+class KnobRow(QFrame):
+    """One knob of the effect: its name, range and default, and a slider to try it while the riff plays."""
+    edited = Signal(int, str, object)       # index, field, value
+    moved = Signal(int, float)
+    removed = Signal(int)
+
+    def __init__(self, index, c):
+        super().__init__()
+        self.setObjectName("knobRow")
+        self.setStyleSheet(f"QFrame#knobRow {{ background: {C['raised']}; border-radius: 10px; }}")
+        self.index = index
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(6)
+        top = QHBoxLayout()
+        self.name = QLineEdit(c["name"])
+        self.name.setMaxLength(fx.compile.CONTROL_NAME_MAX)
+        self.name.setFixedWidth(96)
+        self.name.editingFinished.connect(lambda: self.edited.emit(index, "name", self.name.text().strip() or c["name"]))
+        top.addWidget(self.name)
+        self.unit = QComboBox()
+        self.unit.addItems([u or "no unit" for u in UNITS])
+        self.unit.setCurrentIndex(UNITS.index(c.get("unit", "")))
+        self.unit.currentIndexChanged.connect(lambda i: self.edited.emit(index, "unit", UNITS[i]))
+        top.addWidget(self.unit)
+        top.addStretch(1)
+        rm = QPushButton("✕")
+        rm.setToolTip("Remove this knob")
+        rm.setFixedWidth(34)
+        rm.clicked.connect(lambda: self.removed.emit(index))
+        top.addWidget(rm)
+        lay.addLayout(top)
+        rng = QHBoxLayout()
+        self.spins = {}
+        for field in ("min", "max", "default"):
+            lay_ = QVBoxLayout()
+            lay_.setSpacing(2)
+            lay_.addWidget(label(field, role="small"))
+            s = QDoubleSpinBox()
+            s.setRange(-99999, 99999)
+            s.setDecimals(2)
+            s.setFixedWidth(74)
+            s.setValue(c[field])
+            s.editingFinished.connect(lambda f=field, s=s: self.edited.emit(index, f, s.value()))
+            self.spins[field] = s
+            lay_.addWidget(s)
+            rng.addLayout(lay_)
+        lay.addLayout(rng)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(0, 1000)
+        self.lo, self.hi = c["min"], c["max"]
+        self.slider.setValue(self._pos(c["default"]))
+        self.value = label(self._fmt(c["default"]), role="small")
+        self.slider.valueChanged.connect(self._slid)
+        lay.addWidget(self.slider)
+        lay.addWidget(self.value)
+
+    def _pos(self, v):
+        return int(round(1000 * (v - self.lo) / (self.hi - self.lo))) if self.hi > self.lo else 0
+
+    def _fmt(self, v):
+        return f"{v:.2f}".rstrip("0").rstrip(".")
+
+    def current(self):
+        return self.lo + (self.hi - self.lo) * self.slider.value() / 1000.0
+
+    def _slid(self, _):
+        v = self.current()
+        self.value.setText(self._fmt(v))
+        self.moved.emit(self.index, v)
+
+
+class FxPage(QWidget):
+    def __init__(self, editor_page=None, library_dir=None):
+        super().__init__()
+        self.editor = editor_page
+        self.lib_dir = library.my_dir(library_dir)
+        self.ask_window = None
+        self.pasted_text = ""                         # kept when the Ask an AI window closes
+        self.graph = Graph()
+        self.path: Path | None = None
+        self.dirty = False
+        self.engine = None
+        self.player = None
+        self.source = None
+        self.source_name = "riff"
+        self.knob_values = {}                         # knob name -> value while auditioning
+        self.last_blob = None
+        self.slots = {}                               # what the pedal holds (names), once read
+        self._last_edit = None
+        self.calm = bool(app_settings().value("fx/calm", False, type=bool))
+        self.scene = GraphScene(self.graph)
+        self.scene.knob_values = self.knob_values
+        self.view = GraphView(self.scene)
+        self._build()
+        self.scene.graph_changed.connect(self._changed)
+        self.scene.graph_moved.connect(lambda: self._mark_dirty())
+        self.scene.selected.connect(self._select)
+        self.scene.refused.connect(lambda why: self._say(why, bad=True))
+        self.scene.knobs_changed.connect(self._rebuild_knobs)
+        self.scene.knob_set.connect(self._knob_moved)
+        self._draft_timer = QTimer(self)
+        self._draft_timer.setSingleShot(True)
+        self._draft_timer.timeout.connect(lambda: self.dirty and self._save_draft())
+        self._debounce = QTimer(self)
+        self._debounce.setSingleShot(True)
+        self._debounce.timeout.connect(self._reload_engine)
+        self._meter = QTimer(self)
+        self._meter.timeout.connect(self._level)
+        self._meter.start(50)
+        self.scene.paste_requested.connect(self.paste_effect)
+        for seq, fn in (("Ctrl+Z", self.undo), ("Ctrl+Shift+Z", self.redo), ("Ctrl+Y", self.redo)):
+            QShortcut(QKeySequence(seq), self, activated=fn)
+        if editor_page is not None:
+            w = editor_page.worker
+            w.fxLoaded.connect(self._slots_read)
+            w.fxStage.connect(self._send_stage)          # bound methods, not lambdas: a lambda would run in the worker thread
+            w.fxUsage.connect(self._send_usage)
+            w.fxWritten.connect(self._written)
+            w.failed.connect(self._send_failed)
+        self.send_dialog = None
+        self._set_calm(self.calm)
+        self.load_graph(self._starter())
+        QTimer.singleShot(0, self.view.fit)
+
+    # ------------------------------------------------------------ building the page
+    def _build(self):
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(12)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        title = label("Effect builder", role="h1", wrap=False)
+        head.addWidget(title)
+        title.setToolTip("Experimental: not released yet.")
+        head.addSpacing(10)
+        self.name = QLineEdit()
+        self.name.setMaxLength(fx.compile.NAME_MAX)
+        self.name.setFixedWidth(120)
+        self.name.setPlaceholderText("Effect name")
+        self.name.editingFinished.connect(self._name_edited)
+        head.addWidget(self.name)
+        head.addStretch(1)
+        self.btn = {}
+        for key, text, fn in (("new", "New ▾", None), ("open", "Open…", self.open), ("save", "Save", self.save),
+                              ("export", "Export…", self.export_file), ("undo", "Undo", self.undo), ("redo", "Redo", self.redo),
+                              ("fit", "Fit", lambda: self.view.fit()), ("panels", "Panels ▾", None)):
+            b = QPushButton(text)
+            if fn is not None:
+                b.clicked.connect(lambda _=False, fn=fn: fn())
+            self.btn[key] = b
+            head.addWidget(b)
+        self.new_menu = QMenu(self)
+        self.new_menu.addAction("Empty", self.new)
+        self.examples_menu = self.new_menu.addMenu("From an example")
+        for e in library.examples():
+            self.examples_menu.addAction(e.name, lambda e=e: self.open_entry(e))
+        self.new_menu.addAction("Ask an AI…", self.show_ask_ai)
+        self.btn["new"].setMenu(self.new_menu)
+        self.btn["export"].setToolTip("Save a copy of the effect as a file anywhere (to share it).")
+        outer.addLayout(head)
+
+        palette = QVBoxLayout()
+        palette.setSpacing(4)
+        top = QHBoxLayout()
+        top.setSpacing(6)
+        top.addWidget(label("ADD", role="caps", wrap=False))
+        self.add_buttons = {}
+        rows = [top, QHBoxLayout()]
+        rows[1].setSpacing(6)
+        blocks = fx.table()["blocks"]
+        for k, blk in enumerate(blocks):
+            b = QPushButton(TITLE.get(blk["name"], blk["name"]))
+            b.setToolTip(blk["doc"])
+            b.setStyleSheet(f"QPushButton {{ border-bottom: 3px solid {CATEGORY.get(blk['name'], C['muted'])}; padding: 6px 8px; }}")
+            b.clicked.connect(lambda _=False, name=blk["name"]: self.add_block(name))
+            self.add_buttons[blk["name"]] = b
+            rows[0 if k < 12 else 1].addWidget(b)
+        rows[0].addStretch(1)
+        rows[0].addWidget(help_button("Drag from a dot to another dot to connect them. Orange cables carry sound, purple dashed ones carry a "
+                                      "control signal (for example from an LFO). The values are inside each block. Pull a cable off the dot it "
+                                      "ends in to take it out, or click a cable or a block and press Delete. Mouse wheel zooms, drag the "
+                                      "background to move around."))
+        rows[1].addStretch(1)
+        palette.addLayout(rows[0])
+        palette.addLayout(rows[1])
+        outer.addLayout(palette)
+        # The panels are docks: drag a title bar to move one (left, right, bottom, tabbed, floating), the x hides it,
+        # "Panels" in the header brings it back. The layout is remembered.
+        self.dock_host = QMainWindow()
+        self.dock_host.setWindowFlags(Qt.Widget)
+        self.dock_host.setDockNestingEnabled(True)
+        self.dock_host.setStyleSheet("QMainWindow::separator { background: transparent; width: 8px; height: 8px; }")
+        self.library = LibraryWidget(self.lib_dir)
+        self.library.open_example.connect(self.open_entry)
+        self.library.open_mine.connect(self.open_entry)
+        self.library.open_draft.connect(self._open_draft)
+        self.library.open_slot.connect(self.open_slot)
+        self.library.send_file.connect(self.send_file)
+        lib = QWidget()
+        ll = QVBoxLayout(lib)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(6)
+        ll.addWidget(self.library, 1)
+        ask = QPushButton("Ask an AI…")
+        ask.setToolTip("Let a chatbot design an effect for you.")
+        ask.clicked.connect(self.show_ask_ai)
+        self.btn["ask"] = ask
+        ll.addWidget(ask)
+        frame = QFrame()
+        frame.setObjectName("graphFrame")
+        frame.setStyleSheet(f"QFrame#graphFrame {{ border: 1px solid {C['border']}; border-radius: 12px; }}")
+        fl = QVBoxLayout(frame)
+        fl.setContentsMargins(2, 2, 2, 2)
+        fl.addWidget(self.view)
+        self.dock_host.setCentralWidget(frame)
+        self.inspector = QVBoxLayout()
+        self.inspector.setSpacing(6)
+        insp = QWidget()
+        il = QVBoxLayout(insp)
+        il.setContentsMargins(4, 4, 4, 4)
+        il.addLayout(self.inspector)
+        il.addStretch(1)
+        kn = QWidget()
+        kl = QVBoxLayout(kn)
+        kl.setContentsMargins(4, 4, 4, 4)
+        add = QPushButton("Add knob")
+        add.clicked.connect(self.add_knob)
+        kl.addWidget(add)
+        self.knobs = QVBoxLayout()
+        self.knobs.setSpacing(8)
+        kl.addLayout(self.knobs)
+        kl.addStretch(1)
+        self.docks = {}
+        for key, title, widget, area, width in (("library", "Effects", lib, Qt.LeftDockWidgetArea, 190),
+                                                ("block", "Block", insp, Qt.RightDockWidgetArea, 250),
+                                                ("knobs", "Pedal knobs", kn, Qt.RightDockWidgetArea, 285)):
+            scroll = QScrollArea() if key != "library" else None
+            if scroll is not None:
+                scroll.setWidgetResizable(True)
+                scroll.setFrameShape(QFrame.NoFrame)
+                scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+                scroll.setWidget(widget)
+            d = QDockWidget(title)
+            d.setObjectName("dock_" + key)
+            d.setWidget(scroll or widget)
+            d.setMinimumWidth(150)
+            d.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable)
+            self.dock_host.addDockWidget(area, d)
+            self.docks[key] = d
+        mid = QVBoxLayout()
+        mid.setContentsMargins(0, 0, 0, 0)
+        mid.addWidget(self.dock_host, 1)
+        self.panels_menu = QMenu(self)
+        outer.addLayout(mid, 1)
+
+        self.problem = label("", role="small")
+        outer.addWidget(self.problem)
+        bar = QHBoxLayout()
+        bar.setSpacing(10)
+        bars = QVBoxLayout()
+        bars.setSpacing(0)
+        self.cpu = CpuBar()
+        self.mem = CpuBar("{pct}% echo memory")
+        self.mem.setToolTip("Delays and diffusers keep their sound in memory: longer times need more. The pedal has a fixed amount for one effect.")
+        bars.addWidget(self.cpu)
+        bars.addWidget(self.mem)
+        bar.addLayout(bars, 1)
+        riff = QWidget()
+        rl = QVBoxLayout(riff)
+        rl.setContentsMargins(4, 4, 4, 4)
+        rl.setSpacing(8)
+        self.play = QPushButton("▶  Play riff")
+        self.play.clicked.connect(self.toggle_play)
+        rl.addWidget(self.play)
+        self.source_box = QComboBox()
+        self.source_box.addItems(["Built-in riff", "My WAV file…"])
+        self.source_box.activated.connect(self._source_picked)
+        rl.addWidget(self.source_box)
+        self.device_box = QComboBox()
+        self.device_box.setToolTip("Where the riff plays. Not the pedal's own USB audio: that goes through the pedal, not to your speakers.")
+        self.device_box.setMaximumWidth(220)
+        self._fill_devices()
+        guard_wheel(self)
+        rl.addWidget(self.device_box)
+        self.amp = QCheckBox("Amp-ish")
+        self.amp.setChecked(True)
+        self.amp.setToolTip("A little drive and a cab-like roll-off before the effect, so a modulation effect does not sound thin.")
+        self.amp.toggled.connect(lambda on: self.engine and self.engine.set_amp(on))
+        rl.addWidget(self.amp)
+        self.calm_box = QCheckBox("Calm")
+        self.calm_box.setToolTip("Turns the motion off: no wobbling cables, flowing dots, bursts or shaking.")
+        self.calm_box.setChecked(self.calm)
+        self.calm_box.toggled.connect(self._set_calm)
+        rl.addWidget(self.calm_box)
+        self.export_btn = QPushButton("Save sound…")
+        self.export_btn.setToolTip("Render the riff through the effect into a WAV file.")
+        self.export_btn.clicked.connect(self.export_wav)
+        rl.addWidget(self.export_btn)
+        rl.addStretch(1)
+        d = QDockWidget("Riff player")
+        d.setObjectName("dock_riff")
+        d.setWidget(riff)
+        d.setMinimumWidth(150)
+        d.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable)
+        self.dock_host.addDockWidget(Qt.RightDockWidgetArea, d)
+        self.docks["riff"] = d
+        self.dock_host.resizeDocks([self.docks["library"]], [190], Qt.Horizontal)
+        self.dock_host.resizeDocks([self.docks["block"], self.docks["knobs"], d], [285, 285, 285], Qt.Horizontal)
+        self.dock_host.resizeDocks([self.docks["block"], self.docks["knobs"], d], [110, 330, 170], Qt.Vertical)
+        for key in ("library", "block", "knobs", "riff"):
+            self.panels_menu.addAction(self.docks[key].toggleViewAction())
+        self.panels_menu.addSeparator()
+        self.panels_menu.addAction("Reset the layout", self.reset_docks)
+        self.btn["panels"].setMenu(self.panels_menu)
+        self._default_docks = self.dock_host.saveState()
+        state = app_settings().value("fx/docks")
+        if state:
+            self.dock_host.restoreState(state)
+        self.send_btn = QPushButton("Send to pedal…")
+        self.send_btn.setProperty("primary", True)
+        self.send_btn.clicked.connect(self.send)
+        bar.addWidget(self.send_btn)
+        outer.addLayout(bar)
+
+    # ------------------------------------------------------------ small helpers
+    def _say(self, text, bad=False):
+        self.problem.setText(text)
+        self.problem.setStyleSheet(f"color:{C['danger'] if bad else C['muted']}")
+
+    def _set_calm(self, on):
+        self.calm = on
+        self.scene.calm = on
+        self.cpu.calm = on
+        self.mem.calm = on
+        app_settings().setValue("fx/calm", on)
+        self.scene.update()
+
+    def _starter(self) -> Graph:
+        try:
+            return Graph.load(fx.recipes_dir() / "harm_trem.ogfx")
+        except Exception:
+            return Graph()
+
+    def limit(self) -> int:
+        return editor_model.catalog().cpu_budget
+
+    def _mark_dirty(self):
+        self.dirty = True
+        self._draft_timer.start(2500)                   # unsaved work is kept as a draft even if the app closes
+
+    def _edit_group(self, key):
+        """A run of edits of the same field (typing in a spin box) is one undo step."""
+        now = time.monotonic()
+        fresh = self._last_edit is None or self._last_edit[0] != key or now - self._last_edit[1] > 1.5
+        self._last_edit = (key, now)
+        return fresh
+
+    # ------------------------------------------------------------ the graph as a document
+    def load_graph(self, graph: Graph):
+        self.graph = graph
+        self.scene.graph = graph
+        self.scene.rebuild()
+        if self.scene.overlapping():
+            self.scene.auto_layout()
+        self.name.setText(graph.name)
+        self._rebuild_knobs()
+        self._select(None)
+        self._changed(rebuild=False)
+        self.dirty = False
+        QTimer.singleShot(0, self.view.fit)
+
+    def new(self):
+        self._confirm_discard()
+        self.path = None
+        self.load_graph(Graph())
+        self._say("Add blocks above, then connect the dots from In to Out.")
+
+    def open_entry(self, entry):
+        """An example or a My effects file."""
+        self._confirm_discard()
+        try:
+            g = Graph.load(entry.path)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            QMessageBox.warning(self, "Cannot open that file", f"{e}")
+            return
+        mine = Path(entry.path).parent == self.lib_dir
+        self.path = Path(entry.path) if mine else None          # an example is read-only: Save makes a copy in My effects
+        self.load_graph(g)
+        if not mine:
+            self._say(f"{g.name} is an example. Change it and press Save to keep your own copy.")
+
+    def _open_draft(self, entry):
+        self._confirm_discard()
+        try:
+            g = Graph.load(entry.path)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            QMessageBox.warning(self, "Cannot open that file", f"{e}")
+            return
+        self.path = None
+        self.load_graph(g)
+        self.dirty = True
+
+    def open_slot(self, slot):
+        """Read an effect back from the pedal."""
+        rec = self.slots.get(slot)
+        if rec is None or "blocks" not in rec:
+            QMessageBox.information(self, "On the pedal", "Slot %d is empty." % (slot + 1) if rec is None else
+                                    "This pedal cannot run that effect: update the pedal's firmware.")
+            return
+        self._confirm_discard()
+        try:
+            g = Graph.from_recipe(rec)
+        except Exception as e:                                  # noqa: BLE001
+            QMessageBox.warning(self, "Cannot open that effect", f"{e}")
+            return
+        self.path = None
+        self.load_graph(g)
+        self._say(f"Read “{g.name}” back from slot {slot + 1}. Press Save to keep a copy on this computer.")
+
+    def open(self, path=None):
+        """Open… from a file anywhere: a copy goes into My effects."""
+        self._confirm_discard()
+        copy = path is None
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Open an effect", app_settings().value("fx/dir", ""), "Effect recipes (*.ogfx);;All files (*)")
+        if not path:
+            return
+        try:
+            g = Graph.load(path)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            QMessageBox.warning(self, "Cannot open that file", f"{e}")
+            return
+        app_settings().setValue("fx/dir", str(Path(path).parent))
+        if copy:
+            path = library.save(self.lib_dir, g)
+            self.library.refresh()
+        self.path = Path(path)
+        self.load_graph(g)
+
+    def save(self, path=None):
+        """Save: into My effects (an effect that came from there replaces its file). With a path: writes that file."""
+        to_library = path is None
+        if to_library:
+            mine = self.path is not None and self.path.parent == self.lib_dir
+            path = library.save(self.lib_dir, self.graph, self.path if mine else None)
+        else:
+            self.graph.save(path)
+        finished = self._finished()
+        self.path, self.dirty = Path(path), False
+        if to_library:
+            library.draft_clear(self.lib_dir)
+            self.library.refresh()
+        else:
+            app_settings().setValue("fx/dir", str(Path(path).parent))
+        self._say("Saved." if finished else "Saved as a draft: it is not finished yet, so it cannot go to the pedal.")
+
+    def _finished(self) -> bool:
+        try:
+            self.graph.to_recipe()
+            return True
+        except fx.RecipeError:
+            return False
+        except Exception:                                      # noqa: BLE001 - GraphError: unfinished
+            return False
+
+    def export_file(self):
+        start = str(Path(app_settings().value("fx/dir", "")) / f"{self.graph.name}.ogfx")
+        path, _ = QFileDialog.getSaveFileName(self, "Save a copy of the effect", start, "Effect recipes (*.ogfx)")
+        if path:
+            self.graph.save(path)
+            app_settings().setValue("fx/dir", str(Path(path).parent))
+            self._say("Copy saved.")
+
+    def _confirm_discard(self):
+        """Switching effects never loses work: unsaved changes are kept as a draft (listed under My effects)."""
+        if self.dirty:
+            self._save_draft()
+        return True
+
+    def _save_draft(self):
+        try:
+            new = not (self.lib_dir / library.DRAFT).exists()
+            library.draft_save(self.lib_dir, self.graph)
+            if new:
+                self.library.refresh()
+        except OSError:
+            pass
+
+    # ---- Ask an AI
+    def show_ask_ai(self):
+        if self.ask_window is None:
+            self.ask_window = AskAiWindow(self)
+            self.ask_window.loaded.connect(self._ai_loaded)
+        w = self.ask_window
+        if self.pasted_text and not w.paste.toPlainText():
+            w.paste.setPlainText(self.pasted_text)
+        w.show()
+        w.raise_()
+        w.activateWindow()
+
+    def _ai_loaded(self, res):
+        self.pasted_text = self.ask_window.paste.toPlainText() if self.ask_window else ""
+        self._confirm_discard()
+        self.path = None
+        self.load_graph(res.graph)
+        self.dirty = True
+        note = ("  " + " ".join(res.notes)) if res.notes else ""
+        self._say(f"Loaded “{res.graph.name}” from the AI's answer. It is not saved yet.{note}")
+
+    def paste_effect(self):
+        """Ctrl+V on the canvas: JSON on the clipboard is loaded, anything else is left alone."""
+        text = QApplication.clipboard().text()
+        if "{" not in text:
+            return
+        self.pasted_text = text
+        self.show_ask_ai()
+        self.ask_window.paste.setPlainText(text)
+        self.ask_window.load()
+
+    def undo(self):
+        if self.graph.undo():
+            self._after_history()
+
+    def redo(self):
+        if self.graph.redo():
+            self._after_history()
+
+    def _after_history(self):
+        keep = self.scene._selected_node()
+        self.scene.rebuild()
+        self.name.setText(self.graph.name)
+        self._rebuild_knobs()
+        self._select(keep if keep in self.scene.nodes else None)
+        self._changed(rebuild=False)
+
+    def _name_edited(self):
+        text = self.name.text().strip() or "My FX"
+        if text != self.graph.name:
+            self.graph.checkpoint()
+            self.graph.name = text
+            self.graph.short = "".join(ch for ch in text if ch.isascii() and ch.isprintable())[:fx.compile.SHORT_MAX] or "MyFX"
+            self._changed(rebuild=False)
+
+    def add_block(self, name):
+        sel = self.view.mapToScene(self.view.viewport().rect().center())
+        x = sel.x() - 90 + random.randint(-30, 30)
+        y = sel.y() - 40 + random.randint(-30, 30)
+        try:
+            nid = self.graph.add_node(name, x, y)
+        except GraphError as e:
+            self._say(str(e), bad=True)
+            return
+        self.scene.rebuild()
+        self.scene.nodes[nid].setSelected(True)
+        self.scene.pop(self.scene.nodes[nid].mapToScene(QPointF(90, 20)))
+        self._changed(rebuild=False)
+
+    def add_knob(self):
+        try:
+            self.graph.add_control(f"Knob{len(self.graph.controls) + 1}", "", 0, 99, 50)
+        except GraphError as e:
+            self._say(str(e), bad=True)
+            return
+        self._rebuild_knobs()
+        self._changed(rebuild=False)
+
+    # ------------------------------------------------------------ knobs panel
+    def _clear(self, layout):
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+            elif item.layout():
+                self._clear(item.layout())
+
+    def _rebuild_knobs(self):
+        self._clear(self.knobs)
+        self.knob_rows = []
+        for i, c in enumerate(self.graph.controls):
+            row = KnobRow(i, c)
+            val = self.knob_values.get(c["name"])
+            if val is not None and c["min"] <= val <= c["max"]:
+                row.slider.blockSignals(True)
+                row.slider.setValue(row._pos(val))
+                row.slider.blockSignals(False)
+                row.value.setText(row._fmt(val))
+            row.edited.connect(self._knob_edited)
+            row.moved.connect(self._knob_moved)
+            row.removed.connect(self._knob_removed)
+            self.knobs.addWidget(row)
+            self.knob_rows.append(row)
+        if not self.graph.controls:
+            self.knobs.addWidget(label("No knobs yet: the effect has nothing to turn on the pedal.", role="small"))
+        guard_wheel(self)
+
+    def _knob_edited(self, index, field, value):
+        if index >= len(self.graph.controls):
+            return
+        c = self.graph.controls[index]
+        if c.get(field) == value:
+            return
+        if field in ("min", "max", "default"):
+            trial = dict(c, **{field: value})
+            if not trial["max"] > trial["min"] or not trial["min"] <= trial["default"] <= trial["max"]:
+                self._say(f"Knob {c['name']}: needs min < max and min <= default <= max", bad=True)
+                self._rebuild_knobs()
+                return
+        if field == "name" and any(o["name"] == value for k, o in enumerate(self.graph.controls) if k != index):
+            self._say("Two knobs cannot have the same name.", bad=True)
+            self._rebuild_knobs()
+            return
+        self.graph.update_control(index, **{field: value})
+        if field != "name":
+            self._rebuild_knobs()
+        self._changed(rebuild=False)
+        self._select(self.scene._selected_node())
+
+    def _knob_moved(self, index, value):
+        c = self.graph.controls[index]
+        self.knob_values[c["name"]] = value
+        if self.engine is not None:
+            self.engine.set_control(index, value)          # live, no restart
+
+    def _knob_removed(self, index):
+        self.graph.remove_control(index)
+        self._rebuild_knobs()
+        self._changed(rebuild=False)
+        self._select(self.scene._selected_node())
+
+    # ------------------------------------------------------------ inspector
+    def _select(self, nid):
+        self._clear(self.inspector)
+        if nid is None or nid in ("in", "out"):
+            self.inspector.addWidget(label("Click a block to see what it does. The values are inside the block: drag, click - and +, or double-click "
+                                           "to type. Right-click a value to put it on a pedal knob.", role="small"))
+            return
+        spec = self.graph.spec(nid)
+        self.inspector.addWidget(label(spec["doc"], role="small"))
+        row = QPushButton("Remove this block")
+        row.clicked.connect(lambda: (self.graph.remove_node(nid), self.scene.rebuild(), self._changed(rebuild=False), self._select(None)))
+        self.inspector.addWidget(row)
+
+    # ------------------------------------------------------------ after every edit
+    def _changed(self, rebuild=True, keep_selection=False):
+        if rebuild:
+            pass
+        self._mark_dirty()
+        self.scene.update_cables()
+        for it in self.scene.nodes.values():
+            it.update()
+        cost = self.graph.cost()
+        self.cpu.set_cost(cost, self.limit())
+        self.mem.set_cost(self.graph.memory(), fx.compile.MEMORY_BUDGET)
+        problems = self.graph.problems()
+        err = None
+        if not problems:
+            try:
+                self.last_blob = self.graph.check()
+            except fx.RecipeError as e:
+                err, self.last_blob = str(e), None
+        else:
+            self.last_blob = None
+        if problems:
+            self._say(problems[0])
+        elif err:
+            self._say(err, bad=True)
+        elif cost > self.limit():
+            self._say("This effect needs more DSP than the pedal has: remove a block.", bad=True)
+        else:
+            self._say(f"Ready: {self.graph.name}, {len(self.graph.nodes)} blocks, {len(self.graph.controls)} knobs.")
+        self.send_btn.setEnabled(self.last_blob is not None and cost <= self.limit())
+        self.btn["undo"].setEnabled(bool(self.graph._undo))
+        self.btn["redo"].setEnabled(bool(self.graph._redo))
+        self._debounce.start(120)
+
+    # ------------------------------------------------------------ audition
+    def _reload_engine(self):
+        if not audition.available():
+            return
+        if self.last_blob is None:
+            if self.engine is not None:
+                self.engine.set_enabled(False)          # an unfinished effect plays the plain guitar, not the last good version
+            return
+        if self.engine is None:
+            self.engine = audition.Engine()
+        values = [self.knob_values.get(c["name"], c["default"]) for c in self.graph.controls]
+        values = [min(c["max"], max(c["min"], v)) for v, c in zip(values, self.graph.controls)]
+        try:
+            self.engine.load(self.last_blob, values)
+            self.engine.set_enabled(True)
+            self.engine.set_amp(self.amp.isChecked())
+            self.engine.set_tempo(audition.RIFF_BPM if self.source_box.currentIndex() == 0 else 120.0)
+        except fx.RecipeError as e:
+            self._say(str(e), bad=True)
+
+    def _source_samples(self):
+        if self.source is None:
+            self.source = audition.builtin_riff()
+        return self.source
+
+    def _source_picked(self, i):
+        if i == 0:
+            self.source, self.source_name = None, "riff"
+        else:
+            path, _ = QFileDialog.getOpenFileName(self, "Play a WAV file through the effect", app_settings().value("fx/wav_dir", ""), "WAV files (*.wav)")
+            if not path:
+                self.source_box.setCurrentIndex(0 if self.source_name == "riff" else 1)
+                return
+            try:
+                self.source = audition.load_wav(path)
+                if len(self.source) < 4410:
+                    raise ValueError("that file is too short")
+            except Exception as e:
+                QMessageBox.warning(self, "Cannot use that file", str(e))
+                self.source_box.setCurrentIndex(0)
+                self.source = None
+                return
+            self.source_name = Path(path).name
+            app_settings().setValue("fx/wav_dir", str(Path(path).parent))
+        if self.engine is not None:
+            self.engine.set_tempo(audition.RIFF_BPM if i == 0 else 120.0)
+        if self.player is not None:
+            self.player.source = self._source_samples()
+            self.player.pos = 0
+
+    def _fill_devices(self):
+        self.device_box.clear()
+        try:
+            devices = audition.output_devices() if audition.audio_output_available() else []
+        except Exception:
+            devices = []
+        first = audition.preferred_output(devices) if devices else None
+        self.device_box.addItem("Sound output: default", None)
+        for index, name in devices:
+            self.device_box.addItem(name, index)
+        if first is not None:                         # the system default is the pedal: use another output instead
+            self.device_box.setCurrentIndex(max(0, self.device_box.findData(first)))
+        self.device_box.setVisible(bool(devices))
+
+    def toggle_play(self):
+        if self.player is not None and self.player.playing:
+            self.player.stop()
+            self.play.setText("▶  Play riff")
+            return
+        if not audition.available():
+            self._say("Hearing the effect needs the audition library (built from a development checkout).", bad=True)
+            return
+        if not audition.audio_output_available():
+            self._say("To hear it, install the optional 'sounddevice' package (pip install sounddevice). Save sound… works without it.", bad=True)
+            return
+        if self.last_blob is None:
+            self._say("Finish the effect first (see the line above).", bad=True)
+            return
+        self._reload_engine()
+        self.player = audition.Player(self.engine, self._source_samples(), device=self.device_box.currentData())
+        try:
+            self.player.start()
+        except Exception as e:
+            self._say(str(e), bad=True)
+            self.player = None
+            return
+        self.play.setText("■  Stop")
+
+    def _level(self):
+        if self.player is not None and self.player.error:
+            self._say(f"The sound stopped: {self.player.error}", bad=True)
+            self.player.stop()
+            self.player = None
+            self.play.setText("▶  Play riff")
+        self.scene.level = self.player.level if self.player is not None and self.player.playing else 0.0
+
+    def export_wav(self):
+        if self.last_blob is None or not audition.available():
+            self._say("Finish the effect first (see the line above).", bad=True)
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Save the sound", str(Path(app_settings().value("fx/dir", "")) / f"{self.graph.name}.wav"), "WAV (*.wav)")
+        if not path:
+            return
+        values = [self.knob_values.get(c["name"], c["default"]) for c in self.graph.controls]
+        y = audition.render(self.last_blob, self._source_samples(), values, amp=self.amp.isChecked())
+        import wave
+        with wave.open(path, "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(audition.RATE)
+            w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
+        self._say("Saved the sound.")
+
+    # ------------------------------------------------------------ the pedal
+    @property
+    def protocol(self) -> int:
+        return self.editor.protocol if self.editor is not None and getattr(self.editor, "connected_ok", False) else 0
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.library.refresh()                               # files may have changed while another page was shown
+        if self.editor is not None:
+            self.editor.want_connection(self, True)          # the Editor page connects only while it is shown
+            if self.editor.connected_ok and self.protocol >= FX_PROTOCOL:
+                self.editor._loadFx.emit()
+
+    def _slots_read(self, slots):
+        self.slots = slots
+        self.library.set_pedal(True, slots)
+        if self.editor is not None and getattr(self.editor, "connected_ok", False):
+            for i, rec in slots.items():
+                if rec is not None and "blocks" in rec:
+                    self.editor._usageFx.emit(i)                 # "used by presets ..." in the list
+
+    def _send_stage(self, text, sent, total):
+        if self.send_dialog is not None:
+            self.send_dialog.progress(text, sent, total)
+
+    def _send_usage(self, slot, usage):
+        self.library.set_usage(slot, usage)
+        if self.send_dialog is not None:
+            self.send_dialog.set_usage(slot, usage)
+
+    def send(self, slot=None):
+        if self.last_blob is None:
+            return
+        self._open_send(self.last_blob, self.graph.name, self.graph.cost(), slot)
+
+    def send_file(self, path, slot):
+        """A My effects entry dropped on a slot of the pedal."""
+        try:
+            g = Graph.load(path)
+            blob = g.check()
+        except Exception as e:                                  # noqa: BLE001
+            QMessageBox.warning(self, "Cannot send that effect", f"{e}")
+            return
+        self._open_send(blob, g.name, g.cost(), slot)
+
+    def _open_send(self, blob, name, cost, slot=None):
+        if self.editor is None or not getattr(self.editor, "connected_ok", False) or self.protocol < FX_PROTOCOL:
+            QMessageBox.information(self, "Send to the pedal", "Connect the pedal first (Editor tab; it needs the newest OpenGP100 firmware).")
+            return
+        if cost > self.limit():
+            self._say("This effect needs more DSP than the pedal has: remove a block.", bad=True)
+            return
+        d = SendDialog(self, blob, name, self.slots)
+        if slot is not None:
+            d.combo.setCurrentIndex(slot)
+        self.send_dialog = d
+        d.pick_usage.connect(self.editor._usageFx.emit)
+        d.send_btn.clicked.connect(lambda: self._do_send(d))
+        self.editor._loadFx.emit()
+        d.exec()
+        self.send_dialog = None
+
+    def _do_send(self, d):
+        d.send_btn.setEnabled(False)
+        self.editor._writeFx.emit(d.slot(), d.blob)
+
+    def _written(self, slot):
+        if self.send_dialog is not None:
+            self.send_dialog.accept()
+        self._say(f"Sent to slot {slot + 1} on the pedal. Find it in the User group.")
+
+    def _send_failed(self, text):
+        if self.send_dialog is not None:
+            self.send_dialog.status.setText(text)
+            self.send_dialog.send_btn.setEnabled(True)
+
+    def reset_docks(self):
+        for d in self.docks.values():
+            d.setFloating(False)
+        self.dock_host.restoreState(self._default_docks)
+        for d in self.docks.values():
+            d.show()
+
+    def hideEvent(self, e):
+        app_settings().setValue("fx/docks", self.dock_host.saveState())
+        if self.editor is not None:
+            self.editor.want_connection(self, False)
+        if self.player is not None and self.player.playing:
+            self.player.stop()
+            self.play.setText("▶  Play riff")
+        super().hideEvent(e)

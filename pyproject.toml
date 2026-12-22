@@ -18,6 +18,8 @@ dependencies = ["Pillow>=10", "imageio-ffmpeg>=0.5", "numpy>=1.24"]
 # ends in a crash ("deallocating None") after enough drawing. test_drawing_does_not_lose_references checks a newer one.
 app = ["PySide6-Essentials>=6.6,<6.12",
        "python-rtmidi>=1.5.8; sys_platform == 'win32' or sys_platform == 'darwin'"]
+# sounddevice: hear the effect builder's audition (the app starts and builds effects without it)
+audition = ["sounddevice>=0.4"]
 dev = ["pytest", "unicorn", "pyelftools", "pyinstaller"]
 
 [project.scripts]

@@ -1,3 +1,4 @@
+#include "audio/effects/builder/fx_slots.h"
 #include "app/firmware_runtime.h"
 #include "assets/ui/development_font.h"
 #include "audio/effects/effect_processor.h"
@@ -49,8 +50,12 @@ static void verify_picker(void)
         for (size_t model = 0u; model < gp100_effect_algorithm_count(family); ++model) {
             gp100_effect_group_t group;
             uint16_t choice;
+            unsigned user_slot;
+            /* empty user effect slots are not offered */
+            const bool offered = gp100_effect_available(family, model) &&
+                !(family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(model, &user_slot));
             assert(gp100_effect_picker_find((gp100_picker_effect_t){family, (uint16_t)model},
-                &group, &choice) == gp100_effect_available(family, model));
+                &group, &choice) == offered);
         }
     }
 }

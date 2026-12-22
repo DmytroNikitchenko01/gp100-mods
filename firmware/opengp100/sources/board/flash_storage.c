@@ -17,6 +17,8 @@
 #include "fsl_romapi.h"
 
 #include <limits.h>
+#include "storage/fx_slot_store.h"
+
 #include <string.h>
 
 #define GP100_FLASH_XIP_BASE UINT32_C(0x60000000)
@@ -62,6 +64,7 @@ typedef struct
 
 static const gp100_flash_range_t s_writableRanges[] = {
     {GP100_USER_AMP_START, GP100_USER_AMP_END},
+    {GP100_FX_SLOT_BASE, GP100_FX_SLOT_END},
     {GP100_CAPTURE_STORE_BASE, GP100_CAPTURE_STORE_END},
     {GP100_USER_CABINET_START, GP100_USER_CABINET_END},
     {GP100_PRESET_STORE_BASE, GP100_PRESET_STORE_END},
@@ -85,6 +88,9 @@ _Static_assert(GP100_USER_AMP_END == UINT32_C(0x006cb000),
                "Unexpected user-amp write boundary");
 _Static_assert(GP100_USER_AMP_START == GP100_USER_DATA_START,
                "The user-amp bank starts the user region");
+_Static_assert(GP100_FX_SLOT_END <= GP100_USER_AMP_START && GP100_FX_SLOT_BASE >= UINT32_C(0x006a9000) &&
+               GP100_FX_SLOT_BYTES % GP100_FLASH_SECTOR_SIZE == 0u,
+               "The effect slots must sit between the stock cabinet bank (update section 2) and the user amps");
 _Static_assert(GP100_CAPTURE_STORE_BASE >= GP100_USER_AMP_END &&
                GP100_CAPTURE_STORE_END <= GP100_USER_CABINET_START &&
                GP100_CAPTURE_STORE_BASE % GP100_FLASH_SECTOR_SIZE == 0u &&
@@ -111,12 +117,16 @@ _Static_assert(GP100_CALIBRATION_END == UINT32_C(0x007ff000),
 _Static_assert(GP100_FACTORY_RESET_SECTOR_BYTES ==
                    GP100_FLASH_SECTOR_SIZE,
                "Factory-reset and flash-update sector sizes must agree");
+/* The lowest address the firmware may ever write or erase: the user effect slots, just below the user data. */
+#define GP100_FLASH_WRITE_FLOOR GP100_FX_SLOT_BASE
+_Static_assert(GP100_FLASH_WRITE_FLOOR <= GP100_USER_DATA_START && GP100_FX_SLOT_END <= GP100_USER_DATA_START,
+               "The effect slots must end where the user data begins");
 bool GP100_FlashStorageAddressAllowed(uint32_t address, size_t size)
 {
     uint32_t end;
     size_t index;
 
-    if (size == 0u || size > UINT32_MAX || address < GP100_USER_DATA_START ||
+    if (size == 0u || size > UINT32_MAX || address < GP100_FLASH_WRITE_FLOOR ||
         address >= BOARD_FLASH_SIZE ||
         (uint32_t)size > BOARD_FLASH_SIZE - address)
     {
@@ -179,7 +189,7 @@ static bool GP100_FlashStorageErasePhysical(uint32_t address)
     status_t result;
 
     if ((address & (GP100_FLASH_SECTOR_SIZE - 1u)) != 0u ||
-        address < GP100_USER_DATA_START ||
+        address < GP100_FLASH_WRITE_FLOOR ||
         address > BOARD_FLASH_SIZE - GP100_FLASH_SECTOR_SIZE)
     {
         GP100_FlashStorageReject(address);

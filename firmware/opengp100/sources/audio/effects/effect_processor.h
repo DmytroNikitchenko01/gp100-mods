@@ -2,6 +2,7 @@
 #define GP100_EFFECT_PROCESSOR_H
 
 #include "audio/effects/dynamics/output_limiter.h"
+#include "audio/effects/builder/fx_builder.h"
 #include "audio/effects/modulation/a_chorus.h"
 #include "audio/effects/tone/acoustic_simulator.h"
 #include "audio/effects/wah/auto_wah.h"

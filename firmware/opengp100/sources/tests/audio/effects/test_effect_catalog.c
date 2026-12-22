@@ -22,7 +22,7 @@ static uint16_t read_u16(const uint8_t bytes[2])
 static int test_family_inventory(void)
 {
     static const size_t expected_counts[GP100_EFFECT_FAMILY_COUNT] = {
-        23u, 20u, 51u, 2u, 60u, 3u, 13u, 13u, 10u
+        23u, 20u, 51u, 2u, 60u, 3u, 29u, 13u, 10u
     };
     size_t family_index;
     size_t total = 0u;
@@ -107,8 +107,9 @@ static int test_family_inventory(void)
         }
     }
     return total == GP100_TOTAL_EFFECT_ALGORITHMS &&
-           total_parameters == GP100_TOTAL_EFFECT_PARAMETERS &&
-           built_in_names == 170u && user_slots == 25u &&
+           /* the 16 empty user effect slots show one dummy knob each, not the 10 the tables reserve */
+           total_parameters == GP100_TOTAL_EFFECT_PARAMETERS - 16u * 9u &&
+           built_in_names == 170u + 16u && user_slots == 25u &&
            unnamed_parameters == 25u ? 0 : 3;
 }
 
@@ -267,7 +268,7 @@ static int test_parameter_rules(void)
             }
         }
     }
-    if (total != GP100_TOTAL_EFFECT_PARAMETERS) {
+    if (total != GP100_TOTAL_EFFECT_PARAMETERS - 16u * 9u) {   /* empty user effect slots: one dummy knob each */
         return 2;
     }
 

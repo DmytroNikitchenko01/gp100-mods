@@ -1,0 +1,24 @@
+# Effect builder (experimental)
+
+The app's **Effect builder** tab lets you make your own effects without writing code. You wire small blocks into an effect,
+hear it right away, and send it to the pedal.
+
+## Blocks
+
+Effects are built from blocks: filters, LFOs, envelopes, delays and multitap delays, a reverb tank, allpass and diffusion,
+oscillators, ring modulation, sample & hold, step sequencer, slew, math, compressor, gate, bit crusher, shaper, gain, mix,
+split and pan. The app shows how much of the pedal's processing power and memory the effect needs, and stops you before it gets too big.
+
+## Making an effect
+
+* **New** starts empty, from one of the examples, or with **Ask an AI…**: describe the sound, paste the chatbot's answer back, and the app loads it.
+* Put a block setting on a pedal knob to play with it from the pedal, with the knob name you choose.
+* **Play riff** plays a built-in guitar riff (or your own WAV file) through the effect while you edit.
+* Effects are saved as `.ogfx` files under **My effects**.
+
+## On the pedal
+
+Send an effect to one of 16 user slots. It then shows in the **User** group like any other effect.
+Presets only remember the slot: replacing the effect in a slot changes every preset that uses it (the app tells you which).
+
+Needs OpenGP100 firmware with effect builder support; older firmware does not show the user slots.

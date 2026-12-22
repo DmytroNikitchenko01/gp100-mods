@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "Chorus",
+  "short": "Chorus",
+  "group": "modulation",
+  "controls": [
+    {"name": "Rate", "unit": "Hz", "min": 0.1, "max": 5, "default": 0.8},
+    {"name": "Depth", "min": 0, "max": 99, "default": 50},
+    {"name": "Mix", "min": 0, "max": 99, "default": 50}
+  ],
+  "blocks": [
+    {"type": "lfo", "out": [1, 2], "params": {"depth": 1}, "ui": {"x": 40, "y": 20}},
+    {"type": "delay", "in": [0, 1], "out": [3], "params": {"time": 12, "feedback": 0, "mod": 6, "level": 1}, "ui": {"x": 300, "y": 120}},
+    {"type": "mix", "in": [0, 3], "out": [0], "params": {"gain_a": 1, "gain_b": 0.5}, "ui": {"x": 560, "y": 120}}
+  ],
+  "maps": [
+    {"control": "Rate", "block": 0, "param": "rate", "curve": "direct"},
+    {"control": "Depth", "block": 1, "param": "mod", "curve": "linear", "min": 0, "max": 12},
+    {"control": "Mix", "block": 2, "param": "gain_b", "curve": "linear", "min": 0, "max": 1}
+  ]
+}

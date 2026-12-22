@@ -1,0 +1,96 @@
+{
+ "format": 1,
+ "name": "Gate",
+ "short": "Gate",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Thresh",
+   "unit": "dB",
+   "min": -80.0,
+   "max": -20.0,
+   "default": -55.0
+  },
+  {
+   "name": "Hold",
+   "unit": "ms",
+   "min": 0.0,
+   "max": 500.0,
+   "default": 60.0
+  },
+  {
+   "name": "Release",
+   "unit": "ms",
+   "min": 5.0,
+   "max": 1000.0,
+   "default": 120.0
+  },
+  {
+   "name": "Floor",
+   "unit": "dB",
+   "min": -80.0,
+   "max": 0.0,
+   "default": -80.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "gate",
+   "in": [
+    0,
+    null
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "threshold": -55,
+    "attack": 1,
+    "hold": 60,
+    "release": 120,
+    "floor": -80
+   },
+   "ui": {
+    "x": 20,
+    "y": 90
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "threshold",
+   "curve": "direct"
+  },
+  {
+   "control": 1,
+   "block": 0,
+   "param": "hold",
+   "curve": "direct"
+  },
+  {
+   "control": 2,
+   "block": 0,
+   "param": "release",
+   "curve": "direct"
+  },
+  {
+   "control": 3,
+   "block": 0,
+   "param": "floor",
+   "curve": "direct"
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   300.0,
+   120.0
+  ]
+ }
+}

@@ -1,0 +1,426 @@
+"""The effect builder's editing model (no Qt): blocks as nodes, cables between ports, knobs mapped to block parameters.
+
+The app edits a Graph; `to_recipe()` turns it into the JSON recipe that `compile_recipe` takes (buffers numbered, blocks put in an order that
+works). `Graph.from_recipe()` goes the other way, so every `.ogfx` can be opened. The graph keeps the node positions in the recipe's "ui".
+Undo/redo is a stack of snapshots (the whole graph is small)."""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+from .compile import (CONTROL, AUDIO, CURVES, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_MAPS, MEMORY_BUDGET, NO_BUFFER, RecipeError,
+                      block_by_name, cost_units, memory_bytes, ring_frames, table, validate)
+
+IN, OUT = "in", "out"            # the effect's audio coming in / going out (buffer 0)
+
+
+class GraphError(RecipeError):
+    """An edit or export that cannot be done; the message says why, in plain words."""
+
+
+def _kind(port) -> int:
+    return table()["kinds"][port["kind"]]
+
+
+class Graph:
+    def __init__(self):
+        self.name, self.short, self.group = "My FX", "MyFX", "modulation"
+        self.controls: list = []                 # {"name","unit","min","max","default"}
+        self.nodes: list = []                    # {"id","type","params":{name:value},"x","y"}
+        self.cables: list = []                   # {"src": id|IN, "sp": port, "dst": id|OUT, "dp": port}
+        self.maps: list = []                     # {"control": index, "node": id, "param": name, "curve", "min", "max"}
+        self.pos = {IN: [-260.0, 80.0], OUT: [520.0, 80.0]}
+        self._next = 0
+        self._undo: list = []
+        self._redo: list = []
+
+    # ------------------------------------------------------------ lookups
+    def node(self, nid) -> dict:
+        for n in self.nodes:
+            if n["id"] == nid:
+                return n
+        raise GraphError(f"no block {nid}")
+
+    def spec(self, nid) -> dict:
+        return block_by_name(self.node(nid)["type"])
+
+    def out_ports(self, nid):
+        """[(port index, port dict)] of a node; IN has one audio output, OUT has no outputs."""
+        if nid == IN:
+            return [(0, {"kind": "audio", "name": "in", "required": False})]
+        if nid == OUT:
+            return []
+        return [(i, p) for i, p in enumerate(self.spec(nid)["out"]) if p is not None]
+
+    def in_ports(self, nid):
+        if nid == OUT:
+            return [(0, {"kind": "audio", "required": True, "name": "out"})]
+        if nid == IN:
+            return []
+        return [(i, p) for i, p in enumerate(self.spec(nid)["in"]) if p is not None]
+
+    def cable_into(self, dst, dp):
+        return next((c for c in self.cables if c["dst"] == dst and c["dp"] == dp), None)
+
+    # ------------------------------------------------------------ undo
+    def _snapshot(self):
+        return copy.deepcopy((self.name, self.short, self.group, self.controls, self.nodes, self.cables, self.maps, self.pos, self._next))
+
+    def _restore(self, s):
+        (self.name, self.short, self.group, self.controls, self.nodes, self.cables, self.maps, self.pos, self._next) = copy.deepcopy(s)
+
+    def checkpoint(self):
+        """Call before an edit that should be one undo step."""
+        self._undo.append(self._snapshot())
+        del self._undo[:-100]
+        self._redo.clear()
+
+    def undo(self) -> bool:
+        if not self._undo:
+            return False
+        self._redo.append(self._snapshot())
+        self._restore(self._undo.pop())
+        return True
+
+    def redo(self) -> bool:
+        if not self._redo:
+            return False
+        self._undo.append(self._snapshot())
+        self._restore(self._redo.pop())
+        return True
+
+    # ------------------------------------------------------------ editing
+    def add_node(self, type_name: str, x: float = 0.0, y: float = 0.0, params=None) -> int:
+        spec = block_by_name(type_name)
+        if len(self.nodes) >= MAX_BLOCKS:
+            raise GraphError(f"at most {MAX_BLOCKS} blocks")
+        self.checkpoint()
+        nid = self._next
+        self._next += 1
+        values = {p["name"]: p["default"] for p in spec["params"]}
+        values.update(params or {})
+        self.nodes.append({"id": nid, "type": type_name, "params": values, "x": float(x), "y": float(y)})
+        return nid
+
+    def remove_node(self, nid):
+        self.node(nid)
+        self.checkpoint()
+        self.nodes = [n for n in self.nodes if n["id"] != nid]
+        self.cables = [c for c in self.cables if nid not in (c["src"], c["dst"])]
+        self.maps = [m for m in self.maps if m["node"] != nid]
+
+    def move_node(self, nid, x, y, checkpoint=False):
+        if checkpoint:
+            self.checkpoint()
+        if nid in (IN, OUT):
+            self.pos[nid] = [float(x), float(y)]
+        else:
+            n = self.node(nid)
+            n["x"], n["y"] = float(x), float(y)
+
+    def set_param(self, nid, name, value, checkpoint=True):
+        n = self.node(nid)
+        p = next((p for p in self.spec(nid)["params"] if p["name"] == name), None)
+        if p is None:
+            raise GraphError(f"{n['type']} has no parameter {name!r}")
+        if checkpoint:
+            self.checkpoint()
+        n["params"][name] = min(p["max"], max(p["min"], float(value)))
+
+    def can_connect(self, src, sp, dst, dp):
+        """(True, "") or (False, why). Used to light up the ports a cable can go to."""
+        if src == dst:
+            return False, "a block cannot feed itself"
+        if src == OUT or dst == IN:
+            return False, "cables go from an output to an input"
+        outs, ins = dict(self.out_ports(src)), dict(self.in_ports(dst))
+        if sp not in outs or dp not in ins:
+            return False, "no such port"
+        if _kind_name(outs[sp]) != _kind_name(ins[dp]):
+            return False, f"{_kind_name(outs[sp])} output into {_kind_name(ins[dp])} input"
+        if self._reaches(dst, src):
+            return False, "that would make a loop"
+        return True, ""
+
+    def _reaches(self, a, b) -> bool:
+        seen, todo = set(), [a]
+        while todo:
+            x = todo.pop()
+            if x == b:
+                return True
+            if x in seen:
+                continue
+            seen.add(x)
+            todo += [c["dst"] for c in self.cables if c["src"] == x]
+        return False
+
+    def connect(self, src, sp, dst, dp):
+        """Cable from an output to an input. An input takes one cable: a new one replaces the old one."""
+        ok, why = self.can_connect(src, sp, dst, dp)
+        if not ok:
+            raise GraphError(why)
+        self.checkpoint()
+        self.cables = [c for c in self.cables if not (c["dst"] == dst and c["dp"] == dp)]
+        self.cables.append({"src": src, "sp": sp, "dst": dst, "dp": dp})
+
+    def disconnect(self, dst, dp):
+        if self.cable_into(dst, dp) is None:
+            return
+        self.checkpoint()
+        self.cables = [c for c in self.cables if not (c["dst"] == dst and c["dp"] == dp)]
+
+    # ---- knobs and maps
+    def add_control(self, name="Knob", unit="", lo=0.0, hi=99.0, default=50.0) -> int:
+        if len(self.controls) >= MAX_CONTROLS:
+            raise GraphError(f"at most {MAX_CONTROLS} knobs")
+        self.checkpoint()
+        self.controls.append({"name": name, "unit": unit, "min": float(lo), "max": float(hi), "default": float(default)})
+        return len(self.controls) - 1
+
+    def update_control(self, index, **fields):
+        self.checkpoint()
+        self.controls[index].update(fields)
+
+    def remove_control(self, index):
+        self.checkpoint()
+        del self.controls[index]
+        self.maps = [m for m in self.maps if m["control"] != index]
+        for m in self.maps:
+            if m["control"] > index:
+                m["control"] -= 1
+
+    def set_map(self, control, nid, param, curve="linear", lo=0.0, hi=1.0):
+        """Knob `control` drives parameter `param` of node `nid`. One knob can drive several parameters; a parameter has one knob."""
+        if not 0 <= control < len(self.controls):
+            raise GraphError("no such knob")
+        spec = self.spec(nid)
+        target = next((p for p in spec["params"] if p["name"] == param), None)
+        if target is None:
+            raise GraphError(f"{spec['name']} has no parameter {param!r}")
+        if target.get("fixed"):
+            raise GraphError(f"{param} is a count or a setting that cannot change while playing: a knob cannot drive it")
+        if sum(m["node"] != nid or m["param"] != param for m in self.maps) + 1 > MAX_MAPS:
+            raise GraphError(f"at most {MAX_MAPS} knob links")
+        self.checkpoint()
+        self.maps = [m for m in self.maps if not (m["node"] == nid and m["param"] == param)]
+        self.maps.append({"control": control, "node": nid, "param": param, "curve": curve, "min": float(lo), "max": float(hi)})
+
+    def clear_map(self, nid, param):
+        if any(m["node"] == nid and m["param"] == param for m in self.maps):
+            self.checkpoint()
+            self.maps = [m for m in self.maps if not (m["node"] == nid and m["param"] == param)]
+
+    def map_of(self, nid, param):
+        return next((m for m in self.maps if m["node"] == nid and m["param"] == param), None)
+
+    # ------------------------------------------------------------ problems the person can fix (not raising)
+    def problems(self) -> list:
+        out = []
+        for n in self.nodes:
+            label = f"{n['type']} {n['id'] + 1}"
+            for i, p in self.in_ports(n["id"]):
+                if p.get("required") and self.cable_into(n["id"], i) is None:
+                    out.append(f"{label}: connect its input")
+        if self.cable_into(OUT, 0) is None:
+            out.append("Out: connect something to the output")
+        if not self.nodes:
+            out.append("Add at least one block")
+        if self.memory() > MEMORY_BUDGET:
+            out.append(f"The delays need {self.memory() // 1024} KB of memory, at most {MEMORY_BUDGET // 1024} KB: shorten a delay time")
+        return out
+
+    # ------------------------------------------------------------ export
+    def _order(self) -> list:
+        """Block ids in an order that works: sources before their users; the block that feeds Out last of everything that reads the dry signal."""
+        ids = [n["id"] for n in self.nodes]
+        deps = {i: set() for i in ids}
+        for c in self.cables:
+            if c["src"] in deps and c["dst"] in deps:
+                deps[c["dst"]].add(c["src"])
+        to_out = self.cable_into(OUT, 0)
+        sink = to_out["src"] if to_out and to_out["src"] in deps else None
+        if sink is not None:
+            for c in self.cables:                # the sink overwrites buffer 0: everything that reads the dry signal goes first
+                if c["src"] == IN and c["dst"] in deps and c["dst"] != sink:
+                    deps[sink].add(c["dst"])
+        order, done = [], set()
+        while len(order) < len(ids):
+            ready = [i for i in ids if i not in done and deps[i] <= done]
+            if not ready:
+                raise GraphError("the cables cannot be ordered: a block that feeds the output is also needed before it by another block "
+                                 "reading the dry signal")
+            order.append(ready[0])
+            done.add(ready[0])
+        return order
+
+    def to_recipe(self) -> dict:
+        problems = self.problems()
+        if problems:
+            raise GraphError(problems[0])
+        order = self._order()
+        to_out = self.cable_into(OUT, 0)
+        sink = (to_out["src"], to_out["sp"])
+        users = {}                                           # (node, port) -> block positions reading it
+        for c in self.cables:
+            users.setdefault((c["src"], c["sp"]), []).append(order.index(c["dst"]) if c["dst"] in order else len(order))
+        last_use = {k: max(v) for k, v in users.items()}
+        kinds = [0] * MAX_BUFFERS
+        kinds[0] = AUDIO
+        buf_of = {(IN, 0): 0}
+        holder = {0: (IN, 0)}                                # buffer -> signal it carries now
+        blocks = []
+        for pos, nid in enumerate(order):
+            n, spec = self.node(nid), self.spec(nid)
+            ins = [NO_BUFFER, NO_BUFFER]
+            for i, p in self.in_ports(nid):
+                c = self.cable_into(nid, i)
+                ins[i] = buf_of[(c["src"], c["sp"])] if c else NO_BUFFER
+            for b, sig in list(holder.items()):              # buffers whose last reader is this block may be written by it
+                if sig != sink and last_use.get(sig, -1) <= pos:
+                    del holder[b]
+            outs = [NO_BUFFER, NO_BUFFER]
+            for i, p in self.out_ports(nid):
+                sig = (nid, i)
+                wanted = sig in users or p.get("required")
+                if not wanted and sig != sink:
+                    continue
+                k = _kind(p)
+                if sig == sink:
+                    b = 0
+                else:
+                    b = next((j for j in range(1, MAX_BUFFERS) if j not in holder and kinds[j] in (0, k) and j not in outs), None)
+                    if b is None:
+                        raise GraphError(f"too many signals at once (at most {MAX_BUFFERS - 1} cables alive at the same time besides the main audio): "
+                                         "merge some of them")
+                kinds[b] = k
+                outs[i] = b
+                buf_of[sig] = b
+                if sig in users or sig == sink:
+                    holder[b] = sig
+            blocks.append({"type": n["type"], "in": [None if x == NO_BUFFER else x for x in ins],
+                           "out": [None if x == NO_BUFFER else x for x in outs], "params": dict(n["params"]),
+                           "ui": {"x": int(n["x"]), "y": int(n["y"])}})
+        index = {nid: i for i, nid in enumerate(order)}
+        maps = []
+        for m in self.maps:
+            if m["node"] not in index:
+                continue
+            d = {"control": m["control"], "block": index[m["node"]], "param": m["param"], "curve": m["curve"]}
+            if m["curve"] != "direct":
+                d.update(min=m["min"], max=m["max"])
+            maps.append(d)
+        doc = {"format": 1, "name": self.name, "short": self.short, "group": self.group,
+               "controls": [dict(c) for c in self.controls], "blocks": blocks, "maps": maps,
+               "ui": {"in": list(self.pos[IN]), "out": list(self.pos[OUT])}}
+        for c in doc["controls"]:
+            if not c.get("unit"):
+                c.pop("unit", None)
+        return doc
+
+    def check(self) -> bytes:
+        """Compile; raises RecipeError / GraphError with a message."""
+        from .compile import compile_recipe
+        return compile_recipe(self.to_recipe())
+
+    def cost(self) -> int:
+        """DSP cost in pedal units (0 for an empty graph)."""
+        if not self.nodes:
+            return 0
+        return cost_units(self._pseudo_recipe())
+
+    def _pseudo_recipe(self) -> dict:
+        """The normalised recipe form the cost and memory rules work on, built without needing a complete graph."""
+        index = {n["id"]: i for i, n in enumerate(self.nodes)}
+        blocks = []
+        for n in self.nodes:
+            spec = self.spec(n["id"])
+            ids = {p["name"]: p["id"] for p in spec["params"]}
+            blocks.append({"spec": spec, "params": {ids[k]: v for k, v in n["params"].items() if k in ids},
+                           "in": [0 if self.cable_into(n["id"], i) else NO_BUFFER for i in range(2)], "out": [NO_BUFFER] * 2})
+        maps = []
+        for m in self.maps:
+            if m["node"] in index and 0 <= m["control"] < len(self.controls):
+                spec = self.spec(m["node"])
+                pid = next(p["id"] for p in spec["params"] if p["name"] == m["param"])
+                maps.append({"control": m["control"], "block": index[m["node"]], "param": pid, "curve": CURVES[m["curve"]],
+                             "min": m["min"], "max": m["max"]})
+        return {"blocks": blocks, "maps": maps, "controls": [dict(c) for c in self.controls]}
+
+    def memory(self) -> int:
+        """Bytes of delay memory the effect needs on the pedal."""
+        return memory_bytes(self._pseudo_recipe()) if self.nodes else 0
+
+    def ring_kb(self, nid) -> int:
+        """KB of delay ring one block uses (0 = none)."""
+        rec = self._pseudo_recipe()
+        return ring_frames(rec, next(i for i, n in enumerate(self.nodes) if n["id"] == nid)) * 8 // 1024
+
+    # ------------------------------------------------------------ import
+    @classmethod
+    def from_recipe(cls, doc: dict) -> "Graph":
+        validate(doc)                                        # refuses what the pedal would refuse
+        g = cls()
+        g.name, g.short, g.group = doc["name"], doc.get("short", doc["name"][:6]), doc.get("group", "modulation")
+        g.controls = []
+        for c in doc.get("controls", []):
+            g.controls.append({"name": c["name"], "unit": c.get("unit", ""), "min": float(c.get("min", 0)),
+                               "max": float(c.get("max", 99)), "default": float(c.get("default", c.get("min", 0)))})
+        writer = {0: (IN, 0)}
+        for i, b in enumerate(doc["blocks"]):
+            ui = b.get("ui", {})
+            nid = g._next
+            g._next += 1
+            g.nodes.append({"id": nid, "type": b["type"], "params": {**{p["name"]: p["default"] for p in block_by_name(b["type"])["params"]},
+                                                                    **{k: float(v) for k, v in (b.get("params") or {}).items()}},
+                            "x": float(ui.get("x", 60 + 230 * (i % 4))), "y": float(ui.get("y", 40 + 140 * (i // 4)))})
+            for port, buf in enumerate(list(b.get("in", []))[:2]):
+                if buf is not None:
+                    src, sp = writer[int(buf)]
+                    g.cables.append({"src": src, "sp": sp, "dst": nid, "dp": port})
+            for port, buf in enumerate(list(b.get("out", []))[:2]):
+                if buf is not None:
+                    writer[int(buf)] = (nid, port)
+        src, sp = writer[0]
+        g.cables.append({"src": src, "sp": sp, "dst": OUT, "dp": 0})
+        ids = [n["id"] for n in g.nodes]
+        names = [c["name"] for c in g.controls]
+        for m in doc.get("maps", []):
+            ctl = names.index(m["control"]) if isinstance(m["control"], str) else int(m["control"])
+            g.maps.append({"control": ctl, "node": ids[int(m["block"])], "param": m["param"], "curve": m.get("curve", "linear"),
+                           "min": float(m.get("min", 0)), "max": float(m.get("max", 1))})
+        ui = doc.get("ui", {})
+        for k in (IN, OUT):
+            if k in ui:
+                g.pos[k] = [float(ui[k][0]), float(ui[k][1])]
+        if g.nodes and "ui" not in doc:                      # no positions saved: lay out left to right
+            xs = sorted({n["x"] for n in g.nodes})
+            g.pos[IN] = [min(xs) - 240.0, 80.0]
+            g.pos[OUT] = [max(xs) + 260.0, 80.0]
+        return g
+
+    @classmethod
+    def load(cls, path) -> "Graph":
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        if "draft" in doc:                                   # an unfinished graph saved as it was
+            g = cls()
+            g._restore(doc["draft"])
+            return g
+        return cls.from_recipe(doc)
+
+    def save(self, path) -> bool:
+        """Writes the recipe (.ogfx). A graph that is not finished yet is saved as a draft the editor can open again; returns True for a
+        finished recipe."""
+        try:
+            Path(path).write_text(json.dumps(self.to_recipe(), indent=1) + "\n", encoding="utf-8")
+            return True
+        except RecipeError:
+            Path(path).write_text(json.dumps({"format": 1, "draft": self._snapshot()}) + "\n", encoding="utf-8")
+            return False
+
+    def cost_of_recipe(self) -> int:
+        return cost_units(self.to_recipe())
+
+
+def _kind_name(port) -> str:
+    return port["kind"]

@@ -1,0 +1,38 @@
+/* Reads a recipe blob and prints what the firmware parser makes of it (cross-check for tests/test_fxbuilder.py). */
+#include "audio/effects/builder/fx_builder.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+uint32_t gp100_crc32(const void *data, size_t size)
+{
+    const uint8_t *b = data;
+    uint32_t crc = UINT32_MAX;
+    for (size_t i = 0; i < size; ++i) {
+        crc ^= b[i];
+        for (int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+    }
+    return ~crc;
+}
+
+int main(int argc, char **argv)
+{
+    static uint8_t blob[4096];
+    static gp100_fxb_recipe_t r;
+    FILE *f = fopen(argv[1], "rb");
+    size_t n = f ? fread(blob, 1, sizeof(blob), f) : 0;
+    gp100_fxb_status_t s;
+
+    if (f) fclose(f);
+    s = gp100_fxb_parse(blob, n, &r);
+    if (s != GP100_FXB_OK) { printf("ERR\n"); return 0; }
+    printf("OK %s|%s|%u cost=%u mem=%zu blocks=%u controls=%u maps=%u", r.name, r.short_name, r.group, gp100_fxb_recipe_cost(&r),
+           gp100_fxb_recipe_memory(&r), r.block_count, r.control_count, r.map_count);
+    for (unsigned b = 0; b < r.block_count; ++b) {
+        printf(" [%u", r.block[b].type);
+        for (unsigned p = 0; p < GP100_FXB_BLOCK_PARAMS; ++p) printf(" %.9g", r.block[b].param[p]);
+        printf("]");
+    }
+    printf("\n");
+    return 0;
+}

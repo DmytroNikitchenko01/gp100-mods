@@ -41,6 +41,10 @@ add_library(gp100_core STATIC
     audio/effects/delay/psyche_delay.c
     audio/effects/wah/c_wah2.c
     audio/effects/modulation/rotary.c
+    audio/effects/builder/fx_builder.c
+    audio/effects/builder/fx_block_table.c
+    audio/effects/builder/fx_slots.c
+    audio/effects/builder/fx_recipes.c
     ui/screens/drum_screen.c
     ui/render/display_canvas.c
     ui/render/display_framebuffer.c

@@ -1,0 +1,108 @@
+{
+ "format": 1,
+ "name": "Shimmer Verb",
+ "short": "Shimmr",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Decay",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 75.0
+  },
+  {
+   "name": "Shimmer",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 50.0
+  },
+  {
+   "name": "Mix",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 45.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "tank",
+   "in": [
+    0,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "size": 1.5,
+    "decay": 0.85,
+    "damp": 0.5,
+    "lowcut": 120,
+    "mod": 0,
+    "shimmer": 0.5,
+    "pitch": 12,
+    "level": 1
+   },
+   "ui": {
+    "x": 20,
+    "y": 90
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "gain_a": 1,
+    "gain_b": 1
+   },
+   "ui": {
+    "x": 280,
+    "y": 120
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "decay",
+   "curve": "linear",
+   "min": 0.3,
+   "max": 0.95
+  },
+  {
+   "control": 1,
+   "block": 0,
+   "param": "shimmer",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.0
+  },
+  {
+   "control": 2,
+   "block": 1,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.5
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   540.0,
+   120.0
+  ]
+ }
+}

@@ -1,0 +1,325 @@
+{
+"format": 1,
+"name": "Chaos Rift",
+"short": "ChsRft",
+"group": "modulation",
+"controls": [
+{
+"name": "Rate",
+"unit": "Hz",
+"min": 0.5,
+"max": 24,
+"default": 8
+},
+{
+"name": "Chaos",
+"min": 0,
+"max": 99,
+"default": 75
+},
+{
+"name": "Shimmer",
+"min": 0,
+"max": 99,
+"default": 65
+},
+{
+"name": "Echo",
+"unit": "ms",
+"min": 40,
+"max": 600,
+"default": 280
+},
+{
+"name": "Mix",
+"min": 0,
+"max": 99,
+"default": 55
+}
+],
+"blocks": [
+{
+"type": "env",
+"in": [
+0
+],
+"out": [
+1
+],
+"params": {
+"attack": 2,
+"release": 250,
+"gain": 16
+}
+},
+{
+"type": "sh",
+"in": [
+1
+],
+"out": [
+2
+],
+"params": {
+"rate": 8,
+"sync": 0,
+"glide": 25,
+"depth": 0.9
+}
+},
+{
+"type": "lfo",
+"out": [
+3,
+4
+],
+"params": {
+"rate": 5,
+"depth": 0.85,
+"wave": 2
+}
+},
+{
+"type": "math",
+"in": [
+2,
+3
+],
+"out": [
+5
+],
+"params": {
+"op": 0,
+"scale_a": 0.65,
+"scale_b": 0.35,
+"offset": 0
+}
+},
+{
+"type": "osc",
+"in": [
+5
+],
+"out": [
+6
+],
+"params": {
+"wave": 2,
+"freq": 220,
+"mod": 3.5,
+"level": 0.5
+}
+},
+{
+"type": "ring",
+"in": [
+0,
+6
+],
+"out": [
+7
+],
+"params": {
+"level": 1.1
+}
+},
+{
+"type": "crush",
+"in": [
+7
+],
+"out": [
+8
+],
+"params": {
+"bits": 5,
+"rate": 5200
+}
+},
+{
+"type": "shaper",
+"in": [
+8
+],
+"out": [
+9
+],
+"params": {
+"curve": 2,
+"drive": 18,
+"level": 0.8
+}
+},
+{
+"type": "filter",
+"in": [
+9,
+5
+],
+"out": [
+10
+],
+"params": {
+"mode": 2,
+"freq": 1400,
+"q": 5.5,
+"gain": 0,
+"mod": 3.8
+}
+},
+{
+"type": "allpass",
+"in": [
+10,
+4
+],
+"out": [
+11
+],
+"params": {
+"stages": 10,
+"freq": 900,
+"mod": 3.2,
+"feedback": 0.82
+}
+},
+{
+"type": "delay",
+"in": [
+11,
+2
+],
+"out": [
+12
+],
+"params": {
+"time": 280,
+"feedback": 0.68,
+"mod": 18,
+"level": 1,
+"damp": 0.25,
+"sync": 0,
+"lowcut": 140,
+"spread": 1
+}
+},
+{
+"type": "tank",
+"in": [
+12,
+3
+],
+"out": [
+13
+],
+"params": {
+"size": 1.85,
+"decay": 0.92,
+"damp": 0.2,
+"lowcut": 90,
+"mod": 6.5,
+"shimmer": 0.65,
+"pitch": 12,
+"level": 1.15
+}
+},
+{
+"type": "pan",
+"in": [
+13,
+4
+],
+"out": [
+14
+],
+"params": {
+"pan": 0,
+"mod": 1.8
+}
+},
+{
+"type": "mix",
+"in": [
+0,
+14
+],
+"out": [
+0
+],
+"params": {
+"gain_a": 1,
+"gain_b": 0.65
+}
+}
+],
+"maps": [
+{
+"control": "Rate",
+"block": 1,
+"param": "rate",
+"curve": "direct"
+},
+{
+"control": "Rate",
+"block": 2,
+"param": "rate",
+"curve": "linear",
+"min": 0.3,
+"max": 16
+},
+{
+"control": "Chaos",
+"block": 1,
+"param": "depth",
+"curve": "linear",
+"min": 0,
+"max": 1
+},
+{
+"control": "Chaos",
+"block": 7,
+"param": "drive",
+"curve": "linear",
+"min": 0,
+"max": 32
+},
+{
+"control": "Chaos",
+"block": 6,
+"param": "rate",
+"curve": "exp",
+"min": 1400,
+"max": 18000
+},
+{
+"control": "Shimmer",
+"block": 11,
+"param": "shimmer",
+"curve": "linear",
+"min": 0,
+"max": 1
+},
+{
+"control": "Shimmer",
+"block": 11,
+"param": "decay",
+"curve": "linear",
+"min": 0.3,
+"max": 0.96
+},
+{
+"control": "Echo",
+"block": 10,
+"param": "time",
+"curve": "direct"
+},
+{
+"control": "Mix",
+"block": 13,
+"param": "gain_b",
+"curve": "linear",
+"min": 0,
+"max": 1.35
+}
+]
+}

@@ -1,3 +1,4 @@
+#include "audio/effects/builder/fx_slots.h"
 #include "audio_binding.h"
 
 #include "app/feature_flags.h"
@@ -89,6 +90,7 @@ GP100_SDRAM_BSS_SECTION_ALIGN(
 extern uint8_t __effect_state_start__[];
 extern uint8_t __effect_state_end__[];
 static bool s_effectLayoutDirty;
+static uint32_t s_fxSlotsSeen;   /* user effect slots changed: state sizes may differ, so rebind everything */
 static bool s_gateActive;
 static uint16_t s_effectTempoBpm;
 
@@ -163,6 +165,11 @@ static bool GP100_AudioBindingPrepareEffects(void)
         return true;
     }
     size_t used = 0;
+    if (gp100_fx_slots_generation() != s_fxSlotsSeen)
+    {
+        s_fxSlotsSeen = gp100_fx_slots_generation();
+        s_effectLayoutDirty = true;
+    }
     const bool rebuild = s_effectLayoutDirty;
     for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
     {

@@ -34,15 +34,18 @@ if (-not $venv) {
 Write-Host "Using $venv (Python $version)"
 $py = ".\$venv\Scripts\python.exe"
 & $py -m pip install --upgrade pip
-& $py -m pip install -e ".[app,dev]"
-& $py -m pip install pyinstaller
+& $py -m pip install -e ".[app,dev,audition]"
+& $py -m pip install pyinstaller ziglang
+# The effect builder's audition engine (the pedal's own effect code as a small DLL, built with zig: no C compiler needed) and the sound output library.
+& $py -m gp100mods.fxbuilder.audition build --zig
 $env:QT_QPA_PLATFORM = "offscreen"
 & $py -m pytest -q
 & $py -m PyInstaller --noconfirm --windowed --name GP100FirmwareBuilder --icon packaging\gp100.ico `
-    --collect-all imageio_ffmpeg --add-data "src\gp100mods\data;gp100mods\data" --paths src `
+    --collect-all imageio_ffmpeg --collect-all sounddevice --collect-all _sounddevice_data --add-data "src\gp100mods\fxbuilder\blocks.json;gp100mods\fxbuilder" --add-data "src\gp100mods\fxbuilder\native\gp100fxb.dll;gp100mods\fxbuilder\native" --add-data "src\gp100mods\data;gp100mods\data" --paths src `
     --paths firmware\opengp100\sources\tools --hidden-import stock_usb_update --exclude-module tkinter `
     --add-data "firmware\opengp100\sources\tools\*.py;opengp100\tools" `
     --add-data "firmware\opengp100\sources\storage\flash_layout.h;opengp100\storage" packaging\entry.py
 $env:GP100_REQUIRE_FIRMWARE = "1"
+$env:GP100_REQUIRE_AUDITION = "1"
 .\dist\GP100FirmwareBuilder\GP100FirmwareBuilder.exe --selftest
 Write-Host "`nDone: dist\GP100FirmwareBuilder\GP100FirmwareBuilder.exe (zip the whole dist\GP100FirmwareBuilder folder to share it)"

@@ -1,0 +1,138 @@
+{
+ "format": 1,
+ "name": "Phaser",
+ "short": "Phaser",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Rate",
+   "unit": "Hz",
+   "min": 0.1,
+   "max": 5.0,
+   "default": 0.5
+  },
+  {
+   "name": "Depth",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 70.0
+  },
+  {
+   "name": "Center",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 50.0
+  },
+  {
+   "name": "Feedbk",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 40.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "lfo",
+   "in": [
+    null,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "rate": 0.5,
+    "depth": 1,
+    "wave": 0,
+    "sync": 0
+   },
+   "ui": {
+    "x": 20,
+    "y": 10
+   }
+  },
+  {
+   "type": "allpass",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    2,
+    null
+   ],
+   "params": {
+    "stages": 4,
+    "freq": 700,
+    "mod": 2,
+    "feedback": 0.3
+   },
+   "ui": {
+    "x": 250,
+    "y": 90
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    2
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "gain_a": 0.5,
+    "gain_b": 0.5
+   },
+   "ui": {
+    "x": 480,
+    "y": 120
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "rate",
+   "curve": "direct"
+  },
+  {
+   "control": 1,
+   "block": 1,
+   "param": "mod",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 3.5
+  },
+  {
+   "control": 2,
+   "block": 1,
+   "param": "freq",
+   "curve": "exp",
+   "min": 200.0,
+   "max": 2500.0
+  },
+  {
+   "control": 3,
+   "block": 1,
+   "param": "feedback",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 0.85
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   700.0,
+   120.0
+  ]
+ }
+}

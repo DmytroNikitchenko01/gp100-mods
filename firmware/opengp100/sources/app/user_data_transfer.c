@@ -13,12 +13,14 @@
 #define GP100_USER_RESTORE_CHUNK UINT32_C(0x12002103)
 #define GP100_USER_RESTORE_APPLY UINT32_C(0x12002104)
 #define GP100_USER_TRANSFER_CLOSE UINT32_C(0x12002105)
+#define GP100_MEMORY_READ UINT32_C(0x12002106)
+#define GP100_MEMORY_BLOCK_BYTES 4096u
 #define GP100_USER_CHUNK_BYTES 128u
 #define GP100_USER_BITMAP_BYTES ((GP100_FULL_USER_RESET_SECTOR_STEPS + 6u) / 7u)
 #define GP100_USER_STAGING_TIMEOUT_MS 25000u
 #define GP100_USER_REBOOT_TIMEOUT_MS 1000u
 
-enum { kInvalid, kOk, kBusy, kChanged, kFlashError };
+enum { kInvalid, kOk, kBusy, kChanged, kFlashError, kBlank };
 typedef enum
 {
     kIdle,
@@ -41,9 +43,73 @@ _Static_assert(sizeof(s_image) / GP100_USER_CHUNK_BYTES <= UINT16_MAX,
 _Static_assert(GP100_SYSEX_MIN_MESSAGE_BYTES + 5u + 2u * GP100_USER_CHUNK_BYTES <=
     GP100_SYSEX_FACTORY_MAX_MESSAGE_BYTES, "A chunk reply must fit in the USB MIDI buffer");
 
+/* Memory dump (read only): the regions board.c's MPU opens, nothing else (no peripherals: some registers change state
+ * when read; no boot ROM: NXP's code). The sim has no TCM/OCRAM at these addresses, so it reads flash and SDRAM only. */
+typedef struct
+{
+    uint32_t begin;
+    uint32_t size;
+} gp100_memory_region_t;
+
+static const gp100_memory_region_t s_readableMemory[] = {
+#ifndef GP100_MEMORY_READ_NO_TCM
+    {UINT32_C(0x00000000), UINT32_C(0x00020000)},       /* ITCM */
+    {UINT32_C(0x20000000), UINT32_C(0x00020000)},       /* DTCM */
+    {UINT32_C(0x20200000), UINT32_C(0x00040000)},       /* OCRAM */
+#endif
+    {UINT32_C(0x60000000), BOARD_FLASH_SIZE},           /* SPI flash (XIP window) */
+    {BOARD_SDRAM_BASE, BOARD_SDRAM_SIZE},               /* SDRAM */
+};
+
+_Static_assert(GP100_SYSEX_MIN_MESSAGE_BYTES + 9u + 2u * GP100_USER_CHUNK_BYTES <=
+    GP100_SYSEX_FACTORY_MAX_MESSAGE_BYTES, "A memory-read reply must fit in the USB MIDI buffer");
+
+static bool GP100_MemoryReadable(uint32_t address, uint32_t size)
+{
+    for (size_t i = 0u; i < sizeof(s_readableMemory) / sizeof(s_readableMemory[0]); ++i)
+    {
+        const gp100_memory_region_t *region = &s_readableMemory[i];
+
+        if (address >= region->begin && address - region->begin < region->size &&
+            size <= region->size - (address - region->begin))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Byte reads through a volatile pointer: address 0 (ITCM) is a real address here, not NULL. */
+static void GP100_MemoryCopy(uint8_t *destination, uint32_t address, size_t size)
+{
+    const volatile uint8_t *source = (const volatile uint8_t *)(uintptr_t)address;
+
+    for (size_t i = 0u; i < size; ++i)
+    {
+        destination[i] = source[i];
+    }
+}
+
+/* A 4 KB block that holds one byte value throughout (erased flash 0xff, cleared RAM 0x00): the reply carries that
+ * byte instead of the data, so a dump skips the block. -1 if the block holds data. */
+static int GP100_MemoryBlockFill(uint32_t address)
+{
+    const volatile uint8_t *source = (const volatile uint8_t *)(uintptr_t)address;
+    uint8_t first = source[0];
+
+    for (size_t i = 1u; i < GP100_MEMORY_BLOCK_BYTES; ++i)
+    {
+        if (source[i] != first)
+        {
+            return -1;
+        }
+    }
+    return first;
+}
+
 bool GP100_UserDataTransferAddress(uint32_t address)
 {
-    return address >= GP100_USER_BACKUP_BEGIN && address <= GP100_USER_TRANSFER_CLOSE;
+    return address >= GP100_USER_BACKUP_BEGIN && address <= GP100_MEMORY_READ;
 }
 
 static uint8_t *GP100_UserDataChunk(const uint8_t *encodedIndex)
@@ -88,12 +154,14 @@ static bool GP100_UserDataReply(uint32_t address, const uint8_t *payload, size_t
 bool GP100_UserDataTransferHandle(const gp100_sysex_view_t *request, bool ready,
     uint8_t *response, size_t *responseSize)
 {
-    uint8_t reply[5u + 2u * GP100_USER_CHUNK_BYTES] = {kInvalid};
+    uint8_t reply[9u + 2u * GP100_USER_CHUNK_BYTES] = {kInvalid};
     size_t length = 1u;
     uint8_t *chunk;
     size_t encodedLength;
     uint32_t currentCrc;
     uint32_t restoreCrc;
+    uint32_t address;
+    int fill;
 
     if (request->device_id != GP100_SYSEX_FACTORY_DEVICE_ID ||
         request->message_class != GP100_SYSEX_RESPONSE_CLASS ||
@@ -174,6 +242,37 @@ bool GP100_UserDataTransferHandle(const gp100_sysex_view_t *request, bool ready,
             {
                 s_phase = kApplying;
                 return true;
+            }
+            break;
+        case GP100_MEMORY_READ:
+            /* payload: address (u32). Reply: status, address, then 128 bytes; or kBlank + the fill byte for a whole
+             * 4 KB block. Read only and stateless: allowed at any time, it never touches the transfer phase. */
+            if (request->payload_length != 8u || !gp100_sysex_decode_u32(request->payload, &address) ||
+                address % GP100_USER_CHUNK_BYTES != 0u || !GP100_MemoryReadable(address, GP100_USER_CHUNK_BYTES))
+                break;
+            memcpy(&reply[1], request->payload, 8u);
+            fill = (address % GP100_MEMORY_BLOCK_BYTES == 0u &&
+                GP100_MemoryReadable(address, GP100_MEMORY_BLOCK_BYTES)) ? GP100_MemoryBlockFill(address) : -1;
+            if (fill >= 0)
+            {
+                uint8_t value = (uint8_t)fill;
+
+                reply[0] = kBlank;
+                if (gp100_sysex_nibble_encode(&value, 1u, &reply[9], 2u, &encodedLength))
+                    length = 9u + encodedLength;
+                else
+                    reply[0] = kInvalid;
+                break;
+            }
+            {
+                uint8_t data[GP100_USER_CHUNK_BYTES];
+
+                GP100_MemoryCopy(data, address, sizeof(data));
+                if (gp100_sysex_nibble_encode(data, sizeof(data), &reply[9], sizeof(reply) - 9u, &encodedLength))
+                {
+                    reply[0] = kOk;
+                    length = 9u + encodedLength;
+                }
             }
             break;
         case GP100_USER_TRANSFER_CLOSE:

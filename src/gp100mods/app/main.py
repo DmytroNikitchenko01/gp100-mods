@@ -18,6 +18,7 @@ from . import theme
 from .look import app_icon, help_button, nav_icon, update_icon
 from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
+from .fx_page import FxPage
 from .update_page import UpdatePage
 from .widgets import Card, app_settings, label
 from .workers import Job
@@ -63,17 +64,24 @@ class MainWindow(QMainWindow):
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
         self.nav_buttons = []
-        for text in ("OpenGP100", "Original firmware + mods", "Update pedal", "Editor"):
+        for text in ("OpenGP100", "Original firmware + mods", "Update pedal", "Editor", "Effect builder"):
             b = QPushButton(text)
             b.setCheckable(True)
             b.setProperty("nav", True)
-            b.setIcon(nav_icon(("build", "build", "update", "edit")[len(self.nav_buttons)]))
+            b.setIcon(nav_icon(("build", "build", "update", "edit", "fx")[len(self.nav_buttons)]))
             b.setIconSize(QSize(20, 20))
             self.nav.addButton(b)
             sv.addWidget(b)
             self.nav_buttons.append(b)
         self.nav_buttons[STOCK_PAGE].setVisible(SHOW_STOCK_MODS)
         sv.addStretch(1)
+        self.settings_btn = QPushButton("Settings")         # one Settings window for every tab (pedal settings, Pedal memory)
+        self.settings_btn.setProperty("nav", True)
+        self.settings_btn.setIcon(nav_icon("settings"))
+        self.settings_btn.setIconSize(QSize(20, 20))
+        self.settings_btn.clicked.connect(lambda: self.editor_page.open_settings(self))
+        sv.addWidget(self.settings_btn)
+        sv.addSpacing(10)
         self.status = label("", role="small")
         sv.addWidget(self.status)
         self.change = QPushButton("Change…")
@@ -126,6 +134,8 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.update_page)
         self.editor_page = EditorPage()
         self.stack.addWidget(self.editor_page)
+        self.fx_page = FxPage(self.editor_page)
+        self.stack.addWidget(self.fx_page)
         cv.addWidget(self.stack, 1)
         outer.addWidget(content, 1)
 
@@ -247,6 +257,10 @@ def run(argv=None):
         print(f"selftest ok: {len(w.firmwares)} bundled firmware(s): " + ", ".join(f.id for f in w.firmwares))
         if not w.firmwares and os.environ.get("GP100_REQUIRE_FIRMWARE"):
             return 3
+        from ..fxbuilder import audition
+        print(f"audition: engine {'ok' if audition.available() else 'MISSING'}, sound output {'ok' if audition.audio_output_available() else 'MISSING'}")
+        if os.environ.get("GP100_REQUIRE_AUDITION") and not (audition.available() and audition.audio_output_available()):
+            return 4                                   # the packaging builds must ship the effect builder's audition
         QTimer.singleShot(300, app.quit)
     code = app.exec()
     # Tear down in Qt's order: window (and its movies/timers) first, the QApplication last.

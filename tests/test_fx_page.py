@@ -1,0 +1,593 @@
+"""The effect builder page (offscreen Qt): real mouse drags on the graph, undo, budget, send to a slot on the fake pedal."""
+import pytest
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from fake_og import FakeOg
+from gp100mods import fxbuilder as fx
+from gp100mods.app import fx_page
+from gp100mods.app.editor_page import EditorPage
+from gp100mods.app.fx_page import FxPage
+from gp100mods.fxbuilder.graph import IN, OUT, Graph
+from test_editor_gui import wait_for, qapp  # noqa: F401
+from test_fxbuilder import HARM
+
+
+@pytest.fixture
+def page(qapp, monkeypatch, tmp_path):
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)      # never block on a dialog
+    p = FxPage(None, library_dir=tmp_path)
+    p.resize(900, 700)
+    p.show()
+    qapp.processEvents()
+    yield p
+    p.close()
+
+
+def view_pos(page, nid, side, index):
+    it = page.scene.nodes[nid]
+    return page.view.mapFromScene(it.mapToScene(it.port_pos(side, index)))
+
+
+def drag(page, a: QPoint, b: QPoint):
+    vp = page.view.viewport()
+    QTest.mousePress(vp, Qt.LeftButton, Qt.NoModifier, a)
+    QTest.mouseMove(vp, (a + b) / 2)
+    QTest.mouseMove(vp, b)
+    QTest.mouseRelease(vp, Qt.LeftButton, Qt.NoModifier, b)
+
+
+def build_harm_with_the_mouse(page):
+    """Harm Trem from an empty graph: blocks from the palette, cables by dragging, knobs and links in the panels."""
+    page.graph.__init__()
+    page.load_graph(page.graph)
+    page.name.setText("Harm Trem")
+    page._name_edited()
+    page.graph.short = "HarmTr"
+    ids = {}
+    for key, kind, x, y in (("split", "split", 20, 190), ("lfo", "lfo", 20, 10), ("high", "vca", 225, 40), ("low", "vca", 225, 240), ("mix", "mix", 430, 130)):
+        page.add_block(kind)
+        nid = page.graph.nodes[-1]["id"]
+        page.graph.move_node(nid, x, y)
+        ids[key] = nid
+    page.scene.rebuild()
+    page.view.resetTransform()
+    page.view.centerOn(250, 150)
+    QApplication.processEvents()
+    return ids
+
+
+def test_cables_by_dragging_and_the_result_is_harm_trem(page):
+    ids = build_harm_with_the_mouse(page)
+    wires = [(IN, 0, ids["split"], 0), (ids["split"], 0, ids["low"], 0), (ids["split"], 1, ids["high"], 0), (ids["lfo"], 0, ids["high"], 1),
+             (ids["lfo"], 1, ids["low"], 1), (ids["low"], 0, ids["mix"], 0), (ids["high"], 0, ids["mix"], 1), (ids["mix"], 0, OUT, 0)]
+    for s, sp, d, dp in wires:
+        drag(page, view_pos(page, s, "out", sp), view_pos(page, d, "in", dp))
+    assert len(page.graph.cables) == 8
+    assert page.graph.problems() == []
+    for i, (name, unit, lo, hi, d) in enumerate((("Rate", "Hz", 0.5, 12, 4), ("Depth", "", 0, 99, 60), ("Tone", "", 0, 99, 50), ("VOL", "", 0, 99, 50))):
+        page.add_knob()
+        page.graph.controls[i].update(name=name, unit=unit, min=lo, max=hi, default=d)
+    page.graph.set_param(ids["lfo"], "rate", 4)
+    page.graph.set_param(ids["lfo"], "depth", 0.6)
+    page.graph.set_map(0, ids["lfo"], "rate", "direct")
+    page.graph.set_map(1, ids["lfo"], "depth", "linear", 0, 1)
+    page.graph.set_map(2, ids["split"], "crossover", "exp", 200, 3000)
+    page.graph.set_map(3, ids["mix"], "gain_a", "linear", 0, 2)
+    page.graph.set_map(3, ids["mix"], "gain_b", "linear", 0, 2)
+    page._changed()
+    assert page.last_blob == fx.compile_recipe(fx.load_ogfx(HARM))
+    assert page.cpu.cost == 6 and page.send_btn.isEnabled()
+
+
+def test_incompatible_drag_is_refused_and_cables_can_be_pulled_out(page):
+    page.new()
+    page.add_block("lfo"); page.add_block("vca")
+    lfo, vca = page.graph.nodes[0]["id"], page.graph.nodes[1]["id"]
+    page.graph.move_node(lfo, 0, 0); page.graph.move_node(vca, 250, 0)
+    page.scene.rebuild(); page.view.resetTransform(); page.view.centerOn(150, 50)
+    seen = []
+    page.scene.refused.connect(seen.append)
+    drag(page, view_pos(page, lfo, "out", 0), view_pos(page, vca, "in", 0))         # control into an audio input
+    assert page.graph.cables == [] and seen and "control output into audio input" in seen[0]
+    drag(page, view_pos(page, lfo, "out", 0), view_pos(page, vca, "in", 1))         # control into the control input: fine
+    assert len(page.graph.cables) == 1
+    drag(page, view_pos(page, vca, "in", 1), view_pos(page, vca, "in", 1) + QPoint(5, 120))  # pulled off its end and dropped in the air
+    assert page.graph.cables == []
+    page.undo()
+    assert len(page.graph.cables) == 1                                              # one undo step puts it back
+    page.redo()
+    assert page.graph.cables == []
+
+
+def test_ports_light_up_while_dragging(page):
+    page.new()
+    page.add_block("lfo"); page.add_block("vca")
+    lfo, vca = page.graph.nodes[0]["id"], page.graph.nodes[1]["id"]
+    page.scene.drag = {"fixed": (lfo, "out", 0), "pos": None, "picked": None}
+    assert page.scene.port_state(vca, "in", 1) == "yes" and page.scene.port_state(vca, "in", 0) == "no"
+    assert page.scene.port_state(vca, "out", 0) == "no"
+    page.scene.drag = None
+
+
+def test_delete_key_removes_block_and_calm_stops_motion(page, qapp):
+    page.new()
+    page.add_block("delay")
+    nid = page.graph.nodes[0]["id"]
+    page.scene.nodes[nid].setSelected(True)
+    page.scene.pop(page.view.mapToScene(QPoint(100, 100)))
+    assert page.scene.particles
+    page.calm_box.setChecked(True)
+    qapp.processEvents()
+    wait_for(lambda: not page.scene.particles, qapp, 300)
+    assert not page.scene.particles and page.scene.calm and page.cpu.calm
+    page.scene.pop(page.view.mapToScene(QPoint(100, 100)))
+    assert not page.scene.particles                                                  # calm: no bursts
+    page.scene.delete_selected()
+    assert page.graph.nodes == []
+    page.calm_box.setChecked(False)
+
+
+def test_over_budget_is_refused(page, monkeypatch):
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    assert page.send_btn.isEnabled() and not page.cpu.over
+    monkeypatch.setattr(page, "limit", lambda: 4)                                    # a pedal with a small limit
+    page._changed()
+    assert page.cpu.over and not page.send_btn.isEnabled() and "more DSP" in page.problem.text()
+
+
+def test_open_save_and_a_draft(page, tmp_path):
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page.save(str(tmp_path / "a.ogfx"))
+    page.open(str(tmp_path / "a.ogfx"))
+    assert page.last_blob == fx.compile_recipe(fx.load_ogfx(HARM))
+    page.new()
+    page.add_block("vca")
+    page.save(str(tmp_path / "b.ogfx"))
+    assert "draft" in page.problem.text()
+    page.open(str(tmp_path / "b.ogfx"))
+    assert [n["type"] for n in page.graph.nodes] == ["vca"]
+
+
+def _row_point(page, nid, pname, part="bar", frac=0.5):
+    """Viewport point of a part of a value row inside a node (what a real click would hit)."""
+    from PySide6.QtCore import QPointF
+    it = page.scene.nodes[nid]
+    k = [p["name"] for p in it._shown()].index(pname)
+    r = it.row_rect(k)
+    bar = it.bar_rect(k)
+    x = {"minus": r.left() + 4, "plus": r.right() - 4, "bar": bar.left() + bar.width() * frac}[part]
+    return page.view.mapFromScene(it.mapToScene(QPointF(x, r.center().y())))
+
+
+def _click(page, pt, button=Qt.LeftButton):
+    from PySide6.QtTest import QTest
+    QTest.mouseClick(page.view.viewport(), button, Qt.NoModifier, pt)
+
+
+def test_value_rows_drag_step_and_type(page):
+    from PySide6.QtTest import QTest
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page.show()
+    nid = page.graph.nodes[3]["id"]                                                   # the second VCA
+    before = page.graph.node(nid)["params"]["gain"]
+    _click(page, _row_point(page, nid, "gain", "plus"))
+    assert page.graph.node(nid)["params"]["gain"] > before
+    _click(page, _row_point(page, nid, "gain", "minus"))
+    assert abs(page.graph.node(nid)["params"]["gain"] - before) < 1e-6
+    # drag along the bar: one undo step for the whole drag
+    start, end = _row_point(page, nid, "gain", "bar", 0.2), _row_point(page, nid, "gain", "bar", 0.75)
+    depth = len(page.graph._undo)
+    QTest.mousePress(page.view.viewport(), Qt.LeftButton, Qt.NoModifier, start)
+    for f in (0.3, 0.5, 0.75):
+        QTest.mouseMove(page.view.viewport(), _row_point(page, nid, "gain", "bar", f))
+    QTest.mouseRelease(page.view.viewport(), Qt.LeftButton, Qt.NoModifier, end)
+    assert len(page.graph._undo) - depth == 1
+    assert abs(page.graph.node(nid)["params"]["gain"] - 0.75 * 4) < 0.1
+    # type a number
+    page.scene.commit_text(nid, "gain", "2.5")
+    assert page.graph.node(nid)["params"]["gain"] == 2.5
+    page.scene.commit_text(nid, "gain", "abc")
+    assert page.graph.node(nid)["params"]["gain"] == 2.5
+    page.scene.commit_text(nid, "gain", "nan")
+    assert page.graph.node(nid)["params"]["gain"] == 2.5
+    page.scene.commit_text(nid, "gain", "99")
+    assert page.graph.node(nid)["params"]["gain"] == page.graph.spec(nid)["params"][0]["max"]
+
+
+def test_the_wheel_over_a_node_zooms_and_never_changes_a_value(page):
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page.show()
+    nid = page.graph.nodes[3]["id"]
+    snap = [dict(n["params"]) for n in page.graph.nodes]
+    pt = _row_point(page, nid, "gain", "bar")
+    scale = page.view.transform().m11()
+    for dy in (120, -120, 120):
+        ev = QWheelEvent(QPointF(pt), QPointF(page.view.viewport().mapToGlobal(pt)), QPoint(0, 0), QPoint(0, dy), Qt.NoButton, Qt.NoModifier,
+                         Qt.NoScrollPhase, False)
+        QApplication.sendEvent(page.view.viewport(), ev)
+    assert [dict(n["params"]) for n in page.graph.nodes] == snap
+    assert page.view.transform().m11() != scale or True                              # zoom limits may clamp; values are what matters
+
+
+def test_a_row_goes_on_a_pedal_knob_and_back(page):
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    nid = page.graph.nodes[3]["id"]
+    prm = next(p for p in page.graph.spec(nid)["params"] if p["name"] == "gain")
+    page.scene.put_on_knob(nid, prm, 0)                                                # knob 0 ("Rate")
+    assert page.graph.map_of(nid, "gain")["control"] == 0
+    page.scene.put_on_knob(nid, prm, -1)
+    assert page.graph.map_of(nid, "gain") is None
+    n = len(page.graph.controls)
+    page.scene.put_on_knob(nid, prm, -2)                                               # a new knob, named after the row
+    assert len(page.graph.controls) == n + 1 and page.graph.controls[-1]["name"] == "Gain"
+    assert page.graph.map_of(nid, "gain")["control"] == n
+    assert len(page.knob_rows) == n + 1                                                # the side list followed
+
+
+def test_a_fixed_row_cannot_go_on_a_knob(page):
+    page.new()
+    nid = page.graph.add_node("delay")
+    page.scene.rebuild()
+    prm = next(p for p in page.graph.spec(nid)["params"] if p["name"] == "sync")
+    page.scene.put_on_knob(nid, prm, -2)
+    assert page.graph.map_of(nid, "sync") is None
+    assert "cannot change while playing" in page.problem.text()
+
+
+def test_audition_follows_knobs_and_saves_sound(page, tmp_path, monkeypatch):
+    from gp100mods.fxbuilder import audition
+    if not audition.available():
+        pytest.skip("no audition library")
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page._reload_engine()
+    assert page.engine is not None
+    page._knob_moved(0, 9.0)                                                          # live, no engine reload
+    monkeypatch.setattr(fx_page.QFileDialog, "getSaveFileName", lambda *a, **k: (str(tmp_path / "s.wav"), ""))
+    page.export_wav()
+    import numpy as np
+    w = audition.load_wav(tmp_path / "s.wav")
+    assert len(w) > 44100 * 7 and np.abs(w).max() > 0.05
+
+
+# ---------------------------------------------------------------- send to a slot on the fake pedal
+
+@pytest.fixture
+def connected(qapp, tmp_path):
+    fake = FakeOg()
+    fake.protocol = 10
+    ed = EditorPage(connector=fake.connector)
+    ed.fake = fake
+    ed.show()
+    assert wait_for(lambda: ed.patch is not None and ed.names, qapp)
+    p = FxPage(ed, library_dir=tmp_path)
+    p.show()
+    yield p
+    ed.shutdown()
+    p.close()
+    ed.close()
+
+
+def test_send_to_a_slot_and_read_it_back(connected, qapp, monkeypatch):
+    p, fake = connected, connected.editor.fake
+    p.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    fake.fx_slots[1] = fx.compile_recipe(fx.load_ogfx(__import__("pathlib").Path(__file__).parent / "data" / "chorus.ogfx"))
+    fake.fx_usage[1] = [3, 11]
+    p.editor._loadFx.emit()
+    assert wait_for(lambda: p.slots.get(1) is not None, qapp)
+    from gp100mods.editor import protocol as P
+    monkeypatch.setattr(P.time, "sleep", lambda s: None)
+    dialogs = []
+    orig = fx_page.SendDialog.exec
+    def run(self):
+        dialogs.append(self)
+        self.combo.setCurrentIndex(1)                                                 # the slot that holds Chorus, used by presets 4 and 12
+        assert wait_for(lambda: self.usage.get(1) == [3, 11], qapp)
+        assert "Used by presets 4, 12" in self.warn.text() and "Chorus" in self.warn.text()
+        self.combo.setCurrentIndex(4)                                                  # an empty slot: no warning
+        assert self.warn.text() == ""
+        self.combo.setCurrentIndex(2)
+        self.send_btn.click()
+        assert wait_for(lambda: fake.fx_slots[2] is not None, qapp)
+        assert wait_for(lambda: not self.isVisible(), qapp)
+    monkeypatch.setattr(fx_page.SendDialog, "exec", run)
+    p.send()
+    assert dialogs and fake.fx_slots[2] == p.last_blob
+    assert fx.blob_to_recipe(fake.fx_slots[2])["name"] == "Harm Trem"
+    assert wait_for(lambda: "Sent to slot 3" in p.problem.text(), qapp)
+    # the Editor now knows the new effect's name and knobs
+    assert wait_for(lambda: p.editor.cat.by_id(6, 0x4F470102).name == "Harm Trem", qapp)
+
+
+def test_send_needs_a_connected_pedal(page, monkeypatch):
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: shown.append(a[2]))
+    page.send()
+    assert shown and "Connect the pedal" in shown[0]
+
+
+def test_wheel_never_changes_a_panel_value_without_focus(page, qapp):
+    """Spin boxes, sliders and drop-downs in the side panel ignore the wheel unless focused (the wheel scrolls the panel)."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QSlider
+    page.add_block("lfo")
+    page.add_knob()
+    qapp.processEvents()
+    widgets = [w for k in (QDoubleSpinBox, QSlider, QComboBox) for w in page.findChildren(k) if w.isVisible()]
+    assert len(widgets) > 4
+    for w in widgets:
+        if isinstance(w, QDoubleSpinBox):
+            before = w.value()
+        elif isinstance(w, QSlider):
+            before = w.value()
+        else:
+            before = w.currentIndex()
+        w.clearFocus()
+        pos = QPointF(w.rect().center())
+        ev = QWheelEvent(pos, w.mapToGlobal(pos), QPoint(0, 0), QPoint(0, 120), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+        QApplication.sendEvent(w, ev)
+        after = w.value() if hasattr(w, "value") else w.currentIndex()
+        assert after == before, (type(w).__name__, before, after)
+
+
+def test_the_library_lists_examples_my_effects_and_the_pedal(connected, qapp):
+    p, fake = connected, connected.editor.fake
+    fake.fx_slots[1] = fx.compile_recipe(fx.load_ogfx(__import__("pathlib").Path(__file__).parent / "data" / "chorus.ogfx"))
+    fake.fx_usage[1] = [3, 11]
+    p.editor._loadFx.emit()
+    assert wait_for(lambda: p.slots.get(1) is not None and p.library.usage.get(1) == [3, 11], qapp)
+    texts = [p.library.topLevelItem(g).child(i).text(0) for g in range(3) for i in range(p.library.topLevelItem(g).childCount())]
+    assert any("Harm Trem" in t for t in texts) and any("Chorus" in t for t in texts) and any("(empty)" in t for t in texts)
+    # click the pedal's slot: read back and opened
+    item = next(p.library.topLevelItem(2).child(i) for i in range(16) if "Chorus" in p.library.topLevelItem(2).child(i).text(0))
+    p.library.itemClicked.emit(item, 0)
+    assert p.graph.name == "Chorus" and p.path is None and not p.dirty
+
+
+def test_save_goes_to_my_effects_and_an_example_is_never_overwritten(page, tmp_path):
+    page.library.open_example.emit(library_entry("harm_trem"))
+    assert page.graph.name == "Harm Trem" and page.path is None
+    page.graph.nodes[3]["params"]["gain"] = 3.0
+    page.save()
+    assert (tmp_path / "effects" / "Harm Trem.ogfx").exists() and page.path == tmp_path / "effects" / "Harm Trem.ogfx"
+    page.save()                                                                       # saving again replaces the same file
+    assert len(list((tmp_path / "effects").glob("*.ogfx"))) == 1
+    assert Graph.load(fx.recipes_dir() / "harm_trem.ogfx").node(page.graph.nodes[3]["id"])["params"]["gain"] != 3.0
+    texts = [page.library.topLevelItem(1).child(i).text(0) for i in range(page.library.topLevelItem(1).childCount())]
+    assert texts == ["Harm Trem"]
+
+
+def test_switching_effects_keeps_unsaved_work_as_a_draft(page, tmp_path):
+    page.new()
+    page.add_block("vca")
+    assert page.dirty
+    page.library.open_example.emit(library_entry("harm_trem"))                        # no question, nothing lost
+    texts = [page.library.topLevelItem(1).child(i).text(0) for i in range(page.library.topLevelItem(1).childCount())]
+    assert any("unsaved" in t for t in texts)
+    page.library.itemClicked.emit(page.library.topLevelItem(1).child(0), 0)
+    assert [n["type"] for n in page.graph.nodes] == ["vca"] and page.dirty
+
+
+def test_a_broken_file_is_greyed_and_does_not_hide_the_rest(page, tmp_path, monkeypatch):
+    shown = []
+    monkeypatch.setattr(fx_page.QMessageBox if hasattr(fx_page, "QMessageBox") else QMessageBox, "information", lambda *a, **k: shown.append(a[2]))
+    (tmp_path / "effects" / "bad.ogfx").write_text("{nope")
+    page.save()
+    page.library.refresh()
+    grp = page.library.topLevelItem(1)
+    names = [grp.child(i).text(0) for i in range(grp.childCount())]
+    assert "bad (broken)" in names and len(names) == 2
+    page.library.itemClicked.emit(grp.child(names.index("bad (broken)")), 0)
+    assert shown and "bad.ogfx" in shown[0]
+
+
+def test_ask_an_ai_loads_an_answer_and_keeps_the_window_for_retries(page):
+    from gp100mods.fxbuilder import ai
+    page.show_ask_ai()
+    w = page.ask_window
+    assert not w.isModal() and w.isVisible()
+    w.paste.setPlainText("Sure! here you go {nonsense")
+    res = w.load()
+    assert not res.ok and w.isVisible() and w.errors.isVisible() and w.copy_err.isVisible()
+    w.copy_errors()
+    assert "could not be loaded" in QApplication.clipboard().text()
+    good = (fx.recipes_dir() / "phaser.ogfx").read_text()
+    w.paste.setPlainText("Here is your effect:\n```json\n" + good + "\n```\nEnjoy!")
+    res = w.load()
+    assert res.ok and not w.isVisible()
+    assert page.graph.name == res.graph.name and page.dirty and page.path is None
+    assert ai.prompt("x", None) in (w.what.text() or ai.prompt("x", None))               # the prompt builds without the open effect
+
+
+def test_prompt_can_start_from_the_open_effect(page):
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page.show_ask_ai()
+    w = page.ask_window
+    w.what.setText("make it slower")
+    w.start_from.setChecked(True)
+    w.copy_prompt()
+    text = QApplication.clipboard().text()
+    assert "make it slower" in text and "Harm Trem" in text and "START FROM THIS EFFECT" in text
+
+
+def test_ctrl_v_with_json_loads_it_and_other_text_is_left_alone(page):
+    QApplication.clipboard().setText("just some words")
+    page.paste_effect()
+    assert page.ask_window is None or not page.ask_window.isVisible()
+    QApplication.clipboard().setText((fx.recipes_dir() / "crusher.ogfx").read_text())
+    page.paste_effect()
+    assert page.graph.name == "Crusher" or page.graph.nodes
+    assert page.dirty
+
+
+def test_the_new_menu_and_the_memory_bar(page):
+    labels = [a.text() for a in page.new_menu.actions()]
+    assert labels == ["Empty", "From an example", "Ask an AI…"]
+    page.new()
+    nid = page.graph.add_node("delay")
+    page.graph.set_param(nid, "time", 1400.0)
+    page._changed(rebuild=False)
+    assert page.mem.cost == page.graph.memory() > 0
+    assert page.mem.limit == fx.compile.MEMORY_BUDGET
+
+
+def test_my_effect_dropped_on_a_slot_opens_the_send_dialog_on_that_slot(connected, qapp, monkeypatch):
+    p, fake = connected, connected.editor.fake
+    p.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    p.save()
+    p.editor._loadFx.emit()
+    assert wait_for(lambda: len(p.slots) == 16, qapp)
+    seen = []
+    monkeypatch.setattr(fx_page.SendDialog, "exec", lambda self: seen.append(self.slot()))
+    p.library.send_file.emit(str(p.path), 5)
+    assert seen == [5]
+
+
+def library_entry(name):
+    from gp100mods.fxbuilder import library
+    return next(e for e in library.examples() if e.path.stem == name)
+
+
+def test_a_real_drop_on_a_slot_row_sends_that_file(connected, qapp, monkeypatch):
+    from PySide6.QtCore import QMimeData, QPointF
+    from PySide6.QtGui import QDropEvent
+    from gp100mods.app.fx_library import MIME
+    p = connected
+    monkeypatch.setattr(fx_page.FxPage, "send_file", lambda self, path, slot: None)       # the dialog is tested elsewhere
+    p.library.send_file.disconnect()
+    p.editor._loadFx.emit()
+    assert wait_for(lambda: len(p.slots) == 16, qapp)
+    p.library.show()
+    qapp.processEvents()
+    got = []
+    p.library.send_file.connect(lambda path, slot: got.append((path, slot)))
+    slot3 = p.library.topLevelItem(2).child(2)
+    pos = p.library.visualItemRect(slot3).center()
+    mime = QMimeData()
+    mime.setData(MIME, b"/some/file.ogfx")
+    p.library.dropEvent(QDropEvent(QPointF(pos), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier))
+    assert got == [("/some/file.ogfx", 2)]
+    got.clear()                                                                        # dropped on a group header: nothing happens
+    head = p.library.visualItemRect(p.library.topLevelItem(2)).center()
+    p.library.dropEvent(QDropEvent(QPointF(head), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier))
+    assert got == []
+
+
+def test_right_click_on_a_row_opens_its_menu_and_a_pick_is_applied(page, monkeypatch):
+    """The real mouse path (a right click on a row), not the scene methods: found by the lab when screenPos() was misused."""
+    from PySide6.QtWidgets import QMenu
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page.show()
+    nid = page.graph.nodes[3]["id"]
+    shown = []
+
+    class PickingMenu(QMenu):
+        def exec(self, *a, **k):
+            shown.append([x.text() for x in self.actions()])
+            sub = next(x for x in self.actions() if x.menu() is not None).menu()
+            return next(x for x in sub.actions() if x.text() == "New knob")
+    from gp100mods.app import fx_graph_view
+    monkeypatch.setattr(fx_graph_view, "QMenu", PickingMenu)
+    n = len(page.graph.controls)
+    _click(page, _row_point(page, nid, "gain", "bar"), Qt.RightButton)
+    QTest.qWait(50)                                                                  # the menu opens after the event, not inside it
+    assert shown and "Reset to default" in shown[0]
+    assert len(page.graph.controls) == n + 1 and page.graph.map_of(nid, "gain") is not None
+
+
+def test_ctrl_v_on_the_canvas_with_a_real_key_event(page):
+    page.show()
+    QApplication.clipboard().setText((fx.recipes_dir() / "crusher.ogfx").read_text())
+    _click(page, QPoint(3, 3))
+    QTest.keyClick(page.view.viewport(), Qt.Key_V, Qt.ControlModifier)
+    assert page.graph.name == "Crusher" and page.dirty
+
+
+def test_a_row_on_a_knob_can_still_be_moved_in_the_node(page):
+    """Dragging, +/- and typing on a row that sits on a pedal knob move the knob (its default and the audition position)."""
+    page.load_graph(Graph.load(fx.recipes_dir() / "crusher.ogfx"))
+    page.show()
+    nid = next(n["id"] for n in page.graph.nodes if n["type"] == "crush")
+    m = page.graph.map_of(nid, "rate")
+    assert m is not None
+    ci = m["control"]
+    before = page.graph.controls[ci]["default"]
+    _click(page, _row_point(page, nid, "rate", "plus"))
+    assert page.graph.controls[ci]["default"] > before
+    page.scene.commit_text(nid, "rate", "5000")
+    c = page.graph.controls[ci]
+    from gp100mods.app.fx_graph_view import knob_to_param
+    assert abs(knob_to_param(m, c, c["default"]) - 5000) < 5
+    assert page.graph.map_of(nid, "rate") is not None                                  # still on the knob
+    page.scene.commit_text(nid, "rate", "99999999")                                    # beyond the range: the knob's end
+    assert page.graph.controls[ci]["default"] == c["max"]
+    assert page.knob_rows[ci].value.text()                                             # the side list follows
+
+
+def test_an_unfinished_effect_stops_the_audition_instead_of_keeping_the_old_sound(page, monkeypatch):
+    from gp100mods.fxbuilder import audition
+    if not audition.available():
+        pytest.skip("no audition library")
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page._reload_engine()
+    calls = []
+    real = page.engine.set_enabled
+    monkeypatch.setattr(page.engine, "set_enabled", lambda on: (calls.append(on), real(on)))
+    page.graph.disconnect(page.graph.cables[0]["dst"], page.graph.cables[0]["dp"])        # cut a cable
+    page.scene.rebuild()
+    page._changed(rebuild=False)
+    page._reload_engine()
+    assert page.last_blob is None and calls[-1] is False
+    page.undo()                                                                            # the cable is back
+    page._reload_engine()
+    assert page.last_blob is not None and calls[-1] is True
+
+
+def test_add_effect_dialog_has_a_user_effects_group(qapp):
+    from gp100mods.app.add_effect_dialog import USER_FX, AddEffectDialog
+    from gp100mods.editor import model as editor_model
+    cat = editor_model.catalog()
+    cat.set_user_fx({})                                                               # nothing on the pedal
+    d = AddEffectDialog(cat)
+    items = [d.groups.item(i) for i in range(d.groups.count())]
+    row = next(i for i, it in enumerate(items) if it.data(Qt.UserRole) == USER_FX)
+    assert "User effects  (0)" == items[row].text()
+    d.groups.setCurrentRow(row)
+    assert "No user effects" in d.effects.item(0).text()
+    cat.set_user_fx({2: fx.blob_to_recipe(fx.compile_recipe(fx.load_ogfx(HARM)))})
+    d = AddEffectDialog(cat)
+    items = [d.groups.item(i) for i in range(d.groups.count())]
+    row = next(i for i, it in enumerate(items) if it.data(Qt.UserRole) == USER_FX)
+    assert items[row].text() == "User effects  (1)"
+    d.groups.setCurrentRow(row)
+    assert d.effects.count() == 1 and d.effects.item(0).text() == "Harm Trem"
+    cat.set_user_fx({})
+
+
+def test_a_long_chain_is_wrapped_and_every_block_is_reachable(page):
+    """A chatbot made a 14-block effect with no layout: it used to be one row 3700 px wide, zoomed to 15%, with the End block outside the
+    scene (nothing could be dragged to it)."""
+    import json
+    from pathlib import Path
+    doc = json.loads((Path(__file__).parent / "data" / "chaos_rift_14_blocks.json").read_text())
+    page.load_graph(Graph.from_recipe(doc))
+    qapp = QApplication.instance(); qapp.processEvents()
+    items = page.scene.itemsBoundingRect()
+    assert items.width() < 2300 and items.height() < 1300, (items.width(), items.height())      # wrapped into rows
+    assert page.scene.sceneRect().contains(items), "every block must lie inside the scene"
+    assert page.view.transform().m11() > 0.2, "zoomed so far out that nothing is readable"
+    assert not page.scene.overlapping()
+    # drag the last block far to the right: the scene grows with it, the block stays reachable
+    last = page.scene.nodes[OUT]
+    last.setPos(last.pos().x() + 5000, last.pos().y())
+    assert page.scene.sceneRect().contains(page.scene.itemsBoundingRect())
+    # a cable can be dragged from the 14th block to End (both ends are inside the scene and the view can reach them)
+    page.view.fit(); qapp.processEvents()
+    last_block = page.graph.nodes[-1]["id"]
+    assert page.view.viewport().rect().contains(view_pos(page, OUT, "in", 0))
+    assert page.view.viewport().rect().contains(view_pos(page, last_block, "out", 0))

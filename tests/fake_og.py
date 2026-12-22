@@ -37,6 +37,10 @@ class FakeOg:
         self.load = None                         # (last, peak) cycles out of a budget of 1000, or None = no diagnostics
         self.captures = [None] * 10          # slot -> capture file bytes
         self._stage = None                   # (slot, length, bytearray)
+        self.fx_engine = 1                   # the recipe engine the fake firmware runs
+        self.fx_slots = [None] * 16          # slot -> recipe blob (protocol 10)
+        self._fx_stage = None
+        self.fx_usage = {}                   # slot -> positions of presets that use it
 
     def _block(self, block_id):
         o = model.BLOCK_START + model.BLOCK_SIZE * block_id
@@ -76,18 +80,92 @@ class FakeOg:
             return bytes([0])
         return bytes([1])
 
+    def _fx_slot(self, address, raw):
+        """User effect slot commands of protocol 10 (vendor_sysex_og_edit.c)."""
+        from gp100mods import fxbuilder as fx
+        def info(slot):
+            blob = self.fx_slots[slot]
+            if blob is None:
+                return bytes([0, slot, 0]) + bytes(2) + bytes([0, 0]) + bytes(13) + bytes([self.fx_engine])
+            try:
+                rec = fx.parse_blob(blob)
+                state, cost, name, ctl = 1, fx.cost_units(rec), rec["name"], len(rec["controls"])
+            except fx.RecipeError as e:
+                state, cost, name, ctl = (2 if "newer" in str(e) else 3), 1, "", 0
+            return bytes([0, slot, state]) + struct.pack("<H", len(blob)) + bytes([cost, ctl]) + name.encode().ljust(13, b"\0") + bytes([self.fx_engine])
+        if address == P.FXSLOT_LIST:
+            return bytes([1]) if len(raw) != 1 or raw[0] >= 16 else info(raw[0])
+        if address == P.FXSLOT_READ:
+            if len(raw) != 3 or raw[0] >= 16:
+                return bytes([1])
+            blob, off = self.fx_slots[raw[0]], struct.unpack("<H", raw[1:])[0]
+            head = info(raw[0])[:6]
+            return head + (blob[off:off + P.FXSLOT_PIECE] if blob else b"")
+        if address == P.FXSLOT_BEGIN:
+            if len(raw) != 3 or raw[0] >= 16 or not 16 <= struct.unpack("<H", raw[1:])[0] <= 4096:
+                return bytes([1])
+            self._fx_stage = (raw[0], struct.unpack("<H", raw[1:])[0], bytearray())
+            return bytes([0])
+        if address == P.FXSLOT_DATA:
+            if self._fx_stage is None or len(raw) < 3 or struct.unpack("<H", raw[:2])[0] > len(self._fx_stage[2]):
+                return bytes([1])
+            off = struct.unpack("<H", raw[:2])[0]
+            self._fx_stage[2][off:off + len(raw) - 2] = raw[2:]
+            return bytes([0]) if len(self._fx_stage[2]) <= self._fx_stage[1] else bytes([1])
+        if address == P.FXSLOT_COMMIT:
+            if self._fx_stage is None or raw != bytes([self._fx_stage[0]]) or len(self._fx_stage[2]) != self._fx_stage[1]:
+                return bytes([1])
+            try:
+                fx.parse_blob(bytes(self._fx_stage[2]))
+            except fx.RecipeError:
+                return bytes([4])
+            self.fx_slots[raw[0]] = bytes(self._fx_stage[2])
+            return bytes([0])
+        if address == P.FXSLOT_USAGE:
+            return bytes([1]) if len(raw) != 1 or raw[0] >= 16 else bytes([0, len(self.fx_usage.get(raw[0], []))] + self.fx_usage.get(raw[0], []))
+        if address == P.FXSLOT_DELETE:
+            if len(raw) != 1 or raw[0] >= 16:
+                return bytes([1])
+            self.fx_slots[raw[0]] = None
+            return bytes([0])
+        return bytes([1])
+
     # -- Valeton's user cab commands (vendor_sysex_cabinet.c): raw payloads, replies are raw too
     def _cab_setup(self):
         if not hasattr(self, "cab_records"):
             self.cab_records = [b"\xff" * P.CAB_RECORD for _ in range(P.CAB_SLOTS)]
             self.cab_stage, self.cab_next, self.cab_slot, self.cab_rejects = bytearray(), 0, 0, []
 
+    # -- memory dump (MEMORY_READ in app/user_data_transfer.c): like the sim, flash and SDRAM only, no TCM/OCRAM
+    def _memory_setup(self):
+        if not hasattr(self, "memory"):
+            flash = bytearray(b"\xff" * 0x800000)
+            flash[0x80000:0x80010] = bytes(range(16))                     # some data in a block
+            flash[0x6a9000:0x6a9004] = b"OGFX"                            # an effect slot
+            self.memory = {0x60000000: flash, 0x80000000: bytearray(0x2000000)}
+
+    def _memory_read(self, payload):
+        n = bytes(payload)
+        if len(n) != 8 or any(b > 15 for b in n):
+            return b"\x00"
+        address = int.from_bytes(bytes(n[i] << 4 | n[i + 1] for i in range(0, 8, 2)), "little")
+        for base, mem in self.memory.items():
+            if base <= address and address + 128 <= base + len(mem) and address % 128 == 0:
+                at = address - base
+                if address % 4096 == 0 and len(set(mem[at:at + 4096])) == 1:
+                    return b"\x05" + n + bytes([mem[at] >> 4, mem[at] & 15])
+                return b"\x01" + n + b"".join(bytes([b >> 4, b & 15]) for b in mem[at:at + 128])
+        return b"\x00"
+
     def raw_exchange(self, address, cls, payload, reply=True):
         import zlib
         self._cab_setup()
+        self._memory_setup()
         self.calls.append((address, cls, bytes(payload)))
         if any(b > 0x7F for b in payload):
             raise AssertionError("a SysEx payload byte above 0x7F")
+        if address == 0x12002106 and cls == 0x12:
+            return self._memory_read(payload)
         if address == P.CAB_DATA and cls == P.READ:
             if len(payload) != 1 or payload[0] >= P.CAB_SLOTS:
                 return b""
@@ -125,6 +203,8 @@ class FakeOg:
         self.calls.append((address, cls, bytes(raw)))
         if P.CAPTURE_LIST <= address <= P.CAPTURE_DELETE:
             return self._capture(address, raw)
+        if P.FXSLOT_LIST <= address <= P.FXSLOT_USAGE and self.protocol >= P.FX_SLOT_PROTOCOL:
+            return self._fx_slot(address, raw)
         if address == P.HELLO:
             hello = bytes([0, self.protocol, 8, 96, 9]) + struct.pack("<H", model.RECORD_BYTES)
             if self.protocol >= P.SAVED_LIMITS_PROTOCOL:
@@ -324,3 +404,11 @@ class FakeOg:
 
     def connector(self):
         return P.Client(self), lambda: None
+
+
+CURRENT = None
+
+
+def connect_current():
+    """GP100_EDITOR_CONNECTOR="tests.fake_og:connect_current": a whole app window talks to fake_og.CURRENT."""
+    return CURRENT.connector()
