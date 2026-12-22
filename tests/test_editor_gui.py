@@ -1113,3 +1113,100 @@ def test_discard_cancels_pending_edits(page, qapp, boxes):
     assert not page.pending and not page.fields_timer.isActive()
     assert wait_for(lambda: not page.modified, qapp)
     assert page.level_spin.value() == 50 and page.knobs[0].value() == 99
+
+
+# ------------------------------------------------------------------------------------------------ deleting a preset
+def preset_menu(page, row, choose=None):
+    """Right-click a row of the preset list. `choose` = the start of the entry to click; returns {text: enabled}."""
+    menu = editor_page.QMenu(page)
+    page._fill_preset_menu(menu, page.preset_list.item(row))
+    seen = {a.text(): a.isEnabled() for a in menu.actions() if a.text()}
+    if choose:
+        next(a for a in menu.actions() if a.text().startswith(choose)).trigger()
+    return seen
+
+
+def test_delete_another_preset_keeps_the_playing_one(page, qapp, boxes):
+    fake = page.fake
+    fake.stored[2] = make_record("LEAD", [(2, page.cat.effects(2)[0].id, True, {0: 50})])
+    page._refresh_current()
+    assert wait_for(lambda: page.names[2] == "LEAD", qapp)
+    other = [bytes(r) for i, r in enumerate(fake.stored) if i != 2]
+    boxes.click = "Delete"
+    menu = preset_menu(page, 2, "Delete")
+    assert menu["Delete \u201cLEAD\u201d\u2026"] and "Hide empty slots" in menu
+    assert "LEAD" in boxes.texts[0] and "03" in boxes.texts[0] and "not saved" not in boxes.texts[0]
+    assert wait_for(lambda: "Deleted" in page.message.text(), qapp)
+    left = model.parse_record(fake.stored[2], page.cat)
+    assert (left.name, left.blocks, left.expression, left.level, left.tempo) == ("Empty", [], None, 50, 120)
+    assert [bytes(r) for i, r in enumerate(fake.stored) if i != 2] == other              # nothing else was written
+    assert fake.position == page.position == 0 and page.patch.name == "WAH" and not page.modified
+    page.hide_empty.setChecked(True)                                                    # the slot counts as empty now
+    assert page.preset_list.isRowHidden(2) and page.preset_list.item(2).text().endswith("Empty")
+    assert not preset_menu(page, 2)["Delete \u201cEmpty\u201d\u2026"]
+
+
+def test_delete_the_playing_preset_with_unsaved_edits(page, qapp, boxes):
+    page.knobs[0]._user_set(33)
+    assert wait_for(lambda: page.fake.modified, qapp)
+    boxes.click = "Delete"
+    preset_menu(page, 0, "Delete")
+    assert wait_for(lambda: "Deleted" in page.message.text(), qapp)
+    assert page.fake.position == page.position == 0 and page.patch.blocks == [] and page.patch.name == "Empty"
+    assert not page.fake.modified and model.parse_record(page.fake.stored[0], page.cat).blocks == []
+
+
+def test_delete_asks_first_and_warns_about_the_playing_preset(page, qapp, boxes):
+    page.fake.stored[2] = make_record("LEAD", [])
+    page._refresh_current()
+    assert wait_for(lambda: page.names[2] == "LEAD", qapp)
+    page.knobs[0]._user_set(33)
+    assert wait_for(lambda: page.fake.modified, qapp)
+    before = [bytes(r) for r in page.fake.stored]
+    preset_menu(page, 2, "Delete")                                         # nobody clicks Delete: Cancel
+    wait_for(lambda: False, qapp, 200)
+    assert "Preset 01, which plays now, has changes that are not saved" in boxes.texts[0]
+    assert [bytes(r) for r in page.fake.stored] == before and page.fake.modified and page.fake.position == 0
+
+
+def test_delete_leaves_a_slot_alone_that_changed_on_the_pedal(page, qapp, boxes):
+    page.fake.stored[2] = make_record("LEAD", [])
+    page._refresh_current()
+    assert wait_for(lambda: page.names[2] == "LEAD", qapp)
+    page.fake.stored[2] = make_record("SOLO", [])                                       # reordered on the pedal
+    boxes.click = "Delete"
+    preset_menu(page, 2, "Delete")
+    assert wait_for(lambda: "another preset" in page.message.text(), qapp)
+    assert page.fake.stored[2] == make_record("SOLO", []) and page.names[2] == "SOLO" and page.fake.position == 0
+
+
+def test_a_footswitch_during_the_delete_empties_nothing(page):
+    """The pedal switches to another preset after RECALL: that one must stay as it is, also in the working copy."""
+    from gp100mods.editor import protocol as P
+    fake = page.fake
+    fake.stored[1], fake.stored[2] = make_record("CLEAN", []), make_record("LEAD", [])
+    before, exchange = [bytes(r) for r in fake.stored], fake.exchange
+
+    def stepped_on(address, cls, raw):
+        answer = exchange(address, cls, raw)
+        if address == P.RECALL and raw == bytes([2]):
+            exchange(P.RECALL, cls, bytes([1]))
+        return answer
+    fake.exchange = stepped_on
+    with pytest.raises(P.PedalError, match="switched to another preset"):
+        P.Client(fake).clear_preset(2)
+    assert [bytes(r) for r in fake.stored] == before and not fake.modified and bytes(fake.record) == before[1]
+
+
+def test_a_right_click_does_not_load_the_preset(page, qapp):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    asked = []
+    page.preset_list.customContextMenuRequested.disconnect()
+    page.preset_list.customContextMenuRequested.connect(asked.append)
+    lst = page.preset_list
+    at = lst.viewport().mapTo(page.window(), lst.visualItemRect(lst.item(3)).center())
+    QTest.mouseClick(page.window().windowHandle(), Qt.RightButton, Qt.NoModifier, QPoint(at))
+    wait_for(lambda: False, qapp, 200)
+    assert asked and lst.itemAt(asked[0]) is lst.item(3)                                 # the menu opens for that row
+    assert page.position == page.fake.position == lst.currentRow() == 0                  # and the preset that plays stays

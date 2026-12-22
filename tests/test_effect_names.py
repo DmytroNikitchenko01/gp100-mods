@@ -117,6 +117,14 @@ def test_a_search_looks_everywhere_and_goes_back(qapp, cat):
     assert not shown(d) and "no such thing" in d.nothing.text() and not d.nothing.isHidden() and not d.add_btn.isEnabled()
 
 
+def test_groups_follow_a_usual_chain(qapp, cat):
+    d = AddEffectDialog(cat)
+    names = [d.groups.item(i).data(Qt.UserRole) for i in range(d.groups.count())]
+    assert names == [ALL, "Favorites", "Dynamics", "Wah", "Pitch", "Drive", "Amp", "Cabinet", "Tone", "Modulation", "Delay", "Reverb",
+                     "OpenGP100"]
+    assert {t for t, _ in cat.shelves()} == set(cat.CHAIN_ORDER)      # a new group of the pedal needs its place
+
+
 def test_order(qapp, cat):
     d = AddEffectDialog(cat)
     first = d.cat._by_index[tuple(d.effects.item(0).data(Qt.UserRole))]

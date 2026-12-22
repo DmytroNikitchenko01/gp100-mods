@@ -40,6 +40,7 @@ PROTOCOL_VERSION = 12         # the newest this app speaks; the pedal may answer
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ output settings), 11 (+ tuner) or 12 (+ up to 32 effects)
 NAME_BYTES, NAMES_MAX = 12, 8
+SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
 JACKS, PHONES = 0, 1
 OUT_NO_CAB_LEFT, OUT_NO_CAB_RIGHT, OUT_LEFT, OUT_RIGHT, OUT_BALANCE, OUT_VOLUME = range(6)      # the balance is in half decibels
@@ -57,7 +58,9 @@ CAB_SLOTS, CAB_RECORD, CAB_CHUNKS, CAB_CHUNK_NIBBLES = 20, 0x1020, 295, 28
 
 STATUS_TEXT = {10: "the pedal did not accept the impulse response (try again)", 1: "bad request", 2: "this preset is not a native OpenGP100 patch", 3: "no such block",
                4: "no such parameter or bad value", 5: "the pedal does not have enough processing power for that effect in this preset. Remove or change another effect first (the limit is lower while your computer plays audio through the pedal)",
-               9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "there is no room for another effect in this preset", 8: "the pedal refused it"}
+               9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "there is no room for another effect in this preset", 8: "the pedal refused it",
+               SWITCHED: "it switched to another preset in the meantime. Nothing was changed", NOT_STORED: "it did not store the preset",
+               SLOT_CHANGED: "this slot holds another preset now. Nothing was changed"}
 
 
 def note_name(index: int) -> tuple[str, int]:
@@ -297,6 +300,25 @@ class Client:
     def recall(self, position: int):
         """Load a stored preset; with the current position this discards unsaved edits."""
         self._call(RECALL, WRITE, [position])
+
+    def clear_preset(self, slot: int):
+        """Store an empty preset in this slot, in place of everything it held; the slot becomes the current one. The pedal has no
+        command that erases a slot, so this writes what it makes for one that was never used: no effects, level 50, 120 BPM."""
+        self.recall(slot)
+        try:
+            self.new_patch()
+            self.set_fields(model.EMPTY_NAME, 50, 120)
+            if self.status()["position"] != slot:      # a footswitch in the meantime: the preset it chose must not be emptied
+                raise PedalError(SWITCHED)
+            self.save()
+            for _ in range(40):                        # the pedal writes its flash after answering
+                time.sleep(0.05)
+                if not self.status()["modified"]:
+                    return
+            raise PedalError(NOT_STORED)
+        except PedalError:
+            self.recall(self.status()["position"])     # as it is stored: nothing half empty stays in the working copy
+            raise
 
     # -- NAM captures (protocol 6)
     def capture_info(self, slot: int):

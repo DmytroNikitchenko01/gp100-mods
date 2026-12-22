@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 
 RECORD_BYTES = 0x30E
+EMPTY_NAME = "Empty"                # what the pedal calls a slot nobody has used, and what a deleted preset leaves behind
 NATIVE_MAGIC_AT = 0x308
 PARAMS_PER_BLOCK = 15
 
@@ -27,6 +28,11 @@ UNKNOWN_ALGORITHM = 0xFFFFFFFF      # stored by a later firmware with a group th
 
 # what switches a block on and off: bits for the two footswitches, or (only for the expression pedal's block) its toe switch
 FS_NONE, FS_MINUS, FS_PLUS, FS_BOTH, FS_TOE = 0, 1, 2, 3, 4
+
+
+def is_empty_name(name: str) -> bool:
+    """Does a slot with this name look unused? The pedal sends "" for a slot without a stored preset."""
+    return name in ("", EMPTY_NAME)
 
 
 @dataclass(frozen=True)
@@ -148,11 +154,16 @@ class Catalog:
         titles = [title for title, members in self.shelves() if effect in members]
         return next((t for t in titles if t != "OpenGP100"), titles[0] if titles else self.families[effect.family])
 
+    # The groups as the signal usually runs through them. OpenGP100 is no stage of a chain, so it comes last.
+    CHAIN_ORDER = ("Dynamics", "Wah", "Pitch", "Drive", "Amp", "Cabinet", "Tone", "Modulation", "Delay", "Reverb", "OpenGP100")
+
     def shelves(self) -> list:
-        """[(title, [Effect])]: the groups of the pedal's own effect list, in its order."""
+        """[(title, [Effect])]: the groups of the pedal's own effect list, in the order of a usual chain (a group this app does not
+        know comes at the end)."""
         titles = {"OG100": "OpenGP100", "AMP": "Amp", "Cab": "Cabinet"}
-        return [(titles.get(name, name), [self._by_index[m] for m in members if m in self._by_index])
-                for name, members in self.groups]
+        place = {title: i for i, title in enumerate(self.CHAIN_ORDER)}
+        return sorted(((titles.get(name, name), [self._by_index[m] for m in members if m in self._by_index])
+                       for name, members in self.groups), key=lambda shelf: place.get(shelf[0], len(place)))
 
     def by_id(self, family: int, algorithm_id: int) -> Effect | None:
         return self._by_id.get((family, algorithm_id))

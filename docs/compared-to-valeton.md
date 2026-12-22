@@ -128,6 +128,8 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Pedal power | what each effect uses, what the chain uses, and a live graph of the load | 0.5.0 |
 | Find an effect | search by the real name, the brand or Valeton's old name; filter by group and by what still fits; sort by name or power | 0.11.0 |
 | Long presets | the chain scrolls, and says why nothing more fits | 0.11.0 |
+| Groups in the order of a chain | the effect list goes from Dynamics to Reverb as the signal usually does | 0.12.0 |
+| Delete a preset | right click on it; the preset that plays goes on playing | 0.12.0 |
 | Follows the pedal | a knob, name or preset changed on the pedal shows up within a second | 0.8.0 |
 | Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |
 | Output window | everything for jacks and headphones, Global EQ included | 0.9.0 |

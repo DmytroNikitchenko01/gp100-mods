@@ -68,6 +68,7 @@ class EditorWorker(QObject):
     blockRemoved = Signal(int)            # block id
     saved = Signal()
     savedAs = Signal(int, str)
+    presetDeleted = Signal(int, str)      # slot, the name it had
     capturesLoaded = Signal(object)       # list of 10: {"name", "length", "crc"} or None for an empty slot
     captureStage = Signal(str, int, int)  # what is going on ("Converting", "Sending", ...), sent bytes, total (0 = unknown)
     cabsLoaded = Signal(object)           # list of 20: {"name", ...} or None for an empty user cab slot
@@ -275,6 +276,25 @@ class EditorWorker(QObject):
             self.namesLoaded.emit(self.client.names(0, 99))
             self.savedAs.emit(slot, name)
         self._run(go)
+
+    @Slot(int, int, str)
+    def delete_preset(self, back, slot, expected):
+        """Empty a slot for good and go on with preset `back`, which plays now. `expected`: the name the user has confirmed."""
+        def go():
+            if slot != back:
+                actual = self.client.names(slot, 1)[0]
+                if actual != expected:                         # reordered or saved on the pedal since
+                    self.slotNameLoaded.emit(slot, actual)
+                    raise protocol.PedalError(protocol.SLOT_CHANGED)
+            try:
+                self.client.clear_preset(slot)
+            finally:
+                if self.client.status()["position"] == slot != back:
+                    self.client.recall(back)
+            if slot != back:
+                self.slotNameLoaded.emit(slot, self.client.names(slot, 1)[0])
+        if self._edit(go, back):
+            self.presetDeleted.emit(slot, expected)
 
     @Slot()
     def poll_state(self):

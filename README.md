@@ -97,6 +97,7 @@ Connect the pedal by USB and open the **Editor** tab. The pedal must run the Ope
 
 * Pick a preset from the list, then change its name, level and tempo.
 * **Find a preset** above the list filters it by name or number; a right click on the list hides the empty slots.
+* **Delete a preset** with a right click on it: its effects, settings and name go, and the slot is empty. It asks first; there is no undo.
 * Click an effect to turn its knobs and switches or swap it for another one (**Browse all...** opens the big list). The switch on its tile bypasses it.
 * Add effects until the pedal's power is used up (at most 32), remove them, and drag them to reorder the chain.
 * The effect list searches every name an effect has: the device, its maker and Valeton's old name. It sorts by group, name or power, can hide

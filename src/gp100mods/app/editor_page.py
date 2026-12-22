@@ -46,6 +46,7 @@ class EditorPage(QWidget):
     _save = Signal()
     _saveAs = Signal(int, int, str, str)
     _recall = Signal(int)
+    _deletePreset = Signal(int, int, str)
     _insert = Signal(int, int, int, int)
     _remove = Signal(int, int)
     _restoreBlock = Signal(int, int, object, object)
@@ -118,6 +119,7 @@ class EditorPage(QWidget):
                           (self._refresh, self.worker.refresh), (self._setParams, self.worker.set_params),
                           (self._setEnabled, self.worker.set_enabled), (self._replace, self.worker.replace_block),
                           (self._save, self.worker.save), (self._saveAs, self.worker.save_as), (self._recall, self.worker.recall),
+                          (self._deletePreset, self.worker.delete_preset),
                           (self._insert, self.worker.insert_block), (self._remove, self.worker.remove_block),
                           (self._restoreBlock, self.worker.restore_block), (self._stop, self.worker.stop),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
@@ -149,6 +151,7 @@ class EditorPage(QWidget):
         w.failed.connect(self._on_failed)
         w.saved.connect(self._on_saved)                      # methods, not lambdas: a lambda would run in the worker's thread
         w.savedAs.connect(self._on_saved_as)
+        w.presetDeleted.connect(self._on_preset_deleted)
         self.thread.start()
         QApplication.instance().aboutToQuit.connect(self.shutdown)
         self.timer = QTimer(self)
@@ -288,7 +291,8 @@ class EditorPage(QWidget):
         self.preset_list = QListWidget()
         self.preset_list.setAccessibleName("Presets")
         self.preset_list.currentItemChanged.connect(self._preset_clicked)
-        self.preset_list.setContextMenuPolicy(Qt.ActionsContextMenu)
+        self.preset_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.preset_list.customContextMenuRequested.connect(self._preset_menu)
         self.preset_list.addAction("Read everything from the pedal again (F5)", self._refresh_current)
         self.preset_search = QLineEdit()
         self.preset_search.setPlaceholderText("Find a preset")
@@ -343,6 +347,7 @@ class EditorPage(QWidget):
         bar.rangeChanged.connect(lambda low, high: bar.setEnabled(high > low))
         self.lower.setWidget(below)
         self.lower.viewport().installEventFilter(self)
+        self.preset_list.viewport().installEventFilter(self)
         self.power = PowerCard()                             # what the chain uses of the pedal's power, between chain and knobs
         self.power.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         under.addWidget(self.power)
@@ -502,6 +507,8 @@ class EditorPage(QWidget):
     def eventFilter(self, watched, e):
         if e.type() == QEvent.Resize and watched is self.lower.viewport():
             self.exp_row.set_tall(e.size().height() >= HIGH_WINDOW)
+        elif e.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) and watched is self.preset_list.viewport():
+            return e.button() == Qt.RightButton             # it opens the menu; without this it would also load the preset
         return super().eventFilter(watched, e)
 
     def shutdown(self):
@@ -909,6 +916,9 @@ class EditorPage(QWidget):
         self._say(f"Saved a copy as \u201c{name}\u201d in slot {slot + 1:02d}."
                   + (" This preset still has unsaved changes." if self.modified else ""))
 
+    def _on_preset_deleted(self, slot, name):
+        self._say(f"Deleted \u201c{name}\u201d. Slot {slot + 1:02d} is empty now." if name else f"Slot {slot + 1:02d} is empty now.")
+
     def _restore_selection(self):
         if 0 <= self.position < self.preset_list.count():
             self.preset_list.blockSignals(True)
@@ -932,7 +942,7 @@ class EditorPage(QWidget):
                 self.preset_list.addItem(item)
         for i, n in enumerate(self.names):
             name = self.patch.name if self.patch and i == self.position else n
-            empty = not name
+            empty = model.is_empty_name(name)
             self.preset_list.item(i).setText(f"{i + 1:02d}    {name or 'Empty'}")
             self.preset_list.item(i).setForeground(QColor("#4d5463" if empty else C["text"]))
         if 0 <= self.position < self.preset_list.count() and self.preset_list.currentRow() != self.position:
@@ -947,7 +957,8 @@ class EditorPage(QWidget):
         for i in range(self.preset_list.count()):
             name = (self.patch.name if self.patch and i == self.position else self.names[i]) if i < len(self.names) else ""
             text = f"{i + 1:02d} p{i + 1:02d} {name.lower()}"
-            hidden = not all(w in text for w in words) if words else self.hide_empty.isChecked() and not name and i != self.position
+            hidden = not all(w in text for w in words) if words else (self.hide_empty.isChecked() and model.is_empty_name(name)
+                                                                          and i != self.position)
             if self.preset_list.isRowHidden(i) != hidden:
                 self.preset_list.setRowHidden(i, hidden)
 
@@ -1346,7 +1357,7 @@ class EditorPage(QWidget):
             if i != source:
                 slots.addItem(f"{i + 1:02d}    {n or '(no name)'}", i)
         # the first slot without a name after this one is a good default: it is most likely empty
-        empties = [r for r in range(slots.count()) if not names[slots.itemData(r)]]
+        empties = [r for r in range(slots.count()) if model.is_empty_name(names[slots.itemData(r)])]
         later = [r for r in empties if slots.itemData(r) > source]
         if later or empties:
             slots.setCurrentIndex((later or empties)[0])
@@ -1373,6 +1384,50 @@ class EditorPage(QWidget):
         if ask.exec() != QMessageBox.Yes:
             return
         self._saveAs.emit(source, slot, text, names[slot])
+
+    DELETE_PROTOCOL = 3                      # an empty preset needs NEW_PATCH and SET_FIELDS
+
+    def _preset_menu(self, at):
+        """Right click on the list of presets."""
+        menu = QMenu(self)
+        self._fill_preset_menu(menu, self.preset_list.itemAt(at))
+        menu.exec(self.preset_list.viewport().mapToGlobal(at))
+
+    def _fill_preset_menu(self, menu, item):
+        if item is not None and self.names:
+            slot = item.data(Qt.UserRole)
+            name = self._preset_name(slot)
+            delete = menu.addAction(f"Delete \u201c{name}\u201d\u2026" if name else f"Delete preset {slot + 1:02d}\u2026",
+                                    lambda: self._delete_preset(slot))
+            used = not model.is_empty_name(name) or slot == self.position and (self.patch is None or bool(self.patch.blocks))
+            delete.setEnabled(self.connected_ok and self.protocol >= self.DELETE_PROTOCOL and used)
+            menu.addSeparator()
+        menu.addActions(self.preset_list.actions())
+
+    def _preset_name(self, slot) -> str:
+        return self.patch.name if self.patch and slot == self.position else self.names[slot]
+
+    def _delete_preset(self, slot):
+        """Empty a slot of the pedal: effects, knobs, footswitches, expression pedal, name. Another preset that plays goes on playing."""
+        name, playing = self._preset_name(slot), self.position
+        text = (f"Delete \u201c{name}\u201d from slot {slot + 1:02d}?" if name else f"Delete the preset in slot {slot + 1:02d}?") + (
+            "\n\nIts effects, settings and name are removed from the pedal, and the slot is empty afterwards. This cannot be undone.")
+        if slot != playing and self._has_changes():
+            text += f"\n\nPreset {playing + 1:02d}, which plays now, has changes that are not saved. They are lost too."
+        box = QMessageBox(QMessageBox.Warning, "Delete preset", text, QMessageBox.Cancel, self)
+        delete = box.addButton("Delete", QMessageBox.DestructiveRole)
+        box.setDefaultButton(QMessageBox.Cancel)
+        box.exec()
+        if box.clickedButton() is not delete:
+            return
+        if self.position != playing or self._preset_name(slot) != name:      # a footswitch, or a save on the pedal, meanwhile
+            self._say("The presets changed on the pedal in the meantime. Nothing was deleted.", bad=True)
+            return
+        self._forget_edits()
+        self._offer_undo(None)
+        self.redraw = True
+        self._say("Deleting\u2026")
+        self._deletePreset.emit(playing, slot, name)
 
     def _confirm_discard(self) -> bool:
         if not self._has_changes():
