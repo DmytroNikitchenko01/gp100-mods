@@ -98,6 +98,16 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 * Kit changes (`AGENTS.md`, `.agent-kit/`) are commits of their own, `Kit: ...`, on the branch you work on. A branch meant for
   a PR to the author starts from `upstream/main` and has none of them.
 
+## What is left, what is done
+
+* [`TODO.md`](TODO.md) holds every open idea and job. **When the human mentions an idea, also in passing, write it there at once**, in the same
+  session, whether or not you build it now. For people: a title and *Why*, what the player gets. For the one who builds it: *How*
+  (files, functions, approach, what can go wrong, "First find out" where it is open) and *Proof* (which test or bench). Look the files up,
+  do not guess them. Mark what needs the human's yes (❓) or ears and hands (🎧). Give it the next free number; numbers are never reused.
+* Before you start a job, read its entry, and correct the plan there when it turns out differently.
+* When it ships, delete the entry and add its line to [`docs/compared-to-valeton.md`](docs/compared-to-valeton.md) on the same branch: what a player
+  notices, the number with what it was measured against, the version.
+
 ## Learn from the last agent, teach the next one
 
 Before you finish, add to `.agent-kit/docs/recurring-mistakes.md` a mistake whose symptom pointed somewhere else, and to
