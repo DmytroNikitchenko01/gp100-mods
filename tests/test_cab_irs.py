@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from conftest import themed_app
 from fake_og import FakeOg
 from gp100mods.cab import convert
 from gp100mods.editor import protocol as P
@@ -180,7 +181,7 @@ def test_upload_fails_plainly_when_rejected(monkeypatch):
 # ---- dialog
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication([])
+    return themed_app()
 
 
 def wait_for(cond, qapp, ms=4000):

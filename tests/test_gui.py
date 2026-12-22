@@ -9,6 +9,7 @@ from PIL import Image                     # noqa: E402
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
 
+from conftest import themed_app  # noqa: E402
 from gp100mods import bundle, frmw, update_file as U, valeton  # noqa: E402
 from gp100mods.app import main as app_main  # noqa: E402
 from gp100mods.app.main import MainWindow  # noqa: E402
@@ -19,7 +20,7 @@ V21_FILE = os.environ.get("GP100_V21_FILE")
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication(sys.argv)
+    return themed_app()
 
 
 def wait(ms):
@@ -72,6 +73,7 @@ def make_gif(path, frames=3):
 def test_nothing_is_cut_off_at_the_smallest_window_size(window):
     from PySide6.QtWidgets import QScrollArea
     window.resize(window.minimumSize())
+    window.show()                                         # a window that was never shown has not laid out its pages
     for index in (0, 2):                                  # the two pages that scroll up and down, never sideways
         window.show_page(index)
         for mode in ("default", "custom"):

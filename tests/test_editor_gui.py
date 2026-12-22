@@ -7,6 +7,7 @@ import pytest
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
+from conftest import themed_app
 from fake_og import FakeOg, make_record
 from gp100mods.app import editor_page
 from gp100mods.app.editor_page import EditorPage
@@ -15,7 +16,7 @@ from gp100mods.editor import model
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication([])
+    return themed_app()
 
 
 def wait_for(cond, qapp, ms=4000):

@@ -8,6 +8,7 @@ import pytest
 pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
 
+from conftest import themed_app  # noqa: E402
 from fake_og import FakeOg  # noqa: E402
 from gp100mods import pedal  # noqa: E402
 from gp100mods.app.main import MainWindow  # noqa: E402
@@ -42,7 +43,7 @@ class LivePedal(FakePedal):
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication([])
+    return themed_app()
 
 
 def wait_for(cond, qapp, ms=15000):

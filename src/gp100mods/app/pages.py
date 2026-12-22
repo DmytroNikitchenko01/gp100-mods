@@ -171,8 +171,10 @@ class MediaCard(Card):
         self.colors.valueChanged.connect(lambda v: (self.colors_label.setText(str(v)), self.changed()))
         self.dither.toggled.connect(self.changed)
         self._mode_changed()
-        QTimer.singleShot(0, self.start_default)
-        QTimer.singleShot(0, self.start_encode)             # the file of last time, if there is one
+        start = QTimer(self, singleShot=True, interval=0)         # a child: when the window is closed at once, nothing starts
+        start.timeout.connect(self.start_default)
+        start.timeout.connect(self.start_encode)                  # the file of last time, if there is one
+        start.start()
 
     # ---- remembered from one start to the next (the OpenGP100 page)
     def _saved_controls(self):

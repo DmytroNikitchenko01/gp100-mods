@@ -2,6 +2,7 @@
 import os
 import struct
 import sys
+import tempfile
 from pathlib import Path
 
 import hashlib
@@ -149,6 +150,18 @@ def boxes(monkeypatch):
         for kind in ("information", "warning", "critical"):
             monkeypatch.setattr(QMessageBox, kind, staticmethod(seen.tell))
     return seen
+
+
+def themed_app():
+    """The application as the user sees it, with its own theme and font. The style and the font of the system have other sizes on every
+    system: without the theme the layout tests passed on Linux and failed on Windows."""
+    from PySide6.QtWidgets import QApplication
+    from gp100mods.app import theme
+    app = QApplication.instance() or QApplication([])
+    if not app.styleSheet():
+        app.theme_pictures = tempfile.TemporaryDirectory()      # lives as long as the application
+        theme.apply(app, Path(app.theme_pictures.name))
+    return app
 
 
 @pytest.fixture(autouse=True)

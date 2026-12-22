@@ -440,7 +440,7 @@ def test_nothing_is_cut_off_in_a_small_window(qapp):                            
             settle(qapp, 300)
             for tile in p.chain.tiles:
                 assert tile.switch.visibleRegion().boundingRect().size() == tile.switch.size()
-            for b in (p.captures_btn, p.cabs_btn, p.discard_btn, p.save_as_btn, p.save_btn):
+            for b in (p.captures_btn, p.cabs_btn, p.output_btn, p.discard_btn, p.save_as_btn, p.save_btn):
                 assert b.width() >= b.sizeHint().width(), b.text()
             bar = p.lower.verticalScrollBar()
             bar.setValue(bar.maximum())                    # everything below the chain can be scrolled into view

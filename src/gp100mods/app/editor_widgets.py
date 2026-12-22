@@ -760,7 +760,7 @@ class ExpressionBox(QFrame):
         self.setObjectName("expBox")
         self.setMinimumHeight(180)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(1, 10, 1, 8)
+        outer.setContentsMargins(0, 10, 0, 8)         # the border takes 2 of the 218 pixels, the two knobs the rest
         outer.setSpacing(2)
         self.text = QLabel()
         self.text.setProperty("role", "small")

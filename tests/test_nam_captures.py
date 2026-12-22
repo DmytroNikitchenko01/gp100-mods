@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import themed_app
 from gp100mods.editor import protocol as P
 from gp100mods.nam import convert
 
@@ -150,7 +151,7 @@ def test_captures_dialog_adds_and_removes(monkeypatch, tmp_path):
     from gp100mods.app.captures_dialog import CapturesDialog
     from gp100mods.app.editor_page import EditorPage
 
-    qapp = QApplication.instance() or QApplication([])
+    qapp = themed_app()
     fake = FakeOg()
     fake.protocol = 6
     page = EditorPage(connector=fake.connector)
@@ -188,7 +189,7 @@ def test_old_protocol_keeps_captures_off(qapp_page=None):
     from test_editor_gui import wait_for
     from gp100mods.app.editor_page import EditorPage
 
-    qapp = QApplication.instance() or QApplication([])
+    qapp = themed_app()
     fake = FakeOg()
     page = EditorPage(connector=fake.connector)
     page.show()

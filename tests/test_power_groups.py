@@ -3,6 +3,7 @@
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from conftest import themed_app
 from gp100mods.app.add_effect_dialog import OPENGP100, AddEffectDialog
 from gp100mods.app.power import PowerCard
 from gp100mods.editor import model
@@ -12,7 +13,7 @@ EXTRAS = {"STUDIO COMP", "LIMITTER", "OCTB", "BALLS", "ENVELOPE", "MUFF", "PSYCH
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication([])
+    return themed_app()
 
 
 @pytest.fixture(scope="module")
