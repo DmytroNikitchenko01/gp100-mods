@@ -46,7 +46,7 @@ def value(fake, block_id, slot):
 
 
 def test_shows_preset_chain_and_firmware_names(page):
-    assert page.patch.name == "WAH" and [b.effect.name for b in page.patch.blocks][0] == "Muff"
+    assert page.patch.name == "WAH" and [b.effect.name for b in page.patch.blocks][0] == "EHX Big Muff '74"
     assert page.name_edit.text() == "WAH" and page.slot_badge.text() == "P01" and not page.title.isVisible()
     assert list(page.knobs) == [0, 1, 2] and [k.name for k in page.knobs.values()] == ["Sustain", "Tone", "Volume"]
     assert page.names[0] == "WAH" and page.preset_list.count() == 99
@@ -74,8 +74,8 @@ def test_typed_value_and_clamp(page, qapp):
 def test_switch_and_effect_change(page, qapp):
     page.chain.tiles[0].switch.click()
     assert wait_for(lambda: page.fake.record[model.BLOCK_START + 1] & 1 == 0, qapp)
-    other = next(i for i in range(page.effect_combo.count()) if page.effect_combo.itemText(i) == "Fuzz Face") \
-        if any(page.effect_combo.itemText(i) == "Fuzz Face" for i in range(page.effect_combo.count())) else 0
+    other = next(i for i in range(page.effect_combo.count()) if page.effect_combo.itemText(i) == "Arbiter Fuzz Face") \
+        if any(page.effect_combo.itemText(i) == "Arbiter Fuzz Face" for i in range(page.effect_combo.count())) else 0
     page.effect_combo.setCurrentIndex(other); page.effect_combo.activated.emit(other)
     assert wait_for(lambda: page.patch.blocks[0].effect.index == page.effect_combo.itemData(other), qapp)
 
@@ -276,19 +276,19 @@ def test_plus_tile_click_opens_the_picker_and_adds(page, qapp, monkeypatch):
 
     def fake_exec(self):
         seen["groups"] = [self.groups.item(i).text() for i in range(self.groups.count())]
-        self.groups.setCurrentRow(1)
+        self.groups.setCurrentRow(2)
         self.effects.setCurrentRow(0)
         self._accept()
         return QDialog.Accepted
     monkeypatch.setattr(editor_page.AddEffectDialog, "exec", fake_exec)
     QTest.mouseClick(add, Qt.LeftButton, Qt.NoModifier, QPoint(30, 30))      # a real click, not a direct call
     assert wait_for(lambda: len(page.patch.blocks) == 3, qapp)
-    assert len(seen["groups"]) >= 5 and "Distortion" in seen["groups"][1]
+    assert len(seen["groups"]) >= 5 and "All effects" in seen["groups"][0]
 
 
 def test_a_full_chain_says_why_nothing_can_be_added(qapp):
     from gp100mods.app.editor_widgets import AddTile
-    p = page_with(qapp, [(1, "Muff", {})] * 7, size=(800, 600))
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})] * 7, size=(800, 600))
     try:
         shown = lambda: any(t.isVisible() for t in p.chain.findChildren(AddTile))
         assert p.chain_count.text() == "7 of 8 effects" and wait_for(shown, qapp)
@@ -303,7 +303,7 @@ def test_a_full_chain_says_why_nothing_can_be_added(qapp):
 
 def test_a_long_chain_scrolls_and_the_new_effect_is_in_view(qapp):
     from gp100mods.app.editor_widgets import AddTile, Tile
-    p = page_with(qapp, [(1, "Muff", {})] * 7, size=(800, 600), protocol=12)
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})] * 7, size=(800, 600), protocol=12)
     try:
         bar = p.chain_scroll.horizontalScrollBar()
         inside = lambda i: p.chain_scroll.viewport().rect().contains(
@@ -440,7 +440,7 @@ def scroll_wheel(widget):
 
 def test_switch_and_list_parameters(qapp):
     from gp100mods.app.editor_widgets import Knob, ListControl, SwitchControl
-    p = page_with(qapp, [(0, "Hammy", {})])
+    p = page_with(qapp, [(0, "DigiTech Whammy", {})])
     try:
         harmony, rng = control(p, "Harmony"), control(p, "Range")
         assert type(harmony) is SwitchControl and type(rng) is ListControl and type(control(p, "VOL")) is Knob
@@ -460,7 +460,7 @@ def test_switch_and_list_parameters(qapp):
 
 def test_two_named_values_are_two_buttons(qapp):
     from gp100mods.app.editor_widgets import ButtonsControl
-    p = page_with(qapp, [(0, "T-Wah", {})])
+    p = page_with(qapp, [(0, "Touch Wah", {})])
     try:
         mode = control(p, "Mode")
         assert type(mode) is ButtonsControl and mode.choices == ("Guitar", "Bass")
@@ -474,7 +474,7 @@ def test_two_named_values_are_two_buttons(qapp):
 
 def test_sync_switch_turns_time_into_note_values(qapp):
     from gp100mods.app.editor_widgets import Knob, ListControl
-    p = page_with(qapp, [(7, "Sweet", {"Time": 640})])
+    p = page_with(qapp, [(7, "Boss DM-2 Delay", {"Time": 640})])
     try:
         assert type(control(p, "Time")) is Knob and control(p, "Time").value() == 640
         click(control(p, "Sync"), 56, 47)
@@ -496,7 +496,7 @@ def test_sync_switch_turns_time_into_note_values(qapp):
 
 
 def test_a_synced_preset_is_shown_in_note_values(qapp):
-    p = page_with(qapp, [(7, "Sweet", {"Sync": 1, "Time": 5})])
+    p = page_with(qapp, [(7, "Boss DM-2 Delay", {"Sync": 1, "Time": 5})])
     try:
         assert control(p, "Time").text() == "1/4D"
     finally:
@@ -513,12 +513,12 @@ def test_every_effect_gets_controls_that_fit_its_ranges():
                 if param.sync_slot is not None:
                     selector = next(q for q in effect.params if q.slot == param.sync_slot)
                     assert selector.choices == ("Off", "On") and len(param.synced().choices) == 11
-    hammy = next(e for e in cat.effects(0) if e.name == "Hammy")
+    hammy = next(e for e in cat.effects(0) if e.name == "DigiTech Whammy")
     assert [bool(q.choices) for q in hammy.params] == [True, True, False, False]
 
 
 def test_a_full_chain_fits_and_switching_an_effect_off_keeps_the_scroll_position(qapp):
-    p = page_with(qapp, [(1, "Muff", {})] * 8, size=(800, 600))
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})] * 8, size=(800, 600))
     try:
         p.activateWindow()
         presets = p.preset_list.verticalScrollBar()
@@ -551,7 +551,7 @@ def test_without_a_pedal_only_the_connect_card_is_shown(qapp):
 
 @pytest.mark.parametrize("size", [(800, 600), (1400, 900)])
 def test_heel_and_toe_stay_inside_their_box(qapp, size):
-    p = page_with(qapp, [(1, "Muff", {})], size=size)
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})], size=size)
     try:
         block = p.patch.blocks[0]
         p._expression_toggled(block, block.effect.params[0], True)
@@ -565,7 +565,7 @@ def test_heel_and_toe_stay_inside_their_box(qapp, size):
 
 
 def test_three_knobs_stay_on_one_row_beside_the_expression_box_in_a_small_window(qapp):
-    p = page_with(qapp, [(1, "Muff", {})], size=(800, 600))      # about the room the page has in the smallest window
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})], size=(800, 600))      # about the room the page has in the smallest window
     try:
         block = p.patch.blocks[0]
         p._expression_toggled(block, block.effect.params[0], True)
@@ -625,7 +625,7 @@ def test_assigning_a_footswitch_shows_on_the_tile_and_under_the_chain(page, qapp
     choices["+  footswitch"].trigger()
     assert wait_for(lambda: page.patch.blocks[0].footswitch == model.FS_PLUS, qapp)
     assert page.chain.tiles[0].footswitch == model.FS_PLUS and page.fs_btn.text() == "Footswitch: + ▾"
-    assert "Muff" in page.fs_overview.text() and page.modified and page.save_btn.isEnabled()
+    assert "EHX Big Muff '74" in page.fs_overview.text() and page.modified and page.save_btn.isEnabled()
     page._set_footswitch(page.patch.blocks[1], model.FS_BOTH)
     assert wait_for(lambda: page.chain.tiles[1].footswitch == model.FS_BOTH, qapp)
     assert page.fs_overview.text().count(page.patch.blocks[1].effect.name) == 2      # listed under - and under +
@@ -648,7 +648,7 @@ def test_firmware_without_footswitch_editing_only_shows_them(qapp):
     try:
         p.show()
         assert wait_for(lambda: p.patch is not None and p.names, qapp)
-        assert p.chain.tiles[0].footswitch == model.FS_MINUS and "Muff" in p.fs_overview.text()
+        assert p.chain.tiles[0].footswitch == model.FS_MINUS and "EHX Big Muff '74" in p.fs_overview.text()
         assert not p.fs_btn.isEnabled() and "0.3.8" in p.message.text()
         sent = len(fake.calls)
         p._set_footswitch(p.patch.blocks[0], model.FS_PLUS)

@@ -24,7 +24,7 @@ class FakeOg:
 
     def __init__(self, presets=None):
         self.cat = model.catalog()
-        muff = next(e for e in self.cat.effects(1) if e.name == "Muff")
+        muff = next(e for e in self.cat.effects(1) if e.name == "EHX Big Muff '74")
         amp = self.cat.effects(2)[0]
         self.stored = presets or [make_record("WAH", [(1, muff.id, True, {0: 99, 1: 50, 2: 45}),
                                                       (2, amp.id, True, {0: 50, 1: 50, 2: 50})])] + [bytes(model.RECORD_BYTES)] * 98

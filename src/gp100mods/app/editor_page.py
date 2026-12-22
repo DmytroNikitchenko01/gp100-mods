@@ -6,7 +6,7 @@ import time
 from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QSize, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QColor, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
@@ -290,6 +290,18 @@ class EditorPage(QWidget):
         self.preset_list.currentItemChanged.connect(self._preset_clicked)
         self.preset_list.setContextMenuPolicy(Qt.ActionsContextMenu)
         self.preset_list.addAction("Read everything from the pedal again (F5)", self._refresh_current)
+        self.preset_search = QLineEdit()
+        self.preset_search.setPlaceholderText("Find a preset")
+        self.preset_search.setAccessibleName("Find a preset")
+        self.preset_search.setToolTip("Part of a name, or a number")
+        self.preset_search.setClearButtonEnabled(True)
+        self.preset_search.textChanged.connect(self._filter_presets)
+        presets.body.addWidget(self.preset_search)
+        self.hide_empty = QAction("Hide empty slots", self.preset_list)
+        self.hide_empty.setCheckable(True)
+        self.hide_empty.setChecked(str(app_settings().value("editor/hide_empty", "false")).lower() == "true")
+        self.hide_empty.toggled.connect(lambda on: (app_settings().setValue("editor/hide_empty", on), self._filter_presets()))
+        self.preset_list.addAction(self.hide_empty)
         presets.body.addWidget(self.preset_list)
         body.addWidget(presets)
 
@@ -347,15 +359,28 @@ class EditorPage(QWidget):
         head_col = QVBoxLayout()
         head_col.setSpacing(4)
         self.effect_title = label("", role="caps", wrap=False)
-        head_col.addWidget(self.effect_title)
+        self.browse_btn = QPushButton("Browse all...")
+        self.browse_btn.setProperty("link", True)
+        self.browse_btn.setToolTip("Change this effect for any other one: search by name, see what still fits")
+        self.browse_btn.clicked.connect(self._browse_effects)
+        title_row = QHBoxLayout()
+        title_row.addWidget(self.effect_title, 1)
+        title_row.addWidget(self.browse_btn)
+        head_col.addLayout(title_row)
         self.effect_combo = NoWheelComboBox()
         self.effect_combo.setObjectName("effectTitle")
         self.effect_combo.setIconSize(QSize(30, 28))
         self.effect_combo.setMinimumWidth(230)
+        self.effect_combo.setMaximumWidth(330)              # the longest name; a small window has less room
+        self.effect_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.effect_combo.activated.connect(self._effect_chosen)
         head_col.addWidget(self.effect_combo)
-        top.addLayout(head_col)
-        top.addStretch(1)
+        head = QWidget()
+        head.setMaximumWidth(330)
+        head_col.setContentsMargins(0, 0, 0, 0)
+        head.setLayout(head_col)
+        top.addWidget(head, 1)
+        top.addStretch()
         self.fs_btn = QPushButton("Footswitch ▾")
         self.fs_btn.setToolTip("Choose which footswitch switches this effect on and off (in the pedal's STOMP mode)")
         self.fs_btn.clicked.connect(self._footswitch_button)
@@ -913,6 +938,18 @@ class EditorPage(QWidget):
         if 0 <= self.position < self.preset_list.count() and self.preset_list.currentRow() != self.position:
             self.preset_list.setCurrentRow(self.position)   # scrolls to it: only when the preset really changed
         self.preset_list.blockSignals(False)
+        self._filter_presets()
+
+    def _filter_presets(self, _text=None):
+        """Hide the rows the search does not mean, and empty slots if the list's menu says so. The preset that plays stays, unless
+        a search is on."""
+        words = self.preset_search.text().lower().split()
+        for i in range(self.preset_list.count()):
+            name = (self.patch.name if self.patch and i == self.position else self.names[i]) if i < len(self.names) else ""
+            text = f"{i + 1:02d} p{i + 1:02d} {name.lower()}"
+            hidden = not all(w in text for w in words) if words else self.hide_empty.isChecked() and not name and i != self.position
+            if self.preset_list.isRowHidden(i) != hidden:
+                self.preset_list.setRowHidden(i, hidden)
 
     def _on_patch(self, record, status, inserted=None):
         selected_id = None
@@ -997,10 +1034,14 @@ class EditorPage(QWidget):
         self.power.set_chain(self.patch.blocks, self.cat)
         exp = self.patch.expression
         for i, b in enumerate(self.patch.blocks):
-            family = self.cat.families[b.family] if b.family < len(self.cat.families) else "?"
             pic = effect_icons.pixmap(b.family, b.effect.index if b.effect else None, 2)
+            family = self.cat.group(b.effect) if b.effect else self.cat.families[b.family] if b.family < len(self.cat.families) else "?"
             tile = Tile(family, self.cat.label(b.effect) if b.effect else "Unknown", b.enabled, i == self.selected, pic, i,
                         exp=bool(exp and exp.block_id == b.id), color=family_color(b.family), footswitch=b.footswitch)
+            about = self.cat.about(b.effect) if b.effect else ""
+            if about:
+                first, _, rest = tile.toolTip().partition("\n")
+                tile.setToolTip(f"{first}\n{about}\n{rest}")
             tile.clicked.connect(lambda i=i: self._select(i))
             tile.toggled.connect(lambda on, b=b: self._toggle(b, on))
             tile.contextRequested.connect(lambda pos, i=i: self._tile_menu(i, pos))
@@ -1128,16 +1169,22 @@ class EditorPage(QWidget):
         self.effect_combo.blockSignals(True)
         self.effect_combo.clear()
         if block is None:
-            self.effect_title.setText("This preset has no effects yet: use the + button above")
+            self.browse_btn.hide()
+            self.effect_title.setText("No effects yet: use the + button above")
             self.effect_combo.blockSignals(False)
             return
+        self.browse_btn.show()
         fam = self.cat.families[block.family]
         own = block.effect is not None and any((block.family, block.effect.index) == (e.family, e.index) for e in self.cat.og_effects())
-        self.effect_title.setText("OPENGP100" if own else fam.upper())       # OpenGP100's own effects are not a stock family
+        group = self.cat.group(block.effect) if block.effect else fam
+        self.effect_title.setText(("OpenGP100" if own else group).upper())   # OpenGP100's own effects have a group of their own
         self.effect_title.setStyleSheet(f"color:{family_color(block.family)}")
-        effects = self.cat.effects(block.family)
-        for e in effects:
+        effects = [e for e in self.cat.effects(block.family) if self.cat.listed(e) or e == block.effect]
+        effects.sort(key=lambda e: (e.name.startswith("User "), self.cat.label(e).lower() if not e.name.startswith("User ") else e.name))
+        for row, e in enumerate(effects):
             self.effect_combo.addItem(effect_icons.icon(block.family, e.index), self.cat.label(e), e.index)
+            self.effect_combo.setItemData(row, self.cat.about(e), Qt.ToolTipRole)
+        self.effect_combo.setToolTip(self.cat.about(block.effect) if block.effect else "")
         if block.effect:
             self.effect_combo.setCurrentIndex(next(i for i, e in enumerate(effects) if e.index == block.effect.index))
         else:
@@ -1256,10 +1303,28 @@ class EditorPage(QWidget):
     def _effect_chosen(self, row):
         block = self.patch.blocks[self.selected]
         algorithm = self.effect_combo.itemData(row)
-        if block.effect and algorithm == block.effect.index:
+        self._replace_effect(block, block.family, algorithm)
+
+    def _replace_effect(self, block, family, algorithm):
+        if block.effect and (family, algorithm) == (block.effect.family, block.effect.index):
             return
         self._finish_edits()
-        self._replace.emit(self.position, block.id, block.family, algorithm)
+        self._replace.emit(self.position, block.id, family, algorithm)
+
+    def _browse_effects(self):
+        """The big effect list, to change the selected effect for any other one."""
+        block = self.patch.blocks[self.selected] if self.patch and self.patch.blocks else None
+        if block is None:
+            return
+        preset = self.position
+        others = [b.effect for b in self.patch.blocks if b.id != block.id]
+        dialog = AddEffectDialog(self.cat, self, f"The new effect takes position {self.selected + 1}.", others, block.effect)
+        if dialog.exec() == QDialog.Accepted and dialog.choice:
+            now = next((b for b in self.patch.blocks if b.id == block.id), None) if self.patch else None
+            if self.position != preset or now is None or now.algorithm_id != block.algorithm_id:   # changed on the pedal meanwhile
+                self._say("The preset changed on the pedal in the meantime. Nothing was changed here.", bad=True)
+                return
+            self._replace_effect(now, *dialog.choice)
 
     SAVE_AS_PROTOCOL = 5
 
@@ -1355,7 +1420,8 @@ class EditorPage(QWidget):
         if not self._need_chain():
             return
         preset = self.position
-        dialog = AddEffectDialog(self.cat, self, f"It goes in position {position + 1} of {len(self.patch.blocks) + 1}.")
+        dialog = AddEffectDialog(self.cat, self, f"It goes in position {position + 1} of {len(self.patch.blocks) + 1}.",
+                                 [b.effect for b in self.patch.blocks])
         if dialog.exec() == QDialog.Accepted and dialog.choice:
             if self.position != preset or self.patch is None:             # a footswitch, while the dialog was open
                 self._say("The pedal switched to another preset. Nothing was added.", bad=True)

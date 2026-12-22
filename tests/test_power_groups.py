@@ -4,11 +4,11 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from conftest import themed_app
-from gp100mods.app.add_effect_dialog import OPENGP100, AddEffectDialog
+from gp100mods.app.add_effect_dialog import AddEffectDialog
 from gp100mods.app.power import PowerCard
 from gp100mods.editor import model
 
-EXTRAS = {"STUDIO COMP", "LIMITTER", "OCTB", "BALLS", "ENVELOPE", "MUFF", "PSYCHE", "C-WAH2", "ROTARY"}
+EXTRAS = {"Studio Comp", "Limiter", "Analog Octaver", "EHX Bassballs", "MXR M82 Envelope", "EHX Big Muff '74", "Psyche", "Vocal Wah", "Rotary Speaker"}
 
 
 @pytest.fixture(scope="module")
@@ -24,15 +24,15 @@ def cat():
 def test_group_is_the_pedals_group(cat):
     og = cat.og_effects()
     assert [n for n, _ in cat.groups].count("OG100") == 1
-    assert {e.name.upper() for e in og} == EXTRAS | {"NAM"} and len(og) == 10
+    assert {e.name for e in og} == EXTRAS | {"NAM"} and len(og) == 10
 
 
 def test_nam_only_in_opengp100_extras_also_elsewhere(cat):
     others = {m for name, members in cat.groups if name != "OG100" for m in members}
     for e in cat.og_effects():
-        assert ((e.family, e.index) in others) == (e.name.upper() in EXTRAS), e.name
+        assert ((e.family, e.index) in others) == (e.name in EXTRAS), e.name
     assert "NAM" not in [e.name for e in cat.family_effects(0)]
-    assert EXTRAS & {e.name.upper() for e in cat.family_effects(0)}          # the Pre FX extras stay there
+    assert EXTRAS & {e.name for e in cat.family_effects(0)}          # the Pre FX extras stay there
 
 
 def test_costs_and_budget(cat):
@@ -51,9 +51,8 @@ def test_costs_and_budget(cat):
 def test_add_dialog_lists_opengp100(qapp, cat):
     d = AddEffectDialog(cat)
     texts = [d.groups.item(i).text() for i in range(d.groups.count())]
-    assert texts[-1] == "OpenGP100  (10)" and "Pre FX  (22)" in texts
-    d.groups.setCurrentRow(d.groups.count() - 1)
-    assert d.groups.currentItem().data(0x0100) == OPENGP100
+    assert "OpenGP100  (10)" in texts and "Drive  (21)" in texts
+    d.groups.setCurrentRow(texts.index("OpenGP100  (10)"))
     assert d.effects.count() == 10
     names = [d.effects.item(i).text() for i in range(10)]
     assert names == sorted(names, key=str.lower)                # the pedal lists them by name too

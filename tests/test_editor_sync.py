@@ -76,7 +76,7 @@ def open_page(qapp, pedal, size=(1000, 760)):                                   
 @pytest.fixture
 def page(qapp):                                                                                     # noqa: F811
     cat = model.catalog()
-    presets = [make_record("ONE", chain_of(cat, (1, "Muff"), (2, cat.effects(2)[0].name), (8, cat.effects(8)[0].name))),
+    presets = [make_record("ONE", chain_of(cat, (1, "EHX Big Muff '74"), (2, cat.effects(2)[0].name), (8, cat.effects(8)[0].name))),
                make_record("TWO", chain_of(cat, (2, cat.effects(2)[1].name)))] + [bytes(model.RECORD_BYTES)] * 97
     p = open_page(qapp, Pedal(presets))
     yield p
@@ -330,7 +330,7 @@ def test_letters_the_pedal_cannot_show_are_refused(page, qapp):                 
 
 
 def test_save_as_asks_when_a_slot_only_looks_empty(page, qapp, boxes, monkeypatch):                 # noqa: F811
-    page.fake.stored[1] = make_record("", chain_of(page.cat, (1, "Muff")))         # a preset without a name
+    page.fake.stored[1] = make_record("", chain_of(page.cat, (1, "EHX Big Muff '74")))         # a preset without a name
     page._refresh_current()
     assert wait_for(lambda: page.names[1] == "", qapp)
     monkeypatch.setattr(editor_page.QDialog, "exec", lambda dialog: editor_page.QDialog.Accepted)
@@ -351,7 +351,7 @@ def test_delete_removes_an_effect_only_from_the_chain(page, qapp):              
     assert page.fake.record[15] == 3
     page.chain.tiles[0].setFocus()
     QTest.keyClick(page.chain.tiles[0], Qt.Key_Delete)
-    assert wait_for(lambda: len(page.patch.blocks) == 2, qapp) and names(page)[0] != "Muff"
+    assert wait_for(lambda: len(page.patch.blocks) == 2, qapp) and names(page)[0] != "EHX Big Muff '74"
 
 
 @pytest.mark.parametrize("way", ["button", "keys"])
@@ -422,7 +422,7 @@ def test_the_chain_works_from_the_keyboard(page, qapp):                         
 
 
 def test_controls_have_names_for_screen_readers(page):
-    assert page.chain.tiles[0].accessibleName().endswith("Muff") and page.knobs[0].accessibleName()
+    assert page.chain.tiles[0].accessibleName().endswith("EHX Big Muff '74") and page.knobs[0].accessibleName()
     assert page.preset_list.accessibleName() and page.name_edit.accessibleName() and page.tempo_spin.accessibleName()
 
 
@@ -430,7 +430,7 @@ def test_controls_have_names_for_screen_readers(page):
 def test_nothing_is_cut_off_in_a_small_window(qapp):                                                # noqa: F811
     """1040x680 is a common size: the page itself then has about 800x620. The new smallest one is 1040x600."""
     cat = model.catalog()
-    blocks = [(1, "Muff", {})] + [(2, cat.effects(2)[0].name, {})]
+    blocks = [(1, "EHX Big Muff '74", {})] + [(2, cat.effects(2)[0].name, {})]
     for size in ((800, 620), (800, 540)):
         p = page_with(qapp, blocks, size=size)
         try:
@@ -466,7 +466,7 @@ def test_no_window_size_makes_the_scroll_bar_flicker(qapp, monkeypatch):        
         real(grid)
     cat = model.catalog()
     most = max((e for f in range(len(cat.families)) for e in cat.effects(f)), key=lambda e: len(e.params))
-    p = page_with(qapp, [(1, "Muff", {}), (most.family, most.name, {})], size=(1000, 700))
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {}), (most.family, most.name, {})], size=(1000, 700))
     try:
         monkeypatch.setattr(KnobGrid, "relayout", counted)
         for block in p.patch.blocks[::-1]:

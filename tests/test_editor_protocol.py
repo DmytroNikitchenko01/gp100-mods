@@ -131,7 +131,7 @@ def test_footswitch_assignment_and_the_toe_switch_rule():
 
 def test_sync_is_on_from_half_like_the_firmware():
     from gp100mods.editor import model
-    effect = next(e for e in model.catalog().effects(7) if e.name == "P-Echo")
+    effect = next(e for e in model.catalog().effects(7) if e.name == "Digital Delay")
     time = next(p for p in effect.params if p.name == "Time")
     for value, synced in ((0.0, False), (0.3, False), (0.5, True), (0.7, True), (1.0, True)):
         values = [0.0] * model.PARAMS_PER_BLOCK

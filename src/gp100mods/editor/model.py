@@ -1,5 +1,6 @@
 """What the Editor knows about a patch: the effect/parameter table (made from the firmware by
-firmware/opengp100/sources/tools/dump_effect_catalog.c) and a reader for the pedal's 782-byte preset record."""
+firmware/opengp100/sources/tools/dump_effect_catalog.c), what each effect is modelled on (data/effect_origins.json, from
+Valeton's manuals) and a reader for the pedal's 782-byte preset record."""
 from __future__ import annotations
 
 import json
@@ -64,6 +65,10 @@ class Effect:
     name: str
     params: tuple
     cost: int = 0        # what the pedal charges this effect against the chain's budget (see Catalog.cpu_budget)
+    short: str = ""      # its name in the pedal's chain
+    gear: str = ""       # the device it is modelled on, in full
+    described: bool = False     # that device is not named in Valeton's manual, only described
+    old_name: str = ""   # what it was called before 0.11.0: Valeton's name for Valeton's effects
 
 
 def _param(p: dict) -> Param:
@@ -74,8 +79,12 @@ def _param(p: dict) -> Param:
                  tuple(p.get("choices", ())), **extra)
 
 
+def _squeeze(text: str) -> str:
+    return "".join(c for c in text.lower() if c.isalnum())
+
+
 class Catalog:
-    def __init__(self, data: dict):
+    def __init__(self, data: dict, origins: dict | None = None):
         self.families = [f["name"] for f in data["families"]]
         self.cpu_budget = data.get("cpu_budget", 76)           # the pedal's limit for one chain, in the same units as Effect.cost
         self.cpu_budget_usb = data.get("cpu_budget_usb", self.cpu_budget)   # the lower limit while the computer streams audio
@@ -84,6 +93,7 @@ class Catalog:
         self.cpu_ref = self.cpu_budget     # 100 % in every percentage shown to people: the recommended limit, fixed even if the user lowers the limits
         self.groups = [(g["name"], [(e["family"], e["index"]) for e in g["effects"]]) for g in data.get("groups", [])]
         self._by_index, self._by_id = {}, {}
+        self._group_names = {}           # (family, index) -> the groups it is in, squeezed: "amp"
         self.cab_names = {}              # user cab slot (1-20) -> name stored on the pedal; see label()
         for f in data["families"]:
             first_user = None
@@ -95,15 +105,54 @@ class Catalog:
                     first_user = a["index"] if first_user is None else first_user
                     name = f"User {a['index'] - first_user + 1:02d}"
                 params = tuple(_param(p) for p in a["params"])
-                e = Effect(f["id"], a["index"], a["id"], name, params, a.get("cost", 0))
+                origin = (origins or {}).get(f"{f['id']}:{a['index']}", {})
+                e = Effect(f["id"], a["index"], a["id"], name, params, a.get("cost", 0), a.get("short") or name,
+                           origin.get("gear", ""), origin.get("described", False), origin.get("stock", ""))
                 self._by_index[(f["id"], a["index"])] = e
                 self._by_id[(f["id"], a["id"])] = e
+        for title, members in self.shelves():
+            for e in members:
+                self._group_names[(e.family, e.index)] = self._group_names.get((e.family, e.index), "") + " " + _squeeze(title)
 
     def label(self, effect) -> str:
         """What to show for an effect: a user cab slot shows the name of the impulse response stored in it."""
         if effect.family == 4 and effect.name.startswith("User "):
             return self.cab_names.get(int(effect.name[5:])) or effect.name
         return effect.name
+
+    def about(self, effect) -> str:
+        """One or two sentences: what the effect is modelled on, and its name before 0.11.0."""
+        text = []
+        if effect.described:
+            text.append(f"Modelled on: {effect.gear}, as far as Valeton's description tells.")
+        elif effect.gear:
+            text.append(f"Modelled on: {effect.gear}.")
+        if effect.old_name:
+            own = (effect.family, effect.index) in {(e.family, e.index) for e in self.og_effects()}
+            text.append(f"{'Its old name' if own else 'Valeton calls it'}: {effect.old_name}.")
+        return " ".join(text)
+
+    def matches(self, effect, query: str) -> bool:
+        """Every word of the query is in one of the effect's names, new or old, or starts the name of its group. Case, spaces and signs do not count: "ts 808",
+        "TS808" and "ts-808" are the same."""
+        names = [_squeeze(n) for n in (self.label(effect), effect.name, effect.short, effect.gear, effect.old_name)]
+        groups = self._group_names.get((effect.family, effect.index), "").split()
+        return all(any(word in n for n in names) or any(g.startswith(word) for g in groups) for word in map(_squeeze, query.split()))
+
+    def listed(self, effect) -> bool:
+        """Is it in one of the pedal's groups? Two boosters are in two families, and the groups have each of them once."""
+        return (effect.family, effect.index) in self._group_names
+
+    def group(self, effect) -> str:
+        """The title of the group an effect belongs to. OpenGP100's own effects are in two: this is the one named after what they do."""
+        titles = [title for title, members in self.shelves() if effect in members]
+        return next((t for t in titles if t != "OpenGP100"), titles[0] if titles else self.families[effect.family])
+
+    def shelves(self) -> list:
+        """[(title, [Effect])]: the groups of the pedal's own effect list, in its order."""
+        titles = {"OG100": "OpenGP100", "AMP": "Amp", "Cab": "Cabinet"}
+        return [(titles.get(name, name), [self._by_index[m] for m in members if m in self._by_index])
+                for name, members in self.groups]
 
     def by_id(self, family: int, algorithm_id: int) -> Effect | None:
         return self._by_id.get((family, algorithm_id))
@@ -147,8 +196,9 @@ class Catalog:
 
 @lru_cache(maxsize=1)
 def catalog() -> Catalog:
-    path = Path(__file__).resolve().parent.parent / "data" / "opengp100_params.json"
-    return Catalog(json.loads(path.read_text()))
+    data = Path(__file__).resolve().parent.parent / "data"
+    return Catalog(json.loads((data / "opengp100_params.json").read_text(encoding="utf-8")),
+                   json.loads((data / "effect_origins.json").read_text(encoding="utf-8")))
 
 
 @dataclass

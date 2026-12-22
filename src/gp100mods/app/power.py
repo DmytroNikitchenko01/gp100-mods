@@ -59,7 +59,7 @@ class SegmentBar(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.segments, self.budget, self.usb_budget, self.ref = [], 76, 76, 76           # [(label, cost, colour)]
+        self.segments, self.budget, self.usb_budget, self.ref = [], 76, 76, 76           # [((name, short name), cost, colour)]
         self.setFixedHeight(40)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
@@ -84,13 +84,15 @@ class SegmentBar(QWidget):
         font = QFont()
         font.setPixelSize(9)
         p.setFont(font)
-        for name, cost, colour in self.segments:
+        text_width = QFontMetrics(font).horizontalAdvance
+        for names, cost, colour in self.segments:
             sw = w * cost / scale
             if sw < 1:
                 continue
             p.setBrush(QColor(colour))
             p.drawRoundedRect(QRectF(x, 1, max(2.0, sw - 2), h - 2), 3, 3)
-            if sw > 44:
+            name = next((n for n in names if text_width(n) + 6 <= sw), None)         # the longest one that fits, or none
+            if name:
                 p.setPen(QColor(C["input"]))
                 p.drawText(QRectF(x, 0, sw - 2, h), Qt.AlignCenter, name)
                 p.setPen(Qt.NoPen)
@@ -276,7 +278,7 @@ class PowerCard(QFrame):
     def set_chain(self, blocks, cat):
         """`blocks`: the patch's blocks (Block objects)."""
         costs = cat.block_costs([b.effect for b in blocks])
-        segments = [(cat.label(b.effect) if b.effect else "?", c, family_color(b.family)) for b, c in zip(blocks, costs)]
+        segments = [((cat.label(b.effect), b.effect.short) if b.effect else ("?",), c, family_color(b.family)) for b, c in zip(blocks, costs)]
         cost = sum(costs)
         percent = cat.percent(cost)
         self.percent_used = percent                    # shown by the bar ("this preset: NN%")
