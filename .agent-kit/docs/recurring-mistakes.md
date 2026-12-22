@@ -402,6 +402,26 @@ and delete the previous `.sec0` and its manifest entry (`tests/test_committed_bu
 
 **Evidence:** 74f4c8f had the audit's sources with the 0.5.4 build; fixed in 264dbf3 (0.6.0).
 
+### 4.4 A Qt test dies in a line that does nothing wrong
+
+**Looks like:** `Fatal Python error: Segmentation fault` or `munmap_chunk(): invalid pointer`, in every run or in one of twenty.
+
+**Rule:** Do not trust the Python line, get the native stack (what-works §3.3). Tens of thousands of frames: a layout that
+recurses, because a widget chose its width by its own height; keep `ScrollBarAlwaysOn` where the content gets higher when it
+gets narrower. `runDeletionInMainThread`: a window was dropped, not deleted; close it and `deleteLater()`. A `QRunnable` that
+Python holds too is freed twice: give the pool a function (`app/workers.py`).
+
+**Evidence:** 8af7635 (92,255 frames, 6 of 6 runs); f0b17b0 (3 of 24 runs, then 0); 4a3b07d (3 of 3 forced runs, then 0).
+
+### 4.5 The Editor never connects in a script of your own
+
+**Looks like:** `Plug the GP-100 in by USB and switch it on.` for 12 s, although the pedal answers other programs.
+
+**Rule:** Wait with a `QEventLoop` and a `QTimer`, as `wait()` in `tests/test_gui.py` does. `QTest.qWait` keeps Python's lock, so
+the Editor's USB thread hardly runs.
+
+**Evidence:** the same page and pedal, 2026-12-22: no preset in 12 s with `qWait` (2 of 4 runs), connected with `QEventLoop`.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity

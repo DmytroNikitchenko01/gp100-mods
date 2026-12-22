@@ -180,13 +180,6 @@ These figures are without the program's own buffer (128 x 2 adds 5.8 ms): say so
 way through PipeWire, in an instance of its own, so the user's sound goes on: 15-21 ms as it comes, 10-15 ms and bit for bit with
 the settings of `docs/usb-audio.md`.
 
-### 2.7 Look for a pin nobody documented
-
-**Use when:** a feature would need to know something about the hardware (a plugged jack, a switch).
-
-**Do:** `pins.py` prints every processor pin that changes while someone plugs and unplugs. At rest nothing changes in 5 s.
-Not tried with a jack yet: the headphone socket may have no switch at all.
-
 ### 2.5 Find the blocks that come late when something is switched
 
 **Use when:** `acceptance.py` counts late blocks only in its `toggles` or `knobs` phase, and the chain is under the limit.
@@ -208,6 +201,13 @@ show there in a second. Made-up strings are not real ones: ask the human to try 
 
 **Evidence:** 2026-12-22: the host said 37 ms to the first answer, the pedal 75. The rest was the redraw (33 ms for a whole
 frame on the panel bus), which no host test sees; sending only the changed strips made it 33-56 ms.
+
+### 2.7 Look for a pin nobody documented
+
+**Use when:** a feature would need to know something about the hardware (a plugged jack, a switch).
+
+**Do:** `pins.py` prints every processor pin that changes while someone plugs and unplugs. At rest nothing changes in 5 s.
+Not tried with a jack yet: the headphone socket may have no switch at all.
 
 ## 3. App and tests
 
@@ -231,6 +231,17 @@ frame on the panel bus), which no host test sees; sending only the changed strip
 together and aborts when the JSON changes anything but "cost".
 
 **Evidence:** 39d43fd (the preset converter reads charges from this file).
+
+### 3.3 Catch a crash that comes once in twenty runs
+
+**Use when:** pytest or the app dies with a signal and a second run passes.
+
+**Do:** no debugger, it changes the timing. `ulimit -c unlimited`, then six copies of the tree at once until one dies (Ubuntu puts
+the dump into `/var/lib/apport/coredump`, 1.4 GB: empty it afterwards), then
+`gdb -batch -ex "bt 40" /usr/bin/python3.12 <dump>`. Then force the condition the stack names, and show that it dies every time
+before the fix and never after it; for the cycle collector: `-p gc_in_worker` (`.agent-kit/tools/gc_in_worker.py`).
+
+**Evidence:** 18 runs under gdb showed nothing, the 9th run with dumps did; 4a3b07d.
 
 ## 4. Git and PRs
 
