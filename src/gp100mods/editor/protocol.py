@@ -135,6 +135,13 @@ class Client:
             raise PedalError(1)
         return bytes(data)
 
+    def chain(self) -> list:
+        """The ids of the preset's blocks in signal order (from the first piece of the record)."""
+        r = self._call(READ_PATCH, READ, [0])
+        if r[0] != 0 or len(r) < 25:
+            raise PedalError(1)
+        return list(r[17:17 + min(r[16], 8)])
+
     def names(self, start: int = 0, count: int = 99) -> list:
         out = []
         while count > 0:
