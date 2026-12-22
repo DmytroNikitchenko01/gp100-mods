@@ -385,6 +385,17 @@ before the last byte is out when an interrupt lets its queue run empty. Up to 0.
 **Evidence:** 2026-12-22, seen by the user, not by the install script; `panelstress.py`: 892 of 999,099 transfers refused, 0 of
 1,000,005 since `GP100_DisplayWaitIdle` (`display/gp100_display.c`).
 
+### 3.12 The pedal stays dark and off USB after its user data was erased
+
+**Looks like:** the install log ends with `Erasing user data`, the screen goes off, and `lsusb` has no pedal until it is unplugged.
+
+**Rule:** Restart only through `GP100_ResetAfterUserRestore()` (`board/`): it puts the factory's split of the fast memory (FlexRAM,
+IOMUXC_GPR16/17) back first. After a bare `NVIC_SystemReset()` the factory's bootloader starts with ours and hangs. Look for new
+ones: `arm-none-eabi-objdump -d` of the .elf, every `AIRCR` write.
+
+**Evidence:** 2026-12-22, kernel log of the user's install of 0.9.0: off USB at 12:30:31, back at 12:31:38; a restart takes 6 s.
+Factory Reset in the pedal's menu took the same way (`app/main.c`, `GP100_ServiceFactoryReset`); fixed in ccee060, not tried on the pedal yet.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
@@ -450,6 +461,15 @@ only as good as its last `app` run on GitHub: look at both systems after a push 
 
 **Evidence:** run 51035199526 (2026-12-22): 3 failures on Windows, 0 on Ubuntu. With the theme, two more tests failed on
 Linux too; one of them had found a real overlap (heel and toe knobs, 1 pixel).
+
+### 4.7 Every counter of a sound program is fine, but it plays noise
+
+**Looks like:** no gaps, a sensible delay and level, and `nan` or `inf` in a recording of what came out.
+
+**Rule:** Check the type at every buffer that goes to C: NumPy makes `float64` of an `int32` array times a `float32`, and ALSA reads
+the doubles as floats. Counters cannot see that: send a known signal through and compare (what-works §3.4).
+
+**Evidence:** first version of `src/gp100mods/listen.py`, 2026-12-22: 40 s "without a gap" of garbage; `Pcm.write` now converts.
 
 ## 5. Git, PRs and the fork
 

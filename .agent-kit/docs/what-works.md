@@ -253,6 +253,16 @@ before the fix and never after it; for the cycle collector: `-p gc_in_worker` (`
 
 **Evidence:** 18 runs under gdb showed nothing, the 9th run with dumps did; 4a3b07d.
 
+### 3.4 Test a program that plays sound without touching the user's sound
+
+**Do:** Start a PipeWire and a WirePlumber of your own (`configure()` in `hwbench/pwloop.py` makes the copies; switch the ALSA monitor
+off in `90-enable-all.lua`) with two `support.null-audio-sink` nodes in `pipewire.conf`, "guitar" and "phones". Play noise bursts on a tone
+into "guitar", run the program from `pipewire:NODE=guitar` to `pipewire:NODE=phones` (`stream.capture.sink = true` in `PIPEWIRE_ALSA`),
+record both monitors with one `pw-cat -r --channels 4`: the bursts give the delay, the tone between them shows every click.
+
+**Evidence:** `listen.py`, 2026-12-22: 8.0 ms, 0 clicks in 20 s, and the garbage of recurring-mistakes §4.7. On the user's own
+headset at `--volume 0` afterwards: 22 ms, 0 gaps in 30 s.
+
 ## 4. Git and PRs
 
 ### 4.1 Re-author a branch before pushing
