@@ -34,6 +34,7 @@
 #include "storage/preset_store.h"
 #include "storage/settings_store.h"
 #include "ui/firmware_renderer.h"
+#include "ui/ui_palette.h"
 #include "storage/genre_record.h"
 #include "ui/screens/edit_screen.h"
 #include "input/analog_control.h"
@@ -1374,6 +1375,7 @@ bool GP100_ApplicationInitializeDisplay(void)
     }
     GP100_DisplayTransportGetFramebuffer(&s_framebuffer);
     GP100_DisplayTransportGetHooks(&s_displayHooks);
+    (void)gp100_ui_theme_load(gp100_feature_theme(), GP100_FEATURE_FLAGS_BYTES - GP100_FEATURE_THEME_OFFSET);
     /* GP100_UI_ASSET_REPLACEMENT: default font providers for the panel. */
     s_font = gp100_development_font_5x7();
     if (s_font == NULL ||

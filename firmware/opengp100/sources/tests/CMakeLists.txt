@@ -275,6 +275,7 @@ gp100_add_test(tuner_model tuner/test_tuner_model.c)
 
 gp100_add_test(firmware_renderer ui/test_firmware_renderer.c)
 gp100_add_test(ui_model ui/test_ui_model.c)
+gp100_add_test(ui_palette ui/test_ui_palette.c)
 gp100_add_test(ui_runtime ui/test_ui_runtime.c)
 gp100_add_test(ui_live_runtime ui/test_ui_live_runtime.c)
 

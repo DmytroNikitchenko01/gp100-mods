@@ -9,7 +9,7 @@
  *   0x06  u16      block size (0x40)
  *   0x08  u32      flags
  *   0x0C  u32      ~flags (integrity: a damaged or erased block means "no flags")
- *   0x10  ...      unused (0xFF)
+ *   0x10  48 bytes screen theme (ui/ui_palette.h), or 0xFF: the built-in colors
  */
 
 #include <stdbool.h>
@@ -18,6 +18,7 @@
 
 #define GP100_FEATURE_FLAGS_FLASH_OFFSET 0x001CBF00u
 #define GP100_FEATURE_FLAGS_BYTES        0x40u
+#define GP100_FEATURE_THEME_OFFSET       0x10u
 
 #define GP100_FEATURE_STARTER_PRESET     (1u << 0)   /* offer the built-in "Starter" preset in slot P01 while it is empty */
 
@@ -31,6 +32,12 @@
 
 /* Parse a block. Returns the flags, or 0 if the block is missing or invalid. */
 uint32_t gp100_feature_flags_parse(const uint8_t *block, size_t bytes);
+
+/* The running firmware's screen theme, GP100_FEATURE_FLAGS_BYTES - GP100_FEATURE_THEME_OFFSET bytes. */
+static inline const uint8_t *gp100_feature_theme(void)
+{
+    return (const uint8_t *)(uintptr_t)(0x60000000u + GP100_FEATURE_FLAGS_FLASH_OFFSET + GP100_FEATURE_THEME_OFFSET);
+}
 
 /* Flags of the running firmware (reads the block from the XIP flash window). */
 uint32_t gp100_feature_flags(void);
