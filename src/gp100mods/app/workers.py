@@ -22,6 +22,17 @@ class _Signals(QObject):
     done = Signal(int, object)         # job id, result (whatever the job function returned)
     failed = Signal(int, str)
     progress = Signal(int, str, float)
+    _arrived = Signal(str, tuple)      # from the job's thread
+
+    def __init__(self, job):
+        super().__init__(QCoreApplication.instance())
+        self.job = job
+        self._arrived.connect(self._deliver)
+
+    def _deliver(self, signal, what):
+        """In the main thread: the owner may have gone, or have cancelled, after the job sent this."""
+        if self.job.wanted():
+            getattr(self, signal).emit(self.job.job_id, *what)
 
 
 class Job:
@@ -29,12 +40,12 @@ class Job:
 
     Not a QRunnable: the pool deletes those from its own thread while Python may still hold them, which now and then freed one twice.
     The pool gets a plain function, and `signals` belongs to the application, so only the main thread ever deletes it, after
-    everything it sent has arrived. A job may outlive the window that started it."""
+    everything it sent has arrived. A job may outlive its `owner`, the widget that wants the result: then nothing is reported."""
 
-    def __init__(self, job_id, fn):
-        self.job_id, self.fn = job_id, fn
-        self.signals = _Signals(QCoreApplication.instance())
+    def __init__(self, job_id, fn, owner):
+        self.job_id, self.fn, self.owner = job_id, fn, owner
         self._cancelled = threading.Event()
+        self.signals = _Signals(self)
 
     def start(self):
         QThreadPool.globalInstance().start(self.run)
@@ -43,9 +54,12 @@ class Job:
         """The result is not wanted any more: the job ends at its next progress report and says nothing."""
         self._cancelled.set()
 
+    def wanted(self):
+        return not self._cancelled.is_set() and isValid(self.owner)
+
     def _send(self, signal, *what):
         try:
-            getattr(self.signals, signal).emit(self.job_id, *what)
+            self.signals._arrived.emit(signal, what)
         except RuntimeError:                      # the application has ended meanwhile: there is nobody to tell
             if isValid(self.signals):
                 raise

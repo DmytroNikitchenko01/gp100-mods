@@ -156,7 +156,7 @@ class MainWindow(QMainWindow):
 
     def _check_for_update(self):
         """One quiet background check; the button appears only if there is something newer."""
-        job = Job(0, lambda _progress: update_check.latest_newer(__version__))
+        job = Job(0, lambda _progress: update_check.latest_newer(__version__), self)
         job.signals.done.connect(self._update_found)
         job.start()
 

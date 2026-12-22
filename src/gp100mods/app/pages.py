@@ -357,7 +357,7 @@ class MediaCard(Card):
         return work
 
     def _start(self, work, job_id, done):
-        job = Job(job_id, work)
+        job = Job(job_id, work, self)
         job.signals.done.connect(done)
         job.signals.failed.connect(self._failed)
         job.signals.progress.connect(lambda i, m, p: self.progressChanged.emit(int(p * 100)) if (i == self.job_id and self.mode == "custom") else None)

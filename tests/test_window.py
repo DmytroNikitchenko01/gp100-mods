@@ -278,6 +278,27 @@ def test_a_job_that_fails_with_an_odd_error_says_what_kind(qapp):               
     assert error_text(AssertionError()) == "AssertionError"
 
 
+def test_a_result_that_comes_too_late_is_dropped(qapp):                                                  # noqa: F811
+    """It was reported to a window that had been deleted: "Signal source has been deleted"."""
+    from PySide6.QtWidgets import QWidget
+    from gp100mods.app.workers import Job
+    got = []
+    for end in ("stays", "cancels", "is deleted"):
+        owner = QWidget()
+        job = Job(7, lambda progress: progress("half", .5) or end, owner)
+        job.signals.done.connect(lambda i, result: got.append((i, result, threading.get_ident() == threading.main_thread().ident)))
+        job.signals.progress.connect(lambda *a: got.append(a))
+        job.start()
+        assert QThreadPool.globalInstance().waitForDone(3000)              # everything is sent, nothing has arrived
+        if end == "cancels":
+            job.cancel()
+        elif end == "is deleted":
+            owner.deleteLater()
+            qapp.sendPostedEvents(owner, QEvent.DeferredDelete)
+        wait(50)
+    assert got == [(7, "half", .5), (7, "stays", True)]
+
+
 def test_conversions_outlive_their_window(qapp, tmp_path):
     """Windows that go away while their conversions run: some jobs were freed twice, and the interpreter died in 3 of 24 runs."""
     import gc
