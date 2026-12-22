@@ -23,10 +23,9 @@ typedef enum gp100_cabinet_bypass {
 } gp100_cabinet_bypass_t;
 
 typedef struct gp100_effect_chain {
-    gp100_effect_family_t family_at_position[
-        GP100_EFFECT_FAMILY_COUNT];
+    gp100_effect_family_t family_at_position[GP100_PATCH_MAX_BLOCKS];
     uint8_t position_by_family[GP100_EFFECT_FAMILY_COUNT];
-    uint8_t slot_at_position[GP100_EFFECT_FAMILY_COUNT];
+    uint8_t slot_at_position[GP100_PATCH_MAX_BLOCKS];
     uint8_t count;
     bool native;
 } gp100_effect_chain_t;

@@ -97,7 +97,7 @@ static gp100_tuner_pitch_t *volatile s_tunerPitch;    /* the open tuner's; NULL:
 static bool s_effectLayoutDirty;
 static bool s_gateActive;
 /* Gates switched off that still fade out (bit = slot): their detector is fed until the fade has ended. */
-static uint8_t s_gateLeaving;
+static uint32_t s_gateLeaving;
 static uint16_t s_effectTempoBpm;
 
 static bool GP100_AudioBindingReadAsset(void *context, uint32_t flashOffset,
@@ -148,9 +148,9 @@ static void GP100_AudioBindingPublishPatch(
     s_effects = patch->effects;
     s_effectTempoBpm = patch->tempoBpm;
     s_gateActive = false;
-    s_gateLeaving = (uint8_t)gp100_effect_transition_leaving(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
-                                                             s_effects.slots, GP100_PATCH_MAX_BLOCKS,
-                                                             1u << GP100_EFFECT_NOISE_REDUCTION);
+    s_gateLeaving = gp100_effect_transition_leaving(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
+                                                    s_effects.slots, GP100_PATCH_MAX_BLOCKS,
+                                                    1u << GP100_EFFECT_NOISE_REDUCTION);
     for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
     {
         const gp100_effect_slot_state_t *slot = &s_effects.slots[i];
@@ -1014,7 +1014,7 @@ static bool GP100_AudioBindingSyncRuntime(
     }
     patch.chain = runtime->chain;
     patch.effects = runtime->effects;
-    uint8_t mask = 0u;
+    uint32_t mask = 0u;
     /* Whatever the stored preset says, what runs never exceeds the CPU limit of the moment (USB audio or not). */
     {
         bool wasOn[GP100_PATCH_MAX_BLOCKS];
@@ -1025,7 +1025,7 @@ static bool GP100_AudioBindingSyncRuntime(
         s_status.shed_blocks = (uint8_t)gp100_patch_shed_slots(patch.effects.slots, gp100_patch_cpu_budget());
         for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
         {
-            mask |= (uint8_t)((wasOn[i] && !patch.effects.slots[i].enabled) ? (1u << i) : 0u);
+            mask |= wasOn[i] && !patch.effects.slots[i].enabled ? UINT32_C(1) << i : 0u;
         }
         s_status.shed_mask = mask;
     }
@@ -1077,9 +1077,9 @@ static bool GP100_AudioBindingSyncRuntime(
         /* A block switched off goes on running while it fades out. If a block the CPU limit had switched off
          * comes back meanwhile, the two together can exceed the limit: then the leaving blocks stop at once,
          * as a shed block does. Interrupts are off, so no fade moves while this is read. */
-        mask |= (uint8_t)gp100_effect_transition_over_budget(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
-                                                             patch.effects.slots, GP100_PATCH_MAX_BLOCKS,
-                                                             gp100_patch_cpu_budget(), gp100_patch_slot_cpu_cost);
+        mask |= gp100_effect_transition_over_budget(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
+                                                    patch.effects.slots, GP100_PATCH_MAX_BLOCKS,
+                                                    gp100_patch_cpu_budget(), gp100_patch_slot_cpu_cost);
         GP100_AudioBindingPublishPatch(&patch, presetRecalled);
         /* A block switched off for the CPU limit stops at once: a fade would go on costing what it costs on. */
         gp100_effect_transition_cut_slots(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,

@@ -62,7 +62,7 @@ static bool snapshot_is_valid(
     }
     if (snapshot->native) {
         for (size_t i = 0; i < GP100_PLAY_STOMP_SWITCH_COUNT; ++i) {
-            if (snapshot->stomp_count[i] > GP100_PATCH_MAX_BLOCKS) {
+            if (snapshot->stomp_count[i] > GP100_PLAY_STOMP_ICONS) {
                 return false;
             }
             for (size_t j = 0; j < snapshot->stomp_count[i]; ++j) {
@@ -140,7 +140,7 @@ bool gp100_play_screen_snapshot_from_records(
             const bool available = gp100_effect_available(block.family, block.algorithm);
             next.unavailable_effects |= !available;
             for (size_t sw = 0; sw < GP100_PLAY_STOMP_SWITCH_COUNT; ++sw) {
-                if ((block.footswitches & (1u << sw)) != 0u) {
+                if ((block.footswitches & (1u << sw)) != 0u && next.stomp_count[sw] < GP100_PLAY_STOMP_ICONS) {
                     const uint8_t pos = next.stomp_count[sw]++;
                     next.stomp_effects[sw][pos] = (gp100_play_effect_t){
                         .family = block.family, .algorithm = block.algorithm,

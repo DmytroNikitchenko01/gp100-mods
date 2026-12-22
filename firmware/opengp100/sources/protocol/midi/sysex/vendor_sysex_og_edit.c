@@ -225,10 +225,10 @@ static gp100_og_edit_status_t set_parameter(
     if (!gp100_effect_apply_parameter_change(
             block.family, block.algorithm, raw[1], value, block.parameters,
             &changed) ||
-        !gp100_patch_update(preset, &block)) {
+        !gp100_patch_update(preset, &block) || !find_block(preset, raw[0], &block)) {
         return GP100_OG_EDIT_REJECTED;
     }
-    *applied = value;
+    *applied = block.parameters[rule.storage_slot];
     return GP100_OG_EDIT_OK;
 }
 

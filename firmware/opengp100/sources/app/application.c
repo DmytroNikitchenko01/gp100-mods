@@ -98,7 +98,8 @@ static volatile uint16_t s_expressionValue;
 static volatile uint16_t s_hardwareTestTunerValue;
 static gp100_midi_stream_t s_midiStream;
 static gp100_midi_runtime_t s_midiRuntime;
-static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAPACITY];
+/* One message at a time, in the main loop: it does not need the fast memory, the stack does. */
+GP100_SDRAM_BSS_SECTION_ALIGN(static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAPACITY], 32);
 static uint8_t s_midiResponse[GP100_SYSEX_FACTORY_MAX_MESSAGE_BYTES];
 static size_t s_midiResponseSize;
 GP100_SDRAM_BSS_SECTION_ALIGN(
@@ -1056,14 +1057,15 @@ static void GP100_ApplicationSetUsbAudioAllowed(bool allowed)
  * 66 audio binding running   67 MPU regions   68 MPU region 8 RASR (cacheable OCRAM)
  * 72 host streams USB audio (the lower DSP limit is in force)   73 blocks switched off in what runs (over the limit)
  * 74 the USB sound card is switched off (the app asked the pedal to refuse audio streams)
- * 75 bit mask of the block ids switched off in what runs (bit n = block id n)
- * 76 DSP limit standalone   77 DSP limit while USB audio streams (charge units; the app can change them) */
+ * 75 bit mask of the block ids switched off in what runs (bit n = block id n), ids 0 to 7
+ * 76 DSP limit standalone   77 DSP limit while USB audio streams (charge units; the app can change them)
+ * 78 the whole mask of byte 75, 32 bits (protocol 12) */
 static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bool resetPeaks)
 {
     gp100_audio_load_t load;
     gp100_audio_binding_status_t audio;
 
-    if (capacity < 78u)
+    if (capacity < 82u)
     {
         return 0u;
     }
@@ -1118,10 +1120,11 @@ static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bo
         GP100_USB_DeviceGetStatus(&usb);
         out[74] = usb.audio_refused ? 1u : 0u;
     }
-    out[75] = audio.shed_mask;
+    out[75] = (uint8_t)audio.shed_mask;
     out[76] = (uint8_t)gp100_patch_cpu_budget_standalone();
     out[77] = (uint8_t)gp100_patch_cpu_budget_usb_audio();
-    return 78u;
+    GP100_ApplicationPutU32(&out[78], audio.shed_mask);
+    return 82u;
 }
 
 bool GP100_ApplicationRender(void)

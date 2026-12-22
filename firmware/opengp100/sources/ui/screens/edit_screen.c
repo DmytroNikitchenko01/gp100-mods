@@ -1245,10 +1245,8 @@ bool gp100_edit_screen_render(
     if (canvas == NULL || snapshot == NULL || theme == NULL ||
         canvas->width < GP100_UI_LOGICAL_WIDTH ||
         canvas->height < GP100_UI_LOGICAL_HEIGHT ||
-        snapshot->selected_position >= GP100_EDIT_CHAIN_SIZE ||
-        (snapshot->native_chain &&
-         (snapshot->chain_capacity > GP100_EDIT_CHAIN_SIZE ||
-          snapshot->selected_position >= snapshot->chain_capacity)) ||
+        snapshot->chain_capacity > GP100_PATCH_MAX_BLOCKS ||
+        snapshot->selected_position >= (snapshot->native_chain ? snapshot->chain_capacity : GP100_EDIT_CHAIN_SIZE) ||
         snapshot->selected_family >= GP100_EFFECT_FAMILY_COUNT ||
         snapshot->page_count == 0u ||
         snapshot->page_index >= snapshot->page_count ||

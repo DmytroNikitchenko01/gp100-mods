@@ -45,7 +45,7 @@ static bool test_stomp_frames(gp100_display_canvas_t *canvas,
         return false;
     }
 
-    snapshot.stomp_count[0] = GP100_PATCH_MAX_BLOCKS;
+    snapshot.stomp_count[0] = GP100_PLAY_STOMP_ICONS;
     for (size_t i = 0; i < snapshot.stomp_count[0]; ++i) {
         snapshot.stomp_effects[0][i] = (gp100_play_effect_t){
             .family = GP100_EFFECT_PRE_FX, .enabled = i % 2 == 0

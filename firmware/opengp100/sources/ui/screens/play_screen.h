@@ -18,6 +18,7 @@ extern "C" {
 
 #define GP100_PLAY_STOMP_SWITCH_COUNT 2u
 #define GP100_PLAY_STOMP_ASSIGNMENTS_PER_SWITCH 3u
+#define GP100_PLAY_STOMP_ICONS 8u           /* what fits next to a footswitch: the first ones of the chain */
 #define GP100_PLAY_UNASSIGNED_FAMILY UINT16_MAX
 
 /* Factory encoder order: Quick 1..3 followed by PARA. */
@@ -79,7 +80,7 @@ typedef struct gp100_play_screen_snapshot {
     bool unavailable_effects;
     uint8_t stomp_count[GP100_PLAY_STOMP_SWITCH_COUNT];
     gp100_play_effect_t stomp_effects[GP100_PLAY_STOMP_SWITCH_COUNT]
-                                    [GP100_PATCH_MAX_BLOCKS];
+                                    [GP100_PLAY_STOMP_ICONS];
     bool expression_active;
     gp100_play_effect_t expression_pedal;
     bool preset_modified;
