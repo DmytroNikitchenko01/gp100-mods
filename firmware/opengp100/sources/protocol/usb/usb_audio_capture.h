@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "usb_audio_level.h"
+#include "usb_audio_rate.h"
 #include "protocol/midi/sysex/vendor_sysex_system.h"
 
 #ifdef __cplusplus
@@ -13,6 +14,9 @@ extern "C" {
 #endif
 
 #define GP100_USB_CAPTURE_RING_FRAMES 320u
+/* Fill at the start of an audio block. The block's own 64 frames arrive when its effects are done, so the packets of
+ * up to a whole block come out of this; 8 more frames cover the packet size and the clock difference. */
+#define GP100_USB_CAPTURE_TARGET_FRAMES 72u
 #define GP100_USB_CAPTURE_GAIN_MIN_DB GP100_USB_AUDIO_GAIN_MIN_DB
 #define GP100_USB_CAPTURE_GAIN_MAX_DB GP100_USB_AUDIO_GAIN_MAX_DB
 
@@ -21,8 +25,9 @@ typedef struct gp100_usb_capture_ring {
     int32_t right[GP100_USB_CAPTURE_RING_FRAMES];
     size_t write_index;
     size_t read_index;
-    uint16_t phase;
+    gp100_usb_audio_rate_t rate;
     float current_gain;
+    uint32_t restarts;      /* times the stream ran dry or over and started again */
     bool started;
 } gp100_usb_capture_ring_t;
 
@@ -69,7 +74,10 @@ bool gp100_usb_capture_select_sources(
 size_t gp100_usb_capture_available(
     const gp100_usb_capture_ring_t *capture);
 
-/* Reads interleaved stereo frames with the factory occupancy correction. */
+/* At the start of every audio block: starts the stream once the target is reached, then keeps it there. */
+void gp100_usb_capture_block_start(gp100_usb_capture_ring_t *capture);
+
+/* Reads the frames of one packet as they were recorded; silence until the stream has started. */
 gp100_usb_capture_read_result_t gp100_usb_capture_read(
     gp100_usb_capture_ring_t *capture,
     int32_t *interleaved_stereo,

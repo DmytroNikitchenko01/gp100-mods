@@ -200,7 +200,7 @@ add_library(gp100_core STATIC
     protocol/usb/usb_audio_level.c
     protocol/usb/usb_audio_packet.c
     protocol/usb/usb_audio_playback.c
-    protocol/usb/usb_audio_schedule.c
+    protocol/usb/usb_audio_rate.c
     protocol/usb/usb_descriptors.c
     protocol/usb/usb_device_state.c
     protocol/usb/usb_midi_packet.c
