@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.7.0",
+      "id": "opengp100-0.8.0",
       "label": "OpenGP100",
-      "version": "0.7.0",
-      "file": "opengp100-0.7.0.sec0",
-      "sha256": "785b1a1c1bb7f40e44c0c565eb602a9c0d60819a598484f8b0d266658d04eca7",
-      "notes": "Much less delay when the pedal is your computer's sound card (about 5 to 10 ms less there and back), and what the computer plays is no longer resampled. A left/right balance for headphones in GLOBAL > I/O, page 2. The first cabinet of a preset costs 4 instead of 14 of the pedal's 76, and switching a reverb off and on quickly no longer crackles.",
+      "version": "0.8.0",
+      "file": "opengp100-0.8.0.sec0",
+      "sha256": "71620af0b418193524cc255eac1d046e6b2cff261328747ff7d413469d6e84a7",
+      "notes": "Own output settings for headphones and for the jacks: hold EXIT in Play to switch between them. A new tuner that shows the note within a twentieth of a second. Screen themes to choose from below. The dry guitar reaches the computer about 2 ms sooner, and in Auto mode the pedal keeps more effects on while it is the computer's sound card.",
       "features": [],
       "fills": [
         {
