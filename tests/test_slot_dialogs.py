@@ -1,0 +1,146 @@
+"""The windows for NAM captures and cab IRs: what can go wrong while a file is on its way to the pedal."""
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("numpy")
+import numpy as np  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QInputDialog  # noqa: E402
+
+from gp100mods.app.cabs_dialog import CabsDialog  # noqa: E402
+from gp100mods.app.captures_dialog import CapturesDialog  # noqa: E402
+from gp100mods.nam import convert  # noqa: E402
+from test_cab_irs import ir, wav  # noqa: E402
+from test_editor_gui import qapp, wait_for  # noqa: E402,F401
+from test_editor_sync import Pedal, open_page  # noqa: E402
+from test_nam_captures import sample_blob  # noqa: E402
+
+
+@pytest.fixture
+def page(qapp, monkeypatch):                                                                        # noqa: F811
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: (k["text"], True)))
+    monkeypatch.setattr(convert, "convert_nam", lambda data, name: sample_blob())
+    p = open_page(qapp, Pedal(protocol=6))
+    assert wait_for(lambda: p.capture_names is not None, qapp)
+    yield p
+    p.cat.cab_names = {}
+    p.fake.delay = 0
+    p.shutdown()
+    p.close()
+
+
+def opened(kind, page, qapp, **options):                                                            # noqa: F811
+    dialog = kind(page, **options)
+    dialog.show()
+    assert wait_for(lambda: dialog.status.text() == "" and dialog.pedal_ok, qapp)
+    return dialog
+
+
+def cab(tmp_path):
+    path = tmp_path / "Café 4x12.wav"
+    path.write_bytes(wav(np.stack([ir(654, 48000)] * 2, axis=1), rate=48000, channels=2, float32=True))
+    return str(path)
+
+
+def test_the_button_follows_the_selected_slot(page, qapp, tmp_path):                                # noqa: F811
+    page.fake.captures[2] = sample_blob()
+    d = opened(CapturesDialog, page, qapp)
+    d.list.setCurrentRow(1)
+    assert not d.del_btn.isEnabled()
+    d.list.setCurrentRow(2)
+    assert d.del_btn.isEnabled()
+    d.accept()
+    d = opened(CabsDialog, page, qapp)
+    d.list.setCurrentRow(4)
+    d._add(cab(tmp_path))
+    assert wait_for(lambda: d.status.text() == "Done.", qapp)
+    assert d.slots[4]["name"] == "Cafe 4x12" and d.rename_btn.isEnabled()          # not "Caf? 4x12"
+    d.list.setCurrentRow(5)
+    assert not d.rename_btn.isEnabled()
+    d.accept()
+
+
+@pytest.mark.parametrize("kind", [CapturesDialog, CabsDialog])
+def test_a_lost_connection_is_not_reported_as_done(page, qapp, tmp_path, kind):                     # noqa: F811
+    d = opened(kind, page, qapp)
+    d.list.setCurrentRow(0)
+    page.fake.dead = True
+    d._add(cab(tmp_path))
+    assert wait_for(lambda: not d.busy and not page.connected_ok, qapp)
+    wait_for(lambda: False, qapp, 100)
+    assert "was disconnected, so this did not finish" in d.status.text() and "check the slot" in d.status.text()
+    assert not d.add_btn.isEnabled() and d.close_btn.isEnabled()
+    page.fake.dead = False
+    assert wait_for(lambda: d.add_btn.isEnabled(), qapp)                           # the Editor found the pedal again
+    assert d.status.text() == ""
+    d._add(cab(tmp_path))
+    assert wait_for(lambda: d.status.text() == "Done.", qapp)
+    d.accept()
+
+
+@pytest.mark.parametrize("error", [AttributeError("'NoneType' object has no attribute 'get'"), KeyError("layers"),
+                                   UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")])
+def test_a_damaged_file_does_not_block_the_window(page, qapp, tmp_path, monkeypatch, error):         # noqa: F811
+    def broken(_data, _name):
+        raise error
+    monkeypatch.setattr(convert, "convert_nam", broken)
+    path = tmp_path / "x.nam"
+    path.write_bytes(b"{}")
+    d = opened(CapturesDialog, page, qapp)
+    d._add(str(path))
+    assert wait_for(lambda: not d.busy, qapp)
+    assert d.status.text() == "This file could not be converted. It is not an A2 capture, or it is damaged."
+    assert d.add_btn.isEnabled()
+    d.accept()
+
+
+def test_the_window_cannot_be_closed_while_it_sends(page, qapp, tmp_path):                          # noqa: F811
+    d = opened(CabsDialog, page, qapp)
+    page.fake.delay = 0.01
+    d._add(cab(tmp_path))
+    assert d.busy and not d.close_btn.isEnabled()
+    QTest.keyClick(d, Qt.Key_Escape)
+    d.close()                                              # the X of the window
+    assert d.isVisible()
+    page.fake.delay = 0
+    assert wait_for(lambda: d.status.text() == "Done.", qapp)
+    QTest.keyClick(d, Qt.Key_Escape)
+    assert not d.isVisible()
+
+
+def test_a_file_dropped_on_the_editor_opens_its_window(page, qapp, tmp_path, monkeypatch):           # noqa: F811
+    from pathlib import Path
+    seen = []
+
+    def run(dialog):
+        dialog.show()
+        assert wait_for(lambda: dialog.status.text() == "Done.", qapp)
+        seen.append((type(dialog), dialog.slots[0]["name"]))
+        dialog.accept()
+    monkeypatch.setattr(CabsDialog, "exec", run)
+    assert page.drop_file(Path(cab(tmp_path))) and seen == [(CabsDialog, "Cafe 4x12")]
+    assert not page.drop_file(tmp_path / "a.gif")
+
+
+def test_a_name_the_pedal_cannot_show_is_asked_again(page, qapp, tmp_path, monkeypatch):             # noqa: F811
+    asked, answers = [], iter(["Мій кабінет", "   ", "x" * 17, "My cab"])
+
+    def get(_parent, _title, question, text=""):
+        asked.append(question)
+        return next(answers), True
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(get))
+    d = opened(CabsDialog, page, qapp)
+    d._add(cab(tmp_path))
+    assert wait_for(lambda: d.status.text() == "Done.", qapp)
+    assert d.slots[0]["name"] == "My cab" and len(asked) == 4
+    assert "only Latin letters, digits and signs" in asked[1] and "1 to 16 characters" in asked[2] and "1 to 16" in asked[3]
+    d.accept()
+
+
+def test_the_text_of_both_windows_wraps(page, qapp):                                                # noqa: F811
+    from PySide6.QtWidgets import QLabel
+    for kind in (CapturesDialog, CabsDialog):
+        d = opened(kind, page, qapp)
+        assert all(text.wordWrap() for text in d.findChildren(QLabel) if len(text.text()) > 60)
+        d.accept()

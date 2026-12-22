@@ -23,7 +23,7 @@ The block listens to the left input and plays the result on both outputs (like t
 
 ## Load your own captures
 
-1. Connect the pedal (it must run this firmware), open the app's **Editor** tab and press **NAM captures...** at the bottom.
+1. Connect the pedal (it must run this firmware), open the app's **Editor** tab and press **Captures...** at the bottom.
 2. **Add .nam file...**, pick a capture, name it (up to 24 letters) and wait: the app converts it (a few seconds) and sends it.
    Pick a slot first to choose where it goes; an occupied slot asks before it is replaced. **Remove** empties a slot.
 3. In a preset, the NAM effect's **Capture** control now lists your captures by name (slots 1 to 10).

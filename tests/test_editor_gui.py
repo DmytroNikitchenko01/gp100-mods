@@ -79,7 +79,8 @@ def test_switch_and_effect_change(page, qapp):
     assert wait_for(lambda: page.patch.blocks[0].effect.index == page.effect_combo.itemData(other), qapp)
 
 
-def test_save_and_discard(page, qapp):
+def test_save_and_discard(page, qapp, boxes):
+    boxes.click = "Discard"                                 # it asks first
     page.knobs[0]._user_set(10)
     assert wait_for(lambda: page.fake.modified, qapp)
     page.discard_btn.click()
@@ -222,8 +223,10 @@ def test_keeps_looking_until_the_pedal_appears(qapp, monkeypatch):
         p.shutdown(); p.close()
 
 
-def test_a_real_problem_stops_the_retries(qapp):
-    from gp100mods.app import editor_worker
+def test_a_real_problem_is_explained_and_checked_again_slowly(qapp, monkeypatch):
+    """The user installs OpenGP100 or leaves recovery mode: the Editor must notice without a click, but not ask all the time."""
+    from gp100mods.app import editor_page, editor_worker
+    monkeypatch.setattr(editor_page, "SLOW_RETRY_MS", 400)
     tries = []
 
     def connector():
@@ -234,10 +237,11 @@ def test_a_real_problem_stops_the_retries(qapp):
     p.show()
     try:
         assert wait_for(lambda: "Valeton" in p.message.text(), qapp)
-        wait_for(lambda: False, qapp, 300)
+        wait_for(lambda: False, qapp, 200)
         assert len(tries) == 1
         p.connect_btn.click()
-        assert wait_for(lambda: len(tries) == 2, qapp)
+        assert wait_for(lambda: len(tries) == 2, qapp, 150)
+        assert wait_for(lambda: len(tries) == 3, qapp)
     finally:
         p.shutdown(); p.close()
 
@@ -918,7 +922,8 @@ def test_saved_slot_keeps_name_and_requires_overwrite_confirmation(page, qapp, m
     assert prompts and "Fresh" in prompts[0]
 
 
-def test_save_as_rechecks_an_apparently_empty_destination(page, qapp, monkeypatch):
+def test_save_as_rechecks_an_apparently_empty_destination(page, qapp, monkeypatch, boxes):
+    boxes.click = "Yes"                                     # "Slot 02 has no name ... Continue?"
     def choose(dialog):
         assert dialog.findChild(editor_page.QComboBox).currentData() == 1
         page.fake.stored[1] = make_record("Other", [])
@@ -931,12 +936,13 @@ def test_save_as_rechecks_an_apparently_empty_destination(page, qapp, monkeypatc
     assert page.fake.stored[1] == make_record("Other", [])
 
 
-def test_refresh_during_rename_then_discard(page, qapp):
+def test_refresh_during_rename_then_discard(page, qapp, boxes):
     page.name_edit.setText("Temp")
     page.name_edit.textEdited.emit("Temp")
     assert wait_for(lambda: page.fake.modified, qapp)
-    page.refresh_btn.click()
+    page._refresh_current()                                # F5
     assert wait_for(lambda: page.names[0] == "Temp", qapp)
+    boxes.click = "Discard"
     page.discard_btn.click()
     assert wait_for(lambda: not page.modified, qapp)
     page._recall.emit(1)
@@ -1052,7 +1058,8 @@ def test_delayed_echo_cannot_change_replacement_knob(page, qapp):
     assert page.knobs[0].value() == expected
 
 
-def test_discard_cancels_pending_edits(page, qapp):
+def test_discard_cancels_pending_edits(page, qapp, boxes):
+    boxes.click = "Discard"
     page.knobs[0]._user_set(73)
     page.level_spin.setValue(17)
     page.discard_btn.click()

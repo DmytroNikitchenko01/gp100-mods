@@ -12,6 +12,9 @@ from PySide6.QtCore import QObject, Signal, Slot
 from gp100mods.editor import protocol
 
 
+PRESET_CHECK_S = 0.25
+
+
 class NotReady(ConnectionError):
     """The pedal is not there yet (unplugged, starting up, port busy): the Editor keeps trying quietly."""
 
@@ -31,16 +34,16 @@ def real_connector():
     devices = u.discover()
     if not devices:
         if pedal.portable.pedals_without_midi():
-            raise NotReady("A GP-100 is plugged in, but its MIDI port is not available yet (or another program, such as the "
-                           "GP-100 app, is using it). Close other MIDI software.")
+            raise NotReady("The pedal's MIDI port is not available yet. Another program, such as the GP-100 app, may be using it: "
+                           "close it.")
         raise NotReady("No pedal found. Connect the powered GP-100 by USB.")
     if len(devices) > 1:
         raise Unavailable("More than one GP-100 is connected. Leave only one plugged in.")
     d = devices[0]
     if d.is_recovery:
-        raise Unavailable("The pedal is in recovery mode. Restart it, or install firmware on the Update pedal tab.")
+        raise Unavailable("The pedal is in recovery mode. Install firmware on the Update pedal tab, or restart the pedal.")
     if d.is_stock or not d.is_opengp100:
-        raise Unavailable("The pedal runs Valeton's firmware. Live editing needs OpenGP100 (Update pedal tab).")
+        raise Unavailable("The pedal runs Valeton's firmware. Live editing needs OpenGP100: install it on the Update pedal tab.")
     midi = u.Midi(d)
     try:
         midi.__enter__()
@@ -61,12 +64,15 @@ class EditorWorker(QObject):
     namesLoaded = Signal(object)          # list of 99 names
     slotNameLoaded = Signal(int, str)
     applied = Signal(int, int, float)     # block id, parameter index, value the pedal applied
+    refused = Signal(int, int)            # the same, for a value the pedal did not take
+    blockRemoved = Signal(int)            # block id
     saved = Signal()
     savedAs = Signal(int, str)
     capturesLoaded = Signal(object)       # list of 10: {"name", "length", "crc"} or None for an empty slot
     captureStage = Signal(str, int, int)  # what is going on ("Converting", "Sending", ...), sent bytes, total (0 = unknown)
     cabsLoaded = Signal(object)           # list of 20: {"name", ...} or None for an empty user cab slot
-    captureFinished = Signal()            # an add / delete ended (the slots were re-read, or `failed` said why)
+    captureFinished = Signal(bool)        # an add / delete ended. True = it worked and the slots were re-read; False = `failed` or
+                                          # `disconnected` said why
     stateLoaded = Signal(bytes, object)   # a poll: the pedal's current record and status (footswitches change it by themselves)
     diagnosticsLoaded = Signal(object)    # the pedal's own load numbers (dict), or None if this firmware cannot tell
     failed = Signal(str)
@@ -74,12 +80,15 @@ class EditorWorker(QObject):
     def __init__(self, connector=real_connector):
         super().__init__()
         self._position = None
+        self._preset_checked = 0.0            # when the pedal last said that it still plays the preset the window shows
         self.connector, self.client, self._close = connector, None, None
 
     # -- helpers
     def _lost(self, error):
         self._drop()
-        self.disconnected.emit(f"Lost the connection to the pedal ({error or 'no answer'}). Reconnect it and press Connect.")
+        if os.environ.get("GP100_EDITOR_DEBUG"):
+            print(f"[editor] lost the connection: {error or 'no answer'}", flush=True)
+        self.disconnected.emit("Lost the connection to the pedal. Reconnect the USB cable; the Editor continues by itself.")
 
     def _drop(self):
         if self._close:
@@ -115,6 +124,36 @@ class EditorWorker(QObject):
     def _send_patch(self):
         return self._run(lambda: self.patchLoaded.emit(*self._read_patch()))
 
+    SWITCHED = "The pedal switched to another preset. Nothing was changed."
+
+    def _edit(self, fn, preset=None, switched=SWITCHED) -> bool:
+        """Make one change to the patch, then send the window what the pedal has now, also after a refusal: it may already show the
+        change. `preset`: the change was meant for this preset, and the pedal may have switched since (a footswitch)."""
+        if self.client is None:
+            return False
+        problem = ""
+        try:
+            if preset is not None and self.client.status()["position"] != preset:
+                problem = switched
+            else:
+                fn()
+        except protocol.PedalError as e:
+            problem = f"The pedal said: {e}."
+        except (TimeoutError, OSError, RuntimeError) as e:
+            self._lost(e)
+            return False
+        read = self._send_patch()
+        if problem and self.client is not None:
+            self.failed.emit(problem)              # last: a new patch clears the window's message
+        return read and not problem
+
+    def _position_of(self, block):
+        """Where the block with this id is in the chain now: earlier commands may have moved it."""
+        ids = self.client.chain()
+        if block not in ids:
+            raise protocol.PedalError(3)
+        return ids.index(block)
+
     # -- slots
     @Slot()
     def connect_pedal(self):
@@ -131,7 +170,7 @@ class EditorWorker(QObject):
         except ConnectionError as e:
             self.unavailable.emit(str(e)); return
         except Exception as e:                                 # noqa: BLE001
-            self.searching.emit(f"Could not open the pedal's MIDI port yet: {e}"); return
+            self.searching.emit(f"The pedal's MIDI port did not open yet. {e}"); return
         hello = None
         for _ in range(3):                                     # a pedal that just started may miss the first questions
             try:
@@ -154,6 +193,12 @@ class EditorWorker(QObject):
         self.refresh()
 
     @Slot()
+    def stop(self):
+        """The last command: ends the thread once everything asked for before it is done."""
+        self._drop()
+        self.thread().quit()
+
+    @Slot()
     def disconnect_pedal(self):
         was = self.client is not None
         self._drop()
@@ -165,34 +210,50 @@ class EditorWorker(QObject):
         if self._send_patch():
             self._run(lambda: self.namesLoaded.emit(self.client.names(0, 99)))
 
-    @Slot(object)
-    def set_params(self, changes):
+    @Slot(int, object)
+    def set_params(self, preset, changes):
         """changes: list of (block id, parameter index, value), already merged by the window."""
+        problem = ""
         for block, index, value in changes:
-            if not self._run(lambda: self.applied.emit(block, index, self.client.set_param(block, index, value))):
+            if self.client is None:
                 return
+            try:
+                if time.monotonic() - self._preset_checked > PRESET_CHECK_S:      # not with every step of a knob being turned
+                    if self.client.status()["position"] != preset:
+                        problem = self.SWITCHED
+                    else:
+                        self._preset_checked = time.monotonic()
+                if problem == self.SWITCHED:
+                    self.refused.emit(block, index)
+                    continue
+                self.applied.emit(block, index, self.client.set_param(block, index, value))
+            except protocol.PedalError as e:                   # the other knobs are still worth sending
+                self.refused.emit(block, index)
+                problem = f"The pedal said: {e}."
+            except (TimeoutError, OSError, RuntimeError) as e:
+                self._lost(e)
+                return
+        if problem and self._send_patch():
+            self.failed.emit(problem)
 
-    @Slot(int, bool)
-    def set_enabled(self, block, on):
-        if self._run(lambda: self.client.set_enabled(block, on)):
-            self._send_patch()
-
-    @Slot(int, int)
-    def set_footswitch(self, block, value):
-        if self._run(lambda: self.client.set_footswitch(block, value)):
-            self._send_patch()
+    @Slot(int, int, bool)
+    def set_enabled(self, preset, block, on):
+        self._edit(lambda: self.client.set_enabled(block, on), preset)
 
     @Slot(int, int, int)
-    def replace_block(self, position, family, algorithm):
-        if self._run(lambda: self.client.replace_block(position, family, algorithm)):
-            self._send_patch()
+    def set_footswitch(self, preset, block, value):
+        self._edit(lambda: self.client.set_footswitch(block, value), preset)
+
+    @Slot(int, int, int, int)
+    def replace_block(self, preset, block, family, algorithm):
+        self._edit(lambda: self.client.replace_block(self._position_of(block), family, algorithm), preset)
 
     @Slot()
     def save(self):
         if self._run(self.client.save):
             time.sleep(0.4)                    # the pedal writes its flash after answering
-            self._send_patch()
-            self.saved.emit()
+            if self._send_patch():
+                self.saved.emit()
 
     @Slot(int, int, str, str)
     def save_as(self, source, slot, name, expected):
@@ -248,28 +309,28 @@ class EditorWorker(QObject):
         self.captureStage.emit("Converting the capture (a few seconds)...", 0, 0)
         try:
             blob = convert_nam(Path(path).read_bytes(), name)
-        except OSError as e:
-            self.failed.emit(f"Cannot read that file: {e}")
-            self.captureFinished.emit()
+        except Exception as e:                                 # noqa: BLE001 - a damaged file can break anything in there
+            self._cannot_convert(e, "It is not an A2 capture, or it is damaged.")
             return
-        except ValueError as e:
-            self.failed.emit(str(e))
-            self.captureFinished.emit()
-            return
+
         def go():
             self.captureStage.emit("Sending to the pedal...", 0, len(blob))
             self.client.capture_upload(slot, blob, lambda sent, total: self.captureStage.emit("Sending to the pedal...", sent, total))
             self.capturesLoaded.emit(self.client.captures())
-        self._run(go)
-        self.captureFinished.emit()
+        self.captureFinished.emit(self._run(go))
+
+    def _cannot_convert(self, error, why):
+        self.failed.emit(f"Cannot read that file: {error}" if isinstance(error, OSError)
+                         else str(error) if type(error) is ValueError                # the converters' own words
+                         else f"This file could not be converted. {why}")
+        self.captureFinished.emit(False)
 
     @Slot(int)
     def delete_capture(self, slot):
         def go():
             self.client.capture_delete(slot)
             self.capturesLoaded.emit(self.client.captures())
-        self._run(go)
-        self.captureFinished.emit()
+        self.captureFinished.emit(self._run(go))
 
     @Slot()
     def load_cabs(self):
@@ -283,28 +344,22 @@ class EditorWorker(QObject):
         self.captureStage.emit("Converting...", 0, 0)
         try:
             record = convert_wav(Path(path).read_bytes(), name)
-        except OSError as e:
-            self.failed.emit(f"Cannot read that file: {e}")
-            self.captureFinished.emit()
+        except Exception as e:                                 # noqa: BLE001 - a damaged file can break anything in there
+            self._cannot_convert(e, "It is not a WAV file, or it is damaged.")
             return
-        except ValueError as e:
-            self.failed.emit(str(e))
-            self.captureFinished.emit()
-            return
+
         def go():
             self.captureStage.emit("Sending to the pedal...", 0, 295)
             self.client.cab_upload(slot, record, lambda sent, total: self.captureStage.emit("Sending to the pedal...", sent, total))
             self.cabsLoaded.emit([i if i["name"] else None for i in self.client.cabs()])
-        self._run(go)
-        self.captureFinished.emit()
+        self.captureFinished.emit(self._run(go))
 
     @Slot(int, str)
     def rename_cab(self, slot, name):
         def go():
             self.client.cab_rename(slot, name)
             self.cabsLoaded.emit([i if i["name"] else None for i in self.client.cabs()])
-        self._run(go)
-        self.captureFinished.emit()
+        self.captureFinished.emit(self._run(go))
 
     @Slot(object)
     def set_dsp_limits(self, limits):
@@ -315,40 +370,72 @@ class EditorWorker(QObject):
         if self._run(lambda: self.client.recall(position)):
             self._send_patch()
 
-    @Slot(int, int, int)
-    def insert_block(self, position, family, algorithm):
+    NOT_ADDED = "The pedal switched to another preset. Nothing was added."
+
+    @Slot(int, int, int, int)
+    def insert_block(self, preset, position, family, algorithm):
         result = None
+        switched = False
 
         def insert():
-            nonlocal result
-            self.client.insert_block(position, family, algorithm)
+            nonlocal result, switched
+            switched = self.client.status()["position"] != preset
+            if not switched:
+                self.client.insert_block(position, family, algorithm)
             result = self._read_patch()
 
         self._run(insert)
+        if switched and result:
+            self.patchLoaded.emit(*result)
+            self.failed.emit(self.NOT_ADDED)
+            result = None
         self.insertFinished.emit(position, result)
 
-    @Slot(int)
-    def remove_block(self, position):
-        if self._run(lambda: self.client.remove_block(position)):
-            self._send_patch()
-
     @Slot(int, int)
-    def move_block(self, source, target):
-        if self._run(lambda: self.client.move_block(source, target)):
-            self._send_patch()
+    def remove_block(self, preset, block):
+        if self._edit(lambda: self.client.remove_block(self._position_of(block)), preset):
+            self.blockRemoved.emit(block)
 
-    @Slot()
-    def new_patch(self):
-        if self._run(self.client.new_patch):
-            self._send_patch()
+    @Slot(int, int, object, object)
+    def restore_block(self, preset, position, block, link):
+        """Put back an effect that was removed: `block` is its model.Block, `link` its expression pedal link or None."""
+        result = None
 
-    @Slot(object, bool)
-    def set_expression(self, link, reread):
+        def restore():
+            nonlocal result
+            self.client.insert_block(position, block.family, block.effect.index)
+            new = self.client.chain()[position]
+            for p in sorted(block.effect.params, key=lambda p: not block.synced_by(p)):     # a Sync switch changes others: first
+                self.client.set_param(new, p.index, block.value(p))
+            if link is not None:
+                self.client.set_expression(new, link.parameter, link.heel, link.toe)
+            if block.footswitch:
+                self.client.set_footswitch(new, block.footswitch)
+            if not block.enabled:
+                self.client.set_enabled(new, False)
+            result = self._read_patch()
+
+        self._edit(restore, preset, self.NOT_ADDED)
+        self.insertFinished.emit(position, result)
+
+    @Slot(int, int, int)
+    def move_block(self, preset, block, target):
+        self._edit(lambda: self.client.move_block(self._position_of(block), target), preset)
+
+    @Slot(int)
+    def new_patch(self, preset):
+        self._edit(lambda: self.client.new_patch(), preset)
+
+    @Slot(int, object, bool)
+    def set_expression(self, preset, link, reread):
         """link: (block id, parameter index, heel, toe) or None to clear. reread=False while a knob is being dragged."""
-        if self._run(lambda: self.client.clear_expression() if link is None else self.client.set_expression(*link)) and reread:
-            self._send_patch()
+        def change():
+            self.client.clear_expression() if link is None else self.client.set_expression(*link)
+        if reread:
+            self._edit(change, preset)
+        else:
+            self._run(change)
 
-    @Slot(str, int, int)
-    def set_fields(self, name, level, tempo):
-        if self._run(lambda: self.client.set_fields(name, level, tempo)):
-            self._send_patch()
+    @Slot(int, str, int, int)
+    def set_fields(self, preset, name, level, tempo):
+        self._edit(lambda: self.client.set_fields(name, level, tempo), preset)

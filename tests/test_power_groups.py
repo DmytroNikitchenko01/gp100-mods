@@ -81,7 +81,7 @@ def test_power_card(qapp, cat):
     blocks += [model.Block(2, 4, cab.id, True, [0] * 15, cab), model.Block(3, 4, cab.id, True, [0] * 15, cab)]
     card.set_chain(blocks, cat)
     assert card.percent_used == cat.percent(35 + cab.cost + 2 * cat.cpu_next_cabinet)
-    assert "Above the USB line" in card.usb_note.text()
+    assert "Too heavy for USB audio" in card.usb_note.text()
     card.set_measured({"cpu_last": 50.0, "cpu_peak": 60.0, "usb_audio": True, "usb_shed": 1})
     assert "USB audio is on: 1 effect is switched off" in card.usb_note.text()
     card.set_measured(None)

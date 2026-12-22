@@ -7,10 +7,11 @@ import time
 
 from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QDrag, QFont, QFontMetrics, QLinearGradient, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QMenu, QVBoxLayout, QWidget)
 
 from .theme import C
+from .widgets import NoWheelComboBox
 
 DRAG_PIXELS = 220          # pixels of mouse travel for the whole range
 FINE_FACTOR = 5            # Shift = this much finer
@@ -22,6 +23,13 @@ def release_focus(widget):
     focused = QApplication.focusWidget()
     if focused is not None and (focused is widget or widget.isAncestorOf(focused)):
         focused.clearFocus()
+
+
+def focus_ring(p: QPainter, rect: QRectF, radius: float):
+    """The accent border of whatever has the keyboard focus, on widgets that draw themselves."""
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(QColor(C["accent"]), 2))
+    p.drawRoundedRect(rect, radius, radius)
 
 
 def _exp_badge(p: QPainter, rect: QRectF):
@@ -50,6 +58,7 @@ class Control(QWidget):
         self._last_user = 0.0             # time of the last change made by the user
         self.setFixedSize(self.W, self.H)
         self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName(name)
 
     # -- value
     def value(self) -> float:
@@ -159,6 +168,9 @@ class Knob(Control):
             self.start_typing()
         else:
             super().keyPressEvent(e)
+
+    def busy(self) -> bool:
+        return self._edit is not None or super().busy()
 
     # -- typing a number
     def start_typing(self):
@@ -344,11 +356,6 @@ class ButtonsControl(ChoiceControl):
         self._paint_label(p)
 
 
-class NoWheelComboBox(QComboBox):
-    def wheelEvent(self, e):
-        e.ignore()                        # scrolling the panel must not change a value on the way past
-
-
 class ListControl(ChoiceControl):
     """Three or more named values: a drop-down list."""
 
@@ -484,6 +491,7 @@ class Tile(QWidget):
     clicked = Signal()
     toggled = Signal(bool)
     contextRequested = Signal(object)     # global position
+    keyPressed = Signal(str)              # left / right: select a neighbour, move-left / move-right, remove
 
     W, H, MIN_W = 112, 134, 64
 
@@ -497,9 +505,14 @@ class Tile(QWidget):
         self.setMinimumSize(self.MIN_W, self.H)
         self.setMaximumSize(self.W, self.H)
         self.setCursor(Qt.PointingHandCursor)
+        # one stop for the Tab key in the whole chain, the arrow keys do the rest
+        self.setFocusPolicy(Qt.StrongFocus if selected else Qt.ClickFocus)
+        self.setAccessibleName(f"{family}: {name}")
         on_switch = f"\nFootswitch: {FOOTSWITCH_NAMES[footswitch]}" if 0 < footswitch < len(FOOTSWITCH_NAMES) else ""
         self.setToolTip(f"{family}: {name}{on_switch}\nClick to edit  ·  drag to move  ·  right-click for more")
         self.switch = Switch()
+        self.switch.setFocusPolicy(Qt.NoFocus)                  # the tile takes the keys: Space switches it
+        self.switch.setAccessibleName(f"{name} on")
         self.switch.setParent(self)
         self.switch.setChecked(enabled)
         self.switch.toggled.connect(self.toggled)
@@ -534,6 +547,19 @@ class Tile(QWidget):
     def contextMenuEvent(self, e):
         self.contextRequested.emit(e.globalPos())
 
+    def keyPressEvent(self, e):
+        move = "move-" if e.modifiers() & Qt.ControlModifier else ""
+        if e.key() in (Qt.Key_Left, Qt.Key_Right):
+            self.keyPressed.emit(move + ("left" if e.key() == Qt.Key_Left else "right"))
+        elif e.key() == Qt.Key_Delete:
+            self.keyPressed.emit("remove")
+        elif e.key() == Qt.Key_Space:
+            self.switch.click()
+        elif e.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.clicked.emit()
+        else:
+            super().keyPressEvent(e)
+
     def sizeHint(self):
         return QSize(self.W, self.H)
 
@@ -546,7 +572,7 @@ class Tile(QWidget):
         lines = [""]
         for word in self.name.split():
             trial = (lines[-1] + " " + word).strip()
-            if metrics.horizontalAdvance(trial) <= width or not lines[-1]:
+            if metrics.horizontalAdvance(trial) < width or not lines[-1]:       # not <=: a line that fits exactly gets "..."
                 lines[-1] = trial
             else:
                 lines.append(word)
@@ -597,6 +623,8 @@ class Tile(QWidget):
             p.setFont(f)
             p.setPen(warn)
             p.drawText(QRectF(2, 40, self.width() - 4, 18), Qt.AlignCenter, "USB: off")
+        if self.hasFocus():
+            focus_ring(p, box, 10)
 
 
 class AddTile(QWidget):
@@ -609,6 +637,14 @@ class AddTile(QWidget):
         self.setEnabled(enabled)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Add an effect")
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAccessibleName("Add an effect")
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            self.clicked.emit()
+        else:
+            super().keyPressEvent(e)
 
     def mousePressEvent(self, e):
         e.accept()                                  # without this Qt never delivers the release to this widget
@@ -630,6 +666,8 @@ class AddTile(QWidget):
         p.drawLine(int(cx), int(cy - 9), int(cx), int(cy + 9))
         f = QFont(self.font()); f.setPointSize(9); p.setFont(f)
         p.drawText(QRectF(0, cy + 14, self.width(), 20), Qt.AlignCenter, "Add")
+        if self.hasFocus():
+            focus_ring(p, QRectF(1, 1, self.width() - 2, self.height() - 2), 8)
 
 
 class ChainStrip(QWidget):
@@ -646,6 +684,10 @@ class ChainStrip(QWidget):
         self.tiles = []
         self._marker = None
         self.setAcceptDrops(True)
+
+    def has_focus(self) -> bool:
+        """One of the effects has the keyboard."""
+        return any(t.hasFocus() for t in self.tiles)
 
     def clear(self):
         release_focus(self)
@@ -710,8 +752,8 @@ class ChainStrip(QWidget):
 
 class ExpressionBox(QFrame):
     """Beside the knobs: which one the expression pedal moves, and its heel and toe values (put into `knobs`). The two are
-    stacked when there is room and sit side by side in a low window."""
-    TALL = 300                            # height from which the two fit above each other
+    stacked in a high window and sit side by side in a low one (`set_tall`). The box must not decide that by its own height, which
+    depends on how many knobs fit beside it: the two could change each other without end."""
 
     def __init__(self):
         super().__init__()
@@ -725,22 +767,16 @@ class ExpressionBox(QFrame):
         self.text.setWordWrap(True)
         self.text.setAlignment(Qt.AlignHCenter)
         outer.addWidget(self.text)
-        outer.addStretch(1)
         self.knobs = QBoxLayout(QBoxLayout.LeftToRight)
         self.knobs.setSpacing(0)
         self.knobs.setAlignment(Qt.AlignCenter)
         outer.addLayout(self.knobs)
         outer.addStretch(1)
-        self._arrange()
+        self.set_tall(False)
 
-    def _arrange(self):
-        tall = self.height() >= self.TALL
+    def set_tall(self, tall: bool):
         self.knobs.setDirection(QBoxLayout.TopToBottom if tall else QBoxLayout.LeftToRight)
         self.setFixedWidth(132 if tall else 218)       # 218: three knobs still fit beside it in the smallest window
-
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        self._arrange()
 
 
 class KnobGrid(QWidget):
