@@ -14,6 +14,12 @@ os.environ["GP100_NO_UPDATE_CHECK"] = "1"      # tests never touch the network
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from gp100mods.pedal import portable      # noqa: E402
+
+# A pedal may be plugged into the developer's computer, with somebody using it: tests never see it. Replaced for the whole run and
+# not per test, because a background thread can outlive the test that started it.
+portable._system = portable._System(usb=lambda: [], raw_midi=lambda: {})
+
 
 def make_stock(path: Path):
     """A fake 4-section FRMW file with the stock section sizes (contents are arbitrary)."""
@@ -100,6 +106,49 @@ def _isolated_settings(tmp_path):
     QSettings.setDefaultFormat(QSettings.IniFormat)          # not NativeFormat: that is the registry on Windows
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path / "qsettings"))
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_real_pedal(tmp_path, monkeypatch):
+    """A test may connect a fake pedal (portable.install); the next one starts without a pedal again. Device records and install
+    plans go into the test's own folder, not the user's."""
+    monkeypatch.setattr(portable, "_system", portable._system)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state-home"))
+    yield
+
+
+class Boxes:
+    """The message boxes of a test: nobody is there to click them, so the test names the button. `texts` has what they said."""
+
+    def __init__(self):
+        self.texts, self.click = [], None          # click: the text of the button to press, None = the one that changes nothing
+
+    def run(self, box):
+        from PySide6.QtWidgets import QMessageBox as B
+        self.texts.append(box.text())
+        named = next((b for b in box.buttons() if b.text().replace("&", "") == self.click), None)
+        (named or next(b for kind in (B.Close, B.Cancel, B.No, B.Ok) if (b := box.button(kind)))).click()
+        return box.result()
+
+    def question(self, _parent, _title, text, *_):
+        from PySide6.QtWidgets import QMessageBox as B
+        self.texts.append(text)
+        return B.Yes if self.click == "Yes" else B.No
+
+    def tell(self, _parent, _title, text, *_):
+        self.texts.append(text)
+
+
+@pytest.fixture(autouse=True)
+def boxes(monkeypatch):
+    seen = Boxes()
+    if "PySide6.QtWidgets" in sys.modules:
+        from PySide6.QtWidgets import QMessageBox
+        monkeypatch.setattr(QMessageBox, "exec", lambda box: seen.run(box))
+        monkeypatch.setattr(QMessageBox, "question", staticmethod(seen.question))
+        for kind in ("information", "warning", "critical"):
+            monkeypatch.setattr(QMessageBox, kind, staticmethod(seen.tell))
+    return seen
 
 
 @pytest.fixture(autouse=True)
