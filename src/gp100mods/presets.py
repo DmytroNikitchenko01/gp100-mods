@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 import struct
 import zlib
 import xml.etree.ElementTree as ET
@@ -218,17 +219,49 @@ def convert_preset(el: ET.Element) -> Preset:
     return Preset(name, bytes(rec), el.get("ppAuthor", ""), warnings)
 
 
-def load_prst(path) -> list:
-    """All presets in a .prst file (in slot order), as `Preset`. Raises PresetError if the file is not a usable preset file."""
+def _parse_xml(data: bytes) -> ET.Element:
     try:
-        root = ET.parse(str(path)).getroot()
-    except (ET.ParseError, OSError) as e:
+        return ET.fromstring(data)
+    except (ValueError, LookupError):             # Python's XML parser does not know encodings such as gb2312
+        declared = re.match(rb"""<\?xml[^>]*encoding=["']([\w.:-]+)["']""", data)
+        if not declared:
+            raise
+        encoding = declared[1].decode("ascii").lower()
+        return ET.fromstring(data.decode("gb18030" if encoding in ("gb2312", "gbk") else encoding))
+
+
+def read_prst(path) -> tuple:
+    """-> (the presets of a .prst file in slot order, one line for each preset that could not be converted).
+    Raises PresetError if the file as a whole is not usable."""
+    try:
+        root = _parse_xml(Path(path).read_bytes())
+    except (ET.ParseError, OSError, ValueError, LookupError) as e:
         raise PresetError(f"{Path(path).name}: not a readable preset file ({e})") from None
     els = root.findall("presets")
     if not els:
         raise PresetError(f"{Path(path).name}: contains no presets")
-    els.sort(key=lambda p: (_num(p, "ppBank"), _num(p, "ppID")))
-    return [convert_preset(p) for p in els]
+
+    def slot(p):
+        try:
+            return _num(p, "ppBank"), _num(p, "ppID")
+        except PresetError:
+            return float("inf"), 0.0                      # a damaged number: after the others
+    presets, problems = [], []
+    for el in sorted(els, key=slot):
+        try:
+            presets.append(convert_preset(el))
+        except (ValueError, OverflowError) as e:          # PresetError starts with the preset's name most of the time
+            name = el.get("ppName", "").strip() or "Preset"
+            problems.append(str(e) if str(e).startswith(f"{name}: ") else f"{name}: {e}")
+    return presets, problems
+
+
+def load_prst(path) -> list:
+    """All presets in a .prst file (in slot order), as `Preset`. Raises PresetError if one of them cannot be converted."""
+    presets, problems = read_prst(path)
+    if problems:
+        raise PresetError(problems[0])
+    return presets
 
 
 def build_block(records) -> bytes:
