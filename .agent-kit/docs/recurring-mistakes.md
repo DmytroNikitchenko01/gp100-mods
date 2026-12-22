@@ -259,6 +259,17 @@ change that is stored at every step. Mark it with `gp100_settings_writer_mark_di
 **Evidence:** `effect_processor.c` 67 -> 19 KB with 130 of 130 outputs identical and +0.03 % instructions (2ec89bb, branch
 code-size); screens and other non-audio code another 42 KB (e6bb2fe).
 
+### 2.12 A larger array in a patch or preset struct overflows the stack, and nothing says so
+
+**Looks like:** all host tests pass and the linker is content; on the pedal it would be random faults at a preset change.
+
+**Rule:** After a change to the size of `gp100_effect_patch_t`, a slot or a preset struct run
+`.agent-kit/tools/stackdepth.py <build>.elf` and compare it with `STACK_SIZE` in `linker/gp100_flexspi.ld`. Several copies of
+such a struct live on the stack during one preset change, and the stack has no guard: it grows into the data below it.
+
+**Evidence:** 32 effect slots instead of 8: the deepest path went from 13,248 to 18,600 bytes with a stack of 16,384. Found by
+the tool before the first install; the stack is 24 KB since 0.11.0, 9 KB of MIDI buffer moved to SDRAM for it.
+
 ## 3. The pedal: flashing, USB, MIDI
 
 ### 3.1 A SysEx byte at 0x80 or above: no reply at all

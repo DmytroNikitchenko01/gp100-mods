@@ -66,7 +66,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   charge over 76.
 * Memory: ITCM 128 KiB for hot code (`.ram_function`; about 30 KB free in 0.8.0, check the map file before adding), DTCM 128 KiB (about 12 KB free: the first cabinet's
   state lives there), 32 MiB SDRAM
-  (effect state: a 3 MiB bump allocator from `__effect_state_start__`). The D-cache makes SDRAM-heavy effects (delays,
+  (effect state: a 14 MiB bump allocator from `__effect_state_start__`). The D-cache makes SDRAM-heavy effects (delays,
   reverbs) vary from run to run.
 * The emulator bench and the pedal give the same output hash for every algorithm (258 of 258 checked), so a change that
   keeps every emubench hash is bit-exact on the pedal. A change that is meant to sound different says so in the PR.

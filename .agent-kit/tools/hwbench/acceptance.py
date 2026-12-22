@@ -21,9 +21,9 @@ block, i.e. 10 % headroom). late_tx_blocks is the decisive number for the knob p
 SysEx request with interrupts off (application.c: GP100_ApplicationServiceMidi), which delays the audio interrupt but
 is NOT counted in cpu_last/cpu_peak (the transport measures from interrupt entry).
 
-Chain choice: among all algorithms, the chain of at most 8 blocks whose charges (opengp100_params.json "cost") fit the
+Chain choice: among all algorithms, the chain of at most 32 blocks whose charges (opengp100_params.json "cost") fit the
 limit and whose MEASURED cost ("need" = max(cold median, glide max) from the audit's charge table, hwbench pr89) is the
-largest; effect state must fit 3 MiB. Without the CSV, need = charge. --chain F:I,F:I,... overrides it.
+largest; effect state must fit 14 MiB. Without the CSV, need = charge. --chain F:I,F:I,... overrides it.
 """
 import argparse
 import csv
@@ -40,7 +40,7 @@ sys.path.insert(0, str(REPO / "src"))
 PARAMS = REPO / "src" / "gp100mods" / "data" / "opengp100_params.json"
 NEED_CSV = Path(os.environ.get("GP100_DEPS", Path.home() / "projects" / "gp100-deps")) / "audit" / "baseline" / "charges-pr89.csv"
 BLOCK_HZ = 44100.0 / 64.0
-STATE_KB_LIMIT = 3072.0
+STATE_KB_LIMIT = 14 * 1024.0
 
 
 def connect():
@@ -81,7 +81,7 @@ def load_needs(algs, path):
         a["state_kb"] = state.get(key, 0.0)
 
 
-def heaviest_chain(algs, limit, max_blocks=8, next_cabinet=0):
+def heaviest_chain(algs, limit, max_blocks=32, next_cabinet=0):
     """Knapsack: maximize the measured cost under the charge limit (blocks may repeat; at most one NAM)."""
     items = [a for a in algs.values() if not (a["family"] == 0 and a["name"] == "NAM")]
     if next_cabinet:                                          # cheap only once: an all-cabinet chain is no knapsack item
