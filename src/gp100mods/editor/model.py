@@ -3,6 +3,7 @@ firmware/opengp100/sources/tools/dump_effect_catalog.c) and a reader for the ped
 from __future__ import annotations
 
 import json
+import math
 import struct
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -10,8 +11,18 @@ from pathlib import Path
 
 RECORD_BYTES = 0x30E
 NATIVE_MAGIC_AT = 0x308
-BLOCK_START, BLOCK_SIZE, MAX_BLOCKS = 0x20, 68, 8
 PARAMS_PER_BLOCK = 15
+
+# How a chain is stored (storage/patch_chain.c explains it): version 1 has 8 places of 68 bytes, version 2 packs up to 32
+# effects one after another. A chain that fits version 1 is stored as version 1, so firmware before 0.11.0 can load it.
+CHAIN_AT, CHAIN_FIXED, CHAIN_PACKED = 0x0E, 1, 2
+FIXED_BLOCKS, MAX_BLOCKS = 8, 32
+BLOCK_START, BLOCK_SIZE = 0x20, 68
+PACKED_START, CHAIN_END = 0x10, 0x240
+PACKED_ZERO = 10000                 # a value is stored as 10 x value + this
+ALGORITHM_GROUPS = (0x00000000, 0x01000000, 0x03000000, 0x04000000, 0x05000000, 0x07000000, 0x08000000,
+                    0x0A000000, 0x0A100000, 0x0B000000, 0x0C000000, 0x0F000000, 0x4F470000)
+UNKNOWN_ALGORITHM = 0xFFFFFFFF      # stored by a later firmware with a group this app does not know
 
 # what switches a block on and off: bits for the two footswitches, or (only for the expression pedal's block) its toe switch
 FS_NONE, FS_MINUS, FS_PLUS, FS_BOTH, FS_TOE = 0, 1, 2, 3, 4
@@ -165,7 +176,73 @@ class Block:
         return [p for p in self.effect.params if p.sync_slot == param.slot] if self.effect else []
 
 
-EXP_START = BLOCK_START + MAX_BLOCKS * BLOCK_SIZE
+def read_chain(record) -> list:
+    """The effects of a record in signal order, as Blocks without their Effect. ValueError = not a chain."""
+    version, count = record[CHAIN_AT], record[CHAIN_AT + 1]
+    blocks = []
+    if version == CHAIN_FIXED and count <= FIXED_BLOCKS:
+        for block_id in record[PACKED_START:PACKED_START + count]:
+            if block_id >= FIXED_BLOCKS:
+                raise ValueError("unsupported chain")
+            o = BLOCK_START + BLOCK_SIZE * block_id
+            flags, algorithm_id = record[o + 1], struct.unpack_from("<I", record, o + 4)[0]
+            blocks.append(Block(block_id, record[o] - 1, algorithm_id, bool(flags & 1),
+                                list(struct.unpack_from("<15f", record, o + 8)), None, flags >> 1))
+        return blocks
+    if version != CHAIN_PACKED or count > MAX_BLOCKS:
+        raise ValueError("unsupported chain")
+    o = PACKED_START
+    for _ in range(count):
+        flags, kind, group, low = record[o:o + 4]
+        n = kind >> 4
+        if not kind & 15 or o + 4 + 2 * n > CHAIN_END:
+            raise ValueError("unsupported chain")
+        # the pedal counts in binary32: the nearest one to the decimal, as in the firmware
+        values = struct.unpack(f"<{n}f", struct.pack(f"<{n}f", *((v - PACKED_ZERO) / 10 for v in struct.unpack_from(f"<{n}H", record, o + 4))))
+        blocks.append(Block(flags & 31, (kind & 15) - 1,
+                            ALGORITHM_GROUPS[group] | low if group < len(ALGORITHM_GROUPS) else UNKNOWN_ALGORITHM,
+                            bool(flags & 32), list(values) + [0.0] * (PARAMS_PER_BLOCK - n), None, flags >> 6))
+        o += 4 + 2 * n
+    if len({b.id for b in blocks}) != count:
+        raise ValueError("unsupported chain")
+    return blocks
+
+
+def write_chain(record: bytearray, blocks, packed: bool | None = None) -> dict:
+    """Store these Blocks in a record like the pedal's flash holds them: version 1 when they fit. `packed` = True: version 2 for
+    any number. -> {id: the id it got}: version 1 has no ids above 7. ValueError = no room, or an effect that cannot be stored."""
+    packed = len(blocks) > FIXED_BLOCKS if packed is None else packed
+    if len(blocks) > MAX_BLOCKS or len({b.id for b in blocks}) != len(blocks):
+        raise ValueError("too many effects")
+    area = bytearray(CHAIN_END - PACKED_START)
+    ids = {b.id: b.id for b in blocks}
+    if not packed:
+        for b in blocks:
+            if b.id >= FIXED_BLOCKS:
+                ids[b.id] = next(i for i in range(FIXED_BLOCKS) if i not in ids.values())
+        for position, b in enumerate(blocks):
+            area[position] = ids[b.id]
+            struct.pack_into("<2B2xI15f", area, BLOCK_START - PACKED_START + BLOCK_SIZE * ids[b.id], b.family + 1,
+                             (b.footswitch & 3) << 1 | int(b.enabled), b.algorithm_id, *b.values)
+    else:
+        data = bytearray()
+        for b in blocks:
+            group, low = b.algorithm_id & ~0xFF, b.algorithm_id & 0xFF
+            if group not in ALGORITHM_GROUPS or b.id >= MAX_BLOCKS:
+                raise ValueError("this effect cannot be stored in a preset with more than 8 effects")
+            n = max([i + 1 for i, v in enumerate(b.values) if v] + [p.slot + 1 for p in (b.effect.params if b.effect else ())], default=0)
+            data += bytes([b.id | int(b.enabled) << 5 | (b.footswitch & 3) << 6, (b.family + 1) | n << 4,
+                             ALGORITHM_GROUPS.index(group), low])
+            data += struct.pack(f"<{n}H", *(max(0, min(0xFFFF, math.floor(v * 10 + 0.5) + PACKED_ZERO)) for v in b.values[:n]))
+        if len(data) > len(area):
+            raise ValueError("no room in this preset")
+        area[:len(data)] = data
+    record[CHAIN_AT:CHAIN_AT + 2] = bytes([CHAIN_PACKED if packed else CHAIN_FIXED, len(blocks)])
+    record[PACKED_START:CHAIN_END] = area
+    return ids
+
+
+EXP_START = CHAIN_END
 EXP_TAG = 0xA1
 EXP_TOE_SWITCH = 3          # in the expression record: 1 = the toe switch also switches the linked effect on and off
 
@@ -197,21 +274,14 @@ def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
         raise ValueError("a preset record is 782 bytes")
     if record[NATIVE_MAGIC_AT:NATIVE_MAGIC_AT + 2] != b"OG":
         raise NotNative("This preset is not an OpenGP100 patch.")
-    count = record[15]
-    if record[14] != 1 or count > MAX_BLOCKS:
-        raise ValueError("unsupported chain")
+    blocks = read_chain(record)
     patch = Patch(record[2:14].split(b"\0")[0].decode("ascii", "replace"), *struct.unpack_from("<HH", record, 0x272))
-    for block_id in record[16:16 + count]:
-        o = BLOCK_START + BLOCK_SIZE * block_id
-        family, flags = record[o] - 1, record[o + 1]
-        algorithm_id = struct.unpack_from("<I", record, o + 4)[0]
-        values = list(struct.unpack_from("<15f", record, o + 8))
-        footswitch = flags >> 1
-        if (footswitch == FS_NONE and record[EXP_START] == EXP_TAG and record[EXP_START + 1] == block_id
+    for block in blocks:
+        block.effect = cat.by_id(block.family, block.algorithm_id)
+        if (block.footswitch == FS_NONE and record[EXP_START] == EXP_TAG and record[EXP_START + 1] == block.id
                 and record[EXP_START + EXP_TOE_SWITCH] == 1):
-            footswitch = FS_TOE                          # the same rule as the firmware's read_block()
-        patch.blocks.append(Block(block_id, family, algorithm_id, bool(flags & 1), values, cat.by_id(family, algorithm_id),
-                                  footswitch))
+            block.footswitch = FS_TOE                    # the same rule as the firmware's read_block()
+        patch.blocks.append(block)
     if record[EXP_START] == EXP_TAG:
         heel, toe = struct.unpack_from("<ff", record, EXP_START + 4)
         patch.expression = Expression(record[EXP_START + 1], record[EXP_START + 2], heel, toe)

@@ -18,8 +18,8 @@ from .look import nav_icon
 from .computer_sound import ComputerSound
 from .theme import C, family_color
 from .add_effect_dialog import AddEffectDialog
-from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainStrip, ExpressionBox, FootswitchLine, KnobGrid,
-                             NoWheelComboBox, Tile, make_control, release_focus)
+from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainScroll, ChainStrip, ExpressionBox, FootswitchLine,
+                             KnobGrid, NoWheelComboBox, Tile, make_control, release_focus)
 from .editor_worker import EditorWorker, real_connector
 from .power import PowerCard
 from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog, SettingsDialog
@@ -92,6 +92,7 @@ class EditorPage(QWidget):
         self.sent = {}                      # the same key -> how many sent changes the pedal has not answered yet
         self.knobs = {}                     # parameter index -> knob, switch or list (of the selected block)
         self.protocol = 0                   # what the pedal speaks (2 = chain + expression editing)
+        self.max_blocks = model.FIXED_BLOCKS        # how many effects a preset of this pedal can hold
         self.trying = False                 # a connect attempt is running in the worker thread
         self.blocked = False                # the Update pedal page is writing to the pedal
         self.fields_edited = set()          # of "name", "level", "tempo": typed by the user and not sent yet
@@ -300,14 +301,13 @@ class EditorPage(QWidget):
         self.chain = ChainStrip()
         self.chain.setMinimumHeight(Tile.H + 4)             # a small window must not cut the switches off
         self.chain.moveRequested.connect(self._move_block)
-        chain_card.body.addWidget(self.chain)
+        self.chain_scroll = ChainScroll(self.chain)
+        chain_card.body.addWidget(self.chain_scroll)
         self.fs_overview = FootswitchLine()                 # what each footswitch switches, like the pedal's STOMP screen
         under_chain = QHBoxLayout()
         under_chain.addWidget(self.fs_overview, 1)
-        self.chain_count = QLabel()                         # a preset has eight places, however much power is left
+        self.chain_count = QLabel()
         self.chain_count.setProperty("role", "small")
-        self.chain_count.setToolTip("A preset holds up to 8 effects, also when the pedal has power left. Effects that are switched off "
-                                    "count too.")
         under_chain.addWidget(self.chain_count)
         chain_card.body.addLayout(under_chain)
         chain_card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
@@ -521,7 +521,7 @@ class EditorPage(QWidget):
         if self.blocked or not self.isVisible():             # hidden while connecting: give the port back at once
             self._disconnect.emit()
             return
-        self.protocol = hello["protocol"]
+        self.protocol, self.max_blocks = hello["protocol"], hello["max_blocks"]
         self.redraw = True
         self._set_connected(True)
         self.captures_btn.setEnabled(self.protocol >= CAPTURE_PROTOCOL)
@@ -1006,19 +1006,31 @@ class EditorPage(QWidget):
             tile.contextRequested.connect(lambda pos, i=i: self._tile_menu(i, pos))
             tile.keyPressed.connect(lambda what, i=i: self._tile_key(i, what))
             self.chain.add(tile)
-        add = AddTile(self.can_chain and len(self.patch.blocks) < 8)
+        count = len(self.patch.blocks)
+        add = AddTile(self.can_chain and count < self.max_blocks)
         add.clicked.connect(lambda: self._add_menu(len(self.patch.blocks), add.mapToGlobal(add.rect().bottomLeft())))
         self.chain.add(add, is_tile=False)
-        count = len(self.patch.blocks)
-        self.chain_count.setText(f"{count} of 8 effects" + (". Remove one to add another." if count >= 8 else ""))
-        if count >= 8:
+        self._show_count(count)
+        if count >= self.max_blocks:
             add.hide()      # only after it has its parent: showing a widget without one opens a window for a moment
         self.chain.finish()
+        self.chain_scroll.fit()
+        self.chain_scroll.show_tile(self.selected)
         if keyboard and self.patch.blocks:                               # the arrow keys go on from the same effect
             self.chain.tiles[self.selected].setFocus()
         self._mark_usb_off()
         self._show_footswitches()
         self._show_block()
+
+    def _show_count(self, count):
+        full = count >= self.max_blocks
+        if self.max_blocks <= model.FIXED_BLOCKS:            # firmware up to 0.10: eight places, however much power is left
+            self.chain_count.setText(f"{count} of {self.max_blocks} effects" + (". Remove one to add another." if full else ""))
+            self.chain_count.setToolTip(f"With the firmware on this pedal a preset holds up to {self.max_blocks} effects, also when the "
+                                        "pedal has power left. Newer firmware (Update pedal tab) takes as many as the power allows.")
+        else:
+            self.chain_count.setText(f"{count} effect{'' if count == 1 else 's'}" + (". A preset cannot hold more." if full else ""))
+            self.chain_count.setToolTip("You can add effects as long as the pedal has power left. Effects that are switched off count too.")
 
     def _show_footswitches(self):
         """The overview line under the chain."""
@@ -1373,8 +1385,8 @@ class EditorPage(QWidget):
         menu.addAction("Move left", lambda: self._move_block(i, i - 1)).setEnabled(i > 0 and self.protocol >= 2)
         menu.addAction("Move right", lambda: self._move_block(i, i + 1)).setEnabled(i < n - 1 and self.protocol >= 2)
         menu.addSeparator()
-        menu.addAction("Add effect before", lambda: self._add_menu(i, pos)).setEnabled(n < 8 and self.protocol >= 2)
-        menu.addAction("Add effect after", lambda: self._add_menu(i + 1, pos)).setEnabled(n < 8 and self.protocol >= 2)
+        menu.addAction("Add effect before", lambda: self._add_menu(i, pos)).setEnabled(n < self.max_blocks and self.protocol >= 2)
+        menu.addAction("Add effect after", lambda: self._add_menu(i + 1, pos)).setEnabled(n < self.max_blocks and self.protocol >= 2)
         menu.addSeparator()
         switches = menu.addMenu("Footswitch")
         self._fill_footswitch_menu(switches, self.patch.blocks[i])

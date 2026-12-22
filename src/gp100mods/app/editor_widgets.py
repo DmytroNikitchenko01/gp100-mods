@@ -8,7 +8,7 @@ import time
 from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QDrag, QFont, QFontMetrics, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QMenu, QVBoxLayout, QWidget)
+                               QMenu, QScrollArea, QVBoxLayout, QWidget)
 
 from .theme import C
 from .widgets import NoWheelComboBox
@@ -487,7 +487,7 @@ class FootswitchLine(QWidget):
 
 class Tile(QWidget):
     """One block of the signal chain: picture, name, bypass switch. Drag it to move it; right-click for more.
-    Tiles shrink from W to MIN_W so that a full chain of eight fits the smallest window."""
+    Tiles shrink from W to MIN_W, so that eight of them fit the smallest window. A longer chain scrolls (ChainScroll)."""
     clicked = Signal()
     toggled = Signal(bool)
     contextRequested = Signal(object)     # global position
@@ -673,6 +673,7 @@ class AddTile(QWidget):
 class ChainStrip(QWidget):
     """The tiles in a row. Accepts a dragged tile and reports where it was dropped."""
     moveRequested = Signal(int, int)      # from position, to position (final index)
+    dragged = Signal(int)                 # a tile is held over the strip at this x
 
     GAP = 6
 
@@ -702,6 +703,7 @@ class ChainStrip(QWidget):
         if is_tile:
             self.tiles.append(widget)
         self.row.addWidget(widget)
+        widget.show()                     # now, not in a later event: ChainScroll.fit needs the width of the row
 
     def finish(self):
         self.row.addStretch(1)
@@ -725,6 +727,7 @@ class ChainStrip(QWidget):
         if e.mimeData().hasFormat(MIME):
             self._marker = self._marker_x(self._slot_at(e.position().x()))
             self.update()
+            self.dragged.emit(e.position().toPoint().x())
             e.acceptProposedAction()
 
     def dragLeaveEvent(self, e):
@@ -748,6 +751,50 @@ class ChainStrip(QWidget):
             p = QPainter(self)
             p.setPen(QPen(QColor(C["accent"]), 3, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(self._marker, 4, self._marker, self.height() - 4)
+
+
+class ChainScroll(QScrollArea):
+    """The chain, with a scroll bar under it when it has more effects than fit. The mouse wheel moves it sideways."""
+    BAR = 12                              # the bar and the space above it
+    EDGE = 40                             # a tile dragged this close to an edge scrolls the chain
+
+    def __init__(self, strip: ChainStrip):
+        super().__init__()
+        self.strip = strip
+        self.setWidget(strip)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setFocusPolicy(Qt.NoFocus)
+        strip.dragged.connect(lambda x: self.ensureVisible(x, 0, self.EDGE, 0))
+        self.fit()
+
+    def fit(self):
+        """Take the height that the tiles need, and the scroll bar when there is one. It depends on the width only."""
+        needed, there = self.strip.minimumSizeHint().width(), self.viewport().width()
+        self.setFixedHeight(Tile.H + 4 + (self.BAR if needed > there else 0))
+        self.strip.resize(max(needed, there), Tile.H + 4)        # at once: the scroll bar has its range before `show_tile`
+        self.strip.layout().activate()
+
+    def show_tile(self, i: int):
+        """Scroll so far that tile `i` and a part of its neighbours can be seen."""
+        if 0 <= i < len(self.strip.tiles):
+            tile = self.strip.tiles[i].geometry()
+            self.ensureVisible(tile.center().x(), 0, tile.width() // 2 + self.EDGE, 0)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.fit()
+
+    def wheelEvent(self, e):
+        bar = self.horizontalScrollBar()
+        step = e.angleDelta().y() or -e.angleDelta().x()
+        if bar.maximum() == 0:
+            e.ignore()                    # the page under it may want to scroll
+            return
+        bar.setValue(bar.value() - step)
+        e.accept()
 
 
 class ExpressionBox(QFrame):

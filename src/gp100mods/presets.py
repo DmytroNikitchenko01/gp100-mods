@@ -2,7 +2,7 @@
 
 A .prst file is XML: one <presets> element per preset, each with nine <Effect> elements (one per effect family) plus the
 footswitch and expression-pedal assignments. OpenGP100 has its own preset format (storage/patch_chain.c in its source): a
-0x30E-byte record holding up to 8 blocks in any order. Switched-off blocks that no footswitch can turn on are left out; if a
+0x30E-byte record holding up to 32 blocks in any order. Switched-off blocks that no footswitch can turn on are left out; if a
 preset needs more processing power than the pedal has, the least audible blocks are dropped and reported as warnings.
 
 The converted records travel inside the update file as a "GPPR" block (app/factory_presets.h in the firmware) placed right
@@ -18,6 +18,8 @@ import zlib
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .editor import model
 
 RECORD_SIZE = 0x30E
 CRC_OFFSET = 0x30A
@@ -58,13 +60,11 @@ def _text(s: str, size: int) -> bytes:
 
 
 # ---- OpenGP100's own preset ("patch") format -------------------------------------------------------------------------
-# Instead of Valeton's fixed nine-slot chain, an OpenGP100 preset is a list of at most 8 blocks in any order (storage/patch_chain.c).
+# Instead of Valeton's fixed nine-slot chain, an OpenGP100 preset is a list of blocks in any order (storage/patch_chain.c).
 # The numbers below mirror that file.
-CHAIN_HEADER, CHAIN_VERSION = 0x0E, 1
-BLOCK_START, BLOCK_SIZE, MAX_BLOCKS = 0x20, 68, 8
-EXP_START = BLOCK_START + MAX_BLOCKS * BLOCK_SIZE
+CHAIN_HEADER, MAX_BLOCKS, EXP_START = model.CHAIN_AT, model.MAX_BLOCKS, model.EXP_START
 COMMON_START = 0x272
-DSP_BYTES = 3 * 1024 * 1024
+DSP_BYTES = 14 * 1024 * 1024
 FOOTSWITCH_BITS = (1, 2)                       # FS1, FS2: a block with that bit is toggled by the footswitch
 
 # When a preset does not fit, blocks are given up in this order (least audible first).
@@ -178,14 +178,8 @@ def convert_preset(el: ET.Element) -> Preset:
 
     rec[2:2 + NAME_BYTES] = _text(name, NAME_BYTES).ljust(NAME_BYTES, b"\0")
     rec[CHAIN_HEADER:COMMON_START] = bytes(COMMON_START - CHAIN_HEADER)
-    rec[CHAIN_HEADER], rec[CHAIN_HEADER + 1] = CHAIN_VERSION, len(blocks)
-    for i, b in enumerate(blocks):
-        rec[CHAIN_HEADER + 2 + i] = i                                      # chain order = block ids in order
-        o = BLOCK_START + i * BLOCK_SIZE
-        rec[o], rec[o + 1] = b["fam"] + 1, (b["fs"] << 1) | int(b["on"])
-        struct.pack_into("<I", rec, o + 4, cat["families"][b["fam"]][b["alg"]]["id"])
-        for j, v in enumerate(b["params"]):
-            wf(o + 8 + j * 4, v)
+    model.write_chain(rec, [model.Block(i, b["fam"], cat["families"][b["fam"]][b["alg"]]["id"], b["on"], b["params"],
+                                        footswitch=b["fs"]) for i, b in enumerate(blocks)])
     if exp_target and any(b["fam"] == exp_target[0] for b in blocks):
         fam, slot, lo, hi = exp_target
         bi = next(i for i, b in enumerate(blocks) if b["fam"] == fam)

@@ -96,7 +96,7 @@ Connect the pedal by USB and open the **Editor** tab. The pedal must run the Ope
 
 * Pick a preset from the list, then change its name, level and tempo.
 * Click an effect to turn its knobs and switches or swap it for another one. The switch on its tile bypasses it.
-* Add and remove effects (up to 8), and drag them to reorder the chain.
+* Add effects until the pedal's power is used up (at most 32), remove them, and drag them to reorder the chain.
 * Link the expression pedal to a knob.
 * Choose which footswitch switches an effect on and off in STOMP mode.
 * **Captures...** loads your `.nam` files onto the pedal (ten slots); the NAM effect's Capture knob lists them by name.

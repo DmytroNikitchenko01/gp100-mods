@@ -156,7 +156,7 @@ def test_chain_full_is_explained(page, qapp):
         wait_for(lambda: False, qapp, 80)
     assert wait_for(lambda: len(page.patch.blocks) == 8, qapp)
     page._insert_block(0, 1, page.cat.effects(1)[0].index)
-    assert wait_for(lambda: "at most 8" in page.message.text(), qapp)
+    assert wait_for(lambda: "no room for another effect" in page.message.text(), qapp)
 
 
 def test_cpu_limit_is_explained(page, qapp):
@@ -301,6 +301,36 @@ def test_a_full_chain_says_why_nothing_can_be_added(qapp):
         p.shutdown(); p.close()
 
 
+def test_a_long_chain_scrolls_and_the_new_effect_is_in_view(qapp):
+    from gp100mods.app.editor_widgets import AddTile, Tile
+    p = page_with(qapp, [(1, "Muff", {})] * 7, size=(800, 600), protocol=12)
+    try:
+        bar = p.chain_scroll.horizontalScrollBar()
+        inside = lambda i: p.chain_scroll.viewport().rect().contains(
+            p.chain.tiles[i].mapTo(p.chain_scroll.viewport(), p.chain.tiles[i].rect().center()))
+        assert p.chain_count.text() == "7 effects"
+        for n in range(8, 13):
+            p._insert_block(n - 1, 1, p.patch.blocks[0].effect.index)
+            assert wait_for(lambda: len(p.patch.blocks) == n and p.selected == n - 1 and inside(n - 1), qapp)
+        assert p.chain_count.text() == "12 effects" and bar.maximum() > 0
+        assert all(t.width() >= Tile.MIN_W and t.height() == Tile.H for t in p.chain.tiles)
+        assert p.chain_scroll.viewport().height() >= Tile.H + 4                    # the bar takes nothing from the tiles
+        assert any(t.isEnabled() and not t.isHidden() for t in p.chain.findChildren(AddTile))
+        value = bar.value()
+        p._select(p.selected - 1)                                                  # in view already: the chain stays where it is
+        assert wait_for(lambda: inside(10), qapp) and bar.value() <= value
+        p._select(0)
+        assert wait_for(lambda: inside(0) and bar.value() == 0, qapp)
+        p._move_block(0, 11)
+        assert wait_for(lambda: p.patch.blocks[11].id == 0, qapp)
+        for left in range(11, 6, -1):
+            p._remove_block(0)
+            assert wait_for(lambda: len(p.patch.blocks) == left, qapp)
+        assert wait_for(lambda: bar.maximum() == 0 and p.chain_scroll.height() == Tile.H + 4, qapp)
+    finally:
+        p.shutdown(); p.close()
+
+
 def test_expression_button_menu_links_a_knob(page, qapp):
     block = page.patch.blocks[0]
     page._expression_toggled(block, block.effect.params[1], True)
@@ -366,9 +396,10 @@ def test_hiding_the_tab_while_connecting_gives_the_port_back(qapp):
 
 
 # ------------------------------------------------------------------ switches, lists, Sync, scrolling
-def page_with(qapp, blocks, size=None):
+def page_with(qapp, blocks, size=None, protocol=None):
     """A page on a fake pedal whose preset holds `blocks`: (family, effect name, {parameter name: value})."""
     fake = FakeOg()
+    fake.protocol = protocol or fake.protocol
     record = []
     for family, effect, values in blocks:
         e = next(e for e in fake.cat.effects(family) if e.name == effect)

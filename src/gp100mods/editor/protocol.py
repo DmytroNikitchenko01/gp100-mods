@@ -12,6 +12,8 @@ import struct
 import time
 import zlib
 
+from . import model
+
 BASE = 0x4F470000
 HELLO, STATUS, READ_PATCH, READ_NAMES = BASE + 0x00, BASE + 0x01, BASE + 0x10, BASE + 0x12
 DIAGNOSTICS = BASE + 0x02
@@ -32,10 +34,11 @@ LIMITS_PROTOCOL = 8                        # the first protocol that can change 
 SAVED_LIMITS_PROTOCOL = 9                  # the pedal stores both limits and the USB mode
 OUTPUTS_PROTOCOL = 10                      # the first protocol with the two sets of output settings
 TUNER_PROTOCOL = 11                        # the first protocol that opens and reads the pedal's tuner
+LONG_CHAIN_PROTOCOL = 12                   # the first protocol with more than 8 effects in a preset ("max_blocks" of hello)
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 11         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 12         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
-                              # 9 (+ saved DSP limits), 10 (+ output settings) or 11 (+ tuner)
+                              # 9 (+ saved DSP limits), 10 (+ output settings), 11 (+ tuner) or 12 (+ up to 32 effects)
 NAME_BYTES, NAMES_MAX = 12, 8
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
 JACKS, PHONES = 0, 1
@@ -54,7 +57,7 @@ CAB_SLOTS, CAB_RECORD, CAB_CHUNKS, CAB_CHUNK_NIBBLES = 20, 0x1020, 295, 28
 
 STATUS_TEXT = {10: "the pedal did not accept the impulse response (try again)", 1: "bad request", 2: "this preset is not a native OpenGP100 patch", 3: "no such block",
                4: "no such parameter or bad value", 5: "the pedal does not have enough processing power for that effect in this preset. Remove or change another effect first (the limit is lower while your computer plays audio through the pedal)",
-               9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "a preset holds at most 8 effects", 8: "the pedal refused it"}
+               9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "there is no room for another effect in this preset", 8: "the pedal refused it"}
 
 
 def note_name(index: int) -> tuple[str, int]:
@@ -142,7 +145,8 @@ class Client:
         if len(r) >= 78:
             out["limit_standalone"], out["limit_usb"] = r[76], r[77]       # the pedal's DSP limits now (charge units)
         if len(r) >= 76:
-            out["usb_shed_ids"] = [i for i in range(8) if r[75] >> i & 1]      # ids of the blocks that are off over USB audio
+            mask = struct.unpack_from("<I", r, 78)[0] if len(r) >= 82 else r[75]       # protocol 12: 32 blocks
+            out["usb_shed_ids"] = [i for i in range(32) if mask >> i & 1]      # ids of the blocks that are off over USB audio
         return out
 
     def read_patch(self) -> bytes:
@@ -158,11 +162,13 @@ class Client:
         return bytes(data)
 
     def chain(self) -> list:
-        """The ids of the preset's blocks in signal order (from the first piece of the record)."""
+        """The ids of the preset's blocks in signal order. The first piece of the record holds them up to 8 effects."""
         r = self._call(READ_PATCH, READ, [0])
         if r[0] != 0 or len(r) < 25:
             raise PedalError(1)
-        return list(r[17:17 + min(r[16], 8)])
+        if r[1 + model.CHAIN_AT] == model.CHAIN_FIXED:
+            return list(r[17:17 + min(r[16], model.FIXED_BLOCKS)])
+        return [b.id for b in model.read_chain(self.read_patch())]
 
     def names(self, start: int = 0, count: int = 99) -> list:
         out = []

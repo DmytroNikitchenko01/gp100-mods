@@ -6,6 +6,7 @@ import zlib
 import pytest
 
 from gp100mods import presets as P
+from gp100mods.editor import model
 from gp100mods.presets import PresetError
 
 # (module, effect name, effectCode, on, x). Codes are OpenGP100's catalog ids (the same ones the Valeton editor uses).
@@ -81,10 +82,10 @@ def test_conversion_makes_a_native_valid_record(tmp_path):
 
 def test_switched_off_blocks_without_a_footswitch_are_left_out(tmp_path):
     (p,) = P.load_prst(make_prst(tmp_path / "a.prst", ctrl=False, exp=False))
-    families = {p.record[P.BLOCK_START + i * P.BLOCK_SIZE] - 1 for i in range(p.record[P.CHAIN_HEADER + 1])}
+    families = {b.family for b in model.read_chain(p.record)}
     assert families == {1, 2, 4, 8}                                                 # DST, AMP, CAB, RVB are on; the rest off
     (q,) = P.load_prst(make_prst(tmp_path / "b.prst"))
-    fams = {q.record[P.BLOCK_START + i * P.BLOCK_SIZE] - 1 for i in range(q.record[P.CHAIN_HEADER + 1])}
+    fams = {b.family for b in model.read_chain(q.record)}
     assert 7 in fams and 0 in fams                                                  # delay (FS2) and wah (expression) stay
 
 
