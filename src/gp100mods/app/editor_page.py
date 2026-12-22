@@ -290,7 +290,14 @@ class EditorPage(QWidget):
         self.chain.moveRequested.connect(self._move_block)
         chain_card.body.addWidget(self.chain)
         self.fs_overview = FootswitchLine()                 # what each footswitch switches, like the pedal's STOMP screen
-        chain_card.body.addWidget(self.fs_overview)
+        under_chain = QHBoxLayout()
+        under_chain.addWidget(self.fs_overview, 1)
+        self.chain_count = QLabel()                         # a preset has eight places, however much power is left
+        self.chain_count.setProperty("role", "small")
+        self.chain_count.setToolTip("A preset holds up to 8 effects, also when the pedal has power left. Effects that are switched off "
+                                    "count too.")
+        under_chain.addWidget(self.chain_count)
+        chain_card.body.addLayout(under_chain)
         chain_card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         chain_row = QHBoxLayout()
         chain_row.setContentsMargins(0, 0, SCROLL_BAR, 0)   # in line with the cards below
@@ -980,7 +987,9 @@ class EditorPage(QWidget):
         add = AddTile(self.can_chain and len(self.patch.blocks) < 8)
         add.clicked.connect(lambda: self._add_menu(len(self.patch.blocks), add.mapToGlobal(add.rect().bottomLeft())))
         self.chain.add(add, is_tile=False)
-        if len(self.patch.blocks) >= 8:
+        count = len(self.patch.blocks)
+        self.chain_count.setText(f"{count} of 8 effects" + (". Remove one to add another." if count >= 8 else ""))
+        if count >= 8:
             add.hide()      # only after it has its parent: showing a widget without one opens a window for a moment
         self.chain.finish()
         if keyboard and self.patch.blocks:                               # the arrow keys go on from the same effect

@@ -286,6 +286,21 @@ def test_plus_tile_click_opens_the_picker_and_adds(page, qapp, monkeypatch):
     assert len(seen["groups"]) >= 5 and "Distortion" in seen["groups"][1]
 
 
+def test_a_full_chain_says_why_nothing_can_be_added(qapp):
+    from gp100mods.app.editor_widgets import AddTile
+    p = page_with(qapp, [(1, "Muff", {})] * 7, size=(800, 600))
+    try:
+        shown = lambda: any(t.isVisible() for t in p.chain.findChildren(AddTile))
+        assert p.chain_count.text() == "7 of 8 effects" and wait_for(shown, qapp)
+        p._insert_block(7, 1, p.patch.blocks[0].effect.index)
+        assert wait_for(lambda: len(p.patch.blocks) == 8, qapp)
+        assert p.chain_count.text() == "8 of 8 effects. Remove one to add another."
+        assert wait_for(lambda: not shown(), qapp)
+        assert p.chain_count.width() >= p.chain_count.sizeHint().width()
+    finally:
+        p.shutdown(); p.close()
+
+
 def test_expression_button_menu_links_a_knob(page, qapp):
     block = page.patch.blocks[0]
     page._expression_toggled(block, block.effect.params[1], True)
