@@ -1,0 +1,220 @@
+"""The pedal's sound card for playing along: a recorder that knows when every sample was played, and a player that knows when every sample is
+heard. Both run in threads of their own. Linux only so far (ALSA, like gp100mods.listen); `POSSIBLE` tells.
+
+The recorder needs the card for itself. The player goes through the system's mixer, so tabs, clicks and other programs can sound together;
+`to` is the system's name of an output, None = the one chosen in its settings."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+import numpy as np
+
+from gp100mods import listen
+from gp100mods.listen import CAPTURE_STREAM, FLOAT, PLAYBACK_STREAM, RATE, S16, S32, Pcm, SoundError, explain
+
+POSSIBLE = sys.platform.startswith("linux")
+AUTO, LEFT, RIGHT, BOTH = "auto", "left", "right", "both"
+
+
+def pedal_output() -> str | None:
+    """The system's name of the pedal as an output, None if it is not there."""
+    if not shutil.which("pactl"):
+        return None
+    try:
+        out = subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return next((line.split("\t")[1] for line in out.splitlines() if "OpenGP100" in line and "\t" in line), None)
+
+
+class Channel:
+    """Which of the two recorded channels to listen to. Auto: the one that looks like a dry guitar, which has sharp peaks; effects squash
+    or smear them. Both sound the same on most pedals until one side is set to Dry."""
+
+    def __init__(self, choice: str = AUTO):
+        self.choice, self.sharp = choice, np.zeros(2)
+
+    def pick(self, block: np.ndarray) -> np.ndarray:
+        if self.choice == BOTH:
+            return block.mean(axis=1)
+        if self.choice in (LEFT, RIGHT):
+            return block[:, int(self.choice == RIGHT)].copy()
+        rms = np.sqrt((block ** 2).mean(axis=0))
+        if (rms > 1e-3).all():
+            self.sharp += .02 * (np.abs(block).max(axis=0) / rms - self.sharp)
+        return block[:, int(self.sharp[1] > self.sharp[0] * 1.05)].copy()
+
+
+class Recorder:
+    """`heard(block, end)` is called from the recording thread with mono sound and the time (time.monotonic) of its last sample;
+    `failed(text)` once, when it cannot go on."""
+    BLOCK = 256
+
+    def __init__(self, heard, failed, device: str = listen.PEDAL, channel: Channel | None = None):
+        self.heard, self.failed, self.device, self.channel = heard, failed, device, channel or Channel()
+        self._stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        self.thread.start()
+
+    def stop(self):
+        self._stop.set()
+        if self.thread is not threading.current_thread() and self.thread.is_alive():
+            self.thread.join(1.5)
+
+    def _run(self):
+        try:
+            if not POSSIBLE:
+                raise SoundError("Listening to the guitar works on Linux only so far.")
+            # a long buffer: a busy window may keep this thread waiting, but nothing gets lost
+            source = Pcm(self.device, CAPTURE_STREAM, (S32, S16), self.BLOCK, 64 * self.BLOCK)
+        except SoundError as e:
+            return self.failed(str(e))
+        except OSError as e:
+            return self.failed(explain(e, self.device))
+        try:
+            raw = np.zeros((self.BLOCK, 2), np.int32 if source.format == S32 else np.int16)
+            scale = np.float32(1 / 2 ** (31 if source.format == S32 else 15))
+            frames, zero = 0, None                                # zero: when frame 0 was recorded
+            while not self._stop.is_set():
+                got = source.read(raw)
+                if not got:
+                    frames, zero = 0, None
+                    continue
+                frames += got
+                # A block can be read late but never early: the earliest reading is the true one. It may creep, for clocks that differ.
+                here = time.monotonic() - frames / RATE
+                zero = here if zero is None else min(here, zero + 2e-7)
+                self.heard(self.channel.pick(raw[:got].astype(np.float32) * scale), zero + frames / RATE)
+        except OSError as e:
+            if not self._stop.is_set():
+                self.failed(explain(e, self.device))
+        finally:
+            source.close()
+
+
+class Player:
+    """Plays pieces of sound one after the other without a gap. `starts(piece, time)` tells from its thread when the first sample of a
+    piece will be heard (time.monotonic)."""
+    PERIOD, BUFFER = 512, 4096
+
+    def __init__(self, failed=lambda text: None, to: str | None = None, device: str = "default"):
+        self.failed, self.to, self.device = failed, to, device
+        self.gain = 1.0
+        self._pieces, self._ready = [], threading.Condition()
+        self._stop = self._end = False
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        self.thread.start()
+
+    def add(self, sound: np.ndarray, starts=None, done=None):
+        with self._ready:
+            self._pieces.append((np.asarray(sound, np.float32), starts, done))
+            self._ready.notify()
+
+    def finish(self):
+        """End by itself after the last piece."""
+        with self._ready:
+            self._end = True
+            self._ready.notify()
+
+    def stop(self):
+        with self._ready:
+            self._stop = True
+            self._ready.notify()
+        if self.thread is not threading.current_thread() and self.thread.is_alive():
+            self.thread.join(1.5)
+
+    def _run(self):
+        try:
+            if not POSSIBLE:
+                raise SoundError("Playing sounds works on Linux only so far.")
+            with _OPENING:
+                target = f' target.object = "{self.to}"' if self.to else ""
+                before = os.environ.get("PIPEWIRE_ALSA")
+                os.environ["PIPEWIRE_ALSA"] = f'{{ application.name = "GP-100" node.name = "gp100-practice" media.name = "Practice"{target} }}'
+                try:
+                    sink = Pcm(self.device, PLAYBACK_STREAM, (FLOAT,), self.PERIOD, self.BUFFER)
+                finally:
+                    if before is None:
+                        del os.environ["PIPEWIRE_ALSA"]
+                    else:
+                        os.environ["PIPEWIRE_ALSA"] = before
+        except SoundError as e:
+            return self.failed(str(e))
+        except OSError as e:
+            return self.failed(explain(e, listen.PEDAL))
+        try:
+            sink.begin(self.PERIOD)
+            while True:
+                with self._ready:
+                    if self._stop:
+                        return
+                    piece = self._pieces.pop(0) if self._pieces else None
+                    if piece is None and self._end:
+                        break
+                if piece is None:                                 # nothing to play yet: silence keeps the clock running
+                    self._write(sink, np.zeros(self.PERIOD, np.float32))
+                    continue
+                sound, starts, done = piece
+                if starts:
+                    starts(time.monotonic() + max(0, sink.delay()) / RATE)
+                for a in range(0, len(sound), self.PERIOD):
+                    if self._stop:
+                        return
+                    self._write(sink, sound[a:a + self.PERIOD])
+                if done:
+                    done()
+            for _ in range(self.BUFFER // self.PERIOD + 4):       # let the last sound out
+                self._write(sink, np.zeros(self.PERIOD, np.float32))
+        except OSError as e:
+            if not self._stop:
+                self.failed(explain(e, listen.PEDAL))
+        finally:
+            sink.close()
+
+    def _write(self, sink, mono):
+        block = np.repeat((mono * self.gain).clip(-1, 1)[:, None], 2, axis=1)
+        if not sink.write(block):
+            sink.begin(self.PERIOD)
+            sink.write(block)
+
+
+_OPENING = threading.Lock()                                       # the output is chosen by an environment variable
+
+
+class Take:
+    """What was recorded since a moment, at half the rate for the marking. Safe to write from one thread and read from another."""
+
+    def __init__(self):
+        self._parts, self._lock, self._rest = [], threading.Lock(), np.zeros(0, np.float32)
+        self.start = None                                         # the time of the first sample
+
+    def add(self, block: np.ndarray, end: float):
+        with self._lock:
+            x = np.concatenate((self._rest, block))
+            if self.start is None:
+                self.start = end - len(x) / RATE
+            even = len(x) // 2 * 2
+            self._parts.append((x[0:even:2] + x[1:even:2]) / 2)
+            self._rest = x[even:]
+
+    def since(self, time_: float, until: float | None = None) -> np.ndarray:
+        """The sound from this moment on; silence where nothing was recorded yet."""
+        rate = RATE // 2
+        with self._lock:
+            if self.start is None:
+                return np.zeros(0, np.float32)
+            if len(self._parts) > 1:
+                self._parts = [np.concatenate(self._parts)]
+            x = self._parts[0] if self._parts else np.zeros(0, np.float32)
+        a = round((time_ - self.start) * rate)
+        b = len(x) if until is None else min(len(x), round((until - self.start) * rate))
+        return np.concatenate((np.zeros(max(0, min(-a, 60 * rate)), np.float32), x[max(0, a):max(0, b)]))
