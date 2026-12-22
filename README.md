@@ -29,15 +29,16 @@ presets live. Valeton's bootloader and footswitch+PARA recovery stay untouched.
 ## Why OpenGP100
 
 OpenGP100 is a community firmware written from scratch by Aleksey Khristolyubov (Reddit: Natural-Mechanic7484). Compared to
-the original firmware it has:
+the original firmware it has the following ([the full list, with measurements](docs/compared-to-valeton.md)):
 
 * **A clearer pedal UI** with colored mode tags and a built-in guide (hold GLOBAL). See [pedal-ui](docs/pedal-ui.md).
 * **Looper and drums that work together:** count-in, sync to the drums, drums that follow the loop.
 * **A new tuner** with 12 tunings: the note shows within a twentieth of a second and is exact to a quarter of a cent.
   The Editor's **Tuner** button shows it on the computer.
 * **NAM amp captures.** Load your own `.nam` captures from the app and play them before a cabinet. See [NAM](docs/nam.md).
-* **A free signal chain.** Any effect in any position (even the same one twice), any preset in any slot.
-* **Nine new effects** (Studio Comp, Limitter, Muff, OCTB, Balls, Envelope, C-Wah2, Rotary, Psyche delay) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).
+* **A free signal chain.** Any effect in any position (even the same one twice), as many as the pedal's power allows, any preset in any slot.
+* **Nine new effects** (Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah, Rotary Speaker, Psyche delay) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).
+* **Real names.** Every effect is called after the device it is modelled on: "Klon Centaur" instead of "Penesas". See [effect names](docs/effect-names.md).
 * **Preset reordering** and separate left/right output routing.
 * **USB updates and backups** from this app. You need Valeton firmware V2.1 installed first; get it from Valeton's site.
 * **Live editing** in the app's **Editor** tab, with a **Pedal power** bar showing how much of the pedal's processing power your chain uses.
@@ -95,8 +96,11 @@ Connect the pedal by USB and open the **Editor** tab. The pedal must run the Ope
 **Update pedal** tab; the app and its firmware share one version number). Valeton's update file is not needed.
 
 * Pick a preset from the list, then change its name, level and tempo.
-* Click an effect to turn its knobs and switches or swap it for another one. The switch on its tile bypasses it.
+* **Find a preset** above the list filters it by name or number; a right click on the list hides the empty slots.
+* Click an effect to turn its knobs and switches or swap it for another one (**Browse all...** opens the big list). The switch on its tile bypasses it.
 * Add effects until the pedal's power is used up (at most 32), remove them, and drag them to reorder the chain.
+* The effect list searches every name an effect has: the device, its maker and Valeton's old name. It sorts by group, name or power, can hide
+  what no longer fits, and keeps your favorites together.
 * Link the expression pedal to a knob.
 * Choose which footswitch switches an effect on and off in STOMP mode.
 * **Captures...** loads your `.nam` files onto the pedal (ten slots); the NAM effect's Capture knob lists them by name.
@@ -118,7 +122,7 @@ build and everything else is from your official file.
   from your official file when you generate (hash-checked, see `firmware/opengp100/valeton_fills.json`).
 * `src/gp100mods/data/drums/`: the new drum sounds (CrocellKit, CC BY 4.0). See [drums](docs/drums.md).
 
-More: [NAM](docs/nam.md), [cab IRs](docs/user-irs.md), [new effects](docs/new-effects.md), [pedal UI](docs/pedal-ui.md), [playing through a computer](docs/usb-audio.md), [drums](docs/drums.md), [architecture](docs/architecture.md), [boot chain](docs/boot-chain.md), [animation format](docs/boot-animation-format.md),
+More: [compared to Valeton's firmware](docs/compared-to-valeton.md), [to do](TODO.md), [effect names](docs/effect-names.md), [NAM](docs/nam.md), [cab IRs](docs/user-irs.md), [new effects](docs/new-effects.md), [pedal UI](docs/pedal-ui.md), [playing through a computer](docs/usb-audio.md), [drums](docs/drums.md), [architecture](docs/architecture.md), [boot chain](docs/boot-chain.md), [animation format](docs/boot-animation-format.md),
 [OpenGP100 port](docs/opengp100-port.md), [recovery](docs/recovery.md), [legal](docs/legal.md).
 
 ## Building (developers)

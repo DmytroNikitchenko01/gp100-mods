@@ -26,6 +26,10 @@ app works out of the box. Its two Valeton regions are blank; `tests/test_committ
 JBOSound). The original is not in the repository, only the converted WAVs. Anyone distributing a generated file or a packaged app must
 keep the credit in `data/drums/CREDITS.md` (the app shows a short version next to the option). Changes are described there.
 
+**Names of devices:** effects are named after the amps, pedals and cabinets they are modelled on, so that players can find the sound.
+These names are trademarks of their owners, who have nothing to do with this project and did not approve it. What an effect is modelled on
+comes from Valeton's manuals ([effect names](effect-names.md)).
+
 **Font (committed, `src/gp100mods/data/fonts/`):** Inter by The Inter Project Authors, SIL Open Font License 1.1, unmodified.
 Anyone distributing the app must keep `data/fonts/LICENSE.txt` with it.
 
