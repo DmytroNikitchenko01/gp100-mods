@@ -43,38 +43,35 @@ def _composite(im: Image.Image, bg) -> Image.Image:
     return Image.alpha_composite(base, im).convert("RGB")
 
 
-def load_media(path, opt: Options):
-    """-> list of (PIL RGB image, duration_ms) at source resolution."""
+def read_media(path, opt: Options):
+    """Yields (PIL RGB image, duration_ms) at source resolution, one frame at a time: a 4K frame alone takes 25 MB."""
     p = Path(path)
-    out = []
     if p.is_dir():
         files = sorted(f for f in p.iterdir() if f.suffix.lower() in IMAGE_EXT)
         if not files:
             raise ValueError("folder contains no images")
         for f in files:
             with Image.open(f) as im:
-                out.append((_composite(im, opt.background), 1000.0 / opt.fps))
+                frame = _composite(im, opt.background)
+            yield frame, 1000.0 / opt.fps
     elif p.suffix.lower() in VIDEO_EXT:
         import imageio_ffmpeg
-        gen = imageio_ffmpeg.read_frames(str(p), pix_fmt="rgb24", fps=opt.fps)
-        meta = next(gen)
-        w, h = meta["size"]
-        for raw in gen:
-            out.append((Image.frombytes("RGB", (w, h), raw), 1000.0 / opt.fps))
-            if len(out) * 1000.0 / opt.fps > opt.max_ms * max(opt.speed, 1.0) + 1000:
-                break
+        gen = imageio_ffmpeg.read_frames(str(p), pix_fmt="rgb24", output_params=["-vf", f"fps={opt.fps}"])
+        try:
+            size = next(gen)["size"]
+            for raw in gen:
+                yield Image.frombytes("RGB", size, raw), 1000.0 / opt.fps
+        finally:
+            gen.close()                       # ends ffmpeg, also when the rest of the video is not needed
     else:
         with Image.open(p) as im:
             n = getattr(im, "n_frames", 1)
             if n <= 1:
-                out.append((_composite(im, opt.background), float(opt.still_ms)))
+                yield _composite(im, opt.background), float(opt.still_ms)
             else:
                 for fr in ImageSequence.Iterator(im):
                     dur = fr.info.get("duration", 40) or 40
-                    out.append((_composite(fr, opt.background), float(max(dur, opt.min_frame_ms))))
-    if not out:
-        raise ValueError("no frames could be read")
-    return out
+                    yield _composite(fr, opt.background), float(max(dur, opt.min_frame_ms))
 
 
 def fit_frame(im: Image.Image, opt: Options) -> Image.Image:
@@ -91,14 +88,22 @@ def fit_frame(im: Image.Image, opt: Options) -> Image.Image:
     return canvas
 
 
-def _timeline(frames, opt: Options):
-    frames = [(im, max(opt.min_frame_ms, d / opt.speed)) for im, d in frames]
+def _timeline(path, opt: Options, say):
+    """The frames at the pedal's size with their durations, up to the maximum length; nothing after it is read."""
     out, t = [], 0.0
-    for im, d in frames:                      # trim to max length
-        if t >= opt.max_ms:
-            break
-        d = min(d, opt.max_ms - t)
-        out.append((im, d)); t += d
+    source = read_media(path, opt)
+    try:
+        for im, d in source:
+            say("reading", 0.5 * t / opt.max_ms)
+            d = min(max(opt.min_frame_ms, d / opt.speed), opt.max_ms - t)
+            out.append((fit_frame(im, opt), d))
+            t += d
+            if t >= opt.max_ms:
+                break
+    finally:
+        source.close()
+    if not out:
+        raise ValueError("no frames could be read")
     return out
 
 
@@ -132,14 +137,12 @@ def _used_bytes(anim: F.Animation) -> int:
 
 
 def encode(path, opt: Options | None = None, progress=None):
-    """-> (Animation, Report). Reduces frames/colours automatically until it fits the 1 MiB area."""
+    """-> (Animation, Report). Reduces frames/colours automatically until it fits the 1 MiB area. progress(what, part done) is called
+    for every frame that is read; an exception it raises ends the conversion."""
     opt = opt or Options()
     say = progress or (lambda *_: None)
     notes = []
-    say("reading", 0.0)
-    src = load_media(path, opt)
-    say("scaling", 0.2)
-    timeline = _timeline([(fit_frame(im, opt), d) for im, d in src], opt)
+    timeline = _timeline(path, opt, say)
     colors = max(2, min(256, opt.colors))
     stride = 1
     while True:
