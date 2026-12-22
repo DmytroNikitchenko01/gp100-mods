@@ -45,7 +45,10 @@ static bool GP100_ServiceFactoryReset(void)
                        s_factoryResetRebootStartedMs) >=
             GP100_FACTORY_RESET_REBOOT_DELAY_MS)
         {
-            NVIC_SystemReset();
+            /* Not a bare NVIC_SystemReset: the factory's split of the fast memory has to be back before a restart
+             * (board/stock_slot_entry.S). Without it the pedal stayed dark until it was unplugged. */
+            GP100_USB_DeviceStop();
+            GP100_ResetAfterUserRestore();
         }
         return false;
     }
