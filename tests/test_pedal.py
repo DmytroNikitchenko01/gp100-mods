@@ -51,6 +51,7 @@ class FakePedal:
         self.announced = False                            # recovery refuses a transfer the official app did not announce
         self.record_written = False
         self.drop_after_packets = None
+        self.leaves_at_the_last_step = None               # the mode it restarts in, once, instead of answering
         self.packets = 0
         self.receiver = None
 
@@ -197,6 +198,10 @@ class FakePedal:
             self.record_written = False
             self.reply(u.ACK)
         elif opcode == 8:
+            if self.leaves_at_the_last_step:
+                mode, self.leaves_at_the_last_step = self.leaves_at_the_last_step, None
+                self.reboot(mode)
+                return
             self.record_written = True
             self.reply(u.ACK)
         else:
@@ -301,6 +306,33 @@ def test_transfer_restarts_after_a_disconnect(u, package, tmp_path):
     slot = u.load_update(package)[0]
     assert fake.mode == "opengp100" and fake.flashed[0][:len(slot)] == slot
     assert any("packet zero" in line for line in log)
+
+
+def test_a_pedal_that_starts_before_it_confirms_the_last_step_is_done(u, package, tmp_path):
+    fake = connect(u, FakePedal(u))
+    fake.leaves_at_the_last_step = "opengp100"
+    log = []
+    device = u.install(package, None, tmp_path / "state", log=log.append)
+    slot = u.load_update(package)[0]
+    assert device.is_opengp100 and fake.flashed[0][:len(slot)] == slot
+    assert not any("packet zero" in line for line in log) and any("before it confirmed" in line for line in log)
+    assert any("readback matched" in line for line in log) and not list((tmp_path / "state").glob("*.install.json"))
+
+
+def test_a_pedal_that_falls_back_at_the_last_step_gets_everything_again(u, package, tmp_path, monkeypatch):
+    fake = connect(u, FakePedal(u))
+    wait = u.wait_for_device
+
+    def wait_less(previous, pid, *args, **kwargs):
+        if pid == u.NORMAL_PID and fake.mode == "recovery":
+            raise TimeoutError("not waited for in a test")
+        return wait(previous, pid, *args, **kwargs)
+
+    monkeypatch.setattr(u, "wait_for_device", wait_less)
+    fake.leaves_at_the_last_step = "recovery"
+    log = []
+    u.install(package, None, tmp_path / "state", log=log.append)
+    assert fake.mode == "opengp100" and fake.record_written and any("packet zero" in line for line in log)
 
 
 def test_data_is_sent_like_the_official_app(u, package, tmp_path):
