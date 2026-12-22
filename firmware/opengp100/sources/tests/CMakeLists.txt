@@ -272,6 +272,7 @@ gp100_add_test(genre_record storage/test_genre_record.c "${GP100_FACTORY_FLASH_D
 gp100_add_test(preset_normalize storage/test_preset_normalize.c "${GP100_FACTORY_FLASH_DUMP}")
 
 gp100_add_test(tuner_model tuner/test_tuner_model.c)
+gp100_add_test(tuner_pitch tuner/test_tuner_pitch.c)
 
 gp100_add_test(firmware_renderer ui/test_firmware_renderer.c)
 gp100_add_test(ui_model ui/test_ui_model.c)

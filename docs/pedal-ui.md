@@ -53,7 +53,7 @@ Press **EDIT** in the Looper or Drum screen for the **LOOP + DRUMS** menu: tempo
 
 ## Tuner
 
-The tuner shows the note, the direction to turn and a needle. Choose from 12 tunings (including Drop D, DADGAD, 7-string and bass); the footswitches pick the string.
+The tuner shows the note, the direction to turn and a needle. Choose from 12 tunings (including Drop D, DADGAD, 7-string and bass); the footswitches pick the string. It listens to the guitar before the input level, so no setting changes what it shows.
 Press **EDIT** for tuning, string, output and reference pitch. The tuning is remembered.
 
 ## Presets and outputs (GLOBAL)

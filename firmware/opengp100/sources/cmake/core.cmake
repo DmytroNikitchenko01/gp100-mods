@@ -187,6 +187,7 @@ add_library(gp100_core STATIC
     audio/effects/delay/t_echo.c
     audio/effects/drive/taichi_overdrive.c
     tuner/tuner_model.c
+    tuner/tuner_pitch.c
     ui/screens/tuner_screen.c
     audio/effects/wah/touch_wah.c
     audio/effects/modulation/triangle_trem.c

@@ -2,6 +2,7 @@
 #define GP100_AUDIO_BINDING_H
 
 #include "app/firmware_runtime.h"
+#include "tuner/tuner_pitch.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -63,6 +64,9 @@ bool GP100_AudioBindingRecallPreset(
 
 /* Load a queued patch from the foreground once the audio fade completes. */
 bool GP100_AudioBindingService(void);
+
+/* The callback feeds the guitar, before the input level, to an open tuner; NULL when it is closed. */
+void GP100_AudioBindingSetTuner(gp100_tuner_pitch_t *pitch);
 
 /* True from the moment a patch is queued until GP100_AudioBindingService has prepared it. */
 bool GP100_AudioBindingPatchPending(void);

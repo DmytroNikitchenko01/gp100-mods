@@ -20,7 +20,6 @@ typedef struct gp100_application_status {
     bool analog_running;
     bool midi_running;
     bool audio_running;
-    bool tuner_running;
     bool persistence_configured;
     bool display_initialized;
     gp100_application_source_t preset_source;
@@ -56,9 +55,6 @@ typedef struct gp100_application_status {
     uint32_t looper_audio_errors;
     uint32_t looper_wraps;
     uint32_t looper_capacity_stops;
-    uint32_t tuner_windows;
-    uint32_t tuner_readings;
-    uint32_t tuner_rejected_windows;
     uint32_t preset_writes;
     uint32_t cabinet_writes;
     uint32_t user_amp_writes;
@@ -134,12 +130,6 @@ bool GP100_ApplicationStartAudio(void);
 void GP100_ApplicationStopAudio(void);
 void GP100_ApplicationSetAudioEffectOps(
     const gp100_effect_chain_ops_t *ops);
-
-/* Physical GPIO1_IO21 conditioning remains board-dependent, so capture is
- * explicit unless GP100_AUTOSTART_TUNER_CAPTURE is selected. Factory capture
- * runs continuously; accepted windows are reduced/redrawn only in Tuner mode. */
-bool GP100_ApplicationStartTunerCapture(void);
-void GP100_ApplicationStopTunerCapture(void);
 
 /* Install a board-specific logical-offset NOR backend. Passing NULL disables
  * writes. The backend must make XIP erase/program calls safe on this MCU. */

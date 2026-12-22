@@ -93,6 +93,7 @@ GP100_SDRAM_BSS_SECTION_ALIGN(
     static gp100_effect_processor_t s_effectProcessors[GP100_PATCH_MAX_BLOCKS], 32);
 extern uint8_t __effect_state_start__[];
 extern uint8_t __effect_state_end__[];
+static gp100_tuner_pitch_t *volatile s_tunerPitch;    /* the open tuner's; NULL: closed */
 static bool s_effectLayoutDirty;
 static bool s_gateActive;
 /* Gates switched off that still fade out (bit = slot): their detector is fed until the fade has ended. */
@@ -651,6 +652,11 @@ static bool GP100_AudioBindingCabinetBypass(
     return true;
 }
 
+void GP100_AudioBindingSetTuner(gp100_tuner_pitch_t *pitch)
+{
+    s_tunerPitch = pitch;
+}
+
 static bool GP100_AudioBindingDesiredMode(
     const gp100_firmware_runtime_t *runtime,
     gp100_audio_mode_t *mode)
@@ -737,6 +743,10 @@ static void GP100_AudioBindingProcess(
     {
         const int32_t pcm = (int32_t)(s_interleaved[frame] * GP100_DSP_PCM_SCALE);
         s_interleaved[frame] = (float)pcm / GP100_PCM24_SCALE;
+    }
+    if (s_tunerPitch != NULL)
+    {
+        gp100_tuner_pitch_feed(s_tunerPitch, s_interleaved, GP100_AUDIO_BLOCK_FRAMES, 2u);
     }
     if (!gp100_audio_input_level_apply(
             &s_inputLevel, s_interleaved, GP100_AUDIO_BLOCK_FRAMES))
