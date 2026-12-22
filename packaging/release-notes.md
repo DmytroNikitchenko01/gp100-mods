@@ -74,7 +74,7 @@ Read [docs/recovery.md](https://github.com/DmytroNikitchenko01/gp100-mods/blob/m
 
 **Tested:** this firmware was installed on one pedal, with the app from source on Ubuntu 24.04: install, backup and restore, the Editor, and USB
 audio both ways. The Windows and Linux packages pass the automatic tests but were not used with a pedal.
-**Not tested:** Windows with a pedal, macOS (no download; build it from source, see the README), other pedals.
+**Not tested:** the marking of your playing and the frequency display with a real guitar (only with computed sound), Windows with a pedal, macOS (no download; build it from source, see the README), other pedals.
 
 **Disclaimer:** unofficial, not affiliated with Valeton, provided as is without warranty. Flashing can leave the pedal unusable, and a
 firmware update with the official GP-100 app can erase the presets on it.
