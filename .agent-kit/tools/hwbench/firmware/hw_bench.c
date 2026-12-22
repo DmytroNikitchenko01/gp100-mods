@@ -68,7 +68,10 @@ extern gp100_cabinet_t s_firstCabinet;             /* audio_binding.c; patch_tre
 #endif
 static bool s_hwBenchSdramCabinet;                 /* bit 15 of the algorithm: a cabinet as the second one of a chain */
 
-GP100_SDRAM_NOINIT_SECTION_ALIGN(static uint8_t s_hwBenchArena[HW_BENCH_ARENA_BYTES + HW_BENCH_ALIGN_SPAN], 32);
+/* The bench borrows the looper's memory (this file is included at the end of application.c): since 0.11.0 the SDRAM has less
+ * than 1 MB free. A recorded loop is lost when a bench runs. */
+#define s_hwBenchArena ((uint8_t *)s_looperStorage)
+_Static_assert(sizeof(s_looperStorage) >= HW_BENCH_ARENA_BYTES + HW_BENCH_ALIGN_SPAN, "the bench's memory fits the looper's");
 GP100_SDRAM_BSS_SECTION_ALIGN(static gp100_effect_processor_t s_hwBenchProcessor, 32);
 static float s_hwBenchAudio[HW_BENCH_FRAMES * 2u];
 static uint32_t s_hwBenchCycles[HW_BENCH_WARM_BLOCKS];

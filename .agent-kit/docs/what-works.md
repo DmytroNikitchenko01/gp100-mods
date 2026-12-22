@@ -143,6 +143,16 @@ step, and the panel bus time; `uifuzz 60000 LOG` writes a hash of the picture af
 **Evidence:** 2026-12-22: 83 % of the drawing was `fill_rect` and `memcmp`, not text or pictures; a fifth of the
 instructions was left after c636e69, with 60,000 of 60,000 pictures identical.
 
+### 1.13 Score a pitch effect on chords, not only on single notes
+
+**Use when:** a shifter, harmonizer or detune sounds rough on power chords, while `pitchlab.py` (sine, plucks) shows nothing.
+
+**Do:** `$GP100_DEPS/audit/pitch-chords/t10.py -7 12`: strings made of partials, once shifted by the C code and once computed at
+the shifted pitch. It prints the energy beside the partials, the same after a high-gain stage, the spectrogram error, and the delay of
+an attack. `t7.py` searches every lag of the full signal: the limit of the method, so you know when to stop tuning.
+
+**Evidence:** 2026-12-22, -7: single notes -26 dB, power chords -7: the search ended below the chord's common period (1070 samples).
+
 ## 2. The pedal
 
 ### 2.1 Back up the user's data before the first install
@@ -229,6 +239,16 @@ bench build instead of restarting: every return value of the suspect call since 
 times in one build, with the sound running (`panelstress.py`, `hw_bench.c`).
 
 **Evidence:** two refused transfers in a start that looked fine, 0.09 % under load, 0 after the change.
+
+### 2.9 Measure NAM on the pedal
+
+**Use when:** you changed the NAM kernel, its rate or its memory; hwbench leaves NAM out because it needs a capture.
+
+**Do:** `$GP100_DEPS/audit/nam48/pedal/namhw.py` (needs `PYTHONPATH`): it puts a real capture into slot 10, NAM into the empty preset 51
+unsaved, turns knobs, fills the chain, adds USB audio with `usbloop.py`, reads `nam_peak`, and takes the capture away again. A unit is
+10,000 cycles, a block 87.07 units. Measure before you raise the charge.
+
+**Evidence:** 2026-12-22, 48 kHz: 39 units estimated from the emulator's instructions, 33.5 measured; the charge stayed 35.
 
 ## 3. App and tests
 

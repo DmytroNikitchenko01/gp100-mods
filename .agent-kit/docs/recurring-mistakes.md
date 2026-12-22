@@ -488,6 +488,17 @@ the doubles as floats. Counters cannot see that: send a known signal through and
 
 **Evidence:** first version of `src/gp100mods/listen.py`, 2026-12-22: 40 s "without a gap" of garbage; `Pcm.write` now converts.
 
+### 4.8 A test of a right-click menu hangs for ever
+
+**Looks like:** pytest stands still, and with `-o faulthandler_timeout=20` the stack ends in `menu.exec(...)`, although the test did
+`monkeypatch.setattr(QMenu, "exec"`.
+
+**Rule:** Do not patch methods of Qt classes: PySide calls the C++ one, and the real menu waits for a click. Put the filling of the menu
+in a method of its own, give it a `QMenu(page)` in the test and `trigger()` its action. A pytest behind `| tail` exits with 0 when
+it is killed: look for the line with `passed`.
+
+**Evidence:** `EditorPage._fill_preset_menu`, `_fill_footswitch_menu`; `preset_menu` in `tests/test_editor_gui.py` (42c8e0a).
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity
