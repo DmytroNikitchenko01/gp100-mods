@@ -691,7 +691,10 @@ def test_backup_keeps_the_global_tempo_and_dsp_limits(monkeypatch):
     image = bytearray(b"\xff" * ud.IMAGE_BYTES)
     ud.write(image, ud.SETTINGS_STORE, ud.encode_settings(settings))
     back = ud.decode_settings(bytes(image))
-    assert back["tempo"] == [1, 133] and back["dsp_limits"] == [76, 45, 1]
+    assert back["tempo"] == [1, 133] and back["dsp_limits"] == [76, 45, 1] and "balance" not in back
+    ud.write(image, ud.SETTINGS_STORE, ud.encode_settings({**settings, "balance": -7}))         # OGS6
+    back = ud.decode_settings(bytes(image))
+    assert back["balance"] == -7 and back["tempo"] == [1, 133] and back["dsp_limits"] == [76, 45, 1]
 
 
 # ---- chains of more than 8 effects (chain version 2) and backups made before them -------------------------------------

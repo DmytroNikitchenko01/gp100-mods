@@ -348,6 +348,10 @@ bool gp100_global_adjust_panel_setting(
                 settings, control == 0u ? GP100_SETTINGS_OUTPUT_LEFT
                                         : GP100_SETTINGS_OUTPUT_RIGHT,
                 GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS, increase);
+        } else if (page_index == 1u && control == 1u) {
+            adjusted = adjust_integer_setting(
+                settings, GP100_SETTINGS_OUTPUT_BALANCE,
+                -GP100_AUDIO_BALANCE_MAX_HALF_DB, GP100_AUDIO_BALANCE_MAX_HALF_DB, increase);
         } else if (page_index != 0u) {
             return false;
         } else if (control == 0u) {
@@ -1025,6 +1029,31 @@ static bool fill_io(gp100_global_screen_snapshot_t *snapshot,
                        0.0f, 1.0f);
 }
 
+/* "CENTER", or the louder side and by how much: "R+1.5dB". */
+static void format_balance(char *output, size_t capacity, int half_db)
+{
+    char digits[11];
+    const unsigned magnitude = (unsigned)(half_db < 0 ? -half_db : half_db);
+
+    if (half_db == 0) {
+        (void)copy_text(output, capacity, "CENTER");
+        return;
+    }
+    (void)copy_text(output, capacity, half_db < 0 ? "L+" : "R+");
+    format_unsigned(digits, sizeof(digits), magnitude / 2u);
+    for (const char *cursor = digits; *cursor != '\0'; ++cursor) {
+        append_character(output, capacity, *cursor);
+    }
+    if (magnitude % 2u != 0u) {
+        append_character(output, capacity, '.');
+        append_character(output, capacity, '5');
+    }
+    if (strlen(output) <= 5u) {         /* a knob column shows seven characters */
+        append_character(output, capacity, 'd');
+        append_character(output, capacity, 'B');
+    }
+}
+
 static bool fill_output_routing(gp100_global_screen_snapshot_t *snapshot,
                                 const gp100_settings_record_t *settings)
 {
@@ -1035,15 +1064,22 @@ static bool fill_output_routing(gp100_global_screen_snapshot_t *snapshot,
     };
     int16_t left;
     int16_t right;
+    int16_t balance;
+    char balance_text[12];
 
     if (!read_setting(settings, GP100_SETTINGS_OUTPUT_LEFT, &left) ||
         !read_setting(settings, GP100_SETTINGS_OUTPUT_RIGHT, &right) ||
+        !read_setting(settings, GP100_SETTINGS_OUTPUT_BALANCE, &balance) ||
+        balance < -GP100_AUDIO_BALANCE_MAX_HALF_DB || balance > GP100_AUDIO_BALANCE_MAX_HALF_DB ||
         left < GP100_OUTPUT_CHAIN_AND_DRUMS || left > GP100_OUTPUT_DRUMS ||
         right < GP100_OUTPUT_CHAIN_AND_DRUMS || right > GP100_OUTPUT_DRUMS) {
         return false;
     }
+    format_balance(balance_text, sizeof(balance_text), balance);
     return set_control(&snapshot->controls[0], "Out L", sources[left],
                        (float)left, GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS) &&
+           set_control(&snapshot->controls[1], "Balance", balance_text, (float)balance,
+                       -GP100_AUDIO_BALANCE_MAX_HALF_DB, GP100_AUDIO_BALANCE_MAX_HALF_DB) &&
            set_control(&snapshot->controls[2], "Out R", sources[right],
                        (float)right, GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS);
 }
