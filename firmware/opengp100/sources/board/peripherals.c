@@ -6,7 +6,6 @@
 #include "display/display_transport.h"
 #include "rhythm/rhythm_clock.h"
 #include "board/input/control_input.h"
-#include "board/input/tuner_capture.h"
 #include "fsl_adc.h"
 #include "fsl_adc_etc.h"
 #include "fsl_clock.h"
@@ -295,13 +294,12 @@ static void GP100_InitTimers(void)
     PIT_Init(PIT, &pitConfig);
     QTMR_GetDefaultConfig(&qtmrConfig);
     QTMR_Init(TMR2, kQTMR_Channel_0, &qtmrConfig);
-    QTMR_Init(TMR3, kQTMR_Channel_0, &qtmrConfig);
-    QTMR_Init(TMR3, kQTMR_Channel_1, &qtmrConfig);
     QTMR_Init(TMR4, kQTMR_Channel_0, &qtmrConfig);
 
     /* V2 actively uses QTMR2 channel 0, QTMR3 channels 0/1, and QTMR4 channel
-     * 0 and supplies handlers for TMR2/3/4. All remain stopped here. SysTick
-     * supplies the base project's 1 ms heartbeat; PIT is also left stopped. */
+     * 0 and supplies handlers for TMR2/3/4. All remain stopped here. QTMR3 timed
+     * the edges of its tuner; ours listens to the audio (tuner/tuner_pitch.h).
+     * SysTick supplies the base project's 1 ms heartbeat; PIT is also left stopped. */
     g_gp100_board_state.initialized |= kGP100_InitTimers;
 }
 
@@ -309,7 +307,7 @@ void GP100_InitPeripherals(void)
 {
     /* V2 peripheral audit:
      *   initialized here, inactive: GPIO1/2/3, DMA0+DMAMUX, ADC1+ADC_ETC,
-     *     XBARA1, LPI2C1, LPUART1 RX, LPSPI1, SAI1, PIT, QTMR2/3/4;
+     *     XBARA1, LPI2C1, LPUART1 RX, LPSPI1, SAI1, PIT, QTMR2/4;
      *   established before main: FlexSPI NOR, SEMC SDRAM, clocks, watchdog
      *     disable, MPU/cache, and later the SysTick heartbeat;
      *   intentionally omitted: USB1/USBPHY1 (requires the chosen USB Audio/
@@ -331,5 +329,4 @@ void GP100_InitPeripherals(void)
     GP100_AudioTransportInit();
     GP100_RhythmClockInit();
     GP100_ControlInputInit();
-    GP100_TunerCaptureInit();
 }

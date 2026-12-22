@@ -18,7 +18,6 @@
 #include "protocol/midi/midi_input.h"
 #include "board/peripherals.h"
 #include "board/stock_recovery.h"
-#include "board/input/tuner_capture.h"
 
 #include "assets/ui/development_font.h"
 #include "audio/effects/cab/cabinet.h"
@@ -57,7 +56,7 @@ static void GP100_ApplicationSetUsbAudioAllowed(bool allowed);
 #define GP100_EXPRESSION_FALLBACK_TOE 239u
 #define GP100_EXPRESSION_FALLBACK_TRIGGER 240u
 /* The tuner screen redraws when what it shows changes, at most this often. */
-#define GP100_TUNER_REDRAW_MS 50u
+#define GP100_TUNER_REDRAW_MS 30u
 #define GP100_DISPLAY_RETRY_DELAY_MS 20u
 #define GP100_BOOT_LOGO_FADE_STEPS 32u
 #define GP100_BOOT_LOGO_FRAME_MS 40u
@@ -119,10 +118,8 @@ static bool s_sysexUserAmpPending;
 static bool s_sysexUserAmpDescriptorPending;
 static bool s_sysexUserAmpReloadPending;
 static bool s_sysexUserAmpDescriptorReloadPending;
-static uint32_t s_tunerTickMs;
-static uint32_t s_tunerSignalWindowMs;
-static uint32_t s_tunerSignalWindowSequence;
-static bool s_tunerSignalPresent;
+GP100_SDRAM_NOINIT_SECTION_ALIGN(static gp100_tuner_pitch_t s_tunerPitch, 32);
+static bool s_tunerListening;
 static uint32_t s_tunerRenderMs;
 static bool s_tunerRenderPending;
 static uint16_t s_hardwareTestPedalValue;
@@ -1013,10 +1010,6 @@ bool GP100_ApplicationInitialize(void)
     s_sysexUserAmpDescriptorPending = false;
     s_sysexUserAmpReloadPending = false;
     s_sysexUserAmpDescriptorReloadPending = false;
-    s_tunerTickMs = g_gp100_board_state.milliseconds;
-    s_tunerSignalWindowMs = s_tunerTickMs;
-    s_tunerSignalWindowSequence = 0u;
-    s_tunerSignalPresent = false;
     s_hardwareTestPedalValue = 0u;
     s_hardwareTestTickMs = g_gp100_board_state.milliseconds;
     s_lastSettingsServiceMs = g_gp100_board_state.milliseconds;
@@ -1653,34 +1646,6 @@ void GP100_ApplicationSetAudioEffectOps(
     GP100_AudioBindingSetEffectOps(ops);
 }
 
-bool GP100_ApplicationStartTunerCapture(void)
-{
-    if (!s_status.initialized)
-    {
-        return false;
-    }
-    if (s_status.tuner_running)
-    {
-        return true;
-    }
-    if (!GP100_TunerCaptureStart())
-    {
-        return false;
-    }
-    s_tunerTickMs = g_gp100_board_state.milliseconds;
-    s_tunerSignalWindowMs = s_tunerTickMs;
-    s_tunerSignalWindowSequence = 0u;
-    s_tunerSignalPresent = false;
-    s_status.tuner_running = true;
-    return true;
-}
-
-void GP100_ApplicationStopTunerCapture(void)
-{
-    GP100_TunerCaptureStop();
-    s_status.tuner_running = false;
-}
-
 static bool GP100_ApplicationEraseSector(void *context, uint32_t address)
 {
     (void)context;
@@ -2249,45 +2214,34 @@ static int GP100_TunerRoundedCents(float cents)
 
 static bool GP100_ApplicationServiceTuner(void)
 {
-    uint32_t intervals[GP100_TUNER_FACTORY_INTERVAL_COUNT];
     gp100_tuner_model_t *model = &s_runtime.ui.tuner;
-    gp100_tuner_reading_t previous;
-    uint8_t previousTuned;
+    const bool listen = s_runtime.ui.mode == GP100_UI_MODE_TUNER;
     const uint32_t now = g_gp100_board_state.milliseconds;
-    const uint32_t elapsed = now - s_tunerTickMs;
-    uint32_t sequence;
-    bool ready;
+    gp100_tuner_reading_t previous;
+    gp100_tuner_pitch_result_t result;
+    uint8_t previousTuned;
+    float hz = 0.0f;
+    bool attack;
 
-    if (!s_status.tuner_running || elapsed == 0u)
+    if (listen != s_tunerListening)
+    {
+        /* The audio callback fills s_tunerPitch only while the tuner is open. */
+        if (listen)
+        {
+            gp100_tuner_pitch_reset(&s_tunerPitch);
+            gp100_tuner_clear_history(model);
+        }
+        GP100_AudioBindingSetTuner(listen ? &s_tunerPitch : NULL);
+        s_tunerListening = listen;
+    }
+    if (!listen)
     {
         return false;
     }
     previous = model->reading;
     previousTuned = model->tuned_mask;
-    s_tunerTickMs = now;
-    ready = GP100_TunerCaptureReadIntervals(intervals, &sequence);
-    const bool fresh = ready && s_tunerSignalPresent && sequence != model->capture_sequence;
-    const bool accepted = gp100_tuner_track_capture(model, ready && s_tunerSignalPresent ? intervals : NULL,
-                                                     sequence, now);
-    if (fresh)
-    {
-        ++s_status.tuner_windows;
-        if (accepted) ++s_status.tuner_readings;
-        else ++s_status.tuner_rejected_windows;
-    }
-    if (now - s_tunerSignalWindowMs >= GP100_TUNER_SIGNAL_WINDOW_MS)
-    {
-        bool signalPresent = sequence - s_tunerSignalWindowSequence >=
-                             GP100_TUNER_SIGNAL_MINIMUM_EDGES;
-
-        if (!signalPresent && s_tunerSignalPresent)
-        {
-            gp100_tuner_clear_history(model);
-        }
-        s_tunerSignalPresent = signalPresent;
-        s_tunerSignalWindowSequence = sequence;
-        s_tunerSignalWindowMs = now;
-    }
+    result = gp100_tuner_pitch_read(&s_tunerPitch, &hz, &attack);
+    (void)gp100_tuner_track(model, result, hz, attack, now);
     if (previous.valid != model->reading.valid ||
         previous.stable_note_index != model->reading.stable_note_index ||
         previous.target_note_index != model->reading.target_note_index ||
@@ -2298,14 +2252,13 @@ static bool GP100_ApplicationServiceTuner(void)
     {
         s_tunerRenderPending = true;
     }
-    if (s_status.display_initialized && s_runtime.ui.mode == GP100_UI_MODE_TUNER &&
-        s_tunerRenderPending && now - s_tunerRenderMs >= GP100_TUNER_REDRAW_MS)
+    if (s_status.display_initialized && s_tunerRenderPending && now - s_tunerRenderMs >= GP100_TUNER_REDRAW_MS)
     {
         s_tunerRenderPending = false;
         s_tunerRenderMs = now;
         (void)GP100_ApplicationRender();
     }
-    return true;
+    return result != GP100_TUNER_PITCH_WAIT;
 }
 
 static bool GP100_ApplicationServiceSettingsWriter(void)

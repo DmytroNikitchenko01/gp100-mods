@@ -180,15 +180,6 @@ int main(void)
             {
                 g_gp100_board_state.peripheral_errors |= kGP100_ErrorAnalogStart;
             }
-#if defined(GP100_AUTOSTART_TUNER_CAPTURE)
-            /* Factory startup leaves the GPIO1_IO21/QTMR3 interval producer
-             * running continuously; Tuner mode gates only reduction/UI use. */
-            if (!GP100_ApplicationStartTunerCapture())
-            {
-                g_gp100_board_state.peripheral_errors |=
-                    kGP100_ErrorTunerStart;
-            }
-#endif
             if (!GP100_ApplicationInitializeDisplay())
             {
                 g_gp100_board_state.peripheral_errors |=
@@ -245,7 +236,6 @@ int main(void)
                 GP100_ApplicationStopAnalog();
                 GP100_ApplicationStopControls();
                 GP100_ApplicationStopMidi();
-                GP100_ApplicationStopTunerCapture();
                 GP100_USB_DeviceStop();
                 if (GP100_StockRecoveryAvailable())
                 {
