@@ -24,6 +24,10 @@ class Toggle(QAbstractButton):
         p.drawRoundedRect(QRectF(self.rect()), 11, 11)
         p.setBrush(QColor("white"))
         p.drawEllipse(QRectF(self.width() - 19 if self.isChecked() else 3, 3, 16, 16))
+        if self.hasFocus():                       # the accent colour is already the colour of "on"
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(C["text"]), 2))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 10, 10)
 
 
 HELP_WIDTH = 300 + 30                      # the text width plus the tooltip's own padding
@@ -77,6 +81,8 @@ class ToggleRow(QWidget):
         if long:
             row.addWidget(help_button(long), 0, Qt.AlignVCenter)
         self.toggle = Toggle()
+        self.toggle.setAccessibleName(title)
+        self.toggle.setAccessibleDescription(short)
         row.addWidget(self.toggle, 0, Qt.AlignVCenter)
 
     def isChecked(self):
@@ -136,6 +142,10 @@ class StepNumber(QWidget):
 
     def set_state(self, s):
         self.state = s
+        self.update()
+
+    def set_number(self, number: int):
+        self.number = number
         self.update()
 
     def paintEvent(self, _):
