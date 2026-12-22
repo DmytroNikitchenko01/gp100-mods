@@ -1,0 +1,115 @@
+"""Turn an OpenGP100 sources tree into a bench build: adds app/hw_bench.c and three small hooks.
+
+usage: python patch_tree.py SOURCES_DIR
+Each hook is anchored on a line that exists in OpenGP100 0.5.x; the script stops with a clear message if an anchor is
+gone, and does nothing to a tree it has already patched.
+"""
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MARK = "/* hw-bench */"
+
+OG_PROTOTYPES = f"""{MARK}
+bool gp100_hw_bench_request(const uint8_t *raw, size_t length);
+size_t gp100_hw_bench_result(uint8_t *out, size_t capacity);
+extern volatile bool gp100_hw_bench_loopback;
+void gp100_hw_bench_usb(uint32_t values[8]);
+"""
+
+OG_COMMANDS = f"""    {MARK}
+    if (address == UINT32_C(0x4f470078)) {{
+        return done(address, !is_read && gp100_hw_bench_request(raw, raw_length) ? GP100_OG_EDIT_OK
+                                                                                   : GP100_OG_EDIT_BAD_REQUEST,
+                    response, capacity, length);
+    }}
+    if (address == UINT32_C(0x4f470079)) {{
+        const size_t n = gp100_hw_bench_result(out, sizeof(out));
+        return n != 0u && reply(address, out, n, response, capacity, length)
+            ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    }}
+    if (address == UINT32_C(0x4f47007a)) {{        /* write 0/1: USB loopback; read: the USB rings and counters */
+        uint32_t values[8];
+        if (!is_read) {{
+            gp100_hw_bench_loopback = raw_length != 0u && raw[0] != 0u;
+            return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+        }}
+        gp100_hw_bench_usb(values);
+        out[0] = GP100_OG_EDIT_OK;
+        for (size_t i = 0u; i < 32u; ++i) {{
+            out[1u + i] = (uint8_t)(values[i / 4u] >> (8u * (i % 4u)));
+        }}
+        return reply(address, out, 33u, response, capacity, length)
+            ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    }}
+"""
+
+# What the computer plays goes back to it, instead of the guitar: tools/hwbench/usbloop.c times the way round.
+LOOPBACK = f"""    {MARK}
+    if (gp100_hw_bench_loopback) {{
+        return GP100_USB_CaptureWrite(s_usbPlaybackPcm, GP100_AUDIO_BLOCK_FRAMES);
+    }}
+"""
+
+USB_STATUS = f"""
+{MARK}
+void gp100_hw_bench_usb(uint32_t values[8]);
+void gp100_hw_bench_usb(uint32_t values[8])
+{{
+    const uint32_t mask = DisableGlobalIRQ();
+    values[0] = (uint32_t)gp100_usb_capture_available(&s_captureRing);
+    values[1] = (uint32_t)gp100_usb_playback_available(&s_playbackRing);
+    values[2] = s_status.audio_in_packets;
+    values[3] = s_status.audio_out_packets;
+    values[4] = s_status.transfer_errors;
+    values[5] = DWT->CYCCNT;
+#ifdef GP100_USB_RATE_NOMINAL_Q16
+    values[6] = s_captureRing.restarts;
+    values[7] = s_playbackRing.restarts;
+#else
+    values[6] = values[7] = 0u;
+#endif
+    EnableGlobalIRQ(mask);
+}}
+"""
+
+
+def insert(path: Path, anchor: str, text: str, after: bool = True):
+    src = path.read_text()
+    if src.count(anchor) != 1:
+        sys.exit(f"{path}: anchor not found exactly once: {anchor!r}")
+    i = src.index(anchor) + (len(anchor) if after else 0)
+    path.write_text(src[:i] + text + src[i:])
+
+
+def main():
+    root = Path(sys.argv[1])
+    app = root / "app" / "application.c"
+    og = root / "protocol" / "midi" / "sysex" / "vendor_sysex_og_edit.c"
+    shutil.copyfile(HERE / "firmware" / "hw_bench.c", root / "app" / "hw_bench.c")
+    if MARK in app.read_text():
+        print(f"{root}: already patched (hw_bench.c refreshed)")
+        return
+    insert(app, '#include "protocol/midi/sysex/vendor_sysex_live.h"\n', f"{MARK}\nvoid gp100_hw_bench_service(void);\n")
+    insert(app, "            GP100_ApplicationServiceCaptureJob();\n", f"            gp100_hw_bench_service(); {MARK}\n")
+    # Since the first cabinet of a chain lives in DTCM the bench measures it there (and in SDRAM on request).
+    binding = root / "audio" / "engine" / "audio_binding.c"
+    fast = "static gp100_cabinet_t s_firstCabinet"
+    define = ""
+    if fast in binding.read_text():
+        binding.write_text(binding.read_text().replace(fast, f"{MARK} extern gp100_cabinet_t s_firstCabinet;\n{fast[7:]}"))
+        define = "#define HW_BENCH_FAST_CABINET 1\n"
+    app.write_text(app.read_text() + f'\n{MARK}\n{define}#include "app/hw_bench.c"\n')
+    insert(binding, "static bool GP100_AudioBindingWriteUsbCapture(", f"{MARK} volatile bool gp100_hw_bench_loopback;\n",
+           after=False)
+    insert(binding, "        return GP100_USB_CaptureIdle(GP100_AUDIO_BLOCK_FRAMES);\n    }\n", LOOPBACK)
+    adapter = root / "protocol" / "usb" / "usb_device_adapter.c"
+    adapter.write_text(adapter.read_text() + USB_STATUS)
+    insert(og, "#include <string.h>\n", OG_PROTOTYPES)
+    insert(og, "    if (is_read) {\n        if (address == GP100_OG_EDIT_HELLO", OG_COMMANDS, after=False)
+    print(f"{root}: bench hooks added")
+
+
+if __name__ == "__main__":
+    main()
