@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QThreadPool, QTimer, Qt, Signal
+from PySide6.QtCore import QSettings, QTimer, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QFileDialog, QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget)
@@ -361,7 +361,7 @@ class MediaCard(Card):
         job.signals.done.connect(done)
         job.signals.failed.connect(self._failed)
         job.signals.progress.connect(lambda i, m, p: self.progressChanged.emit(int(p * 100)) if (i == self.job_id and self.mode == "custom") else None)
-        QThreadPool.globalInstance().start(job)
+        job.start()
         return job
 
     def start_default(self):

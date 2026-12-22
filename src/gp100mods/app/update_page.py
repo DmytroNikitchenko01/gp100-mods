@@ -9,7 +9,7 @@ from pathlib import Path
 
 import threading
 
-from PySide6.QtCore import QSettings, QThreadPool, QTimer, Qt, Signal
+from PySide6.QtCore import QSettings, QTimer, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
@@ -413,7 +413,7 @@ class UpdatePage(QWidget):
         job.signals.done.connect(self._done)
         job.signals.failed.connect(self._failed)
         self._job = job
-        QThreadPool.globalInstance().start(job)
+        job.start()
 
     def _show_progress(self):
         self.scroll.ensureWidgetVisible(self.progress_card)

@@ -276,3 +276,21 @@ def test_a_job_that_fails_with_an_odd_error_says_what_kind(qapp):               
     from gp100mods.app.workers import error_text
     assert error_text(KeyError("x")) == "KeyError: 'x'" and error_text(ValueError("too long")) == "too long"
     assert error_text(AssertionError()) == "AssertionError"
+
+
+def test_conversions_outlive_their_window(qapp, tmp_path):
+    """Windows that go away while their conversions run: the jobs were freed twice now and then, and the
+    whole interpreter died."""
+    import gc
+    make_gif(tmp_path / "a.gif", 4)
+    for i in range(20):
+        w = MainWindow(firmwares=[], valeton_dir=tmp_path / "v")
+        w.og.media.set_media(str(tmp_path / "a.gif"))
+        for _ in range(i % 4):
+            qapp.processEvents()
+        w.close()
+        w.editor_page.shutdown()
+        del w
+        gc.collect()
+    assert QThreadPool.globalInstance().waitForDone(20000)
+    qapp.processEvents()

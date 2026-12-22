@@ -158,8 +158,7 @@ class MainWindow(QMainWindow):
         """One quiet background check; the button appears only if there is something newer."""
         job = Job(0, lambda _progress: update_check.latest_newer(__version__))
         job.signals.done.connect(self._update_found)
-        self._update_job = job                           # keeps the signal object alive until it reports
-        QThreadPool.globalInstance().start(job)
+        job.start()
 
     def _update_found(self, _job_id, tag):
         if tag:
