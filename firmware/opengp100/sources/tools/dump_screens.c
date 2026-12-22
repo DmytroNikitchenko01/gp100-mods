@@ -1,12 +1,14 @@
 /* Host tool: draws the pedal's screens with the firmware's own renderer and writes them as binary PPM files (160 x 128).
  * Build and run (from sources/, after a host build that made libgp100_core.a):
- *   gcc -I. -I<host-build>/generated tools/dump_screens.c app/starter_preset.c <host-build>/libgp100_core.a -lm -o dump_screens && ./dump_screens <outdir> */
+ *   gcc -I. -I<host-build>/generated tools/dump_screens.c app/starter_preset.c <host-build>/libgp100_core.a -lm -o dump_screens && ./dump_screens <outdir> [theme]
+ * theme: the 48 bytes of ui/ui_palette.h in hex (src/gp100mods/themes.py makes them). */
 #include "app/firmware_runtime.h"
 #include "app/starter_preset.h"
 #include "assets/ui/development_font.h"
 #include "storage/patch_chain.h"
 #include "ui/firmware_renderer.h"
 #include "ui/ui_geometry.h"
+#include "ui/ui_palette.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,9 +63,20 @@ int main(int argc, char **argv)
     gp100_settings_record_t settings;
     const gp100_bitmap_font_t *font = gp100_development_font_5x7();
 
-    if (argc != 2) {
-        fprintf(stderr, "usage: %s <outdir>\n", argv[0]);
+    if (argc != 2 && argc != 3) {
+        fprintf(stderr, "usage: %s <outdir> [theme]\n", argv[0]);
         return 2;
+    }
+    if (argc == 3) {
+        uint8_t theme[GP100_UI_THEME_BYTES] = {0};
+        for (size_t i = 0u; i < sizeof(theme) && strlen(argv[2]) == sizeof(theme) * 2u; ++i) {
+            unsigned byte = 0u;
+            (void)sscanf(argv[2] + i * 2u, "%2x", &byte);
+            theme[i] = (uint8_t)byte;
+        }
+        if (!gp100_ui_theme_load(theme, sizeof(theme))) {
+            die("theme");
+        }
     }
     directory = argv[1];
     if (!gp100_make_starter_preset(&preset) || !gp100_make_factory_settings(&settings) ||
@@ -73,13 +86,14 @@ int main(int argc, char **argv)
         die("setup");
     }
     shot("play");
+    (void)gp100_settings_set_i16(&runtime.settings, GP100_SETTINGS_FOOTSWITCH_MODE, GP100_FOOTSWITCH_MODE_STOMP);
+    shot("play-stomp");
+    (void)gp100_settings_set_i16(&runtime.settings, GP100_SETTINGS_FOOTSWITCH_MODE, GP100_FOOTSWITCH_MODE_PATCH);
     gp100_settings_switch_output(&runtime.settings);
     runtime.ui.output_notice = true;
     shot("play-phones-notice");
     runtime.ui.output_notice = false;
     shot("play-phones");
-    (void)gp100_settings_set_i16(&runtime.settings, GP100_SETTINGS_FOOTSWITCH_MODE, GP100_FOOTSWITCH_MODE_STOMP);
-    shot("play-stomp");
     mode(GP100_UI_MODE_GLOBAL);
     for (unsigned page = 0u; page < 3u; ++page) {
         char name[16] = "global-io1";

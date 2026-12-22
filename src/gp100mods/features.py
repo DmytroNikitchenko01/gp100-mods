@@ -1,13 +1,15 @@
 """Build-time feature flags stored in a small reserved block of the firmware (see app/feature_flags.h in the firmware).
 
 Layout (little-endian) at flash 0x1CBF00 = section-0 offset 0x14BF00: "GPFL", u16 version=1, u16 size=0x40, u32 flags, u32 ~flags,
-then 0xFF. The complement makes a damaged or erased block read as "no flags". The app switches features on by writing the block.
+then
+the screen theme (48 bytes, screen_themes.py) or 0xFF. The complement makes a damaged or erased block read as "no flags". The app switches features on by writing the block.
 """
 import struct
 
 MAGIC = b"GPFL"
 VERSION = 1
 BLOCK_BYTES = 0x40
+THEME_OFFSET = 0x10
 FLASH_OFFSET = 0x001CBF00
 SLOT_BASE = 0x80000
 REL = FLASH_OFFSET - SLOT_BASE                  # offset inside section 0
@@ -20,9 +22,11 @@ LEFT_HOLD_TAP_TEMPO = 1 << 3                    # holding the left footswitch in
 PATCH_BPM_DEFAULT = 1 << 4                      # a new install starts with Global BPM off; without it Global BPM starts on (application.c)
 
 
-def build_block(flags: int) -> bytes:
+def build_block(flags: int, theme: bytes = b"\xff" * (BLOCK_BYTES - THEME_OFFSET)) -> bytes:
+    if len(theme) != BLOCK_BYTES - THEME_OFFSET:
+        raise ValueError("a screen theme has 48 bytes")
     flags &= 0xFFFFFFFF
-    return MAGIC + struct.pack("<HHII", VERSION, BLOCK_BYTES, flags, ~flags & 0xFFFFFFFF) + b"\xff" * (BLOCK_BYTES - 16)
+    return MAGIC + struct.pack("<HHII", VERSION, BLOCK_BYTES, flags, ~flags & 0xFFFFFFFF) + theme
 
 
 def parse_block(block: bytes) -> int | None:
@@ -37,6 +41,10 @@ def parse_block(block: bytes) -> int | None:
 
 def read(section0: bytes) -> int | None:
     return parse_block(section0[REL:REL + BLOCK_BYTES])
+
+
+def read_theme(section0: bytes) -> bytes:
+    return section0[REL + THEME_OFFSET:REL + BLOCK_BYTES]
 
 
 def supports(section0: bytes) -> bool:
@@ -66,3 +74,8 @@ def supports_left_hold_tap_tempo(section0: bytes) -> bool:
 def supports_global_bpm_default(section0: bytes) -> bool:
     """True if this OpenGP100 build has the Global BPM default switch (app/feature_flags.c carries this marker string)."""
     return b"GP100-GLOBAL-BPM-DEFAULT-1" in section0[:REL]
+
+
+def supports_screen_theme(section0: bytes) -> bool:
+    """True if this OpenGP100 build takes a screen theme from the update file (ui/ui_palette.c carries this marker string)."""
+    return b"GP100-SCREEN-THEME-1" in section0[:REL]

@@ -76,6 +76,7 @@ add_library(gp100_core STATIC
     storage/flash_commit.c
     storage/flash_update.c
     ui/firmware_renderer.c
+    ui/ui_palette.c
     app/firmware_runtime.c
     audio/effects/amp/flagman_amplifier.c
     audio/effects/modulation/flanger.c

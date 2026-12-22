@@ -319,7 +319,6 @@ static bool draw_text(gp100_display_canvas_t *canvas,
 }
 
 /* GP100_UI_ASSET_REPLACEMENT: tuner geometry and colours. */
-#define TUNER_GREEN_ZONE GP100_UI_RGB565(34, 70, 48)
 #define TUNER_METER_PIXELS_PER_CENT 1.4f
 #define TUNER_NOTE_SCALE 3
 
@@ -408,7 +407,7 @@ static void draw_meter(gp100_display_canvas_t *canvas,
                        const gp100_tuner_screen_theme_t *theme,
                        int32_t y, bool show_needle, float cents)
 {
-    (void)gp100_display_fill_rect(canvas, 76, y, 9u, 15u, TUNER_GREEN_ZONE);
+    (void)gp100_display_fill_rect(canvas, 76, y, 9u, 15u, GP100_UI_IN_TUNE_ZONE);
     (void)gp100_display_fill_rect(canvas, 10, y + 14, 141u, 1u, GP100_UI_TRACK);
     for (int32_t mark = -50; mark <= 50; mark += 10) {
         const int32_t x = 80 + (int32_t)((float)mark * TUNER_METER_PIXELS_PER_CENT);

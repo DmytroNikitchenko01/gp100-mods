@@ -746,7 +746,7 @@ bool gp100_edit_screen_default_theme(
     theme->background_rgb565 = GP100_UI_BACKGROUND;
     theme->foreground_rgb565 = GP100_UI_FOREGROUND;
     theme->selected_rgb565 = GP100_UI_ACCENT;
-    theme->chain_selection_rgb565 = GP100_UI_RGB565(255, 76, 76);
+    theme->chain_selection_rgb565 = GP100_UI_SELECTION;
     theme->panel_rgb565 = GP100_UI_PANEL;
     theme->value_rgb565 = GP100_UI_CONTROL;
     theme->track_rgb565 = GP100_UI_TRACK;
