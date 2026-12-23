@@ -493,6 +493,7 @@
  "The pedal uses an unsupported user-data layout.": "Формат данных в педали не поддерживается.",
  "The pedal returned an invalid backup block.": "Педаль передала повреждённый блок данных.",
  "Backup checksum does not match the pedal.": "Контрольная сумма копии не совпала с педалью.",
+ "The version you install shows presets P01 to P99. P100 and up stay on the pedal for a newer version.": "Эта версия показывает пресеты P01–P99. Пресеты с P100 остаются в педали: их снова покажет более новая версия.",
  "This update would downgrade the user-data schema. Export your data and use a compatible firmware package.": "Эта прошивка рассчитана на более старый формат данных. Сохраните свои данные и возьмите подходящий файл прошивки.",
  "The pedal data changed during preparation. Start again.": "Во время подготовки данные в педали изменились. Начните заново.",
  "The pedal rejected a restore block.": "Педаль отклонила блок данных при восстановлении.",

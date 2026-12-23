@@ -53,7 +53,7 @@ typedef struct gp100_save_screen_theme {
 
 extern const char gp100_save_alphabet[GP100_SAVE_ALPHABET_SIZE + 1u];
 
-/* Factory destinations are always user presets P01..P99. */
+/* Destinations are the user presets P01..P198. */
 bool gp100_save_screen_init(
     gp100_save_screen_state_t *state,
     uint16_t current_logical_preset,
@@ -93,7 +93,7 @@ bool gp100_save_screen_default_theme(
     const gp100_bitmap_font_t *regular_font,
     const gp100_bitmap_font_t *small_font);
 
-/* destination_name is the existing name in the selected P01..P99 slot. */
+/* destination_name is the existing name in the selected slot. */
 bool gp100_save_screen_render(
     gp100_display_canvas_t *canvas,
     const gp100_save_screen_state_t *state,

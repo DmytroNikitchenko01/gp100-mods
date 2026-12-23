@@ -443,7 +443,7 @@ def install(path, port, state_dir, supplied_record=None, stock_recovery=False, l
         if plan_path.is_file():
             migration = resume_install_plan(plan_path, package_hash, target_schema)
         elif not stock_recovery:
-            require(len(user_backup.CODECS) == 1,
+            require(all(user_backup.reads_in_place(schema, target_schema) for schema in user_backup.CODECS),
                     "Start in OpenGP100 normal mode so the updater can check the installed user-data schema.")
     if record is None:
         stored = record_path(state_dir, identity)
@@ -552,7 +552,8 @@ def prepare_migration(device, target_schema, state_dir, log):
     with Midi(device) as midi:
         snapshot = begin_user_backup(midi)
         source_schema = snapshot[0]
-        if source_schema >= target_schema:
+        in_place = user_backup.reads_in_place(source_schema, target_schema)
+        if source_schema == target_schema or source_schema > target_schema and not in_place:
             close_user_transfer(midi)
             require(source_schema == target_schema,
                     "This update would downgrade the user-data schema. Export your data and use a compatible firmware package.")
@@ -560,6 +561,10 @@ def prepare_migration(device, target_schema, state_dir, log):
         source_schema, image = read_user_data(midi, log, snapshot)
     path = create_safety_backup(state_dir, "before-migration", image, source_schema)
     log(f"Saved user-data migration backup to {path}")
+    if in_place:
+        if source_schema > target_schema:
+            log("The version you install shows presets P01 to P99. P100 and up stay on the pedal for a newer version.")
+        return None
     user_backup.restore_image(user_backup.open_backup(path), target_schema)
     return path
 

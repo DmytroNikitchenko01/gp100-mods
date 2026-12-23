@@ -64,7 +64,8 @@ int main(void)
 
     memset(&current, 0, sizeof(current));
     if (!gp100_preset_set_name(&current, "It's GP-100") ||
-        !gp100_save_screen_init(&state, 99u, &current)) {
+        !gp100_save_screen_init(&state, 99u, &current) || state.destination != 99u ||
+        !gp100_save_screen_init(&state, 0u, &current)) {
         return 1;
     }
     if (state.destination != 0u || state.cursor != 0u ||
@@ -96,7 +97,7 @@ int main(void)
         return 4;
     }
     if (!gp100_save_screen_select_destination(&state, -1) ||
-        state.destination != GP100_PRESETS_PER_BANK - 1u ||
+        state.destination != GP100_USER_PRESETS - 1u ||
         !gp100_save_screen_select_destination(&state, 2) ||
         state.destination != 1u) {
         return 5;

@@ -81,7 +81,8 @@ static void verify_unavailable_preset(gp100_effect_family_t family, uint32_t id)
     assert(gp100_patch_validate(&preset));
     memset(journal, 0xff, sizeof(journal));
     memcpy(legacy, preset.bytes, sizeof(preset.bytes));
-    assert(gp100_preset_store_load(journal, legacy, 0u, &loaded));
+    const gp100_preset_regions_t regions = {journal, journal, legacy};
+    assert(gp100_preset_store_load(&regions, 0u, &loaded));
     gp100_patch_block_t block;
     assert(gp100_patch_block_at(&loaded, 0u, &block));
     assert(block.algorithm == GP100_PATCH_UNKNOWN_ALGORITHM && block.enabled);

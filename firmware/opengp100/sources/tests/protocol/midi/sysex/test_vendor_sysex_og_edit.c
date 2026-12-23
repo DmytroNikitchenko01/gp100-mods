@@ -767,7 +767,7 @@ int main(void)
                GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST &&
                !res.save_user_preset_requested);
         memcpy(bad, req, sizeof(bad));
-        bad[0] = GP100_PRESETS_PER_BANK;
+        bad[0] = GP100_USER_PRESETS;
         assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SAVE_AS, bad, sizeof(bad), reply, &len, &res) ==
                GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
         memcpy(bad, req, sizeof(bad));

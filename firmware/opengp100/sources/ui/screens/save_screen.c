@@ -1,5 +1,6 @@
 #include "save_screen.h"
 
+#include "play_screen.h"
 #include "ui/ui_palette.h"
 
 #include <string.h>
@@ -12,7 +13,7 @@ static bool valid_state(const gp100_save_screen_state_t *state)
 {
     return state != NULL &&
            state->cursor < GP100_SAVE_NAME_CHARACTERS &&
-           state->destination < GP100_PRESETS_PER_BANK &&
+           state->destination < GP100_USER_PRESETS &&
            state->name[GP100_SAVE_NAME_CHARACTERS] == '\0';
 }
 
@@ -46,7 +47,7 @@ bool gp100_save_screen_init(
     memset(state, 0, sizeof(*state));
     gp100_preset_name(current_preset, name);
     copy_save_name(state->name, name);
-    state->destination = current_logical_preset % GP100_PRESETS_PER_BANK;
+    state->destination = current_logical_preset % GP100_USER_PRESETS;
     state->source = state->destination;
     state->return_mode = GP100_UI_MODE_PLAY;
     return true;
@@ -133,7 +134,7 @@ bool gp100_save_screen_select_destination(
     }
     state->destination_empty = false;
     state->destination = wrapped_index(
-        (uint8_t)state->destination, step, GP100_PRESETS_PER_BANK);
+        (uint8_t)state->destination, step, GP100_USER_PRESETS);
     return true;
 }
 
@@ -305,15 +306,6 @@ static bool draw_text(gp100_display_canvas_t *canvas,
     return gp100_display_draw_text(canvas, font, x, y, text, &style);
 }
 
-static void patch_code(uint16_t destination, char code[4])
-{
-    unsigned number = (unsigned)destination + 1u;
-    code[0] = 'P';
-    code[1] = (char)('0' + number / 10u);
-    code[2] = (char)('0' + number % 10u);
-    code[3] = '\0';
-}
-
 /* GP100_UI_ASSET_REPLACEMENT: screen composition and widget geometry. */
 bool gp100_save_screen_render(
     gp100_display_canvas_t *canvas,
@@ -324,7 +316,7 @@ bool gp100_save_screen_render(
     static const int32_t panel_left[3] = {3, 57, 111};
     static const int32_t panel_center[3] = {26, 80, 134};
     static const char *const panel_label[3] = {"Letter", "Cursor", "EDIT del"};
-    char code[4];
+    char code[GP100_PRESET_CODE_SIZE];
     char prefix[GP100_SAVE_NAME_CHARACTERS + 1u];
     int32_t cursor_x;
     size_t index;
@@ -339,7 +331,9 @@ bool gp100_save_screen_render(
         theme->small_font == NULL) {
         return false;
     }
-    patch_code(state->destination, code);
+    if (!gp100_play_screen_patch_code(state->destination, code)) {
+        return false;
+    }
     (void)gp100_display_fill_rect(
         canvas, 0, 0, GP100_UI_LOGICAL_WIDTH,
         GP100_UI_LOGICAL_HEIGHT, theme->background_rgb565);

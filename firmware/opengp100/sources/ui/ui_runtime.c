@@ -336,7 +336,7 @@ bool gp100_ui_runtime_handle_event(
         if (result == GP100_GLOBAL_EVENT_INVALID) return false;
         if (previous_view != GP100_GLOBAL_VIEW_PRESET_REORDER &&
             runtime->global.view == GP100_GLOBAL_VIEW_PRESET_REORDER &&
-            runtime->logical_preset < GP100_PRESETS_PER_BANK) {
+            runtime->logical_preset < GP100_USER_PRESETS) {
             runtime->global.reorder.cursor = runtime->logical_preset;
         }
         if (result == GP100_GLOBAL_EVENT_SETTINGS_CHANGED)

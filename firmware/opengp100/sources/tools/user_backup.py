@@ -7,14 +7,17 @@ import struct
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 import user_data_v1
+import user_data_v2
 
 
 FORMAT = "OpenGP100 user backup"
 FORMAT_VERSION = 1
 MANIFEST = "manifest.json"
-CODECS = {user_data_v1.SCHEMA: user_data_v1}
-MAX_BACKUP_BYTES = 2 * 1024 * 1024
-MAX_MANIFEST_BYTES = 1024 * 1024
+CODECS = {user_data_v1.SCHEMA: user_data_v1, user_data_v2.SCHEMA: user_data_v2}
+# Schemas whose firmware finds everything it knows where the other one stored it: nothing has to be converted.
+SAME_PLACES = ({user_data_v1.SCHEMA, user_data_v2.SCHEMA},)
+MAX_BACKUP_BYTES = 4 * 1024 * 1024
+MAX_MANIFEST_BYTES = 8 * 1024 * 1024       # 198 presets with every effect they can hold
 MAX_ASSET_BYTES = 8192
 MAX_ASSETS = 25
 
@@ -23,6 +26,10 @@ def codec_for(schema):
     if type(schema) is not int or schema not in CODECS:
         raise ValueError(f"User-data schema {schema} is unsupported by this updater.")
     return CODECS[schema]
+
+
+def reads_in_place(schema, other):
+    return schema == other or any({schema, other} <= places for places in SAME_PLACES)
 
 
 def create_backup(image, schema):

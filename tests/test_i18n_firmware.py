@@ -19,7 +19,7 @@ FILES = [SRC / f"{name}.py" for name in (
 if (RU / "studio.json").exists():                            # main.py's texts about the other pages are in there
     FILES.append(SRC / "app" / "main.py")
 ENGLISH_ONLY = [SRC / "listen.py", SRC / "stock" / "boot_gif.py",
-                *(TOOLS / f"{name}.py" for name in ("stock_usb_update", "user_backup", "user_data_v1", "pack_stock_update"))]
+                *(TOOLS / f"{name}.py" for name in ("stock_usb_update", "user_backup", "user_data_v1", "user_data_v2", "pack_stock_update"))]
 
 
 def keys(path) -> list:

@@ -1,5 +1,6 @@
 #include "looper_screen.h"
 
+#include "play_screen.h"
 #include "ui/ui_palette.h"
 
 #include "protocol/midi/midi_cc.h"
@@ -7,6 +8,7 @@
 #include "storage/preset_record.h"
 
 #include <stddef.h>
+#include <string.h>
 
 enum {
     kPanelMaxLevel = 99,
@@ -603,16 +605,15 @@ static bool format_preset(char *buffer,
                           const char *name)
 {
     size_t length = 0u;
-    uint16_t number;
 
     if (logical_index >= GP100_TOTAL_LOGICAL_PRESETS ||
-        capacity < 6u) {
+        capacity < GP100_PRESET_CODE_SIZE + 2u) {
         return false;
     }
-    buffer[length++] = logical_index < GP100_PRESETS_PER_BANK ? 'P' : 'F';
-    number = (uint16_t)(logical_index % GP100_PRESETS_PER_BANK + 1u);
-    buffer[length++] = (char)('0' + number / 10u);
-    buffer[length++] = (char)('0' + number % 10u);
+    if (!gp100_play_screen_patch_code(logical_index, buffer)) {
+        return false;
+    }
+    length = strlen(buffer);
     if (name != NULL && name[0] != '\0') {
         buffer[length++] = ' ';
         buffer[length] = '\0';

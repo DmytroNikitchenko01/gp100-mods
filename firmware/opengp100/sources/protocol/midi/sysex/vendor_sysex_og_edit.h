@@ -21,8 +21,9 @@ extern "C" {
 
 /* 12: up to GP100_PATCH_MAX_BLOCKS effects (HELLO tells how many), stored as chain version 2 from the ninth on
  * (storage/patch_chain.c) */
+/* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 13u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 14u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 10: 0 jacks, 1 phones)] */

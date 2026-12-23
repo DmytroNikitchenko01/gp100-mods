@@ -187,7 +187,7 @@ gp100_play_event_result_t gp100_play_handle_event(
 
 /* Format logical index 0..197 as the factory's P01..P99/F01..F99 code. */
 bool gp100_play_screen_patch_code(uint16_t logical_preset,
-                                       char code[4]);
+                                       char code[GP100_PRESET_CODE_SIZE]);
 
 /* Short portable labels for the factory's nine colored STOMP glyphs. */
 const char *gp100_play_screen_family_label(

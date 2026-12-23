@@ -141,9 +141,10 @@ From the sources; it changes only with `storage/flash_layout.h` and the stores. 
 | `0x6DF000` | 4 | **free** | |
 | `0x6E0000` | 84 | user cabinets, 20 of 4 KB | user data |
 | `0x6F5000` | 44 | **free**, but a Factory Reset erases it | |
-| `0x700000` | 480 | Valeton's factory data | update |
+| `0x700000` | 200 | presets P101 to P198, like the others. Valeton's own presets are here before the first one is saved | user data |
+| `0x732000` | 280 | **free**, but Valeton's app and the way back to Valeton's firmware write here | |
 | `0x778000` | 76 | Valeton's old preset places, only read | |
-| `0x78B000` | 200 | presets, every group twice so that a power cut loses nothing | user data |
+| `0x78B000` | 200 | presets P1 to P100, every group twice so that a power cut loses nothing | user data |
 | `0x7BD000` | 160 | **free**, but a Factory Reset erases it | |
 | `0x7E5000` | 8 | order of the presets | user data |
 | `0x7E7000` | 36 | settings | user data |

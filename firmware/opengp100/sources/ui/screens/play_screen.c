@@ -210,11 +210,9 @@ static uint16_t stepped_value(uint16_t value,
         : (uint16_t)(value - amount);
 }
 
-static uint16_t adjacent_preset(const gp100_preset_record_t *preset,
-                                uint16_t logical_preset, bool increase)
+static uint16_t adjacent_preset(uint16_t logical_preset, bool increase)
 {
-    const uint16_t count = gp100_patch_is_native(preset)
-        ? GP100_PRESETS_PER_BANK : GP100_TOTAL_LOGICAL_PRESETS;
+    const uint16_t count = GP100_USER_PRESETS;
     if (increase) {
         return logical_preset + 1u >= count ? 0u : (uint16_t)(logical_preset + 1u);
     }
@@ -289,7 +287,7 @@ gp100_play_action_result_t gp100_play_adjust(
         gp100_preset_update_crc(preset);
         return GP100_PLAY_ACTION_PRESET_CHANGED;
     case GP100_PLAY_CONTROL_PRESET:
-        *logical_preset = adjacent_preset(preset, *logical_preset, increase);
+        *logical_preset = adjacent_preset(*logical_preset, increase);
         return GP100_PLAY_ACTION_SELECT_PRESET;
     default:
         return GP100_PLAY_ACTION_INVALID;
@@ -315,7 +313,7 @@ gp100_play_action_result_t gp100_play_footswitch(
     }
     if (mode == GP100_FOOTSWITCH_MODE_PATCH) {
         *logical_preset = adjacent_preset(
-            preset, *logical_preset, footswitch != 0u);
+            *logical_preset, footswitch != 0u);
         return GP100_PLAY_ACTION_SELECT_PRESET;
     }
     if (mode != GP100_FOOTSWITCH_MODE_STOMP) {
@@ -619,18 +617,21 @@ gp100_play_event_result_t gp100_play_handle_event(
 }
 
 bool gp100_play_screen_patch_code(uint16_t logical_preset,
-                                       char code[4])
+                                       char code[GP100_PRESET_CODE_SIZE])
 {
     uint16_t number;
 
     if (code == NULL || logical_preset >= GP100_TOTAL_LOGICAL_PRESETS) {
         return false;
     }
-    code[0] = logical_preset < GP100_PRESETS_PER_BANK ? 'P' : 'F';
-    number = (uint16_t)(logical_preset % GP100_PRESETS_PER_BANK + 1u);
-    code[1] = (char)('0' + number / 10u);
-    code[2] = (char)('0' + number % 10u);
-    code[3] = '\0';
+    number = (uint16_t)(logical_preset + 1u);
+    *code++ = 'P';
+    if (number >= 100u) {
+        *code++ = (char)('0' + number / 100u);
+    }
+    *code++ = (char)('0' + number / 10u % 10u);
+    *code++ = (char)('0' + number % 10u);
+    *code = '\0';
     return true;
 }
 
@@ -1106,7 +1107,7 @@ bool gp100_play_screen_render(
     const gp100_play_screen_snapshot_t *snapshot,
     const gp100_play_screen_theme_t *theme)
 {
-    char patch_code[4];
+    char patch_code[GP100_PRESET_CODE_SIZE];
 
     if (canvas == NULL || theme == NULL || !snapshot_is_valid(snapshot) ||
         theme->large_font == NULL || theme->regular_font == NULL ||
@@ -1177,8 +1178,8 @@ bool gp100_play_screen_render(
         return false;
     }
     if (snapshot->save_notice) {
-        char saved[4];
-        char playing[] = "Playing P00";
+        char saved[GP100_PRESET_CODE_SIZE];
+        char playing[] = "Playing P000";
         memcpy(playing + 8, patch_code, sizeof(patch_code));
         if (!gp100_play_screen_patch_code(snapshot->save_destination, saved) ||
             !draw_overlay(canvas, theme, snapshot->save_failed ? GP100_UI_DANGER : theme->accent_rgb565,
