@@ -3,6 +3,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_mini_bass_filter
 {
     float x[4], y[4];
@@ -10,7 +13,7 @@ typedef struct gp100_mini_bass_filter
 typedef struct gp100_mini_bass_amplifier
 {
     gp100_mini_bass_filter_t input, tone, volume_filter;
-    float nonlinear_history[40];
+    gp100_fir40_ring_t nonlinear_history;
     float previous, volume, volume_target, bass, bass_target, treble,
         treble_target;
     bool configured;

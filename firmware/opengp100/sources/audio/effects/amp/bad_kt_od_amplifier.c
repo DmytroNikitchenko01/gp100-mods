@@ -66,11 +66,30 @@ static float curve(const uint16_t values[100], uint8_t control)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
+}
+
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_bad_kt_od_filter_t *state,
+                         bad_kt_od_coefficients_t c, float input)
+{
+    float output = c.b[0] * input;
+    size_t i;
+    for (i = 0u; i < c.order; ++i)
+        output += c.b[i + 1u] * state->x[i] - c.a[i + 1u] * state->y[i];
+    state->x[1] = state->x[0];
+    state->y[1] = state->y[0];
+    state->x[0] = input;
+    state->y[0] = output;
+    return output;
 }
 
 static float filter(gp100_bad_kt_od_filter_t *state,
@@ -81,10 +100,15 @@ static float filter(gp100_bad_kt_od_filter_t *state,
     for (i = 0u; i < c.order; ++i)
         output += c.b[i + 1u] * state->x[i] - c.a[i + 1u] * state->y[i];
     output /= c.a[0];
-    for (i = c.order; i > 1u; --i)
+    if (c.order > 2u)
     {
-        state->x[i - 1u] = state->x[i - 2u];
-        state->y[i - 1u] = state->y[i - 2u];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (c.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -161,6 +185,7 @@ static float nonlinear_stage(gp100_bad_kt_od_amplifier_t *amplifier,
                        amplifier->interpolation_history[2],
                        amplifier->interpolation_history[3]};
     float phase[8], output = 0.f;
+    const float *h;
     size_t i, j;
     for (i = 0u; i < 8u; ++i)
     {
@@ -173,14 +198,9 @@ static float nonlinear_stage(gp100_bad_kt_od_amplifier_t *amplifier,
         amplifier->interpolation_history[i] =
             amplifier->interpolation_history[i - 1u];
     amplifier->interpolation_history[0] = input;
-    memmove(&amplifier->reconstruction_history[8],
-            amplifier->reconstruction_history, 32u * sizeof(float));
-    for (i = 0u; i < 8u; ++i)
-        amplifier->reconstruction_history[i] = phase[7u - i];
+    h = gp100_fir40_push_eight(&amplifier->reconstruction_history, phase);
     for (i = 0u; i < 20u; ++i)
-        output += (amplifier->reconstruction_history[i] +
-                   amplifier->reconstruction_history[39u - i]) *
-                  reconstruction[i];
+        output += (h[i] + h[39u - i]) * reconstruction[i];
     return output;
 }
 
@@ -202,8 +222,8 @@ bool gp100_bad_kt_od_amplifier_reset(gp100_bad_kt_od_amplifier_t *a,
     a->gain = a->gain_target = curve(gain_curve, gain);
     a->presence = curve(presence_edge_curve, presence);
     a->master = a->master_target = (float)master * .01f;
-    a->bass = curve(bass_curve, bass);
-    a->edge = curve(presence_edge_curve, edge);
+    a->bass = a->bass_target = curve(bass_curve, bass);
+    a->edge = a->edge_target = curve(presence_edge_curve, edge);
     a->treble = a->treble_target = (float)treble * .01f;
     a->configured = true;
     return true;
@@ -234,7 +254,7 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
          {1.f, -1.830863237f, .8330222964f, 0.f},
          2u}};
     size_t n, i;
-    float presence_tangent;
+    float presence_tangent, presence_b0, presence_a1;
     if (a == NULL || !a->configured ||
         !valid(gain, presence, master, bass, edge, treble) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
@@ -242,17 +262,21 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
     a->gain_target = curve(gain_curve, gain);
     a->presence = curve(presence_edge_curve, presence);
     a->master_target = (float)master * .01f;
-    a->bass = curve(bass_curve, bass);
-    a->edge = curve(presence_edge_curve, edge);
+    a->bass_target = curve(bass_curve, bass);
+    a->edge_target = curve(presence_edge_curve, edge);
     a->treble_target = (float)treble * .01f;
     /* PRESENCE is fixed for the block: its tanf once per block instead of every sample (same value, same output). */
     presence_tangent =
         tanf(((a->presence * 8000.f + 850.f) * 3.1415927f) / 44100.f);
+    presence_b0 = presence_tangent / (presence_tangent + 1.f);
+    presence_a1 = (presence_tangent - 1.f) / (presence_tangent + 1.f);
     for (n = 0u; n < frames; ++n)
     {
-        float signal, k, b0, a1;
+        float signal;
         a->gain = glide(a->gain, a->gain_target);
         a->master = glide(a->master, a->master_target);
+        a->bass = glide(a->bass, a->bass_target);
+        a->edge = glide(a->edge, a->edge_target);
         a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
@@ -262,15 +286,21 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
         signal = filter(&a->edge_filter, edge_coefficients(a->edge), signal);
         signal = filter(&a->tone_filter, tone_coefficients(a->bass, a->treble),
                         signal * .5f);
-        for (i = 0u; i < 3u; ++i)
-            signal = filter(&a->output_filter[i], output[i], signal);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const bad_kt_od_coefficients_t *table = output;
+            __asm__("" : "+r"(table));
+            for (i = 0u; i < 3u; ++i)
+                signal = filter_unit(&a->output_filter[i], table[i], signal);
+        }
         signal *= 30.f * a->master;
-        k = presence_tangent;
-        b0 = k / (k + 1.f);
-        a1 = (k - 1.f) / (k + 1.f);
         signal = filter(&a->presence_filter,
                         (bad_kt_od_coefficients_t){
-                            {b0, b0, 0.f, 0.f}, {1.f, a1, 0.f, 0.f}, 1u},
+                            {presence_b0, presence_b0, 0.f, 0.f},
+                            {1.f, presence_a1, 0.f, 0.f},
+                            1u},
                         signal);
         signal *= 15.f * .1841f * 7.f * .5f * 1.1f;
         audio[n * 2u] = signal;

@@ -46,12 +46,32 @@ static float bass_control(uint8_t raw)
 }
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + distance * (1.f / 1024.f);
+    return next == c ? t : next;
 }
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_z38_od_filter_t *s, coefficients_t c, float x)
+{
+    float y = c.b[0] * x;
+    size_t i;
+    for (i = 0; i < c.order; i++)
+        y += c.b[i + 1] * s->x[i];
+    for (i = 0; i < c.order; i++)
+        y -= c.a[i + 1] * s->y[i];
+    s->x[1] = s->x[0];
+    s->y[1] = s->y[0];
+    s->x[0] = x;
+    s->y[0] = y;
+    return y;
+}
+
 static float filter(gp100_z38_od_filter_t *s, coefficients_t c, float x)
 {
     float y = c.b[0] * x;
@@ -61,10 +81,15 @@ static float filter(gp100_z38_od_filter_t *s, coefficients_t c, float x)
     for (i = 0; i < c.order; i++)
         y -= c.a[i + 1] * s->y[i];
     y /= c.a[0];
-    for (i = c.order; i > 1; i--)
+    if (c.order > 2u)
     {
-        s->x[i - 1] = s->x[i - 2];
-        s->y[i - 1] = s->y[i - 2];
+        s->x[2] = s->x[1];
+        s->y[2] = s->y[1];
+    }
+    if (c.order > 1u)
+    {
+        s->x[1] = s->x[0];
+        s->y[1] = s->y[0];
     }
     s->x[0] = x;
     s->y[0] = y;
@@ -105,6 +130,7 @@ static float nonlinear_stage(gp100_z38_od_amplifier_t *a, float x)
                        a->interpolation_history[1], a->interpolation_history[2],
                        a->interpolation_history[3]},
           phase[8], output = 0;
+    const float *h;
     size_t i, j;
     for (i = 0; i < 8; i++)
     {
@@ -116,14 +142,9 @@ static float nonlinear_stage(gp100_z38_od_amplifier_t *a, float x)
     for (i = 3; i > 0; i--)
         a->interpolation_history[i] = a->interpolation_history[i - 1];
     a->interpolation_history[0] = x;
-    memmove(&a->reconstruction_history[8], a->reconstruction_history,
-            32 * sizeof(float));
-    for (i = 0; i < 8; i++)
-        a->reconstruction_history[i] = phase[7 - i];
+    h = gp100_fir40_push_eight(&a->reconstruction_history, phase);
     for (i = 0; i < 20; i++)
-        output +=
-            (a->reconstruction_history[i] + a->reconstruction_history[39 - i]) *
-            reconstruction[i];
+        output += (h[i] + h[39 - i]) * reconstruction[i];
     return output;
 }
 static bool valid(uint8_t g, uint8_t c, uint8_t p, uint8_t b, uint8_t m,
@@ -195,8 +216,15 @@ bool gp100_z38_od_amplifier_process(gp100_z38_od_amplifier_t *a,
         if (!enabled)
             continue;
         x = audio[n * 2] * 29.4f * a->gain;
-        for (i = 0; i < 3; i++)
-            x = filter(&a->input[i], input[i], x);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const coefficients_t *table = input;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 3; i++)
+                x = filter_unit(&a->input[i], table[i], x);
+        }
         x = filter(&a->tone, tone(a->bass, a->middle, a->treble), x);
         x = nonlinear_stage(a, x);
         x = filter(&a->cut,

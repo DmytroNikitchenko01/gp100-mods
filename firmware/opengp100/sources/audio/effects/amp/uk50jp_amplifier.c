@@ -46,11 +46,33 @@ static float curve(const uint16_t *table, uint8_t value)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
+}
+
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_uk50jp_filter_t *state,
+                         uk50jp_coefficients_t coefficients, float input)
+{
+    float output = coefficients.b[0] * input;
+    size_t i;
+    for (i = 0; i < coefficients.order; ++i)
+    {
+        output += coefficients.b[i + 1] * state->x[i] -
+                  coefficients.a[i + 1] * state->y[i];
+    }
+    state->x[1] = state->x[0];
+    state->y[1] = state->y[0];
+    state->x[0] = input;
+    state->y[0] = output;
+    return output;
 }
 
 static float filter(gp100_uk50jp_filter_t *state,
@@ -64,10 +86,15 @@ static float filter(gp100_uk50jp_filter_t *state,
                   coefficients.a[i + 1] * state->y[i];
     }
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1; --i)
+    if (coefficients.order > 2u)
     {
-        state->x[i - 1] = state->x[i - 2];
-        state->y[i - 1] = state->y[i - 2];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -131,24 +158,24 @@ static float nonlinear_stage(gp100_uk50jp_amplifier_t *amplifier,
 {
     float phase[4];
     float delta =
-        (input - amplifier->previous_nonlinear_input[stage_index]) / 3.f;
+        (input - amplifier->previous_nonlinear_input[stage_index]) / 4.0f;
     float output = 0.f;
     size_t i;
     phase[0] = amplifier->previous_nonlinear_input[stage_index];
     phase[1] = phase[0] + delta;
     phase[2] = phase[0] + delta * 2.f;
-    phase[3] = input;
-    memmove(&amplifier->fir_history[stage_index][4],
-            amplifier->fir_history[stage_index], 36 * sizeof(float));
+    phase[3] = phase[0] + delta * 3.f;
     for (i = 0; i < 4; ++i)
     {
-        amplifier->fir_history[stage_index][i] =
-            first_stage ? exponential_shape(phase[3 - i], .3f, 50.f)
-                        : power_shape(phase[3 - i]);
+        phase[i] =
+            first_stage ? exponential_shape(phase[i], .3f, 50.f)
+                        : power_shape(phase[i]);
     }
+    const float *const h = gp100_fir40_push_four(
+        &amplifier->fir_history[stage_index], phase);
     for (i = 0; i < 40; ++i)
     {
-        output += amplifier->fir_history[stage_index][i] * fir[i];
+        output += h[i] * fir[i];
     }
     amplifier->previous_nonlinear_input[stage_index] = input;
     return first_stage ? output * .02f : output;
@@ -238,12 +265,20 @@ bool gp100_uk50jp_amplifier_process(
         input = audio[frame * 2];
         first = input;
         second = input;
-        for (i = 0; i < 2; ++i)
         {
-            first =
-                filter(&amplifier->channel_one_input[i], channel_one[i], first);
-            second = filter(&amplifier->channel_two_input[i], channel_two[i],
-                            second);
+            /* The tables are read through pointers GCC cannot see through:
+             * with the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const uk50jp_coefficients_t *one = channel_one;
+            const uk50jp_coefficients_t *two = channel_two;
+            __asm__("" : "+r"(one), "+r"(two));
+            for (i = 0; i < 2; ++i)
+            {
+                first = filter_unit(&amplifier->channel_one_input[i], one[i],
+                                    first);
+                second = filter_unit(&amplifier->channel_two_input[i], two[i],
+                                     second);
+            }
         }
         first = filter(&amplifier->volume_one_filter,
                        (uk50jp_coefficients_t){
@@ -262,10 +297,17 @@ bool gp100_uk50jp_amplifier_process(
                                     {1.f, -1.892106f, .8931068f, 0.f},
                                     2},
             second * .15f);
-        for (i = 0; i < 2; ++i)
         {
-            second = filter(&amplifier->channel_two_voicing[i],
-                            channel_two_voicing[i], second);
+            /* The table is read through a pointer GCC cannot see through:
+             * with the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const uk50jp_coefficients_t *voicing = channel_two_voicing;
+            __asm__("" : "+r"(voicing));
+            for (i = 0; i < 2; ++i)
+            {
+                second = filter(&amplifier->channel_two_voicing[i], voicing[i],
+                                second);
+            }
         }
         first = nonlinear_stage(amplifier, 0, first + second, true);
         first = filter(

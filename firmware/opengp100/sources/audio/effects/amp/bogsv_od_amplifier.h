@@ -3,6 +3,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_bogsv_od_filter
 {
     float x[3], y[3];
@@ -11,7 +14,8 @@ typedef struct gp100_bogsv_od_amplifier
 {
     gp100_bogsv_od_filter_t input[2], gain_filter, notch, voicing;
     gp100_bogsv_od_filter_t envelope, tone, presence_filter;
-    float fir_history[40], previous_nonlinear_input;
+    gp100_fir40_ring_t fir_history;
+    float previous_nonlinear_input;
     float gain, gain_target, presence, master, master_target;
     float bass, bass_target, middle, middle_target, treble, treble_target;
     bool configured;

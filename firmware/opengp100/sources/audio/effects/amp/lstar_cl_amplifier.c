@@ -38,11 +38,14 @@ static float bass_curve(uint8_t value)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
 }
 
 static float filter(gp100_lstar_cl_filter_t *state,
@@ -123,27 +126,27 @@ static float nonlinear_stage(gp100_lstar_cl_amplifier_t *amplifier,
     float amplitude = .2f - amplifier->gain * .1f;
     float drive = amplifier->gain * 5.f + 5.f + envelope * 15.f;
     float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .4f);
-    float step = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float points[4];
     float output = 0.f;
+    const float *h =
+        &amplifier->fir_history.data[amplifier->fir_history.position];
     size_t i;
 
     points[0] = amplifier->previous_nonlinear_input;
     points[1] = points[0] + step;
     points[2] = points[0] + step * 2.f;
     points[3] = points[0] + step * 3.f;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
-    for (i = 40u; i != 0u; --i)
-        output += reconstruction_fir[i - 1u] * amplifier->fir_history[i - 1u];
-    amplifier->fir_history[0] =
-        shaped_sample(points[3], drive, amplitude) * normalization;
-    amplifier->fir_history[1] =
-        shaped_sample(points[2], drive, amplitude) * normalization;
-    amplifier->fir_history[2] =
-        shaped_sample(points[1], drive, amplitude) * normalization;
-    amplifier->fir_history[3] =
-        shaped_sample(points[0], drive, amplitude) * normalization;
+    /* The sum runs before this sample's values are stored: it reads the
+     * previous newest four twice and not the oldest four, as the shifted
+     * history did. */
+    for (i = 40u; i != 4u; --i)
+        output += reconstruction_fir[i - 1u] * h[i - 5u];
+    for (; i != 0u; --i)
+        output += reconstruction_fir[i - 1u] * h[i - 1u];
+    for (i = 0u; i < 4u; ++i)
+        points[i] = shaped_sample(points[i], drive, amplitude) * normalization;
+    gp100_fir40_push_four(&amplifier->fir_history, points);
     amplifier->previous_nonlinear_input = input;
     return output;
 }

@@ -45,11 +45,14 @@ static float curve(const uint16_t table[100], uint8_t value)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
 }
 
 static float filter(gp100_knights_cl_filter_t *state,
@@ -60,10 +63,15 @@ static float filter(gp100_knights_cl_filter_t *state,
     for (i = 0u; i < c.order; ++i)
         output += c.b[i + 1u] * state->x[i] - c.a[i + 1u] * state->y[i];
     output /= c.a[0];
-    for (i = c.order; i > 1u; --i)
+    if (c.order > 2u)
     {
-        state->x[i - 1u] = state->x[i - 2u];
-        state->y[i - 1u] = state->y[i - 2u];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (c.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -140,18 +148,18 @@ static float nonlinear(float input)
 
 static float power_stage(gp100_knights_cl_amplifier_t *a, float input)
 {
-    float point[4], step = (input - a->previous_nonlinear_input) / 3.f,
+    float point[4], step = (input - a->previous_nonlinear_input) / 4.0f,
                     output = 0.f;
     size_t i;
     point[0] = a->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.f;
-    point[3] = input;
-    memmove(&a->fir_history[4], a->fir_history, 36u * sizeof(float));
+    point[3] = point[0] + step * 3.f;
     for (i = 0u; i < 4u; ++i)
-        a->fir_history[i] = nonlinear(point[3u - i]);
+        point[i] = nonlinear(point[i]);
+    const float *const h = gp100_fir40_push_four(&a->fir_history, point);
     for (i = 0u; i < 40u; ++i)
-        output += a->fir_history[i] * reconstruction_fir[i];
+        output += h[i] * reconstruction_fir[i];
     a->previous_nonlinear_input = input;
     return output;
 }
@@ -210,8 +218,15 @@ bool gp100_knights_cl_amplifier_process(
         if (!enabled)
             continue;
         signal = audio[n * 2u];
-        for (i = 0u; i < 3u; ++i)
-            signal = filter(&a->voicing[i], voicing[i], signal);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const knights_coefficients_t *table = voicing;
+            __asm__("" : "+r"(table));
+            for (i = 0u; i < 3u; ++i)
+                signal = filter(&a->voicing[i], table[i], signal);
+        }
         signal = filter(&a->gain_filter, gain_coefficients(a->gain), signal);
         signal = power_stage(a, signal);
         signal =

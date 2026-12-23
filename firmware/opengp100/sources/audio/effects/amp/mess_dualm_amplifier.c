@@ -38,11 +38,14 @@ static float curve(const uint16_t *t, uint8_t v)
 }
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + distance * (1.f / 1024.f);
+    return next == c ? t : next;
 }
 static float filter(gp100_mess_dualm_filter_t *s, coefficients_t c,
                     float x)
@@ -52,10 +55,15 @@ static float filter(gp100_mess_dualm_filter_t *s, coefficients_t c,
     for (i = 0; i < c.order; i++)
         y += c.b[i + 1] * s->x[i] - c.a[i + 1] * s->y[i];
     y /= c.a[0];
-    for (i = c.order; i > 1; i--)
+    if (c.order > 2u)
     {
-        s->x[i - 1] = s->x[i - 2];
-        s->y[i - 1] = s->y[i - 2];
+        s->x[2] = s->x[1];
+        s->y[2] = s->y[1];
+    }
+    if (c.order > 1u)
+    {
+        s->x[1] = s->x[0];
+        s->y[1] = s->y[0];
     }
     s->x[0] = x;
     s->y[0] = y;
@@ -140,17 +148,17 @@ static float shape(float x, float negative_drive, float positive_drive,
 static float stage(gp100_mess_dualm_amplifier_t *a, size_t k, float x,
                    float nd, float pd, float limit)
 {
-    float p[4], d = (x - a->previous_nonlinear_input[k]) / 3.f, y = 0;
+    float p[4], d = (x - a->previous_nonlinear_input[k]) / 4.0f, y = 0;
     size_t i;
     p[0] = a->previous_nonlinear_input[k];
     p[1] = p[0] + d;
     p[2] = p[0] + 2 * d;
-    p[3] = x;
-    memmove(&a->fir_history[k][4], a->fir_history[k], 36 * sizeof(float));
+    p[3] = p[0] + d * 3.f;
     for (i = 0; i < 4; i++)
-        a->fir_history[k][i] = shape(p[3 - i], nd, pd, limit);
+        p[i] = shape(p[i], nd, pd, limit);
+    const float *const h = gp100_fir40_push_four(&a->fir_history[k], p);
     for (i = 0; i < 40; i++)
-        y += a->fir_history[k][i] * fir[i];
+        y += h[i] * fir[i];
     a->previous_nonlinear_input[k] = x;
     return y;
 }
@@ -199,12 +207,14 @@ bool gp100_mess_dualm_amplifier_process(
         {1.246609321f, -1.874464637f, .7533906794f, 0},
         2};
     size_t n;
+    coefficients_t block_presence;
     presence_gains_t gains;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
     gains = presence_gains(a->presence_target);
+    block_presence = presence(gains);
     for (n = 0; n < frames; n++)
     {
         float x;
@@ -223,7 +233,7 @@ bool gp100_mess_dualm_amplifier_process(
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
             .8f * a->master;
         x = stage(a, 1, x, 4.f, 4.f, 3.f);
-        x = filter(&a->presence_filter, presence(gains), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= .21f * .0832f * 4.f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

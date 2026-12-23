@@ -32,11 +32,14 @@ static float cv(const uint16_t *t, uint8_t v)
 }
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + distance * (1.f / 1024.f);
+    return next == c ? t : next;
 }
 static float filter(gp100_foxy_bass_filter_t *s, coefficients_t c, float x)
 {
@@ -47,10 +50,15 @@ static float filter(gp100_foxy_bass_filter_t *s, coefficients_t c, float x)
     for (i = 0; i < c.order; i++)
         y -= c.a[i + 1] * s->y[i];
     y /= c.a[0];
-    for (i = c.order; i > 1; i--)
+    if (c.order > 2u)
     {
-        s->x[i - 1] = s->x[i - 2];
-        s->y[i - 1] = s->y[i - 2];
+        s->x[2] = s->x[1];
+        s->y[2] = s->y[1];
+    }
+    if (c.order > 1u)
+    {
+        s->x[1] = s->x[0];
+        s->y[1] = s->y[0];
     }
     s->x[0] = x;
     s->y[0] = y;

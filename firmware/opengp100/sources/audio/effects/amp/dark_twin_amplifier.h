@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_dark_twin_filter
 {
     float x[3];
@@ -18,7 +20,7 @@ typedef struct gp100_dark_twin_amplifier
     gp100_dark_twin_filter_t bright_filter;
     gp100_dark_twin_filter_t voicing_filter[2];
     gp100_dark_twin_filter_t envelope_filter;
-    float fir_history[40];
+    gp100_fir40_ring_t fir_history;
     float previous_nonlinear_input;
     float gain, gain_target;
     float volume, volume_target;

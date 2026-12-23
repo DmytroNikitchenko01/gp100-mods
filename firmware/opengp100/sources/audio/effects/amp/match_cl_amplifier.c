@@ -92,11 +92,14 @@ static float control(enum match_cl_curve curve, uint8_t value)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
 }
 
 static float filter(gp100_match_cl_filter_t *state,
@@ -179,6 +182,7 @@ static float nonlinear_stage(gp100_match_cl_amplifier_t *amplifier,
                        amplifier->interpolation_history[3]};
     float phase[8];
     float output = 0.f;
+    const float *h;
     size_t i, j;
     for (i = 0u; i < 8u; ++i)
     {
@@ -192,14 +196,9 @@ static float nonlinear_stage(gp100_match_cl_amplifier_t *amplifier,
         amplifier->interpolation_history[i] =
             amplifier->interpolation_history[i - 1u];
     amplifier->interpolation_history[0] = input;
-    memmove(&amplifier->reconstruction_history[8],
-            amplifier->reconstruction_history, 32u * sizeof(float));
-    for (i = 0u; i < 8u; ++i)
-        amplifier->reconstruction_history[i] = phase[7u - i];
+    h = gp100_fir40_push_eight(&amplifier->reconstruction_history, phase);
     for (i = 0u; i < 20u; ++i)
-        output += (amplifier->reconstruction_history[i] +
-                   amplifier->reconstruction_history[39u - i]) *
-                  reconstruction[i];
+        output += (h[i] + h[39u - i]) * reconstruction[i];
     return output;
 }
 
