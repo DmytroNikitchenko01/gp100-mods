@@ -19,6 +19,7 @@ from .widgets import Card, NoWheelSlider, app_settings, label
 from .workers import tr_foreign
 
 VOLUME = "editor/computer_volume"
+SHORTEST = "editor/computer_shortest"
 # What gp100mods.listen says with something of its own in it (it speaks English only); its other texts are looked up as they are
 FROM_LISTEN = (
     "The pedal does not send its sound. Is its USB sound card switched off in the Editor's settings? ({reason})",
@@ -41,6 +42,7 @@ class ComputerSound(QObject):
         self._room = tempfile.TemporaryDirectory(prefix="gp100-", ignore_cleanup_errors=True)
         self.tap = str(Path(self._room.name) / "tap")        # here the process hands on what it records (audio.SharedRecorder)
         self.volume = max(0, min(100, app_settings().value(VOLUME, 40, type=int)))
+        self.shortest = app_settings().value(SHORTEST, False, type=bool)
 
     @staticmethod
     def _command() -> list:
@@ -71,7 +73,8 @@ class ComputerSound(QObject):
         p.readyReadStandardOutput.connect(lambda: self._read(p))
         p.finished.connect(lambda *_: self._ended(p))
         p.errorOccurred.connect(lambda what: what == QProcess.FailedToStart and self._ended(p))
-        p.start(self.command[0], [*self.command[1:], "--volume", str(self.gain()), "--sides", self.sides, "--tap", self.tap])
+        p.start(self.command[0], [*self.command[1:], "--volume", str(self.gain()), "--sides", self.sides, "--tap", self.tap,
+                                                    *(["--shortest"] if self.shortest else [])])
         self.changed.emit()
 
     def stop(self):
@@ -92,6 +95,13 @@ class ComputerSound(QObject):
         self.volumeChanged.emit()
         if self.on:
             self.process.write(f"volume {self.gain()}\n".encode())
+
+    def set_shortest(self, on: bool):
+        self.shortest = on
+        app_settings().setValue(SHORTEST, on)
+        if self.on:                                          # the process reads it when it starts
+            self.stop()
+            self.start()
 
     def set_recording(self, settings: dict):
         """What the pedal records (its settings): with one side dry, only the side with the effects is played, in both ears."""
@@ -155,6 +165,13 @@ class ComputerCard(Card):
         self.slider.setValue(sound.volume)
         self.slider.valueChanged.connect(sound.set_volume)
         sound.volumeChanged.connect(lambda: self.slider.setValue(sound.volume))
+        self.shortest = Switch()
+        self.shortest.setAccessibleName(tr("Shortest delay"))
+        self.shortest.setToolTip(tr("About 3 ms less delay. If the sound crackles, switch it off"))
+        self.shortest.setChecked(sound.shortest)
+        self.shortest.clicked.connect(sound.set_shortest)
+        row.addWidget(label(tr("Shortest delay"), role="small", wrap=False))
+        row.addWidget(self.shortest)
         row.addWidget(label(tr("Volume"), role="small", wrap=False))
         row.addWidget(self.slider)
         self.body.addLayout(row)

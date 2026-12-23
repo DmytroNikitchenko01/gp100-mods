@@ -1,5 +1,6 @@
 """The pedal's sound on the computer: the loop between two sound cards that do not run equally fast, and the switch in the app."""
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -111,6 +112,39 @@ def test_after_a_gap_it_keeps_more_in_reserve(monkeypatch):
     assert cards.empty >= 2 and min(cards.low[-3000:]) > L.SPARE + L.SPARE_STEP - 70
 
 
+def test_a_busy_moment_does_not_make_the_delay_longer_for_good():
+    pace, second = L.Pace(), L.RATE // L.BLOCK
+
+    def calm(seconds):
+        for _ in range(int(seconds * second)):
+            pace.look(pace.spare)
+    for _ in range(4):
+        pace.gap()
+    assert pace.spare == L.SPARE + 4 * L.SPARE_STEP
+    calm(L.CALM - 1)
+    assert pace.spare == L.SPARE + 4 * L.SPARE_STEP                   # not at once: the computer may still be busy
+    calm(L.CALM * 9)
+    assert pace.spare == L.SPARE
+
+
+def test_a_reserve_that_was_too_small_is_not_tried_every_ten_seconds():
+    pace, gaps = L.Pace(), 0                                          # this computer needs 100 frames
+    for _ in range(int(1800 * L.RATE / L.BLOCK)):
+        pace.look(pace.spare)
+        if pace.spare < 100:
+            pace.gap()
+            gaps += 1
+    assert gaps < 12
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux only")
+def test_asking_for_priority_never_stops_the_sound():
+    """In a process of its own: with RealtimeKit or without it, the answer is yes or no."""
+    code = "from gp100mods import listen; print(listen.realtime()); listen.shutil.which = lambda _: None; print(listen.realtime())"
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=20)
+    assert r.returncode == 0 and r.stdout.split()[0] in ("True", "False") and r.stdout.split()[1] == "False", r.stderr
+
+
 def test_errors_say_what_to_do():
     import errno
     for number, word in ((errno.EBUSY, "Another program"), (errno.ENODEV, "does not see"), (errno.EIO, "settings")):
@@ -152,6 +186,18 @@ def test_switch_volume_and_stop(sound, qapp):                                   
     card.switch.click()
     assert not sound.on and process.state() == process.ProcessState.NotRunning and not sound.error
     assert ComputerSound().volume == 50                               # remembered, but never switched on by itself
+
+
+def test_the_shortest_delay_is_a_choice(sound, qapp):                                               # noqa: F811
+    card = ComputerCard(sound)
+    assert not sound.shortest and not card.shortest.isChecked()
+    card.switch.click()
+    first = sound.process
+    assert "--shortest" not in first.arguments()
+    card.shortest.click()                                             # it plays on, now with the other buffer
+    assert sound.on and sound.process is not first and "--shortest" in sound.process.arguments()
+    assert ComputerSound().shortest
+    sound.set_shortest(False)
 
 
 def test_a_problem_is_shown_and_can_be_tried_again(sound, qapp):                                    # noqa: F811

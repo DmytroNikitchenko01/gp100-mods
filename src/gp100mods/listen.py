@@ -19,6 +19,7 @@ import gc
 import json
 import os
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -29,13 +30,15 @@ import time
 import numpy as np
 
 RATE, CHANNELS = 44100, 2
-BLOCK = 64                      # frames read from the pedal at a time (1.5 ms)
-PERIOD = 128                    # what the output takes at a time: asks PipeWire for 2.7 ms
+BLOCK = 32                      # frames read from the pedal at a time (0.7 ms); 16 are too many turns a second for Python
+PERIOD = 64                     # what the output takes at a time: asks PipeWire for 1.5 ms
 QUEUE = 4096                    # room in the output, not what is used of it
 TAPS, PHASES = 32, 512
 SPARE = 128                     # frames that shall be left in the output when it is at its emptiest ...
-SPARE_STEP, SPARE_MAX = 64, 1024                                      # ... and more after every gap
-WINDOW = 32                     # blocks over which the emptiest moment is looked for (46 ms)
+SPARE_STEP, SPARE_MAX = 32, 1024                                      # ... and more after every gap
+SHORTEST = (32, 48)             # PERIOD and SPARE with --shortest: less than the 3.5 ms Linux is late with USB now and then
+CALM, CALM_MAX = 10.0, 640.0    # seconds without a gap before it tries with less again: longer every time that was too early
+WINDOW = 64                     # blocks over which the emptiest moment is looked for (46 ms)
 MAX_DRIFT = 0.004               # how much faster or slower it plays to correct the buffer: 7 cents, and only for a moment
 START = 7                       # windows of silence at the start: the system's output takes a while to run evenly
 SURPLUS = 1024                  # with so many frames too many (23 ms) it does not wait for the drift, it leaves them out
@@ -46,7 +49,7 @@ CAPTURE_STREAM, PLAYBACK_STREAM, NONBLOCK, INTERLEAVED = 1, 0, 1, 3
 S16, S32, FLOAT = 2, 10, 14     # snd_pcm_format_t, little endian
 SIDES = {"both": [0, 1], "left": [0, 0], "right": [1, 1]}
 TAP_HEAD = struct.Struct("<qd")  # of a datagram: the number of its last frame, when that was read (time.monotonic); then float32 left, right, ...
-TAP_BLOCKS = 4                  # blocks in one datagram
+TAP_BLOCKS = 8                  # blocks in one datagram
 
 
 class SoundError(Exception):
@@ -91,8 +94,10 @@ class Resampler:
 class Pace:
     """Keeps the output's emptiest moment at `spare` frames: the only place where a longer or shorter delay is decided."""
 
-    def __init__(self):
-        self.spare, self.step = SPARE, 1.0
+    def __init__(self, spare: int = 0):
+        self.least = self.spare = spare or SPARE
+        self.step = 1.0
+        self._calm, self._quiet, self._tried = CALM, 0.0, False       # wait so long; so long without a gap; lowered since the last one
         self._drift, self._low, self._seen = 0.0, None, 0
         self.windows = 0
         self.leave_out = 0                                            # frames not to write: read it and set it back to 0
@@ -103,6 +108,7 @@ class Pace:
         self._seen += 1
         if self._seen >= WINDOW:
             self.windows += 1
+            self._lower(WINDOW * BLOCK / RATE)
             surplus, self._low, self._seen = self._low - self.spare, None, 0
             if surplus > (0 if self.windows == START else SURPLUS):
                 self.leave_out = surplus
@@ -114,7 +120,17 @@ class Pace:
             self.step = 1.0 + max(-MAX_DRIFT, min(MAX_DRIFT, self._drift + off * PROPORTIONAL))
         return self.step
 
+    def _lower(self, seconds: float):
+        """A busy moment must not leave a longer delay for good: after a calm while it goes back, a little at a time."""
+        self._quiet += seconds
+        if self.spare > self.least and self._quiet >= self._calm:
+            self.spare = max(self.least, self.spare - SPARE_STEP // 2)
+            self._quiet, self._tried = 0.0, True
+
     def gap(self):
+        if self._tried:                                               # the smaller reserve was not enough: try again later
+            self._calm = min(CALM_MAX, self._calm * 2)
+        self._quiet, self._tried = 0.0, False
         self.spare = min(SPARE_MAX, self.spare + SPARE_STEP)
         self._low, self._seen = None, 0
 
@@ -253,6 +269,26 @@ def plays_on_the_pedal() -> bool:
     return "OpenGP100" in out
 
 
+def realtime() -> bool:
+    """Ask the desktop's RealtimeKit, as PipeWire does, to run this thread before ordinary programs. No root, no new dependency."""
+    if not shutil.which("busctl"):
+        return False
+    import resource                                                   # not on Windows, where this module is imported, too
+
+    def back(*_):                                                     # it used the processor for 0.1 s without a pause: like any program again
+        os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
+    try:
+        signal.signal(signal.SIGXCPU, back)
+        resource.setrlimit(resource.RLIMIT_RTTIME, (100_000, 200_000))              # RealtimeKit wants this limit (microseconds)
+        me = str(threading.get_native_id())
+        subprocess.run(["busctl", "--system", "call", "org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",
+                        "org.freedesktop.RealtimeKit1", "MakeThreadRealtimeWithPID", "ttu", str(os.getpid()), me, "15"],
+                       capture_output=True, timeout=3)
+        return os.sched_getscheduler(0) & ~os.SCHED_RESET_ON_FORK != os.SCHED_OTHER
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
 def explain(error: OSError, name: str) -> str:
     if error.filename == name:
         if error.errno == errno.EBUSY:
@@ -264,8 +300,9 @@ def explain(error: OSError, name: str) -> str:
     return f"The computer's sound output does not work: {error.strerror}."
 
 
-def listen(capture: str, playback: str, volume: list, say, stop: threading.Event, period: int = PERIOD, tap=None, sides=None):
-    source = Pcm(capture, CAPTURE_STREAM, (S32, S16), BLOCK, 16 * BLOCK)
+def listen(capture: str, playback: str, volume: list, say, stop: threading.Event, period: int = PERIOD, tap=None, sides=None,
+           spare: int = 0):
+    source = Pcm(capture, CAPTURE_STREAM, (S32, S16), BLOCK, 32 * BLOCK)
     try:
         sink = Pcm(playback, PLAYBACK_STREAM, (FLOAT,), period, QUEUE, nonblock=True)
     except Exception:
@@ -275,7 +312,7 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
         raw = np.zeros((BLOCK, CHANNELS), np.int32 if source.format == S32 else np.int16)
         scale = np.float32(1 / 2 ** (31 if source.format == S32 else 15))
         ramp = (np.arange(1, 4 * BLOCK + 1, dtype=np.float32) / BLOCK).clip(0, 1)[:, None]
-        resampler, pace = Resampler(), Pace()
+        resampler, pace = Resampler(), Pace(spare)
         gain, gaps, peak, told = 0.0, 0, 0.0, time.monotonic()
         start = 2 * sink.period + 2 * BLOCK
         sink.begin(pace.spare + start)
@@ -321,12 +358,14 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m gp100mods.listen", description="Play the pedal's sound on the computer's sound output.")
     ap.add_argument("--volume", type=float, default=1.0)
-    ap.add_argument("--period", type=int, default=PERIOD, help="frames the output takes at a time")
+    ap.add_argument("--period", type=int, help="frames the output takes at a time")
+    ap.add_argument("--shortest", action="store_true", help="3 ms less delay; a busy computer can make gaps")
     ap.add_argument("--sides", choices=SIDES, default="both")
     ap.add_argument("--tap", help=argparse.SUPPRESS)
     ap.add_argument("--from", dest="capture", default=PEDAL, help=argparse.SUPPRESS)
     ap.add_argument("--to", dest="playback", default="default", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    period, spare = SHORTEST if a.shortest else (PERIOD, SPARE)
     volume, sides, stop = [max(0.0, min(1.0, a.volume))], [a.sides], threading.Event()
 
     def say(**line):
@@ -352,16 +391,17 @@ def main(argv=None) -> int:
         return 2
     os.environ.setdefault("PIPEWIRE_ALSA", '{ application.name = "GP-100" node.name = "gp100-listen" media.name = "Guitar" }')
     threading.Thread(target=commands, daemon=True).start()
-    try:
-        os.nice(-10)                                                  # allowed on most desktops; without it a busy computer makes gaps
-    except OSError:
-        pass
+    if not realtime():
+        try:
+            os.nice(-10)                                              # the next best; without it a busy computer makes gaps
+        except OSError:
+            pass
     gc.collect()
     gc.disable()
     try:
         if a.playback == "default" and plays_on_the_pedal():
             raise SoundError("The computer's own sound goes to the pedal. Choose other headphones or speakers in the sound settings first.")
-        listen(a.capture, a.playback, volume, say, stop, a.period, Tap(a.tap) if a.tap else None, sides)
+        listen(a.capture, a.playback, volume, say, stop, a.period or period, Tap(a.tap) if a.tap else None, sides, spare)
     except SoundError as e:
         say(error=str(e))
         return 1
