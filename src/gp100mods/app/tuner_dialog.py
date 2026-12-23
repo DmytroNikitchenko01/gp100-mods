@@ -89,9 +89,9 @@ class Meter(QWidget):
 
 class TunerDialog(QDialog):
     """`page` is the EditorPage: its signals reach the pedal's thread, its worker answers with `tunerLoaded` and `tuningsLoaded`."""
-    SOUNDS = ((TUNER_MUTE, tr("Silent"), tr("Nothing plays while you tune")),
-              (TUNER_EFFECTS, tr("With effects"), tr("The preset goes on playing")),
-              (TUNER_DRY, tr("Clean"), tr("The guitar without any effect")))
+    SOUNDS = ((TUNER_MUTE, tr("Mute"), tr("Nothing plays while you tune")),
+              (TUNER_EFFECTS, tr("Thru"), tr("The preset goes on playing")),
+              (TUNER_DRY, tr("Bypass"), tr("The guitar without any effect")))
 
     def __init__(self, page, parent=None):
         super().__init__(parent or page)

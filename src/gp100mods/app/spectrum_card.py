@@ -41,7 +41,7 @@ class Curves(QWidget):
         self.top, self.at = -10, None
         self.setFixedHeight(LOW_CARD)
         self.setMouseTracking(True)
-        self.setAccessibleName(tr("Frequencies of the sound"))
+        self.setAccessibleName(tr("Spectrum of the sound"))
 
     def show_curves(self, now, average, held):
         self.now, self.average, self.held = now, average, held

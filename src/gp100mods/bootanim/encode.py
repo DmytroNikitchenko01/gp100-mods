@@ -160,7 +160,7 @@ def encode(path, opt: Options | None = None, progress=None):
         if used <= F.AREA_BYTES:
             break
         if colors > 32 and stride == 1:
-            colors = max(32, colors // 2); notes.append(trn(colors, "too large: reduced to {n} colours", "too large: reduced to {n} colours"))
+            colors = max(32, colors // 2); notes.append(trn(colors, "too large: reduced to {n} colors", "too large: reduced to {n} colors"))
         else:
             stride += 1; notes.append(tr("too large: keeping every {n}th frame", n=stride))
         if stride > 40:

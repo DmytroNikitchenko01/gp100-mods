@@ -90,7 +90,7 @@ class SongMap(QWidget):
         first, _ = self.section_bars(n)
         name = dict(self.sections).get(first, "")
         QToolTip.showText(e.globalPosition().toPoint(), (name + "\n" if name else "") + tr("Bar {n}", n=n + 1) + "  ·  " + clock_text(self.starts[n] / self.speed)
-                          + "\n" + tr("Click: go there. Drag: choose bars. Double click: repeat the section."), self)
+                          + "\n" + tr("Click: go there. Drag: choose bars. Double-click: repeat the section."), self)
 
     def mouseReleaseEvent(self, e):
         a, b, self._from = self._from, self._to, None
@@ -146,7 +146,7 @@ def kind_of(track: dict) -> str:
     if track["percussion"]:
         return tr("Drums")
     if re.search("vocal|voice|sing|вокал|голос", track["name"], re.I):
-        return tr("Voice")
+        return tr("Vocals")
     if 24 <= n <= 31:
         return tr("Guitar, distorted") if n in (29, 30) else tr("Guitar")
     return tr("Bass") if 32 <= n <= 39 else tr("Keys") if n < 24 else tr("Other")
@@ -218,7 +218,7 @@ class TrackPanel(QWidget):
             volume.setAccessibleName(tr("Volume of {track}", track=name.whole))
             volume.setToolTip(tr("Volume"))
             buttons = []
-            for text, tip, on in (("M", tr("Mute"), state[0]), ("S", tr("Solo"), state[1])):
+            for text, tip, on in (("M", tr("Mute track"), state[0]), ("S", tr("Solo"), state[1])):
                 b = QPushButton(text)
                 b.setProperty("chip", True)
                 b.setCheckable(True)

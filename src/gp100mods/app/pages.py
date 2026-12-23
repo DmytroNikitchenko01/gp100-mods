@@ -149,12 +149,12 @@ class MediaCard(Card):
         self._paint_bg()
         lv.addWidget(form_row(tr("Fit"), self.fit))
         if kind == "gpba":
-            lv.addWidget(form_row(tr("Bar colour"), self.bgbtn))
+            lv.addWidget(form_row(tr("Bar color"), self.bgbtn))
         lv.addWidget(form_row(tr("Frame rate"), self.fps))
         lv.addWidget(form_row(tr("Speed"), self.speed))
         if kind == "gpba":
             lv.addWidget(form_row(tr("Max length"), self.maxs))
-        lv.addWidget(form_row(tr("Colours"), crow))
+        lv.addWidget(form_row(tr("Colors"), crow))
         if kind == "gpba":
             lv.addWidget(self.dither)
         else:
@@ -228,7 +228,7 @@ class MediaCard(Card):
             self.set_media(p)
 
     def pick_bg(self):
-        c = QColorDialog.getColor(self.bg, self, tr("Bar colour"))
+        c = QColorDialog.getColor(self.bg, self, tr("Bar color"))
         if c.isValid():
             self.bg = c
             self._paint_bg()
@@ -306,12 +306,12 @@ class MediaCard(Card):
         if self.kind == "gpba":
             rep = res["report"]
             note = ("\n" + "; ".join(rep.notes)) if rep.notes else ""
-            return (" · ".join((trn(rep.frames, "{n} frames", "{n} frames"), trn(rep.colors, "{n} colours", "{n} colours"),
+            return (" · ".join((trn(rep.frames, "{n} frames", "{n} frames"), trn(rep.colors, "{n} colors", "{n} colors"),
                                 tr("{seconds} s", seconds=f"{rep.total_ms / 1000:.2f}"))) + "\n"
                     + tr("{used} KB of {room} KB used", used=f"{rep.bytes_used / 1024:.0f}", room=F.AREA_BYTES // 1024) + note,
                     int(1000 * rep.bytes_used / F.AREA_BYTES))
         i = res["info"]
-        colours = [trn(i["colors"], "{n} colours", "{n} colours")] if i.get("colors") else []
+        colours = [trn(i["colors"], "{n} colors", "{n} colors")] if i.get("colors") else []
         return (" · ".join((trn(i["frames"], "{n} frames", "{n} frames"), *colours, tr("{seconds} s", seconds=f"{i['ms'] / 1000:.1f}")))
                 + "\n" + tr("{used} KB of {room} KB used", used=f"{i['bytes'] / 1024:.0f}", room=f"{i['capacity'] / 1024:.0f}"),
                 int(1000 * i["bytes"] / i["capacity"]))
@@ -537,7 +537,7 @@ class OpenGP100Page(BasePage):
         self.options_card = Card(tr("Options"))
         self.left.addWidget(self.options_card)
 
-        self.fine_master = ToggleRow(tr("Finer MASTER volume steps"), tr("Quieter low end."),
+        self.fine_master = ToggleRow(tr("Finer MASTER volume steps"), tr("Quieter at the low end of the knob."),
                                      tr("Fixes MASTER being too loud: the quiet end of the knob gets much finer steps, the new 20 is "
                                         "about as loud as the old 2. The loudest setting is unchanged."))
         self.live_preview = ToggleRow(tr("Live preview"), tr("Hear effects while browsing the effect list."),

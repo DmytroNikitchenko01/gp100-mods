@@ -70,7 +70,7 @@ NOTES = ("E", "F", "F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#")
 CAB_RENAME, CAB_RESET, CAB_DATA = 0x12001000, 0x12001001, 0x12001002
 CAB_SLOTS, CAB_RECORD, CAB_CHUNKS, CAB_CHUNK_NIBBLES = 20, 0x1020, 295, 28
 
-STATUS_TEXT = {10: tr("the pedal did not accept the impulse response (try again)"), 1: tr("bad request"), 2: tr("this preset is not a native OpenGP100 patch"), 3: tr("no such block"),
+STATUS_TEXT = {10: tr("the pedal did not accept the impulse response (try again)"), 1: tr("bad request"), 2: tr("this is not a native OpenGP100 preset"), 3: tr("no such block"),
                4: tr("no such parameter or bad value"), 5: tr("the pedal does not have enough processing power for that effect in this preset. Remove or change another effect first (the limit is lower while your computer plays audio through the pedal)"),
                9: tr("the pedal did not store the capture (check it is an A2-Lite capture and try again)"), 6: tr("the pedal does not have enough memory for that effect in this preset. Remove or change another effect first"), 7: tr("there is no room for another effect in this preset"), 8: tr("the pedal refused it"),
                SWITCHED: tr("it switched to another preset in the meantime. Nothing was changed"), NOT_STORED: tr("it did not store the preset"),

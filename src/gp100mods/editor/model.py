@@ -336,7 +336,7 @@ def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
     if len(record) != RECORD_BYTES:
         raise ValueError(tr("a preset record is 782 bytes"))
     if record[NATIVE_MAGIC_AT:NATIVE_MAGIC_AT + 2] != b"OG":
-        raise NotNative(tr("This preset is not an OpenGP100 patch."))
+        raise NotNative(tr("This is not an OpenGP100 preset."))
     blocks = read_chain(record)
     patch = Patch(record[2:14].split(b"\0")[0].decode("ascii", "replace"), *struct.unpack_from("<HH", record, 0x272))
     for block in blocks:

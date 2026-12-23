@@ -246,7 +246,7 @@ class EditorPage(QWidget):
         self.tuner_btn.clicked.connect(self._open_tuner)
         self.tuner_btn.hide()
         head.addWidget(self.tuner_btn)
-        self.spectrum_btn = QPushButton(tr("Frequencies"))
+        self.spectrum_btn = QPushButton(tr("Spectrum"))
         self.spectrum_btn.setCheckable(True)
         self.spectrum_btn.setProperty("chip", True)
         self.spectrum_btn.setFixedHeight(36)

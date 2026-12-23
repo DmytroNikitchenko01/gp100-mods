@@ -287,7 +287,7 @@ def fit_to_budget(frames, max_colors, max_frames, verbose=True, extras=()):
                 print(f"  try: {len(fr)} source frames, {nc} colours -> {len(gif)} bytes ({n} encoded frames); budget {cap}")
             if len(gif) <= cap:
                 return gif, n, nc, len(fr)
-    raise SystemExit("could not fit the animation into the firmware's space even at 15 colours and 30% of the frames; use a shorter or simpler input")
+    raise SystemExit("could not fit the animation into the firmware's space even at 15 colors and 30% of the frames; use a shorter or simpler input")
 
 
 # ----------------------------------------------------------------------------- timeline + loading bar overlay

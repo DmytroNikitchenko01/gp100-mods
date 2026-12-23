@@ -95,11 +95,11 @@ SCALES = {s.id: s for s in (
     _s("major_blues", "Major blues", "Pentatonic & blues", "1 2 b3 3 5 6", "Major pentatonic with a minor third to slide out of."),
     _s("ionian", "Ionian", "Modes", "1 2 3 4 5 6 7", "The major scale by its mode name."),
     _s("dorian", "Dorian", "Modes", "1 2 b3 4 5 6 b7", "Minor with a bright sixth. Santana, funk, jazz."),
-    _s("phrygian", "Phrygian", "Modes", "1 b2 b3 4 5 b6 b7", "Minor with a flat second. Spanish colours and metal riffs."),
+    _s("phrygian", "Phrygian", "Modes", "1 b2 b3 4 5 b6 b7", "Minor with a flat second. Spanish color and metal riffs."),
     _s("lydian", "Lydian", "Modes", "1 2 3 #4 5 6 7", "Major with a raised fourth: floating and dreamy."),
     _s("mixolydian", "Mixolydian", "Modes", "1 2 3 4 5 6 b7", "Major with a flat seventh. Fits dominant chords, blues and classic rock."),
     _s("aeolian", "Aeolian", "Modes", "1 2 b3 4 5 b6 b7", "Natural minor by its mode name."),
-    _s("locrian", "Locrian", "Modes", "1 b2 b3 4 b5 b6 b7", "Diminished and restless. Rarely a home, often a passing colour."),
+    _s("locrian", "Locrian", "Modes", "1 b2 b3 4 b5 b6 b7", "Diminished and restless. Rarely a home, often a passing color."),
     _s("phrygian_dominant", "Phrygian dominant", "Other", "1 b2 3 4 5 b6 b7", "The fifth mode of harmonic minor: flamenco and eastern flavours."),
     _s("whole_tone", "Whole tone", "Other", "1 2 3 #4 #5 b7", "Only whole steps, no centre."),
     _s("diminished", "Diminished", "Other", "1 2 b3 4 b5 b6 bb7 7", "Whole and half steps in turn. Repeats every three frets."),
@@ -117,7 +117,7 @@ CHORDS = {c.id: c for c in (
     _c("dom7", "Dominant seventh chord", "Sevenths", "1 3 5 b7", "", "7"), _c("m7b5", "Half-diminished", "Sevenths", "1 b3 b5 b7", "", "m7b5"),
     _c("dim7", "Diminished seventh chord", "Sevenths", "1 b3 b5 bb7", "", "dim7"), _c("mmaj7", "Minor major seventh chord", "Sevenths", "1 b3 5 7", "", "m(maj7)"),
     _c("dom9", "Ninth chord", "Extended", "1 3 5 b7 9", "", "9"), _c("maj9", "Major ninth chord", "Extended", "1 3 5 7 9", "", "maj9"),
-    _c("min9", "Minor ninth chord", "Extended", "1 b3 5 b7 9", "", "m9"), _c("7s9", "Seventh sharp nine", "Extended", "1 3 5 b7 #9", "The Hendrix chord.", "7#9"),
+    _c("min9", "Minor ninth chord", "Extended", "1 b3 5 b7 9", "", "m9"), _c("7s9", "Seven sharp nine", "Extended", "1 3 5 b7 #9", "The Hendrix chord.", "7#9"),
 )}
 INTERVALS = {i: NoteSet(f"interval_{i}", INTERVAL_NAMES[i], "Intervals", ("1", i)) for i in ("b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7")}
 
