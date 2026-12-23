@@ -202,7 +202,7 @@ there.
   download into the app's data folder. `tab_view.available()` decides at the start.
 
 ### T47 Practice on Windows and macOS ❓ M
-* **Why:** listening to the guitar, the metronome and marking work on Linux only.
+* **Why:** listening to the guitar, the metronome, marking, the pedal on the computer and the frequency display work on Linux only (asked for on 2026-12-23).
 * **How:** `Recorder` and `Player` in `src/gp100mods/music/audio.py` use ALSA. Same library as T35; both need the time at which a sample was played.
 
 ### T48 MIDI files as tabs M

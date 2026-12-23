@@ -40,15 +40,21 @@ def played(x, side="both"):
 
 @pytest.mark.parametrize("f", [82.4, 440, 3000, 9000])
 def test_a_tone_is_in_its_band_with_its_level(f):
-    a = played(tone(f, level=.5)).average
+    a = played(tone(f, 4, .5)).average
     i = int(a.argmax())
-    assert abs(np.log2(CENTRES[i] / f)) <= 1 / 6
+    assert abs(np.log2(CENTRES[i] / f)) <= 1 / 24
     assert decibels(a.sum()) == pytest.approx(20 * np.log10(.5 / 2 ** .5), abs=.5)
+
+
+def test_the_notes_of_a_chord_are_peaks_of_their_own():
+    a = decibels(played(sum(tone(f, 2, .1) for f in (110, 130.8, 164.8, 1000, 1122))).average)      # A minor, and a whole tone higher up
+    peaks = [CENTRES[i] for i in range(1, len(a) - 1) if a[i] > a[i - 1] and a[i] >= a[i + 1] and a[i] > a.max() - 12]
+    assert np.allclose(peaks, (110, 130.8, 164.8, 1000, 1122), rtol=.03)
 
 
 def test_pink_noise_is_a_level_line_and_nothing_stands_out():
     a = played(pink(12)).average
-    assert decibels(a)[6:].std() < 1.2                                     # below 80 Hz five seconds of noise are still rough
+    assert decibels(spectrum.sixths(a))[6:].std() < 1.2                                     # below 80 Hz five seconds of noise are still rough
     assert spectrum.stands_out(a) is None
 
 

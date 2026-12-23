@@ -11,9 +11,10 @@ from gp100mods.music import spectrum
 from gp100mods.music.spectrum import CENTRES, HIGH, LOW, ZONES, Spectrum, decibels
 
 from .theme import C
-from .widgets import Card, label
+from .widgets import Card, app_settings, label
 
 PICTURES_MS = 40
+LOW_CARD, HIGH_CARD = 150, 320                     # pixels: beside the knobs, or to look closely
 SPAN = 60                                        # dB from top to bottom
 NAMES = {"rumble": tr("Rumble"), "low": tr("Low end"), "mud": tr("Mud"), "middle": tr("Mids"), "bite": tr("Bite"), "harsh": tr("Harshness"), "fizz": tr("Fizz")}
 ADVICE = {
@@ -32,13 +33,13 @@ def hertz(f: float) -> str:
 
 
 class Curves(QWidget):
-    """Filled: now. Line: the last seconds. Dashed: the held sound."""
+    """A point for every 24th of an octave. Filled: now. Line: the last seconds. Dashed: the held sound."""
 
     def __init__(self):
         super().__init__()
         self.now = self.average = self.held = None                  # power per band
         self.top, self.at = -10, None
-        self.setFixedHeight(150)
+        self.setFixedHeight(LOW_CARD)
         self.setMouseTracking(True)
         self.setAccessibleName(tr("Frequencies of the sound"))
 
@@ -103,7 +104,10 @@ class Curves(QWidget):
             fill = QColor(C["accent"])
             fill.setAlphaF(.28)
             p.fillPath(path, fill)
-        for power, pen in ((self.held, QPen(QColor(C["text"]), 1.6, Qt.DashLine)), (self.average, QPen(QColor(C["accent"]), 2))):
+        lines = self.average, self.held
+        if self.held is not None:                                   # two lines full of peaks cannot be compared: the shape of the sound instead
+            lines = tuple(None if x is None else spectrum.smooth(x) for x in lines)
+        for power, pen in ((lines[1], QPen(QColor(C["text"]), 1.6, Qt.DashLine)), (lines[0], QPen(QColor(C["accent"]), 2))):
             if power is not None:
                 p.setPen(pen)
                 p.drawPath(self._path(power))
@@ -111,7 +115,7 @@ class Curves(QWidget):
             f = LOW * 2 ** ((self.at - a.left()) / a.width() * np.log2(HIGH / LOW))
             i = int(np.abs(CENTRES - f).argmin())
             text = [hertz(CENTRES[i])]
-            for name, power in ((tr("on average"), self.average), (tr("held"), self.held)):
+            for name, power in ((tr("on average"), lines[0]), (tr("held"), lines[1])):
                 if power is not None:
                     text.append(tr("{name} {n} dB", name=name, n=f"{decibels(power[i]):.0f}"))
             p.setPen(muted)
@@ -141,17 +145,30 @@ class SpectrumCard(Card):
         row.addWidget(self.text, 1)
         self.level = label("", role="small", wrap=False)
         self.level.setToolTip(tr("The loudest peak that the pedal sends to the computer. 0 dB is the end: above it the sound breaks up"))
+        self.level.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.level.setMinimumWidth(84)
         row.addWidget(self.level)
         self.hold = QPushButton()
         self.hold.setToolTip(tr("Keeps this curve as a dashed line: then turn a knob or choose another preset and see the difference"))
         self.hold.clicked.connect(self._hold)
         row.addWidget(self.hold)
+        self.larger = QPushButton()
+        self.larger.setCheckable(True)
+        self.larger.toggled.connect(self._size)
+        self.larger.setChecked(app_settings().value("editor/large_frequencies", False, type=bool))
+        self._size(self.larger.isChecked())
+        row.addWidget(self.larger)
         self.body.addLayout(row)
         self.timer = QTimer(self)
         self.timer.setInterval(PICTURES_MS)
         self.timer.timeout.connect(self._look)
         self.hide()
         self._words()
+
+    def _size(self, large):
+        app_settings().setValue("editor/large_frequencies", large)
+        self.curves.setFixedHeight(HIGH_CARD if large else LOW_CARD)
+        self.larger.setText(tr("Smaller") if large else tr("Larger"))
 
     def set_studio(self, studio):
         self.studio = studio

@@ -57,7 +57,7 @@ through amplifiers and a cabinet, the bass split into a clean low end and a driv
 against the median spectrum of seven metal recordings. The map of the song and the panel of instruments are in `app/song_parts.py`.
 
 *Frequencies* in the Editor (`app/spectrum_card.py`, numbers in `music/spectrum.py`) takes both sides of the pedal's USB sound from `Studio.listen(whole=...)`,
-only while the card is seen: sixths of an octave, a view that follows the fingers and an average of about five seconds of playing. Only the side with the
+only while the card is seen: 24ths of an octave (half a fret; long windows for low notes, short ones for high), a view that follows the fingers and an average of about five seconds of playing. Only the side with the
 effects counts (`ComputerSound.set_recording`). A hint names a third of an octave that is 6 dB over the octaves below and above it.
 
 Python's cycle collector runs in the main thread only (`collect_garbage_here` in `app/workers.py`): in another thread it could delete a Qt object there.
