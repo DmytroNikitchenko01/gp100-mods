@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.16.0 | 71.9 | 29.1 | 8.9 | 77.2 | 59.4 | 670 |
 | 0.15.0 | 71.9 | 29.1 | 9.9 | 77.2 | 59.4 | 670 |
 | 0.14.0 | 72.1 | 29.1 | 9.9 | 77.2 | 59.4 | 870 |
 | 0.13.0 | 72.9 | 29.9 | 9.9 | 77.2 | 59.4 | 870 |
@@ -37,6 +38,7 @@ What the big steps were:
   buffer moved out of the DTCM for it.
 * 0.12.0, cached OCRAM and ITCM: the 48 kHz converter for NAM.
 * 0.15.0, SDRAM: a backup on its way holds 200 KB more, the 99 new presets.
+* 0.16.0, DTCM: 1 KB for the USB controller's list of 8 endpoints instead of 4.
 * Every release: 1 to 5 KB of the flash for code.
 
 ## Where something new can go
@@ -50,7 +52,7 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.15.0)
+## What fills them (0.16.0)
 
 **Flash for code**: the firmware itself, up to Valeton's drum samples. 648 of 719 KB used, **71.9 KB free**.
 
@@ -76,7 +78,7 @@ What the big steps were:
 | 2.4 | `usb_device_audio.c` |  |
 | 41.2 | everything smaller | |
 
-**DTCM**: data of the audio engine, stack. 118 of 128 KB used, **9.9 KB free**.
+**DTCM**: data of the audio engine, stack. 119 of 128 KB used, **8.9 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
@@ -89,7 +91,7 @@ What the big steps were:
 | 4.0 | `s_flashWorkspace`: a flash sector being rewritten | `application.c` |
 | 4.0 | heap |  |
 | 3.9 | `s_eventQueue` | `control_input.c` |
-| 34.3 | everything smaller | |
+| 35.3 | everything smaller | |
 
 **OCRAM cached**: NAM's network. 115 of 192 KB used, **77.2 KB free**.
 

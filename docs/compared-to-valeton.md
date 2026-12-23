@@ -73,6 +73,7 @@ The pedal has 1.45 ms for each block of 64 samples. A chain that needs longer cr
 | A typical drive | 13 units | 8 | 0.6.0 |
 | A typical reverb | 6 units | 4 | 0.6.0 |
 | First cabinet | 17 units | 4 (each further one 14) | 0.7.0 |
+| The pedal goes on answering while the computer plays to it | on Windows it stopped within a second, until the cable was unplugged (0.15.0) | 201 streams and 30,876 MIDI questions in 3 minutes, none lost | 0.16.0 |
 | Recording with effects over USB: what the pedal keeps in reserve | | as much as the preset needs: 31 frames for one at 34 %, was 72 for all (0.9 ms) | 0.14.0 |
 | Effects with USB audio running (Auto) | 45 units | 65 | 0.8.0 |
 | Preset change | the screen was drawn first | the sound comes first: about 27 ms less silence | 0.6.0 |
@@ -159,6 +160,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Marks your playing | tells right, wrong, missed, early and late notes and chords, and says so when it could not hear them. On 144 made-up performances: no right note called wrong, no wrong note called right | 0.13.0 |
 | Marks high-gain playing too | the app takes the guitar from before the effects while it marks, and knows the preset's Pitch Shifter. A song of 576 strokes, played right by the computer through a high-gain preset: 576 right, before 96 right and 235 called missed; of 61 wrong strokes 61 found. Not yet tried by a player | 0.15.0 |
 | Fretboard, scales, chords | for 4 to 9 strings and any tuning, also what you play now | 0.13.0 |
+| All of this on Windows | listening to the pedal on the computer, practice, marking, tabs through the pedal and the frequency display, which were for Linux only. About 30 ms on the computer's side with a USB headset; practice and tabs were measured at the pedal's output, not yet played to by a guitarist | 0.16.0 |
 | The pedal's sound on the computer (Linux) | about 12 ms on the computer's side (9 in 0.14.0, but browsers could break up), 6 to 10 with Shortest delay, was 15 (20, was 23, while other music plays); a busy moment no longer makes it longer for good | 0.14.0 |
 | Buffers of the sound on the computer | drawn as they are, chosen by the app or by hand | 0.15.0 |
 | Exercises | computed for your tuning, with metronome, marks and a record of your progress | 0.13.0 |

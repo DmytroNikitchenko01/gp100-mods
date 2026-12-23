@@ -64,6 +64,9 @@ static int test_configuration_shape(void)
             uint8_t endpoint = view.bytes[position + 2u];
 
             ++endpoint_descriptors;
+            if ((endpoint & 0x80u) != 0u && (view.bytes[position + 3u] & 3u) == 1u && (endpoint & 0x0fu) < 6u) {
+                return 7;                                       /* ERR050101: a number other devices do not use */
+            }
             if (current_interface != 3u && (endpoint & 0x80u) == 0u && view.bytes[position + 3u] != 0x05u) {
                 return 5;                                       /* asynchronous playback */
             }
@@ -283,8 +286,8 @@ static int decode_factory_scatter(FILE *artifact, uint8_t *output)
     return 0;
 }
 
-/* Everything but the audio clock is the factory's: without the feedback endpoint, and with the factory's length, playback
- * endpoint and synchronisation types put back, the bytes are the same. */
+/* Everything but the audio clock is the factory's: without the feedback endpoint, and with the factory's length, endpoint
+ * numbers and synchronisation types put back, the bytes are the same. */
 static bool factory_configuration_but_for_the_clock(gp100_usb_descriptor_view_t ours, const uint8_t *factory, size_t limit)
 {
     uint8_t bytes[GP100_USB_CONFIGURATION_DESCRIPTOR_BYTES];
@@ -305,6 +308,7 @@ static bool factory_configuration_but_for_the_clock(gp100_usb_descriptor_view_t 
             copy[2] = 0x02u;
             copy[3] = 0x09u;
         } else if (descriptor[1] == 5u && descriptor[2] == GP100_USB_AUDIO_CAPTURE_ENDPOINT) {
+            copy[2] = 0x82u;
             copy[3] = 0x0du;
         }
     }

@@ -421,6 +421,17 @@ ones: `arm-none-eabi-objdump -d` of the .elf, every `AIRCR` write.
 Factory Reset in the pedal's menu took the same way (`app/main.c`, `GP100_ServiceFactoryReset`); fixed in 002a430. 0.10.0
 on the pedal, the same erase over USB: off at 13:27:45, back at 13:27:52. Factory Reset from the menu was not tried.
 
+### 3.14 The pedal stops answering MIDI, only on some computers or USB ports
+
+**Looks like:** `Pedal did not reply`, then `MidiOutWinMM::sendMessage: error sending sysex message` as soon as a playback stream opens; closing the
+port never returns, and then every program hangs in Windows' MIDI until the USB cable is unplugged. On Linux, on another port, all is well.
+
+**Rule:** Keep the isochronous IN endpoints on numbers that no other device uses (0x86, 0x87). NXP erratum ERR050101: an IN token to the
+same number of another device on the bus disarms any OUT endpoint of ours, unseen by software. Hubs, mice and keyboards use 0x81. An empty hub
+inside the computer is enough: look at the controller's whole tree, not at the plug.
+
+**Evidence:** 2026-12-23: 0.15.0 (feedback on 0x81) lost MIDI after 8 questions; with 0x86/0x87 `midiload.py both 180` answered 30,876 in 201 streams.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
@@ -520,6 +531,8 @@ it is killed: look for the line with `passed`.
 **Rule:** Give `--workdir`, `--sdk`, `--usb` and `--toolchain` as absolute paths: CMake reads the relative toolchain file from another folder. And read the
 log for "Done:", because `build > log; tail log` exits with 0 after a failed build.
 
+On Windows CMake also wants the `.exe`, `is not a full path to an existing compiler tool`: put the toolchain's `bin` into `PATH` and leave `--toolchain` out.
+
 **Evidence:** 2026-12-22: the same call failed with `../gp100-deps/...` and passed with `$(realpath ../gp100-deps)/...`.
 
 ### 4.10 A slot runs on an object of another class, or the app dies
@@ -541,6 +554,21 @@ object, its slot is silently never called (`DelayText` in `app/volume.py`, the s
 window anew for it.
 
 **Evidence:** `app/main.py` `_wait_for`, `MainWindow.prepare` (2026-12-23): one run hung for 60 s before; 6 of 6 starts in 4.4-4.5 s after.
+
+### 4.12 Times of the sound are 16 ms apart on Windows
+
+**Looks like:** `test_listen.py` or a delay measurement jumps by 15.6 ms, only on Windows.
+
+**Rule:** Time sound with `time.perf_counter()`: `time.monotonic()` advances in steps of 15.6 ms there (Python 3.12). All parts that compare
+times must use the same clock (`listen.py`, `music/audio.py`, `app/session.py`, the pages).
+
+### 4.13 "No pedal found" in a script that borrows something from the tests
+
+**Looks like:** `No pedal found. Connect the powered GP-100 by USB.` although `edit diag` works a second later.
+
+**Rule:** Importing any test module runs `tests/conftest.py`, which replaces `portable._system` by an empty USB list. Put the real one back after the import.
+
+**Evidence:** 2026-12-23, a script that drove the real app and took `SONG` from `test_studio.py`.
 
 ## 5. Git, PRs and the fork
 

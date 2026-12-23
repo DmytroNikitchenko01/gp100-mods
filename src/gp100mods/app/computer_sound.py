@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, Signal
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
+from gp100mods import listen
 from gp100mods.editor import protocol
 from gp100mods.i18n import tr
 
@@ -33,7 +34,7 @@ class ComputerSound(QObject):
     changed = Signal()
     volumeChanged = Signal()
     starting = Signal()                                      # the pedal's sound card must be free now
-    POSSIBLE = sys.platform.startswith("linux")
+    POSSIBLE = listen.POSSIBLE
 
     def __init__(self, parent=None, command=None):
         super().__init__(parent)
@@ -80,8 +81,8 @@ class ComputerSound(QObject):
         p.readyReadStandardOutput.connect(lambda: self._read(p))
         p.finished.connect(lambda *_: self._ended(p))
         p.errorOccurred.connect(lambda what: what == QProcess.FailedToStart and self._ended(p))
-        p.start(self.command[0], [*self.command[1:], "--volume", str(self.gain()), "--sides", self.sides, "--tap", self.tap,
-                                                    *self.buffers.arguments()])
+        p.start(self.command[0], [*self.command[1:], "--volume", str(self.gain()), "--sides", self.sides,
+                                     *([] if listen.WINDOWS else ["--tap", self.tap]), *self.buffers.arguments()])
         self.changed.emit()
 
     def stop(self):
@@ -146,8 +147,7 @@ class ComputerSound(QObject):
 
 class ComputerCard(Card):
     WHAT = tr("Hear the guitar with its effects on this computer's own headphones or speakers.")
-    NOT_HERE = tr("Works on Linux only so far. On Windows: Sound settings > More sound settings > Recording > the pedal > Properties > "
-                  "Listen to this device.")
+    NOT_HERE = tr("Works on Linux and Windows only so far.")
 
     def __init__(self, sound: ComputerSound):
         super().__init__()

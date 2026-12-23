@@ -49,7 +49,7 @@ the original firmware it has the following ([the full list, with measurements](d
 * **Knob lock.** Hold PARA in Play.
 * **Own settings for headphones:** volume, left/right balance, output sources, cabinet bypass and Global EQ, apart from those for the
   output jacks. Hold EXIT in Play to switch, or do it all from the Editor's **Output** window.
-* **Hear the pedal on the computer's headphones** (Linux): the switch **This computer** in the same window.
+* **Hear the pedal on the computer's headphones** (Linux, Windows): the switch **This computer** in the same window.
 * **Screen themes.** Eight color schemes to choose from when you build the firmware.
 * **A sound card with a short delay** for playing through an amp program. See [playing through a computer](docs/usb-audio.md).
 
@@ -73,7 +73,7 @@ The app is also a practice room; the pedal is its sound card. Everything follows
 * **Fretboard** and **Scales & chords:** notes, intervals, positions, CAGED, grips, and what you are playing right now.
 * **My progress:** how often, how well, and what goes wrong most.
 
-Listening needs Linux for now. Tabs need one more part, about 170 MB: the page offers to install it, or `pip install -e ".[app,tabs]"`. The app hears
+Listening works on Linux and Windows. Tabs need one more part, about 170 MB: the page offers to install it, or `pip install -e ".[app,tabs]"`. The app hears
 best with **Pedal settings > Dry on the left, effects on the right**.
 
 ## Using the app
@@ -110,7 +110,7 @@ from source or [build it yourself](#building-the-app-on-macos). macOS is unteste
 * Linux uses the pedal's MIDI device directly (your user needs access to it; under WSL attach `84ef:0021` and `84ef:0022`).
   Windows and macOS use `python-rtmidi` (Python 3.10 to 3.12 when running from source).
 
-**Tested** on Windows and WSL with firmware V2.1 and GP-100 app 1.5.0, and on Ubuntu 24.04. macOS is untested; please report how it goes.
+**Tested** on Windows 11 and WSL with firmware V2.1 and GP-100 app 1.5.0, and on Ubuntu 24.04. macOS is untested; please report how it goes.
 
 **Before you flash:** back up your presets, keep the pedal powered and the cable untouched, and know the [recovery](docs/recovery.md) steps.
 
@@ -161,6 +161,9 @@ pip install -e .
 python -m gp100mods opengp100-build --stock-fw GP-100-Firmware-V2.1.bin --fetch-deps \
     --out opengp100-update.bin --register-version 0.5.0 --register-notes "what changed"   # the number in sources/VERSION
 ```
+
+On Windows put the toolchain's `bin` folder into `PATH` (CMake does not find it by `--toolchain` with a full path) and set
+`CMAKE_GENERATOR=Ninja` (`pip install cmake ninja`); the result is the same, byte for byte.
 
 This builds OpenGP100 as a Valeton update file, adds the app's reserved areas and (with `--register-version`) adds it to the bundle.
 To add an existing update file: `python -m gp100mods firmware-add FILE --version 0.5 --fills firmware/opengp100/valeton_fills.json`.

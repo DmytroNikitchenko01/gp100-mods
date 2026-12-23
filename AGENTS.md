@@ -55,6 +55,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | effects in the emulator | `.venv/bin/python .agent-kit/tools/emubench/emubench.py NAME --ref REF \| --worktree [--vs main]` | 1 min |
 | effects on the pedal | `.venv/bin/python .agent-kit/tools/hwbench/hwtest.py NAME --ref REF \| --worktree [--vs main] [--only 0:10]` | 1-2 min |
 | USB audio: delay, dropouts | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/usbloop.py` (`usbfill.py`: the buffer block by block; `pwloop.py`: through PipeWire): what-works §2.4 | 1-3 min |
+| MIDI while the computer plays and records (Windows) | `.venv\Scripts\python .agent-kit\tools\hwbench\midiload.py both 180`: what-works §2.10 | 3 min |
 | the tuner, on made-up strings | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/tunertest.py`: what-works §2.6 | 30 s |
 | room left in every memory | `python3 .agent-kit/tools/memreport.py NAME --build DIR --vs 0.14.0` (DIR has `gp100_stock_slot.elf` and `.map`) | seconds |
 | one effect, every block | `.venv/bin/python .agent-kit/tools/emubench/emubench.py NAME --worktree --blocks 0:10 [--glide]`, then `profile.py`: what-works §1.6 | 1 min |
@@ -68,7 +69,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (65 with USB audio in Auto mode) may be charged
   (`storage/patch_chain.c`, `cpu_cost()`). Charges are a static table, not a measurement; the Editor's "uses X %" is the
   charge over 76.
-* Memory, free in 0.15.0: flash for code 72 of 719 KB, ITCM (hot code, `.ram_function`) 29 of 128, DTCM (engine data, first cabinet, stack) **10 of
+* Memory, free in 0.16.0: flash for code 72 of 719 KB, ITCM (hot code, `.ram_function`) 29 of 128, DTCM (engine data, first cabinet, stack) **9 of
   128**, cached OCRAM (NAM) 77 of 192, OCRAM for DMA 59 of 64, SDRAM **0.7 of 32 MB** (looper 15.3, effect state 14: a bump allocator from
   `__effect_state_start__`). What fills each, by release, and the map of the flash chip: [`docs/memory.md`](docs/memory.md). Look there before you add
   a table, a buffer or an effect. The D-cache makes SDRAM-heavy effects (delays, reverbs) vary from run to run.

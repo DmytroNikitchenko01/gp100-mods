@@ -95,7 +95,7 @@ class Pedal(Card):
             def run(self):
                 while not self.stopped.wait(.01):
                     self.whole(both(tone(300, .06, .2)))
-                    self.heard(np.zeros(2646, np.float32), time.monotonic())
+                    self.heard(np.zeros(2646, np.float32), time.perf_counter())
         self.Recorder = Recorder
 
 

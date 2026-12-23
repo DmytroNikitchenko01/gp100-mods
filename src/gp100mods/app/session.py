@@ -72,10 +72,10 @@ class Session(QObject):
     # ---- the clock
     def position(self) -> float | None:
         """Seconds from the first note (below 0 during the count-in); None before the sound has started."""
-        return None if self.zero is None else time.monotonic() - self.zero
+        return None if self.zero is None else time.perf_counter() - self.zero
 
     def clock(self, position: float, when: float):
-        """The tab player's clock: it was at `position` at the moment `when` (time.monotonic). Single messages come late now and then."""
+        """The tab player's clock: it was at `position` at the moment `when` (time.perf_counter). Single messages come late now and then."""
         self._clock.append(when - position)
         self.zero = statistics.median(self._clock)
 

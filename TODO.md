@@ -16,7 +16,7 @@ there.
 * **T2** 🎧 The left/right balance on headphones, by ear.
 * **T3** 🎧 Playing through an amp program (AmpliTube), with Global > USB Audio on **Dry** for both sides. The short way is off until then.
 * **T4** 🎧 The sound changes of 0.6.0 on your own presets: drives, amps, Pitch Bend, Whammy.
-* **T5** 🎧 The app with a pedal on Windows, and on macOS.
+* **T5** 🎧 The app with a pedal on macOS. On Windows everything was tried but the marking of a real guitar (T49).
 
 ## Sound
 
@@ -171,9 +171,9 @@ there.
 * **How:** the file: `update_file.inspect`. The pedal: HELLO has no version, only the protocol; a field at its end ❓. Text: "Pedal: 0.10.0, this file:
   0.11.0".
 
-### T35 The pedal's sound on the computer, for Windows and macOS ❓ M
-* **How:** `gp100mods/listen.py` uses ALSA. A sound library (`sounddevice`) would serve all three: a new dependency. The resampler and the pace
-  control stay.
+### T35 The pedal's sound on the computer, for macOS ❓ M
+* **How:** a `Pcm` for Core Audio with the methods of `listen.Pcm` (ALSA) and `wasapi.Pcm` (Windows), through `ctypes` like those, so without a new
+  dependency. The resampler and the pace control stay. Needs a Mac to try it.
 
 ### T45 Everything on the pedal also from the computer ❓ L
 * **Why:** the owner wants to do on the computer all that the pedal can do.
@@ -188,9 +188,9 @@ there.
 * **How:** a second artifact in `.github/workflows/release.yml` with `PySide6-Addons` installed (PyInstaller collects QtWebEngine by its own hook), or a
   download into the app's data folder. `tab_view.available()` decides at the start.
 
-### T47 Practice on Windows and macOS ❓ M
-* **Why:** listening to the guitar, the metronome, marking, the pedal on the computer and the frequency display work on Linux only (asked for on 2026-12-23).
-* **How:** `Recorder` and `Player` in `src/gp100mods/music/audio.py` use ALSA. Same library as T35; both need the time at which a sample was played.
+### T47 Practice on macOS ❓ M
+* **Why:** listening to the guitar, the metronome, marking, the pedal on the computer and the frequency display work on Linux and Windows only.
+* **How:** `Recorder` and `Player` in `src/gp100mods/music/audio.py` work with any `Pcm`: T35 brings it along.
 
 ### T48 MIDI files as tabs M
 * **Why:** alphaTab reads Guitar Pro, MusicXML and alphaTex, not MIDI.

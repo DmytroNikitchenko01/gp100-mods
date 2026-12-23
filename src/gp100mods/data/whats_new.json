@@ -1,5 +1,21 @@
 [
  {
+  "version": "0.16.0",
+  "date": "2026-12-23",
+  "app": [
+   {
+    "en": "Windows: hear the pedal on the computer, practise, be marked, play tabs through the pedal and see the frequencies",
+    "ru": "Windows: звук педали на компьютере, упражнения, оценка игры, табы через педаль и график частот"
+   }
+  ],
+  "firmware": [
+   {
+    "en": "The pedal no longer stops answering the app when the computer plays through it (seen on Windows)",
+    "ru": "Педаль больше не перестаёт отвечать приложению, когда компьютер играет через неё (замечено на Windows)"
+   }
+  ]
+ },
+ {
   "version": "0.15.0",
   "date": "2026-12-23",
   "app": [

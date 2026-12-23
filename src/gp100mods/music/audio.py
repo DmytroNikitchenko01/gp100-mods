@@ -1,15 +1,16 @@
 """The pedal's sound card for playing along: a recorder that knows when every sample was played, and a player that knows when every sample is
-heard. Both run in threads of their own. Linux only so far (ALSA, like gp100mods.listen); `POSSIBLE` tells.
+heard. Both run in threads of their own. Linux (ALSA) and Windows (WASAPI), like gp100mods.listen; `POSSIBLE` tells.
 
-The recorder needs the card for itself; while gp100mods.listen has it, SharedRecorder takes the sound from there. The player goes through the system's mixer, so tabs, clicks and other programs can sound together;
-`to` is the system's name of an output, None = the one chosen in its settings."""
+On Linux the recorder needs the card for itself; while gp100mods.listen has it, SharedRecorder takes the sound from there. The player goes through the system's mixer, so tabs, clicks and other programs can sound together;
+`to` is the system's name of an output, None = the one chosen in its settings.
+
+Times are time.perf_counter: on Linux the same as time.monotonic, which moves in steps of 16 ms on Windows."""
 from __future__ import annotations
 
 import os
 import shutil
 import socket
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -17,14 +18,15 @@ from pathlib import Path
 import numpy as np
 
 from gp100mods import listen
-from gp100mods.listen import CAPTURE_STREAM, FLOAT, PLAYBACK_STREAM, RATE, S16, S32, Pcm, SoundError, explain
+from gp100mods.listen import CAPTURE_STREAM, FLOAT, PLAYBACK_STREAM, POSSIBLE, RATE, S16, S32, SAMPLES, WINDOWS, Pcm, SoundError, explain
 
-POSSIBLE = sys.platform.startswith("linux")
 AUTO, LEFT, RIGHT, BOTH = "auto", "left", "right", "both"
 
 
 def pedal_output() -> str | None:
     """The system's name of the pedal as an output, None if it is not there."""
+    if WINDOWS:
+        return listen.wasapi.pedal_output()
     if not shutil.which("pactl"):
         return None
     try:
@@ -36,6 +38,8 @@ def pedal_output() -> str | None:
 
 def default_output() -> str | None:
     """The system's name of the output chosen in its sound settings."""
+    if WINDOWS:
+        return listen.wasapi.default_output()
     try:
         return subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=3).stdout.strip() or None
     except (OSError, subprocess.TimeoutExpired):
@@ -75,7 +79,7 @@ class Clock:
 
 
 class Recorder:
-    """`heard(block, end)` is called from the recording thread with mono sound and the time (time.monotonic) of its last sample;
+    """`heard(block, end)` is called from the recording thread with mono sound and the time (time.perf_counter) of its last sample;
     `failed(text)` once, when it cannot go on."""
     BLOCK = 256
     whole = staticmethod(lambda block: None)                      # gets both channels of the same sound
@@ -96,7 +100,7 @@ class Recorder:
     def _run(self):
         try:
             if not POSSIBLE:
-                raise SoundError("Listening to the guitar works on Linux only so far.")
+                raise SoundError("Listening to the guitar works on Linux and Windows only so far.")
             # a long buffer: a busy window may keep this thread waiting, but nothing gets lost
             source = Pcm(self.device, CAPTURE_STREAM, (S32, S16), self.BLOCK, 64 * self.BLOCK)
         except SoundError as e:
@@ -104,15 +108,15 @@ class Recorder:
         except OSError as e:
             return self.failed(explain(e, self.device))
         try:
-            raw = np.zeros((self.BLOCK, 2), np.int32 if source.format == S32 else np.int16)
-            scale = np.float32(1 / 2 ** (31 if source.format == S32 else 15))
+            kind, scale = SAMPLES[source.format]
+            raw, scale = np.zeros((self.BLOCK, 2), kind), np.float32(scale)
             clock = Clock()
             while not self._stop.is_set():
                 got = source.read(raw)
                 if not got:
                     clock = Clock()
                     continue
-                now, block = time.monotonic(), raw[:got].astype(np.float32) * scale
+                now, block = time.perf_counter(), raw[:got].astype(np.float32) * scale
                 self.whole(block)
                 self.heard(self.channel.pick(block), clock.end(got, now))
         except OSError as e:
@@ -124,12 +128,15 @@ class Recorder:
 
 class SharedRecorder(Recorder):
     """The same, while gp100mods.listen plays the pedal on the computer: it has the sound card and hands on what it records to the socket
-    `path`. When it ends nothing comes any more: whoever started it knows."""
+    `path`. When it ends nothing comes any more: whoever started it knows. Windows gives both of them the pedal's sound."""
 
     def __init__(self, heard, failed, path: str, channel: Channel | None = None):
         super().__init__(heard, failed, path, channel)
 
     def _run(self):
+        if WINDOWS:
+            self.device = listen.PEDAL
+            return super()._run()
         try:
             Path(self.device).unlink(missing_ok=True)
             source = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
@@ -155,7 +162,7 @@ class SharedRecorder(Recorder):
 
 class Player:
     """Plays pieces of sound one after the other without a gap. `starts(piece, time)` tells from its thread when the first sample of a
-    piece will be heard (time.monotonic)."""
+    piece will be heard (time.perf_counter)."""
     PERIOD, BUFFER = 512, 4096
 
     def __init__(self, failed=lambda text: None, to: str | None = None, device: str = "default"):
@@ -189,13 +196,13 @@ class Player:
     def _run(self):
         try:
             if not POSSIBLE:
-                raise SoundError("Playing sounds works on Linux only so far.")
+                raise SoundError("Playing sounds works on Linux and Windows only so far.")
             with _OPENING:
                 target = f' target.object = "{self.to}"' if self.to else ""
                 before = os.environ.get("PIPEWIRE_ALSA")
                 os.environ["PIPEWIRE_ALSA"] = f'{{ application.name = "GP-100" node.name = "gp100-practice" media.name = "Practice"{target} }}'
                 try:
-                    sink = Pcm(self.device, PLAYBACK_STREAM, (FLOAT,), self.PERIOD, self.BUFFER)
+                    sink = Pcm(self.to or self.device if WINDOWS else self.device, PLAYBACK_STREAM, (FLOAT,), self.PERIOD, self.BUFFER)
                 finally:
                     if before is None:
                         del os.environ["PIPEWIRE_ALSA"]
@@ -219,7 +226,7 @@ class Player:
                     continue
                 sound, starts, done = piece
                 if starts:
-                    starts(time.monotonic() + max(0, sink.delay()) / RATE)
+                    starts(time.perf_counter() + max(0, sink.delay()) / RATE)
                 for a in range(0, len(sound), self.PERIOD):
                     if self._stop:
                         return

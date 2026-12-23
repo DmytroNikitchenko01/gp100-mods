@@ -254,6 +254,16 @@ unsaved, turns knobs, fills the chain, adds USB audio with `usbloop.py`, reads `
 **Evidence:** 2026-12-22, 48 kHz: 39 units estimated from the emulator's instructions; measured 33.5, with USB audio 36.1: charged 37.
 `stress.py 65 usb` beside it plays random full chains; it found the one late block that 35 allowed.
 
+### 2.10 Test the pedal and the firmware build on Windows
+
+**Use when:** a change touches USB, `wasapi.py` or MIDI, or you build firmware on Windows.
+
+**Do:** `midiload.py both 180` asks over MIDI while streams come and go. To hear what a program plays without ears, record the output itself:
+`audio.Recorder(..., device="monitor:pedal")` (WASAPI loopback; `monitor:default` for the system's). Before you trust a build made there, build the
+last release from `git archive` and compare its `.sec0` with the bundled one: they must be identical. `hwtest.py` needs `rsync` and does not run there.
+
+**Evidence:** 2026-12-23: 0.15.0 built on Windows 11 was byte for byte the bundled file; then only 41 of 2,333 functions differed, all of them USB.
+
 ## 3. App and tests
 
 ### 3.1 Test the Editor and GUI without a pedal or a display

@@ -1,7 +1,14 @@
-GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.15.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.16.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods), whose last release was 0.5.4.
+
+## New in 0.16.0
+
+* **Windows can do what Linux could:** the pedal's sound on the computer's headphones, the tuner, exercises, tabs through the pedal, marking and the
+  frequency display. The computer adds about 30 ms with a USB headset. Tried on one PC with Windows 11, not yet with somebody playing.
+* **The pedal goes on answering while the computer plays to it.** On Windows it could stop within a second, until the USB cable was unplugged: a fault
+  of its processor that a USB hub, mouse or keyboard beside it sets off. For this part install the firmware. The effects sound the same.
 
 ## New in 0.15.0
 

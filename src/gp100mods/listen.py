@@ -1,14 +1,14 @@
 """Play what the pedal records over USB (the guitar with its effects) on the computer's sound output.
 
 `python -m gp100mods.listen` is the process that does it: apart from the app, so that drawing a window never stops the sound. It reads
-the pedal's sound card directly and writes to the system's default output (ALSA; with PipeWire or PulseAudio that is the output chosen in
-the system's sound settings). Two sound cards never run equally fast, so it resamples a little: the buffer stays as short as it can be.
+the pedal's sound card directly and writes to the system's default output, the one chosen in the system's sound settings (Linux: ALSA, which
+PipeWire or PulseAudio answers; Windows: WASAPI, gp100mods.wasapi). Two sound cards never run equally fast, so it resamples a little: the buffer stays as short as it can be.
 
 With `--tap PATH` it also hands on what it records, unchanged, to whoever has a datagram socket there (gp100mods.music.audio.SharedRecorder):
-only one program can read the pedal's sound card.
+only one program can read the pedal's sound card. Windows gives the sound to everybody who asks, so nobody needs it there.
 
 Lines on stdin: `volume 0.8` (0 to 1), `sides both|left|right` (which recorded side is heard; one side is heard in both ears). The end of stdin (the app is gone) ends it. Every line on stdout is a JSON object: {"playing": true,
-"delay_ms", "peak", "gaps"} twice a second, or {"error": text} before it ends. Linux only so far.
+"delay_ms", "peak", "gaps"} twice a second, or {"error": text} before it ends. Linux and Windows.
 """
 from __future__ import annotations
 
@@ -29,6 +29,8 @@ import time
 
 import numpy as np
 
+WINDOWS = sys.platform == "win32"
+POSSIBLE = WINDOWS or sys.platform.startswith("linux")
 RATE, CHANNELS = 44100, 2
 BLOCK = 32                      # frames read from the pedal at a time (0.7 ms); 16 are too many turns a second for Python
 PERIOD = 128                    # what the output takes at a time: asks PipeWire for 2.9 ms. It holds for all programs: with 64 and 32 Chrome breaks up
@@ -39,6 +41,8 @@ SPARE_STEP, SPARE_MAX = 32, 1024                                      # ... and 
 SHORTEST = (32, 48)             # PERIOD and SPARE with --shortest: less than the 3.5 ms Linux is late with USB now and then
 BUFFERS = (16, 32, 64, 128, 256, 512, 1024)                          # what can be chosen by hand for PERIOD ...
 RESERVES = (32, 48, 64, 96, 128, 192, 256, 384, 512)                 # ... and for SPARE
+if WINDOWS:                     # its usual period is 10 ms; not every output takes a shorter one, and virtual ones (SteelSeries Sonar) break up with it
+    PERIOD, SHORTEST, BUFFERS = 441, (128, 48), (32, 64, 128, 256, 441)
 NODE = "gp100-listen"           # its name in PipeWire
 CALM, CALM_MAX = 10.0, 640.0    # seconds without a gap before it tries with less again: longer every time that was too early
 WINDOW = 64                     # blocks over which the emptiest moment is looked for (46 ms)
@@ -50,8 +54,9 @@ PROPORTIONAL, INTEGRAL = 0.3, 0.001                                  # of the co
 PEDAL = "hw:CARD=OpenGP100"
 CAPTURE_STREAM, PLAYBACK_STREAM, NONBLOCK, INTERLEAVED = 1, 0, 1, 3
 S16, S32, FLOAT = 2, 10, 14     # snd_pcm_format_t, little endian
+SAMPLES = {S32: (np.int32, 1 / 2 ** 31), S16: (np.int16, 1 / 2 ** 15), FLOAT: (np.float32, 1.0)}
 SIDES = {"both": [0, 1], "left": [0, 0], "right": [1, 1]}
-TAP_HEAD = struct.Struct("<qd")  # of a datagram: the number of its last frame, when that was read (time.monotonic); then float32 left, right, ...
+TAP_HEAD = struct.Struct("<qd")  # of a datagram: the number of its last frame, when that was read (time.perf_counter); then float32 left, right, ...
 TAP_BLOCKS = 8                  # blocks in one datagram
 
 
@@ -142,7 +147,9 @@ class Pace:
 
 # ---- ALSA
 class Pcm:
-    lib = None
+    lib, rate = None, RATE
+    at_once = BLOCK                                                   # frames that come together (WASAPI: more than one asks for)
+    beside = None                                                     # the output to look after while waiting: only WASAPI needs that
 
     def __init__(self, name: str, stream: int, formats, period: int, buffer: int, nonblock: bool = False):
         a = self._library()
@@ -213,6 +220,10 @@ class Pcm:
             return 0
         return self._check(got)
 
+    def waiting(self) -> int:
+        """Frames that are recorded and not read yet, as far as the delay is concerned."""
+        return BLOCK
+
     def write(self, frames: np.ndarray) -> bool:
         """False = the output had run empty."""
         frames = np.ascontiguousarray(frames, np.float32)             # numpy likes to make doubles of int32 times float32
@@ -238,6 +249,11 @@ class Pcm:
         self._check(self.lib.snd_pcm_start(self.h))
 
 
+if WINDOWS:
+    from . import wasapi
+    from .wasapi import PEDAL, Pcm                                    # noqa: F811
+
+
 class Tap:
     """Hands the recorded sound on. Never waits: when nobody listens, or not fast enough, the datagram is dropped."""
 
@@ -251,7 +267,7 @@ class Tap:
         self.parts.append(block.tobytes())
         if len(self.parts) == TAP_BLOCKS:
             try:
-                self.socket.sendto(TAP_HEAD.pack(self.frames, time.monotonic()) + b"".join(self.parts), self.path)
+                self.socket.sendto(TAP_HEAD.pack(self.frames, time.perf_counter()) + b"".join(self.parts), self.path)
             except OSError:
                 pass
             self.parts.clear()
@@ -265,6 +281,9 @@ class Tap:
 # ---- the loop
 def plays_on_the_pedal() -> bool:
     """The computer's sound goes to the pedal itself: then the guitar would come back to it a second time."""
+    if WINDOWS:
+        output = wasapi.default_output()
+        return output is not None and output == wasapi.pedal_output()
     if not shutil.which("pactl"):
         return False
     try:
@@ -276,9 +295,11 @@ def plays_on_the_pedal() -> bool:
 
 def realtime() -> bool:
     """Ask the desktop's RealtimeKit, as PipeWire does, to run this thread before ordinary programs. No root, no new dependency."""
+    if WINDOWS:
+        return wasapi.before_other_programs()
     if not shutil.which("busctl"):
         return False
-    import resource                                                   # not on Windows, where this module is imported, too
+    import resource                                                   # not on Windows
 
     def back(*_):                                                     # it used the processor for 0.1 s without a pause: like any program again
         os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
@@ -300,6 +321,9 @@ def explain(error: OSError, name: str) -> str:
             return "Another program is recording from the pedal. Close it first."
         if error.errno in (errno.ENOENT, errno.ENODEV, errno.ENXIO):
             return "The computer does not see the pedal's sound card."
+        if WINDOWS and error.errno == errno.EACCES:
+            return ("Windows does not let programs record. Switch it on: Settings > Privacy & security > Microphone > Let desktop apps access "
+                    "your microphone.")
         return ("The pedal does not send its sound. Is its USB sound card switched off in the Editor's settings? "
                 f"({error.strerror})")
     return f"The computer's sound output does not work: {error.strerror}."
@@ -314,14 +338,16 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
         source.close()
         raise
     try:
-        raw = np.zeros((BLOCK, CHANNELS), np.int32 if source.format == S32 else np.int16)
-        scale = np.float32(1 / 2 ** (31 if source.format == S32 else 15))
+        kind, scale = SAMPLES[source.format]
+        raw, scale = np.zeros((BLOCK, CHANNELS), kind), np.float32(scale)
+        source.beside = sink
+        more = {"system": [sink.period, RATE]} if WINDOWS else {}     # on Linux PipeWire is asked (app/sound_buffers.py)
         ramp = (np.arange(1, 4 * BLOCK + 1, dtype=np.float32) / BLOCK).clip(0, 1)[:, None]
         resampler, pace = Resampler(), Pace(spare, fixed)
-        gain, gaps, peak, told = 0.0, 0, 0.0, time.monotonic()
-        start = 2 * sink.period + 2 * BLOCK
+        gain, gaps, peak, told = 0.0, 0, 0.0, time.perf_counter()
+        start = 2 * sink.period + 2 * source.at_once
         sink.begin(pace.spare + start)
-        before, late = time.monotonic(), 0.0
+        before, late = time.perf_counter(), 0.0
         while not stop.is_set():
             got = source.read(raw)
             if not got:
@@ -335,7 +361,7 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
             if sides and sides[0] != "both":
                 heard = heard[:, SIDES[sides[0]]]
             queued = sink.queued()
-            frames = resampler.run(heard, pace.look(max(0, queued)))
+            frames = resampler.run(heard, pace.look(max(0, queued)) * RATE / sink.rate)
             wanted = np.float32(volume[0] if pace.windows >= START else 0)
             if pace.leave_out:
                 left, frames = min(pace.leave_out, len(frames)), frames[min(pace.leave_out, len(frames)):]
@@ -349,11 +375,11 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
                 pace.gap()
                 sink.begin(pace.spare + start)
                 sink.write(frames)
-            now = time.monotonic()
+            now = time.perf_counter()
             late, before = max(late, now - before), now
             if now - told >= 0.5:
-                say(playing=True, delay_ms=round((sink.delay() + BLOCK + TAPS // 2) / RATE * 1000, 1), peak=round(peak, 4), gaps=gaps,
-                    block=BLOCK, spare=pace.spare, least=pace.least, drift_ppm=round((pace.step - 1) * 1e6), late_ms=round(late * 1000, 1))
+                say(playing=True, delay_ms=round((sink.delay() + source.waiting() + TAPS // 2) / RATE * 1000, 1), peak=round(peak, 4), gaps=gaps,
+                    block=source.at_once, spare=pace.spare, least=pace.least, drift_ppm=round((pace.step - 1) * 1e6), late_ms=round(late * 1000, 1), **more)
                 told, peak, late = now, 0.0, 0.0
     finally:
         source.close()
@@ -394,13 +420,13 @@ def main(argv=None) -> int:
                 sides[0] = value
         stop.set()
 
-    if not sys.platform.startswith("linux"):
-        say(error="This works on Linux only so far.")
+    if not POSSIBLE:
+        say(error="This works on Linux and Windows only so far.")
         return 2
     os.environ.setdefault("PIPEWIRE_ALSA", '{ application.name = "GP-100" node.name = "%s" media.name = "Guitar"%s }'
                           % (NODE, f" node.force-quantum = {a.buffer}" if a.buffer else ""))
     threading.Thread(target=commands, daemon=True).start()
-    if not realtime():
+    if not realtime() and not WINDOWS:
         try:
             os.nice(-10)                                              # the next best; without it a busy computer makes gaps
         except OSError:
