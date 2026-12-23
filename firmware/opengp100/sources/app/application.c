@@ -869,8 +869,9 @@ static void GP100_ApplicationServiceCaptureJob(void)
                                      job.data, job.size))
     {
         ++s_status.sysex_writes;
-        gp100_nam_captures_changed();
     }
+    /* A failed write may still have erased or partly written the slot: NAM checks it again either way. */
+    gp100_nam_captures_changed();
 }
 
 /* The user effect slots (effect builder recipes) sit in flash and are read in place. */

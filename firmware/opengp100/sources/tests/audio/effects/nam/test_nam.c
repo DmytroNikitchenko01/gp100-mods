@@ -155,6 +155,75 @@ static void test_gain_and_fade(void)
     assert(rms[0] > 0.0 && fabs(sqrt(rms[1] / rms[0]) - 0.2512) < 0.01);
 }
 
+/* Level of the network's answer to a quiet tone, the network alone at `rate`. */
+static double network_level(double hz, double rate)
+{
+    static nam_a2lite_state_t state;
+    static nam_a2lite_weights_t weights;
+    static nam_a2lite_t engine;
+    const float *values = NULL;
+    size_t size = 0u;
+    const uint8_t *blob = test_capture(&size);
+    double re = 0.0, im = 0.0;
+    size_t n = 0u;
+
+    assert(a2f_capture_parse(blob, (unsigned)size, &values, NULL) == 0);
+    assert(nam_a2lite_load_weights(&weights, values, (int)A2F_WEIGHTS) == 0);
+    nam_a2lite_init(&engine, &weights, &state);
+    while (n < 48000u) {
+        float in[60], out[60];
+        const float *const engine_in[1] = {in};
+        float *const engine_out[1] = {out};
+        for (size_t i = 0u; i < 60u; ++i) {
+            in[i] = 0.01f * (float)sin(6.283185307179586 * hz * (double)(n + i) / rate);
+        }
+        nam_a2lite_process(&engine, engine_in, engine_out, 60);
+        for (size_t i = 0u; i < 60u; ++i, ++n) {
+            if (n >= 12000u) {
+                const double w = 1.0 - cos(6.283185307179586 * (double)(n - 12000u) / 36000.0);
+                re += w * out[i] * cos(6.283185307179586 * hz * (double)n / rate);
+                im += w * out[i] * sin(6.283185307179586 * hz * (double)n / rate);
+            }
+        }
+    }
+    return 10.0 * log10((re * re + im * im) / (36000.0 * 36000.0));
+}
+
+/* The block answers a tone like the network alone at 48.11 kHz (nam_rate.h), not like the network at 44.1. Not compared with
+ * 48.000: random weights at dilations of up to 239 frames make a comb so fine that 0.23 % is up to 1.6 dB. Seven real captures
+ * came within 0.4 dB of 48 kHz in every third of an octave (nam_rate.h); at 44.1 they were up to 7.4 dB off. */
+static void test_network_rate(void)
+{
+    static const double tones[] = {500.0, 1500.0, 2500.0, 4000.0, 6000.0, 9000.0};
+    const float controls[GP100_NAM_CONTROL_COUNT] = {1.0f, 0.0f, 0.0f};
+    double worst = 0.0, worst_at_44 = 0.0;
+
+    for (size_t t = 0u; t < sizeof(tones) / sizeof(tones[0]); ++t) {
+        gp100_nam_t *nam = new_nam(controls);
+        double re = 0.0, im = 0.0;
+        for (size_t n = 0u; n < 48000u;) {
+            float block[2u * 64u];
+            for (size_t i = 0u; i < 64u; ++i) {
+                block[2u * i] = block[2u * i + 1u] =
+                    0.01f * (float)sin(6.283185307179586 * tones[t] * (double)(n + i) / 44100.0);
+            }
+            gp100_nam_process(nam, controls, block, 64u, true);
+            for (size_t i = 0u; i < 64u; ++i, ++n) {
+                if (n >= 12000u && n < 48000u) {
+                    const double w = 1.0 - cos(6.283185307179586 * (double)(n - 12000u) / 36000.0);
+                    re += w * block[2u * i] * cos(6.283185307179586 * tones[t] * (double)n / 44100.0);
+                    im += w * block[2u * i] * sin(6.283185307179586 * tones[t] * (double)n / 44100.0);
+                }
+            }
+        }
+        const double level = 10.0 * log10((re * re + im * im) / (36000.0 * 36000.0));
+        worst = fmax(worst, fabs(level - network_level(tones[t], 44100.0 * 12.0 / 11.0)));
+        worst_at_44 = fmax(worst_at_44, fabs(level - network_level(tones[t], 44100.0)));
+        free(nam);
+    }
+    assert(worst < 0.2 && worst_at_44 > 2.0);
+}
+
 static void test_invalid_capture_passes_audio(void)
 {
     const float controls[GP100_NAM_CONTROL_COUNT] = {5.0f, 0.0f, 0.0f};
@@ -346,19 +415,57 @@ static void test_overload_guard(void)
     free(nam);
 }
 
+/* Another capture in the same slot: one weight bit and the checksum change. Twice gives the original back. */
+static void rewrite_capture(uint8_t *file)
+{
+    file[A2F_HEADER_BYTES + 100u] ^= 1u;
+    const uint32_t crc = a2f_crc32(file + 12, A2F_FILE_BYTES - 12u);
+    memcpy(file + 8, &crc, 4);
+}
+
 static void test_reload_triggers(void)
 {
     float controls[GP100_NAM_CONTROL_COUNT] = {1.0f, 0.0f, 0.0f};
+    uint8_t *file = (uint8_t *)(uintptr_t)test_capture(NULL);
     gp100_nam_t *nam = new_nam(controls);
     assert(!gp100_nam_needs_reload(nam, controls));
     controls[GP100_NAM_CAPTURE] = 3.0f;
     assert(gp100_nam_needs_reload(nam, controls));      /* a new Capture choice */
     controls[GP100_NAM_CAPTURE] = 1.0f;
     assert(!gp100_nam_needs_reload(nam, controls));
-    gp100_nam_captures_changed();                        /* a slot was written */
+    gp100_nam_captures_changed();                        /* another slot was written: the block keeps playing */
+    assert(!gp100_nam_needs_reload(nam, controls));
+    rewrite_capture(file);
+    gp100_nam_captures_changed();                        /* its own slot was written */
     assert(gp100_nam_needs_reload(nam, controls));
     assert(gp100_nam_reset(nam, controls));
     assert(!gp100_nam_needs_reload(nam, controls));
+    rewrite_capture(file);
+    file[0] ^= 0xffu;                                    /* its own slot was deleted */
+    gp100_nam_captures_changed();
+    assert(gp100_nam_needs_reload(nam, controls));
+    assert(!gp100_nam_reset(nam, controls));
+    file[0] ^= 0xffu;                                    /* and written again: a block without a capture retries */
+    gp100_nam_captures_changed();
+    assert(gp100_nam_needs_reload(nam, controls));
+    assert(gp100_nam_reset(nam, controls));
+    assert(!gp100_nam_needs_reload(nam, controls));
+    free(nam);
+}
+
+/* A capture that passed the full check is not read again until a capture write (gp100_nam_captures_changed). */
+static void test_capture_check_after_write(void)
+{
+    const float controls[GP100_NAM_CONTROL_COUNT] = {1.0f, 0.0f, 0.0f};
+    uint8_t *file = (uint8_t *)(uintptr_t)test_capture(NULL);
+    gp100_nam_t *nam = new_nam(controls);
+    file[A2F_HEADER_BYTES + 100u] ^= 1u;                 /* the body changes, the checksum field does not */
+    assert(gp100_nam_reset(nam, controls));              /* nothing was written: the checked file is trusted */
+    gp100_nam_captures_changed();
+    assert(!gp100_nam_reset(nam, controls));             /* after a write the checksum is checked again */
+    file[A2F_HEADER_BYTES + 100u] ^= 1u;
+    gp100_nam_captures_changed();
+    assert(gp100_nam_reset(nam, controls));
     free(nam);
 }
 
@@ -368,11 +475,13 @@ int main(void)
     test_capture_files();
     test_process();
     test_gain_and_fade();
+    test_network_rate();
     test_invalid_capture_passes_audio();
     test_catalog_entry();
     test_chain_budget();
     test_one_network();
     test_overload_guard();
     test_reload_triggers();
+    test_capture_check_after_write();
     return 0;
 }
