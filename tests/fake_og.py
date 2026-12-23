@@ -447,5 +447,5 @@ CURRENT = None
 
 
 def connect_current():
-    """GP100_EDITOR_CONNECTOR="tests.fake_og:connect_current": a whole app window talks to fake_og.CURRENT."""
+    """GP100_EDITOR_CONNECTOR="fake_og:connect_current": a whole app window talks to fake_og.CURRENT."""
     return CURRENT.connector()

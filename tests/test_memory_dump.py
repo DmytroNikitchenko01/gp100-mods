@@ -6,7 +6,7 @@ import zipfile
 import pytest
 
 from gp100mods.pedal import memory_dump as M
-from tests.fake_og import FakeOg
+from fake_og import FakeOg
 
 
 def test_flash_dump_is_byte_exact_and_skips_blank_blocks():
@@ -87,11 +87,11 @@ def _wait(qapp, cond, ms=8000):
 def window(tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
-    from tests import fake_og
+    import fake_og
     qapp = QApplication.instance() or QApplication([])
     fake_og.CURRENT = FakeOg()
     fake_og.CURRENT.protocol = 9
-    monkeypatch.setenv("GP100_EDITOR_CONNECTOR", "tests.fake_og:connect_current")
+    monkeypatch.setenv("GP100_EDITOR_CONNECTOR", "fake_og:connect_current")
     from gp100mods.app.main import MainWindow
     from gp100mods.app.widgets import app_settings
     app_settings().setValue("editor/usb_mode_asked", True)           # no first-run card in the way
