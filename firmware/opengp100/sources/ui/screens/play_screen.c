@@ -1165,9 +1165,11 @@ bool gp100_play_screen_render(
         char saved[4];
         char playing[] = "Playing P00";
         memcpy(playing + 8, patch_code, sizeof(patch_code));
+        const bool copy = snapshot->save_destination != snapshot->logical_preset;
         if (!gp100_play_screen_patch_code(snapshot->save_destination, saved) ||
             !draw_overlay(canvas, theme, snapshot->save_failed ? GP100_UI_DANGER : theme->accent_rgb565,
-                          snapshot->save_failed ? "SAVE FAILED" : "SAVED TO", saved, playing)) return false;
+                          snapshot->save_failed ? "SAVE FAILED" : copy ? "SAVED TO" : "SAVED", saved,
+                          copy ? playing : "")) return false;
     }
     if (snapshot->lock_notice) {
         if (!draw_lock_notice(canvas, theme)) {

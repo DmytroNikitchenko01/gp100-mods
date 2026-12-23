@@ -62,6 +62,7 @@ class UpdatePage(QWidget):
         lv = QVBoxLayout(column)
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(14)
+        wrap.addStretch(1)
         wrap.addWidget(column, 100)
         wrap.addStretch(1)
         scroll = QScrollArea()

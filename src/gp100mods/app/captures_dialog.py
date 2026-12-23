@@ -19,9 +19,11 @@ class CapturesDialog(QDialog):
         self.setWindowTitle("NAM captures")
         self.setMinimumWidth(460)
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(
+        intro = QLabel(
             "Load your own Neural Amp Modeler captures (.nam) onto the pedal, then pick them with the Capture knob of a NAM effect.\n"
-            "Only A2 captures work (older NAM captures do not). The pedal keeps 10."))
+            "Only A2 captures work (older NAM captures do not). The pedal keeps 10.")
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
         self.list = QListWidget()
         self.list.setMinimumHeight(330)           # all ten slots visible
         self.list.itemDoubleClicked.connect(lambda _i: self._add())

@@ -20,7 +20,7 @@ from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
 from .fx_page import FxPage
 from .update_page import UpdatePage
-from .widgets import Card, app_settings, label
+from .widgets import Card, app_settings, centred, label
 from .workers import Job
 
 _ARGV: list = []
@@ -122,7 +122,7 @@ class MainWindow(QMainWindow):
         self.banner_btn.clicked.connect(self.pick_valeton)
         row.addWidget(self.banner_btn)
         self.banner.body.addLayout(row)
-        cv.addWidget(self.banner)
+        cv.addLayout(centred(self.banner))
         self.stack = QStackedWidget()
         self.og = OpenGP100Page(self.settings, lambda: self.valeton_parts, self.firmwares)
         self.stock = StockPage(self.settings, lambda: self.valeton_parts)
