@@ -188,16 +188,52 @@ def test_switch_volume_and_stop(sound, qapp):                                   
     assert ComputerSound().volume == 50                               # remembered, but never switched on by itself
 
 
-def test_the_shortest_delay_is_a_choice(sound, qapp):                                               # noqa: F811
-    card = ComputerCard(sound)
-    assert not sound.shortest and not card.shortest.isChecked()
-    card.switch.click()
+PW_TOP = """S   ID  QUANT   RATE    WAIT    BUSY   W/Q   B/Q  ERR FORMAT           NAME
+C   58      0      0    ---     ---   ---   ---     0                  alsa_output.usb-Headset.analog-stereo
+S   ID  QUANT   RATE    WAIT    BUSY   W/Q   B/Q  ERR FORMAT           NAME
+S   29      0      0    ---     ---   ---   ---     0                  Dummy-Driver
+R   77   1024  48000  39.2us   0.9us  0.00  0.00    0    S16LE 1 48000 alsa_input.usb-Headset.mono-fallback
+R  105      1     25  21.1us   7.1us  0.00  0.00    0       F32LE 1 25  + Settings
+R   58     32  48000  25.5us   4.5us  0.04  0.01   27    S24LE 2 48000 alsa_output.usb-Headset.analog-stereo
+R   85      0  44100  14.7us   3.1us  0.09  0.02  101    F32LE 2 44100  + spotify
+R   96     58  44100  11.5us   4.6us  0.02  0.01    0    F32LE 2 44100  + gp100-listen
+"""
+
+
+def test_the_buffers_are_shown_and_can_be_chosen(sound, qapp):                                      # noqa: F811
+    from gp100mods.app import sound_buffers as B
+    assert B.read_graph(PW_TOP) == (32, 48000) and B.read_graph(PW_TOP.replace("gp100-listen", "other")) is None and B.read_graph("") is None
+    view = ComputerCard(sound).buffers
+    assert sound.buffers.mode == B.AUTO and not view.buffer.isEnabled() and view.reserve.currentData() == L.SPARE
+    sound.start()
     first = sound.process
-    assert "--shortest" not in first.arguments()
-    card.shortest.click()                                             # it plays on, now with the other buffer
-    assert sound.on and sound.process is not first and "--shortest" in sound.process.arguments()
-    assert ComputerSound().shortest
-    sound.set_shortest(False)
+    assert "--buffer" not in first.arguments() and "--shortest" not in first.arguments()
+
+    def choose(box, value):
+        box.setCurrentIndex(box.findData(value))
+        box.activated.emit(box.currentIndex())
+    choose(view.mode, B.SHORTEST)                                     # it plays on, now with the other buffers
+    assert sound.on and sound.process is not first and "--shortest" in sound.process.arguments() and view.reserve.currentData() == L.SHORTEST[1]
+    choose(view.mode, B.BY_HAND)
+    choose(view.buffer, 32)
+    choose(view.reserve, 96)
+    assert sound.process.arguments()[-4:] == ["--buffer", "32", "--reserve", "96"] and view.buffer.isEnabled()
+    assert ComputerSound().buffers.frames() == (32, 96)               # remembered
+    sound.state = {"delay_ms": 8.0, "gaps": 2, "block": 32, "spare": 128, "least": 96}
+    view._graph_seen((32, 48000))
+    assert [round(ms, 1) for _, ms, _ in view.bar.parts] == [0.7, 2.9, 0.7, 3.7] and abs(sum(ms for _, ms, _ in view.bar.parts) - 8.0) < 1e-6
+    assert "<b>128</b>" in view.text.text() and "grew from 96" in view.text.text() and "instead of" not in view.text.text()
+    view._graph_seen((1024, 48000))
+    assert "uses 1024 instead of 32" in view.text.text()
+    choose(view.mode, B.AUTO)
+    sound.stop()
+    assert not view.bar.parts
+
+
+def test_a_reserve_chosen_by_hand_stays():
+    pace = L.Pace(48, fixed=True)
+    pace.gap()
+    assert pace.spare == 48
 
 
 def test_a_problem_is_shown_and_can_be_tried_again(sound, qapp):                                    # noqa: F811

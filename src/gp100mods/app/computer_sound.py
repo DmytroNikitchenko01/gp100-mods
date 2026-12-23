@@ -14,12 +14,12 @@ from gp100mods.editor import protocol
 from gp100mods.i18n import tr
 
 from .editor_widgets import Switch
+from .sound_buffers import BuffersView, Choice
 from .theme import C
 from .widgets import Card, NoWheelSlider, app_settings, label
 from .workers import tr_foreign
 
 VOLUME = "editor/computer_volume"
-SHORTEST = "editor/computer_shortest"
 # What gp100mods.listen says with something of its own in it (it speaks English only); its other texts are looked up as they are
 FROM_LISTEN = (
     "The pedal does not send its sound. Is its USB sound card switched off in the Editor's settings? ({reason})",
@@ -42,7 +42,7 @@ class ComputerSound(QObject):
         self._room = tempfile.TemporaryDirectory(prefix="gp100-", ignore_cleanup_errors=True)
         self.tap = str(Path(self._room.name) / "tap")        # here the process hands on what it records (audio.SharedRecorder)
         self.volume = max(0, min(100, app_settings().value(VOLUME, 40, type=int)))
-        self.shortest = app_settings().value(SHORTEST, False, type=bool)
+        self.buffers = Choice()
 
     @staticmethod
     def _command() -> list:
@@ -74,7 +74,7 @@ class ComputerSound(QObject):
         p.finished.connect(lambda *_: self._ended(p))
         p.errorOccurred.connect(lambda what: what == QProcess.FailedToStart and self._ended(p))
         p.start(self.command[0], [*self.command[1:], "--volume", str(self.gain()), "--sides", self.sides, "--tap", self.tap,
-                                                    *(["--shortest"] if self.shortest else [])])
+                                                    *self.buffers.arguments()])
         self.changed.emit()
 
     def stop(self):
@@ -96,9 +96,8 @@ class ComputerSound(QObject):
         if self.on:
             self.process.write(f"volume {self.gain()}\n".encode())
 
-    def set_shortest(self, on: bool):
-        self.shortest = on
-        app_settings().setValue(SHORTEST, on)
+    def buffers_changed(self):
+        self.buffers.store()
         if self.on:                                          # the process reads it when it starts
             self.stop()
             self.start()
@@ -165,16 +164,11 @@ class ComputerCard(Card):
         self.slider.setValue(sound.volume)
         self.slider.valueChanged.connect(sound.set_volume)
         sound.volumeChanged.connect(lambda: self.slider.setValue(sound.volume))
-        self.shortest = Switch()
-        self.shortest.setAccessibleName(tr("Shortest delay"))
-        self.shortest.setToolTip(tr("About 3 ms less delay. If the sound crackles, switch it off"))
-        self.shortest.setChecked(sound.shortest)
-        self.shortest.clicked.connect(sound.set_shortest)
-        row.addWidget(label(tr("Shortest delay"), role="small", wrap=False))
-        row.addWidget(self.shortest)
         row.addWidget(label(tr("Volume"), role="small", wrap=False))
         row.addWidget(self.slider)
         self.body.addLayout(row)
+        self.buffers = BuffersView(sound)
+        self.body.addWidget(self.buffers)
         self.setEnabled(sound.POSSIBLE)
         sound.changed.connect(self.show_state)
         self.show_state()

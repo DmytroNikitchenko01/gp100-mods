@@ -37,6 +37,9 @@ TAPS, PHASES = 32, 512
 SPARE = 128                     # frames that shall be left in the output when it is at its emptiest ...
 SPARE_STEP, SPARE_MAX = 32, 1024                                      # ... and more after every gap
 SHORTEST = (32, 48)             # PERIOD and SPARE with --shortest: less than the 3.5 ms Linux is late with USB now and then
+BUFFERS = (16, 32, 64, 128, 256, 512, 1024)                          # what can be chosen by hand for PERIOD ...
+RESERVES = (32, 48, 64, 96, 128, 192, 256, 384, 512)                 # ... and for SPARE
+NODE = "gp100-listen"           # its name in PipeWire
 CALM, CALM_MAX = 10.0, 640.0    # seconds without a gap before it tries with less again: longer every time that was too early
 WINDOW = 64                     # blocks over which the emptiest moment is looked for (46 ms)
 MAX_DRIFT = 0.004               # how much faster or slower it plays to correct the buffer: 7 cents, and only for a moment
@@ -94,8 +97,9 @@ class Resampler:
 class Pace:
     """Keeps the output's emptiest moment at `spare` frames: the only place where a longer or shorter delay is decided."""
 
-    def __init__(self, spare: int = 0):
+    def __init__(self, spare: int = 0, fixed: bool = False):
         self.least = self.spare = spare or SPARE
+        self.fixed = fixed                                            # chosen by hand: gaps are counted, but do not change it
         self.step = 1.0
         self._calm, self._quiet, self._tried = CALM, 0.0, False       # wait so long; so long without a gap; lowered since the last one
         self._drift, self._low, self._seen = 0.0, None, 0
@@ -131,7 +135,8 @@ class Pace:
         if self._tried:                                               # the smaller reserve was not enough: try again later
             self._calm = min(CALM_MAX, self._calm * 2)
         self._quiet, self._tried = 0.0, False
-        self.spare = min(SPARE_MAX, self.spare + SPARE_STEP)
+        if not self.fixed:
+            self.spare = min(SPARE_MAX, self.spare + SPARE_STEP)
         self._low, self._seen = None, 0
 
 
@@ -301,7 +306,7 @@ def explain(error: OSError, name: str) -> str:
 
 
 def listen(capture: str, playback: str, volume: list, say, stop: threading.Event, period: int = PERIOD, tap=None, sides=None,
-           spare: int = 0):
+           spare: int = 0, fixed: bool = False):
     source = Pcm(capture, CAPTURE_STREAM, (S32, S16), BLOCK, 32 * BLOCK)
     try:
         sink = Pcm(playback, PLAYBACK_STREAM, (FLOAT,), period, QUEUE, nonblock=True)
@@ -312,7 +317,7 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
         raw = np.zeros((BLOCK, CHANNELS), np.int32 if source.format == S32 else np.int16)
         scale = np.float32(1 / 2 ** (31 if source.format == S32 else 15))
         ramp = (np.arange(1, 4 * BLOCK + 1, dtype=np.float32) / BLOCK).clip(0, 1)[:, None]
-        resampler, pace = Resampler(), Pace(spare)
+        resampler, pace = Resampler(), Pace(spare, fixed)
         gain, gaps, peak, told = 0.0, 0, 0.0, time.monotonic()
         start = 2 * sink.period + 2 * BLOCK
         sink.begin(pace.spare + start)
@@ -348,7 +353,7 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
             late, before = max(late, now - before), now
             if now - told >= 0.5:
                 say(playing=True, delay_ms=round((sink.delay() + BLOCK + TAPS // 2) / RATE * 1000, 1), peak=round(peak, 4), gaps=gaps,
-                    spare=pace.spare, drift_ppm=round((pace.step - 1) * 1e6), late_ms=round(late * 1000, 1))
+                    block=BLOCK, spare=pace.spare, least=pace.least, drift_ppm=round((pace.step - 1) * 1e6), late_ms=round(late * 1000, 1))
                 told, peak, late = now, 0.0, 0.0
     finally:
         source.close()
@@ -360,12 +365,15 @@ def main(argv=None) -> int:
     ap.add_argument("--volume", type=float, default=1.0)
     ap.add_argument("--period", type=int, help="frames the output takes at a time")
     ap.add_argument("--shortest", action="store_true", help="3 ms less delay; a busy computer can make gaps")
+    ap.add_argument("--buffer", type=int, choices=BUFFERS, help="by hand: the system's buffer for all programs while this one plays")
+    ap.add_argument("--reserve", type=int, choices=RESERVES, help="by hand: frames kept in reserve, also after gaps")
     ap.add_argument("--sides", choices=SIDES, default="both")
     ap.add_argument("--tap", help=argparse.SUPPRESS)
     ap.add_argument("--from", dest="capture", default=PEDAL, help=argparse.SUPPRESS)
     ap.add_argument("--to", dest="playback", default="default", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     period, spare = SHORTEST if a.shortest else (PERIOD, SPARE)
+    period, spare = a.buffer or a.period or period, a.reserve or spare
     volume, sides, stop = [max(0.0, min(1.0, a.volume))], [a.sides], threading.Event()
 
     def say(**line):
@@ -389,7 +397,8 @@ def main(argv=None) -> int:
     if not sys.platform.startswith("linux"):
         say(error="This works on Linux only so far.")
         return 2
-    os.environ.setdefault("PIPEWIRE_ALSA", '{ application.name = "GP-100" node.name = "gp100-listen" media.name = "Guitar" }')
+    os.environ.setdefault("PIPEWIRE_ALSA", '{ application.name = "GP-100" node.name = "%s" media.name = "Guitar"%s }'
+                          % (NODE, f" node.force-quantum = {a.buffer}" if a.buffer else ""))
     threading.Thread(target=commands, daemon=True).start()
     if not realtime():
         try:
@@ -401,7 +410,7 @@ def main(argv=None) -> int:
     try:
         if a.playback == "default" and plays_on_the_pedal():
             raise SoundError("The computer's own sound goes to the pedal. Choose other headphones or speakers in the sound settings first.")
-        listen(a.capture, a.playback, volume, say, stop, a.period or period, Tap(a.tap) if a.tap else None, sides, spare)
+        listen(a.capture, a.playback, volume, say, stop, period, Tap(a.tap) if a.tap else None, sides, spare, bool(a.reserve))
     except SoundError as e:
         say(error=str(e))
         return 1

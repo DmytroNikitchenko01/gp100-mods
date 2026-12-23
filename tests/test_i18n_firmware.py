@@ -13,7 +13,7 @@ SRC = Path(i18n.__file__).parent
 RU = i18n.DIR / "ru"
 TOOLS = SRC.parents[1] / "firmware" / "opengp100" / "sources" / "tools"
 FILES = [SRC / f"{name}.py" for name in (
-    "app/pages", "app/update_page", "app/outputs_dialog", "app/settings_dialog", "app/computer_sound", "app/screen_theme_card",
+    "app/pages", "app/update_page", "app/outputs_dialog", "app/settings_dialog", "app/computer_sound", "app/sound_buffers", "app/screen_theme_card",
     "app/widgets", "app/errors", "app/workers", "pedal/__init__", "pedal/official_transfer", "pedal/portable", "update_file", "valeton",
     "features", "frmw", "bundle", "presets", "drums", "screen_themes", "cab/convert", "nam/convert", "bootanim/encode", "bootanim/format")]
 if (RU / "studio.json").exists():                            # main.py's texts about the other pages are in there

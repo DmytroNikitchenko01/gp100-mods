@@ -17,6 +17,19 @@ again. A wireless headset adds its own delay on top, which no program can see. W
 The app's own exercises, tuner and tabs listen at the same time. Otherwise the pedal's sound card can be used by one program at a time, so close an amp program or recorder first. On Windows the system can do the
 same: Sound settings > More sound settings > Recording > the pedal > Properties > Listen to this device (not tried with the pedal).
 
+### The buffers
+
+The window shows them as a bar, every part as long as the time it takes: the pieces that come from the pedal, the app's **reserve**, the
+**system buffer** (PipeWire's *quantum*, asked every 3 seconds), and what the sound system and the output add. **Buffers** chooses:
+
+* **Automatic:** the app asks for 64 and keeps 128 in reserve, more after a gap, and goes back by itself. If the system or another program wants
+  a smaller system buffer, that one holds.
+* **Shortest delay:** 32 and 48.
+* **By hand:** what you choose stays, also after gaps. The system buffer then holds for all programs while the guitar plays here, and goes back
+  to what it was when you switch the sound off.
+
+The system buffer and the reserve add up. The first is shared by all programs, the second is only the app's.
+
 ### While other music plays
 
 PipeWire opens the headphones with periods of 512 frames when a music player starts first, and keeps one more in reserve. With WirePlumber 0.4
