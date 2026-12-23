@@ -34,6 +34,10 @@ typedef struct gp100_audio_load
 void GP100_AudioTransportGetLoad(gp100_audio_load_t *load);
 void GP100_AudioTransportResetPeak(void);
 
+/* Main loop, before work with interrupts off: when the chain takes more than half of a block, returns right after the
+ * next block, which leaves the most time until the one after it. Returns at once otherwise. */
+void GP100_AudioTransportWaitForSlack(void);
+
 bool GP100_AudioTransportStart(void);
 void GP100_AudioTransportStop(void);
 bool GP100_AudioTransportIsRunning(void);

@@ -691,10 +691,15 @@ static void GP100_AudioBindingProcess(
     const bool effectsActive = s_engine.transition.mode == GP100_AUDIO_MODE_EFFECTS;
     size_t clipped = 0u;
     size_t frame;
+    /* The dry guitar goes to the computer as soon as it is there, not when the effects are done. */
+    const bool captureDryOnly = s_usbRecordLeft == GP100_USB_RECORD_SOURCE_DRY &&
+        s_usbRecordRight == GP100_USB_RECORD_SOURCE_DRY;
     bool usbDryReady;
     bool captureStreaming;
+    bool captureWritten;
 
     (void)userData;
+    GP100_USB_AudioBlockStart(captureDryOnly);
     if (!gp100_audio_pcm24_to_float(
             input, s_interleaved, GP100_AUDIO_BLOCK_SAMPLES))
     {
@@ -770,10 +775,12 @@ static void GP100_AudioBindingProcess(
         ++s_status.processing_errors;
         return;
     }
-    /* Read once: the capture block is built from this dry signal at the end of the callback. */
+    /* Read once: with a processed side the capture block is built from this dry signal at the end of the callback. */
     captureStreaming = GP100_USB_CaptureStreaming();
     usbDryReady = !captureStreaming || gp100_audio_float_to_pcm24(
         s_interleaved, s_usbDryPcm, GP100_AUDIO_BLOCK_SAMPLES, NULL);
+    captureWritten = captureStreaming && captureDryOnly && usbDryReady &&
+        GP100_USB_CaptureWrite(s_usbDryPcm, GP100_AUDIO_BLOCK_FRAMES);
     if (looperWetReady)
     {
         GP100_AudioBindingAddPcm(s_interleaved, s_looperWetPcm);
@@ -824,8 +831,8 @@ static void GP100_AudioBindingProcess(
             }
         }
     }
-    if (result != GP100_AUDIO_BLOCK_INVALID && usbDryReady &&
-        GP100_AudioBindingWriteUsbCapture(looperWetReady, captureStreaming))
+    if (captureWritten || (result != GP100_AUDIO_BLOCK_INVALID && usbDryReady &&
+        GP100_AudioBindingWriteUsbCapture(looperWetReady, captureStreaming)))
     {
         ++s_status.usb_capture_blocks;
     }
@@ -1022,6 +1029,7 @@ static bool GP100_AudioBindingSyncRuntime(
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &drumFromPatch);
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_LOOPER_DRUMS_OUT, &drumsOut);
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_COUNT_IN, &drumCountIn);
+    GP100_AudioTransportWaitForSlack();
     interruptMask = DisableGlobalIRQ();
     s_rhythmSettings = runtime->rhythm;
     int16_t globalTempo = 0;

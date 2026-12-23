@@ -37,86 +37,86 @@ static int test_publish(void)
     return 0;
 }
 
-static int test_startup_and_interpolation(void)
+/* Silence until a block finds the target in the buffer, then the frames as the computer sent them. */
+static int test_reader(void)
 {
     gp100_usb_playback_ring_t playback;
-    int32_t output[4] = {1, 2, 3, 4};
+    int32_t output[128];
 
     gp100_usb_playback_reset(&playback);
-    playback.write_index = 192u;
-    if (gp100_usb_playback_read(&playback, output, 2u) !=
-            GP100_USB_PLAYBACK_READ_BUFFERING ||
-        !playback.started || output[0] != 0 || output[3] != 0) {
+    for (size_t i = 0u; i < GP100_USB_PLAYBACK_RING_FRAMES; ++i) {
+        playback.left[i] = (int32_t)i + 1;
+        playback.right[i] = -(int32_t)i - 1;
+    }
+    playback.write_index = GP100_USB_PLAYBACK_TARGET_FRAMES - 1u;
+    output[0] = 1;
+    if (gp100_usb_playback_read(&playback, output, 64u) != GP100_USB_PLAYBACK_READ_BUFFERING ||
+        playback.started || output[0] != 0 || playback.read_index != 0u) {
         return 1;
     }
-
-    playback.left[319] = 640;
-    playback.right[319] = -640;
-    playback.left[0] = 1280;
-    playback.right[0] = -1280;
-    if (gp100_usb_playback_read(&playback, output, 2u) !=
-            GP100_USB_PLAYBACK_READ_AUDIO ||
-        output[0] != 640 || output[1] != -640 ||
-        output[2] != 1270 || output[3] != -1270 ||
-        playback.read_index != 1u || playback.phase != 62u) {
-        return 2;
+    playback.write_index = GP100_USB_PLAYBACK_TARGET_FRAMES + 30u;
+    if (gp100_usb_playback_read(&playback, output, 64u) != GP100_USB_PLAYBACK_READ_AUDIO ||
+        !playback.started || output[0] != 31 || output[1] != -31 || output[126] != 94 || playback.read_index != 94u) {
+        return 2;       /* the start drops what is over the target */
+    }
+    if (gp100_usb_playback_read(&playback, output, 64u) != GP100_USB_PLAYBACK_READ_BUFFERING ||
+        playback.started || playback.restarts != 1u || output[0] != 0) {
+        return 3;       /* dry: start again */
+    }
+    /* ... with more in the buffer each time, up to the limit. */
+    for (size_t target = 98u, dry = 0u; dry < 10u; ++dry) {
+        playback.read_index = 0u;
+        playback.write_index = target - 1u;
+        if (playback.target != target ||
+            gp100_usb_playback_read(&playback, output, 64u) != GP100_USB_PLAYBACK_READ_BUFFERING) {
+            return 4;
+        }
+        playback.write_index = target;
+        if (gp100_usb_playback_read(&playback, output, 64u) != GP100_USB_PLAYBACK_READ_AUDIO) {
+            return 5;
+        }
+        playback.write_index = playback.read_index;
+        (void)gp100_usb_playback_read(&playback, output, 64u);
+        target = target + 22u < 208u ? target + 22u : 208u;
+    }
+    gp100_usb_playback_clear_buffer(&playback);                 /* a new stream: from the smallest again */
+    if (playback.target != GP100_USB_PLAYBACK_TARGET_FRAMES) {
+        return 6;
     }
     return 0;
 }
 
-static int test_occupancy_phase_steps(void)
+/* Too little in the buffer asks the computer for more, too much for less. */
+static int test_steering_and_overrun(void)
 {
-    gp100_usb_playback_ring_t playback;
-    int32_t output[2];
+    static gp100_usb_playback_ring_t playback;
+    static const int32_t silence[96];
+    int32_t output[128];
 
     gp100_usb_playback_reset(&playback);
     playback.started = true;
-    playback.write_index = 193u;
-    if (gp100_usb_playback_read(&playback, output, 1u) !=
-            GP100_USB_PLAYBACK_READ_AUDIO ||
-        playback.read_index != 1u || playback.phase != 0u) {
+    for (unsigned block = 0u; block < 500u; ++block) {
+        playback.read_index = 0u;
+        playback.write_index = GP100_USB_PLAYBACK_TARGET_FRAMES - 4u;
+        (void)gp100_usb_playback_read(&playback, output, 64u);
+    }
+    if (playback.rate.step <= GP100_USB_RATE_NOMINAL_Q16) {
         return 1;
     }
-
-    playback.read_index = 0u;
-    playback.write_index = 256u;
-    playback.phase = 63u;
-    if (gp100_usb_playback_read(&playback, output, 1u) !=
-            GP100_USB_PLAYBACK_READ_AUDIO ||
-        playback.read_index != 2u || playback.phase != 0u) {
+    for (unsigned block = 0u; block < 500u; ++block) {
+        playback.read_index = 0u;
+        playback.write_index = GP100_USB_PLAYBACK_TARGET_FRAMES + 4u;
+        (void)gp100_usb_playback_read(&playback, output, 64u);
+    }
+    if (playback.rate.step >= GP100_USB_RATE_NOMINAL_Q16) {
         return 2;
     }
-    return 0;
-}
-
-static int test_occupancy_phase_boundaries(void)
-{
-    static const struct {
-        size_t occupancy;
-        size_t expected_index;
-        uint16_t expected_phase;
-    } cases[] = {
-        {192u, 0u, 63u},
-        {193u, 1u, 0u},
-        {255u, 1u, 0u},
-        {256u, 1u, 1u}
-    };
-    gp100_usb_playback_ring_t playback;
-    int32_t output[2];
-    size_t index;
-
-    for (index = 0u; index < sizeof(cases) / sizeof(cases[0]); ++index) {
-        gp100_usb_playback_reset(&playback);
-        playback.started = true;
-        playback.write_index = cases[index].occupancy;
-        if (gp100_usb_playback_read(&playback, output, 1u) !=
-                GP100_USB_PLAYBACK_READ_AUDIO ||
-            playback.read_index != cases[index].expected_index ||
-            playback.phase != cases[index].expected_phase) {
-            return (int)index + 1;
+    for (unsigned packet = 0u; packet < 8u; ++packet) {         /* nobody reads: old sound does not stay behind */
+        if (!gp100_usb_playback_publish(&playback, silence, 48u, 0)) {
+            return 3;
         }
     }
-    return 0;
+    return !playback.started && playback.restarts == 1u && playback.rate.step == GP100_USB_RATE_NOMINAL_Q16 ? 0 : 4;
 }
 
 static int test_clear_live_buffer(void)
@@ -131,11 +131,12 @@ static int test_clear_live_buffer(void)
     playback.right[319] = -1;
     playback.write_index = 23u;
     playback.read_index = 5u;
-    playback.phase = 12u;
+    playback.rate.step = 5u;
+    playback.restarts = 3u;
     playback.started = true;
     gp100_usb_playback_clear_buffer(&playback);
     if (playback.write_index != 0u || playback.read_index != 0u ||
-        playback.phase != 0u || playback.started ||
+        playback.rate.step != GP100_USB_RATE_NOMINAL_Q16 || playback.started || playback.restarts != 3u ||
         playback.current_gain != 0.5f) {
         return 1;
     }
@@ -170,7 +171,7 @@ static int test_validation(void)
             GP100_USB_PLAYBACK_READ_ERROR) {
         return 1;
     }
-    playback.phase = 64u;
+    playback.read_index = GP100_USB_PLAYBACK_RING_FRAMES;
     if (gp100_usb_playback_read(&playback, output, 1u) !=
             GP100_USB_PLAYBACK_READ_ERROR) {
         return 2;
@@ -185,25 +186,20 @@ int main(void)
         fprintf(stderr, "publish test failed: %d\n", result);
         return 10 + result;
     }
-    result = test_startup_and_interpolation();
+    result = test_reader();
     if (result != 0) {
-        fprintf(stderr, "startup/interpolation test failed: %d\n", result);
+        fprintf(stderr, "reader test failed: %d\n", result);
         return 20 + result;
     }
-    result = test_occupancy_phase_steps();
+    result = test_steering_and_overrun();
     if (result != 0) {
-        fprintf(stderr, "phase-step test failed: %d\n", result);
+        fprintf(stderr, "steering test failed: %d\n", result);
         return 30 + result;
     }
     result = test_validation();
     if (result != 0) {
         fprintf(stderr, "validation test failed: %d\n", result);
         return 40 + result;
-    }
-    result = test_occupancy_phase_boundaries();
-    if (result != 0) {
-        fprintf(stderr, "phase-boundary test failed: %d\n", result);
-        return 50 + result;
     }
     result = test_clear_live_buffer();
     if (result != 0) {
