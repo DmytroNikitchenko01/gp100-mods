@@ -5,7 +5,7 @@
       "label": "OpenGP100",
       "version": "0.5.4",
       "file": "opengp100-0.5.4.sec0",
-      "sha256": "4a4cd10ea6199ca7713f8ca037be414dd61ca6f9705c1bf2824d7e13e06e06dd",
+      "sha256": "cc242bf3d38684a54f7e977de4c8eae01e0c74f21fda4d361bf86652d5d9c7fb",
       "notes": "Global BPM: one tempo for every patch, saved, with G BPM shown on Play, Drums and Looper. New effects: Psyche delay, C-Wah2 (wah) and Rotary (rotating speaker). [fx-builder experiment, not a release]",
       "features": [],
       "fills": [

@@ -62,6 +62,9 @@ bool gp100_patch_editor_hint_swap(gp100_patch_editor_t *editor, gp100_ui_mode_t 
 const char *gp100_patch_editor_mode_label(const gp100_patch_editor_t *editor, gp100_ui_mode_t mode);
 uint16_t gp100_patch_editor_accent(const gp100_patch_editor_t *editor, gp100_ui_mode_t mode);
 
+/* The Signal Chain menu for the selected effect, opened by holding EDIT. */
+void gp100_patch_editor_open_menu(gp100_patch_editor_t *editor);
+
 gp100_edit_event_result_t gp100_patch_editor_handle(
     gp100_patch_editor_t *editor, gp100_ui_mode_t mode,
     gp100_preset_record_t *preset, const gp100_settings_record_t *settings,

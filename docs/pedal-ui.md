@@ -41,7 +41,7 @@ Hold PARA in Edit. Turn PARA to a slot.
 * **Q1** sets the footswitch, **Q3** moves the effect.
 * **EDIT** opens a menu: Insert before, Remove, Assign EXP, Clear preset.
 * After Remove or Clear preset, turn **Q2** to undo.
-* **GLOBAL > Editing > Remove** set to Hold lets you remove an effect by holding EDIT.
+* Holding **EDIT** opens the same menu from Edit and the effect list too.
 
 ## Looper and drums
 

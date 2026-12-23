@@ -208,6 +208,12 @@ bool gp100_ui_runtime_handle_event(
         *updates = next_updates;
         return true;
     }
+    /* Holding EDIT in Edit opens the Signal Chain menu: see below, after the mode change. */
+    gp100_ui_control_event_t control;
+    const gp100_ui_mode_t from = runtime->mode;
+    const bool edit_held = gp100_decode_ui_control_event(event, &control) &&
+        control.kind == GP100_UI_CONTROL_BUTTON && control.control == GP100_BUTTON_EDIT &&
+        control.action == GP100_BUTTON_HOLD;
     switch (runtime->mode) {
     case GP100_UI_MODE_PLAY: {
         gp100_play_event_result_t result = gp100_play_handle_event(
@@ -398,6 +404,9 @@ bool gp100_ui_runtime_handle_event(
     if (!enter_mode(
             runtime, next_mode, preset, settings, &next_updates)) {
         return false;
+    }
+    if (edit_held && from == GP100_UI_MODE_EDIT && runtime->mode == GP100_UI_MODE_CONSTRUCT) {
+        gp100_patch_editor_open_menu(&runtime->patch_editor);
     }
     /* The drums follow the loop's REC / STOP / PLAY / CLEAR, wherever the event came from
      * (the app also sends a tick when the loop changes state on its own). */

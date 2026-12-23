@@ -428,14 +428,12 @@ bool gp100_global_adjust_panel_setting(
             settings, GP100_SETTINGS_FOOTSWITCH_MODE, increase);
         break;
     case GP100_GLOBAL_EDITING:
-        if (page_index != 0u || (control != 1u && control != 2u)) {
+        if (page_index != 0u || control != 1u) {
             return false;
         }
-        /* Quick 2: Hold EDIT removes. Quick 3: unsaved-changes warning (stored inverted so
-         * that 0, the value of every existing record, means the warning is on). */
-        adjusted = control == 1u
-            ? set_boolean_setting(settings, GP100_SETTINGS_QUICK_REMOVE, increase)
-            : set_boolean_setting(settings, GP100_SETTINGS_UNSAVED_WARNING_OFF, !increase);
+        /* Quick 2: unsaved-changes warning (stored inverted so that 0, the value of every
+         * existing record, means the warning is on). */
+        adjusted = set_boolean_setting(settings, GP100_SETTINGS_UNSAVED_WARNING_OFF, !increase);
         break;
     default:
         return false;
@@ -1334,12 +1332,8 @@ bool gp100_global_screen_snapshot_from_settings(
         (void)copy_text(next.detail, sizeof(next.detail), "Enter Setting");
         break;
     case GP100_GLOBAL_EDITING:
-        if (!read_setting(settings, GP100_SETTINGS_QUICK_REMOVE, &value) ||
-            !set_control(&next.controls[1], "Remove",
-                         value == 1 ? "Hold" : "Menu",
-                         (float)value, 0.0f, 1.0f)) return false;
         if (!read_setting(settings, GP100_SETTINGS_UNSAVED_WARNING_OFF, &value) ||
-            !set_control(&next.controls[2], "Unsaved",
+            !set_control(&next.controls[1], "Unsaved",
                          value == 1 ? "NO WARN" : "WARN",
                          value == 1 ? 0.0f : 1.0f, 0.0f, 1.0f)) return false;
         break;
