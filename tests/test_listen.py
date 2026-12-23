@@ -1,4 +1,5 @@
 """The pedal's sound on the computer: the loop between two sound cards that do not run equally fast, and the switch in the app."""
+import socket
 import sys
 import threading
 import time
@@ -175,6 +176,7 @@ def test_an_update_of_the_pedal_stops_it(qapp):                                 
     page.shutdown()
 
 
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="listening to the pedal is for Linux only")
 def test_what_is_recorded_is_handed_on_and_one_side_can_play_in_both_ears(monkeypatch, tmp_path):
     from gp100mods.music import audio
     path, got = str(tmp_path / "tap"), []

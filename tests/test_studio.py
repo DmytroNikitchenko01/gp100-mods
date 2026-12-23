@@ -258,12 +258,12 @@ def test_older_firmware_is_shown_but_not_changed(studio):
 # ---- tabs
 def test_the_song_library_keeps_copies(studio, tmp_path):
     from gp100mods.app.tabs_page import Songs
-    f = tmp_path / "Мой риф?.atex"
+    f = tmp_path / "Мой риф!.atex"
     f.write_text('\\title "x" . 3.3')
     songs = Songs(studio.directory)
     id_ = songs.add(f)
     f.unlink()
-    assert songs.add(songs.path(id_)) == id_ and Songs(studio.directory).all[id_]["title"] == "Мой риф?"
+    assert songs.add(songs.path(id_)) == id_ and Songs(studio.directory).all[id_]["title"] == "Мой риф!"
     songs.remove(id_)
     assert Songs(studio.directory).all == {} and not list((studio.directory / "songs").glob("*.atex"))
 

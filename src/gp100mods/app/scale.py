@@ -4,6 +4,7 @@ tried first, and when the screen asks for another one the program starts itself 
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 
 from .widgets import app_settings
@@ -31,6 +32,19 @@ def before() -> bool:
     return True
 
 
+def start_again(args: list):
+    """This program anew, in place of this one."""
+    if getattr(sys, "frozen", False) and sys.platform != "win32":           # the package has put its own libraries first; it does so again
+        before = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        os.environ.pop("LD_LIBRARY_PATH", None)
+        if before:
+            os.environ["LD_LIBRARY_PATH"] = before
+    if sys.platform == "win32":                                             # execv takes a path with a space apart there
+        subprocess.Popen(args)
+        os._exit(0)
+    os.execv(sys.executable, args)
+
+
 def after(app):
     """With QApplication: was the factor right for the screen where the window will open? If not, start again (once)."""
     used = round(float(os.environ.pop(VARIABLE, "1")) * 100)                # programs that this one starts must not get it
@@ -44,4 +58,4 @@ def after(app):
     s.sync()
     os.environ[VARIABLE], os.environ[AGAIN] = str(right / 100), "1"
     args = [sys.executable, *sys.argv[1:]] if getattr(sys, "frozen", False) else [sys.executable, *sys.orig_argv[1:]]
-    os.execv(sys.executable, args)
+    start_again(args)

@@ -22,7 +22,7 @@ def test_the_factor_is_tried_and_not_handed_to_other_programs(monkeypatch):
     monkeypatch.delenv(scale.AGAIN, raising=False)
     scale.app_settings().remove(scale.LAST)
     started = []
-    monkeypatch.setattr(os, "execv", lambda *a: started.append((os.environ.get(scale.VARIABLE), os.environ.get(scale.AGAIN))))
+    monkeypatch.setattr(scale, "start_again", lambda *a: started.append((os.environ.get(scale.VARIABLE), os.environ.get(scale.AGAIN))))
     screen = lambda w, h: N(primaryScreen=lambda: N(availableGeometry=lambda: QRect(0, 0, w, h)))
     assert scale.before() and os.environ[scale.VARIABLE] == "1.0"
     scale.after(screen(1920, 1200))
