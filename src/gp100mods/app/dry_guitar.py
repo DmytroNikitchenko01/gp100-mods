@@ -48,21 +48,22 @@ class DryGuitar(QObject):
     def __init__(self, studio, connector=real_connector):
         super().__init__(studio)
         self.studio, self.connector = studio, connector
-        self.thread, self.done, self.number = None, None, 0
+        self.thread, self.done, self.number, self.before = None, None, 0, None      # before: the last thread, perhaps still giving back
         self.ready.connect(self._ready)
         self.then = None
 
     def borrow(self, then):
         """`then(side, shift)` is called in the window's thread, after a moment, also if there is no pedal."""
-        self.release(wait=1.5)
+        self.release()
         self.number, self.then, self.done = self.number + 1, then, threading.Event()
-        self.thread = threading.Thread(target=self._run, args=(self.number, self.done), daemon=True)
+        self.thread = threading.Thread(target=self._run, args=(self.number, self.done, self.before), daemon=True)
         self.thread.start()
 
     def release(self, wait: float = 0):
         self.then = None
         thread, self.thread = self.thread, None
         if thread is not None:
+            self.before = thread
             self.done.set()
             self.studio.set_dry(None)
             if wait:
@@ -74,7 +75,9 @@ class DryGuitar(QObject):
             self.studio.set_dry(side)
             then(side, shift)
 
-    def _run(self, number, done):
+    def _run(self, number, done, before):
+        if before is not None:
+            before.join()                                     # else it would give back the side that is borrowed here
         client = close = None
         side, shift = None, 0
         try:

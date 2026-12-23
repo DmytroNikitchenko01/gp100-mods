@@ -488,12 +488,23 @@ class Quiz(QObject):
             pool += random.sample(page.steps, len(page.steps))
         self.questions, self.at = pool[:QUESTIONS], -1
         self.right, self.times, self.slips, self.steady, self.last = 0, [], False, 0, None
-        self.waiting = False
+        self.waiting, self.begun, self.shift = False, False, 0          # shift: semitones a Pitch Shifter adds to what is heard
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.next)
 
     def begin(self):
+        if self.studio.ear is None:
+            self._go(None, 0)
+        else:
+            self.page.ask.setText("")
+            self.page.note.setText(tr("Asking the pedal for the dry guitar…"))
+            self.studio.ear.borrow(self._go)
+
+    def _go(self, side, shift):
+        if self.page.quiz is not self:
+            return
+        self.begun, self.shift = True, shift if side is None else 0
         self.studio.heard.connect(self.heard)
         self.studio.listen(self)
         self.studio.listeningChanged.connect(self._lost)
@@ -520,12 +531,13 @@ class Quiz(QObject):
         if not self.waiting or not h.midi:
             self.steady = 0
             return
-        self.steady = self.steady + 1 if h.note == self.last else 1
-        self.last = h.note
+        played = h.note - self.shift
+        self.steady = self.steady + 1 if played == self.last else 1
+        self.last = played
         if self.steady < 5:
             return
         string, note = self.questions[self.at]
-        if h.note % 12 != note or string is not None and string not in [s for s, _ in self.studio.instrument.places(h.note)]:
+        if played % 12 != note or string is not None and string not in [s for s, _ in self.studio.instrument.places(played)]:
             if time.monotonic() - self.since > .8:                # the note before may still ring
                 self.slips = True
             return
@@ -551,9 +563,12 @@ class Quiz(QObject):
             return
         self.timer.stop()
         self.waiting = False
-        self.studio.heard.disconnect(self.heard)
-        self.studio.listeningChanged.disconnect(self._lost)
-        self.studio.release(self)
+        if self.begun:
+            self.studio.heard.disconnect(self.heard)
+            self.studio.listeningChanged.disconnect(self._lost)
+            self.studio.release(self)
+        if self.studio.ear is not None:
+            self.studio.ear.release()
         self.page.quiz_over(self.right, len(self.times), sum(self.times) / max(1, len(self.times)))
         self.deleteLater()
 
