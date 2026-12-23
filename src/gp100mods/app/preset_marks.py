@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 
-from gp100mods.editor.model import is_empty_name
+from gp100mods.editor.model import EMPTY_NAME, is_empty_name
 
 from .widgets import app_settings
 
 KEY = "editor/preset_marks"
+NAMELESS = "editor/nameless"
 TAG_LENGTH = 20
 
 
@@ -83,3 +84,28 @@ class PresetMarks:
                 kept[slot] = {**m, "name": names[slot]}
         self.slots = kept
         self._store()
+
+
+class Nameless:
+    """Slots that are called "Empty" and hold effects all the same. The pedal gives every new preset that name and tells effects only of the
+    preset that plays, so the app remembers what it has seen there."""
+
+    def __init__(self):
+        try:
+            self.slots = {int(s) for s in json.loads(app_settings().value(NAMELESS, "[]", str))}
+        except (ValueError, TypeError):
+            self.slots = set()
+
+    def __contains__(self, slot):
+        return slot in self.slots
+
+    def note(self, slot, used: bool):
+        if used != (slot in self.slots):
+            (self.slots.add if used else self.slots.discard)(slot)
+            app_settings().setValue(NAMELESS, json.dumps(sorted(self.slots)))
+
+    def follow(self, names):
+        """A slot that has a name now, or nothing stored, needs no note."""
+        for slot in list(self.slots):
+            if slot >= len(names) or names[slot] != EMPTY_NAME:
+                self.note(slot, False)

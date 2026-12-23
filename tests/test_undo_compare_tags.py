@@ -5,11 +5,12 @@ import pytest
 
 pytest.importorskip("PySide6")
 from PySide6.QtCore import QMetaObject, Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QMenu  # noqa: E402
 
 from fake_og import make_record  # noqa: E402
-from gp100mods.app.preset_marks import PresetMarks, clean_tag  # noqa: E402
+from gp100mods.app.preset_marks import Nameless, PresetMarks, clean_tag  # noqa: E402
 from gp100mods.editor import model, protocol as P  # noqa: E402
 from gp100mods.editor.history import History, key  # noqa: E402
 from test_editor_gui import qapp, value, wait_for  # noqa: E402,F401
@@ -294,3 +295,31 @@ def test_marks_follow_their_preset(page):                                       
     again = PresetMarks()                                    # as after a restart
     assert not again.star(1) and again.tags(2) == ["clean"] and again.all_tags() == ["clean"] and not again.tags(0)
     assert clean_tag("  #Lead, ") == "lead" and clean_tag(" , ") == ""
+
+
+# ---------------------------------------------------------------- presets the pedal calls "Empty" that are not
+def test_a_preset_without_a_name_is_not_shown_as_empty(page, qapp):                                 # noqa: F811
+    from gp100mods.app.theme import C
+    fake, item = page.fake, lambda: page.preset_list.item(1)
+    amp = page.cat.effects(2)[0].id
+    fake.stored[1] = make_record("Empty", [(2, amp, True, {0: 50})])
+    fake.stored[2] = make_record("Empty", [])
+    page._refresh_current()
+    assert wait_for(lambda: page.names[1] == "Empty", qapp)
+    assert item().text().endswith("Empty")                                    # nobody has looked into it yet
+    for slot in (1, 2, 0):
+        fake.footswitch(slot)
+        page._refresh_current()
+        assert wait_for(lambda: page.position == slot, qapp)
+        settle(qapp, 30)
+    assert item().text().endswith("(no name)") and item().foreground().color().name() == QColor(C["text"]).name()
+    assert page.preset_list.item(2).text().endswith("Empty")
+    page.hide_empty.setChecked(True)
+    assert not page.preset_list.isRowHidden(1) and page.preset_list.isRowHidden(2)
+    page.hide_empty.setChecked(False)
+    assert 1 in Nameless()                                                    # also after the app was closed
+    menu = QMenu()
+    page._fill_preset_menu(menu, item())
+    assert next(a for a in menu.actions() if a.text().startswith("Delete")).isEnabled()
+    page._on_names(["WAH", "", "Empty"] + [""] * 96)
+    assert 1 not in Nameless() and item().text().endswith("Empty")

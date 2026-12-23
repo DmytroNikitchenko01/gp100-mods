@@ -28,7 +28,7 @@ from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainSc
                              KnobGrid, NoWheelComboBox, Tile, make_control, release_focus)
 from .editor_worker import NO_PEDAL, EditorWorker, real_connector
 from .power import PowerCard
-from .preset_marks import PresetMarks, clean_tag
+from .preset_marks import Nameless, PresetMarks, clean_tag
 from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog, SettingsDialog
 from .widgets import PEDAL_TEXT_HINT, Card, app_settings, ask_save_path, label, pedal_name_box
 
@@ -120,6 +120,7 @@ class EditorPage(QWidget):
         self.last_knob = None               # (block id, parameter index) of the last movement
         self.saved_key = None               # what that saved version is like
         self.reconnected = False            # the next patch is the first one of this connection
+        self.nameless = Nameless()
         self.labels = PresetMarks()         # favorites and tags
         self.only = None                    # the list shows only presets with this tag, or favorites (STAR)
         self.marks = set()                  # ids of the effects that are copied or removed together; empty = only the selected one
@@ -1011,6 +1012,7 @@ class EditorPage(QWidget):
     def _on_names(self, names):
         self.names = names
         self.labels.follow(names)
+        self.nameless.follow(names)
         self._fill_presets()
 
     def _on_failed(self, message):
@@ -1027,6 +1029,7 @@ class EditorPage(QWidget):
             then()
 
     def _on_saved_as(self, slot, name):
+        self.nameless.note(slot, name == model.EMPTY_NAME)
         self.labels.copied(self.position, slot, name)
         self._fill_presets()
         number = f"{slot + 1:02d}"
@@ -1034,6 +1037,9 @@ class EditorPage(QWidget):
                   if self.modified else tr("Saved a copy as \u201c{name}\u201d in slot {slot}.", name=name, slot=number))
 
     def _on_preset_deleted(self, slot, name):
+        self.nameless.note(slot, False)
+        self.labels.renamed(slot, "")
+        self._fill_presets()
         number = f"{slot + 1:02d}"
         self._say(tr("Deleted \u201c{name}\u201d. Slot {slot} is empty now.", name=name, slot=number) if name
                   else tr("Slot {slot} is empty now.", slot=number))
@@ -1053,6 +1059,7 @@ class EditorPage(QWidget):
                 self._fill_presets()
 
     def _fill_presets(self):
+        self._note_nameless()
         self.preset_list.blockSignals(True)
         if self.preset_list.count() != len(self.names):     # keep the items otherwise: a new list scrolls back to the top
             self.preset_list.clear()
@@ -1061,11 +1068,10 @@ class EditorPage(QWidget):
                 item.setData(Qt.UserRole, i)
                 self.preset_list.addItem(item)
         for i, n in enumerate(self.names):
-            name = self.patch.name if self.patch and i == self.position else n
-            empty = model.is_empty_name(name)
+            name, empty = self._preset_name(i), self._is_empty(i)
             tags = "" if empty else " ".join("#" + t for t in self.labels.tags(i))
             gap = f" {STAR} " if self.labels.star(i) and not empty else "    "
-            self.preset_list.item(i).setText(f"{i + 1:02d}{gap}{tr('Empty') if empty else name}")
+            self.preset_list.item(i).setText(f"{i + 1:02d}{gap}{tr('Empty') if empty else tr('(no name)') if model.is_empty_name(name) else name}")
             self.preset_list.item(i).setToolTip(tags)
             self.preset_list.item(i).setForeground(QColor(C["empty"] if empty else C["text"]))
         if 0 <= self.position < self.preset_list.count() and self.preset_list.currentRow() != self.position:
@@ -1088,7 +1094,7 @@ class EditorPage(QWidget):
             tags = " ".join("#" + t for t in self.labels.tags(i))
             text = f"{i + 1:02d} p{i + 1:02d} {name.lower()} {tags}"
             hidden = not self._wanted(i) or (not all(w in text for w in words) if words else
-                                             self.hide_empty.isChecked() and model.is_empty_name(name) and i != self.position)
+                                             self.hide_empty.isChecked() and self._is_empty(i) and i != self.position)
             if self.preset_list.isRowHidden(i) != hidden:
                 self.preset_list.setRowHidden(i, hidden)
 
@@ -1522,7 +1528,7 @@ class EditorPage(QWidget):
             if i != source:
                 slots.addItem(f"{i + 1:02d}    {n or tr('(no name)')}", i)
         # the first slot without a name after this one is a good default: it is most likely empty
-        empties = [r for r in range(slots.count()) if model.is_empty_name(names[slots.itemData(r)])]
+        empties = [r for r in range(slots.count()) if self._is_empty(slots.itemData(r))]
         later = [r for r in empties if slots.itemData(r) > source]
         if later or empties:
             slots.setCurrentIndex((later or empties)[0])
@@ -1568,13 +1574,23 @@ class EditorPage(QWidget):
             delete = menu.addAction(tr("Delete \u201c{name}\u201d\u2026", name=name) if name else
                                     tr("Delete preset {slot}\u2026", slot=f"{slot + 1:02d}"),
                                     lambda: self._delete_preset(slot))
-            used = not model.is_empty_name(name) or slot == self.position and (self.patch is None or bool(self.patch.blocks))
+            used = not self._is_empty(slot) or slot == self.position and self.patch is None
             delete.setEnabled(self.connected_ok and self.protocol >= self.DELETE_PROTOCOL and used)
             menu.addSeparator()
         menu.addActions(self.preset_list.actions())
 
     def _preset_name(self, slot) -> str:
         return self.patch.name if self.patch and slot == self.position else self.names[slot]
+
+    def _is_empty(self, slot) -> bool:
+        """Is nothing in this slot? The name alone does not say it: the pedal calls every new preset "Empty"."""
+        if self.patch and slot == self.position:
+            return model.is_empty_name(self.patch.name) and not self.patch.blocks
+        return model.is_empty_name(self.names[slot]) and slot not in self.nameless
+
+    def _note_nameless(self):
+        if self.patch and not self._has_changes():           # what is stored counts, not what is being tried
+            self.nameless.note(self.position, self.patch.name == model.EMPTY_NAME and bool(self.patch.blocks))
 
     def _delete_preset(self, slot):
         """Empty a slot of the pedal: effects, knobs, footswitches, expression pedal, name. Another preset that plays goes on playing."""
@@ -1944,7 +1960,7 @@ class EditorPage(QWidget):
         return self.only is None or (self.labels.star(slot) if self.only == STAR else self.only in self.labels.tags(slot))
 
     def _fill_mark_menu(self, menu, slot, name):
-        used = not model.is_empty_name(name)
+        used = not self._is_empty(slot)
         act = menu.addAction(tr("Favorite"), lambda: self._mark_preset(lambda: self.labels.set_star(slot, name, not self.labels.star(slot))))
         act.setCheckable(True)
         act.setChecked(self.labels.star(slot))
