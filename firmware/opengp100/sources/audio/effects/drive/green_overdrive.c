@@ -1,5 +1,7 @@
 #include "green_overdrive.h"
 
+#include "audio/dsp/knob_follow_internal.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -90,22 +92,20 @@ static green_coefficients_t low_pass(void)
 static float clipped_sample(gp100_green_overdrive_t *effect, float input)
 {
     float samples[4];
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float drive = effect->gain * 0.5f + 2.5f;
     float level = 0.42f - effect->gain * 0.13f;
     float output = 0.0f;
     size_t index;
     for (index = 0u; index < 4u; ++index) {
-        float x = effect->previous_clip_input + step * (float)index;
+        float x = effect->previous_clip_input + step * (float)(index + 1u);
         float y = (1.0f - expf(-fabsf(x) * drive)) * level;
         samples[index] = copysignf(y, x) * 0.988f + x * 0.012000024f;
     }
-    memmove(&effect->oversample_history[4], effect->oversample_history,
-            36u * sizeof(float));
-    for (index = 0u; index < 4u; ++index)
-        effect->oversample_history[index] = samples[3u - index];
+    const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
+    #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)
-        output += reconstruction_fir[index] * effect->oversample_history[index];
+        output += reconstruction_fir[index] * window[index];
     effect->previous_clip_input = input;
     return output;
 }
@@ -132,7 +132,7 @@ bool gp100_green_overdrive_process(
     gp100_green_overdrive_t *effect, uint8_t gain, uint8_t tone,
     uint8_t volume, float *audio, size_t frames, bool enabled)
 {
-    size_t frame;
+    size_t frame, start;
     float gain_value;
     if (effect == NULL || !effect->configured || !valid(gain, tone, volume) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u) return false;
@@ -143,30 +143,46 @@ bool gp100_green_overdrive_process(
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
     else if (effect->volume > effect->volume_target)
         effect->volume = fmaxf(effect->volume - 0.005f, effect->volume_target);
-    for (frame = 0u; frame < frames; ++frame) {
-        float input, output, dry;
-        size_t stage;
-        if (!enabled) continue;
+    const float tone_target = (float)tone * 0.01f;
+    if (!enabled) {
+        /* Off: the knobs sit at their targets, so switching on does not glide them in. */
         effect->gain = gain_value;
-        effect->tone = (float)tone * 0.01f;
-        input = audio[frame * 2u];
-        output = input;
-        for (stage = 0u; stage < 2u; ++stage)
-            output = filter(&effect->input_filter[stage],
-                            input_coefficients[stage], output);
-        dry = output;
-        output = filter(&effect->gain_filter,
-                        gain_coefficients(effect->gain), output);
-        output = clipped_sample(effect, output) + dry * 0.5f;
-        output = filter(&effect->tone_filter,
-                        tone_coefficients(effect->tone), output);
-        output *= effect->volume * 1.65f;
-        for (stage = 0u; stage < 2u; ++stage)
-            output = filter(&effect->output_filter[stage],
-                            output_coefficients[stage], output);
-        output = filter(&effect->output_filter[2], low_pass(), output);
-        audio[frame * 2u] = output;
-        audio[frame * 2u + 1u] = output;
+        effect->tone = tone_target;
+        return true;
+    }
+    if (frames == 0u) return true;
+    green_coefficients_t gain_c = gain_coefficients(effect->gain);
+    green_coefficients_t tone_c = tone_coefficients(effect->tone);
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        if (effect->gain != gain_value) {
+            effect->gain = gp100_knob_follow(effect->gain, gain_value);
+            gain_c = gain_coefficients(effect->gain);
+        }
+        if (effect->tone != tone_target) {
+            effect->tone = gp100_knob_follow(effect->tone, tone_target);
+            tone_c = tone_coefficients(effect->tone);
+        }
+        for (frame = start; frame < end; ++frame) {
+            float input, output, dry;
+            size_t stage;
+            input = audio[frame * 2u];
+            output = input;
+            for (stage = 0u; stage < 2u; ++stage)
+                output = filter(&effect->input_filter[stage],
+                                input_coefficients[stage], output);
+            dry = output;
+            output = filter(&effect->gain_filter, gain_c, output);
+            output = clipped_sample(effect, output) + dry * 0.5f;
+            output = filter(&effect->tone_filter, tone_c, output);
+            output *= effect->volume * 1.65f;
+            for (stage = 0u; stage < 2u; ++stage)
+                output = filter(&effect->output_filter[stage],
+                                output_coefficients[stage], output);
+            output = filter(&effect->output_filter[2], low_pass(), output);
+            audio[frame * 2u] = output;
+            audio[frame * 2u + 1u] = output;
+        }
     }
     return true;
 }

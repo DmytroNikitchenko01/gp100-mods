@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_green_filter {
     float x1, x2, y1, y2;
 } gp100_green_filter_t;
@@ -14,7 +16,7 @@ typedef struct gp100_green_overdrive {
     gp100_green_filter_t gain_filter;
     gp100_green_filter_t tone_filter;
     gp100_green_filter_t output_filter[3];
-    float oversample_history[40];
+    gp100_fir40_ring_t oversample_history;
     float previous_clip_input;
     float gain;
     float tone;
