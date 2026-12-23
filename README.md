@@ -10,7 +10,11 @@ presets live. Valeton's bootloader and footswitch+PARA recovery stay untouched.
 | **Edit presets** | Turns knobs, swaps and reorders effects, loads your own NAM amp captures and saves presets on the pedal while you play (OpenGP100 only) |
 
 <p>
-  <img src="docs/img/app-editor.png" width="100%" alt="The app's Editor tab: preset list, signal chain, pedal power and load graph, and the NAM block with its capture list">
+  <img src="docs/img/app-editor.png" width="100%" alt="The Effects page: preset list, signal chain, pedal power and load, and the knobs of an effect">
+</p>
+<p>
+  <img src="docs/img/app-tabs.png" width="49%" alt="The Tabs page: a song as tablature, with the instruments and the fretboard">
+  <img src="docs/img/app-scales.png" width="49%" alt="The Scales &amp; chords page: C major on the whole neck">
 </p>
 
 ### OpenGP100 on the pedal

@@ -108,6 +108,25 @@ int main(int argc, char **argv)
     shot("edit");
     mode(GP100_UI_MODE_CONSTRUCT);
     shot("signal-chain");
+    runtime.ui.patch_editor.live_preview = true;
+    runtime.ui.patch_editor.picker = GP100_PATCH_PICK_EFFECT;
+    runtime.ui.patch_editor.group = GP100_EFFECT_GROUP_DRIVE;
+    runtime.ui.patch_editor.choice = 6u;
+    runtime.ui.patch_editor.replacing = true;
+    shot("effect-picker");
+    runtime.ui.patch_editor.replacing = false;
+    runtime.ui.patch_editor.position = (uint8_t)gp100_patch_count(&preset);
+    if (gp100_patch_insert(&runtime.preset, gp100_patch_count(&preset), GP100_EFFECT_DISTORTION, 2u) != GP100_PATCH_OK) {
+        die("insert");
+    }
+    shot("add-effect");
+    runtime.preset = preset;
+    memset(&runtime.ui.patch_editor, 0, sizeof(runtime.ui.patch_editor));
+    mode(GP100_UI_MODE_GLOBAL);
+    runtime.ui.global.view = GP100_GLOBAL_VIEW_GUIDE;
+    runtime.ui.global.guide_page = 0u;
+    shot("guide");
+    runtime.ui.global.view = GP100_GLOBAL_VIEW_MENU;
     mode(GP100_UI_MODE_TUNER);
     shot("tuner");
     for (uint32_t ms = 0u; ms < 1000u; ms += 20u) {
@@ -118,6 +137,13 @@ int main(int argc, char **argv)
     shot("drum");
     mode(GP100_UI_MODE_LOOPER);
     shot("looper");
+    runtime.looper.state = GP100_LOOPER_PLAYING;
+    runtime.looper.recorded_samples = 4u * 44100u;
+    runtime.looper.playback_position = 5u * 44100u / 2u;
+    shot("looper-playing");
+    runtime.ui.loop_drums_menu.open = true;
+    shot("loop-drums-menu");
+    runtime.ui.loop_drums_menu.open = false;
     mode(GP100_UI_MODE_SAVE);
     shot("save");
     return 0;
