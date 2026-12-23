@@ -2,7 +2,7 @@
 
 A stored theme is "T1", 21 RGB565 colors in the order of COLORS, and the CRC-32 of all that: 48 bytes. No theme (0xFF) means the
 firmware's built-in colors, which are the theme "midnight" here. The pictures in data/screen_themes/ are drawn by the firmware's own
-renderer (firmware/opengp100/sources/tools/theme_previews.py): run it after a change here.
+renderer, so they have to be drawn again after a change here.
 """
 import struct
 import zlib

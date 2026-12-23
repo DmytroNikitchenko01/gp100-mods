@@ -300,8 +300,9 @@ def test_opengp100_fine_master_checkbox_sets_the_flag(qapp, tmp_path, dialogs, m
     w.close()
 
 
-def test_screen_theme_is_kept_and_shows_its_screens(qapp, tmp_path):
-    from gp100mods import screen_themes
+def test_screen_theme_is_kept_and_shows_its_screens(qapp, tmp_path, monkeypatch):
+    from gp100mods import features, screen_themes
+    monkeypatch.setattr(features, "supports_screen_theme", lambda section0: True)      # the bundled build may be older than the themes
     w = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "v")
     w.settings.clear()
     card = w.og.theme_card
@@ -332,6 +333,7 @@ def test_screen_theme_is_kept_and_shows_its_screens(qapp, tmp_path):
 def test_screen_theme_is_written_into_the_update_file(qapp, tmp_path, dialogs, monkeypatch):
     """The chosen colors are in the file; the usual look leaves the block empty; the switches are not touched by it."""
     from gp100mods import features, screen_themes, update_file as U
+    monkeypatch.setattr(features, "supports_screen_theme", lambda section0: True)      # the bundled build may be older than the themes
     w = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "vreal")
     w.settings.clear()
     w.set_valeton(V21_FILE)
