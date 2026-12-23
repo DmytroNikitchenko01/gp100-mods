@@ -19,6 +19,7 @@ extern "C" {
 #define GP100_PRESET_NOTES_OFFSET      0x2d6u
 #define GP100_PRESET_NOTES_SIZE        50u
 #define GP100_EFFECT_FAMILY_COUNT      9u
+#define GP100_PATCH_MAX_BLOCKS         32u /* native chains, see patch_chain.h */
 #define GP100_PARAMETERS_PER_FAMILY    15u
 #define GP100_PRESETS_PER_BANK         99u
 #define GP100_TOTAL_LOGICAL_PRESETS    198u

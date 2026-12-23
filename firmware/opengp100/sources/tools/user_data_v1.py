@@ -146,22 +146,107 @@ def latest_crc_record(region, size):
     return None
 
 
+# A chain of up to 8 effects has one fixed 68-byte place per effect (chain version 1). A longer one is stored as packed
+# blocks in signal order (version 2, storage/patch_chain.c): [family + 1 | knobs << 4] [flags | id << 3] [effect id u32]
+# [knobs]. A knob is a u16 (bits 14-15: scale /100, /10, x1, x10; bits 0-13: signed number) or, when no such word gives
+# the exact value, KNOB_FLOAT followed by the float itself.
+SHORT_CHAIN, MAX_CHAIN = 8, 32
+PACKED_START, PACKED_END = 0x10, 0x240
+KNOB_FLOAT = 0xe000
+
+
+def _f32(value):
+    return struct.unpack("<f", struct.pack("<f", value))[0]
+
+
+def knob_value(knob):
+    number = knob & 0x3fff
+    if number & 0x2000:
+        number -= 0x4000
+    scale = knob >> 14
+    return _f32(number / (100.0, 10.0, 1.0)[scale]) if scale < 3 else float(number * 10)
+
+
+def knob_word(bits):
+    """The u16 that gives back exactly these float bits, or KNOB_FLOAT."""
+    value, = struct.unpack("<f", struct.pack("<I", bits))
+    if isfinite(value):
+        for index, scale in enumerate((100.0, 10.0, 1.0, _f32(0.1))):
+            scaled = value * scale
+            if not -8191.5 <= scaled <= 8191.5:
+                continue
+            number = max(-8191, min(8191, int(scaled + (-0.5 if scaled < 0 else 0.5))))
+            knob = index << 14 | number & 0x3fff
+            if struct.unpack("<I", struct.pack("<f", knob_value(knob)))[0] == bits:
+                return knob
+    return KNOB_FLOAT
+
+
+def pack_block(family, flags, block_id, effect_id, knobs):
+    """One packed block; knobs = the float bits of all 15 slots (trailing zeros are not stored)."""
+    count = max((i + 1 for i, bits in enumerate(knobs) if bits), default=0)
+    out = bytearray(struct.pack("<2BI", family + 1 | count << 4, flags | block_id << 3, effect_id))
+    for bits in knobs[:count]:
+        knob = knob_word(bits)
+        out += struct.pack("<H", knob)
+        if knob == KNOB_FLOAT:
+            out += struct.pack("<I", bits)
+    return bytes(out)
+
+
+def unpack_blocks(record):
+    """The packed blocks of a version 2 record: (id, family, flags, effect id, 15 knob float bits) in signal order."""
+    blocks, offset = [], PACKED_START
+    for _ in range(record[15]):
+        require(offset + 6 <= PACKED_END, "Invalid preset chain")
+        family, count = (record[offset] & 15) - 1, record[offset] >> 4
+        flags, block_id = record[offset + 1] & 7, record[offset + 1] >> 3
+        require(0 <= family < 9 and count <= 15, "Invalid preset effect")
+        effect_id = word(record, offset + 2)
+        offset += 6
+        knobs = [0] * 15
+        for i in range(count):
+            require(offset + 2 <= PACKED_END, "Invalid preset chain")
+            knob = record[offset] | record[offset + 1] << 8
+            offset += 2
+            if knob == KNOB_FLOAT:
+                require(offset + 4 <= PACKED_END, "Invalid preset chain")
+                knobs[i] = word(record, offset)
+                offset += 4
+            else:
+                knobs[i] = struct.unpack("<I", struct.pack("<f", knob_value(knob)))[0]
+        blocks.append((block_id, family, flags, effect_id, knobs))
+    require(not any(record[offset:PACKED_END]), "Invalid preset chain")
+    return blocks
+
+
 def decode_preset(record, slot):
     if record[0x308:0x30a] != b"OG" or word(record, PRESET_PAYLOAD) != crc32(record[:PRESET_PAYLOAD]):
         return None
-    require(record[14] == 1 and record[15] <= 8, "Unsupported preset chain version")
-    order = list(record[16:16 + record[15]])
-    require(len(set(order)) == len(order) and all(block < 8 for block in order), "Invalid preset chain order")
+    version, count = record[14], record[15]
+    require((version == 1 and count <= SHORT_CHAIN) or (version == 2 and SHORT_CHAIN < count <= MAX_CHAIN),
+            "Unsupported preset chain version")
+    if version == 1:
+        order = list(record[16:16 + count])
+        require(len(set(order)) == len(order) and all(block < 8 for block in order), "Invalid preset chain order")
+        blocks = []
+        for block in order:
+            offset = 0x20 + 68 * block
+            family, flags = record[offset:offset + 2]
+            require(family > 0 and flags <= 7, "Invalid preset effect")
+            blocks.append((block, family - 1, flags, word(record, offset + 4),
+                           [word(record, offset + 8 + i * 4) for i in range(15)]))
+    else:
+        blocks = unpack_blocks(record)
+        order = [block[0] for block in blocks]
+        require(len(set(order)) == len(order), "Invalid preset chain order")
     chain = []
-    for block in order:
-        offset = 0x20 + 68 * block
-        family, flags = record[offset:offset + 2]
-        require(family > 0 and flags <= 7, "Invalid preset effect")
+    for _block_id, family, flags, effect_id, knobs in blocks:
         chain.append({
-            "family_id": family - 1, "effect_id": word(record, offset + 4),
+            "family_id": family, "effect_id": effect_id,
             "enabled": bool(flags & 1), "footswitch_mask": flags >> 1,
             # Each model's parameter IDs are its version 1 slots.
-            "parameters": {str(i): float_value(record, offset + 8 + i * 4) for i in range(15)},
+            "parameters": {str(i): float_value(struct.pack("<I", bits), 0) for i, bits in enumerate(knobs)},
         })
     assignment = None
     if record[0x240] == 0xa1:
@@ -192,19 +277,28 @@ def encode_preset(preset):
     struct.pack_into("<H", record, 0, preset["number"])
     record[2:14] = fixed_text(preset["name"], 12)
     chain = preset["chain"]
-    require(len(chain) <= 8, "Preset has too many effects for schema 1")
-    record[14:16] = bytes((1, len(chain)))
-    record[16:16 + len(chain)] = bytes(range(len(chain)))
+    require(len(chain) <= MAX_CHAIN, "Preset has too many effects")
+    short = len(chain) <= SHORT_CHAIN
+    record[14:16] = bytes((1 if short else 2, len(chain)))
+    if short:
+        record[16:16 + len(chain)] = bytes(range(len(chain)))
+    offset = PACKED_START
     for index, effect in enumerate(chain):
-        offset = 0x20 + index * 68
         enabled, footswitch = effect["enabled"], effect["footswitch_mask"]
         family = effect["family_id"]
-        require(0 <= family < 255 and type(enabled) is bool and 0 <= footswitch <= 3,
+        require(0 <= family < (255 if short else 9) and type(enabled) is bool and 0 <= footswitch <= 3,
                 "Invalid portable effect")
         parameters = effect["parameters"]
         require(set(parameters) == {str(i) for i in range(15)}, "Unsupported effect parameter IDs")
-        struct.pack_into("<2B2xI15I", record, offset, family + 1, (footswitch << 1) | enabled,
-                         effect["effect_id"], *(float_word(parameters[str(i)]) for i in range(15)))
+        knobs = [float_word(parameters[str(i)]) for i in range(15)]
+        if short:
+            struct.pack_into("<2B2xI15I", record, 0x20 + index * 68, family + 1, (footswitch << 1) | enabled,
+                             effect["effect_id"], *knobs)
+        else:
+            data = pack_block(family, (footswitch << 1) | enabled, index, effect["effect_id"], knobs)
+            require(offset + len(data) <= PACKED_END, "Preset has too many effects to fit")
+            record[offset:offset + len(data)] = data
+            offset += len(data)
     assignment = preset["expression"]
     if assignment is not None:
         position, parameter = assignment["effect_position"], assignment["parameter_id"]

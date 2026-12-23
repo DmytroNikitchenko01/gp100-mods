@@ -45,7 +45,7 @@ CAB_SLOTS, CAB_RECORD, CAB_CHUNKS, CAB_CHUNK_NIBBLES = 20, 0x1020, 295, 28
 
 STATUS_TEXT = {10: "the pedal did not accept the impulse response (try again)", 1: "bad request", 2: "this preset is not a native OpenGP100 patch", 3: "no such block",
                4: "no such parameter or bad value", 5: "the pedal does not have enough processing power for that effect in this preset. Remove or change another effect first (the limit is lower while your computer plays audio through the pedal)",
-               9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "a preset holds at most 8 effects", 8: "the pedal refused it",
+               9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "this preset is full. Remove an effect first", 8: "the pedal refused it",
                11: "its firmware is too old for this effect. Update the pedal's firmware to use it"}
 
 
@@ -128,7 +128,9 @@ class Client:
         if len(r) >= 78:
             out["limit_standalone"], out["limit_usb"] = r[76], r[77]       # the pedal's DSP limits now (charge units)
         if len(r) >= 76:
-            out["usb_shed_ids"] = [i for i in range(8) if r[75] >> i & 1]      # ids of the blocks that are off over USB audio
+            # ids of the blocks that are off over USB audio: byte 75 has ids 0..7, firmware with long chains all 32 at 78
+            mask = struct.unpack_from("<I", r, 78)[0] if len(r) >= 82 else r[75]
+            out["usb_shed_ids"] = [i for i in range(32) if mask >> i & 1]
         return out
 
     def read_patch(self) -> bytes:

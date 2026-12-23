@@ -210,7 +210,7 @@ bool gp100_ui_live_handle_event_and_recall(
     gp100_settings_record_t next_settings;
     gp100_looper_engine_t next_looper;
     gp100_effect_chain_t next_chain;
-    gp100_effect_runtime_t next_effects;
+    static gp100_effect_runtime_t next_effects;   /* 2 KB: kept off the stack; main loop only */
     gp100_audio_output_level_t next_output;
     gp100_rhythm_settings_t next_rhythm;
     gp100_ui_live_result_t next_result;

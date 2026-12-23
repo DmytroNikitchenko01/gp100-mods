@@ -5,10 +5,10 @@ from __future__ import annotations
 import math
 import time
 
-from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QDrag, QFont, QFontMetrics, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QMenu, QVBoxLayout, QWidget)
+                               QMenu, QScrollArea, QVBoxLayout, QWidget)
 
 from .theme import C
 
@@ -706,6 +706,63 @@ class ChainStrip(QWidget):
             p = QPainter(self)
             p.setPen(QPen(QColor(C["accent"]), 3, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(self._marker, 4, self._marker, self.height() - 4)
+
+
+class ChainScroll(QScrollArea):
+    """The chain strip in a row that scrolls sideways once the effects no longer fit (up to 32 of them). The mouse wheel
+    scrolls it, and so does dragging an effect against the left or right edge."""
+    EDGE, STEP = 40, 24
+
+    def __init__(self, strip: ChainStrip):
+        super().__init__()
+        self.strip = strip
+        self._shown = None                                  # (selected, count) the view last followed
+        self.setWidget(strip)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QScrollArea.NoFrame)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.viewport().setAutoFillBackground(False)
+        strip.setAutoFillBackground(False)
+        strip.installEventFilter(self)
+        self._fit()
+
+    def _fit(self):
+        """As high as the strip, plus the scroll bar while there is one."""
+        overflow = self.strip.minimumSizeHint().width() > self.viewport().width()
+        bar = self.horizontalScrollBar().sizeHint().height() if overflow else 0
+        self.setFixedHeight(max(self.strip.sizeHint().height(), Tile.H + 4) + bar)
+
+    def follow(self, selected: int, count: int):
+        """After the strip was rebuilt: bring the selected effect into view if the selection or the chain changed."""
+        self._fit()
+        if (selected, count) != self._shown and 0 <= selected < len(self.strip.tiles):
+            self._shown = (selected, count)
+            QTimer.singleShot(0, self, lambda tile=self.strip.tiles[selected]: self._show_tile(tile))
+
+    def _show_tile(self, tile):
+        if tile in self.strip.tiles:
+            # The new tiles have no places yet: give the strip its width and lay it out before looking.
+            self.strip.resize(max(self.strip.minimumSizeHint().width(), self.viewport().width()), self.strip.height())
+            self.strip.layout().activate()
+            self.horizontalScrollBar().setRange(0, self.strip.width() - self.viewport().width())
+            self.ensureWidgetVisible(tile, 60, 0)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def wheelEvent(self, e):
+        delta = e.angleDelta().x() or e.angleDelta().y()
+        self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta)
+        e.accept()
+
+    def eventFilter(self, obj, e):
+        if obj is self.strip and e.type() == QEvent.DragMove:
+            x = e.position().x() - self.horizontalScrollBar().value()
+            step = -self.STEP if x < self.EDGE else self.STEP if x > self.viewport().width() - self.EDGE else 0
+            if step:
+                self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + step)
+        return super().eventFilter(obj, e)
 
 
 class ExpressionBox(QFrame):

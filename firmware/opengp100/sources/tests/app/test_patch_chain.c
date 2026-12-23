@@ -762,7 +762,7 @@ static void test_stomp_thumbnails(void)
     assert(pixels[86u * 160u + 135u] == theme.accent_rgb565);
 
     empty_patch(&preset);
-    for (size_t i = 0u; i < GP100_PATCH_MAX_BLOCKS; ++i) {
+    for (size_t i = 0u; i < GP100_PATCH_V1_BLOCKS; ++i) {
         gp100_patch_block_t block;
         assert(gp100_patch_insert(&preset, i, GP100_EFFECT_PRE_FX, 3u) == GP100_PATCH_OK);
         assert(gp100_patch_block_at(&preset, i, &block));
@@ -778,6 +778,20 @@ static void test_stomp_thumbnails(void)
     assert(pixels[90u * 160u + 77u] == theme.accent_rgb565);
     assert(pixels[90u * 160u + 79u] == theme.track_rgb565);
     assert(pixels[90u * 160u + 155u] == theme.accent_rgb565);
+
+    /* More than two rows: seven pedals and "+N" in the eighth place, nothing below the frame. */
+    for (size_t i = GP100_PATCH_V1_BLOCKS; i < GP100_PATCH_MAX_BLOCKS; ++i) {
+        gp100_patch_block_t block;
+        assert(gp100_patch_insert(&preset, i, GP100_EFFECT_PRE_FX, 3u) == GP100_PATCH_OK);
+        assert(gp100_patch_block_at(&preset, i, &block));
+        block.footswitches = 3u;
+        assert(gp100_patch_update(&preset, &block));
+    }
+    assert(gp100_play_screen_snapshot_from_records(
+        &screen, logical_preset, &preset, &settings, false, false));
+    assert(screen.stomp_count[0] == GP100_PATCH_MAX_BLOCKS);
+    assert(gp100_play_screen_render(&canvas, &screen, &theme));
+    assert(pixels[89u * 160u + 73u] != theme.accent_rgb565);   /* the eighth pedal is gone */
 }
 
 static void test_limits(void)
@@ -799,7 +813,10 @@ static void test_limits(void)
     empty_patch(&preset);
     assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
     assert(gp100_patch_insert(&preset, 1u, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
-    assert(gp100_patch_insert(&preset, 2u, GP100_EFFECT_DELAY, 11u) ==
+    for (size_t i = 2u; i < 8u; ++i) {
+        assert(gp100_patch_insert(&preset, i, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
+    }
+    assert(gp100_patch_insert(&preset, 8u, GP100_EFFECT_DELAY, 11u) ==
            GP100_PATCH_MEMORY_LIMIT);
 
     empty_patch(&preset);
@@ -835,6 +852,211 @@ static void test_limits(void)
     assert(gp100_patch_insert(&preset, 6u, GP100_EFFECT_CABINET, 0u) == GP100_PATCH_OK);
 }
 
+
+/* ---- more than 8 blocks (chain version 2) ---------------------------------------------------------- */
+
+static uint32_t next_random(uint32_t *state)
+{
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    return *state;
+}
+
+static void expect_chain(const gp100_preset_record_t *preset, const gp100_patch_block_t *model, size_t count)
+{
+    assert(gp100_patch_validate_stored(preset));
+    assert(gp100_patch_count(preset) == count);
+    assert(preset->bytes[0x0e] == (count > GP100_PATCH_V1_BLOCKS ? 2u : preset->bytes[0x0e]));
+    if (count <= GP100_PATCH_V1_BLOCKS) {
+        assert(preset->bytes[0x0e] == 1u);
+    }
+    uint32_t seen = 0u;
+    for (size_t i = 0; i < count; ++i) {
+        gp100_patch_block_t block;
+        assert(gp100_patch_block_at(preset, i, &block));
+        assert(block.family == model[i].family && block.algorithm == model[i].algorithm);
+        assert(block.enabled == model[i].enabled && block.footswitches == model[i].footswitches);
+        assert(memcmp(block.parameters, model[i].parameters, sizeof(block.parameters)) == 0);
+        assert(block.id < GP100_PATCH_MAX_BLOCKS && (seen & (UINT32_C(1) << block.id)) == 0u);
+        seen |= UINT32_C(1) << block.id;
+    }
+}
+
+/* Small effects (2 DSP units), so that 32 of them fit the budget. */
+static const struct { gp100_effect_family_t family; size_t algorithm; } small_effects[] = {
+    {GP100_EFFECT_DISTORTION, 18u}, {GP100_EFFECT_NOISE_REDUCTION, 0u}, {GP100_EFFECT_NOISE_REDUCTION, 1u},
+    {GP100_EFFECT_DELAY, 1u}, {GP100_EFFECT_PRE_FX, 3u},
+};
+
+static void test_long_chain_random_edits(void)
+{
+    static gp100_patch_block_t model[GP100_PATCH_MAX_BLOCKS];
+    gp100_preset_record_t preset;
+    uint32_t state = 12345u;
+    size_t count = 0u;
+    size_t longest = 0u;
+    unsigned full = 0u;
+
+    empty_patch(&preset);
+    for (unsigned step = 0; step < 20000u; ++step) {
+        const uint32_t what = next_random(&state) % 100u;
+        const size_t position = count != 0u ? next_random(&state) % count : 0u;
+        const size_t pick = next_random(&state) % (sizeof(small_effects) / sizeof(small_effects[0]));
+        const gp100_preset_record_t before = preset;
+        /* grow and shrink in long phases, so that the chain crosses 8 and reaches 32 many times */
+        const bool growing = (step / 500u) % 2u == 0u;
+        if (what < (growing ? 45u : 10u)) {
+            const size_t at = next_random(&state) % (count + 1u);
+            const gp100_patch_result_t result =
+                gp100_patch_insert(&preset, at, small_effects[pick].family, small_effects[pick].algorithm);
+            if (result == GP100_PATCH_OK) {
+                memmove(&model[at + 1u], &model[at], (count - at) * sizeof(model[0]));
+                assert(gp100_patch_block_at(&preset, at, &model[at]));
+                assert(model[at].enabled && model[at].family == small_effects[pick].family);
+                ++count;
+            } else {
+                assert(result == GP100_PATCH_FULL || result == GP100_PATCH_CPU_LIMIT || result == GP100_PATCH_MEMORY_LIMIT);
+                assert(memcmp(&before, &preset, sizeof(preset)) == 0);
+                ++full;
+            }
+        } else if (what < 55u) {
+            if (count != 0u && !growing) {
+                assert(gp100_patch_remove(&preset, position));
+                memmove(&model[position], &model[position + 1u], (count - position - 1u) * sizeof(model[0]));
+                --count;
+            }
+        } else if (what < 70u && count != 0u) {
+            const size_t to = next_random(&state) % count;
+            const gp100_patch_block_t moved = model[position];
+            assert(gp100_patch_move(&preset, position, to));
+            if (position < to) {
+                memmove(&model[position], &model[position + 1u], (to - position) * sizeof(model[0]));
+            } else {
+                memmove(&model[to + 1u], &model[to], (position - to) * sizeof(model[0]));
+            }
+            model[to] = moved;
+        } else if (count != 0u) {
+            /* a knob: whole numbers, tenths, and values that need the exact float */
+            gp100_patch_block_t block;
+            assert(gp100_patch_block_at(&preset, position, &block));
+            const uint32_t value = next_random(&state);
+            const size_t knob = value % 3u;
+            const float choices[] = {(float)(value % 100u), (float)(value % 1000u) / 10.0f, -(float)(value % 50u),
+                                     (float)(value % 100000u) / 977.0f};
+            block.parameters[knob] = choices[(value >> 8) % 4u];
+            block.enabled = (value & 0x10000u) != 0u;
+            block.footswitches = (uint8_t)((value >> 17) & 3u);
+            if (gp100_patch_update(&preset, &block)) {
+                gp100_patch_block_t back;
+                assert(gp100_patch_block_at(&preset, position, &back));
+                /* only a chain with no room at all may round a value */
+                if (memcmp(back.parameters, block.parameters, sizeof(back.parameters)) != 0) {
+                    assert(fabsf(back.parameters[knob] - block.parameters[knob]) < 0.06f);
+                }
+                model[position] = back;
+            }
+        }
+        if (count > longest) {
+            longest = count;
+        }
+        expect_chain(&preset, model, count);
+    }
+    assert(longest == GP100_PATCH_MAX_BLOCKS && full != 0u);
+}
+
+/* 8 -> 9 -> 8: same effects, order, switches, knobs and expression link; stored as version 1 again. */
+static void test_long_chain_and_back(void)
+{
+    gp100_preset_record_t preset;
+    gp100_patch_block_t before[GP100_PATCH_V1_BLOCKS];
+    empty_patch(&preset);
+    for (size_t i = 0; i < GP100_PATCH_V1_BLOCKS; ++i) {
+        assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_PRE_FX, 3u) == GP100_PATCH_OK);
+    }
+    assert(gp100_patch_insert(&preset, 2u, GP100_EFFECT_AMPLIFIER, 0u) == GP100_PATCH_FULL ||
+           gp100_patch_count(&preset) == 9u);
+    assert(gp100_patch_remove(&preset, 2u));
+    assert(gp100_patch_remove(&preset, 0u));
+    assert(gp100_patch_insert(&preset, 3u, GP100_EFFECT_MODULATION, 0u) == GP100_PATCH_OK);
+    gp100_patch_block_t block;
+    assert(gp100_patch_block_at(&preset, 3u, &block));
+    block.footswitches = 2u;
+    block.parameters[1] = 43.7283f;
+    assert(gp100_patch_update(&preset, &block));
+    const gp100_patch_expression_t link = {.block_id = block.id, .parameter = 0u, .heel = 1.0f, .toe = 55.0f};
+    assert(gp100_patch_expression_set(&preset, &link));
+    assert(gp100_patch_block_at(&preset, 3u, &block));
+    block.footswitches = GP100_PATCH_FOOTSWITCH_EXP;
+    assert(gp100_patch_update(&preset, &block));
+    for (size_t i = 0; i < GP100_PATCH_V1_BLOCKS; ++i) {
+        if (i >= gp100_patch_count(&preset)) {
+            assert(gp100_patch_insert(&preset, i, GP100_EFFECT_DISTORTION, 18u) == GP100_PATCH_OK);
+        }
+        assert(gp100_patch_block_at(&preset, i, &before[i]));
+    }
+    assert(preset.bytes[0x0e] == 1u);
+    assert(gp100_patch_insert(&preset, 5u, GP100_EFFECT_DELAY, 1u) == GP100_PATCH_OK);
+    assert(preset.bytes[0x0e] == 2u && gp100_patch_count(&preset) == 9u);
+    gp100_patch_expression_t got;
+    assert(gp100_patch_expression_get(&preset, &got, &block) && got.block_id == block.id);
+    assert(block.footswitches == GP100_PATCH_FOOTSWITCH_EXP && block.parameters[1] == 43.7283f);
+    assert(gp100_patch_remove(&preset, 5u));
+    assert(preset.bytes[0x0e] == 1u && gp100_patch_count(&preset) == 8u);
+    for (size_t i = 0; i < 8u; ++i) {
+        assert(gp100_patch_block_at(&preset, i, &block));
+        assert(block.id == i && block.family == before[i].family && block.algorithm == before[i].algorithm);
+        assert(block.enabled == before[i].enabled && block.footswitches == before[i].footswitches);
+        assert(memcmp(block.parameters, before[i].parameters, sizeof(block.parameters)) == 0);
+    }
+    assert(gp100_patch_expression_get(&preset, &got, NULL) && got.block_id == 3u && got.toe == 55.0f);
+}
+
+/* Damaged version 2 records with a valid CRC must be refused or read without leaving the record. */
+static void test_long_chain_damaged(void)
+{
+    gp100_preset_record_t good;
+    empty_patch(&good);
+    for (size_t i = 0; i < 12u; ++i) {
+        assert(gp100_patch_insert(&good, i, GP100_EFFECT_PRE_FX, 3u) == GP100_PATCH_OK);
+    }
+    assert(gp100_patch_validate(&good));
+    gp100_preset_record_t bad = good;
+    bad.bytes[0x0f] = 33u;                          /* too many */
+    gp100_preset_update_crc(&bad);
+    assert(!gp100_patch_validate_stored(&bad));
+    bad = good;
+    bad.bytes[0x0f] = 8u;                           /* a short chain is never packed */
+    gp100_preset_update_crc(&bad);
+    assert(!gp100_patch_validate_stored(&bad));
+    bad = good;
+    bad.bytes[0x23f] = 1u;                          /* something after the last block */
+    gp100_preset_update_crc(&bad);
+    assert(!gp100_patch_validate_stored(&bad));
+    uint32_t state = 99u;
+    for (unsigned i = 0; i < 20000u; ++i) {
+        bad = good;
+        const unsigned changes = 1u + next_random(&state) % 8u;
+        for (unsigned c = 0; c < changes; ++c) {
+            const size_t at = 0x0eu + next_random(&state) % (0x24cu - 0x0eu);
+            bad.bytes[at] = (uint8_t)next_random(&state);
+        }
+        if (i % 3u == 0u) {
+            bad.bytes[0x0e] = 2u;
+        }
+        gp100_preset_update_crc(&bad);
+        const bool ok = gp100_patch_validate_stored(&bad);
+        gp100_patch_block_t block;
+        for (size_t p = 0; p < 34u; ++p) {
+            (void)gp100_patch_block_at(&bad, p, &block);
+        }
+        if (ok) {   /* edits on anything accepted stay inside the record too */
+            (void)gp100_patch_insert(&bad, 0u, GP100_EFFECT_PRE_FX, 3u);
+            (void)gp100_patch_move(&bad, 0u, gp100_patch_count(&bad) - 1u);
+            (void)gp100_patch_remove(&bad, 0u);
+        }
+    }
+}
 
 static void start_runtime(patch_fixture_t *fixture, size_t effects, bool live_preview)
 {
@@ -1759,6 +1981,9 @@ int main(void)
     test_hint_chips();
     test_stomp_thumbnails();
     test_limits();
+    test_long_chain_random_edits();
+    test_long_chain_and_back();
+    test_long_chain_damaged();
     test_usb_audio_budget();
     test_experimental_limits();
     test_shed_keeps_the_pedal_alive();

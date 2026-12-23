@@ -17,7 +17,8 @@
 extern "C" {
 #endif
 
-#define GP100_EDIT_CHAIN_SIZE 9u
+#define GP100_EDIT_CHAIN_SIZE 9u                      /* stock presets: one place per family */
+#define GP100_EDIT_NATIVE_SIZE GP100_PATCH_MAX_BLOCKS /* native chains */
 #define GP100_EDIT_VISIBLE_EFFECTS 4u
 #define GP100_EDIT_PARAMETER_SLOTS 3u
 
@@ -69,7 +70,7 @@ typedef struct gp100_edit_screen_snapshot {
     bool native_chain;
     size_t chain_capacity;
     size_t occupied_count;
-    gp100_edit_chain_card_t cards[GP100_EDIT_CHAIN_SIZE];
+    gp100_edit_chain_card_t cards[GP100_EDIT_NATIVE_SIZE];
     const char *mode_label;
     uint16_t accent_rgb565;      /* mode chip and panel line color; 0 = theme->selected_rgb565 */
     const char *selection_label;

@@ -47,6 +47,15 @@ if(GP100_AUTOSTART_AUDIO)
     set_source_files_properties(audio/engine/audio_binding.c audio/transport/audio_transport.c
         PROPERTIES COMPILE_OPTIONS -O3)
     target_compile_options(gp100_core PRIVATE -O3)
+    # Code flash is nearly full (the image must end before the factory rhythm bank): menus and the preset
+    # editing code are built for size. No audio code here.
+    set_source_files_properties(storage/patch_chain.c
+                                ui/screens/patch_editor.c
+                                ui/screens/edit_screen.c
+                                ui/screens/play_screen.c
+                                ui/screens/global_screen.c
+                                ui/screens/effect_picker.c
+        PROPERTIES COMPILE_OPTIONS -Os)
 endif()
 
 function(gp100_add_firmware name boot_dcd)

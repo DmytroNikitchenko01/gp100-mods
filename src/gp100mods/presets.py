@@ -63,7 +63,7 @@ CHAIN_HEADER, CHAIN_VERSION = 0x0E, 1
 BLOCK_START, BLOCK_SIZE, MAX_BLOCKS = 0x20, 68, 8
 EXP_START = BLOCK_START + MAX_BLOCKS * BLOCK_SIZE
 COMMON_START = 0x272
-DSP_BYTES = 3 * 1024 * 1024
+DSP_BYTES = 12 * 1024 * 1024
 FOOTSWITCH_BITS = (1, 2)                       # FS1, FS2: a block with that bit is toggled by the footswitch
 
 # When a preset does not fit, blocks are given up in this order (least audible first).

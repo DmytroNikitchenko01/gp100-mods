@@ -38,13 +38,16 @@ static bool load_native_patch(
     gp100_effect_runtime_t *runtime, const gp100_preset_record_t *preset,
     uint32_t actions[GP100_EFFECT_FAMILY_COUNT])
 {
-    gp100_effect_runtime_t next = {0};
+    gp100_patch_block_t block;
     for (size_t position = 0u; position < gp100_patch_count(preset); ++position) {
-        gp100_patch_block_t block;
         if (!gp100_patch_block_at(preset, position, &block)) {
-            return false;
+            return false;          /* nothing written yet */
         }
-        gp100_effect_slot_state_t *slot = &next.slots[block.id];
+    }
+    memset(runtime, 0, sizeof(*runtime));
+    for (size_t position = 0u; position < gp100_patch_count(preset); ++position) {
+        (void)gp100_patch_block_at(preset, position, &block);
+        gp100_effect_slot_state_t *slot = &runtime->slots[block.id];
         slot->instance_id = block.id;
         if (block.algorithm == GP100_PATCH_UNKNOWN_ALGORITHM) {
             continue;
@@ -55,12 +58,12 @@ static bool load_native_patch(
         slot->family = block.family;
         memcpy(slot->parameters, block.parameters, sizeof(slot->parameters));
     }
-    *runtime = next;
     memset(actions, 0, GP100_EFFECT_FAMILY_COUNT * sizeof(*actions));
     return true;
 }
 
-bool gp100_effect_runtime_apply_preset(
+/* The stock preset layout; its own function so that native chains do not pay for the copy on the stack. */
+static __attribute__((noinline)) bool apply_preset_stock(
     gp100_effect_runtime_t *runtime,
     const gp100_preset_record_t *preset,
     uint32_t actions[GP100_EFFECT_FAMILY_COUNT])
@@ -69,12 +72,6 @@ bool gp100_effect_runtime_apply_preset(
     uint32_t next_actions[GP100_EFFECT_FAMILY_COUNT];
     size_t family_index;
 
-    if (runtime == NULL || preset == NULL || actions == NULL) {
-        return false;
-    }
-    if (gp100_patch_is_native(preset)) {
-        return load_native_patch(runtime, preset, actions);
-    }
     next = *runtime;
 
     for (family_index = 0u;
@@ -141,7 +138,22 @@ bool gp100_effect_runtime_apply_preset(
     return true;
 }
 
-bool gp100_effect_runtime_sync_preset(
+bool gp100_effect_runtime_apply_preset(
+    gp100_effect_runtime_t *runtime,
+    const gp100_preset_record_t *preset,
+    uint32_t actions[GP100_EFFECT_FAMILY_COUNT])
+{
+    if (runtime == NULL || preset == NULL || actions == NULL) {
+        return false;
+    }
+    if (gp100_patch_is_native(preset)) {
+        return load_native_patch(runtime, preset, actions);
+    }
+    return apply_preset_stock(runtime, preset, actions);
+}
+
+/* The stock preset layout; its own function so that native chains do not pay for the copy on the stack. */
+static __attribute__((noinline)) bool sync_preset_stock(
     gp100_effect_runtime_t *runtime,
     const gp100_preset_record_t *preset,
     uint32_t actions[GP100_EFFECT_FAMILY_COUNT])
@@ -150,12 +162,6 @@ bool gp100_effect_runtime_sync_preset(
     uint32_t next_actions[GP100_EFFECT_FAMILY_COUNT] = {0};
     size_t family_index;
 
-    if (runtime == NULL || preset == NULL || actions == NULL) {
-        return false;
-    }
-    if (gp100_patch_is_native(preset)) {
-        return load_native_patch(runtime, preset, actions);
-    }
     next = *runtime;
     for (family_index = 0u;
          family_index < GP100_EFFECT_FAMILY_COUNT;
@@ -219,6 +225,20 @@ bool gp100_effect_runtime_sync_preset(
     *runtime = next;
     memcpy(actions, next_actions, sizeof(next_actions));
     return true;
+}
+
+bool gp100_effect_runtime_sync_preset(
+    gp100_effect_runtime_t *runtime,
+    const gp100_preset_record_t *preset,
+    uint32_t actions[GP100_EFFECT_FAMILY_COUNT])
+{
+    if (runtime == NULL || preset == NULL || actions == NULL) {
+        return false;
+    }
+    if (gp100_patch_is_native(preset)) {
+        return load_native_patch(runtime, preset, actions);
+    }
+    return sync_preset_stock(runtime, preset, actions);
 }
 
 bool gp100_effect_runtime_set_enabled(

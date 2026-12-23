@@ -325,7 +325,7 @@ int main(void)
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE);
     assert(len == 10u && reply[7] == 0u && reply[0] == 0u && reply[1] == GP100_OG_EDIT_PROTOCOL_VERSION &&
-           reply[2] == 8u && reply[4] == GP100_OG_EDIT_CHUNK_COUNT);
+           reply[2] == GP100_PATCH_MAX_BLOCKS && reply[4] == GP100_OG_EDIT_CHUNK_COUNT);
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_STATUS, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE);
     assert(reply[0] == 0u && reply[3] == 0u && reply[4] == 1u);

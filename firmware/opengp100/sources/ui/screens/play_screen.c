@@ -796,11 +796,15 @@ static bool draw_stomp_effects(
         const int height = (width * (int)GP100_EFFECT_ART_HEIGHT +
                             (int)GP100_EFFECT_ART_WIDTH / 2) /
                            (int)GP100_EFFECT_ART_WIDTH;
+        /* Two rows of four; a longer list shows seven and how many more there are. */
+        const int shown = count > 2 * kMaxColumns ? 2 * kMaxColumns - 1 : count;
         const int y = kMiddleY + (kMiddleHeight - rows * height - (rows - 1) * 2) / 2;
-        for (int first = 0; first < count; first += kMaxColumns) {
-            const int remaining = count - first;
+        for (int first = 0; first < shown; first += kMaxColumns) {
+            const int remaining = shown - first;
             const int in_row = remaining < kMaxColumns ? remaining : kMaxColumns;
-            const int row_width = in_row * width + in_row - 1;
+            /* A cut list keeps the last row in the columns above, so the count has its place. */
+            const int places = shown < count ? kMaxColumns : in_row;
+            const int row_width = places * width + places - 1;
             const int32_t x = frame_x + (kFrameWidth - row_width) / 2;
             for (int column = 0; column < in_row; ++column) {
                 const gp100_play_effect_t *pedal =
@@ -823,6 +827,23 @@ static bool draw_stomp_effects(
                         canvas, pedal_x + width - 2, pedal_y + height - 2,
                         2u, 2u, theme->accent_rgb565);
                 }
+            }
+        }
+        if (shown < count) {
+            char more[4] = {'+', '0', '\0', '\0'};
+            const int hidden = count - shown;
+            if (hidden >= 10) {
+                more[1] = (char)('0' + hidden / 10);
+                more[2] = (char)('0' + hidden % 10);
+            } else {
+                more[1] = (char)('0' + hidden);
+            }
+            /* The last row holds three pedals: the text takes the fourth place. */
+            const int32_t x = frame_x + (kFrameWidth - (kMaxColumns * width + kMaxColumns - 1)) / 2 +
+                              (kMaxColumns - 1) * (width + 1);
+            if (!draw_text(canvas, theme->small_font, x + width / 2, y + height + 2 + (height - 8) / 2,
+                           more, GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565, theme->middle_rgb565)) {
+                return false;
             }
         }
         if (count != 0) {

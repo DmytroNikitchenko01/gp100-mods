@@ -1,6 +1,7 @@
 """The Update pedal feature without a pedal: OpenGP100's updater with the Windows/macOS parts swapped in, talking to a fake
 pedal that answers its USB MIDI messages."""
 import errno
+import hashlib
 import importlib
 import os
 import plistlib
@@ -663,3 +664,65 @@ def test_backup_keeps_the_global_tempo_and_dsp_limits(monkeypatch):
     ud.write(image, ud.SETTINGS_STORE, ud.encode_settings(settings))
     back = ud.decode_settings(bytes(image))
     assert back["tempo"] == [1, 133] and back["dsp_limits"] == [76, 45, 1]
+
+
+# ---- chains of more than 8 effects (chain version 2) and backups made before them -------------------------------------
+def _long_preset(u, slot, count, effect_id=None, knobs=None):
+    codec = u.user_backup.codec_for(1)
+    preset = codec.decode_preset(_valid_preset(codec, b"LONG"), slot)
+    effect = {"family_id": 3, "effect_id": effect_id or 0x0A000000, "enabled": True, "footswitch_mask": 1,
+              "parameters": {str(i): (knobs or {}).get(i, 0.0) for i in range(15)}}
+    preset["chain"] = [dict(effect, parameters=dict(effect["parameters"])) for _ in range(count)]
+    preset["expression"] = None
+    return preset
+
+
+def _valid_preset(codec, name):
+    record = bytearray(codec.PRESET_PAYLOAD)
+    record[2:2 + len(name)] = name
+    record[14] = 1
+    record[0x308:0x30a] = b"OG"
+    return codec.append_crc(record)
+
+
+def test_a_backup_made_before_long_chains_restores_to_the_same_image(u):
+    """tests/data/backup_v1_chains.ogpbackup was written by the code before chain version 2; so was the image hash."""
+    content = u.user_backup.open_backup(Path(__file__).parent / "data" / "backup_v1_chains.ogpbackup")
+    image = u.user_backup.restore_image(content, 1)
+    assert hashlib.sha256(image).hexdigest() == "95641ab669737b75d19d5b530c307432120fc1f60008bf553b578cea2311b3c0"
+
+
+def test_backup_round_trip_of_long_chains(u):
+    backup = u.user_backup
+    codec = backup.codec_for(1)
+    state, assets = codec.decode_image(b"\xff" * codec.IMAGE_BYTES)
+    f32 = lambda v: struct.unpack("<f", struct.pack("<f", v))[0]     # a backup holds what the pedal's floats hold
+    awkward = {0: f32(47.3), 1: -50.0, 2: f32(43.7283), 3: 44100.0, 4: 123456.0, 5: {"float32_bits": 0x7fc00001}, 9: f32(0.1)}
+    long = _long_preset(u, 3, 32)
+    long["chain"][20]["parameters"] = {str(i): awkward.get(i, 0.0) for i in range(15)}
+    long["chain"][31]["effect_id"] = 0x7F0000AA                      # an effect this app does not know
+    long["expression"] = {"effect_position": 30, "parameter_id": 0, "toe_switch": True, "heel": 0.0, "toe": 99.0}
+    state["presets"] = [_long_preset(u, 0, 8), _long_preset(u, 1, 9), _long_preset(u, 2, 0), long, _long_preset(u, 98, 20)]
+    image = backup.restore_image((state, assets), 1)
+    again, _ = codec.decode_image(image)
+    assert [len(p["chain"]) for p in again["presets"]] == [8, 9, 0, 32, 20]
+    stored = again["presets"][3]["chain"][20]["parameters"]
+    assert stored["0"] == f32(47.3) and stored["2"] == f32(43.7283) and stored["4"] == 123456.0 and stored["5"] == {"float32_bits": 0x7fc00001}
+    assert again["presets"][3]["expression"]["effect_position"] == 30
+    assert backup.restore_image((again, assets), 1) == image          # stable
+    reopened = backup.create_backup(image, 1)
+    assert backup.restore_image((again, assets), 1) == image and reopened[:2] == b"PK"
+
+
+def test_backup_refuses_what_cannot_be_stored(u):
+    codec = u.user_backup.codec_for(1)
+    with pytest.raises(ValueError, match="too many"):
+        codec.encode_preset(_long_preset(u, 0, 33))
+    with pytest.raises(ValueError, match="fit"):                     # 32 effects of 15 awkward values each
+        codec.encode_preset(_long_preset(u, 0, 32, knobs={i: 1.2345678 for i in range(15)}))
+    good = codec.encode_preset(_long_preset(u, 0, 9))
+    for offset, value in ((0x0f, 33), (0x0f, 8), (0x10, 0xff), (0x23f, 1), (0x0e, 3)):
+        damaged = bytearray(good[:codec.PRESET_PAYLOAD])
+        damaged[offset] = value
+        with pytest.raises(ValueError):
+            codec.decode_preset(codec.append_crc(damaged), 0)

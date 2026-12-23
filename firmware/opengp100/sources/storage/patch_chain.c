@@ -10,13 +10,21 @@
 enum {
     CHAIN_HEADER = 0x00e,
     CHAIN_VERSION = 1,
+    CHAIN_VERSION_PACKED = 2,
     CHAIN_COUNT = CHAIN_HEADER + 1,
     CHAIN_ORDER = CHAIN_HEADER + 2,
     BLOCK_START = 0x020,
     BLOCK_SIZE = 68,
     BLOCK_ALGORITHM = 4,
     BLOCK_PARAMETERS = 8,
-    CHAIN_END = BLOCK_START + GP100_PATCH_MAX_BLOCKS * BLOCK_SIZE,
+    CHAIN_END = BLOCK_START + GP100_PATCH_V1_BLOCKS * BLOCK_SIZE,
+    /* Version 2 (more than 8 blocks): packed blocks in signal order from here to CHAIN_END, the rest zero. */
+    PACKED_START = CHAIN_ORDER,
+    PACKED_BYTES = CHAIN_END - PACKED_START,
+    PACKED_HEADER = 6,
+    PACKED_BLOCK_MAX = PACKED_HEADER + GP100_PARAMETERS_PER_FAMILY * 6,
+    KNOB_STEPS = 8191,        /* the range of the 14-bit number in a knob word */
+    KNOB_FLOAT = 0xe000,      /* escape: the four bytes after it are the exact float */
     /* Existing native presets leave this space zeroed. */
     EXP_START = CHAIN_END,
     EXP_BYTES = 12,
@@ -35,7 +43,7 @@ enum {
     CPU_NEVER_FITS = 255,              /* charge of a block that must never fit (a second NAM, an unknown effect) */
 };
 
-_Static_assert(CHAIN_ORDER + GP100_PATCH_MAX_BLOCKS <= BLOCK_START,
+_Static_assert(CHAIN_ORDER + GP100_PATCH_V1_BLOCKS <= BLOCK_START,
                "Block order must fit in the chain header");
 _Static_assert(EXP_START + EXP_BYTES <= 0x260,
                "Chain and expression assignment must fit before common preset fields");
@@ -54,9 +62,166 @@ static void write_word(uint8_t *destination, uint32_t word)
     }
 }
 
+/* Only for the version 1 layout: block `id` has a fixed place. */
 static size_t block_offset(size_t id)
 {
     return BLOCK_START + id * BLOCK_SIZE;
+}
+
+static bool is_packed(const gp100_preset_record_t *preset)
+{
+    return preset->bytes[CHAIN_HEADER] == CHAIN_VERSION_PACKED;
+}
+
+/* A knob word: bits 14-15 = scale (/100, /10, x1, x10), bits 0-13 = signed number. */
+static float knob_value(unsigned word)
+{
+    const int number = (int)(word & 0x3fffu) - ((word & 0x2000u) != 0u ? 0x4000 : 0);
+    switch (word >> 14) {
+    case 0: return (float)number / 100.0f;
+    case 1: return (float)number / 10.0f;
+    case 2: return (float)number;
+    default: return (float)number * 10.0f;
+    }
+}
+
+/* The word for a value: the first scale it fits. `exact`: only a word that gives back the very same bits.
+ * KNOB_FLOAT when there is none. */
+static unsigned knob_word(uint32_t bits, bool exact)
+{
+    static const float scale[] = {100.0f, 10.0f, 1.0f, 0.1f};
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    if (!isfinite(value)) {
+        return KNOB_FLOAT;
+    }
+    for (unsigned i = 0u; i < 4u; ++i) {
+        const float scaled = value * scale[i];
+        if (scaled < -(float)KNOB_STEPS - 0.5f || scaled > (float)KNOB_STEPS + 0.5f) {
+            continue;
+        }
+        int number = (int)(scaled + (scaled < 0.0f ? -0.5f : 0.5f));
+        number = number > KNOB_STEPS ? KNOB_STEPS : number < -KNOB_STEPS ? -KNOB_STEPS : number;
+        const unsigned word = i << 14 | ((unsigned)number & 0x3fffu);
+        const float back = knob_value(word);
+        if (!exact || memcmp(&back, &bits, sizeof(bits)) == 0) {
+            return word;
+        }
+    }
+    return KNOB_FLOAT;
+}
+
+/* One packed block: [family + 1 | knob count << 4] [flags | id << 3] [algorithm u32] [knobs].
+ * `knobs` are the raw float bits of all slots; at least `minimum` are stored and every non-zero one. */
+static size_t packed_encode(uint8_t out[PACKED_BLOCK_MAX], unsigned family_byte, unsigned flags,
+                            unsigned id, uint32_t algorithm,
+                            const uint32_t knobs[GP100_PARAMETERS_PER_FAMILY],
+                            size_t minimum, bool exact)
+{
+    size_t count = minimum;
+    for (size_t i = count; i < GP100_PARAMETERS_PER_FAMILY; ++i) {
+        if (knobs[i] != 0u) {
+            count = i + 1u;
+        }
+    }
+    out[0] = (uint8_t)(family_byte | count << 4);
+    out[1] = (uint8_t)(flags | id << 3);
+    write_word(out + 2, algorithm);
+    size_t length = PACKED_HEADER;
+    for (size_t i = 0; i < count; ++i) {
+        const unsigned word = knob_word(knobs[i], exact);
+        out[length++] = (uint8_t)word;
+        out[length++] = (uint8_t)(word >> 8);
+        if (word == KNOB_FLOAT) {
+            write_word(out + length, knobs[i]);
+            length += 4u;
+        }
+    }
+    return length;
+}
+
+/* Length of the packed block at `offset`, 0 if it is not a whole, sensible block inside the area. */
+static size_t packed_length(const gp100_preset_record_t *preset, size_t offset)
+{
+    if (offset + PACKED_HEADER > CHAIN_END) {
+        return 0u;
+    }
+    const unsigned family = preset->bytes[offset] & 15u;
+    const size_t count = preset->bytes[offset] >> 4;
+    if (family == 0u || family > GP100_EFFECT_FAMILY_COUNT || count > GP100_PARAMETERS_PER_FAMILY) {
+        return 0u;
+    }
+    size_t at = offset + PACKED_HEADER;
+    for (size_t i = 0; i < count; ++i) {
+        if (at + 2u > CHAIN_END) {
+            return 0u;
+        }
+        const unsigned word = (unsigned)preset->bytes[at] | (unsigned)preset->bytes[at + 1u] << 8;
+        at += word == KNOB_FLOAT ? 6u : 2u;
+        if (at > CHAIN_END) {
+            return 0u;
+        }
+    }
+    return at - offset;
+}
+
+/* Offset of the block at a signal position (`position` == count: where the next one goes), 0 if broken. */
+static size_t packed_at_position(const gp100_preset_record_t *preset, size_t position)
+{
+    size_t offset = PACKED_START;
+    for (size_t i = 0; i < position; ++i) {
+        const size_t length = packed_length(preset, offset);
+        if (length == 0u) {
+            return 0u;
+        }
+        offset += length;
+    }
+    return offset;
+}
+
+static size_t packed_at_id(const gp100_preset_record_t *preset, uint8_t id)
+{
+    size_t offset = PACKED_START;
+    for (size_t i = 0; i < gp100_patch_count(preset); ++i) {
+        const size_t length = packed_length(preset, offset);
+        if (length == 0u) {
+            return 0u;
+        }
+        if (preset->bytes[offset + 1u] >> 3 == id) {
+            return offset;
+        }
+        offset += length;
+    }
+    return 0u;
+}
+
+/* Replace `old_length` bytes at `offset` by `length` bytes of `data`; the area stays packed. False = no room. */
+static bool packed_splice(gp100_preset_record_t *preset, size_t offset, size_t old_length,
+                          const uint8_t *data, size_t length)
+{
+    const size_t used = packed_at_position(preset, gp100_patch_count(preset));
+    if (used == 0u || used + length - old_length > CHAIN_END) {
+        return false;
+    }
+    memmove(&preset->bytes[offset + length], &preset->bytes[offset + old_length],
+            used - offset - old_length);
+    if (length != 0u) {
+        memcpy(&preset->bytes[offset], data, length);
+    }
+    if (length < old_length) {
+        memset(&preset->bytes[used - (old_length - length)], 0, old_length - length);
+    }
+    return true;
+}
+
+/* The byte with the enabled and footswitch bits (in both layouts bits 0-2), NULL if there is no such block. */
+static uint8_t *flags_byte(gp100_preset_record_t *preset, uint8_t id)
+{
+    if (!is_packed(preset)) {
+        return id < GP100_PATCH_V1_BLOCKS ? &preset->bytes[block_offset(id) + 1u] : NULL;
+    }
+    const size_t offset = packed_at_id(preset, id);
+    return offset != 0u ? &preset->bytes[offset + 1u] : NULL;
 }
 
 bool gp100_patch_is_native(const gp100_preset_record_t *preset)
@@ -88,21 +253,53 @@ static bool expression_targets(const gp100_preset_record_t *preset, uint8_t id)
 static bool read_block(const gp100_preset_record_t *preset, uint8_t id,
                        gp100_patch_block_t *block)
 {
-    if (id >= GP100_PATCH_MAX_BLOCKS) {
-        return false;
+    uint32_t knobs[GP100_PARAMETERS_PER_FAMILY] = {0};
+    unsigned family_byte;
+    unsigned flags;
+    uint32_t algorithm_id;
+    if (!is_packed(preset)) {
+        if (id >= GP100_PATCH_V1_BLOCKS) {
+            return false;
+        }
+        const uint8_t *record = &preset->bytes[block_offset(id)];
+        if (record[0] == 0u || (record[1] & ~7u) != 0u) {
+            return false;
+        }
+        family_byte = record[0];
+        flags = record[1];
+        algorithm_id = read_word(record + BLOCK_ALGORITHM);
+        for (size_t i = 0; i < GP100_PARAMETERS_PER_FAMILY; ++i) {
+            knobs[i] = read_word(record + BLOCK_PARAMETERS + 4u * i);
+        }
+    } else {
+        const size_t offset = packed_at_id(preset, id);
+        if (offset == 0u) {
+            return false;
+        }
+        const uint8_t *record = &preset->bytes[offset];
+        family_byte = record[0] & 15u;
+        flags = record[1] & 7u;
+        algorithm_id = read_word(record + 2);
+        const uint8_t *at = record + PACKED_HEADER;
+        for (size_t i = 0; i < (size_t)(record[0] >> 4); ++i) {
+            const unsigned word = (unsigned)at[0] | (unsigned)at[1] << 8;
+            if (word == KNOB_FLOAT) {
+                knobs[i] = read_word(at + 2);
+                at += 6;
+            } else {
+                const float value = knob_value(word);
+                memcpy(&knobs[i], &value, sizeof(value));
+                at += 2;
+            }
+        }
     }
-    const uint8_t *record = &preset->bytes[block_offset(id)];
-    if (record[0] == 0u || (record[1] & ~7u) != 0u) {
-        return false;
-    }
-    const gp100_effect_family_t family = (gp100_effect_family_t)(record[0] - 1u);
-    const int algorithm = gp100_effect_algorithm_index(
-        family, read_word(record + BLOCK_ALGORITHM));
+    const gp100_effect_family_t family = (gp100_effect_family_t)(family_byte - 1u);
+    const int algorithm = gp100_effect_algorithm_index(family, algorithm_id);
     *block = (gp100_patch_block_t){
         .id = id, .family = family,
         .algorithm = algorithm < 0 ? GP100_PATCH_UNKNOWN_ALGORITHM : (uint16_t)algorithm,
-        .enabled = (record[1] & 1u) != 0u,
-        .footswitches = record[1] >> 1
+        .enabled = (flags & 1u) != 0u,
+        .footswitches = (uint8_t)(flags >> 1)
     };
     if (block->footswitches == 0u && expression_targets(preset, id) &&
         preset->bytes[EXP_START + EXP_FOOTSWITCH] == 1u) {
@@ -112,8 +309,7 @@ static bool read_block(const gp100_preset_record_t *preset, uint8_t id,
         return true; /* Leave model ID and parameter words opaque in the record. */
     }
     for (size_t i = 0; i < GP100_PARAMETERS_PER_FAMILY; ++i) {
-        const uint32_t bits = read_word(record + BLOCK_PARAMETERS + 4u * i);
-        memcpy(&block->parameters[i], &bits, sizeof(bits));
+        memcpy(&block->parameters[i], &knobs[i], sizeof(knobs[i]));
         if (!isfinite(block->parameters[i])) {
             return false;
         }
@@ -124,9 +320,17 @@ static bool read_block(const gp100_preset_record_t *preset, uint8_t id,
 bool gp100_patch_block_at(const gp100_preset_record_t *preset, size_t position,
                           gp100_patch_block_t *block)
 {
-    return block != NULL && position < gp100_patch_count(preset) &&
-           position < GP100_PATCH_MAX_BLOCKS &&
-           read_block(preset, preset->bytes[CHAIN_ORDER + position], block);
+    if (block == NULL || position >= gp100_patch_count(preset) ||
+        position >= GP100_PATCH_MAX_BLOCKS) {
+        return false;
+    }
+    if (!is_packed(preset)) {
+        return position < GP100_PATCH_V1_BLOCKS &&
+               read_block(preset, preset->bytes[CHAIN_ORDER + position], block);
+    }
+    const size_t offset = packed_at_position(preset, position);
+    return offset != 0u && packed_length(preset, offset) != 0u &&
+           read_block(preset, preset->bytes[offset + 1u] >> 3, block);
 }
 
 bool gp100_patch_expression_get(const gp100_preset_record_t *preset,
@@ -220,7 +424,10 @@ bool gp100_patch_expression_set_mode(gp100_preset_record_t *preset,
         return false;
     }
     if (assigned && previous != mode && block.footswitches == GP100_PATCH_FOOTSWITCH_EXP) {
-        preset->bytes[block_offset(block.id) + 1u] ^= 1u;
+        uint8_t *flags = flags_byte(preset, block.id);
+        if (flags != NULL) {
+            *flags ^= 1u;
+        }
     }
     return true;
 }
@@ -238,18 +445,148 @@ static uint8_t block_flags(const gp100_patch_block_t *block)
                      block->enabled);
 }
 
-static void write_block(gp100_preset_record_t *preset,
+/* Knob slots the effect declares: the packed layout always stores at least these, so turning a knob never
+ * makes the preset longer. */
+static size_t declared_slots(gp100_effect_family_t family, int algorithm)
+{
+    size_t slots = 0u;
+    if (algorithm < 0) {
+        return 0u;
+    }
+    for (size_t i = 0; i < gp100_effect_parameter_count(family, (size_t)algorithm); ++i) {
+        uint8_t slot;
+        if (gp100_effect_parameter_storage_slot(family, (size_t)algorithm, i, &slot) && slot + 1u > slots) {
+            slots = slot + 1u;
+        }
+    }
+    return slots;
+}
+
+static void float_bits(const gp100_patch_block_t *block, uint32_t knobs[GP100_PARAMETERS_PER_FAMILY])
+{
+    memcpy(knobs, block->parameters, sizeof(block->parameters));
+}
+
+/* Encodes a block for the packed layout; exact values unless that does not fit into `room` bytes. */
+static size_t encode_fitting(uint8_t out[PACKED_BLOCK_MAX], unsigned family_byte, unsigned flags, unsigned id,
+                             uint32_t algorithm, const uint32_t knobs[GP100_PARAMETERS_PER_FAMILY], size_t room)
+{
+    const gp100_effect_family_t family = (gp100_effect_family_t)(family_byte - 1u);
+    const size_t minimum = declared_slots(family, gp100_effect_algorithm_index(family, algorithm));
+    size_t length = packed_encode(out, family_byte, flags, id, algorithm, knobs, minimum, true);
+    if (length > room) {
+        length = packed_encode(out, family_byte, flags, id, algorithm, knobs, minimum, false);
+    }
+    return length <= room ? length : 0u;
+}
+
+/* Writes an existing block. False = the packed layout has no room for it. */
+static bool write_block(gp100_preset_record_t *preset,
                          const gp100_patch_block_t *block, uint32_t algorithm)
 {
-    uint8_t *record = &preset->bytes[block_offset(block->id)];
-    record[0] = (uint8_t)block->family + 1u;
-    record[1] = block_flags(block);
-    write_word(record + BLOCK_ALGORITHM, algorithm);
-    for (size_t i = 0; i < GP100_PARAMETERS_PER_FAMILY; ++i) {
-        uint32_t bits;
-        memcpy(&bits, &block->parameters[i], sizeof(bits));
-        write_word(record + BLOCK_PARAMETERS + 4u * i, bits);
+    if (!is_packed(preset)) {
+        uint8_t *record = &preset->bytes[block_offset(block->id)];
+        record[0] = (uint8_t)block->family + 1u;
+        record[1] = block_flags(block);
+        write_word(record + BLOCK_ALGORITHM, algorithm);
+        for (size_t i = 0; i < GP100_PARAMETERS_PER_FAMILY; ++i) {
+            uint32_t bits;
+            memcpy(&bits, &block->parameters[i], sizeof(bits));
+            write_word(record + BLOCK_PARAMETERS + 4u * i, bits);
+        }
+        return true;
     }
+    const size_t offset = packed_at_id(preset, block->id);
+    const size_t used = packed_at_position(preset, gp100_patch_count(preset));
+    if (offset == 0u || used == 0u) {
+        return false;
+    }
+    const size_t old_length = packed_length(preset, offset);
+    uint8_t data[PACKED_BLOCK_MAX];
+    uint32_t knobs[GP100_PARAMETERS_PER_FAMILY];
+    float_bits(block, knobs);
+    const size_t length = encode_fitting(data, (unsigned)block->family + 1u, block_flags(block), block->id,
+                                         algorithm, knobs, CHAIN_END - used + old_length);
+    return length != 0u && packed_splice(preset, offset, old_length, data, length);
+}
+
+/* Version 1 (8 blocks) -> packed, keeping the block ids. False = it does not fit. */
+static bool pack_chain(gp100_preset_record_t *preset)
+{
+    const gp100_preset_record_t source = *preset;
+    size_t offset = PACKED_START;
+    memset(&preset->bytes[PACKED_START], 0, PACKED_BYTES);
+    preset->bytes[CHAIN_HEADER] = CHAIN_VERSION_PACKED;
+    for (size_t i = 0; i < gp100_patch_count(&source); ++i) {
+        const uint8_t id = source.bytes[CHAIN_ORDER + i];
+        if (id >= GP100_PATCH_V1_BLOCKS) {
+            return false;
+        }
+        const uint8_t *record = &source.bytes[block_offset(id)];
+        if (record[0] == 0u || record[0] > GP100_EFFECT_FAMILY_COUNT) {
+            return false;
+        }
+        uint32_t knobs[GP100_PARAMETERS_PER_FAMILY];
+        for (size_t k = 0; k < GP100_PARAMETERS_PER_FAMILY; ++k) {
+            knobs[k] = read_word(record + BLOCK_PARAMETERS + 4u * k);
+        }
+        uint8_t data[PACKED_BLOCK_MAX];
+        const size_t length = encode_fitting(data, record[0], record[1] & 7u, id,
+                                             read_word(record + BLOCK_ALGORITHM), knobs, CHAIN_END - offset);
+        if (length == 0u) {
+            return false;
+        }
+        memcpy(&preset->bytes[offset], data, length);
+        offset += length;
+    }
+    return true;
+}
+
+/* Packed (8 blocks or fewer) -> version 1. The ids become the signal positions 0..count-1. */
+static bool unpack_chain(gp100_preset_record_t *preset)
+{
+    const gp100_preset_record_t source = *preset;
+    const size_t count = gp100_patch_count(&source);
+    size_t offset = PACKED_START;
+    bool relinked = false;
+    if (count > GP100_PATCH_V1_BLOCKS) {
+        return false;
+    }
+    memset(&preset->bytes[PACKED_START], 0, PACKED_BYTES);
+    preset->bytes[CHAIN_HEADER] = CHAIN_VERSION;
+    for (size_t i = 0; i < count; ++i) {
+        const size_t length = packed_length(&source, offset);
+        if (length == 0u) {
+            return false;
+        }
+        const uint8_t *data = &source.bytes[offset];
+        uint8_t *record = &preset->bytes[block_offset(i)];
+        preset->bytes[CHAIN_ORDER + i] = (uint8_t)i;
+        record[0] = data[0] & 15u;
+        record[1] = data[1] & 7u;
+        memcpy(record + BLOCK_ALGORITHM, data + 2, 4u);
+        const uint8_t *at = data + PACKED_HEADER;
+        for (size_t k = 0; k < (size_t)(data[0] >> 4); ++k) {
+            const unsigned word = (unsigned)at[0] | (unsigned)at[1] << 8;
+            if (word == KNOB_FLOAT) {
+                memcpy(record + BLOCK_PARAMETERS + 4u * k, at + 2, 4u);
+                at += 6;
+            } else {
+                const float value = knob_value(word);
+                uint32_t bits;
+                memcpy(&bits, &value, sizeof(bits));
+                write_word(record + BLOCK_PARAMETERS + 4u * k, bits);
+                at += 2;
+            }
+        }
+        if (!relinked && source.bytes[EXP_START] == EXP_TAG &&
+            source.bytes[EXP_START + EXP_BLOCK_ID] == data[1] >> 3) {
+            preset->bytes[EXP_START + EXP_BLOCK_ID] = (uint8_t)i;
+            relinked = true;
+        }
+        offset += length;
+    }
+    return true;
 }
 
 size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
@@ -476,30 +813,60 @@ size_t gp100_patch_shed_slots(gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BL
     }
 }
 
+/* The layout itself: every block whole and inside its area, ids unique, nothing left over. */
+static bool packed_layout_valid(const gp100_preset_record_t *preset)
+{
+    const size_t count = gp100_patch_count(preset);
+    size_t offset = PACKED_START;
+    uint32_t seen = 0u;
+    if (count <= GP100_PATCH_V1_BLOCKS || count > GP100_PATCH_MAX_BLOCKS) {
+        return false;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const size_t length = packed_length(preset, offset);
+        if (length == 0u) {
+            return false;
+        }
+        const unsigned id = preset->bytes[offset + 1u] >> 3;
+        if ((seen & (UINT32_C(1) << id)) != 0u) {
+            return false;
+        }
+        seen |= UINT32_C(1) << id;
+        offset += length;
+    }
+    for (; offset < CHAIN_END; ++offset) {
+        if (preset->bytes[offset] != 0u) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static gp100_patch_result_t validate_chain(const gp100_preset_record_t *preset)
 {
     if (!gp100_patch_is_native(preset) ||
-        preset->bytes[CHAIN_HEADER] != CHAIN_VERSION ||
-        gp100_patch_count(preset) > GP100_PATCH_MAX_BLOCKS) {
+        (preset->bytes[CHAIN_HEADER] != CHAIN_VERSION && !is_packed(preset)) ||
+        (is_packed(preset) ? !packed_layout_valid(preset)
+                           : gp100_patch_count(preset) > GP100_PATCH_V1_BLOCKS)) {
         return GP100_PATCH_INVALID;
     }
     size_t memory = 0;
-    unsigned seen = 0;
+    uint32_t seen = 0u;
     for (size_t i = 0; i < gp100_patch_count(preset); ++i) {
         gp100_patch_block_t block;
         if (!gp100_patch_block_at(preset, i, &block) ||
-            (seen & (1u << block.id)) != 0u) {
+            (seen & (UINT32_C(1) << block.id)) != 0u) {
             return GP100_PATCH_INVALID;
         }
-        seen |= 1u << block.id;
+        seen |= UINT32_C(1) << block.id;
         if (block.algorithm != GP100_PATCH_UNKNOWN_ALGORITHM) {
             memory += gp100_patch_state_bytes(block.family, block.algorithm);
         }
     }
     const unsigned cpu = gp100_patch_chain_cpu(preset);
-    for (size_t id = 0; id < GP100_PATCH_MAX_BLOCKS; ++id) {
+    for (size_t id = 0; !is_packed(preset) && id < GP100_PATCH_V1_BLOCKS; ++id) {
         if ((preset->bytes[block_offset(id)] != 0u) !=
-            ((seen & (1u << id)) != 0u)) {
+            ((seen & (UINT32_C(1) << id)) != 0u)) {
             return GP100_PATCH_INVALID;
         }
     }
@@ -578,19 +945,43 @@ gp100_patch_result_t gp100_patch_insert(gp100_preset_record_t *preset,
     if (!initialize_algorithm(&block, family, algorithm, &algorithm_id)) {
         return GP100_PATCH_INVALID;
     }
-    while (block.id < GP100_PATCH_MAX_BLOCKS &&
-           preset->bytes[block_offset(block.id)] != 0u) {
+    uint32_t used_ids = 0u;
+    for (size_t i = 0; i < count; ++i) {
+        gp100_patch_block_t other;
+        if (!gp100_patch_block_at(preset, i, &other)) {
+            return GP100_PATCH_INVALID;
+        }
+        used_ids |= UINT32_C(1) << other.id;
+    }
+    while ((used_ids & (UINT32_C(1) << block.id)) != 0u) {
         ++block.id;
     }
-    if (block.id == GP100_PATCH_MAX_BLOCKS) {
+    gp100_preset_record_t candidate = *preset;
+    if (!is_packed(&candidate) && count < GP100_PATCH_V1_BLOCKS) {
+        uint8_t *order = &candidate.bytes[CHAIN_ORDER + position];
+        memmove(order + 1, order, count - position);
+        *order = block.id;
+        ++candidate.bytes[CHAIN_COUNT];
+        (void)write_block(&candidate, &block, algorithm_id);
+        return commit_candidate(preset, &candidate);
+    }
+    if (!is_packed(&candidate) && !pack_chain(&candidate)) {
+        return GP100_PATCH_FULL;
+    }
+    const size_t offset = packed_at_position(&candidate, position);
+    const size_t end = packed_at_position(&candidate, count);
+    if (offset == 0u || end == 0u) {
         return GP100_PATCH_INVALID;
     }
-    gp100_preset_record_t candidate = *preset;
-    uint8_t *order = &candidate.bytes[CHAIN_ORDER + position];
-    memmove(order + 1, order, count - position);
-    *order = block.id;
+    uint8_t data[PACKED_BLOCK_MAX];
+    uint32_t knobs[GP100_PARAMETERS_PER_FAMILY];
+    float_bits(&block, knobs);
+    const size_t length = encode_fitting(data, (unsigned)family + 1u, block_flags(&block), block.id,
+                                         algorithm_id, knobs, CHAIN_END - end);
+    if (length == 0u || !packed_splice(&candidate, offset, 0u, data, length)) {
+        return GP100_PATCH_FULL;
+    }
     ++candidate.bytes[CHAIN_COUNT];
-    write_block(&candidate, &block, algorithm_id);
     return commit_candidate(preset, &candidate);
 }
 
@@ -607,7 +998,9 @@ gp100_patch_result_t gp100_patch_replace(gp100_preset_record_t *preset,
     }
     gp100_preset_record_t candidate = *preset;
     clear_expression_for_block(&candidate, block.id);
-    write_block(&candidate, &block, algorithm_id);
+    if (!write_block(&candidate, &block, algorithm_id)) {
+        return GP100_PATCH_FULL;
+    }
     return commit_candidate(preset, &candidate);
 }
 
@@ -618,13 +1011,29 @@ bool gp100_patch_remove(gp100_preset_record_t *preset, size_t position)
         !gp100_patch_block_at(preset, position, &block)) {
         return false;
     }
-    uint8_t *order = &preset->bytes[CHAIN_ORDER + position];
-    memmove(order, order + 1, gp100_patch_count(preset) - position - 1u);
-    --preset->bytes[CHAIN_COUNT];
-    preset->bytes[CHAIN_ORDER + gp100_patch_count(preset)] = 0u;
-    clear_expression_for_block(preset, block.id);
-    memset(&preset->bytes[block_offset(block.id)], 0, BLOCK_SIZE);
-    gp100_preset_update_crc(preset);
+    if (!is_packed(preset)) {
+        uint8_t *order = &preset->bytes[CHAIN_ORDER + position];
+        memmove(order, order + 1, gp100_patch_count(preset) - position - 1u);
+        --preset->bytes[CHAIN_COUNT];
+        preset->bytes[CHAIN_ORDER + gp100_patch_count(preset)] = 0u;
+        clear_expression_for_block(preset, block.id);
+        memset(&preset->bytes[block_offset(block.id)], 0, BLOCK_SIZE);
+        gp100_preset_update_crc(preset);
+        return true;
+    }
+    gp100_preset_record_t candidate = *preset;
+    clear_expression_for_block(&candidate, block.id);
+    const size_t offset = packed_at_position(&candidate, position);
+    if (offset == 0u ||
+        !packed_splice(&candidate, offset, packed_length(&candidate, offset), NULL, 0u)) {
+        return false;
+    }
+    --candidate.bytes[CHAIN_COUNT];
+    if (gp100_patch_count(&candidate) <= GP100_PATCH_V1_BLOCKS && !unpack_chain(&candidate)) {
+        return false;
+    }
+    gp100_preset_update_crc(&candidate);
+    *preset = candidate;
     return true;
 }
 
@@ -634,14 +1043,36 @@ bool gp100_patch_move(gp100_preset_record_t *preset, size_t from, size_t to)
     if (count > GP100_PATCH_MAX_BLOCKS || from >= count || to >= count) {
         return false;
     }
-    uint8_t *order = &preset->bytes[CHAIN_ORDER];
-    const uint8_t id = order[from];
-    if (from < to) {
-        memmove(order + from, order + from + 1u, to - from);
-    } else if (from > to) {
-        memmove(order + to + 1u, order + to, from - to);
+    if (!is_packed(preset)) {
+        if (count > GP100_PATCH_V1_BLOCKS) {
+            return false;
+        }
+        uint8_t *order = &preset->bytes[CHAIN_ORDER];
+        const uint8_t id = order[from];
+        if (from < to) {
+            memmove(order + from, order + from + 1u, to - from);
+        } else if (from > to) {
+            memmove(order + to + 1u, order + to, from - to);
+        }
+        order[to] = id;
+    } else if (from != to) {
+        uint8_t data[PACKED_BLOCK_MAX];
+        const size_t offset = packed_at_position(preset, from);
+        const size_t length = offset != 0u ? packed_length(preset, offset) : 0u;
+        const size_t end = packed_at_position(preset, count);
+        if (length == 0u || length > sizeof(data) || end == 0u) {
+            return false;
+        }
+        memcpy(data, &preset->bytes[offset], length);
+        /* Close the gap, then open one in front of the block that is now at `to`. */
+        memmove(&preset->bytes[offset], &preset->bytes[offset + length], end - offset - length);
+        size_t target = PACKED_START;
+        for (size_t i = 0; i < to; ++i) {
+            target += packed_length(preset, target);
+        }
+        memmove(&preset->bytes[target + length], &preset->bytes[target], end - length - target);
+        memcpy(&preset->bytes[target], data, length);
     }
-    order[to] = id;
     gp100_preset_update_crc(preset);
     return true;
 }
@@ -653,20 +1084,28 @@ bool gp100_patch_update(gp100_preset_record_t *preset,
         block->id >= GP100_PATCH_MAX_BLOCKS || block->footswitches > GP100_PATCH_FOOTSWITCH_EXP) {
         return false;
     }
+    if (!is_packed(preset) && block->id >= GP100_PATCH_V1_BLOCKS) {
+        return false;
+    }
     const bool linked = expression_targets(preset, block->id);
     if (block->footswitches == GP100_PATCH_FOOTSWITCH_EXP && !linked) {
         return false;
     }
-    uint8_t *record = &preset->bytes[block_offset(block->id)];
-    if (record[0] == 0u || record[0] != (uint8_t)block->family + 1u) {
+    const size_t packed = is_packed(preset) ? packed_at_id(preset, block->id) : 0u;
+    if (is_packed(preset) && packed == 0u) {
         return false;
     }
-    const uint32_t saved_algorithm = read_word(record + BLOCK_ALGORITHM);
+    uint8_t *record = &preset->bytes[is_packed(preset) ? packed : block_offset(block->id)];
+    const unsigned family_byte = is_packed(preset) ? record[0] & 15u : record[0];
+    if (family_byte == 0u || family_byte != (unsigned)block->family + 1u) {
+        return false;
+    }
+    const uint32_t saved_algorithm = read_word(record + (is_packed(preset) ? 2 : BLOCK_ALGORITHM));
     if (block->algorithm == GP100_PATCH_UNKNOWN_ALGORITHM) {
         if (gp100_effect_algorithm_index(block->family, saved_algorithm) >= 0) {
             return false;
         }
-        record[1] = block_flags(block);
+        record[1] = (uint8_t)((record[1] & ~7u) | block_flags(block));
     } else {
         uint32_t algorithm;
         if (!gp100_effect_algorithm_id(block->family, block->algorithm, &algorithm) ||
@@ -678,7 +1117,9 @@ bool gp100_patch_update(gp100_preset_record_t *preset,
                 return false;
             }
         }
-        write_block(preset, block, algorithm);
+        if (!write_block(preset, block, algorithm)) {
+            return false;
+        }
     }
     if (linked) {
         preset->bytes[EXP_START + EXP_FOOTSWITCH] = block->footswitches == GP100_PATCH_FOOTSWITCH_EXP;
@@ -697,8 +1138,11 @@ bool gp100_patch_toggle_footswitch(gp100_preset_record_t *preset, size_t footswi
         gp100_patch_block_t block;
         if (gp100_patch_block_at(preset, i, &block) &&
             (block.footswitches & (1u << footswitch)) != 0u) {
-            preset->bytes[block_offset(block.id) + 1u] ^= 1u;
-            changed = true;
+            uint8_t *flags = flags_byte(preset, block.id);
+            if (flags != NULL) {
+                *flags ^= 1u;
+                changed = true;
+            }
         }
     }
     if (changed) {

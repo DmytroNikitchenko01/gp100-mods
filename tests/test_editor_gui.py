@@ -149,12 +149,30 @@ def test_add_remove_move_blocks(page, qapp):
 
 
 def test_chain_full_is_explained(page, qapp):
+    page.fake.max_blocks = 8                       # what a pedal with older firmware answers
     for _ in range(6):
         page._insert_block(0, 1, page.cat.effects(1)[0].index)
         wait_for(lambda: False, qapp, 80)
     assert wait_for(lambda: len(page.patch.blocks) == 8, qapp)
     page._insert_block(0, 1, page.cat.effects(1)[0].index)
-    assert wait_for(lambda: "at most 8" in page.message.text(), qapp)
+    assert wait_for(lambda: "preset is full" in page.message.text(), qapp)
+
+
+def test_long_chain_add_select_and_remove(page, qapp):
+    assert page.max_blocks == 32
+    cab = page.cat.effects(3)[0]
+    for i in range(10):                            # 2 + 10 effects
+        page._insert_block(len(page.patch.blocks), 3, cab.index)
+        assert wait_for(lambda: len(page.patch.blocks) == 3 + i, qapp)
+    assert page.fake.record[14] == 2 and len({b.id for b in page.patch.blocks}) == 12
+    page._select(11)
+    page._toggle(page.patch.blocks[11], False)
+    assert wait_for(lambda: not model.parse_record(page.fake.record, page.cat).blocks[11].enabled, qapp)
+    for count in (11, 10, 9, 8, 7):                # remove from the front: the last effect stays selected
+        page._remove_block(1)
+        assert wait_for(lambda: len(page.patch.blocks) == count, qapp)
+        assert page.selected == count - 1 and not page.patch.blocks[page.selected].enabled
+    assert page.fake.record[14] == 1 and [b.id for b in page.patch.blocks] == [0, 2, 3, 4, 5, 6, 7]   # renumbered at 8, then one gap
 
 
 def test_cpu_limit_is_explained(page, qapp):

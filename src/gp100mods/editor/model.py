@@ -11,7 +11,10 @@ from pathlib import Path
 USER_FX_FIRST, USER_FX_COUNT, MODULATION_FAMILY = 13, 16, 6     # user effects (effect builder): Modulation algorithms 13..28
 RECORD_BYTES = 0x30E
 NATIVE_MAGIC_AT = 0x308
-BLOCK_START, BLOCK_SIZE, MAX_BLOCKS = 0x20, 68, 8
+BLOCK_START, BLOCK_SIZE, MAX_BLOCKS = 0x20, 68, 32
+SHORT_CHAIN = 8                      # up to here one fixed BLOCK_SIZE place per block (chain version 1), else packed (2)
+PACKED_START, PACKED_END = 0x10, 0x240
+KNOB_FLOAT = 0xE000                  # packed knob: the exact float follows
 PARAMS_PER_BLOCK = 15
 
 # what switches a block on and off: bits for the two footswitches, or (only for the expression pedal's block) its toe switch
@@ -188,7 +191,7 @@ class Block:
         return [p for p in self.effect.params if p.sync_slot == param.slot] if self.effect else []
 
 
-EXP_START = BLOCK_START + MAX_BLOCKS * BLOCK_SIZE
+EXP_START = BLOCK_START + SHORT_CHAIN * BLOCK_SIZE
 EXP_TAG = 0xA1
 EXP_TOE_SWITCH = 3          # in the expression record: 1 = the toe switch also switches the linked effect on and off
 
@@ -214,21 +217,57 @@ class NotNative(ValueError):
     pass
 
 
+def _fixed_blocks(record: bytes):
+    """(id, family, flags, algorithm id, 15 values) of each block of a version 1 chain, in signal order."""
+    for block_id in record[16:16 + record[15]]:
+        o = BLOCK_START + BLOCK_SIZE * block_id
+        yield (block_id, record[o] - 1, record[o + 1], struct.unpack_from("<I", record, o + 4)[0],
+               list(struct.unpack_from("<15f", record, o + 8)))
+
+
+def knob_value(word: int) -> float:
+    number = (word & 0x3FFF) - (0x4000 if word & 0x2000 else 0)
+    scale = word >> 14
+    value = number / (100.0, 10.0, 1.0)[scale] if scale < 3 else number * 10.0
+    return struct.unpack("<f", struct.pack("<f", value))[0]          # what the pedal's float holds
+
+
+def _packed_blocks(record: bytes):
+    """The same for a version 2 chain (storage/patch_chain.c; tools/user_data_v1.py writes it too)."""
+    o = PACKED_START
+    try:
+        for _ in range(record[15]):
+            family, count = (record[o] & 15) - 1, record[o] >> 4
+            flags, block_id = record[o + 1] & 7, record[o + 1] >> 3
+            algorithm_id = struct.unpack_from("<I", record, o + 2)[0]
+            o += 6
+            values = [0.0] * PARAMS_PER_BLOCK
+            for i in range(count):
+                word = struct.unpack_from("<H", record, o)[0]
+                o += 2
+                if word == KNOB_FLOAT:
+                    values[i] = struct.unpack_from("<f", record, o)[0]
+                    o += 4
+                else:
+                    values[i] = knob_value(word)
+            if family < 0 or o > PACKED_END:
+                raise ValueError("unsupported chain")
+            yield block_id, family, flags, algorithm_id, values
+    except (IndexError, struct.error) as error:
+        raise ValueError("unsupported chain") from error
+
+
 def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
     cat = cat or catalog()
     if len(record) != RECORD_BYTES:
         raise ValueError("a preset record is 782 bytes")
     if record[NATIVE_MAGIC_AT:NATIVE_MAGIC_AT + 2] != b"OG":
         raise NotNative("This preset is not an OpenGP100 patch.")
-    count = record[15]
-    if record[14] != 1 or count > MAX_BLOCKS:
+    version, count = record[14], record[15]
+    if not (version == 1 and count <= SHORT_CHAIN or version == 2 and SHORT_CHAIN < count <= MAX_BLOCKS):
         raise ValueError("unsupported chain")
     patch = Patch(record[2:14].split(b"\0")[0].decode("ascii", "replace"), *struct.unpack_from("<HH", record, 0x272))
-    for block_id in record[16:16 + count]:
-        o = BLOCK_START + BLOCK_SIZE * block_id
-        family, flags = record[o] - 1, record[o + 1]
-        algorithm_id = struct.unpack_from("<I", record, o + 4)[0]
-        values = list(struct.unpack_from("<15f", record, o + 8))
+    for block_id, family, flags, algorithm_id, values in (_packed_blocks if version == 2 else _fixed_blocks)(record):
         footswitch = flags >> 1
         if (footswitch == FS_NONE and record[EXP_START] == EXP_TAG and record[EXP_START + 1] == block_id
                 and record[EXP_START + EXP_TOE_SWITCH] == 1):

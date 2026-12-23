@@ -31,7 +31,8 @@ typedef struct gp100_effect_slot_state {
 } gp100_effect_slot_state_t;
 
 typedef struct gp100_effect_runtime {
-    gp100_effect_slot_state_t slots[GP100_EFFECT_FAMILY_COUNT];
+    /* Stock presets use one slot per family (the first nine); native chains index this by block id. */
+    gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS];
 } gp100_effect_runtime_t;
 
 typedef enum gp100_control_update_result {

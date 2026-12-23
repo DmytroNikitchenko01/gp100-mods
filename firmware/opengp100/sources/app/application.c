@@ -1109,14 +1109,15 @@ static void GP100_ApplicationSetUsbAudioAllowed(bool allowed)
  * 66 audio binding running   67 MPU regions   68 MPU region 8 RASR (cacheable OCRAM)
  * 72 host streams USB audio (the lower DSP limit is in force)   73 blocks switched off in what runs (over the limit)
  * 74 the USB sound card is switched off (the app asked the pedal to refuse audio streams)
- * 75 bit mask of the block ids switched off in what runs (bit n = block id n)
- * 76 DSP limit standalone   77 DSP limit while USB audio streams (charge units; the app can change them) */
+ * 75 bit mask of the block ids 0..7 switched off in what runs (bit n = block id n); all 32 at 78 (u32)
+ * 76 DSP limit standalone   77 DSP limit while USB audio streams (charge units; the app can change them)
+ * 78 bit mask like 75 for all block ids (u32; a chain can hold more than 8 blocks) */
 static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bool resetPeaks)
 {
     gp100_audio_load_t load;
     gp100_audio_binding_status_t audio;
 
-    if (capacity < 78u)
+    if (capacity < 82u)
     {
         return 0u;
     }
@@ -1171,10 +1172,11 @@ static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bo
         GP100_USB_DeviceGetStatus(&usb);
         out[74] = usb.audio_refused ? 1u : 0u;
     }
-    out[75] = audio.shed_mask;
+    out[75] = (uint8_t)audio.shed_mask;
     out[76] = (uint8_t)gp100_patch_cpu_budget_standalone();
     out[77] = (uint8_t)gp100_patch_cpu_budget_usb_audio();
-    return 78u;
+    GP100_ApplicationPutU32(&out[78], audio.shed_mask);
+    return 82u;
 }
 
 bool GP100_ApplicationRender(void)

@@ -4,9 +4,13 @@
 #include "preset_record.h"
 #include "audio/effects/effect_runtime.h"
 
-#define GP100_PATCH_MAX_BLOCKS 8u
+/* GP100_PATCH_MAX_BLOCKS (preset_record.h): a chain of up to GP100_PATCH_V1_BLOCKS is stored with one fixed
+ * 68-byte place per block (chain version 1), a longer one with packed blocks (version 2). Both in the same record. */
+#define GP100_PATCH_V1_BLOCKS 8u
 #define GP100_PATCH_UNKNOWN_ALGORITHM UINT16_MAX
-#define GP100_PATCH_DSP_BYTES (3u * 1024u * 1024u)
+/* The effect memory pool: one plain number, also used by linker/gp100_flexspi.ld and the sim. */
+#define GP100_PATCH_DSP_POOL 0x00c00000
+#define GP100_PATCH_DSP_BYTES ((size_t)GP100_PATCH_DSP_POOL)
 #define GP100_PATCH_DSP_ALIGNMENT 8u
 #define GP100_PATCH_FOOTSWITCH_EXP (1u << GP100_STOMP_FOOTSWITCH_COUNT)
 

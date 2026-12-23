@@ -1,7 +1,7 @@
 ENTRY(Reset_Handler)
 
 HEAP_SIZE  = DEFINED(__heap_size__)  ? __heap_size__  : 0x1000;
-STACK_SIZE = DEFINED(__stack_size__) ? __stack_size__ : 0x4000;
+STACK_SIZE = DEFINED(__stack_size__) ? __stack_size__ : 0x5000;
 IMAGE_BASE = DEFINED(__stock_slot_build) ? 0x60081000 : 0x60000000;
 
 MEMORY
@@ -183,7 +183,7 @@ SECTIONS
         KEEP(*(.sdram_noinit .sdram_noinit*))
         . = ALIGN(32);
         __effect_state_start__ = .;
-        . += 0x00300000;
+        . += 0x00c00000; /* GP100_PATCH_DSP_POOL */
         __effect_state_end__ = .;
         __sdram_noinit_end__ = .;
     } > SDRAM

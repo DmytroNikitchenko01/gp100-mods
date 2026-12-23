@@ -675,7 +675,7 @@ uint16_t gp100_patch_editor_accent(const gp100_patch_editor_t *editor, gp100_ui_
 static const char *limit_message(gp100_patch_result_t result)
 {
     switch (result) {
-    case GP100_PATCH_FULL: return "All 8 slots used";
+    case GP100_PATCH_FULL: return "Preset is full";
     case GP100_PATCH_CPU_LIMIT: return "DSP budget reached";
     case GP100_PATCH_MEMORY_LIMIT: return "Memory budget reached";
     case GP100_PATCH_INVALID: return "Effect unavailable";

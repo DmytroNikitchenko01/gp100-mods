@@ -17,7 +17,7 @@ from . import effect_icons
 from .look import nav_icon
 from .theme import C, family_color
 from .add_effect_dialog import AddEffectDialog
-from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainStrip, ExpressionBox, FootswitchLine, KnobGrid,
+from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainScroll, ChainStrip, ExpressionBox, FootswitchLine, KnobGrid,
                              NoWheelComboBox, Tile, make_control, release_focus)
 from .editor_worker import EditorWorker, real_connector
 from .power import PowerCard
@@ -78,6 +78,8 @@ class EditorPage(QWidget):
         self.pending = {}
         self.knobs = {}                     # parameter index -> knob, switch or list (of the selected block)
         self.protocol = 0                   # what the pedal speaks (2 = chain + expression editing)
+        self.max_blocks = 8                 # effects one preset can hold (the pedal says so)
+        self._removed = None                # position of the effect being removed
         self.trying = False                 # a connect attempt is running in the worker thread
         self.retry = True                   # keep looking for the pedal while this tab is shown
         self._wanted_by = set()             # other pages that need the pedal while they are shown (the effect builder)
@@ -236,7 +238,8 @@ class EditorPage(QWidget):
         chain_card.setToolTip("Click an effect to edit it, its switch bypasses it, drag to reorder, right-click for more")
         self.chain = ChainStrip()
         self.chain.moveRequested.connect(self._move_block)
-        chain_card.body.addWidget(self.chain)
+        self.chain_scroll = ChainScroll(self.chain)
+        chain_card.body.addWidget(self.chain_scroll)
         self.fs_overview = FootswitchLine()                 # what each footswitch switches, like the pedal's STOMP screen
         chain_card.body.addWidget(self.fs_overview)
         right.addWidget(chain_card)
@@ -428,6 +431,7 @@ class EditorPage(QWidget):
             self._disconnect.emit()
             return
         self.protocol = hello["protocol"]
+        self.max_blocks = hello.get("max_blocks", 8)
         self._set_connected(True)
         self.captures_btn.setEnabled(self.protocol >= CAPTURE_PROTOCOL)
         self.captures_btn.setToolTip("Load your own Neural Amp Modeler captures (.nam files) onto the pedal" if self.protocol >= CAPTURE_PROTOCOL
@@ -732,9 +736,11 @@ class EditorPage(QWidget):
         self.preset_list.blockSignals(False)
 
     def _on_patch(self, record, status, inserted=None):
-        selected_id = None
+        selected_id, old_count = None, 0
         if self.patch and self.patch.blocks and self.position == status["position"]:
             selected_id = self.patch.blocks[self.selected].id
+            old_count = len(self.patch.blocks)
+        removed, self._removed = self._removed, None
         self.position, self.modified = status["position"], status["modified"]
         try:
             self.patch = model.parse_record(record, self.cat)
@@ -750,6 +756,11 @@ class EditorPage(QWidget):
         if self.patch:
             # Positions shift on move/remove. Only a successful insert selects a new block.
             fallback = min(self.selected, max(0, len(self.patch.blocks) - 1))
+            if old_count > model.SHORT_CHAIN >= len(self.patch.blocks):
+                # A long chain that became a short one has new block ids (0, 1, 2 ... in order): go by position.
+                selected_id = None
+                if removed is not None and removed < self.selected:
+                    fallback = max(0, self.selected - 1)
             self.selected = (inserted if inserted is not None and 0 <= inserted < len(self.patch.blocks)
                              else next((i for i, b in enumerate(self.patch.blocks) if b.id == selected_id), fallback))
         self._rebuild()
@@ -799,12 +810,13 @@ class EditorPage(QWidget):
             tile.toggled.connect(lambda on, b=b: self._toggle(b, on))
             tile.contextRequested.connect(lambda pos, i=i: self._tile_menu(i, pos))
             self.chain.add(tile)
-        add = AddTile(self.can_chain and len(self.patch.blocks) < 8)
+        add = AddTile(self.can_chain and len(self.patch.blocks) < self.max_blocks)
         add.clicked.connect(lambda: self._add_menu(len(self.patch.blocks), add.mapToGlobal(add.rect().bottomLeft())))
         self.chain.add(add, is_tile=False)
-        if len(self.patch.blocks) >= 8:
+        if len(self.patch.blocks) >= self.max_blocks:
             add.hide()      # only after it has its parent: showing a widget without one opens a window for a moment
         self.chain.finish()
+        self.chain_scroll.follow(self.selected, len(self.patch.blocks))
         self._mark_usb_off()
         self._show_footswitches()
         self._show_block()
@@ -1121,8 +1133,8 @@ class EditorPage(QWidget):
         menu.addAction("Move left", lambda: self._move_block(i, i - 1)).setEnabled(i > 0 and self.protocol >= 2)
         menu.addAction("Move right", lambda: self._move_block(i, i + 1)).setEnabled(i < n - 1 and self.protocol >= 2)
         menu.addSeparator()
-        menu.addAction("Add effect before", lambda: self._add_menu(i, pos)).setEnabled(n < 8 and self.protocol >= 2)
-        menu.addAction("Add effect after", lambda: self._add_menu(i + 1, pos)).setEnabled(n < 8 and self.protocol >= 2)
+        menu.addAction("Add effect before", lambda: self._add_menu(i, pos)).setEnabled(n < self.max_blocks and self.protocol >= 2)
+        menu.addAction("Add effect after", lambda: self._add_menu(i + 1, pos)).setEnabled(n < self.max_blocks and self.protocol >= 2)
         menu.addSeparator()
         switches = menu.addMenu("Footswitch")
         self._fill_footswitch_menu(switches, self.patch.blocks[i])
@@ -1139,6 +1151,7 @@ class EditorPage(QWidget):
     def _remove_block(self, i):
         if self._need_chain():
             self._finish_edits()
+            self._removed = i
             self._remove.emit(i)
 
     def _start_empty(self):
