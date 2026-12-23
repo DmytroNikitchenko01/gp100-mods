@@ -375,7 +375,7 @@ def test_undo_puts_a_removed_effect_back_as_it_was(page, qapp, way):            
         page.undo_btn.click()
     else:
         QTest.keyClick(page, Qt.Key_Z, Qt.ControlModifier)
-    assert wait_for(lambda: page.fake.record[15] == 3 and not page.pending_inserts, qapp)
+    assert wait_for(lambda: page.fake.record[15] == 3 and not page.stepping, qapp)     # the effect comes first, then its settings
     after = model.parse_record(bytes(page.fake.record), page.cat)
     assert after.blocks == before.blocks and after.expression == before.expression
     assert wait_for(page.redo_btn.isEnabled, qapp)
