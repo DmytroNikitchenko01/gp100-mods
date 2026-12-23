@@ -24,8 +24,8 @@ int main(void)
         !close_enough(chorus.current_depth,
                       0.55f + (0.844f - 0.55f) * 0x1.db8cdap-13f,
                       0.000001f) ||
-        !close_enough(chorus.current_rate_step,
-                      (10.0f / 44100.0f) * 0x1.db8cdap-13f,
+        /* the first block after a reset starts at the Rate */
+        !close_enough(chorus.current_rate_step, 10.0f / 44100.0f,
                       0.000000001f)) {
         fprintf(stderr, "A-Chorus control/signal test failed\n");
         return 1;
@@ -44,7 +44,7 @@ int main(void)
             stereo_difference = 1;
         }
     }
-    if (!stereo_difference || chorus.write_index[0] != chorus.write_index[1]) {
+    if (!stereo_difference) {
         fprintf(stderr, "A-Chorus stereo-delay test failed\n");
         return 3;
     }
@@ -65,6 +65,24 @@ int main(void)
                                     500u, NULL, 1u, true)) {
         fprintf(stderr, "A-Chorus bypass/validation test failed\n");
         return 4;
+    }
+    /* A knob moved while the block is off is in place when it comes back on. */
+    {
+        float off[2] = {0.25f, -0.5f};
+
+        if (!gp100_a_chorus_reset(&chorus, 10u, 0.5f, 10u, false) ||
+            !gp100_a_chorus_process(&chorus, 10u, 0.5f, 10u, false, 500u, off, 1u, true)) {
+            return 90;
+        }
+        off[0] = 0.25f;
+        off[1] = -0.5f;
+        if (!gp100_a_chorus_process(&chorus, 90u, 5.0f, 90u, false, 500u, off, 1u, false) ||
+            chorus.current_depth != chorus.target_depth ||
+            chorus.current_rate_step != chorus.target_rate_step ||
+            off[0] != 0.25f || off[1] != -0.5f) {
+            fprintf(stderr, "A-Chorus: a knob moved while off is not in place\n");
+            return 91;
+        }
     }
     return 0;
 }

@@ -68,5 +68,25 @@ int main(void)
         fprintf(stderr, "Flanger bypass/validation test failed\n");
         return 4;
     }
+    /* A knob moved while the block is off is in place when it comes back on. */
+    {
+        float off[2] = {0.25f, -0.5f};
+
+        if (!gp100_flanger_reset(&flanger, 10u, 0.5f, 10u, 10u, false) ||
+            !gp100_flanger_process(&flanger, 10u, 0.5f, 10u, 10u, false, 500u, off, 1u, true)) {
+            return 90;
+        }
+        off[0] = 0.25f;
+        off[1] = -0.5f;
+        if (!gp100_flanger_process(&flanger, 90u, 5.0f, 90u, 90u, false, 500u, off, 1u, false) ||
+            flanger.current_depth != flanger.target_depth ||
+            flanger.current_rate_step != flanger.target_rate_step ||
+            flanger.current_feedback != flanger.target_feedback ||
+            flanger.current_bias != flanger.target_bias ||
+            off[0] != 0.25f || off[1] != -0.5f) {
+            fprintf(stderr, "Flanger: a knob moved while off is not in place\n");
+            return 91;
+        }
+    }
     return 0;
 }

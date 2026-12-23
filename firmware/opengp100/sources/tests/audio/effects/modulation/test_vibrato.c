@@ -67,5 +67,23 @@ int main(void)
         fprintf(stderr, "Vibrato bypass/validation test failed\n");
         return 4;
     }
+    /* A knob moved while the block is off is in place when it comes back on. */
+    {
+        float off[2] = {0.25f, -0.5f};
+
+        if (!gp100_vibrato_reset(&vibrato, 10u, 0.5f, false) ||
+            !gp100_vibrato_process(&vibrato, 10u, 0.5f, false, 500u, off, 1u, true)) {
+            return 90;
+        }
+        off[0] = 0.25f;
+        off[1] = -0.5f;
+        if (!gp100_vibrato_process(&vibrato, 90u, 5.0f, false, 500u, off, 1u, false) ||
+            vibrato.current_depth != vibrato.target_depth ||
+            vibrato.current_rate_step != vibrato.target_rate_step ||
+            off[0] != 0.25f || off[1] != -0.5f) {
+            fprintf(stderr, "Vibrato: a knob moved while off is not in place\n");
+            return 91;
+        }
+    }
     return 0;
 }

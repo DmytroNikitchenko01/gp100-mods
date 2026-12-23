@@ -11,6 +11,7 @@ static int close_enough(float a, float b, float tolerance)
 int main(void)
 {
     gp100_ring_modulator_t modulator;
+    gp100_ring_modulator_t fresh;
     float audio[2] = {1.0f, -1.0f};
     float saved_phase;
 
@@ -31,10 +32,13 @@ int main(void)
     saved_phase = modulator.oscillator_samples;
     audio[0] = 0.25f;
     audio[1] = -0.5f;
-    if (!gp100_ring_modulator_process(
+    /* off: the audio and the oscillator stay, and a Mix moved now is in place when it comes on */
+    if (!gp100_ring_modulator_reset(&fresh, 0u, 99u, 50, 99u) ||
+        !gp100_ring_modulator_process(
             &modulator, 0u, 99u, 50, 99u, audio, 1u, false) ||
         audio[0] != 0.25f || audio[1] != -0.5f ||
         modulator.oscillator_samples != saved_phase ||
+        modulator.mix != fresh.mix ||
         gp100_ring_modulator_reset(NULL, 0u, 0u, 0, 0u) ||
         gp100_ring_modulator_reset(&modulator, 100u, 0u, 0, 0u) ||
         gp100_ring_modulator_process(

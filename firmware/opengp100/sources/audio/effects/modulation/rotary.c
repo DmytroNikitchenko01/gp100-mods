@@ -207,13 +207,36 @@ static float read_line(const float *line, uint32_t newest, float delay)
     return (delay - (float)whole) * (b - a) + a;
 }
 
-void gp100_rotary_process(gp100_rotary_t *r, const gp100_rotary_params_t *p,
-                          float *audio, size_t frames, bool enabled)
+/*
+ * The frames between two control ticks, on local copies of the state: the per-sample code used to load and store
+ * every gain, step, filter and LFO value through r. Same arithmetic in the same order.
+ */
+static void process_run(gp100_rotary_t *r, float *restrict audio, size_t frames)
 {
-    if (!enabled) {
-        return;
+    float xa0 = r->xa[0], xa1 = r->xa[1], xa2 = r->xa[2], xa3 = r->xa[3];
+    float xs0 = r->xs[0], xs2 = r->xs[2], xs3 = r->xs[3];
+    float tg[4], bg[4], tm[4], bm[4], lfo[4], tf_y[4], tf_s[4];
+    float tg_step[4], bg_step[4], tm_step[4], bm_step[4], lfo_step[4];
+    float wet = r->wet;
+    const float wet_step = r->wet_step;
+    uint32_t write = r->write;
+    float *const horn_line = r->horn_line;
+    float *const drum_line = r->drum_line;
+
+    for (size_t k = 0u; k < 4u; ++k) {
+        tg[k] = r->tg[k];
+        bg[k] = r->bg[k];
+        tm[k] = r->tm[k];
+        bm[k] = r->bm[k];
+        lfo[k] = r->lfo[k];
+        tf_y[k] = r->tf_y[k];
+        tf_s[k] = r->tf_s[k];
+        tg_step[k] = r->tg_step[k];
+        bg_step[k] = r->bg_step[k];
+        tm_step[k] = r->tm_step[k];
+        bm_step[k] = r->bm_step[k];
+        lfo_step[k] = r->lfo_step[k];
     }
-    apply(r, p, false);
     for (size_t f = 0u; f < frames; ++f) {
         const float in_l = audio[2u * f];
         const float in_r = audio[2u * f + 1u];
@@ -221,60 +244,98 @@ void gp100_rotary_process(gp100_rotary_t *r, const gp100_rotary_params_t *p,
         float horn[4], drum[4];
         uint32_t newest;
 
-        if (r->frame_in_block == 0u) {
-            control_tick(r);
-        }
-        r->frame_in_block = (r->frame_in_block + 1u) % GP100_ROTARY_CONTROL_FRAMES;
-
         /* Crossover: horn gets the top, drum the bottom. */
         {
-            const float a0 = r->xa[0], a1 = r->xa[1];
-            const float hp = (in - r->xs[0]) * xg[0] - a0;
-            const float s0 = hp * xh[0] + r->xs[0];
-            const float s2 = ((a1 - r->xs[2]) * xg[2] - r->xa[2]) * xh[2] + r->xs[2];
-            const float s3 = ((a0 - r->xs[3]) * xg[3] - r->xa[3]) * xh[3] + r->xs[3];
+            const float a0 = xa0, a1 = xa1;
+            const float hp = (in - xs0) * xg[0] - a0;
+            const float s0 = hp * xh[0] + xs0;
+            const float s2 = ((a1 - xs2) * xg[2] - xa2) * xh[2] + xs2;
+            const float s3 = ((a0 - xs3) * xg[3] - xa3) * xh[3] + xs3;
 
-            r->xs[0] = s0;
-            r->xs[2] = s2;
-            r->xs[3] = s3;
-            r->xa[0] = s0 * xh[0] + a0;
-            r->xa[2] = s2 * xh[2] + r->xa[2];
-            r->xa[3] = s3 * xh[3] + r->xa[3];
-            r->xa[1] = hp;
-            r->horn_line[r->write] = s2 * 3.46700001f + a1;
-            r->drum_line[r->write] = s3 * 6.07999992f + a0;
+            xs0 = s0;
+            xs2 = s2;
+            xs3 = s3;
+            xa0 = s0 * xh[0] + a0;
+            xa2 = s2 * xh[2] + xa2;
+            xa3 = s3 * xh[3] + xa3;
+            xa1 = hp;
+            horn_line[write] = s2 * 3.46700001f + a1;
+            drum_line[write] = s3 * 6.07999992f + a0;
         }
-        r->wet += r->wet_step;
+        wet += wet_step;
         for (size_t k = 0u; k < 4u; ++k) {
-            r->tg[k] += r->tg_step[k];
-            r->bg[k] += r->bg_step[k];
-            r->tm[k] += r->tm_step[k];
-            r->bm[k] += r->bm_step[k];
-            r->lfo[k] += r->lfo_step[k];
+            tg[k] += tg_step[k];
+            bg[k] += bg_step[k];
+            tm[k] += tm_step[k];
+            bm[k] += bm_step[k];
+            lfo[k] += lfo_step[k];
         }
-        newest = r->write + MASK;
-        r->write = (r->write + 1u) & MASK;
+        newest = write + MASK;
+        write = (write + 1u) & MASK;
         for (size_t k = 0u; k < 4u; ++k) {
-            const float raw = r->lfo[k < 2u ? 0u : 1u];
+            const float raw = lfo[k < 2u ? 0u : 1u];
             const float delay = (raw * 0.439999998f * lane_sign[k] + horn_ms[k]) * SAMPLES_PER_MS;
-            const float v = read_line(r->horn_line, newest, delay) * (r->tg[k] - raw * r->tm[k]);
+            const float v = read_line(horn_line, newest, delay) * (tg[k] - raw * tm[k]);
             const float c = hf_base[k] - hf_lfo[k] * raw;
-            const float y = (v - (r->tf_y[k] * 0.560000002f + r->tf_s[k])) * c + r->tf_y[k];
+            const float y = (v - (tf_y[k] * 0.560000002f + tf_s[k])) * c + tf_y[k];
 
-            r->tf_y[k] = y;
-            r->tf_s[k] = c * y + r->tf_s[k];
-            horn[k] = r->tf_s[k];
+            tf_y[k] = y;
+            tf_s[k] = c * y + tf_s[k];
+            horn[k] = tf_s[k];
         }
         for (size_t k = 0u; k < 4u; ++k) {
-            const float raw = r->lfo[k < 2u ? 2u : 3u];
+            const float raw = lfo[k < 2u ? 2u : 3u];
             const float delay = (raw * 0.400000006f * lane_sign[k] + drum_ms[k]) * SAMPLES_PER_MS;
-            drum[k] = read_line(r->drum_line, newest, delay) * (r->bg[k] - raw * r->bm[k]);
+            drum[k] = read_line(drum_line, newest, delay) * (bg[k] - raw * bm[k]);
         }
         {
             const float common = drum[1] + horn[3] + drum[3] + horn[1];
 
-            audio[2u * f] = (common + horn[0] + drum[0] - in_l) * r->wet + in_l;
-            audio[2u * f + 1u] = (common + horn[2] + drum[2] - in_r) * r->wet + in_r;
+            audio[2u * f] = (common + horn[0] + drum[0] - in_l) * wet + in_l;
+            audio[2u * f + 1u] = (common + horn[2] + drum[2] - in_r) * wet + in_r;
         }
+    }
+    r->xa[0] = xa0;
+    r->xa[1] = xa1;
+    r->xa[2] = xa2;
+    r->xa[3] = xa3;
+    r->xs[0] = xs0;
+    r->xs[2] = xs2;
+    r->xs[3] = xs3;
+    for (size_t k = 0u; k < 4u; ++k) {
+        r->tg[k] = tg[k];
+        r->bg[k] = bg[k];
+        r->tm[k] = tm[k];
+        r->bm[k] = bm[k];
+        r->lfo[k] = lfo[k];
+        r->tf_y[k] = tf_y[k];
+        r->tf_s[k] = tf_s[k];
+    }
+    r->wet = wet;
+    r->write = write;
+}
+
+void gp100_rotary_process(gp100_rotary_t *r, const gp100_rotary_params_t *p,
+                          float *restrict audio, size_t frames, bool enabled)
+{
+    size_t f = 0u;
+
+    if (!enabled) {
+        return;
+    }
+    apply(r, p, false);
+    while (f < frames) {
+        size_t run;
+
+        if (r->frame_in_block == 0u) {
+            control_tick(r);
+        }
+        run = GP100_ROTARY_CONTROL_FRAMES - r->frame_in_block;
+        if (run > frames - f) {
+            run = frames - f;
+        }
+        r->frame_in_block = (r->frame_in_block + (unsigned)run) % GP100_ROTARY_CONTROL_FRAMES;
+        process_run(r, audio + 2u * f, run);
+        f += run;
     }
 }

@@ -27,8 +27,8 @@ typedef struct gp100_vibrato_iir4 {
 } gp100_vibrato_iir4_t;
 
 typedef struct gp100_vibrato {
-    float delay[2][GP100_VIBRATO_DELAY_SAMPLES];
-    size_t write_index[2];
+    float delay[GP100_VIBRATO_DELAY_SAMPLES];  /* both taps read one line */
+    size_t write_index;
     gp100_vibrato_iir2_t input_filter[2];
     gp100_vibrato_iir4_t delay_filter[2];
     gp100_vibrato_iir2_t shaping_filter[2];
@@ -37,7 +37,7 @@ typedef struct gp100_vibrato {
     float current_depth;
     float target_rate_step;
     float current_rate_step;
-    uint32_t lfo_sample;
+    uint32_t lfo_phase;  /* 2^32 = one LFO cycle */
     uint8_t rate_selector;
     bool tempo_sync;
     bool configured;
