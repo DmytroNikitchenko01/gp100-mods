@@ -17,6 +17,21 @@ again. A wireless headset adds its own delay on top, which no program can see. W
 The app's own exercises, tuner and tabs listen at the same time. Otherwise the pedal's sound card can be used by one program at a time, so close an amp program or recorder first. On Windows the system can do the
 same: Sound settings > More sound settings > Recording > the pedal > Properties > Listen to this device (not tried with the pedal).
 
+### While other music plays
+
+PipeWire opens the headphones with periods of 512 frames when a music player starts first, and keeps one more in reserve. With WirePlumber 0.4
+save this as `~/.config/wireplumber/main.lua.d/52-headphones.lua`, with the name of your output (`pactl get-default-sink`; `*` stands for any text):
+
+```lua
+table.insert(alsa_monitor.rules, {
+  matches = { { { "node.name", "matches", "alsa_output.usb-YOUR_HEADPHONES*" } } },
+  apply_properties = { ["api.alsa.period-size"] = 64 },
+})
+```
+
+Then `systemctl --user restart wireplumber` (all sound stops for a moment). Measured with a USB headset and a player running: 8.6 ms instead of 19.9.
+To undo it, delete the file and restart WirePlumber again.
+
 ## Settings for the shortest delay
 
 1. **Record the dry guitar.** In the app: **Pedal settings > The dry guitar** (needs the firmware that comes with this version), or on the
