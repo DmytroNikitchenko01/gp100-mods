@@ -128,9 +128,10 @@ function(gp100_add_firmware name boot_dcd)
         ${SDK}/drivers/cache/armv7-m7/fsl_cache.c
         board/flash_storage.c
         board/memmove.c
+        board/memset_memcpy.c
         ${SDK}/devices/MIMXRT1052/drivers/fsl_romapi.c)
-    # Its loops must not be turned back into a call to memmove (see audio/dsp/word_memmove.h).
-    set_source_files_properties(board/memmove.c
+    # Their loops must not be turned back into calls to memmove, memset or memcpy (see audio/dsp/word_memmove.h).
+    set_source_files_properties(board/memmove.c board/memset_memcpy.c
         PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 
     if(GP100_AUTOSTART_AUDIO)

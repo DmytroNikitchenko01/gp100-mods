@@ -59,6 +59,8 @@ static void GP100_ApplicationSetUsbAudioAllowed(bool allowed);
 /* The tuner screen redraws when what it shows changes, at most this often. */
 #define GP100_TUNER_REDRAW_MS 50u
 #define GP100_DISPLAY_RETRY_DELAY_MS 20u
+/* The longest a redraw waits for a preset change to be prepared (see GP100_ApplicationRender). */
+#define GP100_RENDER_DEFER_MAX_MS 100u
 #define GP100_BOOT_LOGO_FADE_STEPS 32u
 #define GP100_BOOT_LOGO_FRAME_MS 40u
 #define GP100_BOOT_LOGO_HOLD_MS 2000u
@@ -89,6 +91,8 @@ static gp100_firmware_renderer_t s_renderer;
 static const gp100_bitmap_font_t *s_font;
 static bool s_displayRetryPending;
 static uint32_t s_displayFailedAtMs;
+static bool s_renderDeferred;
+static uint32_t s_renderDeferredAtMs;
 static gp100_analog_control_t s_analogControl;
 static gp100_event_router_t s_eventRouter;
 static volatile uint16_t s_expressionValue;
@@ -1187,6 +1191,25 @@ bool GP100_ApplicationRender(void)
     {
         return false;
     }
+    /* A preset change fades the output out, then GP100_AudioBindingService prepares the new chain while it is
+     * silent. A full frame takes at least 32.8 ms on the 10 MHz panel bus (40,960 bytes, blocking): drawn first,
+     * it keeps the pedal silent that much longer. Draw after the preparation instead; ApplicationService does
+     * that right after GP100_AudioBindingService. After 100 ms draw anyway, so the display never freezes. */
+    if (GP100_AudioBindingPatchPending())
+    {
+        const uint32_t now = g_gp100_board_state.milliseconds;
+
+        if (!s_renderDeferred)
+        {
+            s_renderDeferred = true;
+            s_renderDeferredAtMs = now;
+        }
+        if ((uint32_t)(now - s_renderDeferredAtMs) < GP100_RENDER_DEFER_MAX_MS)
+        {
+            return true;
+        }
+    }
+    s_renderDeferred = false;
     s_displayRetryPending = false;
     s_renderedLooperState = s_runtime.looper.state;
     memcpy(destinationName, "", sizeof(""));
@@ -2548,6 +2571,14 @@ bool GP100_ApplicationService(void)
     }
     if (GP100_AudioBindingService())
     {
+        sawEvent = true;
+    }
+    if (s_renderDeferred &&
+        (!GP100_AudioBindingPatchPending() ||
+         (uint32_t)(g_gp100_board_state.milliseconds - s_renderDeferredAtMs) >= GP100_RENDER_DEFER_MAX_MS))
+    {
+        /* The redraw a preset change held back (GP100_ApplicationRender). */
+        (void)GP100_ApplicationRender();
         sawEvent = true;
     }
     if (GP100_ApplicationServiceTuner())

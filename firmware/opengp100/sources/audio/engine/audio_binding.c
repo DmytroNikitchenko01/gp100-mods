@@ -219,11 +219,38 @@ static bool GP100_AudioBindingPrepareEffects(void)
     return true;
 }
 
+/* An empty looper that is idle with nothing pending (no clear, transition, fade or drum clock, levels at their
+ * targets) passes its input through: gp100_looper_process_factory_block runs 64 frames that do nothing, and the
+ * wet block is zero. Once a block has left the wet buffer zero in that state, skip the conversion, the copy, the
+ * looper and the subtraction; the buffer stays zero. The test is wider than the looper needs. */
+static bool s_looperWetZero;
+
+static bool GP100_AudioBindingLooperQuiet(const gp100_looper_engine_t *looper)
+{
+    return looper->state == GP100_LOOPER_IDLE && looper->recorded_samples == 0u &&
+           looper->playback_position == 0u && looper->drum_bpm == 0u && !looper->synced_loop &&
+           !looper->waiting_for_grid && !looper->count_in_wait && !looper->dub_at_end &&
+           !looper->stop_at_end && !looper->fade_out_active && looper->clear_blocks == 0u &&
+           looper->recording_preroll_blocks == 0u && looper->recording_exit_blocks == 0u &&
+           looper->playback_entry_blocks == 0u && looper->wrap_transition_blocks == 0u &&
+           looper->playback_mode_switch_blocks == 0u && looper->seam_frames_remaining == 0u &&
+           looper->record_level == looper->record_level_target &&
+           looper->playback_level == looper->playback_level_target &&
+           looper->last_callback_was_factory_block;
+}
+
 static bool GP100_AudioBindingProcessLooper(const float *interleavedStereo)
 {
     gp100_looper_process_result_t result;
     size_t sample;
 
+    if (s_looperWetZero && GP100_AudioBindingLooperQuiet(s_looper))
+    {
+        ++s_status.looper_blocks;
+        s_looperWrapped = false;
+        return true;
+    }
+    s_looperWetZero = false;
     if (!gp100_audio_float_to_pcm24(
             interleavedStereo, s_looperInputPcm, GP100_AUDIO_BLOCK_SAMPLES, NULL))
     {
@@ -242,6 +269,16 @@ static bool GP100_AudioBindingProcessLooper(const float *interleavedStereo)
         s_looperWetPcm[sample] -= s_looperInputPcm[sample];
     }
     ++s_status.looper_blocks;
+    if (GP100_AudioBindingLooperQuiet(s_looper))
+    {
+        bool zero = true;
+
+        for (sample = 0u; zero && sample < GP100_AUDIO_BLOCK_SAMPLES; ++sample)
+        {
+            zero = s_looperWetPcm[sample] == 0;
+        }
+        s_looperWetZero = zero;
+    }
     s_looperWrapped = result.loop_wrapped;
     if (result.loop_wrapped)
     {
@@ -397,6 +434,82 @@ static void GP100_AudioBindingDrumControl(gp100_rhythm_settings_t *rhythm)
     }
 }
 
+/* The drums mix 16 voices into 64 samples, clear or advance 16 voice blocks and scale the result in every block,
+ * also while they are off. A render that starts with the player stopped, nothing queued and no voice playing clears
+ * every voice block; if the player is still stopped after it, the renders that follow mix and clear zeros only,
+ * until the sequencer starts the player (it queues voices only while it runs). In those blocks skip the render, step
+ * the gain as its 64 samples would and mix no drums. The output is the same: the chain keeps x where it got x + 0.0f,
+ * which differs only for -0.0f, and the USB playback add that follows makes that +0.0f either way. */
+static bool s_rhythmVoicesSilent;
+static bool s_rhythmBlockSilent;
+
+/* Out of line: it is used three times and ITCM is nearly full. */
+__attribute__((noinline)) static bool GP100_AudioBindingRhythmIdle(void)
+{
+    if (s_rhythmPlayer.enabled || s_rhythmPlayer.trigger_count != 0u)
+    {
+        return false;
+    }
+    for (size_t voice = 0u; voice < GP100_RHYTHM_MAX_VOICES; ++voice)
+    {
+        if (s_rhythmPlayer.voices[voice].blocks_remaining != 0u)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool GP100_AudioBindingRhythmSequencerDone(
+    void *context, uint16_t patternIndex, bool enabled, uint16_t tempoBpm)
+{
+    (void)context;
+    (void)patternIndex;
+    (void)enabled;
+    (void)tempoBpm;
+    return true;
+}
+
+static bool GP100_AudioBindingRhythmBlock(const gp100_rhythm_settings_t *rhythm)
+{
+    s_rhythmBlockSilent = false;
+    if (s_rhythmVoicesSilent)
+    {
+        if (!gp100_rhythm_player_update(&s_rhythmPlayer, rhythm->pattern_index,
+                                        rhythm->enabled, rhythm->tempo_bpm))
+        {
+            return false;
+        }
+        if (GP100_AudioBindingRhythmIdle())
+        {
+            int32_t step = (int32_t)rhythm->target_gain_q8 - s_rhythmState.current_gain_q8;
+
+            if (step > (int32_t)GP100_RHYTHM_BLOCK_SAMPLES)
+            {
+                step = (int32_t)GP100_RHYTHM_BLOCK_SAMPLES;
+            }
+            else if (step < -(int32_t)GP100_RHYTHM_BLOCK_SAMPLES)
+            {
+                step = -(int32_t)GP100_RHYTHM_BLOCK_SAMPLES;
+            }
+            s_rhythmState.current_gain_q8 += step;
+            s_rhythmBlockSilent = true;
+            return true;
+        }
+        /* Started again: the sequencer has run for this block, render and scale. */
+        s_rhythmVoicesSilent = false;
+        const gp100_rhythm_hooks_t renderOnly = {
+            GP100_AudioBindingRhythmSequencerDone, s_rhythmHooks.render_voices, s_rhythmHooks.context};
+        return gp100_rhythm_process_block(&s_rhythmState, rhythm, &renderOnly,
+                                          s_rhythmMono, GP100_RHYTHM_BLOCK_SAMPLES);
+    }
+    const bool idleBefore = GP100_AudioBindingRhythmIdle();
+    const bool ready = gp100_rhythm_process_block(&s_rhythmState, rhythm, &s_rhythmHooks,
+                                                  s_rhythmMono, GP100_RHYTHM_BLOCK_SAMPLES);
+    s_rhythmVoicesSilent = ready && idleBefore && GP100_AudioBindingRhythmIdle();
+    return ready;
+}
+
 static void GP100_AudioBindingMixOutputs(
     float *interleavedStereo,
     size_t frameCount,
@@ -406,9 +519,7 @@ static void GP100_AudioBindingMixOutputs(
     GP100_AudioBindingDrumControl(&rhythm);
     s_looperWrapped = false;
     const bool rhythmReady = frameCount == GP100_RHYTHM_BLOCK_SAMPLES &&
-        gp100_rhythm_process_block(
-            &s_rhythmState, &rhythm, &s_rhythmHooks,
-            s_rhythmMono, GP100_RHYTHM_BLOCK_SAMPLES);
+        GP100_AudioBindingRhythmBlock(&rhythm);
     if (s_looperCountIn && s_rhythmPlayer.count_in_done)
     {
         /* The count-in ended on this beat: record from the next block, with no pre-roll. */
@@ -450,7 +561,8 @@ static void GP100_AudioBindingMixOutputs(
     }
     if (gain != 0.0f)
     {
-        gp100_audio_mix_output(interleavedStereo, rhythmReady && !s_drumMuted ? s_rhythmMono : NULL,
+        gp100_audio_mix_output(interleavedStereo,
+                               rhythmReady && !s_drumMuted && !s_rhythmBlockSilent ? s_rhythmMono : NULL,
                                frameCount, gain / GP100_PCM24_SCALE,
                                s_outputLeft, s_outputRight);
     }
@@ -469,16 +581,21 @@ static void GP100_AudioBindingAddPcm(
     }
 }
 
-static bool GP100_AudioBindingWriteUsbCapture(bool looperWetReady)
+static bool GP100_AudioBindingWriteUsbCapture(bool looperWetReady, bool captureStreaming)
 {
     size_t sample;
 
+    if (!captureStreaming)
+    {
+        /* Nobody reads these samples: keep only the record gain moving. */
+        return GP100_USB_CaptureIdle(GP100_AUDIO_BLOCK_FRAMES);
+    }
     if (!gp100_audio_float_to_pcm24(
             s_interleaved, s_usbEffectPcm, GP100_AUDIO_BLOCK_SAMPLES, NULL))
     {
         return false;
     }
-    if (looperWetReady)
+    if (looperWetReady && !s_looperWetZero)
     {
         for (sample = 0u; sample < GP100_AUDIO_BLOCK_SAMPLES; ++sample)
         {
@@ -568,6 +685,7 @@ static void GP100_AudioBindingProcess(
     size_t clipped = 0u;
     size_t frame;
     bool usbDryReady;
+    bool captureStreaming;
 
     (void)userData;
     if (!gp100_audio_pcm24_to_float(
@@ -645,7 +763,9 @@ static void GP100_AudioBindingProcess(
         ++s_status.processing_errors;
         return;
     }
-    usbDryReady = gp100_audio_float_to_pcm24(
+    /* Read once: the capture block is built from this dry signal at the end of the callback. */
+    captureStreaming = GP100_USB_CaptureStreaming();
+    usbDryReady = !captureStreaming || gp100_audio_float_to_pcm24(
         s_interleaved, s_usbDryPcm, GP100_AUDIO_BLOCK_SAMPLES, NULL);
     if (looperWetReady)
     {
@@ -692,7 +812,7 @@ static void GP100_AudioBindingProcess(
         }
     }
     if (result != GP100_AUDIO_BLOCK_INVALID && usbDryReady &&
-        GP100_AudioBindingWriteUsbCapture(looperWetReady))
+        GP100_AudioBindingWriteUsbCapture(looperWetReady, captureStreaming))
     {
         ++s_status.usb_capture_blocks;
     }
@@ -702,7 +822,8 @@ static void GP100_AudioBindingProcess(
     }
     if (result != GP100_AUDIO_BLOCK_INVALID)
     {
-        if (monitorEffects && looperWetReady)
+        /* A zero wet block would only turn -0.0f into +0.0f, as the USB playback add below does anyway. */
+        if (monitorEffects && looperWetReady && !s_looperWetZero)
         {
             GP100_AudioBindingAddPcm(s_interleaved, s_looperWetPcm);
         }
@@ -949,6 +1070,11 @@ bool GP100_AudioBindingRecallPreset(const gp100_firmware_runtime_t *runtime)
     return GP100_AudioBindingSyncRuntime(runtime, true);
 }
 
+bool GP100_AudioBindingPatchPending(void)
+{
+    return s_patchPending;
+}
+
 bool GP100_AudioBindingService(void)
 {
     uint32_t interruptMask;
@@ -1077,6 +1203,7 @@ bool GP100_AudioBindingInitialize(
     }
     s_rhythmPlayer.meters = gp100_rhythm_factory_meters;   /* count-in = one bar of the pattern */
     gp100_rhythm_reset(&s_rhythmState);
+    s_rhythmVoicesSilent = false;
     s_rhythmHooks.update_sequencer = gp100_rhythm_player_update;
     s_rhythmHooks.render_voices = gp100_rhythm_player_render;
     s_rhythmHooks.context = &s_rhythmPlayer;
