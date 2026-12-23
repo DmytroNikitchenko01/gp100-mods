@@ -137,6 +137,9 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Follows the pedal | a knob, name or preset changed on the pedal shows up within a second | 0.8.0 |
 | Copy effects | one or several, with every setting, footswitch and the expression pedal, into another preset: Ctrl+C, Ctrl+V; what does not fit changes nothing | next |
 | Presets as files | save one to keep or share; open one, also Valeton's .prst, and it plays at once without being stored | next |
+| Undo and redo | every change of a preset, up to 200 steps: Ctrl+Z, Ctrl+Shift+Z; only what differs is sent, so the rest goes on sounding; Discard can be undone too | next |
+| Compare (A/B) | one button plays the preset as it is saved, then your changes again; nothing is lost, and Save keeps your changes in both positions | next |
+| Favorites and tags | mark presets and show only those; kept in the app, they follow a preset that was moved on the pedal | next |
 | Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |
 | Output window | everything for jacks and headphones, Global EQ included | 0.9.0 |
 | Tuner window | big note, needle, strings of the tuning, and which way to turn the peg | 0.10.0 |

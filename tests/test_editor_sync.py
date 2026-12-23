@@ -368,9 +368,8 @@ def test_undo_puts_a_removed_effect_back_as_it_was(page, qapp, way):            
     assert wait_for(lambda: not model.parse_record(bytes(page.fake.record), page.cat).blocks[2].enabled, qapp)
     settle(qapp, 200)
     before = model.parse_record(bytes(page.fake.record), page.cat)
-    assert page.undo_btn.isHidden()
     page._remove_block(2)
-    assert wait_for(lambda: page.undo_btn.isVisible(), qapp) and page.undo_text.text().startswith("Removed ")
+    assert wait_for(lambda: page.message.text().startswith("Removed "), qapp) and page.undo_btn.isEnabled()
     assert len(page.patch.blocks) == 2 and page.patch.expression is None
     if way == "button":
         page.undo_btn.click()
@@ -379,15 +378,15 @@ def test_undo_puts_a_removed_effect_back_as_it_was(page, qapp, way):            
     assert wait_for(lambda: page.fake.record[15] == 3 and not page.pending_inserts, qapp)
     after = model.parse_record(bytes(page.fake.record), page.cat)
     assert after.blocks == before.blocks and after.expression == before.expression
-    assert page.undo_btn.isHidden() and page.selected == 2
+    assert wait_for(page.redo_btn.isEnabled, qapp)
 
 
 def test_undo_is_not_offered_in_another_preset(page, qapp):                                         # noqa: F811
     page._remove_block(0)
-    assert wait_for(lambda: page.undo_btn.isVisible(), qapp)
+    assert wait_for(lambda: page.undo_btn.isEnabled(), qapp)
     page._recall.emit(1)
     assert wait_for(lambda: page.position == 1, qapp)
-    assert page.undo_btn.isHidden() and page.undo_text.text() == ""
+    assert not page.undo_btn.isEnabled() and not page.message.text()
 
 
 def test_discard_asks_first(page, qapp, boxes):                                                     # noqa: F811

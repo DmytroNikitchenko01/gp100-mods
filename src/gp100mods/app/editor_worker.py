@@ -9,8 +9,7 @@ import time
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from gp100mods.editor import protocol
-from gp100mods.editor.model import FS_TOE
+from gp100mods.editor import model, protocol
 from gp100mods.i18n import tr
 
 
@@ -70,6 +69,8 @@ class EditorWorker(QObject):
     refused = Signal(int, int)            # the same, for a value the pedal did not take
     blocksRemoved = Signal(object)        # block ids
     blocksAdded = Signal(object, object)  # positions, (record, status) or None if nothing was added
+    synced = Signal()                     # everything asked for before `sync` is done and was told
+    patchApplied = Signal(bool)           # the state that `apply_patch` was given plays now
     patchOpened = Signal(bool)            # a preset from a file plays now, or (False) `failed` said why not
     saved = Signal()
     savedAs = Signal(int, str)
@@ -482,7 +483,7 @@ class EditorWorker(QObject):
                 self.client.set_param(new, p.index, block.value(p))
             if link is not None:
                 self.client.set_expression(new, link.parameter, link.heel, link.toe)
-            if block.footswitch and (block.footswitch != FS_TOE or link is not None):       # the toe switch needs the link
+            if block.footswitch and (block.footswitch != model.FS_TOE or link is not None):       # the toe switch needs the link
                 self.client.set_footswitch(new, block.footswitch)
             if not block.enabled:
                 self.client.set_enabled(new, False)
@@ -512,6 +513,86 @@ class EditorWorker(QObject):
 
         self._edit(add, preset, self.NOT_ADDED)
         self.blocksAdded.emit(places, result)
+
+    @Slot()
+    def sync(self):
+        self.synced.emit()
+
+    @Slot(int, object)
+    def apply_patch(self, preset, patch):
+        """Make the preset that plays like `patch`, sending only what differs: the rest goes on sounding. None = as it is stored."""
+        done = False
+
+        def go():
+            nonlocal done
+            if patch is None:
+                self.client.recall(preset)
+            else:
+                try:
+                    before = model.parse_record(self.client.read_patch())
+                except ValueError:                           # an empty slot, or a preset of Valeton's firmware
+                    self.client.new_patch()
+                    before = None
+                try:
+                    self._become(patch)
+                except protocol.PedalError:
+                    if before:
+                        self._become(before)
+                    raise
+            done = True
+        self._edit(go, preset)
+        self.patchApplied.emit(done)
+
+    def _become(self, patch):
+        now = model.parse_record(self.client.read_patch())
+        left, same = list(now.blocks), {}                    # position in `patch` -> the block that is there already
+        for alike in (lambda a, b: (a.id, a.algorithm_id) == (b.id, b.algorithm_id), lambda a, b: a.algorithm_id == b.algorithm_id):
+            for i, want in enumerate(patch.blocks):
+                found = next((b for b in left if alike(b, want)), None) if i not in same else None
+                if found:
+                    same[i] = found
+                    left.remove(found)
+        if any(want.effect is None for i, want in enumerate(patch.blocks) if i not in same):
+            raise protocol.PedalError(8)                     # an effect this app does not know cannot be added again
+        order = [b.id for b in now.blocks]
+        for block in left:                                   # first: it makes room for what comes
+            self.client.remove_block(order.index(block.id))
+            order.remove(block.id)
+        for i, want in enumerate(patch.blocks):
+            have = same.get(i)
+            if have is None:
+                self.client.insert_block(i, want.family, want.effect.index)
+                order.insert(i, self.client.chain()[i])
+            elif order[i] != have.id:
+                self.client.move_block(order.index(have.id), i)
+                order.remove(have.id)
+                order.insert(i, have.id)
+            if want.effect is None:
+                continue
+            fresh = set()                                    # what a Sync switch has just restarted
+            for p in sorted(want.effect.params, key=lambda p: not want.synced_by(p)):
+                if have is None or p.slot in fresh or abs(have.value(p) - want.value(p)) > 0.004:
+                    self.client.set_param(order[i], p.index, want.value(p))
+                    fresh |= {q.slot for q in want.synced_by(p)}
+        self._become_switches(patch, order)
+
+    def _become_switches(self, patch, order):
+        """The expression pedal, the footswitches, on and off, name, volume and tempo. `order`: the ids the blocks of `patch` have now."""
+        now = model.parse_record(self.client.read_patch())
+        link = patch.expression
+        ids = {b.id: new for b, new in zip(patch.blocks, order)}
+        wanted = (ids[link.block_id], link.parameter, link.heel, link.toe) if link and link.block_id in ids else None
+        have = now.expression and (now.expression.block_id, now.expression.parameter, now.expression.heel, now.expression.toe)
+        if wanted != have:
+            self.client.set_expression(*wanted) if wanted else self.client.clear_expression()
+            now = model.parse_record(self.client.read_patch())
+        for want, block in zip(patch.blocks, now.blocks):
+            if want.footswitch != block.footswitch:
+                self.client.set_footswitch(block.id, want.footswitch)
+            if want.enabled != block.enabled:
+                self.client.set_enabled(block.id, want.enabled)
+        if (patch.name, patch.level, patch.tempo) != (now.name, now.level, now.tempo):
+            self.client.set_fields(patch.name, min(patch.level, 100), min(max(patch.tempo, 40), 250))
 
     @Slot(int, object)
     def load_patch(self, preset, patch):

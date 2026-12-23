@@ -121,8 +121,8 @@ def test_cut_and_undo_of_several(page, qapp):                                   
     before = record(page)
     click(page, 2, Qt.ControlModifier)
     key(page, Qt.Key_X)
-    assert wait_for(lambda: len(page.patch.blocks) == 1 and page.undo_btn.isVisible(), qapp)
-    assert "Removed 2 effects" in page.undo_text.text() and len(page.clipboard) == 2
+    assert wait_for(lambda: len(page.patch.blocks) == 1 and "Removed 2 effects" in page.message.text(), qapp)
+    assert page.undo_btn.isEnabled() and len(page.clipboard) == 2
     key(page, Qt.Key_Z)
     assert wait_for(lambda: len(page.patch.blocks) == 3 and not page.pending_inserts, qapp)
     now = record(page)

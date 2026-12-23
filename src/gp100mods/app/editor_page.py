@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
 from gp100mods.editor import model, preset_file
+from gp100mods.editor.history import History, key
 from gp100mods.editor.protocol import CAPTURE_PROTOCOL, LIMITS_PROTOCOL, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
@@ -27,9 +28,12 @@ from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainSc
                              KnobGrid, NoWheelComboBox, Tile, make_control, release_focus)
 from .editor_worker import NO_PEDAL, EditorWorker, real_connector
 from .power import PowerCard
+from .preset_marks import PresetMarks, clean_tag
 from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog, SettingsDialog
 from .widgets import PEDAL_TEXT_HINT, Card, app_settings, ask_save_path, label, pedal_name_box
 
+STAR = "★"
+STEP_MS = 400                  # a knob that rests this long has made its step for Undo
 SEND_INTERVAL_MS = 25          # knob changes are merged and sent at most this often
 STATE_MS = 1000                # how often the pedal's on/off states are read back
 POWER_MS = 1000                # how often the measured load is asked for (one point of the load graph)
@@ -57,6 +61,8 @@ class EditorPage(QWidget):
     _remove = Signal(int, object)
     _addBlocks = Signal(int, object)
     _loadPatch = Signal(int, object)
+    _applyPatch = Signal(int, object)
+    _sync = Signal()
     _move = Signal(int, int, int)
     _newPatch = Signal(int)
     _setExpression = Signal(int, object, bool)
@@ -105,8 +111,17 @@ class EditorPage(QWidget):
         self.trying = False                 # a connect attempt is running in the worker thread
         self.blocked = False                # the Update pedal page is writing to the pedal
         self.fields_edited = set()          # of "name", "level", "tempo": typed by the user and not sent yet
-        self.removing = {}                  # block id -> what Undo needs, for the effects the pedal has been asked to remove
-        self.removed = []                   # the last removed effects, for Undo: (preset, position, block, expression link)
+        self.removing = {}                  # block id -> its name, for the effects the pedal has been asked to remove
+        self.history = History()            # the states of this preset, for Undo and Redo
+        self.steps = []                     # "undo", "redo", "compare", "save": asked for and not begun
+        self.stepping = False               # the pedal is on its way to another state
+        self.step = None                    # to which one: "undo", "redo", "compare"
+        self.comparing = False              # the saved version plays (A); history.now is the edited one (B)
+        self.last_knob = None               # (block id, parameter index) of the last movement
+        self.saved_key = None               # what that saved version is like
+        self.reconnected = False            # the next patch is the first one of this connection
+        self.labels = PresetMarks()         # favorites and tags
+        self.only = None                    # the list shows only presets with this tag, or favorites (STAR)
         self.marks = set()                  # ids of the effects that are copied or removed together; empty = only the selected one
         self.clipboard = []                 # copied effects: (block, expression link)
         self.opened = None                  # the preset from a file that is on its way to the pedal: (name, notes)
@@ -134,7 +149,7 @@ class EditorPage(QWidget):
                           (self._save, self.worker.save), (self._saveAs, self.worker.save_as), (self._recall, self.worker.recall),
                           (self._deletePreset, self.worker.delete_preset),
                           (self._insert, self.worker.insert_block), (self._remove, self.worker.remove_blocks),
-                          (self._addBlocks, self.worker.add_blocks), (self._loadPatch, self.worker.load_patch), (self._stop, self.worker.stop),
+                          (self._addBlocks, self.worker.add_blocks), (self._loadPatch, self.worker.load_patch), (self._applyPatch, self.worker.apply_patch), (self._sync, self.worker.sync), (self._stop, self.worker.stop),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
                           (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
@@ -163,6 +178,8 @@ class EditorPage(QWidget):
         w.blocksRemoved.connect(self._on_removed)
         w.blocksAdded.connect(self._blocks_added)
         w.patchOpened.connect(self._patch_opened)
+        w.synced.connect(self._synced)
+        w.patchApplied.connect(self._applied_patch)
         w.failed.connect(self._on_failed)
         w.saved.connect(self._on_saved)                      # methods, not lambdas: a lambda would run in the worker's thread
         w.savedAs.connect(self._on_saved_as)
@@ -178,6 +195,10 @@ class EditorPage(QWidget):
         self.state_timer.timeout.connect(self._poll_state)
         self.poll_sent = 0.0                                 # when the last poll was asked for and not yet answered (0 = none)
         self.last_edit = 0.0                                 # when this page last sent a change (a poll answer from before it is stale)
+        self.step_timer = QTimer(self)                       # a knob movement is one step for Undo: it ends when the knob rests
+        self.step_timer.setSingleShot(True)
+        self.step_timer.setInterval(STEP_MS)
+        self.step_timer.timeout.connect(self._note_when_quiet)
         self.power_timer = QTimer(self)                      # the pedal's measured load, read every second while connected
         self.power_timer.setInterval(POWER_MS)
         self.power_timer.timeout.connect(self._loadDiagnostics)
@@ -275,17 +296,23 @@ class EditorPage(QWidget):
         self.delay = label("", role="small", wrap=False)
         self.delay_text = DelayText(self.delay, self.computer)
         line.addWidget(self.delay)
-        self.undo_text = label("", role="small", wrap=False)
-        line.addWidget(self.undo_text)
-        self.undo_btn = QPushButton(tr("Undo"))
-        self.undo_btn.setProperty("link", True)
-        self.undo_btn.setToolTip(tr("Put back what was removed, with its settings (Ctrl+Z)"))
-        self.undo_btn.clicked.connect(self._undo_remove)
-        keep = self.undo_btn.sizePolicy()
-        keep.setRetainSizeWhenHidden(True)                  # nothing moves down when it appears
-        self.undo_btn.setSizePolicy(keep)
-        line.addWidget(self.undo_btn)
-        QShortcut(QKeySequence.Undo, self, activated=self._undo_remove)
+        self.undo_btn, self.redo_btn, self.compare_btn = QPushButton("↶"), QPushButton("↷"), QPushButton("A/B")
+        for b, name, tip, action in ((self.undo_btn, tr("Undo"), tr("Undo the last change (Ctrl+Z)"), self._undo),
+                                     (self.redo_btn, tr("Redo"), tr("Redo what was undone (Ctrl+Shift+Z)"), self._redo),
+                                     (self.compare_btn, tr("Compare with the saved version"),
+                                      tr("Hear the preset as it is saved (A), press again for your changes (B). Nothing is lost"), self._compare)):
+            b.setProperty("chip", True)
+            b.setProperty("step", True)
+            b.setAccessibleName(name)
+            b.setToolTip(tip)
+            b.setEnabled(False)
+            b.clicked.connect(action)
+            line.addWidget(b)
+        self.compare_btn.setCheckable(True)
+        for keys, action in (("Ctrl+Z", self._undo), ("Ctrl+Shift+Z", self._redo), ("Ctrl+Y", self._redo)):
+            QShortcut(QKeySequence(keys), self, activated=action)
+        for box in (self.level_spin, self.tempo_spin):      # their own Ctrl+Z only knows the typed digits
+            box.installEventFilter(self)
         for keys, action in ((QKeySequence.Copy, self._copy), (QKeySequence.Cut, self._cut), (QKeySequence.Paste, self._paste),
                              (QKeySequence.SelectAll, self._mark_all)):
             QShortcut(keys, self, activated=action)
@@ -323,6 +350,7 @@ class EditorPage(QWidget):
         presets.layout().setContentsMargins(10, 14, 6, 10)
         self.preset_list = QListWidget()
         self.preset_list.setAccessibleName(tr("Presets"))
+        self.preset_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.preset_list.currentItemChanged.connect(self._preset_clicked)
         self.preset_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.preset_list.customContextMenuRequested.connect(self._preset_menu)
@@ -330,10 +358,19 @@ class EditorPage(QWidget):
         self.preset_search = QLineEdit()
         self.preset_search.setPlaceholderText(tr("Find a preset"))
         self.preset_search.setAccessibleName(tr("Find a preset"))
-        self.preset_search.setToolTip(tr("Part of a name, or a number"))
+        self.preset_search.setToolTip(tr("Part of a name, a number, or a tag"))
         self.preset_search.setClearButtonEnabled(True)
         self.preset_search.textChanged.connect(self._filter_presets)
-        presets.body.addWidget(self.preset_search)
+        find = QHBoxLayout()
+        find.setSpacing(4)
+        find.addWidget(self.preset_search, 1)
+        self.only_btn = QPushButton(STAR)
+        self.only_btn.setProperty("chip", True)
+        self.only_btn.setFixedWidth(38)
+        self.only_btn.setAccessibleName(tr("Show favorites or a tag"))
+        self.only_btn.clicked.connect(self._filter_menu)
+        find.addWidget(self.only_btn)
+        presets.body.addLayout(find)
         self.hide_empty = QAction(tr("Hide empty slots"), self.preset_list)
         self.hide_empty.setCheckable(True)
         self.hide_empty.setChecked(str(app_settings().value("editor/hide_empty", "false")).lower() == "true")
@@ -501,6 +538,7 @@ class EditorPage(QWidget):
         self.power_timer.stop()
         self.state_timer.stop()
         self._finish_edits()                 # what was typed or turned a moment ago is still waiting to be sent
+        self._leave_compare()
         self._disconnect.emit()              # always: a connect that is still running would otherwise keep the port after we hide
                                              # (the worker handles this after any running connect, in order)
 
@@ -510,6 +548,7 @@ class EditorPage(QWidget):
         if on:
             self.computer.stop()
             self.spectrum.stop()
+            self._leave_compare()
             self._disconnect.emit()
             self._say(self.UPDATING)
         elif self.isVisible() and not self.connected_ok:
@@ -546,6 +585,10 @@ class EditorPage(QWidget):
             self.retry_timer.start(SLOW_RETRY_MS)
 
     def eventFilter(self, watched, e):
+        if e.type() == QEvent.ShortcutOverride and watched in (self.level_spin, self.tempo_spin):
+            if e.modifiers() & Qt.ControlModifier and e.key() in (Qt.Key_Z, Qt.Key_Y):
+                e.ignore()                                   # the page's Undo
+                return True
         if e.type() == QEvent.Resize and watched is self.lower.viewport():
             self.exp_row.set_tall(e.size().height() >= HIGH_WINDOW)
             self._show_power()
@@ -561,6 +604,7 @@ class EditorPage(QWidget):
         self.state_timer.stop()
         if self.thread.isRunning():
             self._finish_edits()
+            self._leave_compare()
             self._stop.emit()                               # the thread ends after the commands that are still waiting
             if not self.thread.wait(3000):
                 self.thread.quit()
@@ -574,8 +618,12 @@ class EditorPage(QWidget):
         self.footer.setVisible(ok)
         self.offline.setVisible(not ok)
         self.message.setVisible(ok)                         # the card in the middle says it
+        for b in (self.undo_btn, self.redo_btn, self.compare_btn):
+            b.setVisible(ok)
         if not ok:
-            self._offer_undo()
+            self.steps.clear()
+            self.comparing = False
+        self._show_history()
         for b in (self.save_btn, self.save_as_btn, self.discard_btn, self.preset_list, self.panel, self.captures_btn, self.cabs_btn,
                   self.output_btn):
             b.setEnabled(ok)
@@ -599,7 +647,7 @@ class EditorPage(QWidget):
             return
         self.protocol, self.max_blocks = hello["protocol"], hello["max_blocks"]
         self.computer.set_recording(hello.get("settings", {}))
-        self.redraw = True
+        self.redraw = self.reconnected = True
         self._set_connected(True)
         self.captures_btn.setEnabled(self.protocol >= CAPTURE_PROTOCOL)
         self.captures_btn.setToolTip(self.CAPTURES_TIP if self.protocol >= CAPTURE_PROTOCOL
@@ -827,8 +875,15 @@ class EditorPage(QWidget):
         if not self._same_layout(now):
             self._on_patch(record, status)
             return
+        if self.stepping:
+            return
         renamed = now.name != self.patch.name
+        self._note_when_quiet()
         self._take_over(now)
+        if self.comparing:
+            self.saved_key = key(self.patch)
+        else:
+            self.history.absorb(self.patch)                  # a footswitch: no step, and Undo leaves it as it is
         if status["modified"] != self.modified:
             self.modified = status["modified"]
             self._update_state()
@@ -955,6 +1010,7 @@ class EditorPage(QWidget):
     # ---------------------------------------------------------------- data from the pedal
     def _on_names(self, names):
         self.names = names
+        self.labels.follow(names)
         self._fill_presets()
 
     def _on_failed(self, message):
@@ -963,12 +1019,16 @@ class EditorPage(QWidget):
         self._restore_selection()
 
     def _on_saved(self):
+        if self.patch:
+            self.labels.renamed(self.position, self.patch.name)
         self._say(tr("Saved to the pedal."))
         then, self.after_save = self.after_save, None
         if then:
             then()
 
     def _on_saved_as(self, slot, name):
+        self.labels.copied(self.position, slot, name)
+        self._fill_presets()
         number = f"{slot + 1:02d}"
         self._say(tr("Saved a copy as \u201c{name}\u201d in slot {slot}. This preset still has unsaved changes.", name=name, slot=number)
                   if self.modified else tr("Saved a copy as \u201c{name}\u201d in slot {slot}.", name=name, slot=number))
@@ -988,6 +1048,7 @@ class EditorPage(QWidget):
     def _on_slot_name(self, position, name):
         if position < len(self.names):
             self.names[position] = name
+            self.labels.renamed(position, name)
             if position != self.position:
                 self._fill_presets()
 
@@ -1002,7 +1063,10 @@ class EditorPage(QWidget):
         for i, n in enumerate(self.names):
             name = self.patch.name if self.patch and i == self.position else n
             empty = model.is_empty_name(name)
-            self.preset_list.item(i).setText(f"{i + 1:02d}    {tr('Empty') if empty else name}")
+            tags = "" if empty else " ".join("#" + t for t in self.labels.tags(i))
+            gap = f" {STAR} " if self.labels.star(i) and not empty else "    "
+            self.preset_list.item(i).setText(f"{i + 1:02d}{gap}{tr('Empty') if empty else name}")
+            self.preset_list.item(i).setToolTip(tags)
             self.preset_list.item(i).setForeground(QColor(C["empty"] if empty else C["text"]))
         if 0 <= self.position < self.preset_list.count() and self.preset_list.currentRow() != self.position:
             self.preset_list.setCurrentRow(self.position)   # scrolls to it: only when the preset really changed
@@ -1013,11 +1077,18 @@ class EditorPage(QWidget):
         """Hide the rows the search does not mean, and empty slots if the list's menu says so. The preset that plays stays, unless
         a search is on."""
         words = self.preset_search.text().lower().split()
+        if self.only not in (None, STAR, *self.labels.all_tags()):
+            self.only = None                                 # its last preset lost the tag
+        self.only_btn.setCheckable(self.only is not None)
+        self.only_btn.setChecked(self.only is not None)
+        self.only_btn.setToolTip(tr("Show favorites or a tag") if self.only is None else
+                                 tr("Shown: {what}", what=tr("Favorites") if self.only == STAR else "#" + self.only))
         for i in range(self.preset_list.count()):
             name = (self.patch.name if self.patch and i == self.position else self.names[i]) if i < len(self.names) else ""
-            text = f"{i + 1:02d} p{i + 1:02d} {name.lower()}"
-            hidden = not all(w in text for w in words) if words else (self.hide_empty.isChecked() and model.is_empty_name(name)
-                                                                          and i != self.position)
+            tags = " ".join("#" + t for t in self.labels.tags(i))
+            text = f"{i + 1:02d} p{i + 1:02d} {name.lower()} {tags}"
+            hidden = not self._wanted(i) or (not all(w in text for w in words) if words else
+                                             self.hide_empty.isChecked() and model.is_empty_name(name) and i != self.position)
             if self.preset_list.isRowHidden(i) != hidden:
                 self.preset_list.setRowHidden(i, hidden)
 
@@ -1026,8 +1097,10 @@ class EditorPage(QWidget):
         self._show_output(status)
         if self.position != status["position"]:
             self._forget_edits()                             # they were meant for the preset before
-            self._offer_undo()
             self.marks.clear()
+            self.steps.clear()
+            self.comparing = False
+            self.history.start(None)
         elif self.patch and self.patch.blocks:
             selected_id = self.patch.blocks[self.selected].id
         same_preset = self.position == status["position"]
@@ -1037,6 +1110,8 @@ class EditorPage(QWidget):
             if same_preset and inserted is None and not self.redraw and self._same_layout(now):
                 self._say("")
                 self._take_over(now)
+                self._first_patch()
+                self._note_when_quiet()
                 self._update_state()
                 if self.names:
                     self._fill_presets()
@@ -1058,12 +1133,20 @@ class EditorPage(QWidget):
                              else next((i for i, b in enumerate(self.patch.blocks) if b.id == selected_id), fallback))
         self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
         self._rebuild()
+        self._first_patch()
+        self._note_when_quiet()
         self._update_state()
         if self.names:
             self._fill_presets()
 
+    def _first_patch(self):
+        """After a new connection: the steps from before are only good for the preset they were made in."""
+        if self.reconnected and self.history.now and self.patch and self.patch.name != self.history.now.name:
+            self.history.start(None)
+        self.reconnected = False
+
     def _has_changes(self):
-        return bool(self.modified or self.pending_inserts or self.fields_edited or self.pending or self.sent or self.pending_exp)
+        return bool(self.modified or self.comparing or self.pending_inserts or self.fields_edited or self.pending or self.sent or self.pending_exp)
 
     def unsaved(self) -> bool:
         """The pedal is connected and its preset has changes that are not saved."""
@@ -1076,7 +1159,9 @@ class EditorPage(QWidget):
 
     def _update_state(self):
         dirty = self._has_changes()
-        self.state_label.setText(f'<span style="color:{C["warn"]}">● {tr("Unsaved")}</span>' if dirty
+        self._show_history()
+        self.state_label.setText(f'<span style="color:{C["accent"]}">{tr("A: saved version")}</span>' if self.comparing else
+                                 f'<span style="color:{C["warn"]}">● {tr("Unsaved")}</span>' if dirty
                                  else f'<span style="color:{C["muted"]}">{tr("All changes saved")}</span>')
         self.save_btn.setEnabled(self.connected_ok and self.patch is not None and dirty)
         self.file_btn.setEnabled(self.connected_ok and self.protocol >= self.DELETE_PROTOCOL)
@@ -1309,6 +1394,10 @@ class EditorPage(QWidget):
             self._rebuild()
 
     def _knob_changed(self, block, param, value):
+        if self.step_timer.isActive() and (block.id, param.index) != self.last_knob:
+            self._note()                                     # another knob begins another step
+        self.last_knob = block.id, param.index
+        self.step_timer.start()
         block.values[param.slot] = value
         self.pending[(block.id, param.index)] = value       # newest value per knob wins
         self.modified = True
@@ -1325,7 +1414,12 @@ class EditorPage(QWidget):
 
     def _save_current(self):
         self._finish_edits()
-        self._save.emit()
+        if self.stepping or self.steps or self.comparing:    # save the edited version, not the saved one that plays now
+            self.steps += ["compare", "save"] if self.comparing and "compare" not in self.steps else ["save"]
+            if not self.stepping:
+                self._next_step()
+        else:
+            self._save.emit()
 
     def _refresh_current(self):
         self._finish_edits()
@@ -1333,6 +1427,8 @@ class EditorPage(QWidget):
 
     def _finish_edits(self):
         # Queue all deferred writes before the next worker command.
+        if self.step_timer.isActive():
+            self._note()                                     # what comes next is a step of its own
         self._flush()
         self._send_fields_now()
 
@@ -1467,6 +1563,8 @@ class EditorPage(QWidget):
         if item is not None and self.names:
             slot = item.data(Qt.UserRole)
             name = self._preset_name(slot)
+            self._fill_mark_menu(menu, slot, name)
+            menu.addSeparator()
             delete = menu.addAction(tr("Delete \u201c{name}\u201d\u2026", name=name) if name else
                                     tr("Delete preset {slot}\u2026", slot=f"{slot + 1:02d}"),
                                     lambda: self._delete_preset(slot))
@@ -1497,7 +1595,9 @@ class EditorPage(QWidget):
             self._say(tr("The presets changed on the pedal in the meantime. Nothing was deleted."), bad=True)
             return
         self._forget_edits()
-        self._offer_undo()
+        if slot == playing:
+            self.comparing = False
+            self.history.start(None)                         # this cannot be undone: the dialog says so
         self.redraw = True
         self._say(tr("Deleting\u2026"))
         self._deletePreset.emit(playing, slot, name)
@@ -1514,7 +1614,8 @@ class EditorPage(QWidget):
         box = QMessageBox(QMessageBox.Question, tr("Discard changes"), tr("Throw away all changes since the last save?"),
                           QMessageBox.Discard | QMessageBox.Cancel, self)
         if box.exec() == QMessageBox.Discard:
-            self._offer_undo()
+            if self.pending or self.pending_exp or self.sent:
+                self._note()                                 # a knob moved a moment ago: Undo brings it back too
             self._discard_and_recall(self.position)
 
     def _preset_clicked(self, item):
@@ -1532,6 +1633,8 @@ class EditorPage(QWidget):
 
     def _discard_and_recall(self, position):
         self._forget_edits()
+        self.steps.clear()
+        self.comparing = False
         self.redraw = True                                  # also the knob that was moved a moment ago goes back at once
         self._recall.emit(position)
 
@@ -1703,29 +1806,168 @@ class EditorPage(QWidget):
         places = self._chosen_places(i)
         if places and self._need_chain():
             self._finish_edits()
-            for place in places:
-                block, link = self._with_link(place)
-                self.removing[block.id] = (self.position, place, block, link)
+            for block in (self.patch.blocks[p] for p in places):
+                self.removing[block.id] = self.cat.label(block.effect) if block.effect else tr("Unknown")
             self.marks.clear()
             self._remove.emit(self.position, [self.patch.blocks[p].id for p in places])
 
     def _on_removed(self, block_ids):
-        self._offer_undo([self.removing.pop(b) for b in block_ids if b in self.removing])
+        gone = [self.removing.pop(b) for b in block_ids if b in self.removing]
+        if gone:
+            self._say(tr("Removed {name}.", name=gone[0]) if len(gone) == 1 else
+                      trn(len(gone), "Removed {n} effect.", "Removed {n} effects."))
 
-    def _offer_undo(self, removed=()):
-        """Show or hide "Removed ...  Undo" beside the message line."""
-        self.removed = [r for r in removed if r[2].effect]   # an unknown effect cannot be added again
-        self.undo_text.setText("" if not self.removed else tr("Removed {name}.", name=self.cat.label(self.removed[0][2].effect))
-                               if len(self.removed) == 1 else trn(len(self.removed), "Removed {n} effect.", "Removed {n} effects."))
-        self.undo_btn.setVisible(bool(self.removed))
+    # ---- undo, redo, and comparing with the saved preset (editor/history.py keeps the states)
+    def _quiet(self) -> bool:
+        """Everything the user did has arrived on the pedal, and no knob is in the hand."""
+        return not (self.pending or self.sent or self.pending_exp or self.fields_edited or self.pending_inserts or self.stepping
+                    or any(k.busy() for k in (*self.knobs.values(), *self.exp_knobs)))
 
-    def _undo_remove(self):
-        if not self.removed or not self.connected_ok or self.patch is None:
+    def _note_when_quiet(self):
+        if self._quiet():
+            self._note()
+        else:
+            self.step_timer.start()
+
+    def _note(self):
+        """The preset as the page shows it is a step, if it differs from the last one."""
+        self.step_timer.stop()
+        if self.patch is None or self.stepping:
             return
-        items = [(place, block, link) for preset, place, block, link in self.removed if preset == self.position]
-        self._offer_undo()
-        if items:
-            self._add(items)
+        if self.comparing:
+            if key(self.patch) == self.saved_key:
+                return
+            self.comparing = False                           # the saved version was edited: go on from it, the other one is one Undo away
+            self._update_state()
+        self.history.note(self.patch)
+        self._show_history()
+
+    def _show_history(self):
+        ok = self.connected_ok
+        self.undo_btn.setEnabled(ok and (self.comparing or bool(self.history.undo)))
+        self.redo_btn.setEnabled(ok and not self.comparing and bool(self.history.redo))
+        self.compare_btn.setEnabled(ok and self._has_changes())
+        self.compare_btn.setChecked(self.comparing)
+
+    def _undo(self):
+        self._go("compare" if self.comparing else "undo")
+
+    def _redo(self):
+        if not self.comparing:
+            self._go("redo")
+
+    def _compare(self, _checked=False):
+        """Play the preset as it is saved; once more: with the changes again."""
+        self._show_history()                                 # the button shows what plays, not what was clicked
+        self._go("compare")
+
+    def _go(self, what):
+        if self.connected_ok and self.history.now is not None:
+            self.steps.append(what)
+            if not self.stepping:
+                self._next_step()
+
+    def _next_step(self):
+        """Steps go one after the other, and each one waits until the pedal has every change made before it."""
+        if self.steps:
+            self._finish_edits()
+            self.stepping = True
+            self._sync.emit()
+
+    def _synced(self):
+        if not self.stepping or not self.steps:
+            self.stepping = False
+            return
+        self.stepping = False
+        self._note()
+        what = self.steps.pop(0)
+        if what == "save":
+            self._save.emit()
+            self._next_step()
+            return
+        if what == "compare":
+            target = self.history.now if self.comparing else None
+            possible = self.comparing or self._has_changes()
+        else:
+            states = self.history.undo if what == "undo" else self.history.redo
+            possible = bool(states)
+            target = states[-1] if states else None
+        if not possible:
+            self._show_history()
+            self._next_step()
+            return
+        self.stepping, self.step = True, what
+        self.redraw = True                                   # also the knob that was moved a moment ago
+        self._applyPatch.emit(self.position, target)
+
+    def _applied_patch(self, worked):
+        what, self.step = self.step, None
+        self.stepping = False
+        if not worked:
+            self.steps.clear()
+            self.after_save = None
+            self._note()
+        elif what == "compare" and not self.comparing:
+            self.comparing, self.saved_key = True, key(self.patch) if self.patch else None
+            self._say(tr("This is the saved version. Press A/B again to hear your changes."))
+        elif self.patch and self.history.now is not None:
+            if what in ("undo", "redo"):
+                self.history.went(what == "undo", self.patch)
+            else:                                            # None: the page was left while the saved version played
+                self.comparing = False
+                self.history.returned(self.patch)
+        self._update_state()
+        self._next_step()
+
+    def _leave_compare(self):
+        """The page lets go of the pedal: it gets the changes back, or they would be lost."""
+        self.steps.clear()
+        if self.comparing and self.connected_ok:
+            self.step = None
+            self._applyPatch.emit(self.position, self.history.now)
+
+    # ---- favorites and tags
+    def _filter_menu(self):
+        menu = QMenu(self)
+        choices = [(None, tr("All presets")), (STAR, STAR + "  " + tr("Favorites"))] + [(t, "#" + t) for t in self.labels.all_tags()]
+        for what, text in choices:
+            act = menu.addAction(text, lambda w=what: self._show_only(w))
+            act.setCheckable(True)
+            act.setChecked(what == self.only)
+        menu.exec(self.only_btn.mapToGlobal(self.only_btn.rect().bottomLeft()))
+
+    def _show_only(self, what):
+        self.only = what
+        self._fill_presets()
+
+    def _wanted(self, slot) -> bool:
+        return self.only is None or (self.labels.star(slot) if self.only == STAR else self.only in self.labels.tags(slot))
+
+    def _fill_mark_menu(self, menu, slot, name):
+        used = not model.is_empty_name(name)
+        act = menu.addAction(tr("Favorite"), lambda: self._mark_preset(lambda: self.labels.set_star(slot, name, not self.labels.star(slot))))
+        act.setCheckable(True)
+        act.setChecked(self.labels.star(slot))
+        act.setEnabled(used)
+        tags = menu.addMenu(tr("Tags"))
+        tags.setEnabled(used)
+        for tag in self.labels.all_tags():
+            on = tag in self.labels.tags(slot)
+            act = tags.addAction("#" + tag, lambda t=tag, on=on: self._mark_preset(lambda: self.labels.set_tag(slot, name, t, not on)))
+            act.setCheckable(True)
+            act.setChecked(on)
+        tags.addSeparator()
+        tags.addAction(tr("New tag…"), lambda: self._new_tag(slot, name))
+
+    def _new_tag(self, slot, name):
+        text, ok = QInputDialog.getText(self, tr("New tag"), tr("A word for presets that belong together, for example rock or clean:"))
+        tag = clean_tag(text)
+        if ok and tag:
+            self._mark_preset(lambda: self.labels.set_tag(slot, name, tag, True))
+
+    def _mark_preset(self, change):
+        change()
+        self._fill_presets()
 
     # ---------------------------------------------------------------- one preset as a file
     def _file_menu(self):
@@ -1793,8 +2035,9 @@ class EditorPage(QWidget):
         notes = list(notes) + [tr("It uses your capture “{name}” in slot {slot}, which is not there on this pedal.", name=u["name"], slot=u["slot"]) if u["kind"] == "capture" else
                                tr("It uses your cabinet “{name}” in slot {slot}, which is not there on this pedal.", name=u["name"], slot=u["slot"])
                                for u in preset_file.missing(uses, self.capture_names, self.cat.cab_names)]
+        if self.pending or self.pending_exp or self.sent:
+            self._note()
         self._forget_edits()
-        self._offer_undo()
         self.marks.clear()
         self.selected, self.redraw = 0, True
         self.opened = patch.name or Path(path).stem, notes
@@ -1890,6 +2133,7 @@ class EditorPage(QWidget):
         heel, toe = self.exp_knobs
         self.patch.expression.heel, self.patch.expression.toe = heel.value(), toe.value()
         self.pending_exp = (block.id, param.index, heel.value(), toe.value())
+        self.step_timer.start()
         self.modified = True
         self._update_state()
         if not self.timer.isActive():

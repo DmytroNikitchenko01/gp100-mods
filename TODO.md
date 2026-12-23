@@ -145,21 +145,9 @@ there.
 
 ## The app
 
-### T23 Undo and redo for everything in the Editor M
-* **Why:** today only removed effects come back. A paste or an opened preset file (0.14.1) cannot be undone step by step, only with Discard.
-* **How:** keep the 782-byte record before each edit in `editor_page.py` (`_take_over`, `_on_patch`); one step per knob movement. Going back sends the
-  differences with the commands that exist, or the whole record with a new one ❓.
-* **Proof:** `tests/test_editor_sync.py` with the test pedal: ten random edits and ten undos give the first record.
-
-### T25 Compare two versions of a preset (A/B) M
-* **How:** two records in the page, one button; sending works as in T23.
-
 ### T27 Sort the pedal's presets by dragging M
 * **How:** the pedal can reorder (Global > Presets), the live-edit protocol cannot: a new command ❓ or a chain of `SAVE_AS` with a free slot. First
   a backup, then nothing that can lose a preset when the cable comes out.
-
-### T28 Tags or stars for presets S
-* **How:** in the app's settings, by name and slot; the filter goes beside "Find a preset" (`_filter_presets`).
 
 ### T29 A real list of presets on the OpenGP100 page M
 * **Why:** today file names in a block; single presets cannot be removed or moved.

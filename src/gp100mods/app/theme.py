@@ -157,6 +157,8 @@ QPushButton[segment="true"]:checked {{ background: {C['soft']}; border-color: {C
 QPushButton[chip="true"] {{ background: transparent; border: 1px solid {C['border']}; color: {C['muted']}; font-weight: 600; padding: 5px 11px; border-radius: 14px; }}
 QPushButton[chip="true"]:hover {{ color: {C['text']}; border-color: {C['edge_hover']}; }}
 QPushButton[chip="true"]:checked {{ background: {C['soft']}; border-color: {C['accent']}; color: {C['text']}; }}
+QPushButton[chip="true"]:enabled[step="true"] {{ color: {C['text']}; border-color: {C['muted']}; }}
+QPushButton[chip="true"]:disabled {{ color: {C['empty']}; }}
 QPushButton[chip="true"]:focus {{ border: 1px solid {C['text']}; padding: 5px 11px; }}
 QLabel[role="number"] {{ font-size: 24px; font-weight: 700; }}
 QLabel[role="ask"] {{ font-size: 44px; font-weight: 700; color: {C['accent']}; }}
