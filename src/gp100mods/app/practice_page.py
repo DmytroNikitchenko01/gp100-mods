@@ -273,7 +273,7 @@ class ExercisePlayer(QWidget):
     # ---- choosing
     def open(self, exercise, root=""):
         self.stop()
-        self.exercise = exercise
+        self.exercise, self.steps = exercise, []             # setting the tempo draws the steps: not those of the one before
         self.title.setText(tr(exercise.title))
         self.about.setText(tr(exercise.about))
         s = app_settings()

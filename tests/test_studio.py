@@ -547,3 +547,19 @@ def test_the_band_plays_distorted_guitars_through_an_amplifier(tmp_path):
     assert r["patched"] and r["parts"] >= 2 and r["program"] == 30 and r["broken"] == 0 and .02 < r["loud"] < .4 and r["peak"] <= .81
     assert abs(r["quiet"] / r["loud"] - .25) < .02                    # a quarter of the volume: the same sound, a quarter as strong
     assert abs(r["loud"] / r["plain"] - 1) > .05 and abs(r["other"] / r["loud"] - 1) < .1        # it works, and at every rate
+
+
+def test_an_exercise_opens_after_a_quiz_whatever_its_tempo(studio, monkeypatch):
+    """The tempo of the new exercise is set before its notes are there: the quiz's questions are no notes."""
+    import sys
+    from gp100mods.app.practice_page import PracticePage
+    from gp100mods.music.exercises import EXERCISES
+    themed_app()
+    page, errors = PracticePage(studio), []
+    monkeypatch.setattr(sys, "excepthook", lambda *e: errors.append(e[1]))                          # an error in a Qt slot goes there
+    quiz = next(e for e in EXERCISES if e.quiz)
+    for exercise in (e for e in EXERCISES if not e.quiz):
+        page.player.open(quiz)
+        page.player.bpm.setValue(41)
+        page.player.open(exercise)
+        assert not errors and page.player.steps
