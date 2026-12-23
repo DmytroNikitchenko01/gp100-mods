@@ -192,7 +192,7 @@ static void test_outputs(void)
     assert(write_output(&rt, 0u, VOLUME, 41.0f, true) == 41.0f);
 }
 
-/* The tuner (protocol 11). */
+/* The tuner (protocol 12). */
 static gp100_og_edit_status_t set_tuner(gp100_firmware_runtime_t *rt, uint8_t what, uint16_t value, bool saved)
 {
     const uint8_t raw[3] = {what, (uint8_t)value, (uint8_t)(value >> 8)};
