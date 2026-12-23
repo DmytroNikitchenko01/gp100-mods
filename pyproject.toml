@@ -33,3 +33,4 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-n 4 --dist loadfile"    # 4 files at a time; -n 0 = one at a time (debugger, -s)
