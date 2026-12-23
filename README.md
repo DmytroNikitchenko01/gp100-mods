@@ -8,9 +8,14 @@ presets live. Valeton's bootloader and footswitch+PARA recovery stay untouched.
 | **Patch the firmware** | Builds **OpenGP100** from your own copy of Valeton's official update file, with your presets and boot animation |
 | **Update the pedal** | Installs OpenGP100 over USB, backs up and restores your user data, and goes back to Valeton's firmware |
 | **Edit presets** | Turns knobs, swaps and reorders effects, loads your own NAM amp captures and saves presets on the pedal while you play (OpenGP100 only) |
+| **Build your own effects** | Wires blocks into a new effect, plays it on a guitar riff and sends it to the pedal (OpenGP100 only) |
 
 <p>
   <img src="docs/img/app-editor.png" width="100%" alt="The app's Editor tab: preset list, signal chain, pedal power and load graph, and the NAM block with its capture list">
+</p>
+
+<p>
+  <img src="docs/img/app-effect-builder.png" width="100%" alt="The app's Effect builder tab: the block list, a reverb effect wired from blocks, its pedal knobs, and the processing power and memory it uses">
 </p>
 
 ### OpenGP100 on the pedal
@@ -37,7 +42,7 @@ the original firmware it has:
 * **NAM amp captures.** Load your own `.nam` captures from the app and play them before a cabinet. See [NAM](docs/nam.md).
 * **A free signal chain.** Any effect in any position (even the same one twice), any preset in any slot.
 * **Nine new effects** (Studio Comp, Limitter, Muff, OCTB, Balls, Envelope, C-Wah2, Rotary, Psyche delay) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).
-* **Effect builder (experimental).** Build your own effects from small blocks in the app, hear them right away, and send them to 16 user slots on the pedal. See [effect builder](docs/effect-builder.md).
+* **Effect builder.** Build your own effects from small blocks in the app, hear them right away, and send them to 16 user slots on the pedal. See [effect builder](docs/effect-builder.md).
 * **Preset reordering** and separate left/right output routing.
 * **USB updates and backups** from this app. You need Valeton firmware V2.1 installed first; get it from Valeton's site.
 * **Live editing** in the app's **Editor** tab, with a **Pedal power** bar showing how much of the pedal's processing power your chain uses.
@@ -74,6 +79,7 @@ The **Update pedal** tab uses the updater by OpenGP100's author. Close the offic
 | Restore Valeton's V2.1 (wipes all user data) | OpenGP100 |
 
 * Installing keeps your presets and settings unless you tick **Erase all user data after updating**.
+* The backup does not include your own effects or NAM captures: keep their files on your computer.
 * If an install is interrupted, the pedal can stay in recovery. Run the install again. See [recovery](docs/recovery.md).
 * The official GP-100 app also installs OpenGP100 files (recovery mode if OpenGP100 is already running), but can erase presets.
 * Command line: `python -m gp100mods pedal --help`; `--list` shows the connected pedal.

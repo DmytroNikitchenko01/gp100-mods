@@ -351,7 +351,6 @@ class FxPage(QWidget):
         head.setSpacing(8)
         title = label("Effect builder", role="h1", wrap=False)
         head.addWidget(title)
-        title.setToolTip("Experimental: not released yet.")
         head.addSpacing(10)
         self.name = QLineEdit()
         self.name.setMaxLength(fx.compile.NAME_MAX)
