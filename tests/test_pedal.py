@@ -806,6 +806,7 @@ def test_opengp100_that_restarts_before_its_enter_recovery_reply(u, tmp_path, mo
         def exchange(self, request, matches, timeout=3):
             raise OSError(error["errno"], "Pedal disconnected")
 
+    connect(u, FakePedal(u))                       # with the app's replacements: the updater's own file writing is for Linux only
     monkeypatch.setattr(u, "Midi", Gone)
     monkeypatch.setattr(u, "wait_for_device", lambda previous, pid, *a, **k: ("waited", pid))
     device = type("Device", (), {"is_opengp100": True, "is_stock": False})()
