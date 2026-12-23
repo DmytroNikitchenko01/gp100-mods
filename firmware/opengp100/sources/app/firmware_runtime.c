@@ -511,6 +511,7 @@ bool gp100_firmware_runtime_handle_event(
     }
     was_preset_modified = runtime->preset_modified;
     was_settings_dirty = runtime->settings_dirty;
+    const bool was_phones = gp100_settings_phones_active(&runtime->settings);
     /* Remember whether the preset was modified before a picker/removal starts, so that cancelling
      * or undoing it can bring the "modified" marker back to that state. */
     if (runtime->ui.patch_editor.picker == GP100_PATCH_PICK_NONE &&
@@ -535,6 +536,10 @@ bool gp100_firmware_runtime_handle_event(
     if ((next_result.live.ui_updates & GP100_UI_UPDATE_PRESET) != 0u &&
         !is_performance_control(event)) {
         runtime->preset_modified = !next_result.live.preset_loaded;
+    }
+    if (gp100_settings_phones_active(&runtime->settings) != was_phones) {
+        runtime->ui.output_notice = runtime->ui.mode == GP100_UI_MODE_PLAY;   /* Global > I/O shows the change itself */
+        runtime->ui.output_notice_ms = runtime->clock_ms;
     }
     if (runtime->ui.patch_editor.restore_clean) {
         runtime->ui.patch_editor.restore_clean = false;

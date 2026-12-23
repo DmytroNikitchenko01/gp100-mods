@@ -168,8 +168,59 @@ static bool test_volume_pedal_pcm(void)
            quiet[3] == (float)((-4194304 * 127) / 255) * unit;
 }
 
+/* Centre leaves every sample as it is; otherwise only the other side gets quieter, without a step. */
+static bool test_balance(void)
+{
+    gp100_audio_balance_t balance;
+    float samples[128];
+    float last = 1.0f;
+
+    gp100_audio_balance_reset(&balance);
+    for (size_t i = 0u; i < 128u; ++i) {
+        samples[i] = i % 3u == 0u ? -0.0f : 1.7f;
+    }
+    gp100_audio_balance_apply(&balance, samples, 64u);
+    for (size_t i = 0u; i < 128u; ++i) {
+        if (samples[i] != (i % 3u == 0u ? -0.0f : 1.7f) || (i % 3u == 0u && !signbit(samples[i]))) {
+            return false;
+        }
+    }
+    if (gp100_audio_balance_gains(41, &balance.target_left, &balance.target_right) ||
+        gp100_audio_balance_gains(-41, &balance.target_left, &balance.target_right) ||
+        !gp100_audio_balance_gains(12, &balance.target_left, &balance.target_right) ||      /* right 6 dB louder */
+        fabsf(balance.target_left - 0.501187f) > 1e-5f || balance.target_right != 1.0f) {
+        return false;
+    }
+    for (unsigned block = 0u; block < 12u; ++block) {
+        for (size_t i = 0u; i < 128u; ++i) {
+            samples[i] = 1.0f;
+        }
+        gp100_audio_balance_apply(&balance, samples, 64u);
+        for (size_t frame = 0u; frame < 64u; ++frame) {
+            if (samples[2u * frame] > last + 1e-6f || last - samples[2u * frame] > 0.001f || samples[2u * frame + 1u] != 1.0f) {
+                return false;
+            }
+            last = samples[2u * frame];
+        }
+    }
+    if (balance.left != balance.target_left || last != balance.target_left ||
+        !gp100_audio_balance_gains(-40, &balance.target_left, &balance.target_right) ||
+        balance.target_left != 1.0f || fabsf(balance.target_right - 0.1f) > 1e-6f ||
+        !gp100_audio_balance_gains(0, &balance.target_left, &balance.target_right)) {
+        return false;
+    }
+    for (unsigned block = 0u; block < 12u; ++block) {
+        gp100_audio_balance_apply(&balance, samples, 64u);
+    }
+    return balance.left == 1.0f && balance.right == 1.0f;
+}
+
 int main(void)
 {
+    if (!test_balance()) {
+        fprintf(stderr, "output balance failed\n");
+        return 70;
+    }
     if (!test_output_routing()) {
         fprintf(stderr, "chain and drum output routing did not match the selected channels\n");
         return 1;

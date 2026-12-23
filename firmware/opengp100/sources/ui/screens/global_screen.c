@@ -193,8 +193,10 @@ gp100_global_navigation_result_t gp100_global_controller_activate(
             return GP100_GLOBAL_NAVIGATION_UPDATED;
         case GP100_GLOBAL_USB_AUDIO:
         case GP100_GLOBAL_OUTPUT_LIMITER:
-        case GP100_GLOBAL_IO:
             controller->page_index = (controller->page_index + 1u) % 2u;
+            return GP100_GLOBAL_NAVIGATION_UPDATED;
+        case GP100_GLOBAL_IO:
+            controller->page_index = (controller->page_index + 1u) % 3u;
             return GP100_GLOBAL_NAVIGATION_UPDATED;
         case GP100_GLOBAL_EQ:
             controller->page_index = (controller->page_index + 1u) % 5u;
@@ -348,6 +350,15 @@ bool gp100_global_adjust_panel_setting(
                 settings, control == 0u ? GP100_SETTINGS_OUTPUT_LEFT
                                         : GP100_SETTINGS_OUTPUT_RIGHT,
                 GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS, increase);
+        } else if (page_index == 1u && control == 1u) {
+            adjusted = adjust_integer_setting(
+                settings, GP100_SETTINGS_OUTPUT_BALANCE,
+                -GP100_AUDIO_BALANCE_MAX_HALF_DB, GP100_AUDIO_BALANCE_MAX_HALF_DB, increase);
+        } else if (page_index == 2u && control == 0u) {
+            if (gp100_settings_phones_active(settings) != increase) {
+                gp100_settings_switch_output(settings);
+            }
+            adjusted = true;
         } else if (page_index != 0u) {
             return false;
         } else if (control == 0u) {
@@ -1025,6 +1036,31 @@ static bool fill_io(gp100_global_screen_snapshot_t *snapshot,
                        0.0f, 1.0f);
 }
 
+/* "CENTER", or the louder side and by how much: "R+1.5dB". */
+static void format_balance(char *output, size_t capacity, int half_db)
+{
+    char digits[11];
+    const unsigned magnitude = (unsigned)(half_db < 0 ? -half_db : half_db);
+
+    if (half_db == 0) {
+        (void)copy_text(output, capacity, "CENTER");
+        return;
+    }
+    (void)copy_text(output, capacity, half_db < 0 ? "L+" : "R+");
+    format_unsigned(digits, sizeof(digits), magnitude / 2u);
+    for (const char *cursor = digits; *cursor != '\0'; ++cursor) {
+        append_character(output, capacity, *cursor);
+    }
+    if (magnitude % 2u != 0u) {
+        append_character(output, capacity, '.');
+        append_character(output, capacity, '5');
+    }
+    if (strlen(output) <= 5u) {         /* a knob column shows seven characters */
+        append_character(output, capacity, 'd');
+        append_character(output, capacity, 'B');
+    }
+}
+
 static bool fill_output_routing(gp100_global_screen_snapshot_t *snapshot,
                                 const gp100_settings_record_t *settings)
 {
@@ -1035,17 +1071,37 @@ static bool fill_output_routing(gp100_global_screen_snapshot_t *snapshot,
     };
     int16_t left;
     int16_t right;
+    int16_t balance;
+    char balance_text[12];
 
     if (!read_setting(settings, GP100_SETTINGS_OUTPUT_LEFT, &left) ||
         !read_setting(settings, GP100_SETTINGS_OUTPUT_RIGHT, &right) ||
+        !read_setting(settings, GP100_SETTINGS_OUTPUT_BALANCE, &balance) ||
+        balance < -GP100_AUDIO_BALANCE_MAX_HALF_DB || balance > GP100_AUDIO_BALANCE_MAX_HALF_DB ||
         left < GP100_OUTPUT_CHAIN_AND_DRUMS || left > GP100_OUTPUT_DRUMS ||
         right < GP100_OUTPUT_CHAIN_AND_DRUMS || right > GP100_OUTPUT_DRUMS) {
         return false;
     }
+    format_balance(balance_text, sizeof(balance_text), balance);
     return set_control(&snapshot->controls[0], "Out L", sources[left],
                        (float)left, GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS) &&
+           set_control(&snapshot->controls[1], "Balance", balance_text, (float)balance,
+                       -GP100_AUDIO_BALANCE_MAX_HALF_DB, GP100_AUDIO_BALANCE_MAX_HALF_DB) &&
            set_control(&snapshot->controls[2], "Out R", sources[right],
                        (float)right, GP100_OUTPUT_CHAIN_AND_DRUMS, GP100_OUTPUT_DRUMS);
+}
+
+/* Which of the two output sets plays. The pages with settings of their own say so once both exist. */
+static const char *output_name(const gp100_settings_record_t *settings)
+{
+    return gp100_settings_phones_active(settings) ? "PHONES" : "JACKS";
+}
+
+static bool fill_output_choice(gp100_global_screen_snapshot_t *snapshot,
+                               const gp100_settings_record_t *settings)
+{
+    return set_control(&snapshot->controls[0], "Output", output_name(settings),
+                       gp100_settings_phones_active(settings) ? 1.0f : 0.0f, 0.0f, 1.0f);
 }
 
 static bool fill_tap(gp100_global_screen_snapshot_t *snapshot,
@@ -1211,11 +1267,15 @@ bool gp100_global_screen_snapshot_from_settings(
     }
     memset(&next, 0, sizeof(next));
     next.selected_item = selected_item;
-    next.page_count = (selected_item == GP100_GLOBAL_IO ||
-                       selected_item == GP100_GLOBAL_OUTPUT_LIMITER ||
+    next.page_count = (selected_item == GP100_GLOBAL_OUTPUT_LIMITER ||
                        selected_item == GP100_GLOBAL_USB_AUDIO)
                           ? 2u
+                          : selected_item == GP100_GLOBAL_IO ? 3u
                           : selected_item == GP100_GLOBAL_EQ ? 5u : 1u;
+    if ((selected_item == GP100_GLOBAL_IO || selected_item == GP100_GLOBAL_EQ) &&
+        gp100_settings_has_two_outputs(settings)) {
+        next.output = output_name(settings);
+    }
     if (page_index >= next.page_count) {
         return false;
     }
@@ -1231,8 +1291,9 @@ bool gp100_global_screen_snapshot_from_settings(
 
     switch (selected_item) {
     case GP100_GLOBAL_IO:
-        if (page_index == 0u ? !fill_io(&next, settings)
-                             : !fill_output_routing(&next, settings)) return false;
+        if (page_index == 0u   ? !fill_io(&next, settings)
+            : page_index == 1u ? !fill_output_routing(&next, settings)
+                               : !fill_output_choice(&next, settings)) return false;
         break;
     case GP100_GLOBAL_TAP_TEMPO_MODE:
         if (!fill_tap(&next, settings)) return false;
@@ -1415,6 +1476,11 @@ bool gp100_global_screen_render(
                               "PARA next",
                               GP100_TEXT_ALIGN_RIGHT, theme->foreground_rgb565,
                               theme->panel_rgb565)) {
+        return false;
+    }
+    if (snapshot->output != NULL &&
+        !draw_text(canvas, theme->small_font, 3, 81, snapshot->output, GP100_TEXT_ALIGN_LEFT,
+                   GP100_UI_MODE_LOOPER_COLOR, theme->panel_rgb565)) {
         return false;
     }
     if (snapshot->detail[0] != '\0' &&

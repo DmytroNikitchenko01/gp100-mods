@@ -18,10 +18,11 @@
 extern "C" {
 #endif
 
-#define GP100_OG_EDIT_PROTOCOL_VERSION 10u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 11u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
-#define GP100_OG_EDIT_STATUS UINT32_C(0x4f470001)       /* read */
+/* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
+#define GP100_OG_EDIT_STATUS UINT32_C(0x4f470001)
 /* read, raw [] or [1] = also restart the peak values: [OK, then the bytes the firmware's diagnostics reader
  * writes (gp100_og_edit_set_diagnostics_reader; layout in app/application.c)]. BAD_REQUEST when there is none. */
 #define GP100_OG_EDIT_DIAGNOSTICS UINT32_C(0x4f470002)
@@ -45,6 +46,14 @@ extern "C" {
 /* Protocol 8: [standalone, USB] changes RAM only. Protocol 9: [standalone, Auto USB, Full power]
  * persists all three. HELLO appends those three bytes, or zeros if unconfigured. */
 #define GP100_OG_EDIT_SET_DSP_LIMIT UINT32_C(0x4f470051)
+/* The two sets of output settings (protocol 11): 0 = the output jacks, 1 = headphones. One plays, both can be read and
+ * changed. The value numbers are those of gp100_settings_get_output_values. Changes are heard at once and saved. */
+/* read, raw [] = the set that plays, or [set]: [OK, set that plays, 1 = the phones' set exists, set, values f32 le] */
+#define GP100_OG_EDIT_READ_OUTPUT UINT32_C(0x4f470052)
+/* write, raw [set, value number, f32 le]: [OK, f32 le that was stored]: the value is limited to its range */
+#define GP100_OG_EDIT_SET_OUTPUT UINT32_C(0x4f470053)
+/* write, raw [set]: let this set play */
+#define GP100_OG_EDIT_SELECT_OUTPUT UINT32_C(0x4f470054)
 #define GP100_OG_EDIT_SAVE UINT32_C(0x4f470060)         /* write, no payload: save current preset in place */
 /* write, raw [slot, name 12 bytes NUL padded]: store a COPY of the edit buffer under that name in another slot; the edit
  * buffer, its name and its unsaved mark are left as they are (protocol 5) */
@@ -115,6 +124,8 @@ typedef enum gp100_og_edit_result {
 
 typedef struct gp100_og_edit_effect {
     uint8_t saved_limits[GP100_SETTINGS_DSP_BYTES]; /* zero if unchanged */
+    bool outputs_changed;                           /* take over `settings` */
+    gp100_settings_record_t settings;
     bool preset_changed;   /* edit buffer was modified: rebuild audio */
     bool save_requested;
     bool save_as_requested;

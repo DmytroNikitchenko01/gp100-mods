@@ -657,6 +657,10 @@ static bool GP100_ApplicationHandleSysEx(
         {
             s_sysexUiUpdates |= GP100_UI_UPDATE_SETTINGS;
         }
+        if (result.outputs_changed)
+        {
+            s_sysexUiUpdates |= GP100_UI_UPDATE_REDRAW;
+        }
         return true;
     }
     if (status == GP100_SYSEX_LIVE_APPLIED)
@@ -2514,6 +2518,16 @@ bool GP100_ApplicationService(void)
         (uint32_t)(g_gp100_board_state.milliseconds - s_runtime.ui.usb_notice_ms) >= GP100_LOCK_NOTICE_MS)
     {
         s_runtime.ui.usb_notice = false;
+        sawEvent = true;
+        if (s_status.display_initialized)
+        {
+            (void)GP100_ApplicationRender();
+        }
+    }
+    if (s_runtime.ui.output_notice &&
+        (uint32_t)(g_gp100_board_state.milliseconds - s_runtime.ui.output_notice_ms) >= GP100_LOCK_NOTICE_MS)
+    {
+        s_runtime.ui.output_notice = false;
         sawEvent = true;
         if (s_status.display_initialized)
         {
