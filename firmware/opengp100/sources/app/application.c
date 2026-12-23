@@ -1997,8 +1997,7 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     if ((result.live.ui_updates & GP100_UI_UPDATE_SAVE_COMMIT) != 0u)
     {
         s_runtime.ui.save.failed = !GP100_ApplicationSavePreset(&result);
-        s_runtime.ui.save.notice = s_runtime.ui.save.failed ||
-                                   s_runtime.ui.save.destination != s_runtime.ui.logical_preset;
+        s_runtime.ui.save.notice = true;
         s_runtime.ui.save.notice_ms = g_gp100_board_state.milliseconds;
     }
     if ((result.live.ui_updates & GP100_UI_UPDATE_PRESET_ORDER_COMMIT) != 0u)

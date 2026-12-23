@@ -267,7 +267,7 @@ class FirstRunDialog(QDialog):
         body.addWidget(self.picker)
         body.addStretch(1)
         foot = QHBoxLayout()
-        note = QLabel("You can change this any time with the ⚙ button.")
+        note = QLabel("You can change this any time under Settings.")
         note.setProperty("role", "small")
         foot.addWidget(note)
         foot.addStretch(1)

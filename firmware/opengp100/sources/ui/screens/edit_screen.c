@@ -1061,7 +1061,7 @@ static bool render_chain(gp100_display_canvas_t *canvas,
     }
     if (window != 0u) {
         (void)gp100_display_fill_triangle(
-            canvas, 1, 28, 8, 24, 8, 32, theme->foreground_rgb565);
+            canvas, 1, 32, 8, 28, 8, 36, theme->foreground_rgb565);
     }
     const size_t reachable = snapshot->native_chain
         ? snapshot->occupied_count + (snapshot->manage_signal_chain ? 1u : 0u)
@@ -1069,7 +1069,7 @@ static bool render_chain(gp100_display_canvas_t *canvas,
     if (first + GP100_EDIT_VISIBLE_EFFECTS < capacity &&
         first + GP100_EDIT_VISIBLE_EFFECTS < reachable) {
         (void)gp100_display_fill_triangle(
-            canvas, 159, 28, 152, 24, 152, 32, theme->foreground_rgb565);
+            canvas, 159, 32, 152, 28, 152, 36, theme->foreground_rgb565);
     }
     return true;
 }
@@ -1119,24 +1119,20 @@ static bool render_parameter_panel(
             accent_color(snapshot, theme));
     }
     if (snapshot->menu_items != NULL) {
+        /* Four entries do not fit above the hint line as a list: two columns, read down then right. */
+        const bool columns = snapshot->menu_count > 3u;
         for (size_t item = 0; item < snapshot->menu_count; ++item) {
-            const bool compact = snapshot->menu_count > 3u;      /* four entries: 8 px rows */
-            const int32_t spacing = compact ? 8 : 10;
-            const int32_t y = (compact ? 88 : 89) + (int32_t)item * spacing;
+            const int32_t x = columns && item >= 2u ? 84 : columns ? 1 : 3;
+            const int32_t y = columns ? 92 + (int32_t)(item % 2u) * 13 : 89 + (int32_t)item * 10;
             const bool selected = item == snapshot->menu_selected;
             const uint16_t color = selected ? theme->selected_rgb565
                                             : theme->foreground_rgb565;
             if (selected) {
-                (void)gp100_display_fill_rect(
-                    canvas, 3, compact ? y : y - 1, 154u, compact ? 8u : 9u, theme->value_rgb565);
-                if (!draw_text(canvas, theme->small_font, 6, y, ">",
-                               GP100_TEXT_ALIGN_LEFT, color, theme->value_rgb565)) {
-                    return false;
-                }
+                (void)gp100_display_fill_rect(canvas, x, y - 1, columns ? (item >= 2u ? 75u : 81u) : 154u, 10u, theme->value_rgb565);
             }
-            if (!draw_text(canvas, theme->small_font, 18, y,
+            if (!draw_text(canvas, theme->small_font, x + (columns ? 2 : 15), y,
                            snapshot->menu_items[item], GP100_TEXT_ALIGN_LEFT,
-                           color, theme->panel_rgb565)) {
+                           color, selected ? theme->value_rgb565 : theme->panel_rgb565)) {
                 return false;
             }
         }

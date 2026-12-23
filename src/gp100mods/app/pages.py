@@ -15,7 +15,7 @@ from gp100mods.bootanim import encode as E
 from gp100mods.bootanim import format as F
 from gp100mods.stock import about_text, boot_gif, master_volume, wah_in_mod
 
-from .widgets import Card, PreviewScreen, form_row, label
+from .widgets import Card, PreviewScreen, centred, form_row, label
 from .look import FoldCard, ToggleRow, help_button
 from .workers import Job
 
@@ -363,9 +363,12 @@ class BasePage(QWidget):
     def __init__(self, title, subtitle, settings: QSettings, get_parts):
         super().__init__()
         self.settings, self.get_parts = settings, get_parts
-        outer = QHBoxLayout(self)
+        page = QWidget()
+        outer = QHBoxLayout(page)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(16)
+        root = centred(page)
+        self.setLayout(root)
 
         left = QWidget()
         self.left = QVBoxLayout(left)

@@ -297,6 +297,7 @@ class EditorPage(QWidget):
         outer.addWidget(self.online, 1)
 
         self.footer = QWidget()
+        self.footer.setStyleSheet("QPushButton { padding-left: 10px; padding-right: 10px; }")   # all fit at the minimum width
         foot = QHBoxLayout(self.footer)
         foot.setContentsMargins(0, 0, 0, 0)
         foot.setSpacing(10)

@@ -274,8 +274,13 @@ static void test_native_render(void)
     editor.action = GP100_PATCH_ACTION_REMOVE;
     assert(gp100_patch_editor_render(&editor, GP100_UI_MODE_CONSTRUCT, &preset, 0u,
                                      true, &canvas, &theme));
-    assert(pixels[100u * 160u + 3u] == theme.value_rgb565);    /* selected entry (4 entries: 8 px rows) */
-    assert(pixels[91u * 160u + 3u] == theme.panel_rgb565);
+    assert(pixels[108u * 160u + 1u] == theme.value_rgb565);    /* selected entry (4 entries: two columns, left one second) */
+    assert(pixels[95u * 160u + 1u] == theme.panel_rgb565);
+    editor.action = GP100_PATCH_ACTION_CLEAR;                  /* last entry: right column, second row */
+    assert(gp100_patch_editor_render(&editor, GP100_UI_MODE_CONSTRUCT, &preset, 0u,
+                                     true, &canvas, &theme));
+    assert(pixels[108u * 160u + 84u] == theme.value_rgb565);
+    assert(pixels[108u * 160u + 1u] == theme.panel_rgb565);
 
     editor.position = 2u;
     editor.picker = GP100_PATCH_PICK_EFFECT;

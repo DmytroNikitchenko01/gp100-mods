@@ -316,7 +316,7 @@ class FxPage(QWidget):
         head.addSpacing(10)
         self.name = QLineEdit()
         self.name.setMaxLength(fx.compile.NAME_MAX)
-        self.name.setFixedWidth(120)
+        self.name.setFixedWidth(110)
         self.name.setPlaceholderText("Effect name")
         self.name.editingFinished.connect(self._name_edited)
         head.addWidget(self.name)
@@ -328,6 +328,7 @@ class FxPage(QWidget):
             b = QPushButton(text)
             if fn is not None:
                 b.clicked.connect(lambda _=False, fn=fn: fn())
+            b.setStyleSheet("QPushButton { padding-left: 8px; padding-right: 8px; }")          # the title fits beside them
             self.btn[key] = b
             head.addWidget(b)
         self.new_menu = QMenu(self)
@@ -478,6 +479,7 @@ class FxPage(QWidget):
         self.export_btn.clicked.connect(self.export_wav)
         rl.addWidget(self.export_btn)
         rl.addStretch(1)
+        riff.setMaximumHeight(riff.sizeHint().height())     # a taller window gives the room to the knobs, not to empty space here
         d = QDockWidget("Riff player")
         d.setObjectName("dock_riff")
         d.setWidget(riff)
