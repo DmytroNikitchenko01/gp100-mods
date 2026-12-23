@@ -1,72 +1,56 @@
+# A tag publishes the packages that app.yml tested and built for the same commit on main. Only without them it tests and builds itself.
 name: release
 on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
+  contents: read
+  actions: read
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-22.04, name: Linux }     # an old Ubuntu, so the package also starts on older distributions
-          - { os: windows-latest, name: Windows }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - name: Qt system libraries (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libportaudio2
-      - run: pip install -e ".[app,dev,audition]" ziglang
-      - name: Tests
-        run: pytest -q -n 0
-        env: { QT_QPA_PLATFORM: offscreen }
-      - name: Build standalone app
-        shell: bash
-        run: |
-          sep=":"; [ "$RUNNER_OS" = "Windows" ] && sep=";"
-          # The effect builder's audition engine (the pedal's own effect code as a small library) and the sound output library.
-          if [ "$RUNNER_OS" = "Windows" ]; then python -m gp100mods.fxbuilder.audition build --zig; else python -m gp100mods.fxbuilder.audition build; fi
-          extra="--add-data src/gp100mods/fxbuilder/blocks.json${sep}gp100mods/fxbuilder --add-data src/gp100mods/fxbuilder/native/*gp100fxb.*${sep}gp100mods/fxbuilder/native --collect-all sounddevice"
-          # Windows: the PortAudio DLL comes in the _sounddevice_data package.
-          if [ "$RUNNER_OS" = "Windows" ]; then extra="$extra --collect-all _sounddevice_data"; fi
-          # Linux: PortAudio is a system library; ship it inside the app so users install nothing.
-          if [ "$RUNNER_OS" = "Linux" ]; then extra="$extra --add-binary $(ldconfig -p | awk '/libportaudio\.so\.2 /{print $NF; exit}'):."; fi
-          pyinstaller --noconfirm --windowed --name GP100FirmwareBuilder --icon packaging/gp100.ico --collect-all imageio_ffmpeg \
-            --add-data "src/gp100mods/data${sep}gp100mods/data" --paths src \
-            --paths firmware/opengp100/sources/tools --hidden-import stock_usb_update --exclude-module tkinter \
-            --add-data "firmware/opengp100/sources/tools/*.py${sep}opengp100/tools" \
-            --add-data "firmware/opengp100/sources/storage/flash_layout.h${sep}opengp100/storage" \
-            $extra packaging/entry.py
-      - name: Smoke test the packaged app
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then exe=dist/GP100FirmwareBuilder/GP100FirmwareBuilder.exe
-          else exe=dist/GP100FirmwareBuilder/GP100FirmwareBuilder; fi
-          GP100_REQUIRE_AUDITION=1 QT_QPA_PLATFORM=offscreen "$exe" --selftest
-      - name: Zip
-        shell: bash
-        run: |
-          cd dist
-          if [ "$RUNNER_OS" = "Windows" ]; then 7z a ../GP100FirmwareBuilder-${{ matrix.name }}.zip GP100FirmwareBuilder
-          else cp ../packaging/gp100.png ../packaging/install-linux-launcher.sh GP100FirmwareBuilder/
-               zip -r ../GP100FirmwareBuilder-${{ matrix.name }}.zip GP100FirmwareBuilder; fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: zip-${{ matrix.name }}
-          path: GP100FirmwareBuilder-${{ matrix.name }}.zip
-  publish:
-    needs: build
+  find:
     runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # the run of this very commit: one that is still going is waited for, one that is not listed yet gets a minute
+          for try in $(seq 80); do
+            read -r run status result < <(gh run list -w app.yml -b main -e push -c "$GITHUB_SHA" -L 1 \
+              --json databaseId,status,conclusion -q '.[]|"\(.databaseId) \(.status) \(.conclusion)"') || true
+            { [ "$status" = completed ] || { [ -z "$run" ] && [ "$try" -ge 4 ]; }; } && break
+            sleep 15
+          done
+          if [ -n "$run" ] && [ "$result" = success ]; then
+            packages=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts" -q '[.artifacts[]|select((.name|startswith("zip-")) and (.expired|not))]|length')
+            [ "$packages" = 2 ] && echo "run=$run" >> "$GITHUB_OUTPUT"
+          fi
+          echo "commit $GITHUB_SHA: run ${run:-none}, ${status:-} ${result:-}, packages ${packages:-0}"
+  build:
+    needs: find
+    if: needs.find.outputs.run == ''
+    uses: ./.github/workflows/app.yml
+  publish:
+    needs: [find, build]
+    if: ${{ !cancelled() && needs.find.result == 'success' && (needs.find.outputs.run != '' || needs.build.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
-        with: { pattern: "zip-*", merge-multiple: true }
+        with:
+          pattern: "zip-*"
+          merge-multiple: true
+          run-id: ${{ needs.find.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: softprops/action-gh-release@v2
         with:
           files: "*.zip"
+          fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
             Standalone GP-100 Firmware Builder for Windows and Linux. Unzip and run. You need your own copy of Valeton's official GP-100 Firmware V2.1.
