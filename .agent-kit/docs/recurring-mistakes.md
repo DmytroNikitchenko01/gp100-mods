@@ -388,6 +388,15 @@ not avoid that (76 to 114 frames tried, 25 runs: the same end delay); 128 x 3 ha
 **Evidence:** 2026-12-22, build `usb-1`: 2-4 restarts in 12 s without, 0-2 with real-time priority (RealtimeKit), 0 in 5 min
 of `aplay` under full load.
 
+### 3.13 A shorter buffer passes a 10 s trial and clicks later
+
+**Looks like:** `gp100mods.listen` runs without a gap for ten seconds with 64 frames in reserve, then has one gap, with `late_ms` 3.7.
+
+**Rule:** Linux hands over the pedal's packets about 3.3 ms late every few seconds, then all at once, also on an idle computer with
+real-time priority. A reserve below that clicks: judge one by runs of 45 s, not by the median delay of a short one.
+
+**Evidence:** 2026-12-23, time of every `snd_pcm_readi`: 5 of 62,000 took 3.0 to 3.6 ms. Reserve 64: 5 gaps in 66 s; 128: none in 69 s.
+
 ### 3.11 The install succeeded, but the pedal stays dark and silent
 
 **Looks like:** `OpenGP100 booted and device-record readback matched`, the user data reads back right, yet the screen is off;

@@ -201,6 +201,9 @@ These figures are without the program's own buffer (128 x 2 adds 5.8 ms): say so
 way through PipeWire, in an instance of its own, so the user's sound goes on: 15-21 ms as it comes, 10-15 ms and bit for bit with
 the settings of `docs/usb-audio.md`.
 
+With both directions open a smaller recording buffer shows in the result only if the stream *starts* with it: the round trip is counted in
+frames and fixed at the start. For recording alone read `ring_in` and `target` instead (2026-12-23: 111 -> 70 frames, same round trip).
+
 ### 2.5 Find the blocks that come late when something is switched
 
 **Use when:** `acceptance.py` counts late blocks only in its `toggles` or `knobs` phase, and the chain is under the limit.

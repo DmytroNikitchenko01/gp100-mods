@@ -97,7 +97,8 @@ def main():
                         if last and last[1] > first[1]:
                             change = [b - a for a, b in zip(first[0], last[0])]
                             per_second = [round(x / (last[1] - first[1])) for x in change[2:4]]
-                            row.update(packets_per_second=per_second, errors=change[4], restarts=change[6:8])
+                            row.update(packets_per_second=per_second, errors=change[4], restarts=change[6:8],
+                                       short_packets=(last[0][5] & 0xffffff) - (first[0][5] & 0xffffff), target=last[0][5] >> 24)
                         print(json.dumps(row), flush=True)
                         time.sleep(.5)
             finally:

@@ -129,7 +129,7 @@ void gp100_hw_bench_usb(uint32_t values[8])
     values[2] = s_status.audio_in_packets;
     values[3] = s_status.audio_out_packets;
     values[4] = s_status.transfer_errors;
-    values[5] = DWT->CYCCNT;
+    values[5] = HW_BENCH_CAPTURE_SHORT;     /* short packets, target << 24 */
 #ifdef GP100_USB_RATE_NOMINAL_Q16
     values[6] = s_captureRing.restarts;
     values[7] = s_playbackRing.restarts;
@@ -209,7 +209,9 @@ def main():
         source = source.replace(end, end.replace(what, f"gp100_hw_bench_panel({what}, true)"))
     transport.write_text(source)
     adapter = root / "protocol" / "usb" / "usb_device_adapter.c"
-    adapter.write_text(adapter.read_text() + USB_STATUS)
+    follows = "short_packets" in (root / "protocol" / "usb" / "usb_audio_capture.h").read_text()       # after 0.13.0
+    short = "(s_captureRing.short_packets & 0xffffffu) | ((uint32_t)s_captureRing.target << 24)" if follows else "0u"
+    adapter.write_text(adapter.read_text() + f"\n#define HW_BENCH_CAPTURE_SHORT ({short})" + USB_STATUS)
     insert(og, "#include <string.h>\n", OG_PROTOTYPES)
     insert(og, "    if (is_read) {\n        if (address == GP100_OG_EDIT_HELLO", OG_COMMANDS, after=False)
     print(f"{root}: bench hooks added")
