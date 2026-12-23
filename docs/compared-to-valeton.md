@@ -151,7 +151,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | See the sound | the frequencies behind all effects, live beside the knobs, with zones, a hint about what stands out, and a held curve to compare settings and presets; Linux | 0.13.0 |
 | Marks your playing | tells right, wrong, missed, early and late notes and chords, and says so when it could not hear them. On 144 made-up performances: no right note called wrong, no wrong note called right | 0.13.0 |
 | Fretboard, scales, chords | for 4 to 9 strings and any tuning, also what you play now | 0.13.0 |
-| The pedal's sound on the computer (Linux) | about 9 ms on the computer's side, 6 with Shortest delay, was 15 (20, was 23, while other music plays); a busy moment no longer makes it longer for good | 0.14.0 |
+| The pedal's sound on the computer (Linux) | about 12 ms on the computer's side (9 in 0.14.0, but browsers could break up), 6 to 10 with Shortest delay, was 15 (20, was 23, while other music plays); a busy moment no longer makes it longer for good | 0.14.0 |
 | Buffers of the sound on the computer | drawn as they are, chosen by the app or by hand | next |
 | Exercises | computed for your tuning, with metronome, marks and a record of your progress | 0.13.0 |
 | Six color themes, English and Russian | changed in the running app; the language with the next start | 0.13.0 |

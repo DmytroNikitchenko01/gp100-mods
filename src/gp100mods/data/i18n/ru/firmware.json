@@ -277,7 +277,7 @@
  "Buffers": "Буферы",
  "{n} samples": "{n} сэмплов",
  "The app chooses. After a click it keeps more in reserve, and goes back by itself when the computer is calm. Right for most.": "Приложение выбирает само. После щелчка увеличивает запас, а когда компьютер успокоится, возвращает его обратно. Подходит почти всегда.",
- "About 3 ms less than automatic. When the computer is busy you may hear clicks: then choose Automatic.": "Примерно на 3 мс быстрее автоматического режима. Если компьютер загружен, возможны щелчки: тогда выберите «Автоматически».",
+ "Less delay than automatic. When the computer is busy you may hear clicks: then choose Automatic.": "Задержка меньше, чем в автоматическом режиме. Если компьютер загружен, возможны щелчки: тогда выберите «Автоматически».",
  "What you choose stays. Clicks in the guitar: a larger reserve. Clicks in other programs: a larger system buffer.": "Остаётся то, что вы выбрали. Щёлкает гитара: увеличьте запас. Щёлкают другие программы: увеличьте буфер системы.",
  "The pedal sends the sound in small pieces, and the app waits for each one.": "Педаль отдаёт звук маленькими порциями, и приложение ждёт каждую из них.",
  "Sound kept ready for moments when the computer is late. Smaller: less delay, but clicks. Larger: no clicks, but the guitar comes later.": "Звук наготове на случай, если компьютер опоздает. Меньше: короче задержка, но возможны щелчки. Больше: без щелчков, но гитара звучит позже.",

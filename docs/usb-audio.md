@@ -9,7 +9,8 @@ On Linux the app can do this by itself: **Sound on this computer** in the sideba
 on the output chosen in the system's sound settings, together with everything else that plays there. Both recording sides must be
 **Effect** (Global > USB Audio, the default); with one side **Dry** the app plays the other one in both ears. The volume there and in the system's mixer change only the computer's side.
 
-The window shows the delay the computer adds: about 9 ms on the PC we tried (15 before), 6 with **Shortest delay**, which a busy
+The window shows the delay the computer adds: about 12 ms on the PC we tried (9 in 0.14.0, when the system buffer was 64 and Chrome broke up now and then; 15 before),
+6 to 10 with **Shortest delay**, depending on the system's own smallest buffer, which a busy
 computer can make crackle. If another program (a music player) was already playing on the same output it is about 20 ms: the system opened
 the headphones with a larger buffer then. After a gap in the sound it keeps a little more in reserve, and gives that back when the computer is calm
 again. A wireless headset adds its own delay on top, which no program can see. Without the app: `python -m gp100mods.listen`.

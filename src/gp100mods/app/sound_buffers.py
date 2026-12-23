@@ -173,7 +173,7 @@ class BuffersView(QWidget):
     """The choice, what it means, and what the buffers are at the moment. `sound` is the ComputerSound."""
     MEANS = {
         AUTO: tr("The app chooses. After a click it keeps more in reserve, and goes back by itself when the computer is calm. Right for most."),
-        SHORTEST: tr("About 3 ms less than automatic. When the computer is busy you may hear clicks: then choose Automatic."),
+        SHORTEST: tr("Less delay than automatic. When the computer is busy you may hear clicks: then choose Automatic."),
         BY_HAND: tr("What you choose stays. Clicks in the guitar: a larger reserve. Clicks in other programs: a larger system buffer."),
     }
 
