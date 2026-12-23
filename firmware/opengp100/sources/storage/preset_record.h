@@ -23,6 +23,11 @@ extern "C" {
 #define GP100_PARAMETERS_PER_FAMILY    15u
 #define GP100_PRESETS_PER_BANK         99u
 #define GP100_TOTAL_LOGICAL_PRESETS    198u
+/* Every slot is the player's own: P01 to P100, and P101 to P198 where Valeton keeps its factory presets. A bank of 99 is only
+ * what MIDI program changes and Valeton's SysEx count in. */
+#define GP100_USER_PRESETS             GP100_TOTAL_LOGICAL_PRESETS
+#define GP100_LEGACY_PRESETS           99u     /* what older versions stored */
+#define GP100_PRESET_CODE_SIZE         5u      /* "P198" */
 #define GP100_CONTROL_TARGET_COUNT      3u
 #define GP100_CONTROL_RANGE_COUNT       4u
 #define GP100_STOMP_FOOTSWITCH_COUNT 2u
@@ -103,6 +108,8 @@ uint32_t gp100_preset_stored_crc(
 
 void gp100_preset_update_crc(gp100_preset_record_t *record);
 
+/* A preset's number as an address after GP100_USER_PRESET_BASE: a handle for the save path, not where the record is stored
+ * (preset_store.h). */
 bool gp100_preset_flash_address(uint16_t logical_index,
                                      uint32_t *address);
 

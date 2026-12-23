@@ -187,7 +187,7 @@ void gp100_preset_update_crc(gp100_preset_record_t *record)
 bool gp100_preset_flash_address(uint16_t logical_index,
                                      uint32_t *address)
 {
-    if (address == NULL || logical_index >= GP100_PRESETS_PER_BANK) {
+    if (address == NULL || logical_index >= GP100_USER_PRESETS) {
         return false;
     }
     *address = GP100_USER_PRESET_BASE + (uint32_t)logical_index * GP100_PRESET_RECORD_SIZE;

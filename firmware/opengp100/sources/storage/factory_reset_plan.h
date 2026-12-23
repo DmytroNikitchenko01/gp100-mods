@@ -10,8 +10,8 @@ extern "C" {
 #endif
 
 #define GP100_FACTORY_RESET_SECTOR_BYTES UINT32_C(0x1000)
-#define GP100_FACTORY_RESET_SECTOR_STEPS 167u
-#define GP100_FULL_USER_RESET_SECTOR_STEPS 178u
+#define GP100_FACTORY_RESET_SECTOR_STEPS 217u
+#define GP100_FULL_USER_RESET_SECTOR_STEPS 228u
 
 /*
  * Return the logical NOR offset erased by one factory-reset step. This is a

@@ -167,21 +167,28 @@ static const uint8_t *GP100_FlashPointer(uint32_t offset, size_t size)
     return (const uint8_t *)(uintptr_t)(GP100_FLEXSPI_MAPPED_BASE + offset);
 }
 
+static gp100_preset_regions_t GP100_PresetRegions(void)
+{
+    return (gp100_preset_regions_t){
+        GP100_FlashPointer(GP100_PRESET_STORE_BASE, GP100_PRESET_STORE_BYTES),
+        GP100_FlashPointer(GP100_PRESET_STORE2_BASE, GP100_PRESET_STORE_BYTES),
+        GP100_FlashPointer(GP100_USER_PRESET_BASE, GP100_PRESET_LEGACY_BYTES)};
+}
+
 static bool GP100_LoadStoredPreset(void *context,
                                    uint16_t logicalPreset,
                                    gp100_preset_record_t *preset)
 {
     (void)context;
-    return logicalPreset < GP100_PRESETS_PER_BANK && gp100_preset_store_load(
-        GP100_FlashPointer(GP100_PRESET_STORE_BASE, GP100_PRESET_STORE_BYTES),
-        GP100_FlashPointer(GP100_USER_PRESET_BASE, GP100_PRESET_LEGACY_BYTES),
-        s_presetOrder.slots[logicalPreset], preset);
+    const gp100_preset_regions_t regions = GP100_PresetRegions();
+    return logicalPreset < GP100_USER_PRESETS && gp100_preset_store_load(
+        &regions, s_presetOrder.slots[logicalPreset], preset);
 }
 
 static bool GP100_LoadFactoryPreset(void *context, uint16_t position, gp100_preset_record_t *preset)
 {
     (void)context;
-    if (position >= GP100_PRESETS_PER_BANK)
+    if (position >= GP100_USER_PRESETS)
     {
         return false;
     }
@@ -196,7 +203,7 @@ static bool GP100_LoadPreset(void *context,
                              gp100_preset_record_t *preset)
 {
     gp100_application_source_t source = kGP100_ApplicationSourceFlash;
-    if (preset == NULL || logicalPreset >= GP100_PRESETS_PER_BANK)
+    if (preset == NULL || logicalPreset >= GP100_USER_PRESETS)
     {
         return false;
     }
@@ -221,17 +228,16 @@ static bool GP100_ApplicationWritePreset(uint32_t address,
                                          const gp100_preset_record_t *record)
 {
     if (!s_persistenceConfigured || address < GP100_USER_PRESET_BASE ||
-        address - GP100_USER_PRESET_BASE >= GP100_PRESET_LEGACY_BYTES ||
+        address - GP100_USER_PRESET_BASE >= GP100_USER_PRESETS * GP100_PRESET_RECORD_SIZE ||
         (address - GP100_USER_PRESET_BASE) % GP100_PRESET_RECORD_SIZE != 0u ||
         !GP100_AudioTransportBeginFlashWrite())
     {
         return false;
     }
     const size_t position = (address - GP100_USER_PRESET_BASE) / GP100_PRESET_RECORD_SIZE;
+    const gp100_preset_regions_t regions = GP100_PresetRegions();
     const bool saved = gp100_preset_store_save(
-        GP100_FlashPointer(GP100_PRESET_STORE_BASE, GP100_PRESET_STORE_BYTES),
-        GP100_FlashPointer(GP100_USER_PRESET_BASE, GP100_PRESET_LEGACY_BYTES),
-        &s_flashHooks, s_flashWorkspace, s_presetOrder.slots[position], record);
+        &regions, &s_flashHooks, s_flashWorkspace, s_presetOrder.slots[position], record);
     GP100_AudioTransportEndFlashWrite();
     return saved;
 }
@@ -268,7 +274,7 @@ static bool GP100_ApplicationSaveSysExPreset(uint16_t userIndex)
     uint32_t address;
 
     if (!s_persistenceConfigured ||
-        userIndex >= GP100_PRESETS_PER_BANK ||
+        userIndex >= GP100_USER_PRESETS ||
         !gp100_preset_flash_address(userIndex, &address))
     {
         return false;
@@ -765,12 +771,12 @@ static uint16_t GP100_CurrentPresetFromSettings(
     if (!gp100_settings_get_i16(
             settings, GP100_SETTINGS_CURRENT_PRESET, &storedPreset) ||
         storedPreset < 0 ||
-        storedPreset >= (int16_t)GP100_PRESETS_PER_BANK)
+        storedPreset >= (int16_t)GP100_USER_PRESETS)
     {
         return 0u;
     }
     const uint16_t position = gp100_preset_order_position(&s_presetOrder, (uint16_t)storedPreset);
-    return position < GP100_PRESETS_PER_BANK ? position : 0u;
+    return position < GP100_USER_PRESETS ? position : 0u;
 }
 
 static gp100_settings_record_t GP100_SettingsForStorage(void)
@@ -781,7 +787,7 @@ static gp100_settings_record_t GP100_SettingsForStorage(void)
     /* Keeping the stable slot here lets the order change atomically without
      * writing the settings journal or recalling the currently playing patch. */
     if (gp100_settings_get_i16(&stored, GP100_SETTINGS_CURRENT_PRESET, &position) &&
-        position >= 0 && position < (int16_t)GP100_PRESETS_PER_BANK)
+        position >= 0 && position < (int16_t)GP100_USER_PRESETS)
     {
         (void)gp100_settings_set_i16(&stored, GP100_SETTINGS_CURRENT_PRESET,
                                      s_presetOrder.slots[position]);

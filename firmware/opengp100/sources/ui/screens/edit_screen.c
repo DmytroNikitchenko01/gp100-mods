@@ -886,7 +886,7 @@ static bool render_header(gp100_display_canvas_t *canvas,
                           const gp100_edit_screen_snapshot_t *snapshot,
                           const gp100_edit_screen_theme_t *theme)
 {
-    char code[4];
+    char code[GP100_PRESET_CODE_SIZE];
     char page[16];
 
     if (!gp100_play_screen_patch_code(snapshot->logical_preset, code)) {

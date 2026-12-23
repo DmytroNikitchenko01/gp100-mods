@@ -703,8 +703,8 @@ static gp100_global_event_result_t handle_preset_reorder_event(
         int destination = state->cursor + (event->action == GP100_BUTTON_PRESS ? step : -step);
         if (destination < 0) {
             destination = 0;
-        } else if (destination >= (int)GP100_PRESETS_PER_BANK) {
-            destination = (int)GP100_PRESETS_PER_BANK - 1;
+        } else if (destination >= (int)GP100_USER_PRESETS) {
+            destination = (int)GP100_USER_PRESETS - 1;
         }
         if ((uint16_t)destination == state->cursor) {
             return GP100_GLOBAL_EVENT_UNHANDLED;

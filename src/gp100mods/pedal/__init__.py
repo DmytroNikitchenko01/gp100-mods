@@ -17,7 +17,7 @@ from pathlib import Path
 
 _updater = None
 # his modules the updater imports, dependencies first
-MODULES = ("compose_factory_assets", "pack_stock_update", "user_data_v1", "user_backup", "stock_usb_update")
+MODULES = ("compose_factory_assets", "pack_stock_update", "user_data_v1", "user_data_v2", "user_backup", "stock_usb_update")
 
 
 def _load_packaged(root: Path):

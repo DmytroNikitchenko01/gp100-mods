@@ -600,7 +600,7 @@ gp100_og_edit_result_t gp100_og_edit_handle(
     }
 
     if (address == GP100_OG_EDIT_RECALL) {
-        if (raw_length != 1u || raw[0] >= GP100_PRESETS_PER_BANK) {
+        if (raw_length != 1u || raw[0] >= GP100_USER_PRESETS) {
             return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
         }
         effect->recall_requested = true;
@@ -697,7 +697,7 @@ gp100_og_edit_result_t gp100_og_edit_handle(
     }
     if (address == GP100_OG_EDIT_SAVE_AS) {
         gp100_og_edit_status_t status = GP100_OG_EDIT_BAD_REQUEST;
-        if (raw_length == 1u + GP100_PRESET_NAME_SIZE && raw[0] < GP100_PRESETS_PER_BANK &&
+        if (raw_length == 1u + GP100_PRESET_NAME_SIZE && raw[0] < GP100_USER_PRESETS &&
             raw[0] != current_position && raw[GP100_PRESET_NAME_SIZE] == 0u && raw[1] != 0u) {
             bool text_ok = true;
             bool ended = false;

@@ -19,6 +19,8 @@ int main(void)
         {161u, UINT32_C(0x007f9000)},
         {165u, UINT32_C(0x007fd000)},
         {166u, UINT32_C(0x006c0000)},
+        {167u, UINT32_C(0x00700000)},
+        {216u, UINT32_C(0x00731000)},
     };
     size_t index;
 

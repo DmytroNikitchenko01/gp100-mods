@@ -55,6 +55,8 @@ static bool erase_sector(void *context, uint32_t address)
     assert(address % GP100_FLASH_SECTOR_SIZE == 0u);
     assert((address >= GP100_PRESET_STORE_BASE &&
             address < GP100_PRESET_STORE_BASE + GP100_PRESET_STORE_BYTES) ||
+           (address >= GP100_PRESET_STORE2_BASE &&
+            address < GP100_PRESET_STORE2_BASE + GP100_PRESET_STORE_BYTES) ||
            (address >= GP100_PRESET_ORDER_BASE &&
             address < GP100_PRESET_ORDER_BASE + GP100_PRESET_ORDER_BYTES) ||
            (address >= GP100_SETTINGS_STORE_BASE &&
@@ -77,6 +79,8 @@ static bool program_page(void *context, uint32_t address, const uint8_t *data,
     assert(address % GP100_FLASH_PAGE_SIZE == 0u && size == GP100_FLASH_PAGE_SIZE);
     assert((address >= GP100_PRESET_STORE_BASE &&
             address < GP100_PRESET_STORE_BASE + GP100_PRESET_STORE_BYTES) ||
+           (address >= GP100_PRESET_STORE2_BASE &&
+            address < GP100_PRESET_STORE2_BASE + GP100_PRESET_STORE_BYTES) ||
            (address >= GP100_PRESET_ORDER_BASE &&
             address < GP100_PRESET_ORDER_BASE + GP100_PRESET_ORDER_BYTES) ||
            (address >= GP100_SETTINGS_STORE_BASE &&
@@ -125,17 +129,23 @@ static gp100_preset_record_t make_preset(const char *name)
     return record;
 }
 
+static gp100_preset_regions_t regions(void)
+{
+    return (gp100_preset_regions_t){at(GP100_PRESET_STORE_BASE), at(GP100_PRESET_STORE2_BASE),
+                                    at(GP100_USER_PRESET_BASE)};
+}
+
 static bool save_preset(uint16_t slot, const gp100_preset_record_t *record)
 {
     uint8_t workspace[GP100_FLASH_SECTOR_SIZE];
-    return gp100_preset_store_save(at(GP100_PRESET_STORE_BASE),
-        at(GP100_USER_PRESET_BASE), &hooks, workspace, slot, record);
+    const gp100_preset_regions_t where = regions();
+    return gp100_preset_store_save(&where, &hooks, workspace, slot, record);
 }
 
 static bool load_preset(uint16_t slot, gp100_preset_record_t *record)
 {
-    return gp100_preset_store_load(at(GP100_PRESET_STORE_BASE),
-        at(GP100_USER_PRESET_BASE), slot, record);
+    const gp100_preset_regions_t where = regions();
+    return gp100_preset_store_load(&where, slot, record);
 }
 
 static void expect_preset(uint16_t slot, const gp100_preset_record_t *expected)
@@ -203,7 +213,7 @@ static void test_presets(void)
     const gp100_preset_record_t latest = make_preset("Latest");
     const gp100_preset_record_t next = make_preset("Next");
     const gp100_preset_record_t last = make_preset("Last");
-    const uint16_t last_slot = GP100_PRESETS_PER_BANK - 1u;
+    const uint16_t last_slot = GP100_LEGACY_PRESETS - 1u;
     memset(flash.bytes, 0xff, sizeof(flash.bytes));
     memcpy(at(GP100_USER_PRESET_BASE), &original, sizeof(original));
     memcpy(at(GP100_USER_PRESET_BASE) + GP100_PRESET_RECORD_SIZE,
@@ -219,6 +229,52 @@ static void test_presets(void)
     expect_preset(1u, &neighbor);
     const size_t count = flash.operations;
     assert(save_preset(last_slot, &next) && flash.operations == count);
+}
+
+/* P100 and up: slot 99 shares the last group of the old region, the others start in what Valeton's factory presets left. */
+static void test_more_presets(void)
+{
+    const gp100_preset_record_t old = make_preset("P99");
+    const gp100_preset_record_t latest = make_preset("Latest");
+    const gp100_preset_record_t next = make_preset("Next");
+    const uint16_t last_slot = GP100_USER_PRESETS - 1u;
+    gp100_preset_record_t record;
+    memset(flash.bytes, 0xff, sizeof(flash.bytes));
+    memset(at(GP100_PRESET_STORE2_BASE), 0x5a, GP100_USER_PRESET_BASE - GP100_PRESET_STORE2_BASE);
+    memcpy(at(GP100_USER_PRESET_BASE) + (GP100_LEGACY_PRESETS - 1u) * GP100_PRESET_RECORD_SIZE, &old, sizeof(old));
+    reset_controller(0u, CUT_BEFORE);
+    for (uint16_t slot = GP100_LEGACY_PRESETS; slot < GP100_USER_PRESETS; ++slot) {
+        assert(!load_preset(slot, &record));
+    }
+    assert(!load_preset(GP100_USER_PRESETS, &record) && !save_preset(GP100_USER_PRESETS, &next));
+
+    assert(save_preset(GP100_LEGACY_PRESETS, &latest));
+    cut_preset_save(GP100_LEGACY_PRESETS, &latest, &next, 0u);
+    expect_preset(GP100_LEGACY_PRESETS - 1u, &old);
+    for (uint16_t slot = 100u; slot <= last_slot; slot += last_slot - 100u) {
+        assert(save_preset(slot, &latest));              /* over Valeton's data */
+        assert(flash.erase_count > 0u);
+        cut_preset_save(slot, &latest, &next, 1u);
+        cut_preset_save(slot, &next, &latest, 1u);
+        expect_preset(slot, &latest);
+    }
+
+    /* Every slot has a place of its own. */
+    memset(flash.bytes, 0xff, sizeof(flash.bytes));
+    reset_controller(0u, CUT_BEFORE);
+    for (uint16_t slot = 0u; slot < GP100_USER_PRESETS; ++slot) {
+        char name[] = "Slot 000";
+        name[5] = (char)('0' + slot / 100u);
+        name[6] = (char)('0' + slot / 10u % 10u);
+        name[7] = (char)('0' + slot % 10u);
+        record = make_preset(name);
+        assert(save_preset(slot, &record));
+    }
+    for (uint16_t slot = 0u; slot < GP100_USER_PRESETS; ++slot) {
+        assert(load_preset(slot, &record));
+        assert(record.bytes[7] == '0' + slot / 100u && record.bytes[8] == '0' + slot / 10u % 10u &&
+               record.bytes[9] == '0' + slot % 10u);
+    }
 }
 
 static bool load_settings(gp100_settings_record_t *record)
@@ -491,7 +547,7 @@ static void test_preset_order(void)
 
     gp100_preset_order_t original;
     gp100_preset_order_load(at(GP100_PRESET_ORDER_BASE), &original);
-    for (uint16_t slot = 0u; slot < GP100_PRESETS_PER_BANK; ++slot) {
+    for (uint16_t slot = 0u; slot < GP100_USER_PRESETS; ++slot) {
         assert(original.slots[slot] == slot);
     }
     gp100_preset_order_t reordered = original;
@@ -506,10 +562,18 @@ static void test_preset_order(void)
     expect_settings(&settings);
 
     gp100_preset_order_t last = reordered;
-    assert(gp100_preset_order_move(&last, 1u, GP100_PRESETS_PER_BANK - 1u));
-    assert(last.slots[1] == 1u && last.slots[GP100_PRESETS_PER_BANK - 1u] == 6u);
+    assert(gp100_preset_order_move(&last, 1u, GP100_LEGACY_PRESETS - 1u));
+    assert(last.slots[1] == 1u && last.slots[GP100_LEGACY_PRESETS - 1u] == 6u);
     cut_order_save(&reordered, &last, 0u);
     cut_order_save(&last, &original, 1u);
+    /* Up to here the format an older version reads; with a slot from P100 on it is the long one, and back. */
+    uint32_t generation;
+    assert(gp100_flash_commit_read(at(GP100_PRESET_ORDER_BASE), GP100_LEGACY_PRESETS, UINT32_C(0x3152474f), &generation));
+    gp100_preset_order_t far = original;
+    assert(gp100_preset_order_move(&far, 2u, GP100_USER_PRESETS - 1u));
+    assert(far.slots[2] == 3u && far.slots[GP100_USER_PRESETS - 1u] == 2u);
+    cut_order_save(&original, &far, 1u);
+    cut_order_save(&far, &original, 1u);
     const size_t operations = flash.operations;
     assert(gp100_preset_order_save(at(GP100_PRESET_ORDER_BASE), &hooks, &original));
     assert(flash.operations == operations);
@@ -578,6 +642,7 @@ int main(int argc, char **argv)
 {
     assert(argc == 1 || argc == 2);
     test_presets();
+    test_more_presets();
     test_settings();
     test_preset_order();
     test_drum_settings_checkpoint();

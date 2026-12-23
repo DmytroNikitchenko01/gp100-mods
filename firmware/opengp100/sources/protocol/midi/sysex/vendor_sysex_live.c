@@ -392,7 +392,7 @@ static gp100_sysex_live_status_t handle_read(
                     request->payload, request->payload_length, raw,
                     sizeof(raw), &raw_length) ||
                 raw_length != 2u || raw[1] > GP100_OG_EDIT_NAMES_MAX ||
-                raw[0] + raw[1] > GP100_PRESETS_PER_BANK) {
+                raw[0] + raw[1] > GP100_USER_PRESETS) {
                 return GP100_SYSEX_LIVE_INVALID;
             }
             memset(names, 0, sizeof(names));

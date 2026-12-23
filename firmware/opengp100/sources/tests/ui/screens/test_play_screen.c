@@ -152,7 +152,7 @@ int main(void)
     gp100_play_screen_snapshot_t snapshot;
     gp100_preset_record_t preset;
     gp100_settings_record_t settings;
-    char code[4];
+    char code[GP100_PRESET_CODE_SIZE];
     size_t assignment;
     size_t family;
     int16_t footswitch_mode;
@@ -214,9 +214,9 @@ int main(void)
         !gp100_play_screen_patch_code(98u, code) ||
         strcmp(code, "P99") != 0 ||
         !gp100_play_screen_patch_code(99u, code) ||
-        strcmp(code, "F01") != 0 ||
+        strcmp(code, "P100") != 0 ||
         !gp100_play_screen_patch_code(197u, code) ||
-        strcmp(code, "F99") != 0 ||
+        strcmp(code, "P198") != 0 ||
         gp100_play_screen_patch_code(198u, code) ||
         strcmp(gp100_play_screen_family_label(
                    GP100_EFFECT_DELAY), "DLY") != 0 ||
