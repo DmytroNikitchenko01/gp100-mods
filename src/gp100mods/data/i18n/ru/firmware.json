@@ -269,6 +269,7 @@
  "Works on Linux only so far. On Windows: Sound settings > More sound settings > Recording > the pedal > Properties > Listen to this device.": "Пока работает только в Linux. В Windows: Параметры звука > Дополнительные параметры звука > Запись > педаль > Свойства > Прослушивать с данного устройства.",
  "The sound on this computer stopped.": "Звук на этом компьютере прервался.",
  "THIS COMPUTER": "ЭТОТ КОМПЬЮТЕР",
+ "Sound on this computer": "Звук на компьютере",
  "Play on this computer": "Играть на этом компьютере",
  "Plays what the pedal records over USB. For the sound with effects, both recording sides on the pedal must be Effect (Global > USB Audio)": "Воспроизводит то, что педаль отдаёт на запись по USB. Чтобы слышать звук с эффектами, на педали для обоих каналов записи должно стоять Effect (Global > USB Audio)",
  "Shortest delay": "Самая короткая задержка",

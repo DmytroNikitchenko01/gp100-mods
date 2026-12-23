@@ -69,7 +69,7 @@ class VolumePanel(QWidget):
     def _show(self):
         on, error = self.computer.on, "" if self.computer.on else self.computer.error
         self.here.setChecked(on)
-        self.here.setText(tr("Sound did not start") if error else tr("Sound on this computer"))
+        self.here.setText(tr("Sound did not start") if error else tr("Sound on computer"))
         self.here.setToolTip(error or tr("Hear the guitar and everything else on this computer's headphones or speakers: on or off"))
         self.guitar.setEnabled(on)
         self.guitar_name.setEnabled(on)

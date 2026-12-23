@@ -87,8 +87,8 @@ def test_window_shows_and_changes_the_set_that_plays(window, qapp):             
     assert wait_for(lambda: values(fake, P.PHONES)[P.EQ_BANDS + 2] == -6, qapp)
     assert values(fake, P.PHONES)[2] == 1 and values(fake, P.PHONES)[P.OUT_VOLUME] == 30 and values(fake, P.JACKS)[P.OUT_VOLUME] == 70
     dialog.flat_btn.click()
-    assert wait_for(lambda: values(fake, P.PHONES)[P.EQ_LOW_CUT] == 19, qapp)
-    assert values(fake, P.PHONES)[P.EQ_BANDS + 2] == 0 and control[P.EQ_BANDS + 2].value() == 0
+    assert wait_for(lambda: values(fake, P.PHONES)[P.EQ_LOW_CUT] == 19 and values(fake, P.PHONES)[P.EQ_BANDS + 2] == 0, qapp)     # one by one
+    assert control[P.EQ_BANDS + 2].value() == 0
     assert wait_for(lambda: page.output_btn.text() == "Output: Phones…", qapp)
     assert not page.modified                                          # nothing of this belongs to the preset
 
