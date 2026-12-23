@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.5.4",
+      "id": "opengp100-0.5.5",
       "label": "OpenGP100",
-      "version": "0.5.4",
-      "file": "opengp100-0.5.4.sec0",
-      "sha256": "beb032735917a68af137f37e03a5a27c88e4b9572023bc81edf6bc94cdf5d896",
-      "notes": "Global BPM: one tempo for every patch, saved, with G BPM shown on Play, Drums and Looper. New effects: Psyche delay, C-Wah2 (wah) and Rotary (rotating speaker).",
+      "version": "0.5.5",
+      "file": "opengp100-0.5.5.sec0",
+      "sha256": "f26e1a1fa986bed03eb12781c9f1f4b6a3358efc16385ed1a0e8178d0741e680",
+      "notes": "Effect builder: 16 slots for effects you make in the app. Up to 32 effects in a preset. Hold EDIT for the chain menu. Easier Save, Looper and Global menus. Lower CPU use, and the Pitch effect stays in tune.",
       "features": [],
       "fills": [
         {
