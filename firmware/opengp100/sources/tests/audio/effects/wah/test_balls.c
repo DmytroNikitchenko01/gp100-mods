@@ -72,6 +72,13 @@ static void check_bypass(void)
     memcpy(bypass, dry, sizeof(dry));
     gp100_balls_process(&effect, 60.0f, bypass, 2u, false);
     assert(memcmp(bypass, dry, sizeof(dry)) == 0);
+
+    /* Off from the start: a Response moved while off is in place when it comes on. */
+    gp100_balls_t loaded;
+    gp100_balls_reset(&effect, 60.0f);
+    gp100_balls_reset(&loaded, 99.0f);
+    gp100_balls_process(&effect, 99.0f, bypass, 2u, false);
+    assert(effect.response == loaded.response);
 }
 
 int main(void)

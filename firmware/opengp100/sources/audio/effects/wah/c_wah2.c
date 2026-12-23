@@ -100,10 +100,40 @@ void gp100_c_wah2_reset(gp100_c_wah2_t *w, float range)
 void gp100_c_wah2_process(gp100_c_wah2_t *w, float range, float volume,
                           float *audio, size_t frames, bool enabled)
 {
-    const float gain = (volume < 0.0f ? 0.0f : volume) * (1.0f / 50.0f);
+    const float target_gain = (volume < 0.0f ? 0.0f : volume) * (1.0f / 50.0f);
+    float gain;
+    float gain_step;
 
     if (!enabled) {
+        /* off: a VOL moved now is in place when it comes on (that block starts on it, as after a reset); so is a
+         * Range moved now or still ramping (the first frame on jumps to the target) */
+        w->gain_set = false;
+        if (range != w->pedal) {
+            w->pedal = range;
+            set_targets(w, range < 0.0f ? 0.0f : range > 99.0f ? 1.0f : range / 99.0f);
+            w->coefficients_dirty = true;
+        }
+        w->ramp_frames = 0u;
         return;
+    }
+    /* A new VOL glides there in a straight line over 20 ms, like Range (the first block after a reset starts on
+     * it). */
+    if (!w->gain_set || target_gain != w->gain_target) {
+        w->gain_rate = fabsf(target_gain - w->gain) * (1.0f / (float)GP100_C_WAH2_RAMP_FRAMES);
+        if (!w->gain_set) {
+            w->gain = target_gain;
+            w->gain_set = true;
+        }
+        w->gain_target = target_gain;
+    }
+    gain = w->gain;
+    gain_step = 0.0f;
+    if (gain != target_gain && frames != 0u) {
+        const float move = w->gain_rate * (float)frames;
+
+        w->gain = fabsf(target_gain - gain) <= move ? target_gain
+                  : gain + (target_gain > gain ? move : -move);
+        gain_step = (w->gain - gain) / (float)frames;
     }
     if (range != w->pedal) {
         w->pedal = range;
@@ -145,6 +175,7 @@ void gp100_c_wah2_process(gp100_c_wah2_t *w, float range, float volume,
             const float s2 = w->in[2];
             const float wet = y[3] * w->current[3] + w->current[1] * w->in[3];
 
+            gain += gain_step;
             w->in[2] = y[0] * w->current[0] + x;
             w->in[3] = y[2] * w->current[2] + s2;
             audio[2u * f] = wet * gain;

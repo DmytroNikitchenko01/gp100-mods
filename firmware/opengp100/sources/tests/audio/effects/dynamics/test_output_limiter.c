@@ -84,21 +84,31 @@ static void test_release(void)
 
 static void test_live_settings(void)
 {
+    enum { BEFORE = 128u, AFTER = 1024u };
     gp100_output_limiter_t state = {0};
     gp100_output_limiter_config_t config = {0};
-    float samples[256u * 2u];
-    for (size_t i = 0u; i < 256u; ++i) {
+    float samples[(BEFORE + AFTER) * 2u];
+    for (size_t i = 0u; i < BEFORE + AFTER; ++i) {
         samples[2u * i] = -0.5f;
         samples[2u * i + 1u] = 0.25f;
     }
     gp100_output_limiter_configure(&config, true, 0, 0, 15, 1.0f);
-    gp100_output_limiter_process(&state, &config, samples, 128u);
+    gp100_output_limiter_process(&state, &config, samples, BEFORE);
     gp100_output_limiter_configure(&config, true, -30, -6, 15, 1.0f);
-    gp100_output_limiter_process(&state, &config, &samples[2u * 128], 128u);
-    for (size_t i = 128u; i < 256u; ++i) {
-        assert(fabsf(samples[2u * i]) <= config.ceiling);
+    for (size_t block = 0u; block < AFTER / 64u; ++block) {
+        gp100_output_limiter_process(&state, &config, &samples[2u * (BEFORE + 64u * block)], 64u);
+    }
+    /* The ceiling glides from 0 dB to -6 dB over GP100_LIMITER_GLIDE_FRAMES; the output stays under it (the
+     * limiter adds the step up frame by frame, hence the tolerance). */
+    for (size_t i = BEFORE; i < BEFORE + AFTER; ++i) {
+        const size_t done = i - BEFORE + 1u;
+        const float ceiling = done >= GP100_LIMITER_GLIDE_FRAMES
+            ? config.ceiling
+            : 1.0f + (config.ceiling - 1.0f) * (float)done / (float)GP100_LIMITER_GLIDE_FRAMES;
+        assert(fabsf(samples[2u * i]) <= ceiling * 1.0001f);
         assert(fabsf(samples[2u * i] + 2.0f * samples[2u * i + 1u]) < 1e-6f);
     }
+    assert(state.makeup == config.makeup && state.ceiling == config.ceiling);
 }
 
 static void test_live_toggle(void)
@@ -127,6 +137,39 @@ static void test_live_toggle(void)
     }
 }
 
+static void test_switch_off_after_threshold_drop(void)
+{
+    /* Threshold 12 -> -60 dB under a -6 dBFS tone, switched off 0..16 blocks later: while the limiter fades out,
+     * the makeup (up to +60 dB) is ahead of the averaged gain. The output stays under the ceiling or the input. */
+    for (unsigned delay = 0u; delay <= 16u; ++delay) {
+        gp100_output_limiter_t state = {0};
+        gp100_output_limiter_config_t config = {0};
+        float samples[64u * 2u];
+        uint32_t frame = 0u;
+        float loudest = 0.0f;
+
+        gp100_output_limiter_configure(&config, true, 12, 0, 15, 1.0f);
+        for (unsigned block = 0u; block < 40u + delay; ++block) {
+            if (block == 20u) {
+                gp100_output_limiter_configure(&config, true, -60, 0, 15, 1.0f);
+            }
+            if (block == 20u + delay) {
+                gp100_output_limiter_configure(&config, false, -60, 0, 15, 1.0f);
+            }
+            for (size_t i = 0u; i < 64u; ++i, ++frame) {
+                samples[2u * i] = 0.5f * sinf(6.2831853f * 220.0f * (float)frame / 44100.0f);
+                samples[2u * i + 1u] = samples[2u * i];
+            }
+            gp100_output_limiter_process(&state, &config, samples, 64u);
+            for (size_t i = 0u; i < 128u; ++i) {
+                loudest = fmaxf(loudest, fabsf(samples[i]));
+            }
+        }
+        assert(loudest <= 1.0001f);
+        assert(!state.active);
+    }
+}
+
 int main(void)
 {
     test_makeup_and_latency(0, 0, 1.0f);
@@ -136,5 +179,6 @@ int main(void)
     test_release();
     test_live_settings();
     test_live_toggle();
+    test_switch_off_after_threshold_drop();
     return 0;
 }

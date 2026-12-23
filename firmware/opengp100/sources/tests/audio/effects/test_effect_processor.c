@@ -419,7 +419,8 @@ int main(void)
                    &processor, GP100_EFFECT_NOISE_REDUCTION, &slot,
                    wet, 2u) == GP100_EFFECT_PROCESSOR_PROCESSED);
         assert(wet[0] == 0.0f && wet[1] == 0.0f);
-        assert(wet[2] > 0.0f && wet[2] == wet[3]);
+        /* one gain on both channels: the right channel keeps its own (silent) signal */
+        assert(wet[2] > 0.0f && wet[3] == 0.0f);
         gp100_effect_processor_set_gate_detector(&processor, NULL, 0u);
     }
 

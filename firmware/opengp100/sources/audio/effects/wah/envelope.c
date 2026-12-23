@@ -83,6 +83,9 @@ void gp100_envelope_process(gp100_envelope_t *effect, const float controls[5],
     if (!enabled) {
         if (effect->enabled) {
             gp100_envelope_reset(effect, controls);
+        } else {
+            /* knobs moved while off are in place when it comes on */
+            effect->settings = settings_for_controls(controls);
         }
         return;
     }
