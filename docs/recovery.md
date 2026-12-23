@@ -53,7 +53,7 @@ You do **not** have to go back to the stock V2.1 first.
 **From 0.3.3 or newer:** generate the new file and click **Install on pedal** on the Update pedal tab. The pedal enters recovery by
 itself and keeps your presets.
 
-**Back to a version before 0.15.0:** it shows the presets P01 to P99. The others stay on the pedal and are there again with a newer version. If you
+**Back to an older version:** it shows the presets P01 to P99. The others stay on the pedal and are there again with a newer version. If you
 had moved presets across P99, the older version shows its own last order.
 
 **From 0.3.2 or older** (once):

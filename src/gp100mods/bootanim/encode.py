@@ -9,6 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageSequence
 
 from . import format as F
+from ..i18n import tr, trn
 
 IMAGE_EXT = {".gif", ".png", ".apng", ".webp", ".jpg", ".jpeg", ".bmp"}
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
@@ -49,7 +50,7 @@ def read_media(path, opt: Options):
     if p.is_dir():
         files = sorted(f for f in p.iterdir() if f.suffix.lower() in IMAGE_EXT)
         if not files:
-            raise ValueError("folder contains no images")
+            raise ValueError(tr("folder contains no images"))
         for f in files:
             with Image.open(f) as im:
                 frame = _composite(im, opt.background)
@@ -103,7 +104,7 @@ def _timeline(path, opt: Options, say):
     finally:
         source.close()
     if not out:
-        raise ValueError("no frames could be read")
+        raise ValueError(tr("no frames could be read"))
     return out
 
 
@@ -159,11 +160,11 @@ def encode(path, opt: Options | None = None, progress=None):
         if used <= F.AREA_BYTES:
             break
         if colors > 32 and stride == 1:
-            colors = max(32, colors // 2); notes.append(f"too large: reduced to {colors} colours")
+            colors = max(32, colors // 2); notes.append(trn(colors, "too large: reduced to {n} colors", "too large: reduced to {n} colors"))
         else:
-            stride += 1; notes.append(f"too large: keeping every {stride}th frame")
+            stride += 1; notes.append(tr("too large: keeping every {n}th frame", n=stride))
         if stride > 40:
-            raise ValueError("this animation cannot be made small enough; use a shorter or simpler source")
+            raise ValueError(tr("this animation cannot be made small enough; use a shorter or simpler source"))
     say("done", 1.0)
     return anim, Report(len(anim.frames), len(anim.palette), anim.total_ms, used, notes)
 

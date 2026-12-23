@@ -6,6 +6,7 @@ from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWidget
 
 from gp100mods import screen_themes
+from gp100mods.i18n import tr
 
 from .theme import C
 from .widgets import Card, label
@@ -14,7 +15,7 @@ PICTURES = Path(screen_themes.__file__).parent / "data" / "screen_themes"
 COLUMNS = 3                    # fits the column of the smallest window
 SETTING = "options/screen_theme"
 TILE = "play-stomp"
-SCREENS = (("edit", "Edit"), ("tuner-a2", "Tuner"))      # shown in full size below the tiles
+SCREENS = (("edit", tr("Edit")), ("tuner-a2", tr("Tuner")))      # shown in full size below the tiles
 
 
 def picture(theme_id: str, screen: str) -> QPixmap:
@@ -25,10 +26,10 @@ class ScreenThemeCard(Card):
     changed = Signal(str)
 
     def __init__(self, settings):
-        super().__init__("Screen theme")
+        super().__init__(tr("Screen theme"))
         self.settings = settings
         self.buttons = {}
-        self.body.addWidget(label("The colors of the pedal's screen. To change them later, generate and install the firmware again.",
+        self.body.addWidget(label(tr("The colors of the pedal's screen. To change them later, generate and install the firmware again."),
                                   role="small"))
         tiles = QWidget()
         grid = QGridLayout(tiles)
@@ -67,7 +68,7 @@ class ScreenThemeCard(Card):
         for _name, what in SCREENS:
             shot = QLabel()
             shot.setFixedSize(160, 128)
-            shot.setAccessibleName(f"{what} screen")
+            shot.setAccessibleName(tr("{name} screen", name=what))
             row.addWidget(shot)
             self.screens.append(shot)
         row.addStretch(1)

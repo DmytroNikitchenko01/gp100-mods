@@ -7,6 +7,7 @@ import pytest
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
+from conftest import themed_app
 from fake_og import FakeOg, make_record
 from gp100mods.app import editor_page
 from gp100mods.app.editor_page import EditorPage
@@ -15,7 +16,7 @@ from gp100mods.editor import model
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication([])
+    return themed_app()
 
 
 def wait_for(cond, qapp, ms=4000):
@@ -45,7 +46,7 @@ def value(fake, block_id, slot):
 
 
 def test_shows_preset_chain_and_firmware_names(page):
-    assert page.patch.name == "WAH" and [b.effect.name for b in page.patch.blocks][0] == "Muff"
+    assert page.patch.name == "WAH" and [b.effect.name for b in page.patch.blocks][0] == "EHX Big Muff '74"
     assert page.name_edit.text() == "WAH" and page.slot_badge.text() == "P01" and not page.title.isVisible()
     assert list(page.knobs) == [0, 1, 2] and [k.name for k in page.knobs.values()] == ["Sustain", "Tone", "Volume"]
     assert page.names[0] == "WAH" and page.preset_list.count() == 99
@@ -73,13 +74,14 @@ def test_typed_value_and_clamp(page, qapp):
 def test_switch_and_effect_change(page, qapp):
     page.chain.tiles[0].switch.click()
     assert wait_for(lambda: page.fake.record[model.BLOCK_START + 1] & 1 == 0, qapp)
-    other = next(i for i in range(page.effect_combo.count()) if page.effect_combo.itemText(i) == "Fuzz Face") \
-        if any(page.effect_combo.itemText(i) == "Fuzz Face" for i in range(page.effect_combo.count())) else 0
+    other = next(i for i in range(page.effect_combo.count()) if page.effect_combo.itemText(i) == "Arbiter Fuzz Face") \
+        if any(page.effect_combo.itemText(i) == "Arbiter Fuzz Face" for i in range(page.effect_combo.count())) else 0
     page.effect_combo.setCurrentIndex(other); page.effect_combo.activated.emit(other)
     assert wait_for(lambda: page.patch.blocks[0].effect.index == page.effect_combo.itemData(other), qapp)
 
 
-def test_save_and_discard(page, qapp):
+def test_save_and_discard(page, qapp, boxes):
+    boxes.click = "Discard"                                 # it asks first
     page.knobs[0]._user_set(10)
     assert wait_for(lambda: page.fake.modified, qapp)
     page.discard_btn.click()
@@ -149,17 +151,19 @@ def test_add_remove_move_blocks(page, qapp):
 
 
 def test_chain_full_is_explained(page, qapp):
-    page.fake.max_blocks = 8                       # what a pedal with older firmware answers
+    page.fake.protocol = page.protocol = 9         # a pedal with older firmware
+    page.max_blocks = 8
     for _ in range(6):
         page._insert_block(0, 1, page.cat.effects(1)[0].index)
         wait_for(lambda: False, qapp, 80)
     assert wait_for(lambda: len(page.patch.blocks) == 8, qapp)
     page._insert_block(0, 1, page.cat.effects(1)[0].index)
-    assert wait_for(lambda: "preset is full" in page.message.text(), qapp)
+    assert wait_for(lambda: "no room for another effect" in page.message.text(), qapp)
 
 
 def test_long_chain_add_select_and_remove(page, qapp):
-    assert page.max_blocks == 32
+    page.fake.protocol = page.protocol = 10
+    page.max_blocks = 32
     cab = page.cat.effects(3)[0]
     for i in range(10):                            # 2 + 10 effects
         page._insert_block(len(page.patch.blocks), 3, cab.index)
@@ -240,8 +244,10 @@ def test_keeps_looking_until_the_pedal_appears(qapp, monkeypatch):
         p.shutdown(); p.close()
 
 
-def test_a_real_problem_stops_the_retries(qapp):
-    from gp100mods.app import editor_worker
+def test_a_real_problem_is_explained_and_checked_again_slowly(qapp, monkeypatch):
+    """The user installs OpenGP100 or leaves recovery mode: the Editor must notice without a click, but not ask all the time."""
+    from gp100mods.app import editor_page, editor_worker
+    monkeypatch.setattr(editor_page, "SLOW_RETRY_MS", 400)
     tries = []
 
     def connector():
@@ -252,10 +258,11 @@ def test_a_real_problem_stops_the_retries(qapp):
     p.show()
     try:
         assert wait_for(lambda: "Valeton" in p.message.text(), qapp)
-        wait_for(lambda: False, qapp, 300)
+        wait_for(lambda: False, qapp, 200)
         assert len(tries) == 1
         p.connect_btn.click()
-        assert wait_for(lambda: len(tries) == 2, qapp)
+        assert wait_for(lambda: len(tries) == 2, qapp, 150)
+        assert wait_for(lambda: len(tries) == 3, qapp)
     finally:
         p.shutdown(); p.close()
 
@@ -289,14 +296,59 @@ def test_plus_tile_click_opens_the_picker_and_adds(page, qapp, monkeypatch):
 
     def fake_exec(self):
         seen["groups"] = [self.groups.item(i).text() for i in range(self.groups.count())]
-        self.groups.setCurrentRow(1)
+        self.groups.setCurrentRow(2)
         self.effects.setCurrentRow(0)
         self._accept()
         return QDialog.Accepted
     monkeypatch.setattr(editor_page.AddEffectDialog, "exec", fake_exec)
     QTest.mouseClick(add, Qt.LeftButton, Qt.NoModifier, QPoint(30, 30))      # a real click, not a direct call
     assert wait_for(lambda: len(page.patch.blocks) == 3, qapp)
-    assert len(seen["groups"]) >= 5 and "Distortion" in seen["groups"][1]
+    assert len(seen["groups"]) >= 5 and "All effects" in seen["groups"][0]
+
+
+def test_a_full_chain_says_why_nothing_can_be_added(qapp):
+    from gp100mods.app.editor_widgets import AddTile
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})] * 7, size=(800, 600))
+    try:
+        shown = lambda: any(t.isVisible() for t in p.chain.findChildren(AddTile))
+        assert p.chain_count.text() == "7 of 8 effects" and wait_for(shown, qapp)
+        p._insert_block(7, 1, p.patch.blocks[0].effect.index)
+        assert wait_for(lambda: len(p.patch.blocks) == 8, qapp)
+        assert p.chain_count.text() == "8 of 8 effects. Remove one to add another."
+        assert wait_for(lambda: not shown(), qapp)
+        assert p.chain_count.width() >= p.chain_count.sizeHint().width()
+    finally:
+        p.shutdown(); p.close()
+
+
+def test_a_long_chain_scrolls_and_the_new_effect_is_in_view(qapp):
+    from gp100mods.app.editor_widgets import AddTile, Tile
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})] * 7, size=(800, 600), protocol=12)
+    try:
+        bar = p.chain_scroll.horizontalScrollBar()
+        inside = lambda i: p.chain_scroll.viewport().rect().contains(
+            p.chain.tiles[i].mapTo(p.chain_scroll.viewport(), p.chain.tiles[i].rect().center()))
+        assert p.chain_count.text() == "7 effects"
+        for n in range(8, 13):
+            p._insert_block(n - 1, 1, p.patch.blocks[0].effect.index)
+            assert wait_for(lambda: len(p.patch.blocks) == n and p.selected == n - 1 and inside(n - 1), qapp)
+        assert p.chain_count.text() == "12 effects" and bar.maximum() > 0
+        assert all(t.width() >= Tile.MIN_W and t.height() == Tile.H for t in p.chain.tiles)
+        assert p.chain_scroll.viewport().height() >= Tile.H + 4                    # the bar takes nothing from the tiles
+        assert any(t.isEnabled() and not t.isHidden() for t in p.chain.findChildren(AddTile))
+        value = bar.value()
+        p._select(p.selected - 1)                                                  # in view already: the chain stays where it is
+        assert wait_for(lambda: inside(10), qapp) and bar.value() <= value
+        p._select(0)
+        assert wait_for(lambda: inside(0) and bar.value() == 0, qapp)
+        p._move_block(0, 11)
+        assert wait_for(lambda: p.patch.blocks[11].id == 0, qapp)
+        for left in range(11, 6, -1):
+            p._remove_block(0)
+            assert wait_for(lambda: len(p.patch.blocks) == left, qapp)
+        assert wait_for(lambda: bar.maximum() == 0 and p.chain_scroll.height() == Tile.H + 4, qapp)
+    finally:
+        p.shutdown(); p.close()
 
 
 def test_expression_button_menu_links_a_knob(page, qapp):
@@ -364,9 +416,10 @@ def test_hiding_the_tab_while_connecting_gives_the_port_back(qapp):
 
 
 # ------------------------------------------------------------------ switches, lists, Sync, scrolling
-def page_with(qapp, blocks, size=None):
+def page_with(qapp, blocks, size=None, protocol=None):
     """A page on a fake pedal whose preset holds `blocks`: (family, effect name, {parameter name: value})."""
     fake = FakeOg()
+    fake.protocol = protocol or fake.protocol
     record = []
     for family, effect, values in blocks:
         e = next(e for e in fake.cat.effects(family) if e.name == effect)
@@ -407,7 +460,7 @@ def scroll_wheel(widget):
 
 def test_switch_and_list_parameters(qapp):
     from gp100mods.app.editor_widgets import Knob, ListControl, SwitchControl
-    p = page_with(qapp, [(0, "Hammy", {})])
+    p = page_with(qapp, [(0, "DigiTech Whammy", {})])
     try:
         harmony, rng = control(p, "Harmony"), control(p, "Range")
         assert type(harmony) is SwitchControl and type(rng) is ListControl and type(control(p, "VOL")) is Knob
@@ -427,7 +480,7 @@ def test_switch_and_list_parameters(qapp):
 
 def test_two_named_values_are_two_buttons(qapp):
     from gp100mods.app.editor_widgets import ButtonsControl
-    p = page_with(qapp, [(0, "T-Wah", {})])
+    p = page_with(qapp, [(0, "Touch Wah", {})])
     try:
         mode = control(p, "Mode")
         assert type(mode) is ButtonsControl and mode.choices == ("Guitar", "Bass")
@@ -441,7 +494,7 @@ def test_two_named_values_are_two_buttons(qapp):
 
 def test_sync_switch_turns_time_into_note_values(qapp):
     from gp100mods.app.editor_widgets import Knob, ListControl
-    p = page_with(qapp, [(7, "Sweet", {"Time": 640})])
+    p = page_with(qapp, [(7, "Boss DM-2 Delay", {"Time": 640})])
     try:
         assert type(control(p, "Time")) is Knob and control(p, "Time").value() == 640
         click(control(p, "Sync"), 56, 47)
@@ -463,7 +516,7 @@ def test_sync_switch_turns_time_into_note_values(qapp):
 
 
 def test_a_synced_preset_is_shown_in_note_values(qapp):
-    p = page_with(qapp, [(7, "Sweet", {"Sync": 1, "Time": 5})])
+    p = page_with(qapp, [(7, "Boss DM-2 Delay", {"Sync": 1, "Time": 5})])
     try:
         assert control(p, "Time").text() == "1/4D"
     finally:
@@ -480,12 +533,12 @@ def test_every_effect_gets_controls_that_fit_its_ranges():
                 if param.sync_slot is not None:
                     selector = next(q for q in effect.params if q.slot == param.sync_slot)
                     assert selector.choices == ("Off", "On") and len(param.synced().choices) == 11
-    hammy = next(e for e in cat.effects(0) if e.name == "Hammy")
+    hammy = next(e for e in cat.effects(0) if e.name == "DigiTech Whammy")
     assert [bool(q.choices) for q in hammy.params] == [True, True, False, False]
 
 
 def test_a_full_chain_fits_and_switching_an_effect_off_keeps_the_scroll_position(qapp):
-    p = page_with(qapp, [(1, "Muff", {})] * 8, size=(800, 600))
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})] * 8, size=(800, 600))
     try:
         p.activateWindow()
         presets = p.preset_list.verticalScrollBar()
@@ -518,7 +571,7 @@ def test_without_a_pedal_only_the_connect_card_is_shown(qapp):
 
 @pytest.mark.parametrize("size", [(800, 600), (1400, 900)])
 def test_heel_and_toe_stay_inside_their_box(qapp, size):
-    p = page_with(qapp, [(1, "Muff", {})], size=size)
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})], size=size)
     try:
         block = p.patch.blocks[0]
         p._expression_toggled(block, block.effect.params[0], True)
@@ -532,7 +585,7 @@ def test_heel_and_toe_stay_inside_their_box(qapp, size):
 
 
 def test_three_knobs_stay_on_one_row_beside_the_expression_box_in_a_small_window(qapp):
-    p = page_with(qapp, [(1, "Muff", {})], size=(800, 600))      # about the room the page has in the smallest window
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})], size=(800, 600))      # about the room the page has in the smallest window
     try:
         block = p.patch.blocks[0]
         p._expression_toggled(block, block.effect.params[0], True)
@@ -592,7 +645,7 @@ def test_assigning_a_footswitch_shows_on_the_tile_and_under_the_chain(page, qapp
     choices["+  footswitch"].trigger()
     assert wait_for(lambda: page.patch.blocks[0].footswitch == model.FS_PLUS, qapp)
     assert page.chain.tiles[0].footswitch == model.FS_PLUS and page.fs_btn.text() == "Footswitch: + ▾"
-    assert "Muff" in page.fs_overview.text() and page.modified and page.save_btn.isEnabled()
+    assert "EHX Big Muff '74" in page.fs_overview.text() and page.modified and page.save_btn.isEnabled()
     page._set_footswitch(page.patch.blocks[1], model.FS_BOTH)
     assert wait_for(lambda: page.chain.tiles[1].footswitch == model.FS_BOTH, qapp)
     assert page.fs_overview.text().count(page.patch.blocks[1].effect.name) == 2      # listed under - and under +
@@ -615,7 +668,7 @@ def test_firmware_without_footswitch_editing_only_shows_them(qapp):
     try:
         p.show()
         assert wait_for(lambda: p.patch is not None and p.names, qapp)
-        assert p.chain.tiles[0].footswitch == model.FS_MINUS and "Muff" in p.fs_overview.text()
+        assert p.chain.tiles[0].footswitch == model.FS_MINUS and "EHX Big Muff '74" in p.fs_overview.text()
         assert not p.fs_btn.isEnabled() and "0.3.8" in p.message.text()
         sent = len(fake.calls)
         p._set_footswitch(p.patch.blocks[0], model.FS_PLUS)
@@ -942,7 +995,8 @@ def test_saved_slot_keeps_name_and_requires_overwrite_confirmation(page, qapp, m
     assert prompts and "Fresh" in prompts[0]
 
 
-def test_save_as_rechecks_an_apparently_empty_destination(page, qapp, monkeypatch):
+def test_save_as_rechecks_an_apparently_empty_destination(page, qapp, monkeypatch, boxes):
+    boxes.click = "Yes"                                     # "Slot 02 has no name ... Continue?"
     def choose(dialog):
         assert dialog.findChild(editor_page.QComboBox).currentData() == 1
         page.fake.stored[1] = make_record("Other", [])
@@ -955,12 +1009,13 @@ def test_save_as_rechecks_an_apparently_empty_destination(page, qapp, monkeypatc
     assert page.fake.stored[1] == make_record("Other", [])
 
 
-def test_refresh_during_rename_then_discard(page, qapp):
+def test_refresh_during_rename_then_discard(page, qapp, boxes):
     page.name_edit.setText("Temp")
     page.name_edit.textEdited.emit("Temp")
     assert wait_for(lambda: page.fake.modified, qapp)
-    page.refresh_btn.click()
+    page._refresh_current()                                # F5
     assert wait_for(lambda: page.names[0] == "Temp", qapp)
+    boxes.click = "Discard"
     page.discard_btn.click()
     assert wait_for(lambda: not page.modified, qapp)
     page._recall.emit(1)
@@ -1076,10 +1131,127 @@ def test_delayed_echo_cannot_change_replacement_knob(page, qapp):
     assert page.knobs[0].value() == expected
 
 
-def test_discard_cancels_pending_edits(page, qapp):
+def test_discard_cancels_pending_edits(page, qapp, boxes):
+    boxes.click = "Discard"
     page.knobs[0]._user_set(73)
     page.level_spin.setValue(17)
     page.discard_btn.click()
     assert not page.pending and not page.fields_timer.isActive()
     assert wait_for(lambda: not page.modified, qapp)
     assert page.level_spin.value() == 50 and page.knobs[0].value() == 99
+
+
+# ------------------------------------------------------------------------------------------------ deleting a preset
+def preset_menu(page, row, choose=None):
+    """Right-click a row of the preset list. `choose` = the start of the entry to click; returns {text: enabled}."""
+    menu = editor_page.QMenu(page)
+    page._fill_preset_menu(menu, page.preset_list.item(row))
+    seen = {a.text(): a.isEnabled() for a in menu.actions() if a.text()}
+    if choose:
+        next(a for a in menu.actions() if a.text().startswith(choose)).trigger()
+    return seen
+
+
+def test_delete_another_preset_keeps_the_playing_one(page, qapp, boxes):
+    fake = page.fake
+    fake.stored[2] = make_record("LEAD", [(2, page.cat.effects(2)[0].id, True, {0: 50})])
+    page._refresh_current()
+    assert wait_for(lambda: page.names[2] == "LEAD", qapp)
+    other = [bytes(r) for i, r in enumerate(fake.stored) if i != 2]
+    boxes.click = "Delete"
+    menu = preset_menu(page, 2, "Delete")
+    assert menu["Delete \u201cLEAD\u201d\u2026"] and "Hide empty slots" in menu
+    assert "LEAD" in boxes.texts[0] and "03" in boxes.texts[0] and "not saved" not in boxes.texts[0]
+    assert wait_for(lambda: "Deleted" in page.message.text(), qapp)
+    left = model.parse_record(fake.stored[2], page.cat)
+    assert (left.name, left.blocks, left.expression, left.level, left.tempo) == ("Empty", [], None, 50, 120)
+    assert [bytes(r) for i, r in enumerate(fake.stored) if i != 2] == other              # nothing else was written
+    assert fake.position == page.position == 0 and page.patch.name == "WAH" and not page.modified
+    page.hide_empty.setChecked(True)                                                    # the slot counts as empty now
+    assert page.preset_list.isRowHidden(2) and page.preset_list.item(2).text().endswith("Empty")
+    assert not preset_menu(page, 2)["Delete \u201cEmpty\u201d\u2026"]
+
+
+def test_delete_the_playing_preset_with_unsaved_edits(page, qapp, boxes):
+    page.knobs[0]._user_set(33)
+    assert wait_for(lambda: page.fake.modified, qapp)
+    boxes.click = "Delete"
+    preset_menu(page, 0, "Delete")
+    assert wait_for(lambda: "Deleted" in page.message.text(), qapp)
+    assert page.fake.position == page.position == 0 and page.patch.blocks == [] and page.patch.name == "Empty"
+    assert not page.fake.modified and model.parse_record(page.fake.stored[0], page.cat).blocks == []
+
+
+def test_delete_asks_first_and_warns_about_the_playing_preset(page, qapp, boxes):
+    page.fake.stored[2] = make_record("LEAD", [])
+    page._refresh_current()
+    assert wait_for(lambda: page.names[2] == "LEAD", qapp)
+    page.knobs[0]._user_set(33)
+    assert wait_for(lambda: page.fake.modified, qapp)
+    before = [bytes(r) for r in page.fake.stored]
+    preset_menu(page, 2, "Delete")                                         # nobody clicks Delete: Cancel
+    wait_for(lambda: False, qapp, 200)
+    assert "Preset 01, which plays now, has changes that are not saved" in boxes.texts[0]
+    assert [bytes(r) for r in page.fake.stored] == before and page.fake.modified and page.fake.position == 0
+
+
+def test_delete_leaves_a_slot_alone_that_changed_on_the_pedal(page, qapp, boxes):
+    page.fake.stored[2] = make_record("LEAD", [])
+    page._refresh_current()
+    assert wait_for(lambda: page.names[2] == "LEAD", qapp)
+    page.fake.stored[2] = make_record("SOLO", [])                                       # reordered on the pedal
+    boxes.click = "Delete"
+    preset_menu(page, 2, "Delete")
+    assert wait_for(lambda: "another preset" in page.message.text(), qapp)
+    assert page.fake.stored[2] == make_record("SOLO", []) and page.names[2] == "SOLO" and page.fake.position == 0
+
+
+def test_a_footswitch_during_the_delete_empties_nothing(page):
+    """The pedal switches to another preset after RECALL: that one must stay as it is, also in the working copy."""
+    from gp100mods.editor import protocol as P
+    fake = page.fake
+    fake.stored[1], fake.stored[2] = make_record("CLEAN", []), make_record("LEAD", [])
+    before, exchange = [bytes(r) for r in fake.stored], fake.exchange
+
+    def stepped_on(address, cls, raw):
+        answer = exchange(address, cls, raw)
+        if address == P.RECALL and raw == bytes([2]):
+            exchange(P.RECALL, cls, bytes([1]))
+        return answer
+    fake.exchange = stepped_on
+    with pytest.raises(P.PedalError, match="switched to another preset"):
+        P.Client(fake).clear_preset(2)
+    assert [bytes(r) for r in fake.stored] == before and not fake.modified and bytes(fake.record) == before[1]
+
+
+def test_a_right_click_does_not_load_the_preset(page, qapp):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    asked = []
+    page.preset_list.customContextMenuRequested.disconnect()
+    page.preset_list.customContextMenuRequested.connect(asked.append)
+    lst = page.preset_list
+    at = lst.viewport().mapTo(page.window(), lst.visualItemRect(lst.item(3)).center())
+    QTest.mouseClick(page.window().windowHandle(), Qt.RightButton, Qt.NoModifier, QPoint(at))
+    wait_for(lambda: False, qapp, 200)
+    assert asked and lst.itemAt(asked[0]) is lst.item(3)                                 # the menu opens for that row
+    assert page.position == page.fake.position == lst.currentRow() == 0                  # and the preset that plays stays
+
+
+def test_198_presets(qapp):
+    """Protocol 14: the list, a copy and a recall go up to P198; an older pedal has 99 (test_shows_preset_chain_and_firmware_names)."""
+    fake = FakeOg()
+    fake.stored += [bytes(model.RECORD_BYTES)] * 99
+    fake.protocol = 14
+    p = EditorPage(connector=fake.connector)
+    try:
+        p.show()
+        assert wait_for(lambda: p.patch is not None and p.names, qapp) and p.preset_list.count() == 198
+        assert p.preset_list.item(99).text().startswith("100 ") and p.preset_list.item(197).text().startswith("198 ")
+        p._saveAs.emit(0, 197, "LAST", "")
+        assert wait_for(lambda: p.names[197] == "LAST", qapp) and bytes(fake.stored[197][2:6]) == b"LAST"
+        p.preset_list.setCurrentRow(197)
+        assert wait_for(lambda: fake.position == 197 and p.slot_badge.text() == "P198", qapp)
+    finally:
+        p.shutdown()
+        p.close()

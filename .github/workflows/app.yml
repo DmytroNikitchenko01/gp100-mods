@@ -30,7 +30,6 @@ jobs:
       - name: Tests
         run: pytest -q -n 0
         env: { QT_QPA_PLATFORM: offscreen }
-
       - name: Build standalone app
         shell: bash
         run: |

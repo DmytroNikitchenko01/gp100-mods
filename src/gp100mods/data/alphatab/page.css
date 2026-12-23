@@ -1,0 +1,16 @@
+:root { --bg: #191c23; --accent: #ff8c42; --off: #3a404d; }
+html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; user-select: none; }
+#scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; }
+#scroll::-webkit-scrollbar { width: 8px; }
+#scroll::-webkit-scrollbar-thumb { background: var(--off); border-radius: 4px; }
+#scroll.line { overflow-x: auto; overflow-y: hidden; }
+#scroll.line #tab { padding: 8px 60vw 8px 10px; }
+#scroll::-webkit-scrollbar:horizontal { height: 8px; }
+#tab { position: relative; padding: 8px 10px 40vh; }
+.at-surface { position: relative; }
+.at-cursor-bar { background: var(--accent); opacity: .09; }
+.at-cursor-beat { background: var(--accent); width: 2px; }
+.at-selection div { background: var(--accent); opacity: .16; }
+.at-highlight * { fill: var(--accent); stroke: var(--accent); }
+.mark { position: absolute; z-index: 5; pointer-events: none; border-radius: 5px; font: 700 11px sans-serif; text-align: center;
+        display: flex; align-items: center; justify-content: center; box-sizing: border-box; }

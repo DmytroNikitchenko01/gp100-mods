@@ -3,38 +3,39 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QThreadPool, QTimer, Qt, Signal
+from PySide6.QtCore import QSettings, QTimer, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLineEdit,
-                               QMessageBox, QProgressBar, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QColorDialog, QFileDialog, QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QPushButton,
+                               QScrollArea, QVBoxLayout, QWidget)
 
 from gp100mods import drums, features, frmw, presets as presets_mod, update_file
 from gp100mods.bundle import latest
 from gp100mods.defaults import DOGBOOT_GIF, dogboot_bytes
 from gp100mods.bootanim import encode as E
 from gp100mods.bootanim import format as F
+from gp100mods.i18n import tr, trn
 from gp100mods.stock import about_text, boot_gif, master_volume, wah_in_mod
 
-from .widgets import Card, PreviewScreen, centred, form_row, label
+from .widgets import (Card, NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSlider, PreviewScreen, ask_save_path, centred, form_row, label)
 from .look import FoldCard, ToggleRow, help_button
 from .screen_theme_card import ScreenThemeCard
 from .workers import Job
 
-MEDIA_FILTER = ("Animations, videos and images (*.gif *.apng *.webp *.png *.jpg *.jpeg *.bmp "
-                "*.mp4 *.mov *.mkv *.webm *.avi *.m4v);;All files (*)")
-RECOVERY_HELP = ("If something goes wrong: unplug the power (keep USB), hold BOTH footswitches and the PARA knob, open the GP-100 "
-                 "app, then plug the power back in while holding. It will let you install a firmware file again.")
-INSTALL_HELP = ("1. Click Generate and save the file.\n"
-                "2. Connect the GP-100 by USB and open the official GP-100 app.\n"
-                "3. Use its firmware update and pick the saved file. Every firmware update erases your presets - back them up first.\n\n"
+MEDIA_FILTER = (tr("Animations, videos and images") + " (*.gif *.apng *.webp *.png *.jpg *.jpeg *.bmp "
+                "*.mp4 *.mov *.mkv *.webm *.avi *.m4v);;" + tr("All files") + " (*)")
+RECOVERY_HELP = tr("If something goes wrong: unplug the power (keep USB), hold BOTH footswitches and the PARA knob, open the GP-100 "
+                   "app, then plug the power back in while holding. It will let you install a firmware file again.")
+INSTALL_HELP = (tr("1. Click Generate and save the file.\n"
+                   "2. Connect the GP-100 by USB and open the official GP-100 app.\n"
+                   "3. Use its firmware update and pick the saved file. Every firmware update erases your presets - back them up first.\n\n")
                 + RECOVERY_HELP)
-OPENGP100_HELP = ("1. Click Generate and save the file.\n"
-                  "2. Connect the GP-100 by USB and open the Update pedal tab.\n"
-                  "3. Click Install on pedal. Presets and settings on an OpenGP100 pedal are kept.\n\n"
-                  "Coming from Valeton's firmware? Export your presets in the official GP-100 app first.\n"
-                  "Running OpenGP100 0.3.2 or older? It cannot enter recovery by itself: do it by hand (below) before you click "
-                  "Install on pedal.\n"
-                  "The official GP-100 app can also install the file, but it can erase your presets.\n\n"
+OPENGP100_HELP = (tr("1. Click Generate and save the file.\n"
+                     "2. Connect the GP-100 by USB and open the Update pedal tab.\n"
+                     "3. Click Install on pedal. Presets and settings on an OpenGP100 pedal are kept.\n\n"
+                     "Coming from Valeton's firmware? Export your presets in the official GP-100 app first.\n"
+                     "Running OpenGP100 0.3.2 or older? It cannot enter recovery by itself: do it by hand (below) before you click "
+                     "Install on pedal.\n"
+                     "The official GP-100 app can also install the file, but it can erase your presets.\n\n")
                   + RECOVERY_HELP)
 
 
@@ -79,22 +80,25 @@ class MediaCard(Card):
     progressChanged = Signal(int)
     failed = Signal(str)
 
-    MODES = (("Dog boot with loading bar (default)", "default"), ("My own animation", "custom"), ("Original logo", "original"))
+    MODES = ((tr("Dog boot with loading bar (default)"), "default"), (tr("My own animation"), "custom"), (tr("Original logo"), "original"))
 
     def __init__(self, kind: str, settings: QSettings):
-        super().__init__("Boot animation")
+        super().__init__(tr("Boot animation"))
         self.kind, self.settings = kind, settings
         self.mode = "default"
         self.media = None
+        self.missing = ""                 # last time's file, if it is gone
         self.result = None                # converted custom animation
         self.default_result = None        # the bundled default, converted once at start-up
         self.encoding = False
+        self.broken = False               # the chosen file could not be converted
         self.job_id = 0
+        self._job = self._default_job = None
         self.bg = QColor(0, 0, 0)
         self.debounce = QTimer(self, singleShot=True, interval=350)
         self.debounce.timeout.connect(self.start_encode)
 
-        self.mode_box = QComboBox()
+        self.mode_box = NoWheelComboBox()
         for text, key in self.MODES:
             self.mode_box.addItem(text, key)
         # Re-laying-out the page while the popup is still closing can leave the popup stuck open on some desktops,
@@ -109,56 +113,58 @@ class MediaCard(Card):
         cv.setContentsMargins(0, 0, 0, 0)
         cv.setSpacing(10)
         row = QHBoxLayout()
-        b1 = QPushButton("Choose GIF, video or image…")
+        b1 = QPushButton(tr("Choose GIF, video or image…"))
         b1.clicked.connect(self.pick_media)
-        b2 = QPushButton("Folder…")
+        b2 = QPushButton(tr("Folder…"))
         b2.clicked.connect(self.pick_folder)
         row.addWidget(b1, 3)
         row.addWidget(b2, 1)
         cv.addLayout(row)
-        self.media_label = label("No file chosen yet. You can also drop one onto the window.", muted=True)
+        self.media_label = label(tr("No file chosen yet. You can also drop one onto the window."), muted=True)
         cv.addWidget(self.media_label)
 
         self.look = QWidget()
         lv = QVBoxLayout(self.look)
         lv.setContentsMargins(0, 4, 0, 0)
         lv.setSpacing(10)
-        self.fit = QComboBox()
-        self.fit.addItem("Fit inside (bars)", "contain")
-        self.fit.addItem("Fill the screen (crop)", "cover")
-        self.fit.addItem("Stretch", "stretch")
-        self.fps = QDoubleSpinBox(); self.fps.setRange(2, 30); self.fps.setValue(15); self.fps.setSuffix(" fps")
-        self.speed = QDoubleSpinBox(); self.speed.setRange(0.25, 4); self.speed.setSingleStep(0.25); self.speed.setValue(1.0)
-        self.maxs = QDoubleSpinBox(); self.maxs.setRange(0.5, 10); self.maxs.setValue(5.0); self.maxs.setSuffix(" s")
+        self.fit = NoWheelComboBox()
+        self.fit.addItem(tr("Fit inside (bars)"), "contain")
+        self.fit.addItem(tr("Fill the screen (crop)"), "cover")
+        self.fit.addItem(tr("Stretch"), "stretch")
+        self.fps = NoWheelDoubleSpinBox(); self.fps.setRange(2, 30); self.fps.setValue(15); self.fps.setSuffix(" " + tr("fps"))
+        self.speed = NoWheelDoubleSpinBox(); self.speed.setRange(0.25, 4); self.speed.setSingleStep(0.25); self.speed.setValue(1.0)
+        self.maxs = NoWheelDoubleSpinBox(); self.maxs.setRange(0.5, 10); self.maxs.setValue(5.0); self.maxs.setSuffix(" " + tr("s"))
         for box in (self.fps, self.speed, self.maxs):
             box.lineEdit().setTextMargins(8, 0, 0, 0)
-        self.colors = QSlider(Qt.Horizontal)
+        self.colors = NoWheelSlider(Qt.Horizontal)
         self.colors.setRange(8, 256 if kind == "gpba" else 127)
         self.colors.setValue(128 if kind == "gpba" else 127)
         self.colors_label = label(str(self.colors.value()), muted=True, wrap=False)
         self.colors_label.setFixedWidth(30)
         crow = QWidget(); cl = QHBoxLayout(crow); cl.setContentsMargins(0, 0, 0, 0)
         cl.addWidget(self.colors); cl.addWidget(self.colors_label)
-        self.dither = QCheckBox("Smooth gradients (dithering)")
+        self.dither = QCheckBox(tr("Smooth gradients (dithering)"))
         self.bgbtn = QPushButton()
         self.bgbtn.clicked.connect(self.pick_bg)
         self._paint_bg()
-        lv.addWidget(form_row("Fit", self.fit))
+        lv.addWidget(form_row(tr("Fit"), self.fit))
         if kind == "gpba":
-            lv.addWidget(form_row("Bar colour", self.bgbtn))
-        lv.addWidget(form_row("Frame rate", self.fps))
-        lv.addWidget(form_row("Speed", self.speed))
+            lv.addWidget(form_row(tr("Bar color"), self.bgbtn))
+        lv.addWidget(form_row(tr("Frame rate"), self.fps))
+        lv.addWidget(form_row(tr("Speed"), self.speed))
         if kind == "gpba":
-            lv.addWidget(form_row("Max length", self.maxs))
-        lv.addWidget(form_row("Colours", crow))
+            lv.addWidget(form_row(tr("Max length"), self.maxs))
+        lv.addWidget(form_row(tr("Colors"), crow))
         if kind == "gpba":
             lv.addWidget(self.dither)
         else:
-            lv.addWidget(label("The original firmware has limited space for the animation; long or detailed ones are "
-                               "reduced automatically.", role="small"))
+            lv.addWidget(label(tr("The original firmware has limited space for the animation; long or detailed ones are "
+                                  "reduced automatically."), role="small"))
         self.look.setEnabled(False)
         cv.addWidget(self.look)
         self.body.addWidget(self.custom)
+        if kind == "gpba":
+            self._restore()
 
         for w in (self.fps, self.speed, self.maxs):
             w.valueChanged.connect(self.changed)
@@ -166,7 +172,45 @@ class MediaCard(Card):
         self.colors.valueChanged.connect(lambda v: (self.colors_label.setText(str(v)), self.changed()))
         self.dither.toggled.connect(self.changed)
         self._mode_changed()
-        QTimer.singleShot(0, self.start_default)
+        start = QTimer(self, singleShot=True, interval=0)         # a child: when the window is closed at once, nothing starts
+        start.timeout.connect(self.start_default)
+        start.timeout.connect(self.start_encode)                  # the file of last time, if there is one
+        start.start()
+
+    # ---- remembered from one start to the next (the OpenGP100 page)
+    def _saved_controls(self):
+        """[(settings key, read, write, type)]"""
+        return [("fit", self.fit.currentIndex, self.fit.setCurrentIndex, int), ("fps", self.fps.value, self.fps.setValue, float),
+                ("speed", self.speed.value, self.speed.setValue, float), ("max_seconds", self.maxs.value, self.maxs.setValue, float),
+                ("colors", self.colors.value, self.colors.setValue, int),
+                ("dither", self.dither.isChecked, self.dither.setChecked, bool)]
+
+    def _restore(self):
+        def saved(key, default, kind):
+            return self.settings.value(f"animation/{key}", default, type=kind)
+        for key, read, write, kind in self._saved_controls():
+            write(saved(key, read(), kind))
+        self.colors_label.setText(str(self.colors.value()))
+        self.bg = QColor(saved("bars", self.bg.name(), str))
+        self._paint_bg()
+        mode, path = saved("mode", "default", str), saved("file", "", str)
+        if mode == "custom" and not path:
+            mode = "default"
+        self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(mode)))
+        if path and Path(path).exists():
+            self._show_media(path)
+        elif path and mode == "custom":                     # do not quietly install something else instead
+            self.missing = path
+            self.media_label.setText(tr("{file} is no longer there. Choose it again.", file=Path(path).name))
+
+    def _remember(self):
+        if self.kind != "gpba":
+            return
+        for key, read, _write, _kind in self._saved_controls():
+            self.settings.setValue(f"animation/{key}", read())
+        self.settings.setValue("animation/bars", self.bg.name())
+        self.settings.setValue("animation/mode", self.mode)
+        self.settings.setValue("animation/file", self.media or self.missing)
 
     # ---- inputs
     def _paint_bg(self):
@@ -174,17 +218,17 @@ class MediaCard(Card):
         self.bgbtn.setStyleSheet(f"background:{self.bg.name()}; color:{'#000' if self.bg.lightness() > 128 else '#fff'};")
 
     def pick_media(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Animation", self.settings.value("media_dir", ""), MEDIA_FILTER)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Animation"), self.settings.value("media_dir", ""), MEDIA_FILTER)
         if p:
             self.set_media(p)
 
     def pick_folder(self):
-        p = QFileDialog.getExistingDirectory(self, "Folder of images (played in name order)")
+        p = QFileDialog.getExistingDirectory(self, tr("Folder of images (played in name order)"))
         if p:
             self.set_media(p)
 
     def pick_bg(self):
-        c = QColorDialog.getColor(self.bg, self, "Bar colour")
+        c = QColorDialog.getColor(self.bg, self, tr("Bar color"))
         if c.isValid():
             self.bg = c
             self._paint_bg()
@@ -196,25 +240,30 @@ class MediaCard(Card):
 
     def set_media(self, path):
         """Use the user's own file (switches to 'My own animation')."""
-        self.media = path
-        self.media_label.setText(Path(path).name)
-        self.media_label.setProperty("muted", False)
-        self.media_label.style().polish(self.media_label)
+        self._show_media(path)
         self.settings.setValue("media_dir", str(Path(path).parent))
-        self.look.setEnabled(True)
         self.result = None
         self.set_mode("custom")
         self.start_encode()
 
+    def _show_media(self, path):
+        self.media = path
+        self.media_label.setText(Path(path).name)
+        self.media_label.setProperty("muted", False)
+        self.media_label.style().polish(self.media_label)
+        self.look.setEnabled(True)
+
     def changed(self):
+        self._remember()
         if self.media:
             self.debounce.start()
 
     def _mode_changed(self):
         self.mode = self.mode_box.currentData()
+        self._remember()
         self.custom.setVisible(self.mode == "custom")
-        self.hint.setText({"default": "Our dog boot animation with a loading bar. This is what you get unless you pick something else.",
-                           "custom": "", "original": "Keeps the logo that comes with the firmware."}[self.mode])
+        self.hint.setText({"default": tr("Our dog boot animation with a loading bar. This is what you get unless you pick something else."),
+                           "custom": "", "original": tr("Keeps the logo that comes with the firmware.")}[self.mode])
         self.hint.setVisible(bool(self.hint.text()))
         self.publish()
 
@@ -250,20 +299,22 @@ class MediaCard(Card):
         return r["gif"] if r and self.kind == "gif" else None
 
     def empty_text(self):
-        return {"original": "Original logo\n(no custom animation)", "default": "Loading…"}.get(self.mode, "Choose an animation")
+        return {"original": tr("Original logo\n(no custom animation)"), "default": tr("Loading…")}.get(self.mode, tr("Choose an animation"))
 
     # ---- show the selection in the preview column
     def _text_for(self, res):
         if self.kind == "gpba":
             rep = res["report"]
             note = ("\n" + "; ".join(rep.notes)) if rep.notes else ""
-            return (f"{rep.frames} frames · {rep.colors} colours · {rep.total_ms / 1000:.2f} s\n"
-                    f"{rep.bytes_used / 1024:.0f} KB of {F.AREA_BYTES // 1024} KB used{note}",
+            return (" · ".join((trn(rep.frames, "{n} frames", "{n} frames"), trn(rep.colors, "{n} colors", "{n} colors"),
+                                tr("{seconds} s", seconds=f"{rep.total_ms / 1000:.2f}"))) + "\n"
+                    + tr("{used} KB of {room} KB used", used=f"{rep.bytes_used / 1024:.0f}", room=F.AREA_BYTES // 1024) + note,
                     int(1000 * rep.bytes_used / F.AREA_BYTES))
         i = res["info"]
-        colours = f" · {i['colors']} colours" if i.get("colors") else ""
-        return (f"{i['frames']} frames{colours} · {i['ms'] / 1000:.1f} s\n"
-                f"{i['bytes'] / 1024:.0f} KB of {i['capacity'] / 1024:.0f} KB used", int(1000 * i["bytes"] / i["capacity"]))
+        colours = [trn(i["colors"], "{n} colors", "{n} colors")] if i.get("colors") else []
+        return (" · ".join((trn(i["frames"], "{n} frames", "{n} frames"), *colours, tr("{seconds} s", seconds=f"{i['ms'] / 1000:.1f}")))
+                + "\n" + tr("{used} KB of {room} KB used", used=f"{i['bytes'] / 1024:.0f}", room=f"{i['capacity'] / 1024:.0f}"),
+                int(1000 * i["bytes"] / i["capacity"]))
 
     def publish(self):
         res = self.active_result
@@ -276,7 +327,7 @@ class MediaCard(Card):
             self.progressChanged.emit(0)
             self.previewCleared.emit()
             busy = (self.mode == "default" and self.default_result is None) or (self.mode == "custom" and self.encoding)
-            self.infoChanged.emit("Converting…" if busy else "", 0 if busy else -1)
+            self.infoChanged.emit(tr("Converting…") if busy else "", 0 if busy else -1)
         self.stateChanged.emit()
 
     # ---- conversion (background)
@@ -311,11 +362,11 @@ class MediaCard(Card):
         return work
 
     def _start(self, work, job_id, done):
-        job = Job(job_id, work)
+        job = Job(job_id, work, self)
         job.signals.done.connect(done)
         job.signals.failed.connect(self._failed)
         job.signals.progress.connect(lambda i, m, p: self.progressChanged.emit(int(p * 100)) if (i == self.job_id and self.mode == "custom") else None)
-        QThreadPool.globalInstance().start(job)
+        job.start()
         return job
 
     def start_default(self):
@@ -329,12 +380,21 @@ class MediaCard(Card):
         else:
             self.stateChanged.emit()
 
+    def cancel(self):
+        """Nobody waits for the conversions that are still running."""
+        self.debounce.stop()
+        for job in (self._job, self._default_job):
+            if job:
+                job.cancel()
+
     def start_encode(self):
         if not self.media:
             return
+        if self._job:
+            self._job.cancel()                      # it converts with settings that are out of date
         self.job_id += 1
         self.result = None
-        self.encoding = True
+        self.encoding, self.broken = True, False
         self._job = self._start(self._work_for(self.media, True), self.job_id, self._done)
         self.progressChanged.emit(5)
         self.publish()
@@ -351,7 +411,7 @@ class MediaCard(Card):
             return
         if job_id == self.job_id:
             self.result = None
-            self.encoding = False
+            self.encoding, self.broken = False, True
         self.failed.emit(msg)
         self.stateChanged.emit()
 
@@ -359,7 +419,7 @@ class MediaCard(Card):
 # --------------------------------------------------------------------------------------------- page base
 class BasePage(QWidget):
     install_help = INSTALL_HELP
-    erase_note = "Presets on the pedal are erased by every firmware update."
+    erase_note = tr("Presets on the pedal are erased by every firmware update.")
 
     def __init__(self, title, subtitle, settings: QSettings, get_parts):
         super().__init__()
@@ -392,7 +452,7 @@ class BasePage(QWidget):
         self.panel = PreviewPanel()
         self.screen = self.panel.screen
         rv.addWidget(self.panel)
-        self.generate = QPushButton("Generate firmware")
+        self.generate = QPushButton(tr("Generate firmware"))
         self.generate.setProperty("primary", True)
         self.generate.clicked.connect(self.generate_file)
         rv.addWidget(self.generate)
@@ -413,7 +473,7 @@ class BasePage(QWidget):
 
     def finish(self):
         """Last step of a page: the install instructions, then push everything up."""
-        self.help_card = FoldCard("How to install", self.install_help)
+        self.help_card = FoldCard(tr("How to install"), self.install_help)
         self.left.addWidget(self.help_card)
         self.left.addStretch(1)
 
@@ -424,18 +484,20 @@ class BasePage(QWidget):
 
     def _media_failed(self, msg):
         self.panel.progress.setValue(0)
-        self.screen.show_text("Could not convert")
-        self.panel.info.setText(msg)
+        self.screen.show_text(tr("Could not convert"))
+        self.panel.info.setText(tr(msg))
 
     def hint_text(self, ready: str) -> str:
         """The line under Generate: why it is disabled, or `ready`."""
         if self.get_parts() is None:
-            return "Select the official firmware file first (top of this page)."
+            return tr("Select the official firmware file first (top of this page).")
         if self.media.ready:
             return ready
         if self.media.mode == "custom" and not self.media.media:
-            return "Choose an animation file."
-        return "Waiting for the animation…"
+            return tr("Choose an animation file.")
+        if self.media.mode == "custom" and self.media.broken:
+            return tr("This file could not be converted. Choose another one, or set Boot animation to the default.")
+        return tr("Waiting for the animation…")
 
     def refresh(self):
         raise NotImplementedError
@@ -445,76 +507,84 @@ class BasePage(QWidget):
 
     def save_dialog(self, default_name):
         start = str(Path(self.settings.value("out_dir", str(Path.home()))) / default_name)
-        dst, _ = QFileDialog.getSaveFileName(self, "Save firmware", start, "Firmware (*.bin)")
+        dst = ask_save_path(self, tr("Save firmware"), start, tr("Firmware") + " (*.bin)", ".bin")
         if dst:
             self.settings.setValue("out_dir", str(Path(dst).parent))
         return dst
 
     def done_message(self, dst):
-        QMessageBox.information(self, "Firmware ready", f"Saved {Path(dst).name}.\n\nNow install it with the official GP-100 "
-                                "app (see the notes on the right). Presets are erased by every update.")
+        QMessageBox.information(self, tr("Firmware ready"), tr("Saved {file}.\n\nNow install it with the official GP-100 "
+                                "app (see the notes on the right). Presets are erased by every update.", file=Path(dst).name))
 
 
 # --------------------------------------------------------------------------------------------- mode 1: OpenGP100
 class OpenGP100Page(BasePage):
     install_help = OPENGP100_HELP
-    erase_note = "To install it, use the Update pedal tab."
+    erase_note = tr("To install it, use the Update pedal tab.")
+    generated = Signal(str)               # the path of a finished firmware file
+    installRequested = Signal(str)
 
     def __init__(self, settings, get_parts, firmwares):
-        super().__init__("OpenGP100", "The new community firmware.", settings, get_parts)
+        super().__init__("OpenGP100", tr("The new community firmware."), settings, get_parts)
         self.firmwares = firmwares
         self.feature_boxes = {}
         self.presets = []                 # converted presets (presets.Preset), slot P01 first
         self.preset_files = []
-        c1 = Card("Firmware")                              # always the newest bundled build, so there is no version picker
+        c1 = Card(tr("Firmware"))                              # always the newest bundled build, so there is no version picker
         self.version_label = label("", role="h2")
         c1.body.addWidget(self.version_label)
         self.notes = label("", role="small")
         c1.body.addWidget(self.notes)
         self.left.addWidget(c1)
 
-        self.options_card = Card("Options")
+        self.options_card = Card(tr("Options"))
         self.left.addWidget(self.options_card)
 
-        self.fine_master = ToggleRow("Finer MASTER volume steps", "Quieter low end.",
-                                     "Fixes MASTER being too loud: the quiet end of the knob gets much finer steps, the new 20 is "
-                                     "about as loud as the old 2. The loudest setting is unchanged.")
-        self.live_preview = ToggleRow("Live preview", "Hear effects while browsing the effect list.",
-                                      "When you scroll through effects on the pedal, the highlighted one plays right away; EXIT puts "
-                                      "the old one back. Turn off if you do not want sound changes (or a small click) while "
-                                      "scrolling: then an effect only loads when you press PARA.")
-        self.new_drums = ToggleRow("New drum sounds", "CrocellKit by Lars Muldjord (CC BY 4.0).",
-                                   "A new set of drum sounds; the rhythms stay Valeton's. Turn off to keep the original Valeton "
-                                   "drum sounds.")
-        self.left_hold_tap = ToggleRow("Hold left footswitch for tap tempo", "Off: holding it switches Patch/Stomp mode.",
-                                       "Off, holding either footswitch switches between Patch and Stomp mode. On, holding the left "
-                                       "footswitch starts tap tempo instead, like the stock firmware; hold again to leave it.")
-        self.global_bpm = ToggleRow("Global BPM", "One BPM for all patches. Change it on the pedal: Global > Global BPM.",
-                                    "On: every patch plays one shared BPM. Off: each patch keeps its own BPM. This only sets the "
-                                    "start on a new install or after a factory reset; an updated pedal keeps its setting. You can "
-                                    "change it any time on the pedal: Global > Global BPM.")
-        for row in (self.fine_master, self.live_preview, self.new_drums, self.left_hold_tap, self.global_bpm):
-            row.setChecked(True)                            # every option is on by default
+        self.fine_master = ToggleRow(tr("Finer MASTER volume steps"), tr("Quieter at the low end of the knob."),
+                                     tr("Fixes MASTER being too loud: the quiet end of the knob gets much finer steps, the new 20 is "
+                                        "about as loud as the old 2. The loudest setting is unchanged."))
+        self.live_preview = ToggleRow(tr("Live preview"), tr("Hear effects while browsing the effect list."),
+                                      tr("When you scroll through effects on the pedal, the highlighted one plays right away; EXIT puts "
+                                         "the old one back. Turn off if you do not want sound changes (or a small click) while "
+                                         "scrolling: then an effect only loads when you press PARA."))
+        self.new_drums = ToggleRow(tr("New drum sounds"), "CrocellKit by Lars Muldjord (CC BY 4.0).",
+                                   tr("A new set of drum sounds; the rhythms stay Valeton's. Turn off to keep the original Valeton "
+                                      "drum sounds."))
+        self.left_hold_tap = ToggleRow(tr("Hold left footswitch for tap tempo"), tr("Off: holding it switches Patch/Stomp mode."),
+                                       tr("Off, holding either footswitch switches between Patch and Stomp mode. On, holding the left "
+                                          "footswitch starts tap tempo instead, like the stock firmware; hold again to leave it."))
+        self.global_bpm = ToggleRow(tr("Global BPM"), tr("One BPM for all patches. Change it on the pedal: Global > Global BPM."),
+                                    tr("On: every patch plays one shared BPM. Off: each patch keeps its own BPM. This only sets the "
+                                       "start on a new install or after a factory reset; an updated pedal keeps its setting. You can "
+                                       "change it any time on the pedal: Global > Global BPM."))
+        self.saved_options = {}                             # settings key -> (switch row, default)
+        self.reset_btn = QPushButton(tr("Reset to defaults"))
+        self.reset_btn.setProperty("link", True)
+        self.reset_btn.clicked.connect(self.reset_options)
+        self.options_card.layout().addWidget(self.reset_btn, 0, Qt.AlignLeft)
+        for key in ("fine_master", "live_preview", "new_drums", "left_hold_tap", "global_bpm"):
+            row = getattr(self, key)
+            self._remember_option(key, row, True)           # every option is on by default
             self.options_card.body.addWidget(row)
         self.fine_master_note, self.live_preview_note, self.new_drums_note = self.fine_master, self.live_preview, self.new_drums
 
         self.theme_card = ScreenThemeCard(settings)
         self.left.addWidget(self.theme_card)
 
-        self.presets_card = Card("Presets")
+        self.presets_card = Card(tr("Presets"))
         top = QHBoxLayout()
-        top.addWidget(label("Put Valeton .prst presets in slots P01, P02, …", role="small"), 1)
+        top.addWidget(label(tr("Put Valeton .prst presets in slots P01, P02, …"), role="small"), 1)
         top.addWidget(help_button(
-            "Add presets from the Valeton editor (.prst files). They are converted to OpenGP100 presets and installed in "
-            "slots P01, P02, ... in the order you add them (up to 99). A slot shows its installed preset until you save "
-            "something else there; a factory reset brings them back. With none added, every slot starts empty."))
+            tr("Add presets from the Valeton editor (.prst files). They are converted to OpenGP100 presets and installed in "
+               "slots P01, P02, ... in the order you add them (up to 99). A slot shows its installed preset until you save "
+               "something else there; a factory reset brings them back. With none added, every slot starts empty.")))
         self.presets_card.body.addLayout(top)
         row = QWidget()
         rl = QHBoxLayout(row)
         rl.setContentsMargins(0, 0, 0, 0)
-        self.add_presets_btn = QPushButton("Add preset files...")
+        self.add_presets_btn = QPushButton(tr("Add preset files..."))
         self.add_presets_btn.clicked.connect(self.choose_preset_files)
-        self.clear_presets_btn = QPushButton("Clear")
+        self.clear_presets_btn = QPushButton(tr("Clear"))
         self.clear_presets_btn.clicked.connect(self.clear_presets)
         rl.addWidget(self.add_presets_btn)
         rl.addWidget(self.clear_presets_btn)
@@ -534,7 +604,7 @@ class OpenGP100Page(BasePage):
     def _fill_versions(self):
         self.current = latest(self.firmwares)
         if not self.current:
-            self.notes.setText("No firmware is installed in this copy of the app. Reinstall the app.")
+            self.notes.setText(tr("No firmware is installed in this copy of the app. Reinstall the app."))
             self.options_card.hide()
             self.theme_card.hide()
             return
@@ -548,7 +618,7 @@ class OpenGP100Page(BasePage):
         if not fw:
             return
         self.version_label.setText(f"{fw.label}  v{fw.version}")
-        self.notes.setText(fw.notes or "")
+        self.notes.setText(tr(fw.notes or ""))
         has_drums = "drum samples" in {f.name for f in fw.fills}     # only builds that have the drum-sample region
         self.new_drums.setEnabled(has_drums)
         self.new_drums.setVisible(has_drums)
@@ -569,8 +639,8 @@ class OpenGP100Page(BasePage):
         self.global_bpm.setVisible(has_global_bpm)
         self.feature_boxes = {}
         for ft in fw.features:
-            row = ToggleRow(ft.label, ft.description or "")
-            row.setChecked(ft.default)
+            row = ToggleRow(tr(ft.label), tr(ft.description or ""))
+            self._remember_option(f"feature_{ft.id}", row, ft.default)
             self.options_card.body.addWidget(row)
             self.feature_boxes[ft.id] = row
         self.options_card.setVisible(bool(fw.features) or has_fine or has_preview or has_left_hold or has_global_bpm)
@@ -578,10 +648,29 @@ class OpenGP100Page(BasePage):
         self.presets_card.setVisible(features.supports_presets(fw.load()))
         self.refresh()
 
+    # -- options: the switches start as they were last time
+    def _remember_option(self, key, row, default):
+        self.saved_options[key] = row, default
+        row.setChecked(self.settings.value(f"options/{key}", default, type=bool))
+
+        def changed(on):
+            self.settings.setValue(f"options/{key}", on)
+            self._show_reset()
+        row.toggle.toggled.connect(changed)
+        self._show_reset()
+
+    def _show_reset(self):
+        self.reset_btn.setVisible(any(row.isChecked() != default for row, default in self.saved_options.values()))
+
+    def reset_options(self):
+        for row, default in self.saved_options.values():
+            row.setChecked(default)
+
     # -- presets
     def choose_preset_files(self):
         start = self.settings.value("preset_dir", str(Path.home()))
-        paths, _ = QFileDialog.getOpenFileNames(self, "Choose preset files", start, "Valeton presets (*.prst);;All files (*)")
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Choose preset files"), start,
+                                                tr("Valeton presets") + " (*.prst);;" + tr("All files") + " (*)")
         if paths:
             self.settings.setValue("preset_dir", str(Path(paths[0]).parent))
             self.add_preset_files(paths)
@@ -591,25 +680,31 @@ class OpenGP100Page(BasePage):
         errors, added = [], []
         for path in paths:
             try:
-                new = presets_mod.load_prst(path)
+                new, bad = presets_mod.read_prst(path)
             except presets_mod.PresetError as e:
                 errors.append(str(e))
                 continue
+            if bad:
+                errors.append(tr("{file}: {added} of {total} added; not added:", file=Path(path).name, added=len(new), total=len(new) + len(bad))
+                              + "\n" + "\n".join(bad))
+            if not new:
+                continue
             room = presets_mod.MAX_PRESETS - len(self.presets)
             if len(new) > room:
-                errors.append(f"{Path(path).name}: only {room} more preset(s) fit; the rest were skipped")
+                errors.append(trn(room, "{file}: only {n} more preset(s) fit; the rest were skipped",
+                                  "{file}: only {n} more preset(s) fit; the rest were skipped", file=Path(path).name))
                 new = new[:room]
             self.presets += new
             added += new
             self.preset_files.append(Path(path).name)
         self._update_presets_info()
         if errors:
-            QMessageBox.warning(self, "Some presets were not added", "\n".join(errors))
+            QMessageBox.warning(self, tr("Some presets were not added"), "\n".join(errors))
         notes = [f"{p.name}: {w}" for p in added for w in p.warnings]
         if notes:                                          # tell the user right away what the conversion had to change
-            box = QMessageBox(QMessageBox.Warning, "Some presets were changed",
-                              f"{len(notes)} change(s) were needed to make your presets work on the pedal. "
-                              "They will sound slightly different from the originals. See Details.", QMessageBox.Ok, self)
+            box = QMessageBox(QMessageBox.Warning, tr("Some presets were changed"),
+                              tr("{n} change(s) were needed to make your presets work on the pedal. "
+                                 "They will sound slightly different from the originals. See Details.", n=len(notes)), QMessageBox.Ok, self)
             box.setDetailedText("\n".join(notes))
             box.exec()
         return "\n".join(errors)
@@ -621,19 +716,20 @@ class OpenGP100Page(BasePage):
     def _update_presets_info(self):
         self.clear_presets_btn.setEnabled(bool(self.presets))
         if not self.presets:
-            self.presets_info.setText("No presets added.")
+            self.presets_info.setText(tr("No presets added."))
             return
         notes = [f"{p.name}: {w}" for p in self.presets for w in p.warnings]
-        text = f"{len(self.presets)} preset(s) from {', '.join(self.preset_files)}: P01 {self.presets[0].name}" \
+        text = trn(len(self.presets), "{n} preset(s) from {files}: P01 {first}", "{n} preset(s) from {files}: P01 {first}",
+                   files=", ".join(self.preset_files), first=self.presets[0].name) \
                + (f" ... P{len(self.presets):02d} {self.presets[-1].name}" if len(self.presets) > 1 else "")
         if notes:
-            text += f"\n\n{len(notes)} adjustment(s):\n" + "\n".join(notes)
+            text += "\n\n" + trn(len(notes), "{n} adjustment(s):", "{n} adjustment(s):") + "\n" + "\n".join(notes)
         self.presets_info.setText(text)
 
     # -- state
     def refresh(self):
         self.generate.setEnabled(bool(self.current_firmware()) and self.get_parts() is not None and self.media.ready)
-        self.why.setText(self.hint_text(f"Ready. {self.erase_note}"))
+        self.why.setText(self.hint_text(tr("Ready. {note}", note=self.erase_note)))
 
     def selected_patches(self):
         fw = self.current_firmware()
@@ -671,33 +767,39 @@ class OpenGP100Page(BasePage):
             Path(dst).write_bytes(self.build_bytes())
             check = update_file.inspect(dst)
             if not (check.ok and check.supports_animation):
-                raise RuntimeError("the generated file failed its self-check: " + check.message)
+                raise RuntimeError(tr("the generated file failed its self-check: {reason}", reason=check.message))
         except Exception as e:                            # noqa: BLE001
-            QMessageBox.critical(self, "Could not generate the firmware", str(e))
+            QMessageBox.critical(self, tr("Could not generate the firmware"), str(e))
             return
-        self.settings.setValue("last_package", dst)       # preselected on the Update pedal tab
+        self.settings.setValue("last_package", dst)       # the Update pedal tab starts with it next time
+        self.generated.emit(str(dst))                     # and shows it now, whatever it had before
         self.done_message(dst)
 
     def done_message(self, dst):
-        QMessageBox.information(self, "Firmware ready", f"Saved {Path(dst).name}.\n\nInstall it from the Update pedal tab, or "
-                                "with the official GP-100 app (see the notes below the options).")
+        box = QMessageBox(QMessageBox.Information, tr("Firmware ready"), tr("Saved {file}.", file=Path(dst).name), parent=self)
+        install = box.addButton(tr("Install on pedal…"), QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Close)
+        box.setDefaultButton(install)
+        box.exec()
+        if box.clickedButton() is install:
+            self.installRequested.emit(str(dst))
 
 
 # --------------------------------------------------------------------------------------------- mode 2: original firmware + mods
 class StockPage(BasePage):
     def __init__(self, settings, get_parts):
-        super().__init__("Original firmware + mods", "Valeton's own V2.1 firmware with a few changes. Pick what you want.",
+        super().__init__(tr("Original firmware + mods"), tr("Valeton's own V2.1 firmware with a few changes. Pick what you want."),
                          settings, get_parts)
-        c = Card("Changes")
-        self.wah = QCheckBox("V-Wah and C-Wah in the modulation slot")
+        c = Card(tr("Changes"))
+        self.wah = QCheckBox(tr("V-Wah and C-Wah in the modulation slot"))
         c.body.addWidget(self.wah)
-        c.body.addWidget(label("Adds the two pedal wahs to the MOD slot (replacing Sine and Triangle Trem), so you can run a wah "
-                               "and a compressor together. The PC editor still shows the old names.", role="small"))
-        self.volume = QCheckBox("Finer MASTER volume steps")
+        c.body.addWidget(label(tr("Adds the two pedal wahs to the MOD slot (replacing Sine and Triangle Trem), so you can run a wah "
+                                  "and a compressor together. The PC editor still shows the old names."), role="small"))
+        self.volume = QCheckBox(tr("Finer MASTER volume steps"))
         c.body.addWidget(self.volume)
-        c.body.addWidget(label("Makes the quiet end of the MASTER knob much finer: the new 20 is about as loud as the old 2. "
-                               "The loudest setting is unchanged.", role="small"))
-        self.about = QCheckBox("Custom text on the About screen")
+        c.body.addWidget(label(tr("Makes the quiet end of the MASTER knob much finer: the new 20 is about as loud as the old 2. "
+                                  "The loudest setting is unchanged."), role="small"))
+        self.about = QCheckBox(tr("Custom text on the About screen"))
         c.body.addWidget(self.about)
         self.about_fields = QWidget()
         af = QVBoxLayout(self.about_fields)
@@ -708,10 +810,10 @@ class StockPage(BasePage):
             e = QLineEdit()
             e.setMaxLength(about_text.LIMITS[key])
             e.setText(default[:about_text.LIMITS[key]])
-            e.setPlaceholderText(f"up to {about_text.LIMITS[key]} characters")
+            e.setPlaceholderText(trn(about_text.LIMITS[key], "up to {n} characters", "up to {n} characters"))
             self.lines.append(e)
             af.addWidget(e)
-        af.addWidget(label("Letters, digits and punctuation only. The version number is no longer shown.", role="small"))
+        af.addWidget(label(tr("Letters, digits and punctuation only. The version number is no longer shown."), role="small"))
         self.about_fields.setVisible(False)
         self.about.toggled.connect(self.about_fields.setVisible)
         c.body.addWidget(self.about_fields)
@@ -747,9 +849,9 @@ class StockPage(BasePage):
         try:
             out = self.build_bytes()
             if not frmw.parse(out)["ok"]:
-                raise RuntimeError("the generated file failed its self-check")
+                raise RuntimeError(tr("the generated file failed its self-check"))
             Path(dst).write_bytes(out)
         except Exception as e:                            # noqa: BLE001
-            QMessageBox.critical(self, "Could not generate the firmware", str(e))
+            QMessageBox.critical(self, tr("Could not generate the firmware"), tr(str(e)))
             return
         self.done_message(dst)

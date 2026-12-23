@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from conftest import themed_app
 from fake_og import FakeOg
 from gp100mods.cab import convert
 from gp100mods.editor import protocol as P
@@ -180,7 +181,7 @@ def test_upload_fails_plainly_when_rejected(monkeypatch):
 # ---- dialog
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication([])
+    return themed_app()
 
 
 def wait_for(cond, qapp, ms=4000):
@@ -194,7 +195,7 @@ def wait_for(cond, qapp, ms=4000):
 
 
 def test_dialog_upload_and_names_in_editor(qapp, tmp_path, monkeypatch):
-    from gp100mods.app import cabs_dialog
+    from PySide6.QtWidgets import QFileDialog, QInputDialog
     from gp100mods.app.cabs_dialog import CabsDialog
     from gp100mods.app.editor_page import EditorPage
     fake = FakeOg()
@@ -204,8 +205,8 @@ def test_dialog_upload_and_names_in_editor(qapp, tmp_path, monkeypatch):
         assert wait_for(lambda: page.patch is not None and page.cabs_btn.isEnabled(), qapp)
         path = tmp_path / "Big Cab.wav"
         path.write_bytes(wav(np.stack([ir(654, 48000)] * 2, axis=1), rate=48000, channels=2, float32=True))
-        monkeypatch.setattr(cabs_dialog.QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(path), "")))
-        monkeypatch.setattr(cabs_dialog.QInputDialog, "getText", staticmethod(lambda *a, **k: (k["text"], True)))
+        monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(path), "")))
+        monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: (k["text"], True)))
         dlg = CabsDialog(page)
         assert wait_for(lambda: dlg.status.text() == "", qapp) and dlg.list.count() == 20
         dlg.list.setCurrentRow(3)

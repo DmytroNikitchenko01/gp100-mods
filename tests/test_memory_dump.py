@@ -113,7 +113,7 @@ def test_sidebar_settings_connects_from_another_tab_and_saves_a_flash_dump(windo
     out = tmp_path / "dump.zip"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(out), ""))
     assert not w.editor_page.connected_ok
-    w.settings_btn.click()
+    w.editor_page.gear.click()
     dlg = w.editor_page._settings
     assert dlg is not None and dlg.isVisible()
     assert _wait(qapp, lambda: w.editor_page.connected_ok)           # the window asked for the pedal
@@ -144,7 +144,7 @@ def test_cancel_and_close_while_dumping(window, tmp_path, monkeypatch):
                 go_on.wait(20)
         return real(address, cls, payload, reply)
     fake.raw_exchange = stops_midway
-    w.settings_btn.click()
+    w.editor_page.gear.click()
     dlg = w.editor_page._settings
     assert _wait(qapp, lambda: w.editor_page.connected_ok)
     dlg.memory.choices[1][0].setChecked(True)                         # Flash and RAM: long enough to cancel
@@ -169,7 +169,7 @@ def test_dump_error_shows_on_the_page_not_in_the_editor(window, tmp_path, monkey
     from PySide6.QtWidgets import QFileDialog
     qapp, w, fake = window
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(tmp_path / "d.zip"), ""))
-    w.settings_btn.click()
+    w.editor_page.gear.click()
     dlg = w.editor_page._settings
     assert _wait(qapp, lambda: w.editor_page.connected_ok)
     real = fake.raw_exchange
@@ -189,7 +189,7 @@ def test_settings_on_a_fresh_install_replace_the_first_run_card(window):
     from gp100mods.app.widgets import app_settings
     qapp, w, fake = window
     app_settings().remove("editor/usb_mode_asked")                    # a fresh install
-    w.settings_btn.click()
+    w.editor_page.gear.click()
     dlg = w.editor_page._settings
     assert _wait(qapp, lambda: w.editor_page.connected_ok and dlg.settings_ok)
     assert not hasattr(w.editor_page, "_first_run")                    # no card on top of the Settings window

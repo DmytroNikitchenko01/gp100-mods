@@ -1,0 +1,186 @@
+[
+ {
+  "version": "0.5.6",
+  "date": "",
+  "app": [
+   {
+    "en": "198 presets: the list, Save as, backups and preset files know the new slots P100 to P198",
+    "ru": "198 пресетов: список, «Сохранить как», бэкапы и файлы пресетов знают новые слоты P100–P198"
+   },
+   {
+    "en": "Copy one or several effects into another preset: Ctrl+C, Ctrl+V",
+    "ru": "Копирование одного или нескольких эффектов в другой пресет: Ctrl+C, Ctrl+V"
+   },
+   {
+    "en": "Save a preset as a file, open one from a file, also Valeton's .prst",
+    "ru": "Пресет можно сохранить в файл и открыть из файла, в том числе .prst от Valeton"
+   },
+   {
+    "en": "Undo and redo every change of a preset: Ctrl+Z, Ctrl+Shift+Z",
+    "ru": "Отмена и повтор любых правок пресета: Ctrl+Z, Ctrl+Shift+Z"
+   },
+   {
+    "en": "Compare (A/B): your changes against the saved preset with one button",
+    "ru": "Сравнение A/B: ваши правки и сохранённый пресет одной кнопкой"
+   },
+   {
+    "en": "Favorites and tags for presets",
+    "ru": "Избранное и метки для пресетов"
+   },
+   {
+    "en": "An effect list with search and filters",
+    "ru": "Список эффектов с поиском и фильтрами"
+   },
+   {
+    "en": "The effect list follows the order of a chain, from Dynamics to Reverb",
+    "ru": "Список эффектов идёт в порядке цепочки: от динамики к реверберации"
+   },
+   {
+    "en": "Delete a preset with a right click",
+    "ru": "Удаление пресета правой кнопкой мыши"
+   },
+   {
+    "en": "A big tuner window with the strings of your tuning",
+    "ru": "Большое окно тюнера со струнами вашего строя"
+   },
+   {
+    "en": "Output settings for jacks and headphones, Global EQ included",
+    "ru": "Настройки выходов и наушников вместе с общим эквалайзером"
+   },
+   {
+    "en": "The pedal's Global menu on the computer",
+    "ru": "Глобальное меню педали на компьютере"
+   },
+   {
+    "en": "The pedal's sound on the computer's headphones with one switch",
+    "ru": "Звук педали в наушниках компьютера одним переключателем"
+   },
+   {
+    "en": "The frequencies of your sound, live beside the knobs",
+    "ru": "Частоты вашего звука в реальном времени рядом с ручками"
+   },
+   {
+    "en": "Tabs: play along to Guitar Pro and MusicXML files with a whole band, at any speed",
+    "ru": "Табы: игра под файлы Guitar Pro и MusicXML с целой группой, в любом темпе"
+   },
+   {
+    "en": "Exercises with a metronome, marks for your playing and a record of your progress",
+    "ru": "Упражнения с метрономом, оценка игры и история прогресса"
+   },
+   {
+    "en": "Fretboard, scales and chords for 4 to 9 strings and any tuning",
+    "ru": "Гриф, гаммы и аккорды для 4–9 струн и любого строя"
+   },
+   {
+    "en": "The Editor follows changes made on the pedal",
+    "ru": "Редактор повторяет изменения, сделанные на педали"
+   },
+   {
+    "en": "Nothing is lost by accident: the app asks before unsaved changes go",
+    "ru": "Ничего не теряется случайно: приложение спросит о несохранённых правках"
+   },
+   {
+    "en": "Six color themes, English and Russian",
+    "ru": "Шесть цветовых тем, английский и русский языки"
+   },
+   {
+    "en": "Tells you when a new version is out",
+    "ru": "Сообщает о выходе новой версии"
+   },
+   {
+    "en": "This window: what is new in every version",
+    "ru": "Это окно: что нового в каждой версии"
+   }
+  ],
+  "firmware": [
+   {
+    "en": "198 preset slots of your own instead of 99: P100 to P198 took the place of Valeton's factory presets. Your presets stay where they are",
+    "ru": "198 своих пресетов вместо 99: слоты P100–P198 заняли место заводских пресетов Valeton. Ваши пресеты остаются на своих местах"
+   },
+   {
+    "en": "Power chords and chords stay clean through Pitch",
+    "ru": "Квинты и аккорды остаются чистыми через Pitch"
+   },
+   {
+    "en": "Drives and amps sound smoother on high notes",
+    "ru": "Драйвы и усилители мягче звучат на высоких нотах"
+   },
+   {
+    "en": "Pitch, Pitch Bend and Whammy are in tune",
+    "ru": "Pitch, Pitch Bend и Whammy строят точно"
+   },
+   {
+    "en": "No clicks when an effect is switched, no steps when a knob turns",
+    "ru": "Нет щелчков при включении эффектов и ступенек при вращении ручек"
+   },
+   {
+    "en": "Amps, drives and reverbs take about a third less power",
+    "ru": "Усилители, драйвы и ревербераторы занимают примерно на треть меньше мощности"
+   },
+   {
+    "en": "NAM captures run at 48 kHz and sound as they were made",
+    "ru": "NAM-захваты работают на 48 кГц и звучат так, как были сняты"
+   },
+   {
+    "en": "The first cabinet takes a quarter of the power it took",
+    "ru": "Первый кабинет занимает вчетверо меньше мощности"
+   },
+   {
+    "en": "More power for effects while USB audio runs",
+    "ru": "Больше мощности для эффектов при работе звука по USB"
+   },
+   {
+    "en": "Effects have the names of the gear they are modelled on",
+    "ru": "Эффекты называются как железо, с которого они сделаны"
+   },
+   {
+    "en": "A new tuner with 12 tunings, screen themes",
+    "ru": "Новый тюнер с 12 строями, темы экрана"
+   },
+   {
+    "en": "Headphones have settings of their own: hold EXIT to switch",
+    "ru": "У наушников свои настройки: переключение удержанием EXIT"
+   },
+   {
+    "en": "Left/right balance of the outputs",
+    "ru": "Баланс левого и правого выхода"
+   },
+   {
+    "en": "USB audio with a third of the delay: about 6 ms there and back",
+    "ru": "Звук по USB с втрое меньшей задержкой: около 6 мс туда и обратно"
+   },
+   {
+    "en": "The pedal no longer stops answering the app when the computer plays through it (seen on Windows)",
+    "ru": "Педаль больше не перестаёт отвечать приложению, когда компьютер играет через неё (замечено на Windows)"
+   },
+   {
+    "en": "The screen follows the knobs faster",
+    "ru": "Экран быстрее реагирует на ручки"
+   },
+   {
+    "en": "After erasing the user data the pedal starts again by itself",
+    "ru": "После стирания данных педаль сама запускается снова"
+   }
+  ]
+ },
+ {
+  "version": "0.5.5",
+  "date": "2026-12-23",
+  "app": [
+   {
+    "en": "The effect builder: wire blocks into an effect of your own, hear it on a guitar riff and send it to the pedal",
+    "ru": "Конструктор эффектов: соедините блоки в свой эффект, послушайте его на гитарном риффе и отправьте в педаль"
+   }
+  ],
+  "firmware": [
+   {
+    "en": "16 slots for effects of your own",
+    "ru": "16 слотов для своих эффектов"
+   },
+   {
+    "en": "Up to 32 effects in a preset, as many as the power allows",
+    "ru": "До 32 эффектов в пресете: столько, сколько хватает мощности"
+   }
+  ]
+ }
+]

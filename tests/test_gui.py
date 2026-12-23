@@ -9,6 +9,7 @@ from PIL import Image                     # noqa: E402
 from PySide6.QtCore import QEventLoop, QThreadPool, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
 
+from conftest import themed_app  # noqa: E402
 from gp100mods import bundle, frmw, update_file as U, valeton  # noqa: E402
 from gp100mods.app import main as app_main  # noqa: E402
 from gp100mods.app.main import MainWindow  # noqa: E402
@@ -19,7 +20,7 @@ V21_FILE = os.environ.get("GP100_V21_FILE")
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication(sys.argv)
+    return themed_app()
 
 
 def wait(ms):
@@ -72,6 +73,7 @@ def make_gif(path, frames=3):
 def test_nothing_is_cut_off_at_the_smallest_window_size(window):
     from PySide6.QtWidgets import QScrollArea
     window.resize(window.minimumSize())
+    window.show()                                         # a window that was never shown has not laid out its pages
     for index in (0, 2):                                  # the two pages that scroll up and down, never sideways
         window.show_page(index)
         for mode in ("default", "custom"):
@@ -422,15 +424,15 @@ def test_opengp100_global_bpm_checkbox_sets_the_flag(qapp, tmp_path, dialogs, mo
 
 
 def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
-    from gp100mods.app.main import MainWindow, SIDEBAR_NARROW, SIDEBAR_WIDTH
+    from gp100mods.app.main import FX_PAGE, MainWindow, SIDEBAR_NARROW, SIDEBAR_WIDTH
     w = MainWindow()
     try:
         w.set_collapsed(False)
         w.show()
         w.set_collapsed(True)
         assert w.side.width() == SIDEBAR_NARROW or w.side.minimumWidth() == SIDEBAR_NARROW
-        assert not w.version.isVisible() and not w.change.isVisible()
-        assert all(not b.text() and b.toolTip() for b in [w.nav_buttons[0], w.nav_buttons[3], w.settings_btn])
+        assert not w.version_btn.isVisible() and not w.volumes.isVisible()
+        assert all(not b.text() and b.toolTip() for b in [w.nav_buttons[3], w.nav_buttons[FX_PAGE], w.firmware_btn])
         w.resize(1200, 800)
         w.close()
         restored = []
@@ -442,7 +444,7 @@ def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
             MainWindow.restoreGeometry = real
         assert w2.collapsed and restored == [w.saveGeometry()]     # (the test screen is too small to compare sizes)
         w2.set_collapsed(False)
-        assert w2.nav_buttons[3].text() == "Editor" and w2.side.minimumWidth() == SIDEBAR_WIDTH
+        assert w2.nav_buttons[3].text() == "Effects" and w2.side.minimumWidth() == SIDEBAR_WIDTH
         w2.close()
     finally:
         QThreadPool.globalInstance().waitForDone(10000)        # the windows' background jobs

@@ -17,6 +17,8 @@ import zlib
 
 import numpy as np
 
+from ..i18n import tr
+
 PEDAL_INPUT_DBU = 7.1
 OUTPUT_LEVEL = -20.0
 OUTPUT_PEAK_MAX = -3.0
@@ -33,7 +35,7 @@ MAGIC = b"A2F1"
 def f32(v):
     y = struct.unpack('<f', struct.pack('<f', float(v)))[0]
     if not math.isfinite(y):
-        raise ValueError('non-finite weight')
+        raise ValueError(tr('non-finite weight'))
     return y
 
 
@@ -42,19 +44,19 @@ def pick_wavenet(d, width):
         subs = [s['model'] for s in d['config']['submodels']]
         ws = {s['config']['layers'][0]['channels']: s for s in subs}
         if width not in ws:
-            raise ValueError(f'no width-{width} submodel (have {sorted(ws)})')
+            raise ValueError(tr("no width-{width} submodel (have {others})", width=width, others=sorted(ws)))
         return ws[width]
     if d.get('architecture') != 'WaveNet':
-        raise ValueError(f'unsupported architecture {d.get("architecture")}')
+        raise ValueError(tr("unsupported architecture {name}", name=d.get("architecture")))
     return d
 
 
 def check_a2(m):
     cfg = m['config']
     if cfg.get('head') is not None:
-        raise ValueError('top-level head unsupported')
+        raise ValueError(tr('top-level head unsupported'))
     if len(cfg['layers']) != 1:
-        raise ValueError('A2 Lite has exactly one layer array')
+        raise ValueError(tr('A2 Lite has exactly one layer array'))
     L = cfg['layers'][0]
     C = L['channels']
     nl = len(L['dilations'])
@@ -71,19 +73,19 @@ def check_a2(m):
           and all(a.get('type') == 'LeakyReLU' for a in acts)
           and not any(v.get('active') for k, v in L.items() if k.endswith('_film') and isinstance(v, dict)))
     if not ok:
-        raise ValueError('not an A2 Lite topology (see docstring)')
+        raise ValueError(tr('not an A2 Lite topology (see docstring)'))
     slopes = {a.get('negative_slope', 0.01) for a in acts}
     if len(slopes) != 1:
-        raise ValueError('mixed LeakyReLU slopes unsupported')
+        raise ValueError(tr('mixed LeakyReLU slopes unsupported'))
     KH = L['head']['kernel_size']
     n = C + sum(C * C * k + C + C + C * C + C for k in ks) + C * KH + 1 + 1
     w = [f32(v) for v in m['weights']]
     if len(w) != n:
-        raise ValueError(f'expected {n} weights, got {len(w)}')
+        raise ValueError(tr("expected {needed} weights, got {count}", needed=n, count=len(w)))
     if abs(w[-1] - cfg.get('head_scale', w[-1])) > 1e-5:
-        raise ValueError('head_scale in weights disagrees with config')
+        raise ValueError(tr('head_scale in weights disagrees with config'))
     if m.get('sample_rate', 48000) not in (48000, 48000.0):
-        raise ValueError('model must be 48 kHz')
+        raise ValueError(tr('model must be 48 kHz'))
     return dict(C=C, NL=nl, K=ks, D=L['dilations'], KH=KH, slope=slopes.pop(), w=w)
 
 
@@ -101,12 +103,14 @@ PEDAL_SLOPE = 0.01
 def check_pedal_layout(a):
     """check_a2's description of a capture -> the same, or ValueError when the pedal's kernel cannot play it."""
     if a['C'] != PEDAL_CHANNELS:
-        raise ValueError(f"The pedal plays A2-Lite captures ({PEDAL_CHANNELS} channels); this one has {a['C']}")
+        raise ValueError(tr("The pedal plays A2-Lite captures ({channels} channels); this one has {count}",
+                            channels=PEDAL_CHANNELS, count=a["C"]))
     if tuple(a['K']) != PEDAL_KERNELS or tuple(a['D']) != PEDAL_DILATIONS or a['KH'] != PEDAL_HEAD_KERNEL:
-        raise ValueError("This capture's layers are not laid out like A2-Lite (kernel sizes or dilations differ), "
-                         "so the pedal cannot play it")
+        raise ValueError(tr("This capture's layers are not laid out like A2-Lite (kernel sizes or dilations differ), "
+                            "so the pedal cannot play it"))
     if abs(a['slope'] - PEDAL_SLOPE) > 1e-9:
-        raise ValueError(f"The pedal plays LeakyReLU with slope {PEDAL_SLOPE}; this capture uses {a['slope']}")
+        raise ValueError(tr("The pedal plays LeakyReLU with slope {needed}; this capture uses {slope}", needed=PEDAL_SLOPE,
+                            slope=a["slope"]))
     return a
 
 
@@ -237,7 +241,7 @@ def make_blob(m, name):
     parts += [np.asarray(m["hw"]).ravel(), np.array([m["hb"], m["hs"]])]
     w = np.concatenate([np.asarray(p, np.float64).ravel() for p in parts]).astype("<f4")
     if len(w) != A2F_WEIGHTS or not np.isfinite(w).all():
-        raise ValueError("The capture's weights do not fit the pedal's A2-Lite format")
+        raise ValueError(tr("The capture's weights do not fit the pedal's A2-Lite format"))
     nm = name.encode("utf-8", "replace")[:24].ljust(24, b"\0")
     body = struct.pack("<I28x24s", len(w), nm) + w.tobytes()
     return struct.pack("<4sII", MAGIC, 12 + len(body), zlib.crc32(body) & 0xFFFFFFFF) + body
@@ -249,16 +253,17 @@ def convert_nam(data: bytes | str | dict, name: str) -> bytes:
     try:
         nam = data if isinstance(data, dict) else json.loads(data)
     except (ValueError, UnicodeDecodeError) as error:
-        raise ValueError("This is not a .nam file (it is not JSON)") from error
+        raise ValueError(tr("This is not a .nam file (it is not JSON)")) from error
     if not isinstance(nam, dict) or "architecture" not in nam:
-        raise ValueError("This is not a NAM capture")
+        raise ValueError(tr("This is not a NAM capture"))
     arch = nam.get("architecture")
     if arch not in ("WaveNet", "SlimmableContainer"):
-        raise ValueError(f"Only WaveNet captures work on the pedal, this one is {arch!r} (LSTM and older kinds do not fit)")
+        raise ValueError(tr("Only WaveNet captures work on the pedal, this one is {kind} (LSTM and older kinds do not fit)",
+                            kind=repr(arch)))
     try:
         m = unpack(check_pedal_layout(check_a2(pick_wavenet(nam, 3))))
     except (KeyError, TypeError, IndexError, AssertionError) as error:
-        raise ValueError("Only A2 captures work (the small A2-Lite part is what the pedal plays); this file has another layout") from error
+        raise ValueError(tr("Only A2 captures work (the small A2-Lite part is what the pedal plays); this file has another layout")) from error
     g = calibration_gain(nam)
     m["rech"] = m["rech"] * g
     for layer in m["layers"]:
@@ -267,7 +272,7 @@ def convert_nam(data: bytes | str | dict, name: str) -> bytes:
     m["hs"] = m["hs"] * 10 ** (gdb / 20)
     blob = make_blob(m, name)
     if len(blob) > MAX_FILE_BYTES:
-        raise ValueError(f"The converted capture is {len(blob)} bytes, a slot holds {MAX_FILE_BYTES}")
+        raise ValueError(tr("The converted capture is {size} bytes, a slot holds {room}", size=len(blob), room=MAX_FILE_BYTES))
     return blob
 
 

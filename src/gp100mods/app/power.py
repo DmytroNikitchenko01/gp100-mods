@@ -8,17 +8,19 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from gp100mods.i18n import tr, trn
+
 from .look import help_button
 from .theme import C, family_color
 
-MEASURED_HELP = ("This is how hard the pedal is really working. It is not the same as the box on the left, "
-                 "so the numbers can be different.")
-USB_ON_HELP = ("Your computer is playing sound through the pedal, so the pedal has less room for effects. The effects marked "
-               "USB: off come back when the sound stops. You can change this with the gear button.")
-USB_HELP = ("While your computer plays audio through the pedal (USB audio), the pedal has less room for effects. "
-            "A preset above the USB line still works when the pedal is used on its own. If it is played over USB audio, "
-            "the pedal switches off some effects (shown as USB -1 on its screen) so the sound stays clean. "
-            "Nothing is lost: they come back when USB audio stops.")
+MEASURED_HELP = tr("This is how hard the pedal is really working. It is not the same as the box on the left, "
+                   "so the numbers can be different.")
+USB_ON_HELP = tr("Your computer is playing sound through the pedal, so the pedal has less room for effects. The effects marked "
+                 "USB: off come back when the sound stops. You can change this with the gear button.")
+USB_HELP = tr("While your computer plays audio through the pedal (USB audio), the pedal has less room for effects. "
+              "A preset above the USB line still works when the pedal is used on its own. If it is played over USB audio, "
+              "the pedal switches off some effects (shown as USB -1 on its screen) so the sound stays clean. "
+              "Nothing is lost: they come back when USB audio stops.")
 
 
 def usage_color(percent: int) -> str:
@@ -26,7 +28,7 @@ def usage_color(percent: int) -> str:
 
 
 def weight_word(percent: int) -> str:
-    return "light" if percent < 15 else "medium" if percent < 35 else "heavy"
+    return tr("light") if percent < 15 else tr("medium") if percent < 35 else tr("heavy")
 
 
 def usage_pixmap(base: QPixmap, percent: int, width: int = 104) -> QPixmap:
@@ -59,7 +61,7 @@ class SegmentBar(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.segments, self.budget, self.usb_budget, self.ref = [], 76, 76, 76           # [(label, cost, colour)]
+        self.segments, self.budget, self.usb_budget, self.ref = [], 76, 76, 76           # [((name, short name), cost, colour)]
         self.setFixedHeight(40)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
@@ -84,13 +86,15 @@ class SegmentBar(QWidget):
         font = QFont()
         font.setPixelSize(9)
         p.setFont(font)
-        for name, cost, colour in self.segments:
+        text_width = QFontMetrics(font).horizontalAdvance
+        for names, cost, colour in self.segments:
             sw = w * cost / scale
             if sw < 1:
                 continue
             p.setBrush(QColor(colour))
             p.drawRoundedRect(QRectF(x, 1, max(2.0, sw - 2), h - 2), 3, 3)
-            if sw > 44:
+            name = next((n for n in names if text_width(n) + 6 <= sw), None)         # the longest one that fits, or none
+            if name:
                 p.setPen(QColor(C["input"]))
                 p.drawText(QRectF(x, 0, sw - 2, h), Qt.AlignCenter, name)
                 p.setPen(Qt.NoPen)
@@ -113,13 +117,12 @@ class SegmentBar(QWidget):
         usb_pct = round(100 * self.usb_budget / self.ref)
         used_pct = round(100 * total / self.ref)
         limit_pct = round(100 * self.budget / self.ref)
-        full = (xb, ("100%  full", "100%") if not lowered else (f"{limit_pct}%  limit", f"{limit_pct}%"))     # (tick position, longest text ... shortest text)
-        usb = (xu, (f"{usb_pct}%  with USB audio", f"{usb_pct}%  USB audio", f"{usb_pct}%  USB", f"{usb_pct}%")) if has_usb_line else None
-        mine = ("this preset: ", "")                                                  # shortened to just the number when it is tight
+        full = (xb, (tr("100%  full"), "100%") if not lowered else (tr("{percent}%  limit", percent=limit_pct), f"{limit_pct}%"))     # (tick position, longest text ... shortest text)
+        usb = (xu, (tr("{percent}%  with USB audio", percent=usb_pct), tr("{percent}%  USB audio", percent=usb_pct), tr("{percent}%  USB", percent=usb_pct), f"{usb_pct}%")) if has_usb_line else None
         width = self.width()
         for level in range(4):                                                        # shorten the texts until nothing overlaps
             boxes = []                                                                # (x0, x1, text) in the order: preset, usb, full
-            left = f"{mine[0] if level < 3 else ''}{used_pct}%"
+            left = tr("this preset: {percent}%", percent=used_pct) if level < 3 else f"{used_pct}%"        # just the number when it is tight
             boxes.append([0.0, float(fm.horizontalAdvance(left)), left, False])
             if usb:
                 t = usb[1][min(level, len(usb[1]) - 1)]
@@ -174,7 +177,7 @@ class LoadGraph(QWidget):
             p.setPen(QPen(QColor(C["border"]), 1, Qt.DotLine))
             p.drawLine(int(left), int(y(0)), int(x(n - 1)), int(y(0)))
             p.setPen(QColor(C["muted"]))
-            p.drawText(QRectF(left, top + 18, x(n - 1) - left, 14), Qt.AlignCenter, "waiting for data")
+            p.drawText(QRectF(left, y(25) - 7, x(n - 1) - left, 14), Qt.AlignCenter, tr("waiting for data"))     # between two grid lines
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(224, 166, 64, 38))
         i = 0
@@ -194,8 +197,8 @@ class LoadGraph(QWidget):
             p.setPen(QColor(C["muted"]))
             p.drawText(QRectF(0, y(v) - 7, left - 6, 14), Qt.AlignRight | Qt.AlignVCenter, f"{v}%")
         p.setPen(QColor(C["muted"]))
-        p.drawText(QRectF(left, y(100) - 14, 160, 12), Qt.AlignLeft, "pedal full")
-        for secs, text in ((self.WINDOW - 1, "1 min"), (30, "30 s"), (0, "now")):
+        p.drawText(QRectF(left, y(100) - 14, 160, 12), Qt.AlignLeft, tr("pedal full"))
+        for secs, text in ((self.WINDOW - 1, tr("1 min")), (30, tr("30 s")), (0, tr("now"))):
             p.drawText(QRectF(x(secs) - 30, bottom + 3, 60, 13), Qt.AlignCenter, text)
         if n:
             pts = [QPointF(x(n - 1 - i), y(v)) for i, (v, _u) in enumerate(self.samples)]
@@ -221,10 +224,10 @@ class PowerCard(QFrame):
         left.setSpacing(5)
         top = QHBoxLayout()
         top.setSpacing(10)
-        title = QLabel("PEDAL POWER")
+        title = QLabel(tr("PEDAL POWER"))
         title.setObjectName("cardTitle")
         top.addWidget(title)
-        self.chip = QLabel("●  USB audio ON")                      # shown while the computer streams audio through the pedal
+        self.chip = QLabel(tr("●  USB audio ON"))                      # shown while the computer streams audio through the pedal
         self.chip.setObjectName("pill")
         self.chip.setStyleSheet(f"color:{C['warn']}; border-color:{C['warn']}; font-weight:600")
         self.chip.setToolTip(USB_ON_HELP)
@@ -238,9 +241,9 @@ class PowerCard(QFrame):
         usb.setSpacing(6)
         self.usb_note = QLabel("")
         self.usb_note.setProperty("role", "small")
-        usb.addWidget(self.usb_note)
-        usb.addWidget(help_button(USB_HELP))
-        usb.addStretch(1)
+        self.usb_note.setWordWrap(True)                            # two lines in a small window
+        usb.addWidget(self.usb_note, 1)
+        usb.addWidget(help_button(USB_HELP), 0, Qt.AlignTop)
         left.addLayout(usb)
         self.cost, self.usb_limit, self.usb_on, self.shed, self.refused = 0, 0, False, 0, False
         lay.addLayout(left, 60)
@@ -249,14 +252,14 @@ class PowerCard(QFrame):
         right.setSpacing(2)
         head = QHBoxLayout()
         head.setSpacing(8)
-        title = QLabel("PEDAL LOAD")
+        title = QLabel(tr("PEDAL LOAD"))
         title.setObjectName("cardTitle")
         head.addWidget(title)
         self.summary = QLabel("")
         self.summary.setProperty("role", "small")
         head.addWidget(self.summary)
         head.addStretch(1)
-        self.shaded = QLabel("shaded: USB audio on")
+        self.shaded = QLabel(tr("shaded: USB audio on"))
         self.shaded.setProperty("role", "small")
         head.addWidget(self.shaded)
         self.measured_help = help_button(MEASURED_HELP)
@@ -276,7 +279,7 @@ class PowerCard(QFrame):
     def set_chain(self, blocks, cat):
         """`blocks`: the patch's blocks (Block objects)."""
         costs = cat.block_costs([b.effect for b in blocks])
-        segments = [(cat.label(b.effect) if b.effect else "?", c, family_color(b.family)) for b, c in zip(blocks, costs)]
+        segments = [((cat.label(b.effect), b.effect.short) if b.effect else ("?",), c, family_color(b.family)) for b, c in zip(blocks, costs)]
         cost = sum(costs)
         percent = cat.percent(cost)
         self.percent_used = percent                    # shown by the bar ("this preset: NN%")
@@ -296,16 +299,17 @@ class PowerCard(QFrame):
     def _usb_note(self):
         muted = f"color:{C['muted']}"
         if self.refused:
-            text, style = "USB audio is off: the pedal keeps its full limit", muted
+            text, style = tr("USB audio is off: the pedal keeps its full limit"), muted
         elif self.mode == "fullpower":
-            text, style = "Full power: nothing is switched off, a heavy preset can crackle over USB audio", muted
+            text, style = tr("Full power: nothing is switched off, a heavy preset can crackle over USB audio"), muted
         elif self.usb_on and self.shed:
-            text = f"USB audio is on: {self.shed} effect{'s are' if self.shed > 1 else ' is'} switched off on the pedal"
+            text = trn(self.shed, "USB audio is on: {n} effect is switched off on the pedal",
+                       "USB audio is on: {n} effects are switched off on the pedal")
             style = f"color:{C['warn']}"
         elif self.usb_limit and self.cost > self.usb_limit:
-            text, style = "Above the USB line: some effects switch off if this plays over USB audio", f"color:{C['warn']}"
+            text, style = tr("Too heavy for USB audio: some effects will switch off"), f"color:{C['warn']}"
         else:
-            text, style = ("OK with USB audio" if self.usb_limit else ""), muted
+            text, style = (tr("OK with USB audio") if self.usb_limit else ""), muted
         self.usb_note.setText(text)
         self.usb_note.setStyleSheet(style)
 
@@ -332,5 +336,5 @@ class PowerCard(QFrame):
         self.history.append((peak, self.usb_on))
         self.highest = max(self.highest, peak)
         self.graph.set_samples(self.history)
-        self.summary.setText(f"{peak:.0f}% now  ·  highest {self.highest:.0f}%")
+        self.summary.setText(tr("{now}% now  ·  highest {highest}%", now=f"{peak:.0f}", highest=f"{self.highest:.0f}"))
         self.shaded.setVisible(any(u for _, u in self.history))
