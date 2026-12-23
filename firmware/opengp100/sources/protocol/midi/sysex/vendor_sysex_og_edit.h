@@ -18,10 +18,10 @@
 extern "C" {
 #endif
 
-#define GP100_OG_EDIT_PROTOCOL_VERSION 10u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 11u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
-/* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 10: 0 jacks, 1 phones)] */
+/* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
 #define GP100_OG_EDIT_STATUS UINT32_C(0x4f470001)
 /* read, raw [] or [1] = also restart the peak values: [OK, then the bytes the firmware's diagnostics reader
  * writes (gp100_og_edit_set_diagnostics_reader; layout in app/application.c)]. BAD_REQUEST when there is none. */
@@ -46,7 +46,7 @@ extern "C" {
 /* Protocol 8: [standalone, USB] changes RAM only. Protocol 9: [standalone, Auto USB, Full power]
  * persists all three. HELLO appends those three bytes, or zeros if unconfigured. */
 #define GP100_OG_EDIT_SET_DSP_LIMIT UINT32_C(0x4f470051)
-/* The two sets of output settings (protocol 10): 0 = the output jacks, 1 = headphones. One plays, both can be read and
+/* The two sets of output settings (protocol 11): 0 = the output jacks, 1 = headphones. One plays, both can be read and
  * changed. The value numbers are those of gp100_settings_get_output_values. Changes are heard at once and saved. */
 /* read, raw [] = the set that plays, or [set]: [OK, set that plays, 1 = the phones' set exists, set, values f32 le] */
 #define GP100_OG_EDIT_READ_OUTPUT UINT32_C(0x4f470052)

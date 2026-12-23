@@ -60,7 +60,7 @@ static void fake_usb_audio(bool allowed) { g_usb_allowed = allowed; }
 
 static uint32_t f2u(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 
-/* The two sets of output settings (protocol 10). */
+/* The two sets of output settings (protocol 11). */
 static float read_output(gp100_firmware_runtime_t *rt, int set, size_t index, uint8_t *head)
 {
     uint8_t reply[256];
