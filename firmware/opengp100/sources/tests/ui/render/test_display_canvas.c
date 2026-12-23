@@ -190,6 +190,93 @@ static int test_lines_and_triangles(void)
                : 0;
 }
 
+static uint32_t next_random(uint32_t *state, uint32_t range)
+{
+    *state = *state * UINT32_C(1664525) + UINT32_C(1013904223);
+    return (*state >> 8) % range;
+}
+
+/* fill_rect and blit_indexed walk the storage. Random calls, clipped on every side, must set the pixels that
+ * put_pixel sets one by one, on every rotation, and touch nothing outside the canvas. */
+static int test_same_as_pixel_by_pixel(void)
+{
+    enum { WIDTH = 13, HEIGHT = 10, STRIDE = 15, GUARD = 32, COUNT = STRIDE * WIDTH + 2 * GUARD };
+    static uint16_t drawn[COUNT];
+    static uint16_t expected[COUNT];
+    uint32_t random = 1u;
+
+    for (uint32_t round = 0u; round < 60000u; ++round) {
+        const uint32_t rotation = round % 3u;
+        uint8_t source[8u * 6u];
+        uint16_t palette[256];
+        gp100_display_canvas_t canvas;
+        gp100_display_canvas_t reference;
+        const int32_t x = (int32_t)next_random(&random, 40u) - 20;
+        const int32_t y = (int32_t)next_random(&random, 40u) - 20;
+        bool any = false;
+        bool result;
+
+        for (size_t i = 0u; i < COUNT; ++i) {
+            drawn[i] = expected[i] = (uint16_t)next_random(&random, 65536u);
+        }
+        if (rotation == GP100_DISPLAY_ROTATION_NONE) {
+            if (!gp100_display_canvas_init(&canvas, &drawn[GUARD], WIDTH, HEIGHT, STRIDE)) {
+                return 1;
+            }
+        } else if (!gp100_display_canvas_init_rotated(&canvas, &drawn[GUARD], HEIGHT, WIDTH, STRIDE,
+                                                      (gp100_display_rotation_t)rotation)) {
+            return 1;
+        }
+        reference = canvas;
+        reference.pixels = &expected[GUARD];
+        if (next_random(&random, 2u) == 0u) {
+            const uint16_t width = (uint16_t)next_random(&random, 35u);
+            const uint16_t height = (uint16_t)next_random(&random, 35u);
+            const uint16_t color = (uint16_t)next_random(&random, 65536u);
+
+            for (int32_t row = 0; row < height; ++row) {
+                for (int32_t column = 0; column < width; ++column) {
+                    any |= gp100_display_put_pixel(&reference, x + column, y + row, color);
+                }
+            }
+            result = gp100_display_fill_rect(&canvas, x, y, width, height, color);
+        } else {
+            const uint8_t bits = (uint8_t)(1u << next_random(&random, 4u));
+            const uint32_t first = next_random(&random, 5u);
+            const uint16_t width = (uint16_t)(1u + next_random(&random, 64u / bits - first));
+            const uint16_t height = (uint16_t)(1u + next_random(&random, 6u));
+            const bool transparent = next_random(&random, 2u) != 0u;
+            const uint16_t *colors = next_random(&random, 4u) != 0u ? palette : NULL;
+
+            for (size_t i = 0u; i < sizeof(source); ++i) {
+                source[i] = (uint8_t)next_random(&random, 256u);
+            }
+            for (size_t i = 0u; i < 256u; ++i) {
+                palette[i] = (uint16_t)next_random(&random, 65536u);
+            }
+            for (int32_t row = 0; row < height; ++row) {
+                for (int32_t column = 0; column < width; ++column) {
+                    const size_t bit = (first + (size_t)column) * bits;
+                    const uint32_t index = ((uint32_t)source[(size_t)row * 8u + bit / 8u] >>
+                                            (8u - bits - bit % 8u)) & ((1u << bits) - 1u);
+
+                    if (!transparent || index != 0u) {
+                        any |= gp100_display_put_pixel(&reference, x + column, y + row,
+                                                       colors != NULL ? colors[index] : (uint16_t)index);
+                    }
+                }
+            }
+            result = gp100_display_blit_indexed(&canvas, x, y, width, height, source, 8u, first, bits,
+                                                colors, 256u, transparent);
+        }
+        if (result != any || memcmp(drawn, expected, sizeof(drawn)) != 0) {
+            fprintf(stderr, "round %u differs\n", (unsigned)round);
+            return 2;
+        }
+    }
+    return 0;
+}
+
 int main(void)
 {
     int result = test_pixels_and_rectangles();
@@ -221,6 +308,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "line/triangle test failed: %d\n", result);
         return 60 + result;
+    }
+    result = test_same_as_pixel_by_pixel();
+    if (result != 0) {
+        fprintf(stderr, "comparison with put_pixel failed: %d\n", result);
+        return 70 + result;
     }
     return 0;
 }
