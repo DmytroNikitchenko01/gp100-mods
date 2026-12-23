@@ -63,6 +63,9 @@ static int test_configuration_shape(void)
             uint8_t endpoint = view.bytes[position + 2u];
 
             ++endpoint_descriptors;
+            if ((endpoint & 0x80u) != 0u && (view.bytes[position + 3u] & 3u) == 1u && (endpoint & 0x0fu) < 6u) {
+                return 7;                                       /* ERR050101: a number other devices do not use */
+            }
             if (endpoint == GP100_USB_AUDIO_CAPTURE_ENDPOINT) {
                 endpoint_mask |= 1u;
             } else if (endpoint == GP100_USB_AUDIO_PLAYBACK_ENDPOINT) {
@@ -267,6 +270,25 @@ static int decode_factory_scatter(FILE *artifact, uint8_t *output)
     return 0;
 }
 
+/* The factory's bytes, except for the number of the recording endpoint. */
+static bool factory_configuration_but_for_the_endpoint(gp100_usb_descriptor_view_t ours, const uint8_t *factory)
+{
+    for (size_t position = 0u; position < ours.length; position += ours.bytes[position]) {
+        const uint8_t *descriptor = ours.bytes + position;
+        const bool capture = descriptor[1] == 5u && descriptor[2] == GP100_USB_AUDIO_CAPTURE_ENDPOINT;
+
+        if (descriptor[0] < 3u || descriptor[0] > ours.length - position) {
+            return false;
+        }
+        for (size_t i = 0u; i < descriptor[0]; ++i) {
+            if (factory[position + i] != (capture && i == 2u ? 0x82u : descriptor[i])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 static int test_against_artifact(const char *artifact_path)
 {
     uint8_t initialized[FACTORY_INIT_BYTES];
@@ -291,10 +313,8 @@ static int test_against_artifact(const char *artifact_path)
             initialized + FACTORY_DEVICE_OFFSET,
             device.bytes,
             device.length) != 0 ||
-        memcmp(
-            initialized + FACTORY_CONFIGURATION_OFFSET,
-            configuration.bytes,
-            configuration.length) != 0) {
+        !factory_configuration_but_for_the_endpoint(
+            configuration, initialized + FACTORY_CONFIGURATION_OFFSET)) {
         return 20;
     }
     if (clock_rate_range.length != FACTORY_CLOCK_RATE_RANGE_BYTES ||
