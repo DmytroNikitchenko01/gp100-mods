@@ -132,12 +132,16 @@ def test_presets_go_into_the_update_file(update_file, tmp_path):
 
 def test_cpu_charges_are_the_firmwares():
     """The converter drops blocks by the pedal's own charges and limit (the firmware's dumped table), not a copy of them."""
-    budget, costs = P._cpu_table()
+    budget, costs, next_cabinet = P._cpu_table()
     assert budget == 76
-    assert P._cost(0, 21) == 37 and P._cost(0, 22) == 3            # NAM, C-Wah2: Pre FX past the stock sixteen
-    assert P._cost(1, 19) == 21 and P._cost(7, 12) == 16           # Muff, Psyche
-    assert P._cost(2, 12) == 33 and P._cost(2, 60) == 35           # UK 50JP; an amp profile past the table
-    assert P._cost(4, 37) == costs[(4, 0)]                         # every cabinet costs the same
+    for fam, alg in ((0, 21), (0, 22), (1, 19), (7, 12), (2, 12)):  # NAM, C-Wah2, Muff, Psyche: past the stock tables
+        assert P._cost(fam, alg) == costs[(fam, alg)]
+    assert P._cost(2, 60) == 35                                    # an amp profile past the table
+    assert P._cost(4, 37) == costs[(4, 0)]                         # every cabinet costs the same ...
+    two = [{"fam": 4, "alg": 3}, {"fam": 0, "alg": 0}, {"fam": 4, "alg": 9}]
+    assert P._chain_cost(two) == costs[(4, 0)] + costs[(0, 0)] + next_cabinet      # ... but only the first is cheap
     assert P._cost(6, 99) == 255                                   # an unknown effect never fits
-    heavy = [{"fam": 1, "alg": 0}, {"fam": 2, "alg": 12}, {"fam": 4, "alg": 0}]     # 24 + 33 + 17 = 74
-    assert P._fits(heavy) and not P._fits(heavy + [{"fam": 3, "alg": 0}, {"fam": 3, "alg": 1}])
+    heavy = [{"fam": 1, "alg": 0}, {"fam": 2, "alg": 12}, {"fam": 4, "alg": 0}]
+    used = sum(costs[(b["fam"], b["alg"])] for b in heavy)
+    gates = [{"fam": 3, "alg": 0}] * ((budget - used) // costs[(3, 0)] + 1)     # one gate more than the room left
+    assert used <= budget and P._fits(heavy) and not P._fits(heavy + gates)

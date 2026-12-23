@@ -73,6 +73,7 @@ class Catalog:
         self.cpu_budget = data.get("cpu_budget", 76)           # the pedal's limit for one chain, in the same units as Effect.cost
         self.cpu_budget_usb = data.get("cpu_budget_usb", self.cpu_budget)   # the lower limit while the computer streams audio
         self.default_limits = (self.cpu_budget, self.cpu_budget_usb)
+        self.cpu_next_cabinet = data["cpu_next_cabinet"]        # every cabinet after a chain's first one
         self.cpu_ref = self.cpu_budget     # 100 % in every percentage shown to people: the recommended limit, fixed even if the user lowers the limits
         self.groups = [(g["name"], [(e["family"], e["index"]) for e in g["effects"]]) for g in data.get("groups", [])]
         self._by_index, self._by_id = {}, {}
@@ -148,17 +149,23 @@ class Catalog:
         """A cost as a share of the recommended limit, for people (100 = full at the recommended limit; stays put when the user lowers the limits)."""
         return round(100 * cost / self.cpu_ref) if self.cpu_ref else 0
 
-    def chain_cost(self, effects) -> int:
-        """What the pedal charges for a chain of these effects (None = an unknown effect, charged nothing here).
-        A second NAM is charged the whole budget, like the firmware does: only one NAM can run."""
-        total, nam_seen = 0, False
+    def block_costs(self, effects) -> list:
+        """What the pedal charges for each effect of a chain (None = an unknown effect, charged nothing here).
+        A second NAM is charged the whole budget, like the firmware does: only one NAM can run. Only the first cabinet
+        runs from the pedal's fast memory, the next ones cost more."""
+        costs, nam_seen, cabinet_seen = [], False, False
         for e in effects:
-            if e is None:
-                continue
-            is_nam = e.family == 0 and e.name == "NAM"
-            total += self.cpu_budget if is_nam and nam_seen else e.cost
+            is_nam = e is not None and e.family == 0 and e.name == "NAM"
+            is_cabinet = e is not None and e.family == 4
+            costs.append(0 if e is None else self.cpu_budget if is_nam and nam_seen
+                         else self.cpu_next_cabinet if is_cabinet and cabinet_seen else e.cost)
             nam_seen |= is_nam
-        return total
+            cabinet_seen |= is_cabinet
+        return costs
+
+    def chain_cost(self, effects) -> int:
+        """What the pedal charges for a chain of these effects."""
+        return sum(self.block_costs(effects))
 
 
 @lru_cache(maxsize=1)

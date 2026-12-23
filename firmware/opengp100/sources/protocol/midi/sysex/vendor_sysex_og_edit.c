@@ -69,8 +69,11 @@ void gp100_og_edit_set_capture_reader(gp100_og_edit_capture_reader_t reader)
     s_capture_reader = reader;
 }
 
+/* Transfers take their time anyway: these buffers are in SDRAM and leave the DTCM to what every audio block reads. */
+#define TRANSFER_MEMORY __attribute__((section(".sdram_bss"), aligned(4)))
+
 /* The capture being sent. s_stage_slot 0xff = no transfer; s_job_pending: a store/erase waits for the main loop. */
-static uint8_t s_stage[GP100_CAPTURE_SLOT_BYTES] __attribute__((aligned(4)));
+static uint8_t s_stage[GP100_CAPTURE_SLOT_BYTES] TRANSFER_MEMORY;
 static uint8_t s_stage_slot = 0xffu;
 static size_t s_stage_length;
 static size_t s_stage_received;
@@ -186,7 +189,7 @@ static gp100_og_edit_result_t handle_capture(
 }
 
 /* User effect slots: the same staging as the captures, with its own buffer. */
-static uint8_t s_fx_stage[GP100_FX_SLOT_BYTES] __attribute__((aligned(4)));
+static uint8_t s_fx_stage[GP100_FX_SLOT_BYTES] TRANSFER_MEMORY;
 static uint8_t s_fx_stage_slot = 0xffu;
 static size_t s_fx_stage_length;
 static size_t s_fx_stage_received;
@@ -303,7 +306,7 @@ static gp100_og_edit_result_t handle_fx_slot(
             return done(address, GP100_OG_EDIT_REJECTED, response, capacity, length);
         }
         {
-            static gp100_fxb_recipe_t scratch;
+            static gp100_fxb_recipe_t scratch TRANSFER_MEMORY;
             recipe = &scratch;
         }
         if (gp100_fxb_parse(s_fx_stage, s_fx_stage_length, recipe) != GP100_FXB_OK) {

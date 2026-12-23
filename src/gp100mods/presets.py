@@ -86,7 +86,8 @@ def _cpu_table() -> tuple:
     per 64-frame block). Read from the table the firmware itself dumps (opengp100_params.json, written by
     tools/dump_effect_catalog.c from storage/patch_chain.c), so the two cannot drift apart."""
     data = json.loads((Path(__file__).resolve().parent / "data" / "opengp100_params.json").read_text())
-    return data["cpu_budget"], {(f["id"], a["index"]): a["cost"] for f in data["families"] for a in f["algorithms"]}
+    costs = {(f["id"], a["index"]): a["cost"] for f in data["families"] for a in f["algorithms"]}
+    return data["cpu_budget"], costs, data["cpu_next_cabinet"]
 
 
 def _cost(fam, alg):
@@ -98,11 +99,18 @@ def _cost(fam, alg):
     return costs.get((fam, alg), _NEVER_FITS)
 
 
+def _chain_cost(blocks) -> int:
+    """What the pedal charges for these blocks: only the first cabinet runs from its fast memory."""
+    cabinets = sum(b["fam"] == 4 for b in blocks)
+    extra = max(0, cabinets - 1) * (_cpu_table()[2] - _cost(4, 0))
+    return sum(_cost(b["fam"], b["alg"]) for b in blocks) + extra
+
+
 def _fits(blocks) -> bool:
     cat = catalog()
     return (len(blocks) <= MAX_BLOCKS
             and sum(cat["state_bytes"][b["fam"]] for b in blocks) <= DSP_BYTES
-            and sum(_cost(b["fam"], b["alg"]) for b in blocks) <= _cpu_table()[0])
+            and _chain_cost(blocks) <= _cpu_table()[0])
 
 
 def convert_preset(el: ET.Element) -> Preset:

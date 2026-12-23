@@ -28,6 +28,7 @@ SEND_INTERVAL_MS = 25          # knob changes are merged and sent at most this o
 STATE_MS = 1000                # how often the pedal's on/off states are read back
 POWER_MS = 1000                # how often the measured load is asked for (one point of the load graph)
 RETRY_MS = 1500                # while the pedal is not found, look again this often
+USB_LIMIT_BEFORE_0_8 = 45      # the recommended USB limit then: saved as it was, it means "recommended", not a choice
 
 
 
@@ -443,10 +444,14 @@ class EditorPage(QWidget):
         self.captures_btn.setToolTip("Load your own Neural Amp Modeler captures (.nam files) onto the pedal" if self.protocol >= CAPTURE_PROTOCOL
                                      else "Needs the newest OpenGP100 firmware (Update pedal tab)")
         self._pedal_config = hello.get("saved_limits")
+        moved = bool(self._pedal_config) and self._pedal_config[1] == USB_LIMIT_BEFORE_0_8
+        if moved:
+            standalone, _, full = self._pedal_config
+            self._pedal_config = (standalone, min(standalone, self.default_limits[1]), full)
         # A configured pedal wins over this computer. Migrate existing preferences once on an unconfigured pedal.
         ask = (self.protocol >= USB_AUDIO_PROTOCOL and not self._pedal_config
                and not app_settings().value("editor/usb_mode_asked", False, type=bool))
-        self._apply_usb_config(send=not self._pedal_config, temporary=ask)
+        self._apply_usb_config(send=not self._pedal_config or moved, temporary=ask)
         if ask and self._settings is None:                   # the Settings window shows the same choice: no card on top of it
             self._ask_usb_mode()
         self.capture_names = None
@@ -470,7 +475,8 @@ class EditorPage(QWidget):
         s = app_settings()
         top = self.default_limits[0]
         standalone = min(top, s.value("editor/limit_standalone", self.default_limits[0], type=int))
-        return standalone, min(standalone, s.value("editor/limit_usb", self.default_limits[1], type=int))
+        usb = s.value("editor/limit_usb", self.default_limits[1], type=int)
+        return standalone, min(standalone, self.default_limits[1] if usb == USB_LIMIT_BEFORE_0_8 else usb)
 
     def usb_mode(self) -> str:
         """How the pedal behaves while the computer plays audio through it: auto / fullpower (settings window)."""

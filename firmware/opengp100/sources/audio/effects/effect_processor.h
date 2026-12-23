@@ -406,7 +406,7 @@ uint32_t gp100_effect_transition_over_budget(
     const gp100_effect_slot_state_t *slots,
     size_t slot_count,
     unsigned budget,
-    unsigned (*cost)(gp100_effect_family_t family, size_t algorithm));
+    unsigned (*cost)(const gp100_effect_slot_state_t *slots, size_t index));
 
 /* Attach caller-owned state for one family. Each native block binds
  * independent state, even when several blocks use the same family. */

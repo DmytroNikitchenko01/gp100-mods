@@ -118,8 +118,6 @@ bool gp100_partitioned_convolution_initialize(
     state->impulse_spectra = impulse_spectra;
     state->input_spectra = input_spectra;
     state->partition_count = partition_count;
-    memset(input_spectra, 0,
-           required_spectra * sizeof(input_spectra[0]));
     for (index = 0u; index < fft_count / 2u; ++index) {
         float angle = -GP100_TWO_PI * (float)index / (float)fft_count;
 
@@ -145,6 +143,9 @@ bool gp100_partitioned_convolution_initialize(
             break;
         }
     }
+    /* Last: the caller may have built the impulse in this array. */
+    memset(input_spectra, 0,
+           required_spectra * sizeof(input_spectra[0]));
     state->configured = true;
     return true;
 }

@@ -854,6 +854,29 @@ def test_unconfigured_pedal_imports_previous_editor_settings(qapp):
         p.shutdown(); p.close()
 
 
+def test_the_old_recommended_usb_limit_moves_to_the_new_one(qapp):
+    """45 units were the default until 0.7.0 and got saved with it, on the pedal and in the app's settings."""
+    st = _settings()
+    st.setValue("editor/usb_mode_asked", True)
+    fake = FakeOg()
+    fake.saved_limits = (76, 45, False)
+    fake, p = _open(qapp, 9, fake)
+    try:
+        assert wait_for(lambda: fake.saved_limits == (*p.default_limits, False), qapp)
+        assert p.usb_mode() == "auto" and p.default_limits == (76, 65)
+    finally:
+        p.shutdown(); p.close()
+    st.setValue("editor/usb_mode", "auto")
+    st.setValue("editor/limit_standalone", 60)
+    st.setValue("editor/limit_usb", 45)
+    fake, p = _open(qapp, 9)
+    try:
+        assert wait_for(lambda: fake.saved_limits == (60, 60, False), qapp)
+    finally:
+        p.cat.cpu_budget, p.cat.cpu_budget_usb = p.default_limits
+        p.shutdown(); p.close()
+
+
 def test_advanced_limits(qapp):
     _settings()
     fake, p = _open(qapp, 8)

@@ -82,6 +82,7 @@ bool gp100_cabinet_load_record(gp100_cabinet_t *cabinet,
                                     size_t record_size)
 {
     float retained_level;
+    float *impulse;
     size_t tap;
 
     if (cabinet == NULL || record == NULL ||
@@ -90,16 +91,18 @@ bool gp100_cabinet_load_record(gp100_cabinet_t *cabinet,
     }
 
     retained_level = cabinet->level;
+    /* The taps are needed only until their spectra exist: build them where the input history goes. */
+    impulse = &cabinet->input_spectra[0].real;
     memcpy(cabinet->name, record, GP100_CABINET_NAME_SIZE);
     cabinet->name[GP100_CABINET_NAME_SIZE] = '\0';
     for (tap = 0u; tap < GP100_CABINET_TAP_COUNT; ++tap) {
         size_t offset = GP100_CABINET_NAME_SIZE +
                         GP100_CABINET_RESERVED_SIZE + tap * 4u;
-        cabinet->impulse[tap] =
+        impulse[tap] =
             (float)read_i32_le(&record[offset]) * GP100_CABINET_Q23_SCALE;
     }
     if (!gp100_partitioned_convolution_initialize(
-            &cabinet->convolution, cabinet->impulse,
+            &cabinet->convolution, impulse,
             GP100_CABINET_TAP_COUNT, cabinet->impulse_spectra,
             GP100_CABINET_SPECTRUM_COUNT, cabinet->input_spectra,
             GP100_CABINET_SPECTRUM_COUNT)) {

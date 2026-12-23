@@ -76,7 +76,14 @@ unsigned gp100_patch_chain_cpu(const gp100_preset_record_t *preset);
  * enough, else the heaviest) until the charge fits the budget. Returns how many were switched off. The stored preset is never changed by this, so a heavy
  * standalone preset cannot freeze the pedal when USB audio starts (and it comes back when streaming stops). */
 size_t gp100_patch_shed_slots(gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS], unsigned budget);
+/* The charge of an effect on its own. A chain with several cabinets costs more than the sum: see the next two. */
 unsigned gp100_patch_effect_cpu_cost(gp100_effect_family_t family, size_t algorithm);
+/* The slot whose cabinet gets the fast memory (DTCM has room for one): the first one, or GP100_PATCH_MAX_BLOCKS. */
+size_t gp100_patch_fast_cabinet(const gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS]);
+/* The charge of a loaded slot in its chain: every cabinet but the fast one works from SDRAM and is charged for it. */
+unsigned gp100_patch_slot_cpu_cost(const gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS], size_t index);
+/* What a chain is charged for each cabinet after the first. */
+unsigned gp100_patch_next_cabinet_cpu_cost(void);
 size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm);
 
 gp100_patch_result_t gp100_patch_insert(gp100_preset_record_t *preset,

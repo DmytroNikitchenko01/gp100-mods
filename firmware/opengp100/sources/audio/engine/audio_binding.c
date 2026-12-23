@@ -51,6 +51,9 @@ static gp100_audio_mode_t s_pendingMode;
 static bool s_patchPending;
 static bool s_presetRecallPending;
 static bool s_cabinetReloadPending;   /* a rewritten cabinet waits for GP100_AudioBindingService */
+/* The state of the chain's first cabinet, in DTCM (.bss). A cabinet reads nearly all of it in every block: from SDRAM
+ * that takes three to four times as long whenever the other blocks have used the data cache. */
+static gp100_cabinet_t s_firstCabinet __attribute__((aligned(GP100_PATCH_DSP_ALIGNMENT)));
 static gp100_effect_chain_ops_t s_effectOps;
 static gp100_global_equalizer_t s_globalEqualizer;
 static gp100_audio_master_level_t s_masterLevel;
@@ -179,6 +182,7 @@ static bool GP100_AudioBindingPrepareEffects(void)
         s_effectLayoutDirty = true;
     }
     const bool rebuild = s_effectLayoutDirty;
+    const size_t fastCabinet = gp100_patch_fast_cabinet(s_effects.slots);
     for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
     {
         const gp100_effect_slot_state_t *slot = &s_effects.slots[i];
@@ -200,15 +204,26 @@ static bool GP100_AudioBindingPrepareEffects(void)
         }
         if (rebuild)
         {
-            const size_t bytes = gp100_patch_state_bytes(slot->family, slot->algorithm_index);
-            if (bytes == 0u || bytes > GP100_PATCH_DSP_BYTES - used ||
-                !gp100_effect_processor_bind(
-                    processor, slot->family, __effect_state_start__ + used))
+            if (i == fastCabinet)
             {
-                return false;
+                if (!gp100_effect_processor_bind(processor, slot->family, &s_firstCabinet))
+                {
+                    return false;
+                }
+                memset(&s_firstCabinet, 0, sizeof(s_firstCabinet));
             }
-            memset(__effect_state_start__ + used, 0, bytes);
-            used += bytes;
+            else
+            {
+                const size_t bytes = gp100_patch_state_bytes(slot->family, slot->algorithm_index);
+                if (bytes == 0u || bytes > GP100_PATCH_DSP_BYTES - used ||
+                    !gp100_effect_processor_bind(
+                        processor, slot->family, __effect_state_start__ + used))
+                {
+                    return false;
+                }
+                memset(__effect_state_start__ + used, 0, bytes);
+                used += bytes;
+            }
             if (!gp100_effect_processor_set_asset_reader(
                     processor, GP100_AudioBindingReadAsset, NULL))
             {
@@ -1071,7 +1086,7 @@ static bool GP100_AudioBindingSyncRuntime(
          * as a shed block does. Interrupts are off, so no fade moves while this is read. */
         mask |= (uint8_t)gp100_effect_transition_over_budget(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
                                                              patch.effects.slots, GP100_PATCH_MAX_BLOCKS,
-                                                             gp100_patch_cpu_budget(), gp100_patch_effect_cpu_cost);
+                                                             gp100_patch_cpu_budget(), gp100_patch_slot_cpu_cost);
         GP100_AudioBindingPublishPatch(&patch, presetRecalled);
         /* A block switched off for the CPU limit stops at once: a fade would go on costing what it costs on. */
         gp100_effect_transition_cut_slots(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
