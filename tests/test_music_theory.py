@@ -58,7 +58,8 @@ def test_every_exercise_can_be_played_on_every_instrument(instrument):
                 continue
             for s in steps:                                       # none at all is allowed: the page says so
                 assert all(0 <= f <= 24 for _, f in s.places) and len({p[0] for p in s.places}) == len(s.places), (e.id, root)
-            assert abs(sum(s.beats for s in steps) / 4 % 1) < 1e-6, (e.id, root)
+            bars = sum(s.beats for s in steps) / 4
+            assert abs(bars - round(bars)) < 1e-6, (e.id, root)     # a float sum may end at x.999999
     assert all(e.build(GUITAR, e.root) for e in exercises.EXERCISES)
 
 

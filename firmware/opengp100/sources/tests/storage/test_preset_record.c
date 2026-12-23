@@ -196,10 +196,12 @@ static int test_crc_repair_and_addresses(const uint8_t *flash)
         address != GP100_USER_PRESET_BASE + 98u * 0x30eu) {
         return 2;
     }
-    if (gp100_preset_flash_address(99u, &address)) {
+    /* P100..P198: a stand-in address; storage/preset_store.c picks the flash place by slot. */
+    if (!gp100_preset_flash_address(99u, &address) ||
+        address != GP100_USER_PRESET_BASE + 99u * 0x30eu) {
         return 3;
     }
-    if (gp100_preset_flash_address(197u, &address)) {
+    if (!gp100_preset_flash_address(197u, &address)) {
         return 4;
     }
     if (gp100_preset_flash_address(198u, &address)) {
