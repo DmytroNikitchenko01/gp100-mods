@@ -9,7 +9,7 @@ Flash is an 8 MiB SPI NOR behind an i.MX RT1052 (Cortex-M7). Relevant layout:
 | `0x20000` | slot A: small USB/MIDI **updater** image |
 | `0x80000` | slot B: the main firmware (stock V2.1, or OpenGP100 here) |
 | `0x680000` | cabinet impulse bank (update section 2) |
-| `0x700000` | factory data (update section 3) |
+| `0x700000` | Valeton's factory presets (update section 3); with OpenGP100 the player's presets P101 to P198 |
 | `0x78B000...` | user data (presets, settings) |
 | `0x7FF000` | per-device identity record (its first 8 bytes are the "token" the bootloader checks) |
 

@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import stock_usb_update as update
 import user_backup
 import user_data_v1 as schema1
+import user_data_v2 as schema2
 
 
 class Recovery:
@@ -179,22 +180,63 @@ class StockUpdateTest(unittest.TestCase):
 
     def test_forward_upgrade_prepares_a_portable_backup_before_install(self):
         empty = b"\xff" * schema1.IMAGE_BYTES
-        with TemporaryDirectory() as directory, patch.dict(user_backup.CODECS, {2: schema1}), \
+        with TemporaryDirectory() as directory, patch.dict(user_backup.CODECS, {3: schema1}), \
              patch.object(update, "Midi"), patch.object(update, "begin_user_backup", return_value=(1, 0, b"")), \
              patch.object(update, "read_user_data", return_value=(1, empty)):
-            backup = update.prepare_migration("device", 2, Path(directory), list().append)
-            self.assertEqual(user_backup.restore_image(user_backup.open_backup(backup), 2), empty)
+            backup = update.prepare_migration("device", 3, Path(directory), list().append)
+            self.assertEqual(user_backup.restore_image(user_backup.open_backup(backup), 3), empty)
             plan = Path(directory) / "install.json"
             update.save_install_plan(plan, "package", backup)
-            self.assertEqual(update.resume_install_plan(plan, "package", 2), backup)
+            self.assertEqual(update.resume_install_plan(plan, "package", 3), backup)
             with self.assertRaisesRegex(ValueError, "same OpenGP100 update package"):
-                update.resume_install_plan(plan, "different-package", 2)
+                update.resume_install_plan(plan, "different-package", 3)
 
     def test_downgrade_is_blocked_before_recovery(self):
         with patch.object(update, "Midi"), patch.object(update, "close_user_transfer"), \
-             patch.object(update, "begin_user_backup", return_value=(2, 0, b"")):
+             patch.object(update, "begin_user_backup", return_value=(3, 0, b"")):
             with self.assertRaisesRegex(ValueError, "would downgrade"):
                 update.prepare_migration("device", 1, None, list().append)
+
+    def test_schemas_1_and_2_keep_the_data_where_it_is(self):
+        for source, target in ((1, 2), (2, 1)):
+            empty = b"\xff" * user_backup.codec_for(source).IMAGE_BYTES
+            with TemporaryDirectory() as directory, patch.object(update, "Midi"), \
+                 patch.object(update, "begin_user_backup", return_value=(source, 0, b"")), \
+                 patch.object(update, "read_user_data", return_value=(source, empty)):
+                self.assertIsNone(update.prepare_migration("device", target, Path(directory), list().append))
+                saved, = Path(directory).glob("before-migration-*")
+                self.assertEqual(user_backup.restore_image(user_backup.open_backup(saved), source), empty)
+
+    def test_schema_2_backup(self):
+        state, assets = schema1.decode_image(b"\xff" * schema1.IMAGE_BYTES)
+        record = bytearray(schema1.PRESET_PAYLOAD)
+        record[14], record[0x308:0x30a] = 1, b"OG"
+        preset = schema1.decode_preset(schema1.append_crc(record), 0)
+        state["presets"] = [{**preset, "slot": slot, "name": f"Slot {slot}"} for slot in range(99)]
+        state["preset_order"][:2] = [1, 0]
+        state["cabinets"] = [{"slot": 19, "name": "Test IR", "metadata": "00" * 16}]
+        state["amps"] = [{"slot": 4, "descriptor": {"present": True, "metadata": "11" * 32}}]
+        assets.update({"cabinets/19.q23": bytes(4096), "amps/4.model": bytes(8192)})
+        old = schema1.encode_image(state, assets)
+        # What schema 1 left on the pedal, with Valeton's presets still in the new sectors, reads the same.
+        split = 167 * update.SECTOR_BYTES
+        found = old[:split] + b"\x5a" * (50 * update.SECTOR_BYTES) + old[split:]
+        self.assertEqual(schema2.decode_image(found), (state, assets))
+        self.assertEqual(user_backup.restore_image((state, assets), 1), old)
+        image = user_backup.restore_image((state, assets), 2)
+        self.assertEqual(image, old[:split] + b"\xff" * (50 * update.SECTOR_BYTES) + old[split:])
+        for slot in range(99, 198):
+            state["presets"].append({**preset, "slot": slot, "name": f"Slot {slot}"})
+        image = user_backup.restore_image((state, assets), 2)
+        self.assertEqual(schema2.decode_image(image), (state, assets))
+        state["preset_order"] = list(reversed(range(198)))
+        image = user_backup.restore_image((state, assets), 2)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "pedal.ogpbackup"
+            update.write_user_backup(path, image, 2)
+            self.assertEqual(user_backup.open_backup(path), (state, assets))
+        with self.assertRaisesRegex(ValueError, "preset slot"):
+            user_backup.restore_image((state, assets), 1)
 
 if __name__ == "__main__":
     unittest.main()
