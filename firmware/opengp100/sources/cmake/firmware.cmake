@@ -58,6 +58,10 @@ if(GP100_AUTOSTART_AUDIO)
         PROPERTIES COMPILE_OPTIONS -Os)
 endif()
 
+# -O3 is for the code that computes sound. This one file only hands blocks to the effects, but GCC inlines its
+# per-algorithm switches into 67 KB of the 128 KB of ITCM; for size it is 19 KB.
+set_source_files_properties(audio/effects/effect_processor.c PROPERTIES COMPILE_OPTIONS -Os)
+
 function(gp100_add_firmware name boot_dcd)
     set(firmware "${name}.elf")
     set(SOURCES

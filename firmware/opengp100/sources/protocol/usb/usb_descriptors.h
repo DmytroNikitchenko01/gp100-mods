@@ -15,7 +15,9 @@ extern "C" {
 #define GP100_USB_CONFIGURATION_DESCRIPTOR_BYTES 413u
 #define GP100_USB_STRING_COUNT 7u
 
-#define GP100_USB_AUDIO_CAPTURE_ENDPOINT UINT8_C(0x82)
+/* Not the factory's 0x82. Chip erratum ERR050101: while an isochronous IN endpoint is open, a request to the same endpoint number
+ * of another device on the bus can silently disarm any of our OUT endpoints. 0x86 is a number other devices rarely use. */
+#define GP100_USB_AUDIO_CAPTURE_ENDPOINT UINT8_C(0x86)
 #define GP100_USB_AUDIO_PLAYBACK_ENDPOINT UINT8_C(0x02)
 #define GP100_USB_AUDIO_CAPTURE_FEATURE UINT8_C(0x09)
 #define GP100_USB_AUDIO_PLAYBACK_FEATURE UINT8_C(0x0c)
@@ -27,7 +29,7 @@ typedef struct gp100_usb_descriptor_view {
     size_t length;
 } gp100_usb_descriptor_view_t;
 
-/* Exact high-speed descriptors initialized by the factory scatter record. */
+/* The high-speed descriptors initialized by the factory scatter record, except for the number of the recording endpoint. */
 gp100_usb_descriptor_view_t gp100_usb_device_descriptor(void);
 gp100_usb_descriptor_view_t gp100_usb_configuration_descriptor(void);
 
