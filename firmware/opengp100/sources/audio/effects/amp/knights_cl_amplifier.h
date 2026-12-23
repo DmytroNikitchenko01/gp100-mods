@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_knights_cl_filter
 {
     float x[3], y[3];
@@ -15,7 +17,7 @@ typedef struct gp100_knights_cl_amplifier
     gp100_knights_cl_filter_t voicing[3];
     gp100_knights_cl_filter_t gain_filter;
     gp100_knights_cl_filter_t tone_filter;
-    float fir_history[40];
+    gp100_fir40_ring_t fir_history;
     float previous_nonlinear_input;
     float gain, gain_target;
     float volume, volume_target;

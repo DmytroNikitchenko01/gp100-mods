@@ -7,11 +7,14 @@ typedef struct coefficients
 } coefficients_t;
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + distance * (1.f / 1024.f);
+    return next == c ? t : next;
 }
 /* The factory curves store four decimal places. */
 static const uint16_t eq_width_curve[256] =
@@ -195,8 +198,8 @@ bool gp100_ac_pre_amplifier_process(gp100_ac_pre_amplifier_t *a,
 {
     size_t n;
     /* TONE, FREQUENCY and GAIN glide, and each sample used to take three powf, two sinf and two cosf of them. Redo
-     * those only when the values change (every sample while a knob glides, then never): the same values give the
-     * same results, so the output is unchanged. */
+     * those only when the values change, and while a knob glides only every 8 samples: the coefficients follow the
+     * glide in steps of 8 samples, and once the knobs rest they are the same as before. */
     float tone_key = NAN, frequency_key = NAN, gain_key = NAN;
     peaking_terms_t low = {0.f, 0.f, 1.f}, high = {0.f, 0.f, 1.f},
                     eq = {0.f, 0.f, 1.f};
@@ -215,13 +218,14 @@ bool gp100_ac_pre_amplifier_process(gp100_ac_pre_amplifier_t *a,
         a->frequency = glide(a->frequency, a->frequency_target);
         if (!enabled)
             continue;
-        if (!(a->tone_value == tone_key))
+        if ((n & 7u) == 0u && !(a->tone_value == tone_key))
         {
             tone_key = a->tone_value;
             low = tone_low(tone_key);
             high = tone_high(tone_key);
         }
-        if (!(a->frequency == frequency_key && a->gain == gain_key))
+        if ((n & 7u) == 0u &&
+            !(a->frequency == frequency_key && a->gain == gain_key))
         {
             frequency_key = a->frequency;
             gain_key = a->gain;

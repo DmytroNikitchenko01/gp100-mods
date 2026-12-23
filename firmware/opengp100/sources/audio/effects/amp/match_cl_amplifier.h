@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation8_internal.h"
+
 typedef struct gp100_match_cl_filter
 {
     float x[3];
@@ -19,7 +21,7 @@ typedef struct gp100_match_cl_amplifier
     gp100_match_cl_filter_t tone_filter;
     gp100_match_cl_filter_t presence_filter;
     float interpolation_history[4];
-    float reconstruction_history[40];
+    gp100_fir40_ring_t reconstruction_history;
     float gain, gain_target;
     float master, master_target;
     float presence;

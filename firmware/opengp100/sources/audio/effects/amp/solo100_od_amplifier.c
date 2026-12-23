@@ -57,11 +57,14 @@ static float curve(const uint16_t values[100], uint8_t control)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
 }
 
 static float filter(gp100_solo100_od_filter_t *state,
@@ -217,22 +220,22 @@ static float nonlinear_stage(gp100_solo100_od_amplifier_t *amplifier,
                              float input)
 {
     float point[4];
-    float step = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float output = 0.f;
     size_t i;
     point[0] = amplifier->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.f;
-    point[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
+    point[3] = point[0] + step * 3.f;
     for (i = 0u; i < 4u; ++i)
     {
-        amplifier->fir_history[i] = nonlinear(point[3u - i]);
+        point[i] = nonlinear(point[i]);
     }
+    const float *const h =
+        gp100_fir40_push_four(&amplifier->fir_history, point);
     for (i = 0u; i < 40u; ++i)
     {
-        output += amplifier->fir_history[i] * decimator_fir[i];
+        output += h[i] * decimator_fir[i];
     }
     amplifier->previous_nonlinear_input = input;
     return output;

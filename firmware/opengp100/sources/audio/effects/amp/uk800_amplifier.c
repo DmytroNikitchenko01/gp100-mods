@@ -35,11 +35,32 @@ static float curve(uint8_t value)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
+}
+
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_uk800_filter_t *state,
+                         uk800_coefficients_t coefficients, float input)
+{
+    float output = coefficients.b[0] * input;
+    size_t i;
+    for (i = 0; i < coefficients.order; ++i)
+        output += coefficients.b[i + 1] * state->x[i];
+    for (i = 0; i < coefficients.order; ++i)
+        output -= coefficients.a[i + 1] * state->y[i];
+    state->x[1] = state->x[0];
+    state->y[1] = state->y[0];
+    state->x[0] = input;
+    state->y[0] = output;
+    return output;
 }
 
 static float filter(gp100_uk800_filter_t *state,
@@ -52,10 +73,15 @@ static float filter(gp100_uk800_filter_t *state,
     for (i = 0; i < coefficients.order; ++i)
         output -= coefficients.a[i + 1] * state->y[i];
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1; --i)
+    if (coefficients.order > 2u)
     {
-        state->x[i - 1] = state->x[i - 2];
-        state->y[i - 1] = state->y[i - 2];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -157,21 +183,21 @@ static float asymmetric_shape(float input)
 static float power_stage(gp100_uk800_amplifier_t *amplifier, float input)
 {
     float phase[4];
-    float delta = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float delta = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float output = 0.f;
     size_t i;
     phase[0] = amplifier->previous_nonlinear_input;
     phase[1] = phase[0] + delta;
     phase[2] = phase[0] + delta * 2.f;
-    phase[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36 * sizeof(float));
+    phase[3] = phase[0] + delta * 3.f;
     for (i = 0; i < 4; ++i)
     {
-        amplifier->fir_history[i] = asymmetric_shape(phase[3 - i]);
+        phase[i] = asymmetric_shape(phase[i]);
     }
+    const float *const h =
+        gp100_fir40_push_four(&amplifier->fir_history, phase);
     for (i = 0; i < 40; ++i)
-        output += amplifier->fir_history[i] * fir[i];
+        output += h[i] * fir[i];
     amplifier->previous_nonlinear_input = input;
     return output * .65f;
 }
@@ -238,10 +264,15 @@ bool gp100_uk800_amplifier_process(gp100_uk800_amplifier_t *amplifier,
         if (!enabled)
             continue;
         sample = audio[frame * 2];
-        for (i = 0; i < 2; ++i)
         {
-            sample =
-                filter(&amplifier->input_filter[i], input_filters[i], sample);
+            /* The table is read through a pointer GCC cannot see through:
+             * with the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const uk800_coefficients_t *table = input_filters;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 2; ++i)
+                sample =
+                    filter_unit(&amplifier->input_filter[i], table[i], sample);
         }
         sample = filter(&amplifier->gain_filter, gain_voicing(amplifier->gain),
                         sample);

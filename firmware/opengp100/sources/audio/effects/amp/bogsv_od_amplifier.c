@@ -30,12 +30,30 @@ static float gain_curve(uint8_t raw)
 }
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + distance * (1.f / 1024.f);
+    return next == c ? t : next;
 }
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_bogsv_od_filter_t *s, coefficients_t c, float x)
+{
+    float y = c.b[0] * x;
+    size_t i;
+    for (i = 0; i < c.order; i++)
+        y += c.b[i + 1] * s->x[i] - c.a[i + 1] * s->y[i];
+    s->x[1] = s->x[0];
+    s->y[1] = s->y[0];
+    s->x[0] = x;
+    s->y[0] = y;
+    return y;
+}
+
 static float filter(gp100_bogsv_od_filter_t *s, coefficients_t c, float x)
 {
     float y = c.b[0] * x;
@@ -43,10 +61,15 @@ static float filter(gp100_bogsv_od_filter_t *s, coefficients_t c, float x)
     for (i = 0; i < c.order; i++)
         y += c.b[i + 1] * s->x[i] - c.a[i + 1] * s->y[i];
     y /= c.a[0];
-    for (i = c.order; i > 1; i--)
+    if (c.order > 2u)
     {
-        s->x[i - 1] = s->x[i - 2];
-        s->y[i - 1] = s->y[i - 2];
+        s->x[2] = s->x[1];
+        s->y[2] = s->y[1];
+    }
+    if (c.order > 1u)
+    {
+        s->x[1] = s->x[0];
+        s->y[1] = s->y[0];
     }
     s->x[0] = x;
     s->y[0] = y;
@@ -110,21 +133,27 @@ static float nonlinear_stage(gp100_bogsv_od_amplifier_t *a, float input,
 {
     float drive = level * 1.7f + 1.5f,
           normalization = fmaxf(1 / (drive * 3 + 1), .15f), point[4],
-          step = (input - a->previous_nonlinear_input) / 3, output = 0;
+          step = (input - a->previous_nonlinear_input) / 4.0f, output = 0;
+    const float *h = &a->fir_history.data[a->fir_history.position];
     size_t i;
     point[0] = a->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2;
-    point[3] = input;
-    memmove(&a->fir_history[4], a->fir_history, 36 * sizeof(float));
-    for (i = 0; i < 40; i++)
-        output += a->fir_history[i] * fir[i];
+    point[3] = point[0] + step * 3.f;
+    /* The sum runs before this sample's values are stored: it reads the
+     * previous newest four twice and not the oldest four, as the shifted
+     * history did. */
+    for (i = 0; i < 4; i++)
+        output += h[i] * fir[i];
+    for (; i < 40; i++)
+        output += h[i - 4] * fir[i];
     for (i = 0; i < 4; i++)
     {
-        float x = point[3 - i];
-        a->fir_history[i] =
+        float x = point[i];
+        point[i] =
             copysignf(.15f * (1 - expf(-drive * fabsf(x))), x) * normalization;
     }
+    gp100_fir40_push_four(&a->fir_history, point);
     a->previous_nonlinear_input = input;
     return output;
 }
@@ -199,8 +228,15 @@ bool gp100_bogsv_od_amplifier_process(gp100_bogsv_od_amplifier_t *a,
         if (!enabled)
             continue;
         x = audio[n * 2] * 1.1f;
-        for (i = 0; i < 2; i++)
-            x = filter(&a->input[i], input[i], x);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const coefficients_t *table = input;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 2; i++)
+                x = filter_unit(&a->input[i], table[i], x);
+        }
         x = filter(&a->gain_filter, gain_voicing(a->gain), x);
         x = filter(&a->notch,
                    (coefficients_t){{(1 - c) * .5f, 1 - c, (1 - c) * .5f, 0},

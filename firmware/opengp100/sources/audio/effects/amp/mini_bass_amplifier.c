@@ -14,11 +14,14 @@ static const float fir[40] = {
     .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + distance * (1.f / 1024.f);
+    return next == c ? t : next;
 }
 static float filter(gp100_mini_bass_filter_t *s, coefficients_t c, float x)
 {
@@ -110,14 +113,15 @@ static float saturate(float x)
 }
 static float nonlinear(gp100_mini_bass_amplifier_t *a, float x)
 {
-    float step = (x - a->previous) / 3.f, y = 0;
+    float step = (x - a->previous) / 4.0f, y = 0, s[4];
+    const float *h;
     size_t i;
-    memmove(&a->nonlinear_history[4], a->nonlinear_history, 36 * sizeof(float));
     for (i = 0; i < 4; i++)
-        a->nonlinear_history[3 - i] = saturate(a->previous + step * (float)i);
+        s[i] = saturate(a->previous + step * (float)i);
     a->previous = x;
+    h = gp100_fir40_push_four(&a->nonlinear_history, s);
     for (i = 40; i > 0; i--)
-        y += a->nonlinear_history[i - 1] * fir[i - 1];
+        y += h[i - 1] * fir[i - 1];
     return y;
 }
 static bool valid(uint8_t v, uint8_t b, uint8_t t)
