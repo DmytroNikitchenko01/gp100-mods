@@ -5,7 +5,7 @@ through it, so you hear the program in the pedal's headphones.
 
 ## Only listening: the pedal on the computer's headphones
 
-On Linux the app can do this by itself: **Effects > Output > This computer**. It plays what the pedal records over USB, with the effects,
+On Linux the app can do this by itself: **Sound on this computer** in the sidebar; **Delay and buffers…** below it opens the window. It plays what the pedal records over USB, with the effects,
 on the output chosen in the system's sound settings, together with everything else that plays there. Both recording sides must be
 **Effect** (Global > USB Audio, the default); with one side **Dry** the app plays the other one in both ears. The volume there and in the system's mixer change only the computer's side.
 
@@ -21,6 +21,8 @@ same: Sound settings > More sound settings > Recording > the pedal > Properties 
 
 The window shows them as a bar, every part as long as the time it takes: the pieces that come from the pedal, the app's **reserve**, the
 **system buffer** (PipeWire's *quantum*, asked every 3 seconds), and what the sound system and the output add. **Buffers** chooses:
+
+Below the bar every part says what it is, how long it is now and what a smaller or larger one does.
 
 * **Automatic:** the app asks for 64 and keeps 128 in reserve, more after a gap, and goes back by itself. If the system or another program wants
   a smaller system buffer, that one holds.

@@ -345,7 +345,7 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
                 gain = wanted
                 peak = max(peak, float(np.abs(frames).max()))
             if queued < 0 or not sink.write(frames):
-                gaps += 1
+                gaps += pace.windows >= START                         # before that nothing is heard
                 pace.gap()
                 sink.begin(pace.spare + start)
                 sink.write(frames)

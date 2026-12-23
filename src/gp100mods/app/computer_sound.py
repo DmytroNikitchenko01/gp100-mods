@@ -8,15 +8,16 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from gp100mods.editor import protocol
 from gp100mods.i18n import tr
 
 from .editor_widgets import Switch
 from .sound_buffers import BuffersView, Choice
-from .theme import C
+from .theme import C, keyboard_focus
 from .widgets import Card, NoWheelSlider, app_settings, label
+from .volume import PEDAL_MS
 from .workers import tr_foreign
 
 VOLUME = "editor/computer_volume"
@@ -38,6 +39,7 @@ class ComputerSound(QObject):
         super().__init__(parent)
         self.command = command or self._command()
         self.process, self.state, self.error, self.sides = None, {}, "", "both"
+        self._delays = []                                    # of the last three seconds: it moves a little all the time
         self.all_dry = False                                 # the pedal records the guitar without its effects on both sides
         self._room = tempfile.TemporaryDirectory(prefix="gp100-", ignore_cleanup_errors=True)
         self.tap = str(Path(self._room.name) / "tap")        # here the process hands on what it records (audio.SharedRecorder)
@@ -52,13 +54,17 @@ class ComputerSound(QObject):
     def on(self) -> bool:
         return self.process is not None
 
+    def delay(self) -> int | None:
+        """Milliseconds this computer adds: the one number every place in the app shows. None = not known yet."""
+        return round(sum(self._delays) / len(self._delays)) if self.on and self._delays else None
+
     def gain(self) -> float:
         return round((self.volume / 100) ** 2, 4)            # an ear hears equal steps rather this way
 
     def start(self):
         if self.on:
             return
-        self.state, self.error = {}, ""
+        self.state, self.error, self._delays = {}, "", []
         self.starting.emit()
         p = self.process = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
@@ -122,6 +128,8 @@ class ComputerSound(QObject):
                 self.error = tr_foreign(line["error"], FROM_LISTEN)
             else:
                 self.state = line
+                if "delay_ms" in line:
+                    self._delays = [*self._delays, line["delay_ms"]][-6:]
             self.changed.emit()
 
     def _ended(self, p):
@@ -169,6 +177,7 @@ class ComputerCard(Card):
         self.body.addLayout(row)
         self.buffers = BuffersView(sound)
         self.body.addWidget(self.buffers)
+        self.buffers.setVisible(sound.POSSIBLE)
         self.setEnabled(sound.POSSIBLE)
         sound.changed.connect(self.show_state)
         self.show_state()
@@ -183,9 +192,37 @@ class ComputerCard(Card):
             text = s.error
         elif not s.on:
             text = self.WHAT
-        elif not s.state:
+        elif s.delay() is None:
             text = tr("Starting…")
         else:
-            text = tr("Plays, about {ms} ms behind the pedal.", ms=round(s.state["delay_ms"]))
+            text = tr("From the string to the sound about {all} ms: pedal {pedal} + computer {here}.", all=PEDAL_MS + s.delay(), pedal=PEDAL_MS,
+                      here=s.delay())
         self.text.setText(text)
         self.text.setStyleSheet(f"color:{C['danger']}" if bad else "")
+
+
+class ComputerSoundDialog(QDialog):
+    """The window for how this computer plays the guitar. The pedal's own output settings are another one: outputs_dialog."""
+
+    def __init__(self, sound: ComputerSound, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Sound on this computer"))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 16, 20, 16)
+        lay.setSpacing(12)
+        lay.addWidget(label(tr("How the guitar gets to this computer's headphones, and how long it takes. Nothing here changes the pedal or its jacks."),
+                            role="small"))
+        self.card = ComputerCard(sound)
+        lay.addWidget(self.card)
+        foot = QHBoxLayout()
+        foot.addWidget(label(tr("Wireless headphones add their own delay, which no program can see."), role="small"), 1)
+        self.close_btn = QPushButton(tr("Close"))
+        self.close_btn.clicked.connect(self.accept)
+        foot.addWidget(self.close_btn)
+        lay.addLayout(foot)
+        for b in self.findChildren(QPushButton):
+            b.setAutoDefault(False)
+        keyboard_focus(self)
+        width = max(800, self.sizeHint().width())            # the texts wrap, so the height a window needs follows from its width
+        self.setMinimumSize(width, lay.heightForWidth(width))
+        self.finished.connect(lambda _: self.card.buffers.watch.close())

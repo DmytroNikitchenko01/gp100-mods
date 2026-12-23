@@ -179,7 +179,7 @@ def test_switch_volume_and_stop(sound, qapp):                                   
     card = ComputerCard(sound)
     assert not sound.on and "with its effects" in card.text.text()
     card.switch.click()
-    assert wait_for(lambda: "about 9 ms" in card.text.text(), qapp) and sound.on and sound.state["peak"] == 1.0
+    assert wait_for(lambda: "computer 9" in card.text.text(), qapp) and sound.on and sound.state["peak"] == 1.0
     card.slider.setValue(50)
     assert wait_for(lambda: sound.state["peak"] == 0.25, qapp)        # half way is a quarter: how an ear hears it
     process = sound.process
@@ -204,7 +204,7 @@ def test_the_buffers_are_shown_and_can_be_chosen(sound, qapp):                  
     from gp100mods.app import sound_buffers as B
     assert B.read_graph(PW_TOP) == (32, 48000) and B.read_graph(PW_TOP.replace("gp100-listen", "other")) is None and B.read_graph("") is None
     view = ComputerCard(sound).buffers
-    assert sound.buffers.mode == B.AUTO and not view.buffer.isEnabled() and view.reserve.currentData() == L.SPARE
+    assert sound.buffers.mode == B.AUTO and view.hand.isHidden() and "app chooses" in view.means.text()
     sound.start()
     first = sound.process
     assert "--buffer" not in first.arguments() and "--shortest" not in first.arguments()
@@ -213,21 +213,37 @@ def test_the_buffers_are_shown_and_can_be_chosen(sound, qapp):                  
         box.setCurrentIndex(box.findData(value))
         box.activated.emit(box.currentIndex())
     choose(view.mode, B.SHORTEST)                                     # it plays on, now with the other buffers
-    assert sound.on and sound.process is not first and "--shortest" in sound.process.arguments() and view.reserve.currentData() == L.SHORTEST[1]
+    assert sound.on and sound.process is not first and "--shortest" in sound.process.arguments() and view.hand.isHidden()
     choose(view.mode, B.BY_HAND)
     choose(view.buffer, 32)
     choose(view.reserve, 96)
-    assert sound.process.arguments()[-4:] == ["--buffer", "32", "--reserve", "96"] and view.buffer.isEnabled()
+    assert sound.process.arguments()[-4:] == ["--buffer", "32", "--reserve", "96"] and not view.hand.isHidden()
     assert ComputerSound().buffers.frames() == (32, 96)               # remembered
     sound.state = {"delay_ms": 8.0, "gaps": 2, "block": 32, "spare": 128, "least": 96}
     view._graph_seen((32, 48000))
     assert [round(ms, 1) for _, ms, _ in view.bar.parts] == [0.7, 2.9, 0.7, 3.7] and abs(sum(ms for _, ms, _ in view.bar.parts) - 8.0) < 1e-6
-    assert "<b>128</b>" in view.text.text() and "grew from 96" in view.text.text() and "instead of" not in view.text.text()
+    assert "128 samples" in view.kept.head.text() and "2.9 ms" in view.kept.head.text() and "32 samples" in view.system.head.text()
+    assert "Clicks since it was switched on: 2" in view.text.text() and "larger for a while" in view.text.text()
+    assert "another program" not in view.text.text()
     view._graph_seen((1024, 48000))
-    assert "uses 1024 instead of 32" in view.text.text()
+    assert "another program" in view.text.text() and "1024 samples" in view.system.head.text()
     choose(view.mode, B.AUTO)
     sound.stop()
     assert not view.bar.parts
+
+
+def test_the_window_is_apart_from_the_pedals_outputs(sound, monkeypatch):                           # noqa: F811
+    from types import SimpleNamespace
+
+    from gp100mods.app import computer_sound, outputs_dialog
+    from gp100mods.app.volume import VolumePanel
+    assert not hasattr(outputs_dialog, "ComputerCard")
+    opened = []
+    monkeypatch.setattr(computer_sound.ComputerSoundDialog, "exec", lambda d: opened.append(d))
+    signal = SimpleNamespace(connect=lambda f: None)
+    panel = VolumePanel(SimpleNamespace(computer=sound, percent=lambda: 40, set_volume=lambda v: None, volumeChanged=signal))
+    panel.more.click()
+    assert opened[0].card.sound is sound and not opened[0].card.buffers.isHidden()
 
 
 def test_a_reserve_chosen_by_hand_stays():

@@ -145,8 +145,37 @@ class BufferBar(QWidget):
             x += width
 
 
+class Part(QWidget):
+    """One line below the bar: color, name, how much it is now, and in plain words what it does."""
+
+    def __init__(self, name: str, what: str, color: str):
+        super().__init__()
+        self.name, self.color = name, color
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        self.head = label("", role="small", wrap=False)
+        self.head.setTextFormat(Qt.RichText)
+        self.head.setFixedWidth(270)
+        row.addWidget(self.head, 0, Qt.AlignTop)
+        self.what = label(what, role="small")
+        row.addWidget(self.what, 1)
+        self.show_now()
+
+    def show_now(self, ms: float | None = None, frames: int | None = None):
+        now = "" if ms is None else f": <b>{ms:.1f} " + tr("ms") + "</b>"
+        if frames is not None:
+            now += " · " + tr("{n} samples", n=frames)
+        self.head.setText(f'<span style="color:{C[self.color]}">■</span> {self.name}{now}')
+
+
 class BuffersView(QWidget):
-    """The choice, and below it what the buffers are at the moment. `sound` is the ComputerSound."""
+    """The choice, what it means, and what the buffers are at the moment. `sound` is the ComputerSound."""
+    MEANS = {
+        AUTO: tr("The app chooses. After a click it keeps more in reserve, and goes back by itself when the computer is calm. Right for most."),
+        SHORTEST: tr("About 3 ms less than automatic. When the computer is busy you may hear clicks: then choose Automatic."),
+        BY_HAND: tr("What you choose stays. Clicks in the guitar: a larger reserve. Clicks in other programs: a larger system buffer."),
+    }
 
     def __init__(self, sound, watch: GraphWatch | None = None):
         super().__init__()
@@ -162,27 +191,42 @@ class BuffersView(QWidget):
         for name, mode in ((tr("Automatic"), AUTO), (tr("Shortest delay"), SHORTEST), (tr("By hand"), BY_HAND)):
             self.mode.addItem(name, mode)
         self.mode.setAccessibleName(tr("Buffers"))
-        self.mode.setToolTip(tr("Automatic: short, and the reserve grows after a gap and goes back by itself. Shortest delay: about 3 ms less, may "
-                                "crackle on a busy computer. By hand: what you choose stays"))
         self.buffer, self.reserve = NoWheelComboBox(), NoWheelComboBox()
         for box, sizes in ((self.buffer, listen.BUFFERS), (self.reserve, listen.RESERVES)):
             for n in sizes:
                 box.addItem(f"{n}  ·  {self._ms(n):.1f} " + tr("ms"), n)
         self.buffer.setAccessibleName(tr("System buffer"))
-        self.buffer.setToolTip(tr("How much sound the computer's sound system (PipeWire) works on at a time. By hand it holds for all programs "
-                                  "while the guitar plays here. Too small: other programs crackle"))
         self.reserve.setAccessibleName(tr("Reserve"))
-        self.reserve.setToolTip(tr("Sound the app keeps ready for moments when the computer is late. Too small: the guitar crackles"))
-        for name, box in ((tr("Buffers"), self.mode), (tr("System buffer"), self.buffer), (tr("Reserve"), self.reserve)):
-            row.addWidget(label(name, role="small", wrap=False))
-            row.addWidget(box)
+        row.addWidget(label(tr("Buffers"), role="small", wrap=False))
+        row.addWidget(self.mode)
+        self.hand = QWidget()                                # the numbers to choose are there only when they count
+        inner = QHBoxLayout(self.hand)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(8)
+        for name, box in ((tr("Reserve"), self.reserve), (tr("System buffer"), self.buffer)):
+            inner.addWidget(label(name, role="small", wrap=False))
+            inner.addWidget(box)
+        keep = self.hand.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        self.hand.setSizePolicy(keep)
+        row.addWidget(self.hand)
         row.addStretch(1)
         lay.addLayout(row)
+        self.means = label("", role="small")
+        lay.addWidget(self.means)
         self.bar = BufferBar()
         lay.addWidget(self.bar)
+        self.pieces = Part(tr("Pieces from the pedal"), tr("The pedal sends the sound in small pieces, and the app waits for each one."), "ok")
+        self.kept = Part(tr("Reserve"), tr("Sound kept ready for moments when the computer is late. Smaller: less delay, but clicks. Larger: no clicks, "
+                                           "but the guitar comes later."), "accent")
+        self.system = Part(tr("System buffer"), tr("How much sound the computer works on at a time, for all programs. Smaller: less delay, but more work "
+                                                   "for the processor."), "warn")
+        self.rest = Part(tr("Sound system and output"), tr("What the computer's sound system and the headphones' driver add. The app cannot change it."),
+                         "muted")
+        for part in (self.pieces, self.kept, self.system, self.rest):
+            lay.addWidget(part)
         self.text = label("", role="small")
-        self.text.setTextFormat(Qt.RichText)
-        self.text.setMinimumHeight(3 * self.text.fontMetrics().lineSpacing() + 4)       # the window does not jump when the text gets longer
+        self.text.setMinimumHeight(2 * self.text.fontMetrics().lineSpacing() + 4)       # the window does not jump when the text gets longer
         lay.addWidget(self.text)
         self.mode.activated.connect(lambda _: self._chosen())
         self.buffer.activated.connect(lambda _: self._chosen())
@@ -198,9 +242,10 @@ class BuffersView(QWidget):
     def _show_choice(self):
         choice = self.sound.buffers
         self.mode.setCurrentIndex(self.mode.findData(choice.mode))
-        for box, n in zip((self.buffer, self.reserve), choice.frames()):
+        for box, n in zip((self.buffer, self.reserve), choice.by_hand):
             box.setCurrentIndex(box.findData(n))
-            box.setEnabled(choice.mode == BY_HAND)
+        self.hand.setVisible(choice.mode == BY_HAND)
+        self.means.setText(self.MEANS[choice.mode])
 
     def _chosen(self):
         choice = self.sound.buffers
@@ -232,23 +277,24 @@ class BuffersView(QWidget):
             self.graph = None
         if "spare" not in s:
             self.bar.show_parts([])
-            self.text.setText(tr("Switch the sound on to see the buffers as they are."))
+            for part in (self.pieces, self.kept, self.system, self.rest):
+                part.show_now()
+            self.text.setText(tr("Switch the sound on to see how long each part takes right now."))
             return
-        block, spare, least = s.get("block", listen.BLOCK), s["spare"], s.get("least", s["spare"])
-        parts = [(tr("Pieces from the pedal"), block, listen.RATE, C["ok"]), (tr("Reserve"), spare, listen.RATE, C["accent"])]
+        spare, least = s["spare"], s.get("least", s["spare"])
+        now = [(self.pieces, self._ms(s.get("block", listen.BLOCK)), s.get("block", listen.BLOCK)), (self.kept, self._ms(spare), spare)]
         if self.graph:
-            parts.append((tr("System buffer"), *self.graph, C["warn"]))
-        shown = [(name, self._ms(n, rate), color) for name, n, rate, color in parts]
-        rest = s["delay_ms"] - sum(ms for _, ms, _ in shown)
-        texts = [f'<span style="color:{color}">■</span> {name}: <b>{n}</b>' for name, n, _, color in parts]
-        if rest > 0.05:
-            shown.append((tr("Sound system and output"), rest, C["muted"]))
-            texts.append(f'<span style="color:{C["muted"]}">■</span> ' + tr("Sound system and output: {ms} ms", ms=f"{rest:.1f}"))
-        self.bar.show_parts(shown)
-        notes = [tr("Gaps since it was switched on: {n}", n=s.get("gaps", 0))]
+            now.append((self.system, self._ms(*self.graph), self.graph[0]))
+        else:
+            self.system.show_now()
+        now.append((self.rest, max(0.0, s["delay_ms"] - sum(ms for _, ms, _ in now)), None))
+        for part, ms, frames in now:
+            part.show_now(ms, frames)
+        self.bar.show_parts([(part.name, ms, C[part.color]) for part, ms, _ in now if ms > 0.05])
+        gaps = s.get("gaps", 0)
+        notes = [tr("No clicks since it was switched on.") if not gaps else tr("Clicks since it was switched on: {n}.", n=gaps)]
         if spare > least:
-            notes.append(tr("The reserve grew from {least} after a gap and goes back by itself", least=least))
-        asked = self.sound.buffers.frames()[0]
-        if self.graph and abs(self._ms(*self.graph) - self._ms(asked)) > 0.35 * self._ms(asked):
-            notes.append(tr("The system uses {n} instead of {asked}: its own settings or another program decide", n=self.graph[0], asked=asked))
-        self.text.setText("&nbsp;&nbsp; ".join(texts) + "<br>" + ". ".join(notes))
+            notes.append(tr("The reserve is larger for a while because of a click, and goes back by itself."))
+        if self.graph and self.sound.buffers.mode == BY_HAND and self.graph[0] != self.sound.buffers.by_hand[0]:
+            notes.append(tr("The system does not use the buffer you chose: another program decides."))
+        self.text.setText(" ".join(notes))

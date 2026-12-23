@@ -115,7 +115,7 @@ class EditorPage(QWidget):
         self._pedal_config = None
         self.usb_off_ids = set()             # ids of the blocks the pedal has switched off because USB audio streams
 
-        self.computer = ComputerSound(self)  # plays the pedal's sound on this computer when the Output window says so
+        self.computer = ComputerSound(self)  # plays the pedal's sound on this computer when the sidebar says so
 
         theme.changed.signal.connect(self._fill_presets)
 
