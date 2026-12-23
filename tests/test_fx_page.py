@@ -691,6 +691,9 @@ def test_ask_an_ai_ideas_chatbots_and_paste_and_load(page, monkeypatch):
     w = page.ask_window
     next(b for b in w.findChildren(QPushButton) if b.text() == "Lo-fi echo").click()
     assert "tape echo" in w.what.text()
+    w.what.setText("a warm tape echo of my own")
+    QTest.keyClick(w.what, Qt.Key_Return)                      # Enter keeps the typed text (it used to press the first idea)
+    assert w.what.text() == "a warm tape echo of my own" and w.isVisible()
     w.bot_buttons["Claude"].click()
     assert opened == ["https://claude.ai/new"] and "tape echo" in QApplication.clipboard().text() and w.copied.isVisible()
     w.paste_btn.click()                                        # our own prompt is still on the clipboard: not an answer

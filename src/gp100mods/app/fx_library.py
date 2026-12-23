@@ -350,6 +350,8 @@ class AskAiWindow(QDialog):
         row.addWidget(self.copy_err)
         self.error_card.body.addLayout(row)
         lay.addWidget(self.error_card)
+        for b in self.findChildren(QPushButton):         # Enter in the text field must not press a button (it picked the first idea)
+            b.setAutoDefault(False)
         self._result, self._copied_prompt = None, None
         self._show_errors(False)
 
