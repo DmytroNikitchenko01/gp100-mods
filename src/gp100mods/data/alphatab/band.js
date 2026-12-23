@@ -79,18 +79,22 @@
     }
     const GATE = Math.exp(-1 / (.012 * RATE));
 
+    /* A slapped bass is clean: a round low end that begins with a thump, a hole in the middle, and the click of the string on the frets, which
+       dies away. Through the driven middle of the other basses its low notes buzz like an organ, as loud at the end as at the beginning. */
     class BassAmp {
-        constructor() {
-            this.low = [new Filter('high', 36), new Filter('low', 190, .6), new Filter('peak', 70, .9, 3)];
-            this.front = [new Filter('high', 250), new Filter('shelf', 1200, .7, 16)];
-            this.speaker = [new Filter('high', 260), new Filter('low', 6500, .6), new Filter('peak', 2200, .7, 7)];
-            this.level = .1;
+        constructor(slap) {
+            this.low = [new Filter('high', slap ? 30 : 36), new Filter('low', slap ? 170 : 190, .6), new Filter('peak', 70, .9, 3)];
+            this.front = slap ? [new Filter('high', 500), new Filter('shelf', 2000, .7, 16)] : [new Filter('high', 250), new Filter('shelf', 1200, .7, 16)];
+            this.speaker = slap ? [new Filter('high', 500), new Filter('low', 7500, .6), new Filter('peak', 3000, .8, 8)] :
+                [new Filter('high', 260), new Filter('low', 6500, .6), new Filter('peak', 2200, .7, 7)];
+            this.level = .1; this.attack = slap ? .0006 : .004;
+            this.drive = slap ? 5 : 30; this.click = slap ? 1.4 : .5; this.deep = slap ? .46 : .62;
         }
         run(buffer, n) {
             for (let i = 0; i < n; i++) {
                 const x = buffer[i], a = Math.abs(x);
-                this.level += (a - this.level) * (a > this.level ? .004 : .0002);          // the low end stands still, as in every metal mix
-                buffer[i] = Math.tanh(chain(this.low, x) * .5 / (this.level + .05)) * .62 + chain(this.speaker, Math.tanh(chain(this.front, x) * 30)) * .5;
+                this.level += (a - this.level) * (a > this.level ? this.attack : .0002);          // the low end stands still, as in every metal mix
+                buffer[i] = Math.tanh(chain(this.low, x) * .5 / (this.level + .05)) * this.deep + chain(this.speaker, Math.tanh(chain(this.front, x) * this.drive)) * this.click;
             }
         }
     }
@@ -197,7 +201,7 @@
             const second = (channel >> 1) % 2, drive = program === OVER ? 16 : 46;          // alphaTab gives every track two channels in a row
             this.parts.set(channel, { channel, kind, program, mix: 1, next: second * 2 + (channel & 1), force: new Map(), muted: new Set(),
                 dry: [new Float32Array(MOST), new Float32Array(MOST)],
-                amps: kind === 'guitar' ? [new GuitarAmp(drive, second ? .6 : -1), new GuitarAmp(drive, second ? -.4 : 1)] : kind === 'bass' ? [new BassAmp()] : [],
+                amps: kind === 'guitar' ? [new GuitarAmp(drive, second ? .6 : -1), new GuitarAmp(drive, second ? -.4 : 1)] : kind === 'bass' ? [new BassAmp(program === 36 || program === 37)] : [],
                 late: kind === 'guitar' ? [new Late(second ? 5 : 0), new Late(second ? 13 : 9)] : [] });
         }
         patch() {
