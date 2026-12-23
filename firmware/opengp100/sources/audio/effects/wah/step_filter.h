@@ -9,7 +9,7 @@
 
 typedef struct gp100_step_filter {
     float steps[4];
-    float phase_counter;
+    float phase;                    /* position in the four-step cycle, 0..1 */
     float target_cycle_increment;
     float current_cycle_increment;
     float selected_step;

@@ -30,27 +30,13 @@ void gp100_stereo_biquad_reset(gp100_stereo_biquad_t *filter)
     }
 }
 
-static float process_channel(
-    gp100_biquad_channel_state_t *state,
-    const gp100_biquad_coefficients_t *coefficients,
-    float input)
-{
-    float output =
-        (input * coefficients->b0 +
-         state->x1 * coefficients->b1 +
-         state->x2 * coefficients->b2 -
-         state->y1 * coefficients->a1 -
-         state->y2 * coefficients->a2) /
-        coefficients->a0;
-
-    state->x2 = state->x1;
-    state->x1 = input;
-    state->y2 = state->y1;
-    state->y1 = output;
-    return output;
-}
-
-bool gp100_stereo_biquad_process(
+/* Coefficients and both histories live in locals for the whole block: the
+ * stores to the audio buffer may alias the structures, so through pointers
+ * GCC reloaded all ten every sample. Both channels advance in one pass, so
+ * their recursions overlap. Same expression, same order, per sample.
+ * noinline, noclone: the pre/post wrappers and Global EQ share one copy in
+ * ITCM. */
+__attribute__((noinline, noclone)) bool gp100_stereo_biquad_process(
     gp100_stereo_biquad_t *filter,
     const gp100_biquad_coefficients_t *coefficients,
     float *interleaved_stereo,
@@ -64,16 +50,68 @@ bool gp100_stereo_biquad_process(
         coefficients->a0 == 0.0f) {
         return false;
     }
-    for (frame = 0u; frame < frame_count; ++frame) {
-        size_t sample = frame * 2u;
+    const float b0 = coefficients->b0;
+    const float b1 = coefficients->b1;
+    const float b2 = coefficients->b2;
+    const float a0 = coefficients->a0;
+    const float a1 = coefficients->a1;
+    const float a2 = coefficients->a2;
+    gp100_biquad_channel_state_t left = filter->channel[0];
+    gp100_biquad_channel_state_t right = filter->channel[1];
 
-        interleaved_stereo[sample] = process_channel(
-            &filter->channel[0], coefficients,
-            interleaved_stereo[sample]);
-        interleaved_stereo[sample + 1u] = process_channel(
-            &filter->channel[1], coefficients,
-            interleaved_stereo[sample + 1u]);
+    if (a0 == 1.0f) {
+        /* Normalized coefficients (Global EQ): x / 1.0f == x, so this is
+         * the loop below, bit for bit, without its two divisions. */
+        for (frame = 0u; frame < frame_count; ++frame) {
+            const size_t sample = frame * 2u;
+            const float input_left = interleaved_stereo[sample];
+            const float input_right = interleaved_stereo[sample + 1u];
+            const float output_left =
+                input_left * b0 + left.x1 * b1 + left.x2 * b2 -
+                left.y1 * a1 - left.y2 * a2;
+            const float output_right =
+                input_right * b0 + right.x1 * b1 + right.x2 * b2 -
+                right.y1 * a1 - right.y2 * a2;
+
+            left.x2 = left.x1;
+            left.x1 = input_left;
+            left.y2 = left.y1;
+            left.y1 = output_left;
+            right.x2 = right.x1;
+            right.x1 = input_right;
+            right.y2 = right.y1;
+            right.y1 = output_right;
+            interleaved_stereo[sample] = output_left;
+            interleaved_stereo[sample + 1u] = output_right;
+        }
+    } else {
+        for (frame = 0u; frame < frame_count; ++frame) {
+            const size_t sample = frame * 2u;
+            const float input_left = interleaved_stereo[sample];
+            const float input_right = interleaved_stereo[sample + 1u];
+            const float output_left =
+                (input_left * b0 + left.x1 * b1 + left.x2 * b2 -
+                 left.y1 * a1 - left.y2 * a2) /
+                a0;
+            const float output_right =
+                (input_right * b0 + right.x1 * b1 + right.x2 * b2 -
+                 right.y1 * a1 - right.y2 * a2) /
+                a0;
+
+            left.x2 = left.x1;
+            left.x1 = input_left;
+            left.y2 = left.y1;
+            left.y1 = output_left;
+            right.x2 = right.x1;
+            right.x1 = input_right;
+            right.y2 = right.y1;
+            right.y1 = output_right;
+            interleaved_stereo[sample] = output_left;
+            interleaved_stereo[sample + 1u] = output_right;
+        }
     }
+    filter->channel[0] = left;
+    filter->channel[1] = right;
     return true;
 }
 
@@ -96,6 +134,51 @@ bool gp100_audio_boundaries_process_pre(
             &boundaries->pre_chain,
             &GP100_PRE_CHAIN_BIQUAD_COEFFICIENTS,
             interleaved_stereo, frame_count);
+}
+
+/* The binding feeds the pre filter the guitar's left ADC channel on both
+ * sides, and two equal inputs give two equal outputs and histories. So one
+ * recursion is enough: it reads the left channel, writes both and leaves the
+ * right history equal to the left. The pre coefficients have a0 == 1 and
+ * x / 1.0f == x, so the division is left out. Bit for bit the result of
+ * gp100_audio_boundaries_process_pre() on the same input. */
+bool gp100_audio_boundaries_process_pre_dual_mono(
+    gp100_audio_boundaries_t *boundaries,
+    float *interleaved_stereo,
+    size_t frame_count)
+{
+    const gp100_biquad_coefficients_t *coefficients =
+        &GP100_PRE_CHAIN_BIQUAD_COEFFICIENTS;
+    const float b0 = coefficients->b0;
+    const float b1 = coefficients->b1;
+    const float b2 = coefficients->b2;
+    const float a1 = coefficients->a1;
+    const float a2 = coefficients->a2;
+    gp100_biquad_channel_state_t state;
+    size_t frame;
+
+    if (boundaries == NULL ||
+        (frame_count != 0u && interleaved_stereo == NULL) ||
+        frame_count > SIZE_MAX / 2u) {
+        return false;
+    }
+    state = boundaries->pre_chain.channel[0];
+    for (frame = 0u; frame < frame_count; ++frame) {
+        const float input = interleaved_stereo[frame * 2u];
+        const float output =
+            input * b0 + state.x1 * b1 + state.x2 * b2 -
+            state.y1 * a1 - state.y2 * a2;
+
+        state.x2 = state.x1;
+        state.x1 = input;
+        state.y2 = state.y1;
+        state.y1 = output;
+        interleaved_stereo[frame * 2u] = output;
+        interleaved_stereo[frame * 2u + 1u] = output;
+    }
+    boundaries->pre_chain.channel[0] = state;
+    boundaries->pre_chain.channel[1] = state;
+    return true;
 }
 
 bool gp100_audio_boundaries_process_post(

@@ -59,6 +59,13 @@ bool gp100_audio_boundaries_process_pre(
     float *interleaved_stereo,
     size_t frame_count);
 
+/* The same as gp100_audio_boundaries_process_pre() for a dual-mono input
+ * (both channels equal): filters the left channel and writes it to both. */
+bool gp100_audio_boundaries_process_pre_dual_mono(
+    gp100_audio_boundaries_t *boundaries,
+    float *interleaved_stereo,
+    size_t frame_count);
+
 bool gp100_audio_boundaries_process_post(
     gp100_audio_boundaries_t *boundaries,
     float *interleaved_stereo,

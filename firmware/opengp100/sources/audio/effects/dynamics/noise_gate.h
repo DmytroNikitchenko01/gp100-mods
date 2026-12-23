@@ -41,8 +41,9 @@ bool gp100_noise_gate_reset(
 
 /*
  * Processes interleaved stereo frames in place. The factory detector is the
- * right channel of detector_interleaved; the gated left input is copied to
- * both output channels. A false enabled value leaves audio and state intact.
+ * right channel of detector_interleaved; one gain is applied to both
+ * channels, so a dual-mono input gives the factory's gated left channel on
+ * both. A false enabled value leaves audio and state intact.
  */
 bool gp100_noise_gate_process(
     gp100_noise_gate_t *gate,

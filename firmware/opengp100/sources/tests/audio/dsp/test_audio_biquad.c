@@ -171,6 +171,43 @@ static int test_factory_boundary_pair(void)
     return 0;
 }
 
+static int test_pre_dual_mono_matches_stereo(void)
+{
+    gp100_audio_boundaries_t stereo;
+    gp100_audio_boundaries_t dual_mono;
+    float expected[128];
+    float actual[128];
+    uint32_t seed = 1u;
+    size_t block;
+    size_t sample;
+
+    gp100_audio_boundaries_reset(&stereo);
+    gp100_audio_boundaries_reset(&dual_mono);
+    for (block = 0u; block < 20u; ++block) {
+        for (sample = 0u; sample < 128u; sample += 2u) {
+            seed = seed * 1664525u + 1013904223u;
+            expected[sample] = (float)(int32_t)seed / 2147483648.0f;
+            expected[sample + 1u] = expected[sample];
+        }
+        memcpy(actual, expected, sizeof(actual));
+        if (!gp100_audio_boundaries_process_pre(&stereo, expected, 64u) ||
+            !gp100_audio_boundaries_process_pre_dual_mono(
+                &dual_mono, actual, 64u) ||
+            memcmp(actual, expected, sizeof(actual)) != 0 ||
+            memcmp(&dual_mono.pre_chain, &stereo.pre_chain,
+                   sizeof(stereo.pre_chain)) != 0) {
+            return 1;
+        }
+    }
+    if (gp100_audio_boundaries_process_pre_dual_mono(NULL, actual, 1u) ||
+        gp100_audio_boundaries_process_pre_dual_mono(&dual_mono, NULL, 1u) ||
+        !gp100_audio_boundaries_process_pre_dual_mono(
+            &dual_mono, NULL, 0u)) {
+        return 2;
+    }
+    return 0;
+}
+
 int main(void)
 {
     int result = test_factory_coefficients();
@@ -197,6 +234,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "factory-boundary-pair test failed: %d\n", result);
         return 40 + result;
+    }
+    result = test_pre_dual_mono_matches_stereo();
+    if (result != 0) {
+        fprintf(stderr, "pre dual-mono test failed: %d\n", result);
+        return 50 + result;
     }
     return 0;
 }

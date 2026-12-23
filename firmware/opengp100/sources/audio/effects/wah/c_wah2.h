@@ -23,6 +23,10 @@ typedef struct gp100_c_wah2 {
     unsigned ramp_frames;
     bool coefficients_dirty;
     float pedal;            /* last applied Range */
+    float gain;             /* output gain (VOL) at the end of the last block, gliding to gain_target */
+    float gain_target;
+    float gain_rate;        /* per frame */
+    bool gain_set;
     float k;                /* bilinear constant, prewarped at 3428 Hz */
     /* Lanes: 0 = 1st-order high-pass, 2 = fixed 3.43 kHz band-pass, 3 = sweeping band-pass. Lane 1 is unused. */
     float in[4], in1[4], in2[4];

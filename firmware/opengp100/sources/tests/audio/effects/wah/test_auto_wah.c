@@ -11,10 +11,13 @@ static int close_enough(float actual, float expected, float tolerance)
 
 static int test_unsynced_rate_and_impulse(void)
 {
+    /* Rate is in Hz: the triangle LFO's phase runs up and back, 2 * rate / 44100 per sample. */
     static const float expected_steps[3] = {
-        0.00000226759994f, 0.0000299924120f, 0.000224088551f
+        0.00000453514739f, 0.0000226757370f, 0.000453514739f
     };
-    static const uint8_t rates[3] = {0u, 50u, 99u};
+    static const float rates[3] = {0.1f, 0.5f, 10.0f};
+    /* the first output of an impulse: the sweep has moved one step at the rate */
+    static const float expected_outputs[3] = {0.0112777008f, 0.01127847f, 0.0112967659f};
     size_t index;
 
     for (index = 0u; index < 3u; ++index) {
@@ -28,10 +31,9 @@ static int test_unsynced_rate_and_impulse(void)
                 500u, audio, 1u, true) ||
             !close_enough(wah.target_phase_step,
                           expected_steps[index], 0.0000000002f) ||
-            !close_enough(wah.current_phase_step,
-                          expected_steps[index] * 0.0002267600066f,
-                          0.00000000001f) ||
-            !close_enough(audio[0], 0.01127751f, 0.00000003f) ||
+            /* after a reset the sweep starts at its rate */
+            wah.current_phase_step != wah.target_phase_step ||
+            !close_enough(audio[0], expected_outputs[index], 0.00000003f) ||
             audio[0] != audio[1]) {
             return 1 + (int)index;
         }
@@ -115,7 +117,6 @@ static int test_bypass_and_validation(void)
     gp100_auto_wah_t wah;
     gp100_biquad_channel_state_t saved_filter;
     float saved_phase;
-    float saved_depth;
     float audio[2] = {0.25f, -0.5f};
 
     if (!gp100_auto_wah_reset(
@@ -124,12 +125,13 @@ static int test_bypass_and_validation(void)
     }
     saved_filter = wah.filter_state;
     saved_phase = wah.phase;
-    saved_depth = wah.current_depth;
     if (!gp100_auto_wah_process(
             &wah, 99u, 10u, 99u, 99u, 99u, 99u, true,
             500u, audio, 1u, false) ||
         audio[0] != 0.25f || audio[1] != -0.5f ||
-        wah.phase != saved_phase || wah.current_depth != saved_depth ||
+        wah.phase != saved_phase || wah.current_depth != wah.target_depth ||
+        wah.current_output_level != wah.target_output_level ||
+        wah.current_phase_step != wah.target_phase_step ||
         memcmp(&wah.filter_state, &saved_filter, sizeof(saved_filter)) != 0 ||
         !wah.tempo_sync || wah.rate != 10u ||
         !close_enough(wah.target_depth, 0.99f, 0.0000001f) ||
