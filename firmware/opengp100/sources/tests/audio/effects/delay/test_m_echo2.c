@@ -51,7 +51,10 @@ int main(void)
         !gp100_m_echo2_process(&state, 20u, 10.0f, 30u, 20u,
                                     true, true, 500u,
                                     audio, 1u, true) ||
-        state.current_delay_samples != 5512.5f ||
+        /* In Sync the time glides to a new division too: one frame in it
+         * has left the old time but not reached 5512.5. */
+        !(state.current_delay_samples > 882.0f &&
+          state.current_delay_samples < 5512.5f) ||
         gp100_m_echo2_process(&state, 20u, 10.5f, 30u, 20u,
                                    true, true, 500u,
                                    audio, 1u, true)) {

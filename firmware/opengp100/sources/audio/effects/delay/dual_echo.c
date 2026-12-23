@@ -86,8 +86,11 @@ bool gp100_dual_echo_reset(gp100_dual_echo_t *echo,
         (float)feedback_a * 0.01f;
     echo->target_feedback[1] = echo->current_feedback[1] =
         (float)feedback_b * 0.01f;
-    echo->current_delay_samples[0] = gp100_effect_delay_samples((uint32_t)time_a, sync_a, 1u);
-    echo->current_delay_samples[1] = gp100_effect_delay_samples((uint32_t)time_b, sync_b, 1u);
+    /* In Sync the tempo is not known here: the first block sets the time. */
+    echo->current_delay_samples[0] = sync_a ? 0.0f :
+        gp100_effect_delay_samples((uint32_t)time_a, sync_a, 1u);
+    echo->current_delay_samples[1] = sync_b ? 0.0f :
+        gp100_effect_delay_samples((uint32_t)time_b, sync_b, 1u);
     echo->target_delay_samples[0] = echo->current_delay_samples[0];
     echo->target_delay_samples[1] = echo->current_delay_samples[1];
     echo->tempo_sync[0] = sync_a;
@@ -137,7 +140,9 @@ bool gp100_dual_echo_process(gp100_dual_echo_t *echo,
     echo->tempo_sync[1] = sync_b;
     echo->trail = trail;
     for (channel = 0u; channel < 2u; ++channel) {
-        if (echo->tempo_sync[channel]) {
+        /* In Sync too the time glides to a new tempo or division, like a
+         * Time change in free mode; only the first block starts there. */
+        if (echo->current_delay_samples[channel] == 0.0f) {
             echo->current_delay_samples[channel] =
                 echo->target_delay_samples[channel];
         }
@@ -169,9 +174,7 @@ bool gp100_dual_echo_process(gp100_dual_echo_t *echo,
 
             echo->current_mix[channel] += mix_delta[channel];
             echo->current_feedback[channel] += feedback_delta[channel];
-            if (!echo->tempo_sync[channel]) {
-                echo->current_delay_samples[channel] += time_delta[channel];
-            }
+            echo->current_delay_samples[channel] += time_delta[channel];
             if (!enabled && !trail) {
                 continue;
             }

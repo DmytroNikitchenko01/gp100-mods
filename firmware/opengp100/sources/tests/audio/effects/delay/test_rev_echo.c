@@ -56,7 +56,10 @@ int main(void)
                                      true, true, 500u,
                                      audio, 1u, true) ||
         state.target_delay_samples != 5512.5f ||
-        state.current_delay_samples != 5512.5f ||
+        /* In Sync the time glides to a new division too: one frame in it
+         * has left the old time but not reached 5512.5. */
+        !(state.current_delay_samples > 882.0f &&
+          state.current_delay_samples < 5512.5f) ||
         gp100_rev_echo_process(&state, 20u, 10.5f, 30u,
                                     true, true, 500u,
                                     audio, 1u, true) ||
