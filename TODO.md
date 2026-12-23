@@ -223,10 +223,13 @@ there.
 ## Project
 
 ### T37 Offer our work to the author M
-* **What:** everything we have, in pieces (the human's decision, 2026-12-23). Open in his repository: PRs #10 to #21 (pedal at start, installer, converters,
-  CI, code size, USB erratum, the effect families).
-* **How:** one branch `up-*` each from `upstream/main`, without the agent kit (what-works §4.3). His protocol version 10 is not ours: ours gets new
-  numbers there. His 32-effect chains and effect builder stay as they are.
+* **What:** everything we have, in pieces (the human's decision, 2026-12-23). Open in his repository: PRs #10 to #36. #10 to #27 stand alone. Drafts, because
+  they build on others: #28 screen, #29 crossfade, #30 USB clock, #31 tuner, #32 Global menu, #33 names, #34 198 presets, #35 CPU charges, #36 the app.
+  The branch of #36 (`up-app`) is all of them together on top of his 0.5.5.
+* **How:** one branch `up-*` each from `upstream/main`, without the agent kit (what-works §4.3). In his tree protocol 10 is his (effect slots, long
+  chains); ours are 11 outputs, 12 tuner, 13 Global menu, 14 the 198 presets. His 32-effect chains and effect builder stay as they are.
+* **Left:** answer his reviews; rebase a draft when what it needs is merged; a build of `up-app` on the pedal (🎧 ❓ flashing), with user effects in a full
+  chain, whose charges nobody has measured together with ours.
 * **Proof:** host tests, pytest, a firmware build and emubench against his `main` per branch, and once with all of them merged.
 
 ### T38 Old branches and one sentence ❓ S

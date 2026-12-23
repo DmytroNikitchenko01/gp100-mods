@@ -363,7 +363,9 @@ emubench's output); say what was not checked (listening, a feature without a tes
 Whole effect families can be taken from our `main` while he has not touched their directory; shared files (`effect_processor.c`,
 `effect_parameter_rules.c`, `core.cmake`, `patch_chain.c`) only hunk by hunk, or his code gets lost. Then merge all branches into a throwaway
 one from `upstream/main` and run host tests, pytest, a firmware build and emubench on it: that shows what no single branch does.
-**Evidence:** 12 branches (PRs #10 to #21) merged without a conflict, -20.9 % instructions over 146 algorithms, his builder slots unchanged.
+A branch that needs another one merges it (no cherry-picked copies: they conflict later); README rows go into the last PR. The merge found what no branch
+had: a test that broke with the new effect names, and 15 KB too much in DTCM once the first cabinet is there.
+**Evidence:** 25 branches (PRs #10 to #34) merged without a conflict, -21.4 % instructions over 146 algorithms, his builder slots unchanged.
 
 ## How to add an entry
 
