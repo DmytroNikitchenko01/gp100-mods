@@ -389,7 +389,7 @@ class MainWindow(QMainWindow):
             return
         if page is self.editor_page:
             if not page.drop_file(first):
-                self._not_here(first, tr("The Editor takes NAM captures (.nam) and cabinet IRs (.wav)."))
+                self._not_here(first, tr("The Editor takes presets (.ogpreset, .prst), NAM captures (.nam) and cabinet IRs (.wav)."))
         elif kind == ".bin":
             self._drop_bin(first)
         elif page is self.update_page:

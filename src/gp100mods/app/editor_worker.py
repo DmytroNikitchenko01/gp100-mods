@@ -10,6 +10,7 @@ import time
 from PySide6.QtCore import QObject, Signal, Slot
 
 from gp100mods.editor import protocol
+from gp100mods.editor.model import FS_TOE
 from gp100mods.i18n import tr
 
 
@@ -67,7 +68,9 @@ class EditorWorker(QObject):
     slotNameLoaded = Signal(int, str)
     applied = Signal(int, int, float)     # block id, parameter index, value the pedal applied
     refused = Signal(int, int)            # the same, for a value the pedal did not take
-    blockRemoved = Signal(int)            # block id
+    blocksRemoved = Signal(object)        # block ids
+    blocksAdded = Signal(object, object)  # positions, (record, status) or None if nothing was added
+    patchOpened = Signal(bool)            # a preset from a file plays now, or (False) `failed` said why not
     saved = Signal()
     savedAs = Signal(int, str)
     presetDeleted = Signal(int, str)      # slot, the name it had
@@ -457,32 +460,80 @@ class EditorWorker(QObject):
             result = None
         self.insertFinished.emit(position, result)
 
-    @Slot(int, int)
-    def remove_block(self, preset, block):
-        if self._edit(lambda: self.client.remove_block(self._position_of(block)), preset):
-            self.blockRemoved.emit(block)
+    @Slot(int, object)
+    def remove_blocks(self, preset, blocks):
+        """Remove the effects with these ids."""
+        gone = []
 
-    @Slot(int, int, object, object)
-    def restore_block(self, preset, position, block, link):
-        """Put back an effect that was removed: `block` is its model.Block, `link` its expression pedal link or None."""
-        result = None
+        def remove():
+            for block in blocks:
+                self.client.remove_block(self._position_of(block))
+                gone.append(block)
+        self._edit(remove, preset)
+        if gone and self.client is not None:
+            self.blocksRemoved.emit(gone)
 
-        def restore():
-            nonlocal result
-            self.client.insert_block(position, block.family, block.effect.index)
-            new = self.client.chain()[position]
+    def _put_block(self, position, block, link) -> int:
+        """Insert an effect with everything it had: `block` is a model.Block, `link` its expression pedal link or None. -> its new id"""
+        self.client.insert_block(position, block.family, block.effect.index)
+        new = self.client.chain()[position]
+        try:
             for p in sorted(block.effect.params, key=lambda p: not block.synced_by(p)):     # a Sync switch changes others: first
                 self.client.set_param(new, p.index, block.value(p))
             if link is not None:
                 self.client.set_expression(new, link.parameter, link.heel, link.toe)
-            if block.footswitch:
+            if block.footswitch and (block.footswitch != FS_TOE or link is not None):       # the toe switch needs the link
                 self.client.set_footswitch(new, block.footswitch)
             if not block.enabled:
                 self.client.set_enabled(new, False)
+        except protocol.PedalError:
+            self.client.remove_block(self._position_of(new))
+            raise
+        return new
+
+    @Slot(int, object)
+    def add_blocks(self, preset, items):
+        """Paste, or put back what was removed: `items` = [(position, model.Block, link or None)], first position first. All of them or,
+        if the pedal refuses one, none."""
+        result, places = None, []
+
+        def add():
+            nonlocal result
+            new, count = [], len(self.client.chain())
+            try:
+                for position, block, link in items:
+                    places.append(min(position, count + len(new)))
+                    new.append(self._put_block(places[-1], block, link))
+            except protocol.PedalError:
+                for block in reversed(new):
+                    self.client.remove_block(self._position_of(block))
+                raise
             result = self._read_patch()
 
-        self._edit(restore, preset, self.NOT_ADDED)
-        self.insertFinished.emit(position, result)
+        self._edit(add, preset, self.NOT_ADDED)
+        self.blocksAdded.emit(places, result)
+
+    @Slot(int, object)
+    def load_patch(self, preset, patch):
+        """Play a preset from a file in this slot, without storing it. If the pedal refuses a part, the stored preset comes back."""
+        done = False
+
+        def load():
+            nonlocal done
+            self.client.new_patch()
+            try:
+                for position, block in enumerate(patch.blocks):
+                    link = patch.expression if patch.expression and patch.expression.block_id == block.id else None
+                    self._put_block(position, block, link)
+                self.client.set_fields(patch.name, patch.level, patch.tempo)
+            except protocol.PedalError:
+                self.client.recall(preset)
+                raise
+            done = True
+
+        self._edit(load, preset)
+        if self.client is not None:
+            self.patchOpened.emit(done)
 
     @Slot(int, int, int)
     def move_block(self, preset, block, target):

@@ -491,9 +491,10 @@ class Tile(QWidget):
     """One block of the signal chain: picture, name, bypass switch. Drag it to move it; right-click for more.
     Tiles shrink from W to MIN_W, so that eight of them fit the smallest window. A longer chain scrolls (ChainScroll)."""
     clicked = Signal()
+    picked = Signal(bool)                 # Ctrl + click: this one too; True = Shift: all up to this one
     toggled = Signal(bool)
     contextRequested = Signal(object)     # global position
-    keyPressed = Signal(str)              # left / right: select a neighbour, move-left / move-right, remove
+    keyPressed = Signal(str)              # left / right: select a neighbour, move-left / move-right, more-left / more-right, remove
 
     W, H, MIN_W = 112, 134, 64
 
@@ -502,6 +503,7 @@ class Tile(QWidget):
         super().__init__()
         self.family, self.name, self.selected, self.picture, self.position, self.exp = family, name, selected, picture, position, exp
         self.color, self.footswitch = color or C["muted"], footswitch
+        self.marked = False        # one of several that are copied or removed together
         self.usb_off = False       # the pedal switched this block off because USB audio streams
         self._press = None
         self.setMinimumSize(self.MIN_W, self.H)
@@ -511,7 +513,8 @@ class Tile(QWidget):
         self.setFocusPolicy(Qt.StrongFocus if selected else Qt.ClickFocus)
         self.setAccessibleName(f"{family}: {name}")
         on_switch = "\n" + tr("Footswitch: {name}", name=FOOTSWITCH_NAMES[footswitch]) if 0 < footswitch < len(FOOTSWITCH_NAMES) else ""
-        self.setToolTip(f"{family}: {name}{on_switch}\n" + tr("Click to edit  ·  drag to move  ·  right-click for more"))
+        self.setToolTip(f"{family}: {name}{on_switch}\n" + tr("Click to edit  ·  drag to move  ·  right-click for more") + "\n"
+                        + tr("Ctrl or Shift + click: several  ·  Ctrl+C, Ctrl+V: copy, also into another preset"))
         self.switch = Switch()
         self.switch.setFocusPolicy(Qt.NoFocus)                  # the tile takes the keys: Space switches it
         self.switch.setAccessibleName(tr("{name} on", name=name))
@@ -544,13 +547,16 @@ class Tile(QWidget):
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and self._press is not None:
             self._press = None
-            self.clicked.emit()
+            if e.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
+                self.picked.emit(bool(e.modifiers() & Qt.ShiftModifier))
+            else:
+                self.clicked.emit()
 
     def contextMenuEvent(self, e):
         self.contextRequested.emit(e.globalPos())
 
     def keyPressEvent(self, e):
-        move = "move-" if e.modifiers() & Qt.ControlModifier else ""
+        move = "move-" if e.modifiers() & Qt.ControlModifier else "more-" if e.modifiers() & Qt.ShiftModifier else ""
         if e.key() in (Qt.Key_Left, Qt.Key_Right):
             self.keyPressed.emit(move + ("left" if e.key() == Qt.Key_Left else "right"))
         elif e.key() == Qt.Key_Delete:
@@ -596,6 +602,12 @@ class Tile(QWidget):
         p.setBrush(tint)
         p.setPen(QPen(color if self.selected else QColor(C["border"]), 2 if self.selected else 1))
         p.drawRoundedRect(box, 10, 10)
+        if self.marked:
+            veil = QColor(C["accent"])
+            veil.setAlpha(40)
+            p.setBrush(veil)
+            p.setPen(QPen(QColor(C["accent"]), 2, Qt.DashLine))
+            p.drawRoundedRect(box, 10, 10)
         p.setOpacity(1.0 if on else 0.35)
         p.setPen(Qt.NoPen)
         p.setBrush(color)

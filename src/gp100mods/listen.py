@@ -31,7 +31,7 @@ import numpy as np
 
 RATE, CHANNELS = 44100, 2
 BLOCK = 32                      # frames read from the pedal at a time (0.7 ms); 16 are too many turns a second for Python
-PERIOD = 64                     # what the output takes at a time: asks PipeWire for 1.5 ms
+PERIOD = 128                    # what the output takes at a time: asks PipeWire for 2.9 ms. It holds for all programs: with 64 and 32 Chrome breaks up
 QUEUE = 4096                    # room in the output, not what is used of it
 TAPS, PHASES = 32, 512
 SPARE = 128                     # frames that shall be left in the output when it is at its emptiest ...

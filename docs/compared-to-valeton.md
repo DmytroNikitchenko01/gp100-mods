@@ -135,6 +135,8 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Groups in the order of a chain | the effect list goes from Dynamics to Reverb as the signal usually does | 0.12.0 |
 | Delete a preset | right click on it; the preset that plays goes on playing | 0.12.0 |
 | Follows the pedal | a knob, name or preset changed on the pedal shows up within a second | 0.8.0 |
+| Copy effects | one or several, with every setting, footswitch and the expression pedal, into another preset: Ctrl+C, Ctrl+V; what does not fit changes nothing | next |
+| Presets as files | save one to keep or share; open one, also Valeton's .prst, and it plays at once without being stored | next |
 | Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |
 | Output window | everything for jacks and headphones, Global EQ included | 0.9.0 |
 | Tuner window | big note, needle, strings of the tuning, and which way to turn the peg | 0.10.0 |

@@ -12,7 +12,7 @@
  "All files": "Все файлы",
  "Wrong firmware file": "Не тот файл прошивки",
  "Could not read the file": "Не удалось прочитать файл",
- "The Editor takes NAM captures (.nam) and cabinet IRs (.wav).": "Страница «Эффекты» принимает капчеры NAM (.nam) и импульсы кабинетов (.wav).",
+ "The Editor takes presets (.ogpreset, .prst), NAM captures (.nam) and cabinet IRs (.wav).": "Страница «Эффекты» принимает пресеты (.ogpreset, .prst), капчеры NAM (.nam) и импульсы кабинетов (.wav).",
  "Update pedal takes firmware files (.bin). To put back a backup, click Restore…": "Страница «Обновить педаль» принимает файлы прошивки (.bin). Чтобы вернуть резервную копию, нажмите «Восстановить…».",
  "This page takes presets (.prst), a GIF, video or image for the boot animation, and the official firmware file (.bin).": "Эта страница принимает пресеты (.prst), GIF, видео или картинку для анимации загрузки и официальный файл прошивки (.bin).",
  "This file cannot be used here": "Этот файл здесь не подходит",

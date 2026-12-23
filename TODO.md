@@ -146,21 +146,13 @@ there.
 ## The app
 
 ### T23 Undo and redo for everything in the Editor M
-* **Why:** today only a removed effect comes back.
+* **Why:** today only removed effects come back. A paste or an opened preset file (0.14.1) cannot be undone step by step, only with Discard.
 * **How:** keep the 782-byte record before each edit in `editor_page.py` (`_take_over`, `_on_patch`); one step per knob movement. Going back sends the
   differences with the commands that exist, or the whole record with a new one ❓.
 * **Proof:** `tests/test_editor_sync.py` with the test pedal: ten random edits and ten undos give the first record.
 
-### T24 Copy an effect and paste it into another preset S
-* **How:** `EditorWorker.restore_block` already inserts an effect with all its values: keep a `Block` as clipboard; Ctrl+C and Ctrl+V on a tile and in
-  its menu.
-
 ### T25 Compare two versions of a preset (A/B) M
 * **How:** two records in the page, one button; sending works as in T23.
-
-### T26 Single presets as files, to keep and to share M
-* **How:** a small JSON or the raw record with a header (name, version). Reading: check with `model.parse_record`, then `Save as`. `.prst` files work
-  through `presets.read_prst`. Names of captures and cabinets go in as a hint, not their data.
 
 ### T27 Sort the pedal's presets by dragging M
 * **How:** the pedal can reorder (Global > Presets), the live-edit protocol cannot: a new command ❓ or a chain of `SAVE_AS` with a free slot. First

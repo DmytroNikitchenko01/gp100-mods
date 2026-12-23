@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import time
 from dataclasses import replace
+from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
-from gp100mods.editor import model
+from gp100mods.editor import model, preset_file
 from gp100mods.editor.protocol import CAPTURE_PROTOCOL, LIMITS_PROTOCOL, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
@@ -27,7 +28,7 @@ from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainSc
 from .editor_worker import NO_PEDAL, EditorWorker, real_connector
 from .power import PowerCard
 from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog, SettingsDialog
-from .widgets import PEDAL_TEXT_HINT, Card, app_settings, label, pedal_name_box
+from .widgets import PEDAL_TEXT_HINT, Card, app_settings, ask_save_path, label, pedal_name_box
 
 SEND_INTERVAL_MS = 25          # knob changes are merged and sent at most this often
 STATE_MS = 1000                # how often the pedal's on/off states are read back
@@ -53,8 +54,9 @@ class EditorPage(QWidget):
     _recall = Signal(int)
     _deletePreset = Signal(int, int, str)
     _insert = Signal(int, int, int, int)
-    _remove = Signal(int, int)
-    _restoreBlock = Signal(int, int, object, object)
+    _remove = Signal(int, object)
+    _addBlocks = Signal(int, object)
+    _loadPatch = Signal(int, object)
     _move = Signal(int, int, int)
     _newPatch = Signal(int)
     _setExpression = Signal(int, object, bool)
@@ -104,7 +106,10 @@ class EditorPage(QWidget):
         self.blocked = False                # the Update pedal page is writing to the pedal
         self.fields_edited = set()          # of "name", "level", "tempo": typed by the user and not sent yet
         self.removing = {}                  # block id -> what Undo needs, for the effects the pedal has been asked to remove
-        self.removed = None                 # the last removed effect, for Undo: (preset, position, block, expression link)
+        self.removed = []                   # the last removed effects, for Undo: (preset, position, block, expression link)
+        self.marks = set()                  # ids of the effects that are copied or removed together; empty = only the selected one
+        self.clipboard = []                 # copied effects: (block, expression link)
+        self.opened = None                  # the preset from a file that is on its way to the pedal: (name, notes)
         self.after_save = None              # called once the pedal has said that it saved
         self.redraw = True                  # build the page again with the next patch, even if only values changed
         self.name_slot = -1                 # the preset whose name is in the name box
@@ -128,8 +133,8 @@ class EditorPage(QWidget):
                           (self._setEnabled, self.worker.set_enabled), (self._replace, self.worker.replace_block),
                           (self._save, self.worker.save), (self._saveAs, self.worker.save_as), (self._recall, self.worker.recall),
                           (self._deletePreset, self.worker.delete_preset),
-                          (self._insert, self.worker.insert_block), (self._remove, self.worker.remove_block),
-                          (self._restoreBlock, self.worker.restore_block), (self._stop, self.worker.stop),
+                          (self._insert, self.worker.insert_block), (self._remove, self.worker.remove_blocks),
+                          (self._addBlocks, self.worker.add_blocks), (self._loadPatch, self.worker.load_patch), (self._stop, self.worker.stop),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
                           (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
@@ -155,7 +160,9 @@ class EditorPage(QWidget):
         w.slotNameLoaded.connect(self._on_slot_name)
         w.applied.connect(self._on_applied)
         w.refused.connect(self._on_refused)
-        w.blockRemoved.connect(self._on_removed)
+        w.blocksRemoved.connect(self._on_removed)
+        w.blocksAdded.connect(self._blocks_added)
+        w.patchOpened.connect(self._patch_opened)
         w.failed.connect(self._on_failed)
         w.saved.connect(self._on_saved)                      # methods, not lambdas: a lambda would run in the worker's thread
         w.savedAs.connect(self._on_saved_as)
@@ -272,13 +279,20 @@ class EditorPage(QWidget):
         line.addWidget(self.undo_text)
         self.undo_btn = QPushButton(tr("Undo"))
         self.undo_btn.setProperty("link", True)
-        self.undo_btn.setToolTip(tr("Put the effect back with its settings (Ctrl+Z)"))
+        self.undo_btn.setToolTip(tr("Put back what was removed, with its settings (Ctrl+Z)"))
         self.undo_btn.clicked.connect(self._undo_remove)
         keep = self.undo_btn.sizePolicy()
         keep.setRetainSizeWhenHidden(True)                  # nothing moves down when it appears
         self.undo_btn.setSizePolicy(keep)
         line.addWidget(self.undo_btn)
         QShortcut(QKeySequence.Undo, self, activated=self._undo_remove)
+        for keys, action in ((QKeySequence.Copy, self._copy), (QKeySequence.Cut, self._cut), (QKeySequence.Paste, self._paste),
+                             (QKeySequence.SelectAll, self._mark_all)):
+            QShortcut(keys, self, activated=action)
+        self.unmark_key = QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self._unmark)
+        self.remove_key = QShortcut(QKeySequence(Qt.Key_Delete), self, activated=self._remove_block)
+        for key in (self.unmark_key, self.remove_key):      # they have other uses while nothing is marked
+            key.setEnabled(False)
         QShortcut(QKeySequence(Qt.Key_F5), self, activated=self._refresh_current)
         outer.addLayout(line)
 
@@ -326,6 +340,10 @@ class EditorPage(QWidget):
         self.hide_empty.toggled.connect(lambda on: (app_settings().setValue("editor/hide_empty", on), self._filter_presets()))
         self.preset_list.addAction(self.hide_empty)
         presets.body.addWidget(self.preset_list)
+        self.file_btn = QPushButton(tr("Preset file ▾"))
+        self.file_btn.setToolTip(tr("Open a preset from a file (.ogpreset, or .prst of Valeton's editor), or save this one to a file"))
+        self.file_btn.clicked.connect(self._file_menu)
+        presets.body.addWidget(self.file_btn)
         body.addWidget(presets)
 
         right = QVBoxLayout()
@@ -557,7 +575,7 @@ class EditorPage(QWidget):
         self.offline.setVisible(not ok)
         self.message.setVisible(ok)                         # the card in the middle says it
         if not ok:
-            self._offer_undo(None)
+            self._offer_undo()
         for b in (self.save_btn, self.save_as_btn, self.discard_btn, self.preset_list, self.panel, self.captures_btn, self.cabs_btn,
                   self.output_btn):
             b.setEnabled(ok)
@@ -760,6 +778,12 @@ class EditorPage(QWidget):
 
     def drop_file(self, path) -> bool:
         """A file was dropped on this page. False = it is not one for the Editor."""
+        if path.suffix.lower() in (preset_file.ENDING, ".prst"):
+            if self.connected_ok and self.file_btn.isEnabled():
+                self._open_preset(path=str(path))
+            else:
+                QMessageBox.information(self, tr("Not possible now"), tr("Connect the pedal first.") if not self.connected_ok else self.TOO_OLD)
+            return True
         kinds = {".nam": (self.captures_btn, self._open_captures), ".wav": (self.cabs_btn, self._open_cabs)}
         button, open_dialog = kinds.get(path.suffix.lower(), (None, None))
         if button is None:
@@ -1002,7 +1026,8 @@ class EditorPage(QWidget):
         self._show_output(status)
         if self.position != status["position"]:
             self._forget_edits()                             # they were meant for the preset before
-            self._offer_undo(None)
+            self._offer_undo()
+            self.marks.clear()
         elif self.patch and self.patch.blocks:
             selected_id = self.patch.blocks[self.selected].id
         same_preset = self.position == status["position"]
@@ -1054,6 +1079,7 @@ class EditorPage(QWidget):
         self.state_label.setText(f'<span style="color:{C["warn"]}">● {tr("Unsaved")}</span>' if dirty
                                  else f'<span style="color:{C["muted"]}">{tr("All changes saved")}</span>')
         self.save_btn.setEnabled(self.connected_ok and self.patch is not None and dirty)
+        self.file_btn.setEnabled(self.connected_ok and self.protocol >= self.DELETE_PROTOCOL)
         self.save_as_btn.setEnabled(self.connected_ok and self.patch is not None and self.protocol >= self.SAVE_AS_PROTOCOL)
         self.discard_btn.setEnabled(self.connected_ok and dirty)
 
@@ -1091,6 +1117,7 @@ class EditorPage(QWidget):
                 first, _, rest = tile.toolTip().partition("\n")
                 tile.setToolTip(f"{first}\n{about}\n{rest}")
             tile.clicked.connect(lambda i=i: self._select(i))
+            tile.picked.connect(lambda whole_range, i=i: self._pick(i, whole_range))
             tile.toggled.connect(lambda on, b=b: self._toggle(b, on))
             tile.contextRequested.connect(lambda pos, i=i: self._tile_menu(i, pos))
             tile.keyPressed.connect(lambda what, i=i: self._tile_key(i, what))
@@ -1109,6 +1136,7 @@ class EditorPage(QWidget):
             self.chain.tiles[self.selected].setFocus()
         self._mark_usb_off()
         self._show_footswitches()
+        self._show_marks()
         self._show_block()
 
     def _show_count(self, count):
@@ -1274,6 +1302,7 @@ class EditorPage(QWidget):
 
     # ---------------------------------------------------------------- user actions
     def _select(self, i):
+        self._unmark()
         if self.patch and i != self.selected:
             self._finish_edits()
             self.selected = i
@@ -1468,7 +1497,7 @@ class EditorPage(QWidget):
             self._say(tr("The presets changed on the pedal in the meantime. Nothing was deleted."), bad=True)
             return
         self._forget_edits()
-        self._offer_undo(None)
+        self._offer_undo()
         self.redraw = True
         self._say(tr("Deleting\u2026"))
         self._deletePreset.emit(playing, slot, name)
@@ -1485,7 +1514,7 @@ class EditorPage(QWidget):
         box = QMessageBox(QMessageBox.Question, tr("Discard changes"), tr("Throw away all changes since the last save?"),
                           QMessageBox.Discard | QMessageBox.Cancel, self)
         if box.exec() == QMessageBox.Discard:
-            self._offer_undo(None)
+            self._offer_undo()
             self._discard_and_recall(self.position)
 
     def _preset_clicked(self, item):
@@ -1543,9 +1572,14 @@ class EditorPage(QWidget):
             self._on_patch(*result, inserted=position)
 
     def _tile_menu(self, i, pos):
-        if not self.patch:
-            return
-        menu = QMenu(self)
+        if self.patch:
+            menu = QMenu(self)
+            self._fill_tile_menu(menu, i, pos)
+            menu.exec(pos)
+
+    def _fill_tile_menu(self, menu, i, pos):
+        if self.patch.blocks[i].id not in self.marks:
+            self._unmark()                                   # the menu is about this effect only
         n = len(self.patch.blocks)
         menu.addAction(tr("Move left"), lambda: self._move_block(i, i - 1)).setEnabled(i > 0 and self.protocol >= 2)
         menu.addAction(tr("Move right"), lambda: self._move_block(i, i + 1)).setEnabled(i < n - 1 and self.protocol >= 2)
@@ -1557,40 +1591,222 @@ class EditorPage(QWidget):
         self._fill_footswitch_menu(switches, self.patch.blocks[i])
         switches.setEnabled(self.protocol >= self.FOOTSWITCH_PROTOCOL)
         menu.addSeparator()
-        menu.addAction(tr("Remove effect"), lambda: self._remove_block(i)).setEnabled(self.protocol >= 2)
-        menu.exec(pos)
+        for text, keys, action, possible in ((tr("Copy"), QKeySequence.Copy, lambda: self._copy(i), True),
+                                             (tr("Cut"), QKeySequence.Cut, lambda: self._cut(i), True),
+                                             (tr("Paste after"), QKeySequence.Paste, lambda: self._paste(i), bool(self.clipboard))):
+            menu.addAction(f"{text}\t{QKeySequence(keys).toString(QKeySequence.NativeText)}", action).setEnabled(possible and self.protocol >= 2)
+        menu.addSeparator()
+        several = len(self.marks)
+        menu.addAction(trn(several, "Remove {n} effect", "Remove {n} effects") if several > 1 else tr("Remove effect"),
+                       lambda: self._remove_block(i)).setEnabled(self.protocol >= 2)
 
     def _move_block(self, source, target):
         if self._need_chain() and self.patch and 0 <= target < len(self.patch.blocks):
             self._finish_edits()
             self._move.emit(self.position, self.patch.blocks[source].id, target)
 
-    def _remove_block(self, i):
-        if self._need_chain() and self.patch and 0 <= i < len(self.patch.blocks):
-            self._finish_edits()
-            block, link = self.patch.blocks[i], self.patch.expression
-            self.removing[block.id] = (self.position, i, replace(block, values=list(block.values)),
-                                       replace(link) if link and link.block_id == block.id else None)
-            self._remove.emit(self.position, block.id)
-
-    def _on_removed(self, block_id):
-        self._offer_undo(self.removing.pop(block_id, None))
-
-    def _offer_undo(self, removed):
-        """Show or hide "Removed ...  Undo" beside the message line."""
-        self.removed = removed if removed and removed[2].effect else None      # an unknown effect cannot be added again
-        self.undo_text.setText(tr("Removed {name}.", name=self.cat.label(removed[2].effect)) if self.removed else "")
-        self.undo_btn.setVisible(self.removed is not None)
-
-    def _undo_remove(self):
-        if self.removed is None or not self.connected_ok or self.patch is None:
+    # ---- several effects at once: marks, copy, cut, paste
+    def _pick(self, i, whole_range):
+        """Ctrl + click: this effect too, or not any more. Shift + click: all from the selected one to this one."""
+        if not self.patch:
             return
-        preset, position, block, link = self.removed
-        self._offer_undo(None)
+        ids = [b.id for b in self.patch.blocks]
+        if whole_range:
+            self.marks = set(ids[min(i, self.selected):max(i, self.selected) + 1])
+        else:
+            self.marks = (self.marks or {ids[self.selected]}) ^ {ids[i]}
+        self._show_marks()
+
+    def _mark_all(self):
+        if self.patch:
+            self.marks = {b.id for b in self.patch.blocks}
+            self._show_marks()
+
+    def _unmark(self):
+        if self.marks:
+            self.marks.clear()
+            self._show_marks()
+
+    def _show_marks(self):
+        blocks = self.patch.blocks if self.patch else []
+        self.marks &= {b.id for b in blocks}
+        for block, tile in zip(blocks, self.chain.tiles):
+            if tile.marked != (block.id in self.marks):
+                tile.marked = not tile.marked
+                tile.update()
+        for key in (self.unmark_key, self.remove_key):
+            key.setEnabled(bool(self.marks))
+        if self.marks:
+            self.chain_count.setText(tr("{n} selected  ·  Ctrl+C copies, Delete removes", n=len(self.marks)))
+        elif self.patch:
+            self._show_count(len(blocks))
+
+    def _chosen_places(self, i=None) -> list:
+        """Positions of the marked effects, or of effect `i` (None = the selected one)."""
+        if not self.connected_ok or not self.patch or not self.patch.blocks:
+            return []
+        return ([n for n, b in enumerate(self.patch.blocks) if b.id in self.marks]
+                or [self.selected if i is None else i])
+
+    def _with_link(self, place) -> tuple:
+        block, link = self.patch.blocks[place], self.patch.expression
+        return replace(block, values=list(block.values)), replace(link) if link and link.block_id == block.id else None
+
+    def _copy(self, i=None) -> bool:
+        places = self._chosen_places(i)
+        if any(self.patch.blocks[p].effect is None for p in places):
+            self._say(tr("This app does not know one of these effects, so it cannot copy them. Update the app first."), bad=True)
+            return False
+        if places:
+            self.clipboard = [self._with_link(p) for p in places]
+            self._say(tr("Copied {name}. Ctrl+V pastes it behind the selected effect, also in another preset.",
+                         name=self.cat.label(self.clipboard[0][0].effect)) if len(places) == 1 else
+                      trn(len(places), "Copied {n} effect. Ctrl+V pastes them behind the selected effect, also in another preset.",
+                          "Copied {n} effects. Ctrl+V pastes them behind the selected effect, also in another preset."))
+        return bool(places)
+
+    def _cut(self, i=None):
+        if self._need_chain() and self._copy(i):
+            self._remove_block(i)
+
+    def _paste(self, i=None):
+        if not self.connected_ok or not self.clipboard or not self._need_chain():
+            return
+        if self.patch is None:
+            self._say(tr("Start an empty preset in this slot first, then paste."), bad=True)
+            return
+        if len(self.patch.blocks) + len(self.clipboard) > self.max_blocks:
+            self._say(tr("Nothing was pasted: a preset holds up to {limit} effects.", limit=self.max_blocks), bad=True)
+            return
+        at = max(self._chosen_places(i), default=-1) + 1
+        free = self.patch.expression is None                 # there is one expression pedal: a link that is there stays
+        self._add([(at + n, block, link if free else None) for n, (block, link) in enumerate(self.clipboard)])
+
+    def _add(self, items):
         self._finish_edits()
         self.pending_inserts += 1
         self._update_state()
-        self._restoreBlock.emit(preset, min(position, len(self.patch.blocks)), block, link)
+        self._addBlocks.emit(self.position, items)
+
+    def _blocks_added(self, places, result):
+        self.pending_inserts -= 1
+        if result is None:
+            self._update_state()
+            return
+        self.marks.clear()
+        self._on_patch(*result, inserted=places[-1])
+        if self.patch and len(places) > 1:                   # they stay marked: Delete takes them away again
+            self.marks = {self.patch.blocks[p].id for p in places if p < len(self.patch.blocks)}
+            self._show_marks()
+
+    def _remove_block(self, i=None):
+        places = self._chosen_places(i)
+        if places and self._need_chain():
+            self._finish_edits()
+            for place in places:
+                block, link = self._with_link(place)
+                self.removing[block.id] = (self.position, place, block, link)
+            self.marks.clear()
+            self._remove.emit(self.position, [self.patch.blocks[p].id for p in places])
+
+    def _on_removed(self, block_ids):
+        self._offer_undo([self.removing.pop(b) for b in block_ids if b in self.removing])
+
+    def _offer_undo(self, removed=()):
+        """Show or hide "Removed ...  Undo" beside the message line."""
+        self.removed = [r for r in removed if r[2].effect]   # an unknown effect cannot be added again
+        self.undo_text.setText("" if not self.removed else tr("Removed {name}.", name=self.cat.label(self.removed[0][2].effect))
+                               if len(self.removed) == 1 else trn(len(self.removed), "Removed {n} effect.", "Removed {n} effects."))
+        self.undo_btn.setVisible(bool(self.removed))
+
+    def _undo_remove(self):
+        if not self.removed or not self.connected_ok or self.patch is None:
+            return
+        items = [(place, block, link) for preset, place, block, link in self.removed if preset == self.position]
+        self._offer_undo()
+        if items:
+            self._add(items)
+
+    # ---------------------------------------------------------------- one preset as a file
+    def _file_menu(self):
+        menu = QMenu(self)
+        menu.addAction(tr("Open a preset file…"), self._open_preset)
+        menu.addAction(tr("Save this preset to a file…"), self._save_to_file).setEnabled(self.patch is not None)
+        menu.exec(self.file_btn.mapToGlobal(self.file_btn.rect().topLeft()))
+
+    def _save_to_file(self):
+        self._finish_edits()
+        try:
+            text = preset_file.dump(self.patch, self.capture_names, self.cat.cab_names)
+        except preset_file.PresetFileError as e:
+            self._say(str(e), bad=True)
+            return
+        settings = app_settings()
+        name = "".join(c if c not in '\\/:*?"<>|' else "_" for c in self.patch.name).strip(" .") or f"P{self.position + 1:02d}"
+        path = ask_save_path(self, tr("Save this preset to a file"), str(Path(settings.value("editor/preset_dir", "", str)) / (name + preset_file.ENDING)),
+                             tr("OpenGP100 preset") + f" (*{preset_file.ENDING})", preset_file.ENDING)
+        if not path:
+            return
+        try:
+            Path(path).write_text(text, encoding="utf-8")
+        except OSError as e:
+            self._say(tr("Could not write the file: {error}", error=e), bad=True)
+            return
+        settings.setValue("editor/preset_dir", str(Path(path).parent))
+        self._say(tr("Saved to {file}.", file=Path(path).name))
+
+    def _open_preset(self, _checked=False, path=None):
+        """Play a preset from a file in this slot. The pedal's memory is not touched: Save keeps it, Discard brings the old one back."""
+        settings = app_settings()
+        path = path or QFileDialog.getOpenFileName(self, tr("Open a preset file"), settings.value("editor/preset_dir", "", str),
+                                                   tr("Presets") + f" (*{preset_file.ENDING} *.prst)")[0]
+        if not path or not self.connected_ok:
+            return
+        settings.setValue("editor/preset_dir", str(Path(path).parent))
+        try:
+            found, problems = preset_file.read(path, self.cat)
+        except (ValueError, OSError) as e:                   # PresetError and PresetFileError are ValueErrors
+            self._say(str(e), bad=True)
+            return
+        if not found:
+            self._say(problems[0] if problems else tr("This is not a preset file of this app, or it is damaged."), bad=True)
+            return
+        preset, chosen = self.position, 0
+        if len(found) > 1:
+            names = [f"{i}. {p.name or tr('(no name)')}" for i, (p, _, _) in enumerate(found, 1)]
+            name, ok = QInputDialog.getItem(self, tr("Open a preset file"), tr("The file has several presets. Which one?"), names, 0, False)
+            if not ok:
+                return
+            chosen = names.index(name)
+        patch, uses, notes = found[chosen]
+        if len(patch.blocks) > self.max_blocks:
+            self._say(tr("This preset has {n} effects. With the firmware on this pedal a preset holds up to {limit}.", n=len(patch.blocks),
+                         limit=self.max_blocks), bad=True)
+            return
+        if self._has_changes() and QMessageBox(
+                QMessageBox.Question, tr("Unsaved changes"), tr("This preset has changes that are not saved. The preset from the file replaces them."),
+                QMessageBox.Discard | QMessageBox.Cancel, self).exec() != QMessageBox.Discard:
+            return
+        if self.position != preset or not self.connected_ok:       # a footswitch, while a question was open
+            self._say(tr("The pedal switched to another preset. Nothing was changed."), bad=True)
+            return
+        notes = list(notes) + [tr("It uses your capture “{name}” in slot {slot}, which is not there on this pedal.", name=u["name"], slot=u["slot"]) if u["kind"] == "capture" else
+                               tr("It uses your cabinet “{name}” in slot {slot}, which is not there on this pedal.", name=u["name"], slot=u["slot"])
+                               for u in preset_file.missing(uses, self.capture_names, self.cat.cab_names)]
+        self._forget_edits()
+        self._offer_undo()
+        self.marks.clear()
+        self.selected, self.redraw = 0, True
+        self.opened = patch.name or Path(path).stem, notes
+        self._say(tr("Opening the file…"))
+        self._loadPatch.emit(self.position, patch)
+
+    def _patch_opened(self, worked):
+        opened, self.opened = self.opened, None
+        if worked and opened:
+            name, notes = opened
+            self._say(" ".join([tr("“{name}” plays now. Save keeps it in slot {slot}, Discard brings the old preset back.", name=name,
+                                   slot=f"{self.position + 1:02d}"), *notes]))
 
     def _start_empty(self):
         if self._need_chain():
@@ -1604,6 +1820,11 @@ class EditorPage(QWidget):
             self._remove_block(i)
         elif what.startswith("move-"):
             self._move_block(i, i + step)
+        elif what.startswith("more-"):                       # Shift + arrow: one more, or one less again
+            ends = [n for n, b in enumerate(self.patch.blocks) if b.id in self.marks]
+            far = (ends[0] if ends and ends[-1] == i else ends[-1]) if ends else i
+            if 0 <= far + step < len(self.patch.blocks):
+                self._pick(far + step, True)
         elif 0 <= i + step < len(self.patch.blocks):
             self._select(i + step)
 

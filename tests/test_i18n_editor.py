@@ -9,7 +9,7 @@ import pytest
 SOURCE = Path(__file__).resolve().parent.parent / "src" / "gp100mods"
 FILES = [SOURCE / "app" / f"{name}.py" for name in ("editor_page", "editor_widgets", "editor_worker", "add_effect_dialog", "power",
                                                     "slot_dialog", "tuner_dialog", "captures_dialog", "cabs_dialog", "effect_icons")]
-FILES += [SOURCE / "editor" / "protocol.py", SOURCE / "editor" / "model.py"]
+FILES += [SOURCE / "editor" / "protocol.py", SOURCE / "editor" / "model.py", SOURCE / "editor" / "preset_file.py"]
 
 
 def once(pairs):

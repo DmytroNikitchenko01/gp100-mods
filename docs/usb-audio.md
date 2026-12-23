@@ -24,13 +24,16 @@ The window shows them as a bar, every part as long as the time it takes: the pie
 
 Below the bar every part says what it is, how long it is now and what a smaller or larger one does.
 
-* **Automatic:** the app asks for 64 and keeps 128 in reserve, more after a gap, and goes back by itself. If the system or another program wants
+* **Automatic:** the app asks for 128 (0.14.0: 64) and keeps 128 in reserve, more after a gap, and goes back by itself. If the system or another program wants
   a smaller system buffer, that one holds.
 * **Shortest delay:** 32 and 48.
 * **By hand:** what you choose stays, also after gaps. The system buffer then holds for all programs while the guitar plays here, and goes back
   to what it was when you switch the sound off.
 
 The system buffer and the reserve add up. The first is shared by all programs, the second is only the app's.
+
+The system buffer is shared, so a small one can break up the sound of others. Chrome playing a tone, three at once for 11 seconds (2026-12-23,
+PipeWire 1.0.5): 4 to 9 breaks each at 32, 0 to 2 at 64, none at 128.
 
 ### While other music plays
 

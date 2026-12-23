@@ -73,7 +73,7 @@ def test_files_that_do_not_belong_here_are_explained(window, tmp_path, boxes, mo
     assert "takes firmware files (.bin)" in told[-1]
     window.show_page(3)
     drop(window, tmp_path / "a.gif")
-    assert "takes NAM captures (.nam) and cabinet IRs (.wav)" in told[-1]
+    assert "NAM captures (.nam) and cabinet IRs (.wav)" in told[-1]
     drop(window, tmp_path / "a.nam")
     assert told[-1] == "Connect the pedal first."
     before = len(told)
