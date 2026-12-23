@@ -1,5 +1,6 @@
 #include "sine_trem.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,7 +8,6 @@
 
 #define SINE_TREM_SAMPLE_RATE 44100.0f
 #define SINE_TREM_CONTROL_GLIDE 0x1.db8cdap-13f
-#define SINE_TREM_TWO_PI 6.2831855f
 #define SINE_TREM_LIMIT 0.625f
 
 static bool parameters_valid(uint8_t depth,
@@ -33,27 +33,6 @@ static float rate_step(float rate,
                        gp100_effect_tempo_beats_for_rate(rate));
     }
     return rate / SINE_TREM_SAMPLE_RATE;
-}
-
-static float output_filter(gp100_sine_trem_filter_t *filter,
-                           float input)
-{
-    const float b0 = 0x1.0774e4p+1f;
-    const float b1 = -0x1.da4f5p+1f;
-    const float b2 = 0x1.aa2b04p+0f;
-    const float a0 = -0x1.0774e6p+1f;
-    const float a1 = 0x1.da4f5p+1f;
-    const float a2 = -0x1.aa2b04p+0f;
-    float output = (input * b0 + filter->previous_input[0] * b1 +
-                    filter->previous_input[1] * b2 -
-                    filter->previous_output[0] * a1 -
-                    filter->previous_output[1] * a2) / a0;
-
-    filter->previous_input[1] = filter->previous_input[0];
-    filter->previous_input[0] = input;
-    filter->previous_output[1] = filter->previous_output[0];
-    filter->previous_output[0] = output;
-    return output;
 }
 
 bool gp100_sine_trem_reset(gp100_sine_trem_t *tremolo,
@@ -83,7 +62,7 @@ bool gp100_sine_trem_process(gp100_sine_trem_t *tremolo,
                                   uint8_t level,
                                   bool tempo_sync,
                                   uint16_t tempo_period_ms,
-                                  float *interleaved_stereo,
+                                  float *restrict interleaved_stereo,
                                   size_t frame_count,
                                   bool enabled)
 {
@@ -104,6 +83,16 @@ bool gp100_sine_trem_process(gp100_sine_trem_t *tremolo,
     tremolo->target_level = (float)level * 0.01f;
     tremolo->rate_selector = (uint8_t)rate;
     tremolo->tempo_sync = tempo_sync;
+    if (tremolo->current_rate_step == 0.0f) {
+        /* After a reset the LFO starts at its rate instead of gliding up from 0. */
+        tremolo->current_rate_step = tremolo->target_rate_step;
+    }
+    if (!enabled) {
+        /* Off: a knob moved now is in place when the block comes back on. */
+        tremolo->current_depth = tremolo->target_depth;
+        tremolo->current_rate_step = tremolo->target_rate_step;
+        tremolo->current_level = tremolo->target_level;
+    }
     depth_delta = (tremolo->target_depth - tremolo->current_depth) *
                   SINE_TREM_CONTROL_GLIDE;
     rate_delta = (tremolo->target_rate_step - tremolo->current_rate_step) *
@@ -115,6 +104,7 @@ bool gp100_sine_trem_process(gp100_sine_trem_t *tremolo,
         float input;
         float lfo;
         float modulated;
+        float output;
 
         if (!enabled) {
             continue;
@@ -123,26 +113,23 @@ bool gp100_sine_trem_process(gp100_sine_trem_t *tremolo,
         tremolo->current_rate_step += rate_delta;
         tremolo->current_level += level_delta;
         input = interleaved_stereo[frame * 2u];
-        lfo = sinf(tremolo->current_rate_step * SINE_TREM_TWO_PI *
-                   tremolo->lfo_sample);
-        tremolo->lfo_sample += 1.0f;
-        if (tremolo->current_rate_step > 0.0f &&
-            tremolo->lfo_sample >= 1.0f / tremolo->current_rate_step) {
-            tremolo->lfo_sample = 0.0f;
-        }
+        lfo = gp100_lfo_sine(tremolo->lfo_phase);
+        tremolo->lfo_phase +=
+            gp100_lfo_increment(tremolo->current_rate_step);
         if (lfo > SINE_TREM_LIMIT) {
             lfo = SINE_TREM_LIMIT;
         } else if (lfo < -SINE_TREM_LIMIT) {
             lfo = -SINE_TREM_LIMIT;
         }
-        lfo /= SINE_TREM_LIMIT;
+        lfo *= 1.0f / SINE_TREM_LIMIT;
         modulated = ((1.0f - tremolo->current_depth) * input +
                      input * (lfo + 1.0f) * 0.5f *
                          tremolo->current_depth) * tremolo->current_level;
-        interleaved_stereo[frame * 2u] =
-            output_filter(&tremolo->output_filter[0], modulated) * 2.0f;
-        interleaved_stereo[frame * 2u + 1u] =
-            output_filter(&tremolo->output_filter[1], modulated) * 2.0f;
+        /* The old output biquad (b = -a but for one coefficient) was -1
+         * within 1.4e-5 at every frequency. */
+        output = modulated * -2.0f;
+        interleaved_stereo[frame * 2u] = output;
+        interleaved_stereo[frame * 2u + 1u] = output;
     }
     return true;
 }

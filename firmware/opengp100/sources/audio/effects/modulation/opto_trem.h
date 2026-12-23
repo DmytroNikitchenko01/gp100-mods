@@ -14,7 +14,7 @@ typedef struct gp100_opto_trem {
     float current_depth;
     float target_rate_step;
     float current_rate_step;
-    uint32_t lfo_sample;
+    uint32_t lfo_phase;  /* 2^32 = one LFO cycle */
     uint8_t rate_selector;
     bool tempo_sync;
     bool configured;

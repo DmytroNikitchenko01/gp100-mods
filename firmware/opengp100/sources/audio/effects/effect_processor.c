@@ -1365,7 +1365,7 @@ static bool reset_modulation(gp100_effect_processor_t *processor,
         }
         return true;
     }
-    memset(processor->modulation, 0, sizeof(*processor->modulation));
+    /* Each reset below clears its own state; the union is as large as Detune (33 KB). */
     switch (slot->algorithm_index) {
     GP100_EFFECT_CASE(MODULATION, 0u)
         return gp100_a_chorus_reset(

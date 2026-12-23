@@ -111,6 +111,8 @@ bool gp100_ring_modulator_process(gp100_ring_modulator_t *modulator,
     float mix_target;
     float next_frequency;
     float tone_coefficient;
+    float period;
+    float omega;
     size_t frame;
 
     if (modulator == NULL || !modulator->configured ||
@@ -122,6 +124,13 @@ bool gp100_ring_modulator_process(gp100_ring_modulator_t *modulator,
     mix_target = raw_control_curve(mix);
     next_frequency = normalized_frequency(frequency, fine);
     tone_coefficient = tone_curve(tone);
+    /* The oscillator's period and angle step change only with the frequency, at most once per block. */
+    period = 1.0f / modulator->normalized_frequency;
+    omega = modulator->normalized_frequency * RING_MOD_TWO_PI;
+    if (!enabled) {
+        /* off: a Mix moved now is in place when it comes on */
+        modulator->mix = mix_target;
+    }
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
         float modulated;
@@ -136,15 +145,13 @@ bool gp100_ring_modulator_process(gp100_ring_modulator_t *modulator,
             modulator->oscillator_samples *=
                 modulator->normalized_frequency / next_frequency;
             modulator->normalized_frequency = next_frequency;
+            period = 1.0f / modulator->normalized_frequency;
+            omega = modulator->normalized_frequency * RING_MOD_TWO_PI;
         }
-        modulated = input * cosf(
-            modulator->normalized_frequency * RING_MOD_TWO_PI *
-            modulator->oscillator_samples);
+        modulated = input * cosf(omega * modulator->oscillator_samples);
         modulator->oscillator_samples += 1.0f;
-        if (modulator->oscillator_samples >
-            1.0f / modulator->normalized_frequency) {
-            modulator->oscillator_samples -=
-                1.0f / modulator->normalized_frequency;
+        if (modulator->oscillator_samples > period) {
+            modulator->oscillator_samples -= period;
         }
         filtered = modulated * tone_coefficient +
                    modulator->previous_filtered * (1.0f - tone_coefficient);
