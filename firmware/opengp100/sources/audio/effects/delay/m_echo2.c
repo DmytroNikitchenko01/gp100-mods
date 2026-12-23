@@ -64,7 +64,10 @@ static size_t wrapped_index(size_t write, size_t delay, size_t length)
 
 static float process_graph(gp100_m_echo2_t *echo, float input)
 {
+    /* Only the taps at 1/4 and 4/4 of Time reach the output; the 2/4 and 3/4
+     * taps only fed their own filters, so they are not computed. */
     static const float fractions[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+    static const size_t used_taps[2] = {0u, 3u};
     float delay_fraction = echo->current_delay_samples -
                            floorf(echo->current_delay_samples);
     float taps[4];
@@ -80,10 +83,12 @@ static float process_graph(gp100_m_echo2_t *echo, float input)
 
     gp100_delay_write(echo->tap_line, GP100_M_ECHO2_SAMPLES,
                            &echo->tap_write, &echo->tap_full, input);
-    for (tap = 0u; tap < 4u; ++tap) {
-        size_t tap_delay =
-            (size_t)(echo->current_delay_samples * fractions[tap]);
+    for (size_t used = 0u; used < 2u; ++used) {
+        size_t tap_delay;
         float current;
+
+        tap = used_taps[used];
+        tap_delay = (size_t)(echo->current_delay_samples * fractions[tap]);
 
         index = wrapped_index(echo->tap_write, tap_delay,
                               GP100_M_ECHO2_SAMPLES);
@@ -168,7 +173,9 @@ bool gp100_m_echo2_reset(gp100_m_echo2_t *echo,
     echo->target_mix = echo->current_mix = (float)mix * 0.01f;
     echo->target_feedback = echo->current_feedback =
         (float)feedback * 0.01f;
-    echo->current_delay_samples = gp100_effect_delay_samples((uint32_t)time, tempo_sync, 1u);
+    /* In Sync the tempo is not known here: the first block sets the time. */
+    echo->current_delay_samples = tempo_sync ? 0.0f :
+        gp100_effect_delay_samples((uint32_t)time, tempo_sync, 1u);
     echo->target_delay_samples = echo->current_delay_samples;
     echo->tone = (float)tone * 0.01f;
     echo->early_write = GP100_M_ECHO2_EARLY_SAMPLES - 1u;
@@ -210,7 +217,9 @@ bool gp100_m_echo2_process(gp100_m_echo2_t *echo,
         echo->tone = (float)tone * 0.01f;
         update_tone(echo);
     }
-    if (tempo_sync) {
+    /* In Sync too the time glides to a new tempo or division, like a Time
+     * change in free mode; only the first block starts at the target. */
+    if (echo->current_delay_samples == 0.0f) {
         echo->current_delay_samples = echo->target_delay_samples;
     }
     echo->tempo_sync = tempo_sync;
@@ -229,9 +238,7 @@ bool gp100_m_echo2_process(gp100_m_echo2_t *echo,
 
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
-        if (!tempo_sync) {
-            echo->current_delay_samples += time_delta;
-        }
+        echo->current_delay_samples += time_delta;
         if (!enabled && !trail) {
             if (echo->rings_active) {
                 echo->tap_full = false;

@@ -229,8 +229,10 @@ static bool reset_delay(gp100_effect_processor_t *processor,
         return gp100_sweep_echo_reset(
             &processor->delay->sweep_echo, control_u8(parameter[0]),
             control_u8(parameter[1]), parameter[2], control_u8(parameter[3]),
-            parameter[4], control_bool(parameter[5]),
-            control_bool(parameter[6]), control_bool(parameter[7]));
+            parameter[4],
+            control_bool(parameter[6]) /* TimeSync */,
+            control_bool(parameter[5]) /* SwpSync */,
+            control_bool(parameter[7]));
     GP100_EFFECT_CASE(DELAY, 9u)
         return gp100_ping_pong_reset(
             &processor->delay->ping_pong, control_u8(parameter[0]),
@@ -313,9 +315,11 @@ static bool process_delay(gp100_effect_processor_t *processor,
         return gp100_sweep_echo_process(
             &processor->delay->sweep_echo, control_u8(parameter[0]),
             control_u8(parameter[1]), parameter[2], control_u8(parameter[3]),
-            parameter[4], control_bool(parameter[5]),
-            control_bool(parameter[6]), control_bool(parameter[7]), period,
-            samples, frame_count, enabled);
+            parameter[4],
+            control_bool(parameter[6]) /* TimeSync */,
+            control_bool(parameter[5]) /* SwpSync */,
+            control_bool(parameter[7]), period, samples, frame_count,
+            enabled);
     GP100_EFFECT_CASE(DELAY, 9u)
         return gp100_ping_pong_process(
             &processor->delay->ping_pong, control_u8(parameter[0]),
