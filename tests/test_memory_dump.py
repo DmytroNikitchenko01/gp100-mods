@@ -130,10 +130,20 @@ def test_sidebar_settings_connects_from_another_tab_and_saves_a_flash_dump(windo
 
 
 def test_cancel_and_close_while_dumping(window, tmp_path, monkeypatch):
+    import threading
     from PySide6.QtWidgets import QFileDialog
     qapp, w, fake = window
     out = tmp_path / "dump.zip"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(out), ""))
+    real, reads, go_on = fake.raw_exchange, [], threading.Event()
+
+    def stops_midway(address, cls, payload, reply=True):              # the fake pedal is fast: hold the dump until the click was made
+        if address == M.MEMORY_READ:
+            reads.append(1)
+            if len(reads) == 200:
+                go_on.wait(20)
+        return real(address, cls, payload, reply)
+    fake.raw_exchange = stops_midway
     w.settings_btn.click()
     dlg = w.editor_page._settings
     assert _wait(qapp, lambda: w.editor_page.connected_ok)
@@ -141,12 +151,16 @@ def test_cancel_and_close_while_dumping(window, tmp_path, monkeypatch):
     dlg.memory.save_btn.click()
     assert _wait(qapp, lambda: dlg.memory.bar.value() > 0)
     dlg.memory.cancel_btn.click()
+    go_on.set()
     assert _wait(qapp, lambda: not dlg.memory.running, 30000)
     assert dlg.memory.note.text() == "Cancelled." and not out.exists()
     assert not w.editor_page.dumping
+    reads.clear()
+    go_on.clear()
     dlg.memory.save_btn.click()                                       # again, and close the window meanwhile
     assert _wait(qapp, lambda: dlg.memory.bar.value() > 0)
     dlg.reject()
+    go_on.set()
     assert _wait(qapp, lambda: not w.editor_page.dumping, 30000)
     assert not out.exists()
 

@@ -20,7 +20,7 @@ app = ["PySide6-Essentials>=6.6,<6.12",
        "python-rtmidi>=1.5.8; sys_platform == 'win32' or sys_platform == 'darwin'"]
 # sounddevice: hear the effect builder's audition (the app starts and builds effects without it)
 audition = ["sounddevice>=0.4"]
-dev = ["pytest", "unicorn", "pyelftools", "pyinstaller"]
+dev = ["pytest", "pytest-xdist", "unicorn", "pyelftools", "pyinstaller"]
 
 [project.scripts]
 gp100-mods = "gp100mods.cli:main"

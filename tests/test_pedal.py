@@ -5,8 +5,10 @@ import hashlib
 import importlib
 import os
 import plistlib
+import queue
 import struct
 import sys
+import time
 from pathlib import Path
 from zlib import crc32
 
@@ -30,6 +32,8 @@ def u(monkeypatch):
     monkeypatch.setattr(portable, "_system", portable._system)
     monkeypatch.setattr(portable, "SETTLE_S", 0)
     monkeypatch.setattr(portable, "MIN_WAIT_S", 5)
+    for name in ("time", "queue"):                        # connect() replaces them: given back after the test
+        monkeypatch.setattr(portable, name, getattr(portable, name))
     yield module
     sys.modules.pop("stock_usb_update", None)
 
@@ -204,7 +208,31 @@ class FakePedal:
             raise AssertionError(f"unexpected recovery opcode {opcode}")
 
 
+class FastTime:
+    """time for the updater: a sleep moves the clock on instead of waiting."""
+    def __init__(self):
+        self.skipped = 0.0
+
+    def monotonic(self):
+        return time.monotonic() + self.skipped
+
+    def sleep(self, seconds):
+        self.skipped += seconds
+
+
 def connect(u, fake):
+    """The updater talks to `fake`, without real waiting: the fake answers inside send(), so a reply that is not there yet never comes."""
+    clock = FastTime()
+
+    class Queue(queue.Queue):
+        def get(self, block=True, timeout=None):
+            try:
+                return super().get(block=False)
+            except queue.Empty:
+                clock.sleep(timeout or 0)
+                raise
+    portable.time = u.time = clock
+    portable.queue = type("queue", (), {"Queue": Queue, "Empty": queue.Empty})
     portable.install(u, portable._System(usb=fake.usb, rtmidi=fake.rtmidi()))
     official_transfer.install(u)
     return fake
