@@ -30,6 +30,7 @@ typedef struct gp100_sysex_live_result {
     bool preset_changed;
     bool settings_changed;
     bool outputs_changed;      /* the settings that changed are on the screen: draw it again */
+    bool tuner_changed;        /* the tuner was opened, closed or set: another screen, another sound */
     bool looper_changed;
     bool rhythm_changed;
     bool audio_changed;

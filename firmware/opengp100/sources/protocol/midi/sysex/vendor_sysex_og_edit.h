@@ -12,13 +12,14 @@
 
 #include "storage/preset_record.h"
 #include "storage/settings_record.h"
+#include "tuner/tuner_model.h"
 #include "vendor_sysex.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define GP100_OG_EDIT_PROTOCOL_VERSION 11u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 12u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -99,6 +100,26 @@ extern "C" {
 #define GP100_OG_EDIT_FXSLOT_PIECE 64u
 #define GP100_OG_EDIT_FXSLOT_USAGE_MAX 40u
 
+/* The tuner (protocol 12): the computer opens the pedal's own tuner and shows what it hears. */
+/* read, no payload: [OK, open, a note sounds, note, target note, target string, chosen string or 0xff = the nearest, tuning,
+ * output mode, tuned strings (bits), reference Hz u16 le, cents from the note f32 le, cents from the target f32 le].
+ * Notes: 0 = E0, 53 = A4. The rest is only meaningful while the tuner is open. */
+#define GP100_OG_EDIT_READ_TUNER UINT32_C(0x4f470055)
+/* write, raw [what (gp100_og_edit_tuner_value_t), value u16 le]. All but OPEN are REJECTED while the tuner is closed.
+ * Tuning, output mode and reference are settings and saved, as on the pedal. */
+#define GP100_OG_EDIT_SET_TUNER UINT32_C(0x4f470056)
+/* read, raw [tuning]: [OK, tuning, number of tunings, strings (0 = chromatic), their notes 7 bytes, name 12 bytes NUL padded] */
+#define GP100_OG_EDIT_READ_TUNING UINT32_C(0x4f470057)
+#define GP100_OG_EDIT_TUNER_NEAREST 0xffu
+
+typedef enum gp100_og_edit_tuner_value {
+    GP100_OG_EDIT_TUNER_OPEN = 0,    /* 1 opens the tuner, 0 goes back to Play */
+    GP100_OG_EDIT_TUNER_TUNING = 1,
+    GP100_OG_EDIT_TUNER_OUTPUT = 2,  /* gp100_tuner_output_mode_t */
+    GP100_OG_EDIT_TUNER_REFERENCE = 3,
+    GP100_OG_EDIT_TUNER_STRING = 4   /* 0 = the lowest, GP100_OG_EDIT_TUNER_NEAREST = follow the played string */
+} gp100_og_edit_tuner_value_t;
+
 #define GP100_OG_EDIT_CHUNK_BYTES 96u
 #define GP100_OG_EDIT_CHUNK_COUNT \
     ((GP100_PRESET_RECORD_SIZE + GP100_OG_EDIT_CHUNK_BYTES - 1u) / GP100_OG_EDIT_CHUNK_BYTES)
@@ -136,6 +157,18 @@ typedef struct gp100_og_edit_effect {
 } gp100_og_edit_effect_t;
 
 bool gp100_og_edit_is_address(uint32_t address);
+
+/* READ_TUNER and READ_TUNING. */
+gp100_og_edit_result_t gp100_og_edit_read_tuner(
+    const gp100_sysex_view_t *request,
+    const gp100_tuner_model_t *tuner,
+    bool open,
+    uint8_t *response,
+    size_t capacity,
+    size_t *length);
+
+/* Takes a SET_TUNER request apart; false if it is not well formed. */
+bool gp100_og_edit_decode_tuner(const gp100_sysex_view_t *request, gp100_og_edit_tuner_value_t *what, uint16_t *value);
 
 /* What the capture commands left for the main loop to do (flash writes cannot happen inside the SysEx handler).
  * Returns true once per job; for a store job data points at the staged file (valid until the next BEGIN). */

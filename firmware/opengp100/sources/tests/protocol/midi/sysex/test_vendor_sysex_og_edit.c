@@ -192,6 +192,105 @@ static void test_outputs(void)
     assert(write_output(&rt, 0u, VOLUME, 41.0f, true) == 41.0f);
 }
 
+/* The tuner (protocol 12). */
+static gp100_og_edit_status_t set_tuner(gp100_firmware_runtime_t *rt, uint8_t what, uint16_t value, bool saved)
+{
+    const uint8_t raw[3] = {what, (uint8_t)value, (uint8_t)(value >> 8)};
+    uint8_t reply[256];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+
+    rt->settings_dirty = false;
+    assert(send(rt, NULL, 0x12, GP100_OG_EDIT_SET_TUNER, raw, 3u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(len == 1u && res.tuner_changed == (reply[0] == GP100_OG_EDIT_OK));
+    assert(res.settings_changed == saved && rt->settings_dirty == saved);
+    assert(!res.preset_changed && !res.audio_changed && gp100_settings_validate(&rt->settings));
+    return (gp100_og_edit_status_t)reply[0];
+}
+
+static const uint8_t *read_tuner(gp100_firmware_runtime_t *rt, float *cents, float *target)
+{
+    static uint8_t reply[256];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+
+    assert(send(rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(len == 20u && reply[0] == GP100_OG_EDIT_OK && !res.tuner_changed && !res.settings_changed);
+    memcpy(cents, reply + 12, 4u);
+    memcpy(target, reply + 16, 4u);
+    return reply;
+}
+
+static void test_tuner(void)
+{
+    enum { OPEN, TUNING, OUTPUT, REFERENCE, STRING };
+    gp100_firmware_runtime_t rt;
+    uint8_t reply[256];
+    const uint8_t *now;
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+    float cents, target;
+    int16_t word;
+
+    init(&rt);
+    /* Closed: nothing to hear, nothing to set. */
+    assert(rt.ui.mode == GP100_UI_MODE_PLAY && read_tuner(&rt, &cents, &target)[1] == 0u);
+    assert(set_tuner(&rt, OUTPUT, 1u, false) == GP100_OG_EDIT_REJECTED);
+    assert(set_tuner(&rt, OPEN, 2u, false) == GP100_OG_EDIT_BAD_PARAMETER);
+    assert(set_tuner(&rt, OPEN, 0u, false) == GP100_OG_EDIT_OK && rt.ui.mode == GP100_UI_MODE_PLAY);
+
+    /* Open, with what the settings hold. */
+    assert(set_tuner(&rt, OPEN, 1u, false) == GP100_OG_EDIT_OK && rt.ui.mode == GP100_UI_MODE_TUNER);
+    now = read_tuner(&rt, &cents, &target);
+    assert(now[1] == 1u && now[2] == 0u && now[6] == GP100_OG_EDIT_TUNER_NEAREST && now[7] == 0u && now[8] == 0u);
+    assert(now[10] + 256u * now[11] == 440u);
+
+    /* The values are saved like on the pedal, both in one word; what is out of range changes nothing. */
+    assert(set_tuner(&rt, TUNING, 3u, true) == GP100_OG_EDIT_OK && set_tuner(&rt, OUTPUT, 2u, true) == GP100_OG_EDIT_OK);
+    assert(gp100_settings_get_i16(&rt.settings, GP100_SETTINGS_TUNER_MODE, &word) && word == 0x0302);
+    assert(set_tuner(&rt, REFERENCE, 442u, true) == GP100_OG_EDIT_OK);
+    assert(set_tuner(&rt, REFERENCE, 442u, false) == GP100_OG_EDIT_OK);
+    assert(set_tuner(&rt, REFERENCE, 446u, false) == GP100_OG_EDIT_BAD_PARAMETER);
+    assert(set_tuner(&rt, TUNING, GP100_TUNER_TUNING_COUNT, false) == GP100_OG_EDIT_BAD_PARAMETER);
+    assert(set_tuner(&rt, TUNING, 0x0101u, false) == GP100_OG_EDIT_BAD_PARAMETER);
+    assert(set_tuner(&rt, OUTPUT, 3u, false) == GP100_OG_EDIT_BAD_PARAMETER);
+    assert(set_tuner(&rt, STRING + 1u, 0u, false) == GP100_OG_EDIT_BAD_REQUEST);
+    now = read_tuner(&rt, &cents, &target);
+    assert(now[7] == 3u && now[8] == 2u && now[10] + 256u * now[11] == 442u);
+
+    /* A string of Drop D, then what the pedal hears: 12 cents above the low D. */
+    assert(set_tuner(&rt, STRING, 6u, false) == GP100_OG_EDIT_BAD_PARAMETER);
+    assert(set_tuner(&rt, STRING, 5u, false) == GP100_OG_EDIT_OK);
+    now = read_tuner(&rt, &cents, &target);
+    assert(now[4] == 48u && now[5] == 5u && now[6] == 5u);
+    assert(set_tuner(&rt, STRING, GP100_OG_EDIT_TUNER_NEAREST, false) == GP100_OG_EDIT_OK);
+    const float hz = gp100_tuner_note_frequency(442u, 22u) * powf(2.0f, 12.0f / 1200.0f);
+    for (uint32_t ms = 1000u; ms < 1400u; ms += 10u) {
+        (void)gp100_tuner_track(&rt.ui.tuner, GP100_TUNER_PITCH_FOUND, hz, ms == 1000u, ms);
+    }
+    now = read_tuner(&rt, &cents, &target);
+    assert(now[2] == 1u && now[3] == 22u && now[4] == 22u && now[5] == 0u && now[6] == GP100_OG_EDIT_TUNER_NEAREST);
+    assert(fabsf(cents - 12.0f) < 0.1f && fabsf(target - 12.0f) < 0.1f);
+
+    /* Every tuning with its strings and its name. */
+    for (uint8_t i = 0u; i < GP100_TUNER_TUNING_COUNT; ++i) {
+        const gp100_tuner_tuning_t *tuning = gp100_tuner_tuning(i);
+        assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNING, &i, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+        assert(len == 23u && reply[0] == GP100_OG_EDIT_OK && reply[1] == i && reply[2] == GP100_TUNER_TUNING_COUNT);
+        assert(reply[3] == tuning->string_count && memcmp(reply + 4, tuning->notes, GP100_TUNER_MAX_STRINGS) == 0);
+        assert(strcmp((const char *)reply + 11, tuning->name) == 0);
+    }
+    const uint8_t none = GP100_TUNER_TUNING_COUNT;
+    assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNING, &none, 1u, reply, &len, &res) ==
+           GP100_SYSEX_LIVE_RESPONSE && len == 1u && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+
+    /* Back to Play. Another screen is not touched by closing. */
+    assert(set_tuner(&rt, OPEN, 0u, false) == GP100_OG_EDIT_OK && rt.ui.mode == GP100_UI_MODE_PLAY);
+    assert(read_tuner(&rt, &cents, &target)[2] == 0u);
+    assert(gp100_ui_runtime_set_mode(&rt.ui, GP100_UI_MODE_LOOPER, &rt.preset, &rt.settings));
+    assert(set_tuner(&rt, OPEN, 0u, false) == GP100_OG_EDIT_OK && rt.ui.mode == GP100_UI_MODE_LOOPER);
+}
+
 static bool g_diag_reset;
 static size_t fake_diagnostics(uint8_t *out, size_t capacity, bool reset_peaks)
 {
@@ -783,6 +882,7 @@ int main(void)
         assert(gp100_patch_set_budgets(standalone, usb));
     }
     test_outputs();
+    test_tuner();
     puts("og edit ok");
     return 0;
 }

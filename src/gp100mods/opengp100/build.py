@@ -149,7 +149,7 @@ def main():
          f"-DCMAKE_TOOLCHAIN_FILE={tree / 'sources' / 'cmake' / 'arm-none-eabi.cmake'}",
          f"-DTOOLCHAIN={a.toolchain}", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
          f"-DMCUX_SDK_ROOT={Path(sdk).resolve()}", f"-DMCUX_USB_ROOT={Path(usb).resolve()}",
-         f"-DGP100_AUTOSTART_AUDIO={onoff}", f"-DGP100_AUTOSTART_TUNER_CAPTURE={onoff}",
+         f"-DGP100_AUTOSTART_AUDIO={onoff}",
          f"-DGP100_STOCK_UPDATE_TEMPLATE={template}"])
     run(["cmake", "--build", build, "--target", "gp100_stock_slot", "--parallel"])
 

@@ -3,10 +3,10 @@
 #include "ui/ui_palette.h"
 #include "ui/render/knob_ui.h"
 
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-
-#include <stddef.h>
 
 /* The tuner settings word: output mode in the low byte, tuning in the high byte. */
 static bool save_tuner_word(const gp100_tuner_model_t *model,
@@ -54,6 +54,35 @@ bool gp100_tuner_screen_load_settings(
            gp100_tuner_set_tuning(model, (uint8_t)tuning);
 }
 
+bool gp100_tuner_screen_set(
+    gp100_tuner_model_t *model,
+    gp100_settings_record_t *settings,
+    gp100_tuner_screen_value_t what,
+    uint16_t value)
+{
+    if (model == NULL || settings == NULL || value > INT16_MAX) {
+        return false;
+    }
+    switch (what) {
+    case GP100_TUNER_SCREEN_SET_TUNING:
+        return value < GP100_TUNER_TUNING_COUNT &&
+               gp100_tuner_set_tuning(model, (uint8_t)value) &&
+               save_tuner_word(model, settings);
+    case GP100_TUNER_SCREEN_SET_OUTPUT_MODE:
+        return gp100_tuner_set_output_mode(model, (gp100_tuner_output_mode_t)value) &&
+               save_tuner_word(model, settings);
+    case GP100_TUNER_SCREEN_SET_REFERENCE_HZ:
+        if (!gp100_tuner_set_reference(model, value) ||
+            !gp100_settings_set_i16(settings, GP100_SETTINGS_TUNER_REFERENCE_HZ, (int16_t)value)) {
+            return false;
+        }
+        gp100_settings_update_crc(settings);
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool gp100_tuner_screen_adjust(
     gp100_tuner_model_t *model,
     gp100_settings_record_t *settings,
@@ -74,9 +103,7 @@ bool gp100_tuner_screen_adjust(
         } else if (value > GP100_TUNER_OUTPUT_BYPASS) {
             value = GP100_TUNER_OUTPUT_BYPASS;
         }
-        return gp100_tuner_set_output_mode(
-                   model, (gp100_tuner_output_mode_t)value) &&
-               save_tuner_word(model, settings);
+        return gp100_tuner_screen_set(model, settings, GP100_TUNER_SCREEN_SET_OUTPUT_MODE, (uint16_t)value);
     case GP100_TUNER_SCREEN_REFERENCE_HZ:
         value = model->reference_hz;
         value += increase ? 1 : -1;
@@ -85,13 +112,7 @@ bool gp100_tuner_screen_adjust(
         } else if (value > (int)GP100_TUNER_REFERENCE_MAX_HZ) {
             value = GP100_TUNER_REFERENCE_MAX_HZ;
         }
-        if (!gp100_tuner_set_reference(model, (uint16_t)value) ||
-            !gp100_settings_set_i16(
-                settings, GP100_SETTINGS_TUNER_REFERENCE_HZ, (int16_t)value)) {
-            return false;
-        }
-        gp100_settings_update_crc(settings);
-        return true;
+        return gp100_tuner_screen_set(model, settings, GP100_TUNER_SCREEN_SET_REFERENCE_HZ, (uint16_t)value);
     default:
         return false;
     }
@@ -148,8 +169,7 @@ static gp100_tuner_screen_event_result_t change_menu_row(
         if (value == model->tuning) {
             return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
         }
-        return gp100_tuner_set_tuning(model, (uint8_t)value) &&
-                   save_tuner_word(model, settings)
+        return gp100_tuner_screen_set(model, settings, GP100_TUNER_SCREEN_SET_TUNING, (uint16_t)value)
             ? GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED
             : GP100_TUNER_SCREEN_EVENT_INVALID;
     case 1u:
@@ -167,8 +187,7 @@ static gp100_tuner_screen_event_result_t change_menu_row(
         if (value == (int)model->output_mode) {
             return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
         }
-        return gp100_tuner_set_output_mode(model, (gp100_tuner_output_mode_t)value) &&
-                   save_tuner_word(model, settings)
+        return gp100_tuner_screen_set(model, settings, GP100_TUNER_SCREEN_SET_OUTPUT_MODE, (uint16_t)value)
             ? GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED
             : GP100_TUNER_SCREEN_EVENT_INVALID;
     default:
@@ -179,12 +198,9 @@ static gp100_tuner_screen_event_result_t change_menu_row(
         if (value == (int)model->reference_hz) {
             return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
         }
-        if (!gp100_tuner_set_reference(model, (uint16_t)value) ||
-            !gp100_settings_set_i16(settings, GP100_SETTINGS_TUNER_REFERENCE_HZ, (int16_t)value)) {
-            return GP100_TUNER_SCREEN_EVENT_INVALID;
-        }
-        gp100_settings_update_crc(settings);
-        return GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED;
+        return gp100_tuner_screen_set(model, settings, GP100_TUNER_SCREEN_SET_REFERENCE_HZ, (uint16_t)value)
+            ? GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED
+            : GP100_TUNER_SCREEN_EVENT_INVALID;
     }
 }
 

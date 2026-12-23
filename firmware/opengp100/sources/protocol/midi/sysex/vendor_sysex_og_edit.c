@@ -392,6 +392,75 @@ static gp100_og_edit_status_t set_parameter(
     return GP100_OG_EDIT_OK;
 }
 
+/* The bytes of an address go over MIDI as they are: every one below 0x80. */
+_Static_assert(((GP100_OG_EDIT_READ_TUNER | GP100_OG_EDIT_SET_TUNER | GP100_OG_EDIT_READ_TUNING) & UINT32_C(0x80808080)) == 0u,
+               "A SysEx data byte has 7 bits");
+
+gp100_og_edit_result_t gp100_og_edit_read_tuner(
+    const gp100_sysex_view_t *request,
+    const gp100_tuner_model_t *tuner,
+    bool open,
+    uint8_t *response,
+    size_t capacity,
+    size_t *length)
+{
+    const uint32_t address = request->address;
+    uint8_t raw[1];
+    uint8_t out[23];
+    size_t raw_length = 0u;
+
+    if (request->payload_length > 2u * sizeof(raw) ||
+        !gp100_sysex_nibble_decode(request->payload, request->payload_length, raw, sizeof(raw), &raw_length)) {
+        return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+    }
+    memset(out, 0, sizeof(out));
+    out[0] = GP100_OG_EDIT_OK;
+    if (address == GP100_OG_EDIT_READ_TUNING) {
+        const gp100_tuner_tuning_t *tuning = raw_length == 1u ? gp100_tuner_tuning(raw[0]) : NULL;
+        if (tuning == NULL) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        out[1] = raw[0];
+        out[2] = GP100_TUNER_TUNING_COUNT;
+        out[3] = tuning->string_count;
+        memcpy(out + 4, tuning->notes, GP100_TUNER_MAX_STRINGS);
+        strncpy((char *)out + 11, tuning->name, 11u);
+        return reply(address, out, 23u, response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    }
+    if (raw_length != 0u) {
+        return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+    }
+    out[1] = open ? 1u : 0u;
+    out[2] = open && tuner->reading.valid ? 1u : 0u;
+    out[3] = tuner->reading.stable_note_index;
+    out[4] = tuner->reading.target_note_index;
+    out[5] = tuner->reading.target_string;
+    out[6] = tuner->string_manual ? tuner->manual_string : GP100_OG_EDIT_TUNER_NEAREST;
+    out[7] = tuner->tuning;
+    out[8] = (uint8_t)tuner->output_mode;
+    out[9] = tuner->tuned_mask;
+    out[10] = (uint8_t)(tuner->reference_hz & 0xffu);
+    out[11] = (uint8_t)(tuner->reference_hz >> 8);
+    memcpy(out + 12, &tuner->reading.cents, 4u);
+    memcpy(out + 16, &tuner->reading.target_cents, 4u);
+    return reply(address, out, 20u, response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+}
+
+bool gp100_og_edit_decode_tuner(const gp100_sysex_view_t *request, gp100_og_edit_tuner_value_t *what, uint16_t *value)
+{
+    uint8_t raw[3];
+    size_t raw_length = 0u;
+
+    if (request->payload_length != 2u * sizeof(raw) ||
+        !gp100_sysex_nibble_decode(request->payload, request->payload_length, raw, sizeof(raw), &raw_length) ||
+        raw_length != sizeof(raw) || raw[0] > GP100_OG_EDIT_TUNER_STRING) {
+        return false;
+    }
+    *what = (gp100_og_edit_tuner_value_t)raw[0];
+    *value = (uint16_t)(raw[1] | ((uint16_t)raw[2] << 8));
+    return true;
+}
+
 gp100_og_edit_result_t gp100_og_edit_handle(
     const gp100_sysex_view_t *request,
     gp100_preset_record_t *preset,

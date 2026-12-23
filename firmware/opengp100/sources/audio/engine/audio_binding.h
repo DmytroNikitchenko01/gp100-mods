@@ -2,6 +2,7 @@
 #define GP100_AUDIO_BINDING_H
 
 #include "app/firmware_runtime.h"
+#include "tuner/tuner_pitch.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -82,5 +83,8 @@ void GP100_AudioBindingSetEffectOps(
 bool GP100_AudioBindingStart(void);
 void GP100_AudioBindingStop(void);
 void GP100_AudioBindingGetStatus(gp100_audio_binding_status_t *status);
+
+/* The callback feeds the guitar, before the input level, to an open tuner; NULL when it is closed. */
+void GP100_AudioBindingSetTuner(gp100_tuner_pitch_t *pitch);
 
 #endif
