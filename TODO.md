@@ -222,10 +222,12 @@ there.
 
 ## Project
 
-### T37 Offer our fixes to the author ❓ S
-* **What:** they are in his code too: a dark pedal at start (73bf0b0), settings stored at every knob step (372055b), the installer's false
-  "failed" (7f78527).
-* **How:** one branch each from `upstream/main`, without the agent kit.
+### T37 Offer our work to the author M
+* **What:** everything we have, in pieces (the human's decision, 2026-12-23). Open in his repository: PRs #10 to #21 (pedal at start, installer, converters,
+  CI, code size, USB erratum, the effect families).
+* **How:** one branch `up-*` each from `upstream/main`, without the agent kit (what-works §4.3). His protocol version 10 is not ours: ours gets new
+  numbers there. His 32-effect chains and effect builder stay as they are.
+* **Proof:** host tests, pytest, a firmware build and emubench against his `main` per branch, and once with all of them merged.
 
 ### T38 Old branches and one sentence ❓ S
 * Delete `agent-kit` and `v0.9` on GitHub. In the text of release 0.9.0: "a cabinet takes 4 units" holds for the first cabinet only.

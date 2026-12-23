@@ -358,6 +358,13 @@ emubench's output); say what was not checked (listening, a feature without a tes
 
 **Evidence:** PR #8 (draft), numbers from `$GP100_DEPS/hw/bench/main-vs-pr.md`.
 
+### 4.3 Many PRs to the author at once: one worktree each, then all of them merged
+
+Whole effect families can be taken from our `main` while he has not touched their directory; shared files (`effect_processor.c`,
+`effect_parameter_rules.c`, `core.cmake`, `patch_chain.c`) only hunk by hunk, or his code gets lost. Then merge all branches into a throwaway
+one from `upstream/main` and run host tests, pytest, a firmware build and emubench on it: that shows what no single branch does.
+**Evidence:** 12 branches (PRs #10 to #21) merged without a conflict, -20.9 % instructions over 146 algorithms, his builder slots unchanged.
+
 ## How to add an entry
 
 Add an entry, in the same session, when a command, tool or source of truth saved real time or turned a guess into a check.

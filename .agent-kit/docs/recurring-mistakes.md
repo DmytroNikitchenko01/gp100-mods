@@ -270,6 +270,14 @@ such a struct live on the stack during one preset change, and the stack has no g
 **Evidence:** 32 effect slots instead of 8: the deepest path went from 13,248 to 18,600 bytes with a stack of 16,384. Found by
 the tool before the first install; the stack is 24 KB since 0.11.0, 9 KB of MIDI buffer moved to SDRAM for it.
 
+### 2.13 The bench copies the sources without one of their directories
+
+**Looks like:** emubench stops with `fx_builder.h: No such file or directory` (any header that is there in the worktree).
+
+**Rule:** Anchor rsync excludes at the root (`/build*/`). `build*/` matches at every depth and dropped `audio/effects/builder/` of the author's 0.5.5.
+
+**Evidence:** `.agent-kit/tools/common.py`, `stage_sources` (2026-12-23).
+
 ## 3. The pedal: flashing, USB, MIDI
 
 ### 3.1 A SysEx byte at 0x80 or above: no reply at all
@@ -562,6 +570,8 @@ window anew for it.
 **Rule:** Time sound with `time.perf_counter()`: `time.monotonic()` advances in steps of 15.6 ms there (Python 3.12). All parts that compare
 times must use the same clock (`listen.py`, `music/audio.py`, `app/session.py`, the pages).
 
+**Evidence:** 035b851 (0.16.0) moved `listen.py`, `music/audio.py` and `app/session.py` to `perf_counter()`.
+
 ### 4.13 "No pedal found" in a script that borrows something from the tests
 
 **Looks like:** `No pedal found. Connect the powered GP-100 by USB.` although `edit diag` works a second later.
@@ -631,6 +641,16 @@ open the arrow next to the green button, pick the type, check the button's label
 Check the "Pull requests" counter before trying again, so no second PR is opened.
 
 **Evidence:** PR #9 (2026-12-21): the first click hit the hidden item; #8 had been opened as a draft.
+
+### 5.7 `gh` changes a PR to the author, or pushes a workflow file
+
+**Looks like:** `gh pr edit` ends with `Projects (classic) is being deprecated` and the PR text stays as it was; a push is refused with
+`refusing to allow an OAuth App to create or update workflow`.
+
+**Rule:** Change a PR's text with `gh api -X PATCH repos/OWNER/REPO/pulls/N -F body=@file`. A branch from `upstream/main` carries his workflow
+files, so the login needs `gh auth refresh -h github.com -s workflow` (the human runs it).
+
+**Evidence:** PRs #10 to #21 (2026-12-23).
 
 ## How to add an entry
 

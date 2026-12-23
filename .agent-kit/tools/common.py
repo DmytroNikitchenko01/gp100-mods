@@ -81,7 +81,7 @@ def stage_sources(ref: str | None, work: Path) -> tuple[Path, str]:
     tree.mkdir(parents=True, exist_ok=True)
     # -r -c without -t: unchanged files keep their timestamps, changed ones get a new one (a git archive's files all carry
     # the commit time, so copying times would hide edits from make). Placeholder audio is kept between runs.
-    sh(["rsync", "-r", "-c", "--delete", "--exclude", "build*/", "--exclude", "assets/rhythm/", "--exclude",
+    sh(["rsync", "-r", "-c", "--delete", "--exclude", "/build*/", "--exclude", "assets/rhythm/", "--exclude",
         "assets/cabinets/", f"{src}/", f"{tree}/"])
     for sub in ("assets/rhythm", "assets/cabinets"):
         if (src / sub).is_dir():
