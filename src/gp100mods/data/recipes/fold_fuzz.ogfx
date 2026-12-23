@@ -1,0 +1,173 @@
+{
+ "format": 1,
+ "name": "Fold Fuzz",
+ "short": "Fold",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Drive",
+   "min": 0,
+   "max": 36,
+   "default": 18,
+   "unit": "dB"
+  },
+  {
+   "name": "Touch",
+   "min": 0,
+   "max": 99,
+   "default": 30
+  },
+  {
+   "name": "Tone",
+   "min": 0,
+   "max": 99,
+   "default": 55
+  },
+  {
+   "name": "VOL",
+   "min": 0,
+   "max": 99,
+   "default": 50
+  }
+ ],
+ "blocks": [
+  {
+   "type": "env",
+   "in": [
+    0
+   ],
+   "out": [
+    1
+   ],
+   "params": {
+    "attack": 3,
+    "release": 150,
+    "gain": 2
+   },
+   "ui": {
+    "x": 60,
+    "y": 20
+   }
+  },
+  {
+   "type": "filter",
+   "in": [
+    0
+   ],
+   "out": [
+    0
+   ],
+   "params": {
+    "mode": 1,
+    "freq": 90
+   },
+   "ui": {
+    "x": 60,
+    "y": 170
+   }
+  },
+  {
+   "type": "shaper",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0
+   ],
+   "params": {
+    "curve": 3,
+    "drive": 18,
+    "level": 0.5
+   },
+   "points": [
+    [
+     0,
+     0.7
+    ],
+    [
+     0.2,
+     0.05
+    ],
+    [
+     0.35,
+     0.05
+    ],
+    [
+     0.65,
+     0.95
+    ],
+    [
+     0.8,
+     0.95
+    ],
+    [
+     1,
+     0.3
+    ]
+   ],
+   "ui": {
+    "x": 290,
+    "y": 20
+   }
+  },
+  {
+   "type": "filter",
+   "in": [
+    0
+   ],
+   "out": [
+    0
+   ],
+   "params": {
+    "freq": 3500
+   },
+   "ui": {
+    "x": 520,
+    "y": 20
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": "Drive",
+   "block": 2,
+   "param": "drive",
+   "curve": "direct"
+  },
+  {
+   "control": "Touch",
+   "block": 2,
+   "param": "mod",
+   "curve": "linear",
+   "min": 0,
+   "max": 18
+  },
+  {
+   "control": "Tone",
+   "block": 3,
+   "param": "freq",
+   "curve": "exp",
+   "min": 700,
+   "max": 9000
+  },
+  {
+   "control": "VOL",
+   "block": 2,
+   "param": "level",
+   "curve": "linear",
+   "min": 0,
+   "max": 0.6
+  }
+ ],
+ "ui": {
+  "in": [
+   -180,
+   100
+  ],
+  "out": [
+   750,
+   100
+  ]
+ }
+}

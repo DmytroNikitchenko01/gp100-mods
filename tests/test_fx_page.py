@@ -9,6 +9,7 @@ from gp100mods import fxbuilder as fx
 from gp100mods.app import fx_page
 from gp100mods.app.editor_page import EditorPage
 from gp100mods.app.fx_page import FxPage
+from gp100mods.fxbuilder import library
 from gp100mods.fxbuilder.graph import IN, OUT, Graph
 from test_editor_gui import wait_for, qapp  # noqa: F401
 from test_fxbuilder import HARM
@@ -402,18 +403,8 @@ def test_ask_an_ai_loads_an_answer_and_keeps_the_window_for_retries(page):
     res = w.load()
     assert res.ok and not w.isVisible()
     assert page.graph.name == res.graph.name and page.dirty and page.path is None
-    assert ai.prompt("x", None) in (w.what.text() or ai.prompt("x", None))               # the prompt builds without the open effect
-
-
-def test_prompt_can_start_from_the_open_effect(page):
-    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
-    page.show_ask_ai()
-    w = page.ask_window
-    w.what.setText("make it slower")
-    w.start_from.setChecked(True)
-    w.copy_prompt()
-    text = QApplication.clipboard().text()
-    assert "make it slower" in text and "Harm Trem" in text and "START FROM THIS EFFECT" in text
+    w.what.setText("x")
+    assert w.prompt() == ai.prompt("x")
 
 
 def test_ctrl_v_with_json_loads_it_and_other_text_is_left_alone(page):
@@ -623,7 +614,7 @@ def test_quick_add_from_a_double_click_and_from_a_dropped_cable(page, qapp):
     lfo = page.graph.nodes[0]["id"]
     drag(page, view_pos(page, lfo, "out", 0), QPoint(15, 15))          # a control cable let go over nothing
     assert page.popup.isVisible()
-    assert "vca" in page.popup.names and "delay" in page.popup.names and "lfo" not in page.popup.names
+    assert "vca" in page.popup.names and "delay" in page.popup.names and "step" not in page.popup.names
     page.popup.search.setText("gain")
     page.popup.search.returnPressed.emit()
     vca = page.graph.nodes[-1]["id"]
@@ -686,6 +677,9 @@ def test_the_pedal_slot_list_says_why_it_is_empty(connected, qapp):
     p.knob_rows[0].more.setChecked(True)                              # the opened settings stay inside the panel
     qapp.processEvents()
     assert p.right.widget().minimumSizeHint().width() <= p.right.viewport().width()
+    p.setStyleSheet("* { letter-spacing: 4px; }")                      # wider fonts (Windows) must fit too
+    qapp.processEvents()
+    assert p.right.widget().minimumSizeHint().width() <= p.right.viewport().width()
 
 
 def test_ask_an_ai_ideas_chatbots_and_paste_and_load(page, monkeypatch):
@@ -695,7 +689,6 @@ def test_ask_an_ai_ideas_chatbots_and_paste_and_load(page, monkeypatch):
     monkeypatch.setattr(fx_library.QDesktopServices, "openUrl", lambda u: opened.append(u.toString()))
     page.show_ask_ai()
     w = page.ask_window
-    assert "Harm Trem" in w.start_from.text()
     next(b for b in w.findChildren(QPushButton) if b.text() == "Lo-fi echo").click()
     assert "tape echo" in w.what.text()
     w.bot_buttons["Claude"].click()
@@ -705,3 +698,230 @@ def test_ask_an_ai_ideas_chatbots_and_paste_and_load(page, monkeypatch):
     QApplication.clipboard().setText((fx.recipes_dir() / "crusher.ogfx").read_text())
     w.paste_btn.click()
     assert not w.isVisible() and page.graph.name == "Crusher"
+
+
+# ------------------------------------------------------------ drawing a curve
+
+def curve_node(page, kind="curve"):
+    return next(n for n in page.graph.nodes if n["type"] == kind)
+
+
+def test_draw_a_curve_with_the_mouse(page, qapp):
+    page.load_graph(Graph.load(fx.recipes_dir() / "rhythm_chop.ogfx"))
+    page.view.resetTransform()
+    node = curve_node(page)
+    it = page.scene.nodes[node["id"]]
+    page.view.centerOn(it)
+    qapp.processEvents()
+    QTest.mouseClick(page.view.viewport(), Qt.LeftButton, Qt.NoModifier, page.view.mapFromScene(it.mapToScene(it.curve_rect().center())))
+    assert wait_for(lambda: page.curve_window is not None, qapp)
+    w = page.curve_window
+    c = w.canvas
+    w.use_shape("Rise")
+    blob = page.last_blob
+    undo = len(page.graph._undo)
+    at = lambda x, y: c.to_px(x, y).toPoint()
+    QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, at(0.3, 0.8))                        # a new point, dragged on: one undo step
+    QTest.mouseMove(c, at(0.4, 0.9))
+    QTest.mouseMove(c, at(0.5, 0.95))
+    QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, at(0.5, 0.95))
+    pts = curve_node(page)["points"]
+    assert len(pts) == 3 and pts[1] == pytest.approx([0.5, 0.95], abs=0.01) and len(page.graph._undo) == undo + 1
+    assert page.last_blob is not None and page.last_blob != blob
+    drag_from = c.bend_px(0).toPoint()
+    QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, drag_from)                            # the ring bends the line
+    QTest.mouseMove(c, drag_from + QPoint(0, 40))
+    QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, drag_from + QPoint(0, 40))
+    assert curve_node(page)["points"][0][2] > 0.1
+    page.undo(); page.undo()
+    assert curve_node(page)["points"] == [[0.0, 0.0], [1.0, 1.0]] == c.points              # the open window follows undo
+    QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, at(0, 0.5))                           # an end only moves up and down
+    QTest.mouseMove(c, at(0.4, 0.5))
+    QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, at(0.4, 0.5))
+    assert curve_node(page)["points"][0][0] == 0
+    w.use_shape("Triangle")
+    QTest.mouseDClick(c, Qt.LeftButton, Qt.NoModifier, at(0.5, 1.0))
+    assert len(curve_node(page)["points"]) == 2
+    page.graph.remove_node(node["id"])                                                      # the block goes: so does its window
+    page.scene.rebuild()
+    page._changed()
+    assert page.curve_window is None
+
+
+def test_pencil_shapes_and_flip_always_make_a_curve_the_pedal_takes(page, qapp):
+    import math
+    from gp100mods.app import fx_curve
+    page.load_graph(Graph.load(fx.recipes_dir() / "rhythm_chop.ogfx"))
+    page.draw_curve(curve_node(page)["id"])
+    w = page.curve_window
+    for shapes in (fx_curve.CURVE_SHAPES, fx_curve.SHAPER_SHAPES):
+        for name, pts in shapes.items():
+            fx.compile.normalise_points(pts, name)
+    for name in w.shapes:
+        w.use_shape(name)
+        before = [list(p) for p in w.canvas.points]
+        for sideways in (True, False):
+            w.flip(sideways); w.flip(sideways)
+            assert all(a == pytest.approx(b, abs=1e-4) for a, b in zip(w.canvas.points, before)), name
+        assert page.last_blob is not None, name
+    w.pencil_btn.click()
+    c = w.canvas
+    QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, c.to_px(0, 0.5).toPoint())
+    for i in range(1, 200):                                                                 # a scribble far too fine for 32 points
+        QTest.mouseMove(c, c.to_px(i / 199, 0.5 + 0.5 * math.sin(i * 1.3)).toPoint())
+    QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, c.to_px(1, 0.5).toPoint())
+    pts = curve_node(page)["points"]
+    assert 5 < len(pts) <= 32 and page.last_blob is not None
+    w.close()
+    qapp.processEvents()
+    assert page.curve_window is None
+
+
+def test_a_shaper_set_to_drawn_shows_its_curve(page):
+    page.load_graph(Graph())
+    nid = page.add_block("shaper")
+    it = page.scene.nodes[nid]
+    prm = page.graph.spec(nid)["params"][0]
+    h = it.size()[1]
+    assert it.curve_rect() is None
+    page.scene.set_value(nid, prm, 3.0)
+    assert it.curve_rect() is not None and it.size()[1] > h
+    page.draw_curve(nid)
+    page.scene.set_value(nid, prm, 0.0)
+    assert page.curve_window is None and it.size()[1] == h
+
+
+def test_a_new_knob_gets_a_name_the_pedal_can_show(page):
+    page.load_graph(Graph())
+    a, b = page.add_block("split"), page.add_block("split")
+    prm = page.graph.spec(a)["params"][0]
+    page.scene.put_on_knob(a, prm, -2)
+    page.scene.put_on_knob(b, prm, -2)                                                       # the same parameter again: another name that fits
+    assert [c["name"] for c in page.graph.controls] == ["Crossov", "Crosso2"]
+    for typed, kept in (("Höhenregler", "Hohenre"), ("  Low cut!  ", "Low cut"), ("日本", "Knob"), ("Crosso2", "Knob")):            # taken: refused, the old name stays
+        page._knob_edited(0, "name", typed)
+        assert page.graph.controls[0]["name"] == kept
+    for spec in fx.table()["blocks"]:                                                        # every parameter of every block
+        for p in spec["params"]:
+            g = Graph()
+            g.add_control(p["name"].capitalize())
+            assert 1 <= len(g.controls[0]["name"]) <= 7 and g.controls[0]["name"].isascii()
+
+
+# ---- Save, Save as new
+def mine(page):
+    return {e.name: e.path.name for e in library.my_effects(page.lib_dir)}
+
+
+def open_mine(page, name):
+    page.open_entry(next(e for e in library.my_effects(page.lib_dir) if e.name == name))
+
+
+def test_save_as_new_is_only_offered_for_an_own_effect(page):
+    new = page.btn["save_new"]
+    page.open_entry(library_entry("harm_trem"))
+    assert new.isHidden()
+    page.save()
+    assert not new.isHidden() and "Harm Trem" in page.btn["save"].toolTip()
+    page.new()
+    assert new.isHidden()
+    open_mine(page, "Harm Trem")
+    assert not new.isHidden()
+
+
+def test_save_as_new_keeps_the_old_effect(page, monkeypatch):
+    page.open_entry(library_entry("harm_trem"))
+    page.save()
+    old = page.path.read_bytes()
+    page.add_block("vca")
+    offered = []
+    monkeypatch.setattr(page, "_ask_new_name", lambda name: offered.append(name) or "")
+    page.save_as_new()                                                                 # cancelled: nothing happens
+    assert offered == ["Harm Trem 2"] and mine(page) == {"Harm Trem": "Harm Trem.ogfx"} and page.dirty
+    monkeypatch.setattr(page, "_ask_new_name", lambda name: name)
+    page.save_as_new()
+    assert mine(page) == {"Harm Trem": "Harm Trem.ogfx", "Harm Trem 2": "Harm Trem 2.ogfx"}
+    assert (page.lib_dir / "Harm Trem.ogfx").read_bytes() == old
+    assert page.path.name == "Harm Trem 2.ogfx" and page.name.text() == "Harm Trem 2" and not page.dirty
+    page.undo()                                                                        # the block goes, the new name stays
+    assert page.graph.name == page.name.text() == "Harm Trem 2"
+    page.save()                                                                        # no question, and into the new file
+    assert len(mine(page)) == 2 and (page.lib_dir / "Harm Trem.ogfx").read_bytes() == old
+
+
+def test_a_new_name_that_is_taken_gets_a_number(page, monkeypatch):
+    page.open_entry(library_entry("harm_trem"))
+    page.save()
+    monkeypatch.setattr(page, "_ask_new_name", lambda name: "Harm Trem")
+    page.save_as_new()
+    assert set(mine(page)) == {"Harm Trem", "Harm Trem 2"} and "Harm Trem 2" in page.problem.text()
+
+
+@pytest.mark.parametrize("answer,files", [("both", {"Harm Trem", "Wobble"}), ("replace", {"Wobble"}), (None, {"Harm Trem"})])
+def test_save_after_changing_the_name_asks(page, monkeypatch, answer, files):
+    page.open_entry(library_entry("harm_trem"))
+    page.save()
+    asked = []
+    monkeypatch.setattr(page, "_ask_renamed", lambda: asked.append(1) or answer)
+    page.name.setText("Wobble")                                                        # still typing: Ctrl+S must see it
+    page.save()
+    assert asked == [1] and set(mine(page)) == files
+    if answer:
+        assert mine(page)["Wobble"] == "Wobble.ogfx" and page.path.name == "Wobble.ogfx"
+        page.save()
+        assert asked == [1]                                                            # settled: not asked again
+    else:
+        assert page.dirty and page.name.text() == "Wobble"
+
+
+def test_the_rename_question_has_the_three_answers(page, monkeypatch):
+    page.open_entry(library_entry("harm_trem"))
+    page.save()
+    page.name.setText("Wobble")
+    page._name_edited()
+    for text, want in (("Keep both", "both"), ("Replace “Harm Trem”", "replace"), ("Cancel", None)):
+        monkeypatch.setattr(QMessageBox, "exec", lambda box: next(b for b in box.buttons() if b.text().replace("&", "") == text).click())
+        assert page._ask_renamed() == want
+
+
+def test_renaming_or_deleting_the_open_effect_in_the_list(page):
+    page.open_entry(library_entry("harm_trem"))
+    page.save()
+    old = page.path
+    page.library.renamed.emit(str(old), str(library.rename(old, "Wobble")))
+    assert page.name.text() == "Wobble" and page.path.name == "Wobble.ogfx"
+    page.save()
+    assert set(mine(page)) == {"Wobble"}                                               # the old name does not come back
+    library.delete(page.path)
+    page.library.changed.emit()
+    assert page.btn["save_new"].isHidden()
+    page.save()
+    assert set(mine(page)) == {"Wobble"}
+
+
+def highlighted(page):
+    lib = page.library
+    return [it.text(0) for g in range(lib.topLevelItemCount()) for i in range(lib.topLevelItem(g).childCount())
+            if (it := lib.topLevelItem(g).child(i)).font(0).bold()]
+
+
+def test_the_open_effect_is_named_over_the_canvas_and_highlighted_in_the_list(page):
+    page.open_entry(library_entry("chorus") if (fx.recipes_dir() / "chorus.ogfx").exists() else library_entry("phaser"))
+    name = page.graph.name
+    assert name in page.open_tag.text() and "example" in page.open_tag.text() and "not saved" not in page.open_tag.text()
+    assert highlighted(page) == [name]
+    page.add_block("vca")
+    assert "not saved" in page.open_tag.text() and highlighted(page) == [name]         # an example itself never changes: no dot
+    page.save()
+    assert "in My effects" in page.open_tag.text() and "not saved" not in page.open_tag.text() and highlighted(page) == [name]
+    page.add_block("vca")
+    assert "not saved" in page.open_tag.text() and highlighted(page) == [name + "  ●"]
+    page.library.refresh()
+    assert highlighted(page) == [name + "  ●"]
+    page.save()
+    assert highlighted(page) == [name]
+    page.new()
+    assert "new effect" in page.open_tag.text() and highlighted(page) == []
+    page.name.setText("<b>&x")                                                         # shown as typed, not as markup
+    page._name_edited()
+    assert "&lt;b&gt;&amp;x" in page.open_tag.text()

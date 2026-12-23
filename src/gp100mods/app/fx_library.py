@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QMimeData, QUrl, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QDrag, QGuiApplication
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from gp100mods.fxbuilder import ai, library
@@ -15,7 +15,9 @@ from .widgets import Card, label
 
 C = theme.C
 MIME = "application/x-gp100-effect"
-KIND, DATA = Qt.UserRole, Qt.UserRole + 1
+KIND, DATA = Qt.UserRole, Qt.UserRole + 1             # DATA + 1: the error of a broken file
+OPEN = Qt.UserRole + 3
+DOT = "  ●"
 
 
 class _Tree(QTreeWidget):
@@ -67,6 +69,7 @@ class LibraryWidget(_Tree):
     open_slot = Signal(int)
     send_file = Signal(str, int)                     # a file dropped on a slot
     changed = Signal()                               # files were renamed / duplicated / deleted
+    renamed = Signal(str, str)                       # old file, new file
 
     def __init__(self, folder: Path):
         super().__init__()
@@ -79,7 +82,7 @@ class LibraryWidget(_Tree):
         self.dropped.connect(self.send_file)
         self.slots, self.usage, self.pedal_ok = {}, {}, False
         self.pedal_note = "Looking for the pedal…"
-        self.current_path = None
+        self.current, self.edited = None, False       # the entry that is open: a file (str) or a pedal slot (int)
         self.refresh()
 
     # ---- content
@@ -133,6 +136,33 @@ class LibraryWidget(_Tree):
                     it.setForeground(0, QBrush(QColor(C["off"])))
         self.expandAll()
         self.blockSignals(False)
+        self._mark()
+
+    def set_current(self, current, edited=False):
+        """Highlights the entry that is open; one of My effects also gets a dot while it has unsaved changes."""
+        if (current, edited) != (self.current, self.edited):
+            self.current, self.edited = current, edited
+            self._mark()
+
+    def _mark(self):
+        for g in range(self.topLevelItemCount()):
+            for i in range(self.topLevelItem(g).childCount()):
+                it = self.topLevelItem(g).child(i)
+                kind, data = it.data(0, KIND), it.data(0, DATA)
+                on = self.current is not None and (str(data.path) if kind == "example" else data) == self.current and kind in ("example", "mine", "slot")
+                was = it.data(0, OPEN)
+                if on:
+                    it.setData(0, OPEN, True)
+                    it.setForeground(0, QBrush(QColor(C["accent"])))
+                elif was:
+                    it.setData(0, OPEN, False)
+                    it.setData(0, Qt.ForegroundRole, None)
+                if on or was:
+                    f = it.font(0)
+                    f.setBold(on)
+                    it.setFont(0, f)
+                    text = it.text(0).removesuffix(DOT)
+                    it.setText(0, text + DOT if on and self.edited and kind == "mine" else text)
 
     def _add(self, parent, text, kind, data):
         it = QTreeWidgetItem(parent, [text])
@@ -189,7 +219,7 @@ class LibraryWidget(_Tree):
             if picked is ren:
                 name, ok = QInputDialog.getText(self, "Rename", "New name (up to 12 letters):", QLineEdit.Normal, library._entry(path).name)
                 if ok and name.strip():
-                    library.rename(path, name)
+                    self.renamed.emit(str(path), str(library.rename(path, name)))
                     self.changed.emit()
                     self.refresh()
             elif picked is dup:
@@ -259,8 +289,6 @@ class AskAiWindow(QDialog):
             b.clicked.connect(lambda _=False, t=text: self.what.setText(t))
             chips.addWidget(b, k // 3, k % 3)
         card.body.addLayout(chips)
-        self.start_from = QCheckBox("Start from the effect that is open")
-        card.body.addWidget(self.start_from)
         lay.addWidget(card)
 
         # ---- 2: hand it over
@@ -327,26 +355,20 @@ class AskAiWindow(QDialog):
 
     def showEvent(self, e):
         super().showEvent(e)
-        self.start_from.setText(f"Change “{self.page.graph.name}” instead of making a new effect")
         self.what.setFocus()
 
     def _show_errors(self, on):
         self.error_card.setVisible(on)
 
     def prompt(self) -> str:
-        return ai.prompt(self.what.text(), self.page.graph if self.start_from.isChecked() else None)
+        return ai.prompt(self.what.text())
 
     def copy_prompt(self):
-        note = "✓  Prompt copied. Paste it into a chatbot."
-        try:
-            text = self.prompt()
-        except Exception as e:                          # an unfinished graph cannot be given as the start
-            note = f"Prompt copied without the open effect (it is not finished: {e})"
-            text = ai.prompt(self.what.text(), None)
+        text = self.prompt()
         QGuiApplication.clipboard().setText(text)
         self._copied_prompt = text
-        self.copied.setText(note)
-        self.copied.setStyleSheet(f"color:{C['ok'] if note.startswith('✓') else C['warn']}")
+        self.copied.setText("✓  Prompt copied. Paste it into a chatbot.")
+        self.copied.setStyleSheet(f"color:{C['ok']}")
         self.copied.show()
 
     def copy_and_open(self, url):

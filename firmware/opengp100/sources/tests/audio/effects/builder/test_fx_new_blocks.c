@@ -537,6 +537,9 @@ static const uint64_t GOLDEN[GP100_FXB_TYPE_COUNT] = {
     [20] = UINT64_C(0xf894b46fc7281d03),
     [21] = UINT64_C(0x77fdbb6629c42ef1),
     [22] = UINT64_C(0x5381b35c61d3b332),
+    [23] = UINT64_C(0xb797baa8a702c213),
+    [24] = UINT64_C(0xf4cbe93ad40074a3),
+    [25] = UINT64_C(0xe650484d1e8c977d),
 };
 
 static void test_all_blocks_stay_finite(void)
@@ -561,6 +564,9 @@ static void test_all_blocks_stay_finite(void)
             if (type == GP100_FXB_ALLPASS && p == 3u) b.param[p] = 0.8f;   /* strong feedback */
             if (type == GP100_FXB_MULTITAP && p == 9u) b.param[p] = 0.9f;
             if (type == GP100_FXB_DIFFUSE && p == 1u) b.param[p] = 0.9f;
+            if (type == GP100_FXB_PITCH && p == 0u) b.param[p] = 7.0f;
+            if (type == GP100_FXB_STUTTER && p == 0u) b.param[p] = 90.0f;
+            if (type == GP100_FXB_CURVE && p == 0u) b.param[p] = 7.0f;
         }
         seq[0] = src; seq[1] = b;
         if (info->out_kind[0] == GP100_FXB_KIND_CONTROL) seq[count++] = blk(GP100_FXB_VCA, 0u, 4u, 0u, NO);   /* hear the control */

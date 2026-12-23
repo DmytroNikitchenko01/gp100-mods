@@ -1,0 +1,139 @@
+{
+ "format": 1,
+ "name": "Harmony",
+ "short": "Harm",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Semi",
+   "min": -12,
+   "max": 12,
+   "default": 7
+  },
+  {
+   "name": "Second",
+   "min": -24,
+   "max": 12,
+   "default": -12
+  },
+  {
+   "name": "Mix",
+   "min": 0,
+   "max": 99,
+   "default": 50
+  },
+  {
+   "name": "Mix2",
+   "min": 0,
+   "max": 99,
+   "default": 0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "pitch",
+   "in": [
+    0
+   ],
+   "out": [
+    1
+   ],
+   "params": {
+    "semi": 7
+   },
+   "ui": {
+    "x": 60,
+    "y": 20
+   }
+  },
+  {
+   "type": "pitch",
+   "in": [
+    0
+   ],
+   "out": [
+    2
+   ],
+   "params": {
+    "semi": -12
+   },
+   "ui": {
+    "x": 60,
+    "y": 170
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    1,
+    2
+   ],
+   "out": [
+    1
+   ],
+   "params": {
+    "gain_a": 0.7,
+    "gain_b": 0
+   },
+   "ui": {
+    "x": 290,
+    "y": 20
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0
+   ],
+   "params": {},
+   "ui": {
+    "x": 520,
+    "y": 20
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": "Semi",
+   "block": 0,
+   "param": "semi",
+   "curve": "direct"
+  },
+  {
+   "control": "Second",
+   "block": 1,
+   "param": "semi",
+   "curve": "direct"
+  },
+  {
+   "control": "Mix",
+   "block": 2,
+   "param": "gain_a",
+   "curve": "linear",
+   "min": 0,
+   "max": 1.4
+  },
+  {
+   "control": "Mix2",
+   "block": 2,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0,
+   "max": 1.4
+  }
+ ],
+ "ui": {
+  "in": [
+   -180,
+   100
+  ],
+  "out": [
+   750,
+   100
+  ]
+ }
+}

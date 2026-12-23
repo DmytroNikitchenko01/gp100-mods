@@ -193,6 +193,7 @@ gp100_add_test(fx_slots audio/effects/builder/test_fx_slots.c)
 gp100_add_test(fx_golden audio/effects/builder/test_fx_golden.c)
 gp100_add_test(fx_new_blocks audio/effects/builder/test_fx_new_blocks.c)
 gp100_add_test(fx_round2_blocks audio/effects/builder/test_fx_round2_blocks.c)
+gp100_add_test(fx_round3_blocks audio/effects/builder/test_fx_round3_blocks.c)
 
 gp100_add_test(room_reverb audio/effects/reverb/test_room_reverb.c)
 gp100_add_test(hall_reverb audio/effects/reverb/test_hall_reverb.c)

@@ -33,6 +33,9 @@ extern "C" {
 #define GP100_FXB_MAX_MAPS 32u
 #define GP100_FXB_BLOCK_PARAMS 12u
 #define GP100_FXB_NO_BUFFER 0xffu
+#define GP100_FXB_MAX_CURVES 4u       /* drawn curves (CURVE and SHAPER blocks) */
+#define GP100_FXB_MAX_POINTS 32u
+#define GP100_FXB_CURVE_STEPS 256u    /* a curve is played from a table of this many steps */
 #define GP100_FXB_MAX_BLOB 4096u   /* = one slot sector (storage/fx_slot_store.h) */
 #define GP100_FXB_NAME_MAX 12u
 #define GP100_FXB_SHORT_MAX 6u
@@ -68,6 +71,9 @@ typedef enum gp100_fxb_block_type {
     GP100_FXB_CRUSH = 20,
     GP100_FXB_MULTITAP = 21,
     GP100_FXB_TANK = 22,
+    GP100_FXB_CURVE = 23,
+    GP100_FXB_PITCH = 24,
+    GP100_FXB_STUTTER = 25,
     GP100_FXB_TYPE_COUNT
 } gp100_fxb_block_type_t;
 
@@ -77,7 +83,8 @@ typedef enum gp100_fxb_curve {
     GP100_FXB_DIRECT = 2        /* the control is already in the block's unit (e.g. a Rate in Hz); min and max unused */
 } gp100_fxb_curve_t;
 
-enum { GP100_FXB_RING_NONE = 0, GP100_FXB_RING_DELAY = 1, GP100_FXB_RING_DIFFUSE = 2, GP100_FXB_RING_MULTITAP = 3, GP100_FXB_RING_TANK = 4 };
+enum { GP100_FXB_RING_NONE = 0, GP100_FXB_RING_DELAY = 1, GP100_FXB_RING_DIFFUSE = 2, GP100_FXB_RING_MULTITAP = 3, GP100_FXB_RING_TANK = 4,
+       GP100_FXB_RING_PITCH = 5, GP100_FXB_RING_STUTTER = 6 };
 enum { GP100_FXB_KIND_UNSET = 0, GP100_FXB_KIND_AUDIO = 1, GP100_FXB_KIND_CONTROL = 2 };
 
 /* One row per block type, generated (fx_block_table.c). */
@@ -90,6 +97,7 @@ typedef struct gp100_fxb_block_info {
     uint8_t cost_param;    /* the parameter that scales the cost (a count), 0xff = none */
     uint8_t cost_per;      /* tenths of a charge unit per unit of that parameter */
     uint16_t fixed_mask;   /* bit n: parameter n is a count; a pedal knob may not drive it */
+    uint8_t points;        /* the block can carry a drawn curve */
     struct { float min, max, def; } param[GP100_FXB_BLOCK_PARAMS];
 } gp100_fxb_block_info_t;
 extern const gp100_fxb_block_info_t GP100_FXB_BLOCK_INFO[GP100_FXB_TYPE_COUNT];
@@ -109,6 +117,19 @@ typedef struct gp100_fxb_map {
     float min, max;   /* LINEAR / EXPONENTIAL: control min -> min, control max -> max */
 } gp100_fxb_map_t;
 
+/* A drawn curve: lines between points, left to right; x and y are 0..65535 for 0..1. The first x is 0 and the last 65535; two points at
+ * the same x are a jump. bend (-100..100) shapes the line to the next point: 0 straight, above 0 starts slowly, below 0 starts fast. */
+typedef struct gp100_fxb_point {
+    uint16_t x, y;
+    int8_t bend;
+} gp100_fxb_point_t;
+
+typedef struct gp100_fxb_points {
+    uint8_t block;
+    uint8_t count;
+    gp100_fxb_point_t point[GP100_FXB_MAX_POINTS];
+} gp100_fxb_points_t;
+
 typedef struct gp100_fxb_control {
     char name[GP100_FXB_CONTROL_NAME_MAX + 1u];
     uint8_t unit;   /* 0 none, 1 Hz, 2 ms, 3 %, 4 dB, 5 x */
@@ -125,6 +146,8 @@ typedef struct gp100_fxb_recipe {
     gp100_fxb_control_t control[GP100_FXB_MAX_CONTROLS];
     gp100_fxb_block_t block[GP100_FXB_MAX_BLOCKS];
     gp100_fxb_map_t map[GP100_FXB_MAX_MAPS];
+    uint8_t curve_count;
+    gp100_fxb_points_t curve[GP100_FXB_MAX_CURVES];
 } gp100_fxb_recipe_t;
 
 typedef enum gp100_fxb_status {
@@ -143,7 +166,7 @@ typedef enum gp100_fxb_status {
 gp100_fxb_status_t gp100_fxb_parse(const uint8_t *blob, size_t length, gp100_fxb_recipe_t *recipe);
 
 /* True if the recipe is safe to run: known block types, buffers in range, only reads buffers written earlier,
- * audio/control kinds match, maps point at real controls and parameters (never at a fixed one), all numbers finite,
+ * audio/control kinds match, drawn curves well formed (one per block, x from 0 to 1 and never going back), maps point at real controls and parameters (never at a fixed one), all numbers finite,
  * and the delay rings fit GP100_FXB_MEMORY_BUDGET. */
 bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *recipe);
 
@@ -156,6 +179,9 @@ unsigned gp100_fxb_recipe_cost(const gp100_fxb_recipe_t *recipe);
 size_t gp100_fxb_ring_frames(const gp100_fxb_recipe_t *recipe, size_t block);
 /* Bytes of external memory the recipe needs (all rings, 8 bytes per frame). */
 size_t gp100_fxb_recipe_memory(const gp100_fxb_recipe_t *recipe);
+
+/* Value 0..1 of a drawn curve at x 0..1 (at a jump: the value after it). */
+float gp100_fxb_points_at(const gp100_fxb_points_t *points, float x);
 
 /* Per-block running state. */
 typedef struct gp100_fxb_split_state {
@@ -265,9 +291,48 @@ typedef struct gp100_fxb_tank_state {
     uint32_t write, dwrite, swrite;
     float phase;
     float damp_state[4], hp_lp[4];
+    float freeze;                 /* applied 0..1 (smoothed) */
     float mono;                   /* last output (mono sum) for the shimmer */
     float level, size;            /* applied (smoothed) */
 } gp100_fxb_tank_state_t;
+
+typedef struct gp100_fxb_curve_state {
+    float phase;         /* 0..1 */
+    float depth;         /* applied depth (smoothed) */
+    float value;         /* applied curve value (smoothed) */
+    float fast, slow;    /* note detector envelopes */
+    uint32_t wait;       /* frames until the next note may be found */
+    bool armed, resting; /* resting: mode "once" has played to its end */
+} gp100_fxb_curve_state_t;
+
+/* Two read points in a short ring: one plays, and before it runs out the other fades in at the best matching place. */
+#define GP100_FXB_PITCH_RING 2048u      /* stereo frames of audio */
+#define GP100_FXB_PITCH_COARSE 512u     /* the same as mono at a quarter of the rate, to look for the place quickly */
+#define GP100_FXB_PITCH_FRAMES (GP100_FXB_PITCH_RING + GP100_FXB_PITCH_COARSE / 2u)
+typedef struct gp100_fxb_pitch_state {
+    float *line;
+    float *coarse;
+    uint32_t write;            /* frames written: the newest is write - 1 */
+    float sum;                 /* of the last 0..3 frames, for `coarse` */
+    float distance, next;      /* frames behind the newest */
+    float level;
+    uint32_t fade;             /* frames left of the crossfade, 0 = none */
+    int direction;             /* of the running search: 1 further back, -1 closer to now, 0 = none */
+    uint32_t from, tried;      /* frame the search compares with, places tried so far */
+    uint32_t best;
+    float least;
+} gp100_fxb_pitch_state_t;
+
+#define GP100_FXB_STUTTER_FADE 220u
+typedef struct gp100_fxb_stutter_state {
+    float *line;
+    uint32_t mask, write, filled;
+    uint32_t start;      /* `write` when the hold began */
+    uint32_t have;       /* `filled` at that moment */
+    uint32_t length, fade, position, held;
+    float mix;           /* 0 live .. 1 the repeating piece */
+    bool gap;            /* recording stopped during a long hold */
+} gp100_fxb_stutter_state_t;
 
 typedef union gp100_fxb_block_state {
     gp100_fxb_split_state_t split;
@@ -288,6 +353,9 @@ typedef union gp100_fxb_block_state {
     gp100_fxb_crush_state_t crush;
     gp100_fxb_multitap_state_t multitap;
     gp100_fxb_tank_state_t tank;
+    gp100_fxb_curve_state_t curve;
+    gp100_fxb_pitch_state_t pitch;
+    gp100_fxb_stutter_state_t stutter;
 } gp100_fxb_block_state_t;
 
 typedef struct gp100_fx_builder {
@@ -295,6 +363,8 @@ typedef struct gp100_fx_builder {
     float param[GP100_FXB_MAX_BLOCKS][GP100_FXB_BLOCK_PARAMS];   /* recipe params with the controls applied */
     gp100_fxb_block_state_t state[GP100_FXB_MAX_BLOCKS];
     float buffer[GP100_FXB_MAX_BUFFERS][GP100_FXB_CHUNK_FRAMES * 2u];
+    float table[GP100_FXB_MAX_CURVES + 1u][GP100_FXB_CURVE_STEPS + 1u];   /* the drawn curves; the last one is the straight line */
+    uint8_t table_of[GP100_FXB_MAX_BLOCKS];
     uint32_t ring_frames[GP100_FXB_MAX_BLOCKS];   /* per block, 0 = none */
     float bpm;             /* the pedal's tempo (sync); GP100_FXB_DEFAULT_BPM until set */
     bool configured;

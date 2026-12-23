@@ -1,0 +1,173 @@
+{
+ "format": 1,
+ "name": "Doubler",
+ "short": "Double",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Wobble",
+   "min": 0,
+   "max": 99,
+   "default": 40
+  },
+  {
+   "name": "Mix",
+   "min": 0,
+   "max": 99,
+   "default": 60
+  }
+ ],
+ "blocks": [
+  {
+   "type": "lfo",
+   "in": [],
+   "out": [
+    1,
+    2
+   ],
+   "params": {
+    "rate": 0.45
+   },
+   "ui": {
+    "x": 60,
+    "y": 20
+   }
+  },
+  {
+   "type": "delay",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    3
+   ],
+   "params": {
+    "time": 13,
+    "mod": 2
+   },
+   "ui": {
+    "x": 290,
+    "y": 20
+   }
+  },
+  {
+   "type": "delay",
+   "in": [
+    0,
+    2
+   ],
+   "out": [
+    4
+   ],
+   "params": {
+    "time": 22,
+    "mod": 2
+   },
+   "ui": {
+    "x": 290,
+    "y": 170
+   }
+  },
+  {
+   "type": "pan",
+   "in": [
+    3
+   ],
+   "out": [
+    3
+   ],
+   "params": {
+    "pan": -0.9
+   },
+   "ui": {
+    "x": 520,
+    "y": 20
+   }
+  },
+  {
+   "type": "pan",
+   "in": [
+    4
+   ],
+   "out": [
+    4
+   ],
+   "params": {
+    "pan": 0.9
+   },
+   "ui": {
+    "x": 520,
+    "y": 170
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    3,
+    4
+   ],
+   "out": [
+    3
+   ],
+   "params": {},
+   "ui": {
+    "x": 750,
+    "y": 20
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    3
+   ],
+   "out": [
+    0
+   ],
+   "params": {
+    "gain_b": 0.8
+   },
+   "ui": {
+    "x": 980,
+    "y": 20
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": "Wobble",
+   "block": 1,
+   "param": "mod",
+   "curve": "linear",
+   "min": 0,
+   "max": 5
+  },
+  {
+   "control": "Wobble",
+   "block": 2,
+   "param": "mod",
+   "curve": "linear",
+   "min": 0,
+   "max": 5
+  },
+  {
+   "control": "Mix",
+   "block": 6,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0,
+   "max": 1.4
+  }
+ ],
+ "ui": {
+  "in": [
+   -180,
+   100
+  ],
+  "out": [
+   1210,
+   100
+  ]
+ }
+}

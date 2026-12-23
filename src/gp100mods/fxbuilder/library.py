@@ -59,6 +59,17 @@ def unique_path(folder, name: str) -> Path:
     return path
 
 
+def free_name(folder, name: str) -> str:
+    """The name itself, or with a number when My effects already has it ("Crusher" -> "Crusher 2"). At most 12 letters."""
+    taken = {n.lower() for e in my_effects(folder) for n in (e.name, e.path.stem)}
+    name = name.strip()[:12] or "My FX"
+    base, n = re.sub(r" \d+$", "", name), 2
+    while name.lower() in taken or file_stem(name).lower() in taken:
+        name = base[:12 - len(f" {n}")].rstrip() + f" {n}"
+        n += 1
+    return name
+
+
 def save(folder, graph: Graph, path=None) -> Path:
     """Writes the effect to `path` (replacing it) or to a new file named after it. Returns the file."""
     target = Path(path) if path else unique_path(folder, graph.name)

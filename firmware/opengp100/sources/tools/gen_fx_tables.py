@@ -28,20 +28,20 @@ def block_table() -> str:
     t = fx.table()
     out = [HEADER % "src/gp100mods/fxbuilder/blocks.json", '#include "fx_builder.h"\n',
            "const gp100_fxb_block_info_t GP100_FXB_BLOCK_INFO[GP100_FXB_TYPE_COUNT] = {"]
-    rings = {"delay": 1, "diffuse": 2, "multitap": 3, "tank": 4}
+    rings = {"delay": 1, "diffuse": 2, "multitap": 3, "tank": 4, "pitch": 5, "stutter": 6}
     for b in t["blocks"]:
         params = ", ".join("{%s, %s, %s}" % tuple(repr(float(p[k])) + "f" for k in ("min", "max", "default")) for p in b["params"])
         names = [p["name"] for p in b["params"]]
         cost_per = b.get("cost_per")
         fixed = sum(1 << i for i, p in enumerate(b["params"]) if p.get("fixed"))
-        out.append("    [%d] = {%d, %d, %d, {%d, %d}, {%d, %d}, {%d, %d}, {%d, %d}, %d, %d, %d, %d, 0x%x, {%s}},  /* %s */" % (
+        out.append("    [%d] = {%d, %d, %d, {%d, %d}, {%d, %d}, {%d, %d}, {%d, %d}, %d, %d, %d, %d, 0x%x, %d, {%s}},  /* %s */" % (
             b["type"], b["type"], b["version"], b["cost"],
             kind(b["in"][0]), kind(b["in"][1]),
             int(bool(b["in"][0] and b["in"][0].get("required"))), int(bool(b["in"][1] and b["in"][1].get("required"))),
             kind(b["out"][0]), kind(b["out"][1]),
             int(bool(b["out"][0] and b["out"][0].get("required"))), int(bool(b["out"][1] and b["out"][1].get("required"))),
             len(b["params"]), rings.get(b.get("ring"), 0),
-            names.index(cost_per["param"]) if cost_per else 255, cost_per["tenths"] if cost_per else 0, fixed, params, b["name"]))
+            names.index(cost_per["param"]) if cost_per else 255, cost_per["tenths"] if cost_per else 0, fixed, int(bool(b.get("points"))), params, b["name"]))
     out.append("};\n")
     return "\n".join(out)
 

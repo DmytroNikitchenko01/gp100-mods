@@ -7,14 +7,15 @@ hear it right away, and send it to the pedal.
 
 Effects are built from blocks: filters, LFOs, envelopes, delays and multitap delays, a reverb tank, allpass and diffusion,
 oscillators, ring modulation, sample & hold, step sequencer, slew, math, compressor, gate, bit crusher, shaper, gain, mix,
-split and pan. The app shows how much of the pedal's processing power and memory the effect needs, and stops you before it gets too big.
+split and pan, pitch shifter, beat repeat (stutter) and drawn curves. The app shows how much of the pedal's processing power and memory the effect needs, and stops you before it gets too big.
 
 ## Making an effect
 
 * **New** starts empty, from one of the examples, or with **Ask an AI…**: describe the sound, paste the chatbot's answer back, and the app loads it.
 * Put a block setting on a pedal knob to play with it from the pedal, with the knob name you choose.
+* Click the picture in a **Drawn curve** or **Shaper** (curve "drawn") block to draw it: use it as an LFO, a volume shape for every note, or your own distortion.
 * **Play riff** plays a built-in guitar riff (or your own WAV file) through the effect while you edit.
-* Effects are saved as `.ogfx` files under **My effects**.
+* Effects are saved as `.ogfx` files under **My effects**. **Save** replaces the effect you opened from there; **Save as new…** keeps it and makes another one.
 
 ## On the pedal
 

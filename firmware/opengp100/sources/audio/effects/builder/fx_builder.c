@@ -9,7 +9,7 @@
 #define FXB_SUB 16u   /* frames per control update of FILTER and PAN */
 #define FXB_FRAMES_PER_MS 44.1
 
-enum { TAG_META = 1, TAG_CONTROLS = 2, TAG_BLOCKS = 3, TAG_MAPS = 4 };
+enum { TAG_META = 1, TAG_CONTROLS = 2, TAG_BLOCKS = 3, TAG_MAPS = 4, TAG_CURVES = 5 };
 #define UNIT_COUNT 6u
 #define GROUP_COUNT 9u
 
@@ -87,7 +87,40 @@ bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *recipe)
             return false;
         }
     }
+    if (recipe->curve_count > GP100_FXB_MAX_CURVES) return false;
+    for (size_t k = 0u; k < recipe->curve_count; ++k) {
+        const gp100_fxb_points_t *points = &recipe->curve[k];
+        if (points->block >= recipe->block_count || !info_for(recipe->block[points->block].type)->points ||
+            points->count < 2u || points->count > GP100_FXB_MAX_POINTS ||
+            points->point[0].x != 0u || points->point[points->count - 1u].x != UINT16_MAX) {
+            return false;
+        }
+        for (size_t p = 0u; p < points->count; ++p) {
+            if (points->point[p].bend < -100 || points->point[p].bend > 100 ||
+                (p != 0u && points->point[p].x < points->point[p - 1u].x)) {
+                return false;
+            }
+        }
+        for (size_t other = 0u; other < k; ++other) {
+            if (recipe->curve[other].block == points->block) return false;
+        }
+    }
     return gp100_fxb_recipe_memory(recipe) <= GP100_FXB_MEMORY_BUDGET;
+}
+
+float gp100_fxb_points_at(const gp100_fxb_points_t *points, float x)
+{
+    const float at = clampf(x, 0.0f, 1.0f) * 65535.0f;
+    size_t i = 0u;
+    float t, k, a, b;
+
+    while (i + 1u < points->count && (float)points->point[i + 1u].x <= at) ++i;
+    a = (float)points->point[i].y / 65535.0f;
+    if (i + 1u >= points->count) return a;
+    b = (float)points->point[i + 1u].y / 65535.0f;
+    t = (at - (float)points->point[i].x) / (float)(points->point[i + 1u].x - points->point[i].x);
+    k = 0.0095f * (float)points->point[i].bend;
+    return a + (b - a) * (t / (t + (1.0f - t) * (1.0f + k) / (1.0f - k)));
 }
 
 unsigned gp100_fxb_recipe_cost(const gp100_fxb_recipe_t *recipe)
@@ -178,6 +211,14 @@ size_t gp100_fxb_ring_frames(const gp100_fxb_recipe_t *recipe, size_t b)
         }
         need = frames_for_ms(longest * (block->in[1] != GP100_FXB_NO_BUFFER ? 1.5 : 1.0)) + 2u;
         break;
+    }
+    case GP100_FXB_RING_PITCH:
+        return GP100_FXB_PITCH_FRAMES;
+    case GP100_FXB_RING_STUTTER: {
+        const unsigned sync = sync_index(block->param[1]);
+        need = (sync != 0u ? (uint32_t)ceil((double)NOTE_BEATS[sync] * 44100.0) : frames_for_ms((double)param_reach(recipe, b, 0)))
+               + GP100_FXB_STUTTER_FADE + 2u;
+        return need > GP100_FXB_RING_MAX_FRAMES ? GP100_FXB_RING_MAX_FRAMES : ring_round_up(need);
     }
     case GP100_FXB_RING_TANK:
         return GP100_FXB_TANK_FRAMES;                      /* fixed: not a power of two, the block lays its own buffers out */
@@ -331,10 +372,30 @@ static bool parse_maps(reader_t r, gp100_fxb_recipe_t *out)
     return !r.bad;
 }
 
+static bool parse_curves(reader_t r, gp100_fxb_recipe_t *out)
+{
+    const unsigned count = rd_u8(&r);
+    if (count > GP100_FXB_MAX_CURVES) return false;
+    out->curve_count = (uint8_t)count;
+    for (unsigned i = 0u; i < count && !r.bad; ++i) {
+        gp100_fxb_points_t *points = &out->curve[i];
+        points->block = rd_u8(&r);
+        points->count = rd_u8(&r);
+        if (points->count > GP100_FXB_MAX_POINTS) return false;
+        for (unsigned p = 0u; p < points->count && !r.bad; ++p) {
+            const unsigned x0 = rd_u8(&r), x1 = rd_u8(&r), y0 = rd_u8(&r), y1 = rd_u8(&r);
+            points->point[p].x = (uint16_t)(x0 | x1 << 8);
+            points->point[p].y = (uint16_t)(y0 | y1 << 8);
+            points->point[p].bend = (int8_t)rd_u8(&r);
+        }
+    }
+    return !r.bad;
+}
+
 gp100_fxb_status_t gp100_fxb_parse(const uint8_t *blob, size_t length, gp100_fxb_recipe_t *recipe)
 {
-    const uint8_t *section[5] = {NULL};
-    size_t section_length[5] = {0};
+    const uint8_t *section[6] = {NULL};
+    size_t section_length[6] = {0};
     gp100_fxb_status_t status;
     size_t pos;
     uint32_t total;
@@ -357,7 +418,7 @@ gp100_fxb_status_t gp100_fxb_parse(const uint8_t *blob, size_t length, gp100_fxb
         n = (size_t)(blob[pos + 2u] | blob[pos + 3u] << 8);
         pos += 4u;
         if (n > length - pos) return GP100_FXB_ERR_SECTION;
-        if (tag >= TAG_META && tag <= TAG_MAPS) {
+        if (tag >= TAG_META && tag <= TAG_CURVES) {
             if (section[tag] != NULL) return GP100_FXB_ERR_SECTION;
             section[tag] = blob + pos;
             section_length[tag] = n;
@@ -381,6 +442,11 @@ gp100_fxb_status_t gp100_fxb_parse(const uint8_t *blob, size_t length, gp100_fxb
         return status;
     }
     if (!parse_maps((reader_t){section[TAG_MAPS], section_length[TAG_MAPS], false}, recipe)) {
+        memset(recipe, 0, sizeof(*recipe));
+        return GP100_FXB_ERR_SECTION;
+    }
+    if (section[TAG_CURVES] != NULL &&   /* only there when something is drawn */
+        !parse_curves((reader_t){section[TAG_CURVES], section_length[TAG_CURVES], false}, recipe)) {
         memset(recipe, 0, sizeof(*recipe));
         return GP100_FXB_ERR_SECTION;
     }
@@ -420,7 +486,7 @@ static void apply_controls(gp100_fx_builder_t *builder, const float *controls)
     }
 }
 
-/* Synced blocks: the rate (LFO, SH, STEP) or time (DELAY) follows the tempo. A delay whose note value does not fit its ring
+/* Synced blocks: the rate (LFO, SH, STEP, CURVE) or time (DELAY, STUTTER) follows the tempo. A time whose note value does not fit its ring
  * halves the time until it does. */
 static void resolve_sync(gp100_fx_builder_t *builder)
 {
@@ -435,7 +501,9 @@ static void resolve_sync(gp100_fx_builder_t *builder)
         switch (recipe->block[b].type) {
         case GP100_FXB_LFO: sync = sync_index(param[3]); break;
         case GP100_FXB_SH:
+        case GP100_FXB_STUTTER:
         case GP100_FXB_STEP: sync = sync_index(param[1]); break;
+        case GP100_FXB_CURVE: sync = sync_index(param[2]); break;
         case GP100_FXB_DELAY: sync = sync_index(param[5]); break;
         default: continue;
         }
@@ -444,6 +512,10 @@ static void resolve_sync(gp100_fx_builder_t *builder)
         if (recipe->block[b].type == GP100_FXB_DELAY) {
             const float room = ((float)builder->ring_frames[b] - 4.0f - param[2] * 0.001f * FXB_SAMPLE_RATE) / FXB_SAMPLE_RATE;
             while (seconds > room && seconds > 0.001f) seconds *= 0.5f;
+            param[0] = seconds * 1000.0f;
+        } else if (recipe->block[b].type == GP100_FXB_STUTTER) {
+            const float room = ((float)builder->ring_frames[b] - (float)GP100_FXB_STUTTER_FADE - 2.0f) / FXB_SAMPLE_RATE;
+            while (seconds > room) seconds *= 0.5f;
             param[0] = seconds * 1000.0f;
         } else {
             param[0] = clampf(1.0f / seconds, 0.01f, 200.0f);
@@ -500,12 +572,14 @@ static float lfo_wave(float phase, float wave)
     return sinf(FXB_TWO_PI * phase);
 }
 
-static void run_lfo(gp100_fxb_lfo_state_t *lfo, const float *param, float *out, float *inverse, size_t frames)
+static void run_lfo(gp100_fxb_lfo_state_t *lfo, const float *param, const float *control, float *out, float *inverse, size_t frames)
 {
-    const float step = param[0] / FXB_SAMPLE_RATE;
+    float step = param[0] / FXB_SAMPLE_RATE;
     const float depth_step = (param[1] - lfo->depth) / (float)frames;
+    const bool modulated = control != NULL && param[4] != 0.0f;
 
     for (size_t f = 0u; f < frames; ++f) {
+        if (modulated && f % FXB_SUB == 0u) step = param[0] * exp2f(param[4] * control[f]) / FXB_SAMPLE_RATE;
         const float depth = lfo->depth + depth_step * (float)(f + 1u);
         const float value = depth * (0.5f + 0.5f * lfo_wave(lfo->phase, param[2]));
         if (out != NULL) out[f] = value;
@@ -670,22 +744,43 @@ static float soft_clip(float x)
 
 #define SHAPER_BIAS 0.35f
 #define SHAPER_DC_POLE 0.995f
+#define SHAPER_DRAWN_POLE 0.999f   /* 7 Hz: keeps the low strings */
 
-static void run_shaper(gp100_fxb_shaper_state_t *shaper, const float *param, const float *in, float *out,
-                       size_t frames)
+/* A drawn curve at phase 0..1, linear between the table's steps. */
+static float table_at(const float *table, float phase)
+{
+    const float at = clampf(phase, 0.0f, 1.0f) * (float)GP100_FXB_CURVE_STEPS;
+    const uint32_t i = at >= (float)GP100_FXB_CURVE_STEPS ? GP100_FXB_CURVE_STEPS - 1u : (uint32_t)at;
+    return table[i] + (table[i + 1u] - table[i]) * (at - (float)i);
+}
+
+static void run_shaper(gp100_fxb_shaper_state_t *shaper, const float *param, const float *table, const float *in,
+                       const float *control, float *out, size_t frames)
 {
     const float drive_target = powf(10.0f, param[1] / 20.0f);
     const float drive_step = (drive_target - shaper->drive) / (float)frames;
     const float level_step = (param[2] - shaper->level) / (float)frames;
     const int curve = (int)(param[0] + 0.5f);
+    const bool modulated = control != NULL && param[3] != 0.0f;
+    float extra = 1.0f;
 
     for (size_t f = 0u; f < frames; ++f) {
-        const float drive = shaper->drive + drive_step * (float)(f + 1u);
         const float level = shaper->level + level_step * (float)(f + 1u);
+        float drive = shaper->drive + drive_step * (float)(f + 1u);
+
+        if (modulated) {
+            if (f % FXB_SUB == 0u) extra = powf(10.0f, param[3] * control[f] / 20.0f);
+            drive *= extra;
+        }
         for (size_t c = 0u; c < 2u; ++c) {
             const float x = in[2u * f + c] * drive;
             float y;
-            if (curve == 1) {
+            if (curve == 3) {
+                const float v = 2.0f * table_at(table, 0.5f + 0.5f * x) - 1.0f;
+                y = v - shaper->dc_x[c] + SHAPER_DRAWN_POLE * shaper->dc_y[c];
+                shaper->dc_x[c] = v;
+                shaper->dc_y[c] = y;
+            } else if (curve == 1) {
                 y = clampf(x, -1.0f, 1.0f);
             } else if (curve == 2) {
                 const float v = soft_clip(x + SHAPER_BIAS);
@@ -1084,13 +1179,20 @@ static void run_tank(gp100_fxb_tank_state_t *t, const float *param, const float 
     const float ratio = powf(2.0f, param[6] / 12.0f);
     const float phase_step = (1.0f - ratio) / 2048.0f;                    /* the pitch shifter reads a 2048-sample window */
     const float level_step = (param[7] - t->level) / (float)frames;
+    const float freeze_target = param[8] > 0.5f ? 1.0f : 0.0f;
     const uint32_t lmask = GP100_FXB_TANK_LINE - 1u, dmask = GP100_FXB_TANK_DIFF - 1u, smask = GP100_FXB_TANK_SHIFT - 1u;
 
     for (size_t f = 0u; f < frames; ++f) {
         const float size = t->size + size_step * (float)(f + 1u);
         const float level = t->level + level_step * (float)(f + 1u);
-        const float cv = control != NULL ? control[f] : 0.0f;
+        float cv = control != NULL ? control[f] : 0.0f;
         float y[4], fb[4], inject[4];
+        float hold, live;
+
+        t->freeze += clampf(freeze_target - t->freeze, -1.0f / 2205.0f, 1.0f / 2205.0f);   /* 50 ms */
+        hold = t->freeze;
+        live = 1.0f - hold;
+        cv *= live;
         float diffused[2];
 
         for (unsigned side = 0u; side < 2u; ++side) {                       /* two Schroeder all-passes per side */
@@ -1106,8 +1208,9 @@ static void run_tank(gp100_fxb_tank_state_t *t, const float *param, const float 
             diffused[side] = x;
         }
         for (unsigned i = 0u; i < 4u; ++i) {
-            const float distance = clampf(TANK_MS[i] * 0.001f * FXB_SAMPLE_RATE * size + mod_frames * cv * TANK_MOD[i], 2.0f,
-                                          (float)(GP100_FXB_TANK_LINE - 4u));
+            float distance = clampf(TANK_MS[i] * 0.001f * FXB_SAMPLE_RATE * size + mod_frames * cv * TANK_MOD[i], 2.0f,
+                                    (float)(GP100_FXB_TANK_LINE - 4u));
+            if (hold > 0.0f) distance -= hold * (distance - floorf(distance));   /* whole frames: reading between two would dull the held tail */
             y[i] = read_lin(t->line + i * GP100_FXB_TANK_LINE, lmask, t->write, distance);
             t->damp_state[i] += (y[i] - t->damp_state[i]) * damp;
             fb[i] = t->damp_state[i];
@@ -1115,13 +1218,15 @@ static void run_tank(gp100_fxb_tank_state_t *t, const float *param, const float 
                 t->hp_lp[i] += (fb[i] - t->hp_lp[i]) * hp;
                 fb[i] -= t->hp_lp[i];
             }
+            if (hold > 0.0f) fb[i] += hold * (y[i] - fb[i]);
         }
         {   /* Hadamard mix (orthogonal: it keeps the energy), then the decay */
             const float a = fb[0] + fb[1], b = fb[0] - fb[1], c = fb[2] + fb[3], d = fb[2] - fb[3];
-            fb[0] = 0.5f * decay * (a + c);
-            fb[1] = 0.5f * decay * (b + d);
-            fb[2] = 0.5f * decay * (a - c);
-            fb[3] = 0.5f * decay * (b - d);
+            const float g = 0.5f * (hold > 0.0f ? decay + hold * (1.0f - decay) : decay);
+            fb[0] = g * (a + c);
+            fb[1] = g * (b + d);
+            fb[2] = g * (a - c);
+            fb[3] = g * (b - d);
         }
         {   /* the shimmer: the previous output, pitch shifted by two crossfaded read points, goes back into every line */
             float p1 = t->phase, p2 = t->phase + 0.5f;
@@ -1140,6 +1245,9 @@ static void run_tank(gp100_fxb_tank_state_t *t, const float *param, const float 
             inject[1] = 0.5f * diffused[1] + shimmer * s;
             inject[2] = -0.5f * diffused[1] + shimmer * s;
             inject[3] = -0.5f * diffused[0] + shimmer * s;
+            if (hold > 0.0f) {
+                for (unsigned i = 0u; i < 4u; ++i) inject[i] *= live;
+            }
         }
         for (unsigned i = 0u; i < 4u; ++i) {
             t->line[i * GP100_FXB_TANK_LINE + (t->write & lmask)] = clampf(inject[i] + fb[i], -8.0f, 8.0f);
@@ -1156,6 +1264,234 @@ static void run_tank(gp100_fxb_tank_state_t *t, const float *param, const float 
     }
     t->size = size_target;
     t->level = param[7];
+}
+
+/* ---- CURVE: a drawn curve as a control signal */
+
+/* True on the first frame of a new note: a fast envelope jumps well above a slow one. */
+static bool new_note(gp100_fxb_curve_state_t *s, float x, float threshold, float down, float follow)
+{
+    s->fast = x > s->fast ? s->fast + (x - s->fast) * 0.05f : s->fast * down;   /* about 0.5 ms up, 30 ms down (rides over a low E) */
+    s->slow += (s->fast - s->slow) * follow;                                     /* about 40 ms */
+    if (s->wait > 0u) {
+        --s->wait;
+    } else if (!s->armed) {
+        s->armed = s->fast < s->slow * 1.25f || s->fast < threshold * 0.5f;
+    } else if (s->fast > threshold && s->fast > s->slow * 1.6f) {
+        s->armed = false;
+        s->wait = 2646u;   /* 60 ms */
+        return true;
+    }
+    return false;
+}
+
+static void run_curve(gp100_fxb_curve_state_t *s, const float *param, const float *table, const float *in, const float *control,
+                      float *out, float *inverse, size_t frames)
+{
+    const bool once = param[3] > 0.5f;
+    const bool modulated = control != NULL && param[6] != 0.0f;
+    const float depth_step = (param[1] - s->depth) / (float)frames;
+    const float k = param[4] > 0.05f ? coefficient_ms(param[4]) : 1.0f;
+    const float threshold = db_to_gain(param[5]);
+    const float down = 1.0f - coefficient_ms(30.0f), follow = coefficient_ms(40.0f);
+    float step = param[0] / FXB_SAMPLE_RATE;
+
+    for (size_t f = 0u; f < frames; ++f) {
+        const float depth = s->depth + depth_step * (float)(f + 1u);
+        float value;
+
+        if (modulated && f % FXB_SUB == 0u) step = param[0] * exp2f(param[6] * control[f]) / FXB_SAMPLE_RATE;
+        if (in != NULL && new_note(s, fmaxf(fabsf(in[2u * f]), fabsf(in[2u * f + 1u])), threshold, down, follow)) {
+            s->phase = 0.0f;
+            s->resting = false;
+        }
+        s->value += (table_at(table, once && s->resting ? 1.0f : s->phase) - s->value) * k;
+        value = depth * s->value;
+        if (!s->resting || !once) {
+            s->phase += step;
+            if (s->phase >= 1.0f) {
+                s->phase = once ? 1.0f : s->phase - floorf(s->phase);
+                s->resting = once;
+            }
+        }
+        if (out != NULL) out[f] = value;
+        if (inverse != NULL) inverse[f] = depth - value;
+    }
+    s->depth = param[1];
+}
+
+/* ---- PITCH */
+
+#define PITCH_FADE 320u          /* crossfade between the two read points, frames */
+#define PITCH_JUMP_MIN 420u      /* how far a read point jumps: the best match in MIN..MIN + SPAN (a low E is 535 frames long) */
+#define PITCH_JUMP_SPAN 560u
+#define PITCH_FAR 1000.0f        /* shifting down: jump when the read point is this far behind */
+#define PITCH_MASK (GP100_FXB_PITCH_RING - 1u)
+#define PITCH_COARSE_MASK (GP100_FXB_PITCH_COARSE - 1u)
+
+#define PITCH_PLACES (PITCH_JUMP_SPAN / 4u)
+
+/* Where to go on reading: the audio just before the read point is compared with the audio before every possible place, one place per
+ * frame (all at once would be a load peak), on the quarter-rate copy. */
+static void pitch_search(gp100_fxb_pitch_state_t *s)
+{
+    const uint32_t jump = PITCH_JUMP_MIN + 4u * s->tried++;
+    const uint32_t here = s->from / 4u;
+    const uint32_t there = s->direction > 0 ? here - jump / 4u : here + jump / 4u;
+    float sum = 0.0f;
+
+    for (uint32_t i = 0u; i < 28u * 4u && sum < s->least; i += 16u) {
+        for (uint32_t k = i; k < i + 16u; k += 4u) {
+            sum += fabsf(s->coarse[(here - k) & PITCH_COARSE_MASK] - s->coarse[(there - k) & PITCH_COARSE_MASK]);
+        }
+    }
+    if (sum < s->least) { s->least = sum; s->best = jump; }
+}
+
+/* The search is done: the exact frame around its best place. */
+static float pitch_refine(const gp100_fxb_pitch_state_t *s)
+{
+    uint32_t best = s->best;
+    float least = INFINITY;
+
+    for (uint32_t jump = s->best - 3u; jump <= s->best + 3u; ++jump) {
+        const uint32_t there = s->direction > 0 ? s->from - jump : s->from + jump;
+        float sum = 0.0f;
+        for (uint32_t i = 0u; i < 24u * 19u && sum < least; i += 19u) {
+            const float *x = s->line + 2u * ((s->from - i) & PITCH_MASK), *y = s->line + 2u * ((there - i) & PITCH_MASK);
+            sum += fabsf(x[0] + x[1] - y[0] - y[1]);
+        }
+        if (sum < least) { least = sum; best = jump; }
+    }
+    return s->distance + (float)s->direction * (float)best;
+}
+
+/* Both channels `distance` frames behind the newest. */
+static inline void pitch_read(const gp100_fxb_pitch_state_t *s, float distance, float *left, float *right)
+{
+    const float at = clampf(distance, 0.0f, (float)(GP100_FXB_PITCH_RING - 2u));
+    const uint32_t whole = (uint32_t)at;
+    const float frac = at - (float)whole;
+    const float *a = s->line + 2u * ((s->write - 1u - whole) & PITCH_MASK);
+    const float *b = s->line + 2u * ((s->write - 2u - whole) & PITCH_MASK);
+
+    *left = a[0] + (b[0] - a[0]) * frac;
+    *right = a[1] + (b[1] - a[1]) * frac;
+}
+
+static void run_pitch(gp100_fxb_pitch_state_t *s, const float *param, const float *in, const float *control, float *out, size_t frames)
+{
+    const float base = param[0] + 0.01f * param[1];
+    const float level_step = (param[2] - s->level) / (float)frames;
+    float move = 0.0f;   /* how much the read point's distance changes per frame */
+
+    for (size_t f = 0u; f < frames; ++f) {
+        const float level = s->level + level_step * (float)(f + 1u);
+        float *slot = s->line + 2u * (s->write & PITCH_MASK);
+        float left, right;
+
+        if (f == 0u || (control != NULL && f % FXB_SUB == 0u)) {
+            move = 1.0f - exp2f(clampf(base + (control != NULL ? param[3] * control[f] : 0.0f), -24.0f, 12.0f) / 12.0f);
+        }
+        slot[0] = in[2u * f];
+        slot[1] = in[2u * f + 1u];
+        s->sum += slot[0] + slot[1];
+        if ((++s->write & 3u) == 0u) {
+            s->coarse[(s->write / 4u - 1u) & PITCH_COARSE_MASK] = s->sum;
+            s->sum = 0.0f;
+        }
+        if (s->fade == 0u) {
+            const int wanted = move < 0.0f && s->distance < (float)(PITCH_FADE + PITCH_PLACES) * -move + 2.0f ? 1
+                : move > 0.0f && s->distance > PITCH_FAR ? -1 : 0;
+            if (wanted != s->direction) {          /* begin, or the pitch turned round meanwhile */
+                s->direction = wanted;
+                s->from = s->write - 1u - (uint32_t)s->distance;
+                s->tried = 0u;
+                s->best = PITCH_JUMP_MIN;
+                s->least = INFINITY;
+            }
+            if (s->direction != 0) pitch_search(s);
+            if (s->tried >= PITCH_PLACES) {
+                s->next = pitch_refine(s);
+                s->fade = PITCH_FADE;
+                s->direction = 0;
+                s->tried = 0u;
+            }
+        }
+        pitch_read(s, s->distance, &left, &right);
+        s->distance += move;
+        if (s->fade != 0u) {
+            const float k = 1.0f - (float)s->fade * (1.0f / (float)PITCH_FADE);
+            float l, r;
+            pitch_read(s, s->next, &l, &r);
+            left += (l - left) * k;
+            right += (r - right) * k;
+            s->next += move;
+            if (--s->fade == 0u) s->distance = s->next;
+        }
+        out[2u * f] = left * level;
+        out[2u * f + 1u] = right * level;
+    }
+    s->level = param[2];
+}
+
+/* ---- STUTTER */
+
+/* Frame `ago` before the hold began; what was not recorded yet is silence. */
+static float stutter_read(const gp100_fxb_stutter_state_t *s, uint32_t ago, size_t channel)
+{
+    return ago <= s->have ? s->line[2u * ((s->start - ago) & s->mask) + channel] : 0.0f;
+}
+
+static void run_stutter(gp100_fxb_stutter_state_t *s, const float *param, const float *in, const float *control, float *out, size_t frames)
+{
+    const bool reverse = param[3] > 0.5f;
+
+    for (size_t f = 0u; f < frames; ++f) {
+        const bool hold = param[2] > 0.5f || (control != NULL && control[f] > 0.5f);
+        const float x[2] = {in[2u * f], in[2u * f + 1u]};
+        bool record = true;
+
+        if (hold && s->mix <= 0.0f) {   /* begin: the piece is what was just played */
+            s->length = (uint32_t)clampf(param[0] * 0.001f * FXB_SAMPLE_RATE, 64.0f, (float)(s->mask - 1u - GP100_FXB_STUTTER_FADE));
+            s->fade = s->length / 4u < GP100_FXB_STUTTER_FADE ? s->length / 4u : GP100_FXB_STUTTER_FADE;
+            s->start = s->write;
+            s->have = s->filled;
+            s->position = 0u;
+            s->held = 0u;
+        }
+        s->mix = clampf(s->mix + (hold ? 1.0f : -1.0f) / (float)GP100_FXB_STUTTER_FADE, 0.0f, 1.0f);
+        if (s->mix > 0.0f) {
+            const uint32_t p = reverse ? s->length - 1u - s->position : s->position;
+            const uint32_t into = p + s->fade >= s->length ? p + s->fade - s->length + 1u : 0u;   /* the end blends into what came before the start */
+            const float k = (float)into / (float)(s->fade + 1u);
+
+            for (size_t c = 0u; c < 2u; ++c) {
+                float piece = stutter_read(s, s->length - p, c);
+                if (into != 0u) piece += (stutter_read(s, s->length + s->fade + 1u - into, c) - piece) * k;
+                out[2u * f + c] = x[c] + (piece - x[c]) * s->mix;
+            }
+            if (++s->position >= s->length) s->position = 0u;
+            if (++s->held + s->length + s->fade + 1u > s->mask) {   /* recording on would overwrite the piece */
+                record = false;
+                s->gap = true;
+                --s->held;
+            }
+        } else {
+            out[2u * f] = x[0];
+            out[2u * f + 1u] = x[1];
+            if (s->gap) {
+                s->gap = false;
+                s->filled = 0u;
+            }
+        }
+        if (record) {
+            s->line[2u * s->write] = x[0];
+            s->line[2u * s->write + 1u] = x[1];
+            s->write = (s->write + 1u) & s->mask;
+            if (s->filled <= s->mask) ++s->filled;
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ engine */
@@ -1189,7 +1525,8 @@ static void reset_blocks(gp100_fx_builder_t *builder, uint8_t *memory)
         case GP100_FXB_SHAPER:
             state->shaper.drive = powf(10.0f, param[1] / 20.0f);
             state->shaper.level = param[2];
-            state->shaper.dc_x[0] = state->shaper.dc_x[1] = soft_clip(SHAPER_BIAS);
+            state->shaper.dc_x[0] = state->shaper.dc_x[1] = param[0] >= 2.5f
+                ? 2.0f * table_at(builder->table[builder->table_of[b]], 0.5f) - 1.0f : soft_clip(SHAPER_BIAS);
             break;
         case GP100_FXB_PAN:
             pan_gains(param[0], &state->pan.gain[0], &state->pan.gain[1]);
@@ -1205,6 +1542,23 @@ static void reset_blocks(gp100_fx_builder_t *builder, uint8_t *memory)
         case GP100_FXB_STEP:
             state->sh.phase = 1.0f;
             state->sh.index = (unsigned)clampf(param[2] + 0.5f, 1.0f, 8.0f) - 1u;   /* the first tick plays step 1 */
+            break;
+        case GP100_FXB_CURVE:
+            state->curve.depth = param[1];
+            state->curve.armed = true;
+            state->curve.resting = param[3] > 0.5f && recipe->block[b].in[0] != GP100_FXB_NO_BUFFER;   /* "once" waits for a note */
+            state->curve.value = table_at(builder->table[builder->table_of[b]], state->curve.resting ? 1.0f : 0.0f);
+            break;
+        case GP100_FXB_PITCH:
+            memset(ring, 0, (size_t)frames * 8u);
+            state->pitch.line = ring;
+            state->pitch.coarse = ring + 2u * GP100_FXB_PITCH_RING;
+            state->pitch.distance = (float)PITCH_JUMP_MIN;
+            state->pitch.level = param[2];
+            break;
+        case GP100_FXB_STUTTER:
+            state->stutter.line = ring;
+            state->stutter.mask = frames - 1u;
             break;
         case GP100_FXB_COMP: state->comp.gain = db_to_gain(param[4]); break;
         case GP100_FXB_GATE: state->gate.gain = param[4] <= -79.5f ? 0.0f : db_to_gain(param[4]); break;
@@ -1248,6 +1602,13 @@ bool gp100_fx_builder_reset(gp100_fx_builder_t *builder, const gp100_fxb_recipe_
         if (recipe != &builder->recipe) builder->recipe = *recipe;
     }
     for (size_t b = 0u; b < recipe->block_count; ++b) builder->ring_frames[b] = (uint32_t)gp100_fxb_ring_frames(recipe, b);
+    memset(builder->table_of, (int)GP100_FXB_MAX_CURVES, sizeof(builder->table_of));   /* nothing drawn: a straight line */
+    for (size_t i = 0u; i <= GP100_FXB_CURVE_STEPS; ++i) {
+        const float x = (float)i / (float)GP100_FXB_CURVE_STEPS;
+        for (size_t k = 0u; k < builder->recipe.curve_count; ++k) builder->table[k][i] = gp100_fxb_points_at(&builder->recipe.curve[k], x);
+        builder->table[GP100_FXB_MAX_CURVES][i] = x;
+    }
+    for (size_t k = 0u; k < builder->recipe.curve_count; ++k) builder->table_of[builder->recipe.curve[k].block] = (uint8_t)k;
     apply_controls(builder, controls);
     resolve_sync(builder);
     reset_blocks(builder, memory);
@@ -1289,7 +1650,7 @@ static void run_chunk(gp100_fx_builder_t *builder, float *audio, size_t frames)
             run_split(&state->split, param[0], BUF(block->in[0]), BUF(block->out[0]), BUF(block->out[1]), frames);
             break;
         case GP100_FXB_LFO:
-            run_lfo(&state->lfo, param, BUF(block->out[0]), BUF(block->out[1]), frames);
+            run_lfo(&state->lfo, param, BUF(block->in[0]), BUF(block->out[0]), BUF(block->out[1]), frames);
             break;
         case GP100_FXB_VCA:
             run_vca(&state->gain, param[0], BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
@@ -1307,7 +1668,7 @@ static void run_chunk(gp100_fx_builder_t *builder, float *audio, size_t frames)
             run_delay(&state->delay, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_SHAPER:
-            run_shaper(&state->shaper, param, BUF(block->in[0]), BUF(block->out[0]), frames);
+            run_shaper(&state->shaper, param, builder->table[builder->table_of[b]], BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_PAN:
             run_pan(&state->pan, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
@@ -1348,6 +1709,16 @@ static void run_chunk(gp100_fx_builder_t *builder, float *audio, size_t frames)
             break;
         case GP100_FXB_TANK:
             run_tank(&state->tank, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
+            break;
+        case GP100_FXB_CURVE:
+            run_curve(&state->curve, param, builder->table[builder->table_of[b]], BUF(block->in[0]), BUF(block->in[1]),
+                      BUF(block->out[0]), BUF(block->out[1]), frames);
+            break;
+        case GP100_FXB_PITCH:
+            run_pitch(&state->pitch, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
+            break;
+        case GP100_FXB_STUTTER:
+            run_stutter(&state->stutter, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_MULTITAP:
             run_multitap(&state->multitap, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);

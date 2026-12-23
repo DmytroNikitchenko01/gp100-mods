@@ -19,6 +19,10 @@ MAX_BLOCKS = 24
 MAX_BUFFERS = 16
 MAX_CONTROLS = 10
 MAX_MAPS = 32
+MAX_CURVES = 4                      # drawn curves (blocks with "points")
+MAX_POINTS = 32
+PITCH_FRAMES = 2304                 # the pitch block's fixed ring (18 KB), not a power of two
+STUTTER_FADE = 220
 TANK_FRAMES = 11264                 # the tank block's fixed ring (88 KB), not a power of two
 MEMORY_BUDGET = 512 * 1024          # bytes of delay rings (delay, diffuse, multitap) one effect may use
 RING_MIN_FRAMES = 256
@@ -29,7 +33,7 @@ NAME_MAX = 12
 SHORT_MAX = 6
 CONTROL_NAME_MAX = 7
 
-TAG_META, TAG_CONTROLS, TAG_BLOCKS, TAG_MAPS = 1, 2, 3, 4
+TAG_META, TAG_CONTROLS, TAG_BLOCKS, TAG_MAPS, TAG_CURVES = 1, 2, 3, 4, 5
 CURVES = {"linear": 0, "exp": 1, "direct": 2}
 AUDIO, CONTROL = 1, 2
 
@@ -78,6 +82,49 @@ def _num(value, what):
     return v
 
 
+def normalise_points(raw, what: str) -> list | None:
+    """A drawn curve [[x, y, bend], ...] as the pedal stores it: x and y 0..65535, bend -100..100. None = nothing drawn."""
+    if raw is None:
+        return None
+    if not isinstance(raw, (list, tuple)) or not 2 <= len(raw) <= MAX_POINTS:
+        raise RecipeError(f'{what}: "points" must be a list of 2..{MAX_POINTS} points [x, y] or [x, y, bend]')
+    out = []
+    for n, p in enumerate(raw):
+        if not isinstance(p, (list, tuple)) or not 2 <= len(p) <= 3:
+            raise RecipeError(f"{what}: point {n} must be [x, y] or [x, y, bend]")
+        x, y = (_num(v, f"{what} point {n}") for v in p[:2])
+        bend = _num(p[2], f"{what} point {n} bend") if len(p) > 2 else 0.0
+        if not (0 <= x <= 1 and 0 <= y <= 1 and -1 <= bend <= 1):
+            raise RecipeError(f"{what}: point {n} is out of range (x and y go from 0 to 1, bend from -1 to 1)")
+        out.append((int(x * 65535 + 0.5), int(y * 65535 + 0.5), math.floor(bend * 100 + 0.5)))
+    _check_points(out, what)
+    return out
+
+
+def _check_points(points: list, what: str) -> None:
+    if points[0][0] != 0 or points[-1][0] != 65535:
+        raise RecipeError(f"{what}: the first point must be at x = 0 and the last at x = 1")
+    if any(b[0] < a[0] for a, b in zip(points, points[1:])):
+        raise RecipeError(f"{what}: the points must go from left to right")
+
+
+def points_to_json(points: list) -> list:
+    return [[round(x / 65535, 5), round(y / 65535, 5)] + ([b / 100] if b else []) for x, y, b in points]
+
+
+def points_at(points: list, x: float) -> float:
+    """Value 0..1 of a drawn curve (stored form) at x 0..1, like the pedal (gp100_fxb_points_at)."""
+    at = min(max(x, 0.0), 1.0) * 65535
+    i = 0
+    while i + 1 < len(points) and points[i + 1][0] <= at:
+        i += 1
+    a = points[i][1] / 65535
+    if i + 1 >= len(points):
+        return a
+    b, t, k = points[i + 1][1] / 65535, (at - points[i][0]) / (points[i + 1][0] - points[i][0]), 0.0095 * points[i][2]
+    return a + (b - a) * (t / (t + (1 - t) * (1 + k) / (1 - k)))
+
+
 def normalise(doc: dict) -> dict:
     """Checks the JSON and returns a dict with everything explicit (numbers for names, defaults filled in)."""
     if doc.get("format", FORMAT_VERSION) != FORMAT_VERSION:
@@ -119,12 +166,17 @@ def normalise(doc: dict) -> dict:
                 raise RecipeError(f"block {i} ({spec['name']}): unknown parameter {k!r}")
             p = known[k]
             params[p["id"]] = min(max(_num(v, f"block {i} {k}"), p["min"]), p["max"])   # clamped like the firmware does
+        points = normalise_points(b.get("points"), f"block {i} ({spec['name']})")
+        if points and not spec.get("points"):
+            raise RecipeError(f"block {i} ({spec['name']}) cannot have a drawn curve")
         blocks.append({"spec": spec, "in": [NO_BUFFER if x is None else int(x) for x in ins[:2]],
-                       "out": [NO_BUFFER if x is None else int(x) for x in outs[:2]], "params": params})
+                       "out": [NO_BUFFER if x is None else int(x) for x in outs[:2]], "params": params, "points": points})
     if not blocks:
         raise RecipeError("a recipe needs at least one block")
     if len(blocks) > MAX_BLOCKS:
         raise RecipeError(f"at most {MAX_BLOCKS} blocks")
+    if sum(bool(b["points"]) for b in blocks) > MAX_CURVES:
+        raise RecipeError(f"at most {MAX_CURVES} drawn curves in one effect")
     maps = []
     for i, m in enumerate(doc.get("maps", [])):
         ctl = m.get("control")
@@ -255,6 +307,12 @@ def ring_frames(rec: dict, bi: int) -> int:
         return _ring_round_up(math.ceil(_reach(rec, bi, "time") * 44.1) + mod + 2)
     if kind == "diffuse":
         return _ring_round_up(math.ceil(_reach(rec, bi, "time") * 44.1) + math.ceil(_reach(rec, bi, "mod") * 44.1) + 2)
+    if kind == "pitch":
+        return PITCH_FRAMES
+    if kind == "stutter":
+        sync = int(min(max(_value(b, "sync"), 0), 12) + 0.5)
+        need = (math.ceil(NOTE_BEATS[sync] * 44100.0) if sync else math.ceil(_reach(rec, bi, "length") * 44.1)) + STUTTER_FADE + 2
+        return RING_MAX_FRAMES if need > RING_MAX_FRAMES else _ring_round_up(need)
     if kind == "tank":
         return TANK_FRAMES
     if kind == "multitap":
@@ -311,6 +369,10 @@ def recipe_to_blob(rec: dict, min_engine_version: int | None = None) -> bytes:
     for m in rec["maps"]:
         mp += struct.pack("<BBBBff", m["control"], m["block"], m["param"], m["curve"], m["min"], m["max"])
     body = _section(TAG_META, meta) + _section(TAG_CONTROLS, ctl) + _section(TAG_BLOCKS, blk) + _section(TAG_MAPS, mp)
+    drawn = [(i, b["points"]) for i, b in enumerate(rec["blocks"]) if b.get("points")]
+    if drawn:                                                # only then: a recipe without a drawing is the same as ever
+        body += _section(TAG_CURVES, bytes([len(drawn)]) + b"".join(
+            bytes([i, len(pts)]) + b"".join(struct.pack("<HHb", *p) for p in pts) for i, pts in drawn))
     total = 16 + len(body)
     if total > MAX_BLOB:
         raise RecipeError(f"recipe is too big ({total} bytes, at most {MAX_BLOB})")
@@ -355,9 +417,9 @@ def parse_blob(blob: bytes) -> dict:
             raise BlobError("truncated section")
         payload = blob[pos:pos + n]
         pos += n
-        if tag in (TAG_META, TAG_CONTROLS, TAG_BLOCKS, TAG_MAPS):
-            if tag in sections:
-                raise BlobError("duplicate section")
+        if tag in (TAG_META, TAG_CONTROLS, TAG_BLOCKS, TAG_MAPS, TAG_CURVES):
+            if tag in sections or not n:
+                raise BlobError("duplicate or empty section")
             sections[tag] = payload
         elif flags & 1:
             raise BlobError("needs newer firmware (unknown required section)")
@@ -423,7 +485,7 @@ def _parse_sections(s: dict) -> dict:
                 raise BlobError("bad number")
             if pid in known:
                 params[pid] = v      # unknown ids of a newer engine are skipped
-        blocks.append({"spec": spec, "in": ins, "out": outs, "params": params})
+        blocks.append({"spec": spec, "in": ins, "out": outs, "params": params, "points": None})
     mp = s[TAG_MAPS]
     count, pos, maps = mp[0], 1, []
     if count > MAX_MAPS:
@@ -437,6 +499,22 @@ def _parse_sections(s: dict) -> dict:
                 (curve == CURVES["exp"] and not (lo > 0 and hi > 0)):
             raise BlobError("bad map")
         maps.append({"control": ctl, "block": blk, "param": par, "curve": curve, "min": lo, "max": hi})
+    cv = s.get(TAG_CURVES, b"\0")
+    count, pos = cv[0], 1
+    if count > MAX_CURVES:
+        raise BlobError("too many curves")
+    for _ in range(count):
+        blk, n = cv[pos], cv[pos + 1]
+        pos += 2
+        if n > MAX_POINTS:
+            raise BlobError("bad curve")
+        points = [struct.unpack_from("<HHb", cv, pos + 5 * k) for k in range(n)]
+        pos += 5 * n
+        if blk >= len(blocks) or not blocks[blk]["spec"].get("points") or blocks[blk]["points"] or n < 2 or \
+                any(abs(p[2]) > 100 for p in points):
+            raise BlobError("bad curve")
+        _check_points(points, f"block {blk}")
+        blocks[blk]["points"] = points
     return {"name": name, "short": short, "group": group, "controls": controls, "blocks": blocks, "maps": maps}
 
 
@@ -454,6 +532,8 @@ def blob_to_recipe(blob: bytes) -> dict:
         out["blocks"].append({"type": b["spec"]["name"], "in": [None if x == NO_BUFFER else x for x in b["in"]],
                               "out": [None if x == NO_BUFFER else x for x in b["out"]],
                               "params": {pn[k]: v for k, v in b["params"].items()}})
+        if b["points"]:
+            out["blocks"][-1]["points"] = points_to_json(b["points"])
     for m in rec["maps"]:
         pn = {p["id"]: p["name"] for p in rec["blocks"][m["block"]]["spec"]["params"]}
         d = {"control": m["control"], "block": m["block"], "param": pn[m["param"]], "curve": names[m["curve"]]}

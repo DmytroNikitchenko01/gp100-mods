@@ -1,6 +1,7 @@
 """Effect builder page: wire blocks into your own effect, hear it on a riff, send it to a user effect slot on the pedal (OpenGP100)."""
 from __future__ import annotations
 
+import html
 import math
 import random
 import time
@@ -9,7 +10,8 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QPointF, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
+                               QLineEdit,
                                QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QStackedWidget, QVBoxLayout,
                                QWidget, QWidgetAction)
 
@@ -21,6 +23,7 @@ from gp100mods.fxbuilder.graph import Graph, GraphError
 from gp100mods.editor.protocol import FX_SLOT_PROTOCOL as FX_PROTOCOL
 
 from . import theme
+from .fx_curve import CurveDialog
 from .fx_graph_view import KNOB_COLORS, GraphScene, GraphView
 from .fx_library import AskAiWindow, LibraryWidget
 from .fx_palette import BlockPalette, QuickAdd, block_names
@@ -252,7 +255,9 @@ class KnobRow(QFrame):
             col.addWidget(s)
             rng.addLayout(col)
         d.addLayout(rng)
-        rm = QPushButton("Remove this knob")
+        rm = QPushButton("Remove")
+        rm.setToolTip("Remove this knob")
+        rm.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)            # as wide as the panel, never wider (Windows fonts are)
         rm.clicked.connect(lambda: self.removed.emit(index))
         d.addWidget(rm)
         lay.addWidget(self.details)
@@ -285,6 +290,8 @@ class FxPage(QWidget):
         self.graph = Graph()
         self.path: Path | None = None
         self.dirty = False
+        self.origin = "new"                           # "new", "mine", "ai", "draft", an example's file, or a pedal slot (int)
+        self.saved_name = ""                          # the name in the file that is open
         self.engine = None
         self.player = None
         self.source = None
@@ -300,6 +307,8 @@ class FxPage(QWidget):
         self._build()
         self.scene.graph_changed.connect(self._changed)
         self.scene.graph_moved.connect(lambda: self._mark_dirty())
+        self.curve_window = None
+        self.scene.draw_requested.connect(self.draw_curve)
         self.scene.refused.connect(lambda why: self._say(why, bad=True))
         self.scene.knobs_changed.connect(self._rebuild_knobs)
         self.scene.knob_set.connect(self._knob_moved)
@@ -326,6 +335,7 @@ class FxPage(QWidget):
             w.disconnected.connect(self._pedal_state)
         self.send_dialog = None
         self._set_calm(self.calm)
+        self.origin = str(fx.recipes_dir() / "harm_trem.ogfx")
         self.load_graph(self._starter())
 
     # ------------------------------------------------------------ building the page
@@ -368,6 +378,7 @@ class FxPage(QWidget):
                                    "Delete. Mouse wheel zooms, drag the background to move around."))
         button("file", "File")
         button("save", "Save", self.save, "Keep it in My effects (Ctrl+S)")
+        button("save_new", "Save as new…", self.save_as_new).hide()          # only for an effect that is already in My effects
         button("panels", "Panels")
         self.file_menu = QMenu(self)
         self.file_menu.addAction("Empty", self.new)
@@ -416,6 +427,8 @@ class FxPage(QWidget):
         self.library.open_draft.connect(self._open_draft)
         self.library.open_slot.connect(self.open_slot)
         self.library.send_file.connect(self.send_file)
+        self.library.renamed.connect(self._file_renamed)
+        self.library.changed.connect(self._show_open_effect)
         self.left_stack.addWidget(self.library)
         lv.addWidget(self.left_stack, 1)
         ask = QPushButton("Ask an AI…")                 # under both tabs: always in sight
@@ -432,7 +445,13 @@ class FxPage(QWidget):
         frame.setStyleSheet(f"QFrame#graphFrame {{ border: 1px solid {C['border']}; border-radius: 12px; }}")
         fl = QVBoxLayout(frame)
         fl.setContentsMargins(2, 2, 2, 2)
-        fl.addWidget(self.view)
+        fl.setSpacing(0)
+        self.open_tag = QLabel()                      # which effect is open, always in sight
+        self.open_tag.setTextFormat(Qt.RichText)
+        self.open_tag.setStyleSheet(f"QLabel {{ background: {C['raised']}; border: none; border-left: 3px solid {C['accent']}; "
+                                    "border-top-left-radius: 10px; border-top-right-radius: 10px; padding: 6px 12px; }")
+        fl.addWidget(self.open_tag)
+        fl.addWidget(self.view, 1)
         mid.addWidget(frame, 1)
         self.scene.quick_add.connect(self.quick_add)
         self.view.block_dropped.connect(self.add_block)
@@ -596,6 +615,7 @@ class FxPage(QWidget):
     def _mark_dirty(self):
         self.dirty = True
         self._draft_timer.start(2500)                   # unsaved work is kept as a draft even if the app closes
+        self._show_open_effect()
 
     def _edit_group(self, key):
         """A run of edits of the same field (typing in a spin box) is one undo step."""
@@ -615,11 +635,13 @@ class FxPage(QWidget):
         self._rebuild_knobs()
         self._changed(rebuild=False)
         self.dirty = False
+        self.saved_name = graph.name
+        self._show_open_effect()
         QTimer.singleShot(0, lambda: self.view.fit(readable=True))
 
     def new(self):
         self._confirm_discard()
-        self.path = None
+        self.path, self.origin = None, "new"
         self.load_graph(Graph())
         self._say("Add blocks from the left, then connect the dots from In to Out.")
 
@@ -632,6 +654,7 @@ class FxPage(QWidget):
             QMessageBox.warning(self, "Cannot open that file", f"{e}")
             return
         mine = Path(entry.path).parent == self.lib_dir
+        self.origin = "mine" if mine else str(entry.path)
         self.path = Path(entry.path) if mine else None          # an example is read-only: Save makes a copy in My effects
         self.load_graph(g)
         if not mine:
@@ -644,9 +667,9 @@ class FxPage(QWidget):
         except (OSError, ValueError, KeyError, TypeError) as e:
             QMessageBox.warning(self, "Cannot open that file", f"{e}")
             return
-        self.path = None
+        self.path, self.origin = None, "draft"
         self.load_graph(g)
-        self.dirty = True
+        self._mark_dirty()
 
     def open_slot(self, slot):
         """Read an effect back from the pedal."""
@@ -661,7 +684,7 @@ class FxPage(QWidget):
         except Exception as e:                                  # noqa: BLE001
             QMessageBox.warning(self, "Cannot open that effect", f"{e}")
             return
-        self.path = None
+        self.path, self.origin = None, slot
         self.load_graph(g)
         self._say(f"Read “{g.name}” back from slot {slot + 1}. Press Save to keep a copy on this computer.")
 
@@ -682,25 +705,102 @@ class FxPage(QWidget):
         if copy:
             path = library.save(self.lib_dir, g)
             self.library.refresh()
-        self.path = Path(path)
+        self.path, self.origin = Path(path), "mine"
         self.load_graph(g)
 
     def save(self, path=None):
         """Save: into My effects (an effect that came from there replaces its file). With a path: writes that file."""
-        to_library = path is None
-        if to_library:
-            mine = self.path is not None and self.path.parent == self.lib_dir
-            path = library.save(self.lib_dir, self.graph, self.path if mine else None)
-        else:
+        self._name_edited()                                    # Ctrl+S while still typing the name
+        if path is not None:
             self.graph.save(path)
-        finished = self._finished()
-        self.path, self.dirty = Path(path), False
-        if to_library:
+            app_settings().setValue("fx/dir", str(Path(path).parent))
+            self._saved(path)
+        elif not self._is_mine():
+            self._save_new(self.graph.name)
+        elif self.graph.name == self.saved_name:
+            self._saved(library.save(self.lib_dir, self.graph, self.path))
+        else:
+            answer = self._ask_renamed()
+            if answer == "both":
+                self._save_new(self.graph.name)
+            elif answer == "replace":
+                others = [e.name.lower() for e in library.my_effects(self.lib_dir) if e.path != self.path]
+                if self.graph.name.lower() in others:
+                    self._set_name(library.free_name(self.lib_dir, self.graph.name))
+                else:
+                    self._set_name(self.graph.name)
+                self._saved(library.rename(library.save(self.lib_dir, self.graph, self.path), self.graph.name))
+
+    def save_as_new(self):
+        """Keeps the effect in My effects as it was and goes on with a new one."""
+        self._name_edited()
+        name = self._ask_new_name(library.free_name(self.lib_dir, self.graph.name))
+        if name:
+            self._save_new(name)
+
+    def _is_mine(self) -> bool:
+        return self.path is not None and self.path.parent == self.lib_dir and self.path.exists()
+
+    def _save_new(self, name):
+        wanted = self.graph.name
+        self._set_name(library.free_name(self.lib_dir, name))
+        self._saved(library.save(self.lib_dir, self.graph), renamed=self.graph.name != wanted)
+
+    def _set_name(self, name):
+        self.graph.set_name(name)
+        self.name.setText(name)
+
+    def _saved(self, path, renamed=False):
+        self.path, self.dirty, self.saved_name, self.origin = Path(path), False, self.graph.name, "mine"
+        if self.path.parent == self.lib_dir:
             library.draft_clear(self.lib_dir)
             self.library.refresh()
-        else:
-            app_settings().setValue("fx/dir", str(Path(path).parent))
-        self._say("Saved." if finished else "Saved as a draft: it is not finished yet, so it cannot go to the pedal.")
+        self._show_open_effect()
+        done = f"Saved as “{self.graph.name}”." if renamed else "Saved."
+        self._say(done if self._finished() else f"{done} It is not finished yet, so it is a draft and cannot go to the pedal.")
+
+    def _ask_new_name(self, name):
+        d = QInputDialog(self)
+        d.setWindowTitle("Save as new")
+        d.setLabelText(f"“{self.saved_name}” stays as it is. Name of the new effect (up to {fx.compile.NAME_MAX} letters):")
+        d.setTextValue(name)
+        d.setOkButtonText("Save")
+        d.findChild(QLineEdit).setMaxLength(fx.compile.NAME_MAX)
+        return d.textValue().strip() if d.exec() == QDialog.Accepted else ""
+
+    def _ask_renamed(self):
+        """The name was changed and Save pressed: "both", "replace" or None (cancel)."""
+        box = QMessageBox(QMessageBox.Question, "Save", f"You renamed “{self.saved_name}” to “{self.graph.name}”.", parent=self)
+        box.setInformativeText(f"Keep “{self.saved_name}” too, or replace it?")
+        both = box.addButton("Keep both", QMessageBox.AcceptRole)
+        replace = box.addButton(f"Replace “{self.saved_name}”", QMessageBox.DestructiveRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(both)
+        box.exec()
+        return {both: "both", replace: "replace"}.get(box.clickedButton())
+
+    def _file_renamed(self, old, new):
+        """The open effect was renamed in the list: go on with the renamed file."""
+        if self.path is not None and self.path == Path(old):
+            self.path = Path(new)
+            self.saved_name = library._entry(self.path).name
+            self._set_name(self.saved_name)
+
+    def _show_open_effect(self):
+        """The strip over the canvas, the highlighted list entry and the save buttons."""
+        mine = self._is_mine()
+        example = isinstance(self.origin, str) and self.origin.endswith(".ogfx")
+        where = ("in My effects" if mine else "example" if example else f"from pedal slot {self.origin + 1}" if isinstance(self.origin, int) else
+                 "from an AI" if self.origin == "ai" else "new effect")
+        text = (f"<span style='font-size:16px; font-weight:700'>{html.escape(self.graph.name)}</span>"
+                f"&nbsp;&nbsp;<span style='color:{C['muted']}; font-size:12px'>{where}</span>")
+        if self.dirty:
+            text += f"&nbsp;&nbsp;<span style='color:{C['accent']}; font-size:12px'>● not saved</span>"
+        self.open_tag.setText(text)
+        self.library.set_current(str(self.path) if mine else self.origin if example or isinstance(self.origin, int) else None, self.dirty)
+        self.btn["save_new"].setVisible(mine)
+        self.btn["save_new"].setToolTip(f"Keep “{self.saved_name}” as it is and save this as another effect" if mine else "")
+        self.btn["save"].setToolTip(f"Replaces “{self.saved_name}” in My effects (Ctrl+S)" if mine else "Keep it in My effects (Ctrl+S)")
 
     def _finished(self) -> bool:
         try:
@@ -749,9 +849,9 @@ class FxPage(QWidget):
     def _ai_loaded(self, res):
         self.pasted_text = self.ask_window.paste.toPlainText() if self.ask_window else ""
         self._confirm_discard()
-        self.path = None
+        self.path, self.origin = None, "ai"
         self.load_graph(res.graph)
-        self.dirty = True
+        self._mark_dirty()
         note = ("  " + " ".join(res.notes)) if res.notes else ""
         self._say(f"Loaded “{res.graph.name}” from the AI's answer. It is not saved yet.{note}")
 
@@ -764,6 +864,18 @@ class FxPage(QWidget):
         self.show_ask_ai()
         self.ask_window.paste.setPlainText(text)
         self.ask_window.load()
+
+    def draw_curve(self, nid):
+        """The window that draws a block's curve; one at a time."""
+        if self.curve_window is not None:
+            self.curve_window.close()
+        w = self.curve_window = CurveDialog(self, nid)
+        w.finished.connect(lambda _=0, w=w: self._curve_closed(w))
+        w.show()
+
+    def _curve_closed(self, w):
+        if self.curve_window is w:
+            self.curve_window = None
 
     def undo(self):
         if self.graph.undo():
@@ -869,6 +981,9 @@ class FxPage(QWidget):
         if field != "name":
             self._rebuild_knobs()
         self._changed(rebuild=False)
+        if field == "name" and c["name"] != value:                          # fitted to what the pedal can show
+            self._say(f"The pedal shows up to 7 plain letters: {c['name']}")
+            QTimer.singleShot(0, self._rebuild_knobs)                       # not from inside the text field's own signal
 
     def _knob_moved(self, index, value):
         c = self.graph.controls[index]
@@ -890,6 +1005,8 @@ class FxPage(QWidget):
         for it in self.scene.nodes.values():
             it.update()
         cost = self.graph.cost()
+        if self.curve_window is not None:
+            self.curve_window.refresh()
         self.cpu.set_cost(cost, self.limit())
         self.mem.set_cost(self.graph.memory(), fx.compile.MEMORY_BUDGET)
         problems = self.graph.problems()

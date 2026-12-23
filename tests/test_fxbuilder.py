@@ -107,7 +107,7 @@ def test_validation_messages():
     bad(lambda d: d["blocks"][1].update({"out": [0, 4]}), "audio and control")
     bad(lambda d: d["blocks"][0].update({"out": [1, 1]}), "same buffer")
     bad(lambda d: d["blocks"][0].update({"out": [1, 16]}), r"buffer 16")
-    bad(lambda d: d["blocks"][1].update({"in": [0]}), "does not exist")
+    bad(lambda d: (d["blocks"][1].update({"type": "step", "params": {}, "in": [0]}), d.update(maps=[])), "does not exist")
     bad(lambda d: d["blocks"][0]["params"].update({"nope": 1}), "unknown parameter")
     bad(lambda d: d["blocks"][0]["params"].update({"crossover": float("nan")}), "not finite")
     bad(lambda d: d["maps"][0].update({"control": "Nope"}), "no control")
@@ -349,3 +349,95 @@ def test_diffuse_control_input_reserves_ring_for_mod(cparse):
     blob = fx.compile_recipe(modded)
     agree(cparse, blob)
     assert fx.memory_bytes(fx.parse_blob(blob)) == 2048 * 8        # 20 ms + 5 ms = 1103 frames -> 2048
+
+
+# ------------------------------------------------------------ round 3: drawn curves, pitch, stutter, freeze
+
+GALLOP = [[0, 1], [0.375, 1, 0.5], [0.375, 0], [0.8, 0.3, -1], [1, 0.9]]
+
+
+def test_drawn_points_round_trip_and_c_plays_the_same_line(cparse):
+    from gp100mods.fxbuilder.compile import points_at
+    doc = _doc([{"type": "shaper", "in": [0], "out": [0], "params": {"curve": 3}, "points": GALLOP},
+                {"type": "curve", "in": [0], "out": [1], "points": [[0, 0], [1, 1]]}])
+    blob = fx.compile_recipe(doc)
+    back = fx.blob_to_recipe(blob)
+    assert fx.compile_recipe(back) == blob                           # reading a slot back and sending it again changes nothing
+    assert back["blocks"][0]["points"][1] == [pytest.approx(0.375, abs=1e-4), 1.0, 0.5] and "points" in back["blocks"][1]
+    out = cparse(blob)
+    agree(cparse, blob)
+    stored = fx.parse_blob(blob)["blocks"][0]["points"]
+    assert "curve0 " + " ".join("%d,%d,%d" % p for p in stored) in out
+    c = [float(v) for v in out.split("curve0")[1].split("at:")[1].split("curve1")[0].split()]
+    assert c == pytest.approx([points_at(stored, i / 20) for i in range(21)], abs=2e-5)
+
+
+def test_a_recipe_without_a_drawing_has_no_new_section():
+    blob = fx.compile_recipe(harm())
+    tags, pos = [], 16
+    while pos < len(blob):
+        tags.append(blob[pos])
+        pos += 4 + struct.unpack_from("<H", blob, pos + 2)[0]
+    assert tags == [1, 2, 3, 4]
+    old = fx.compile_recipe(_doc([{"type": "shaper", "in": [0], "out": [0]}]))
+    drawn = fx.compile_recipe(_doc([{"type": "shaper", "in": [0], "out": [0], "points": GALLOP}]))
+    at = len(old)
+    assert drawn[16:at] == old[16:] and drawn[at] == 5 and drawn[at + 1] == 1     # required: an older firmware says "newer firmware", never plays it wrong
+
+
+@pytest.mark.parametrize("points, match", [
+    ([[0, 0]], "2..32"), ([[0, 0]] * 33, "2..32"), ("abc", "2..32"), ([[0, 0], [1]], r"\[x, y\]"), ([[0, 0], [1, 2]], "out of range"),
+    ([[0, 0, 3], [1, 1]], "out of range"), ([[0.1, 0], [1, 1]], "x = 0"), ([[0, 0], [0.9, 1]], "x = 1"),
+    ([[0, 0], [0.6, 1], [0.5, 1], [1, 1]], "left to right"), ([[0, float("nan")], [1, 1]], "not finite"), ([[0, "x"], [1, 1]], "not a number")])
+def test_bad_points_are_refused_with_a_reason(points, match):
+    with pytest.raises(fx.RecipeError, match=match):
+        fx.compile_recipe(_doc([{"type": "curve", "in": [], "out": [1], "points": points}, {"type": "vca", "in": [0, 1], "out": [0]}]))
+
+
+def test_curves_only_where_they_belong_and_at_most_four():
+    line = [[0, 0], [1, 1]]
+    with pytest.raises(fx.RecipeError, match="cannot have a drawn"):
+        fx.compile_recipe(_doc([{"type": "vca", "in": [0], "out": [0], "points": line}]))
+    shaper = {"type": "shaper", "in": [0], "out": [0], "points": line}
+    fx.compile_recipe(_doc([shaper] * 4))
+    with pytest.raises(fx.RecipeError, match="at most 4 drawn"):
+        fx.compile_recipe(_doc([shaper] * 5))
+
+
+def test_c_parser_agrees_on_damaged_curve_sections(cparse):
+    rng = random.Random(11)
+    base = fx.compile_recipe(_doc([{"type": "shaper", "in": [0], "out": [0], "points": GALLOP}, {"type": "curve", "in": [0], "out": [1], "points": GALLOP}]))
+    start = base.rindex(bytes([5, 1]), 0, len(base) - 50)
+    refused = 0
+    for _ in range(300):
+        b = bytearray(base)
+        for _ in range(rng.choice((1, 1, 2))):
+            b[rng.randrange(start, len(b))] = rng.randrange(256)
+        blob = reseal(b)
+        refused += py_summary(blob) == "ERR"
+        agree(cparse, blob)
+    assert 50 < refused < 300
+
+
+def test_new_ring_sizes_match_the_firmware(cparse):
+    for block in ({"type": "pitch"}, {"type": "stutter", "params": {"length": 1000}}, {"type": "stutter", "params": {"length": 10}},
+                  {"type": "stutter", "params": {"sync": 1}}, {"type": "stutter", "params": {"sync": 10}}):
+        agree(cparse, fx.compile_recipe(_doc([{**block, "in": [0], "out": [0]}])))
+    assert fx.memory_bytes(fx.parse_blob(fx.compile_recipe(_doc([{"type": "pitch", "in": [0], "out": [0]}])))) == 2304 * 8
+
+
+def test_graph_keeps_the_drawing_through_undo_save_and_reopen(tmp_path):
+    from gp100mods.fxbuilder.graph import Graph, GraphError
+    g = Graph.load(fx.recipes_dir() / "note_filter.ogfx")
+    nid = next(n["id"] for n in g.nodes if n["type"] == "curve")
+    before = g.node(nid)["points"]
+    g.set_points(nid, GALLOP)
+    assert g.undo() and g.node(nid)["points"] == before
+    assert g.redo() and g.node(nid)["points"] == GALLOP
+    g.save(tmp_path / "a.ogfx")
+    assert Graph.load(tmp_path / "a.ogfx").node(nid)["points"] == GALLOP
+    with pytest.raises(fx.RecipeError):
+        g.set_points(nid, [[0.5, 0], [1, 1]])
+    assert g.node(nid)["points"] == GALLOP
+    with pytest.raises(GraphError, match="no curve"):
+        g.set_points(next(n["id"] for n in g.nodes if n["type"] == "filter"), GALLOP)

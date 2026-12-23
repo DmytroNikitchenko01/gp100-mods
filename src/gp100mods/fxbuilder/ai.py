@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .compile import (CONTROL_NAME_MAX, MAX_BLOB, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_MAPS, MEMORY_BUDGET, NAME_MAX, SHORT_MAX,
+from .compile import (CONTROL_NAME_MAX, MAX_BLOB, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MAX_POINTS, MEMORY_BUDGET, NAME_MAX, SHORT_MAX,
                       RecipeError, _value, block_by_name, cost_units, normalise, table, validate)
 from .graph import Graph
 
@@ -22,113 +22,96 @@ DSP_UNITS = 76                 # the pedal's limit for a whole chain, in the uni
 
 
 def _port_text(ports) -> str:
-    parts = []
-    for i, p in enumerate(ports):
-        if p is None:
-            continue
-        name = p.get("name")
-        parts.append(f"#{i} {p['kind']}{'' if p.get('required') else ' (optional)'}" + (f" '{name}'" if name else ""))
-    return ", ".join(parts) or "none"
+    return " + ".join(f"{p['kind']}{'' if p.get('required') else '?'}" + (f" '{p['name']}'" if p.get("name") else "") for p in ports if p) or "none"
 
 
 def _num(v) -> str:
     return f"{v:g}"
 
 
+def _param_text(p: dict) -> str:
+    unit = "note value" if p["name"] == "sync" else p["unit"]
+    return (f"{p['name']} {_num(p['min'])}..{_num(p['max'])}={_num(p['default'])}" + (f" ({unit})" if unit else "")
+            + (" FIXED" if p.get("fixed") else ""))
+
+
 def blocks_text() -> str:
     """Every block with ports, parameters (units, range, default, fixed) and cost: built from blocks.json, never typed by hand."""
     lines = []
     for b in table()["blocks"]:
-        lines.append(f'- "{b["name"]}": {b["doc"]}')
-        lines.append(f"    inputs: {_port_text(b['in'])}; outputs: {_port_text(b['out'])}; cost {b['cost'] / 10:g} units"
-                     + (f" + {b['cost_per']['tenths'] / 10:g} per '{b['cost_per']['param']}'" if b.get("cost_per") else ""))
-        for p in b["params"]:
-            unit = p["unit"] if p["unit"] else ""
-            lines.append(f'    param "{p["name"]}": {_num(p["min"])} .. {_num(p["max"])}, default {_num(p["default"])}'
-                         + (f" ({unit})" if unit else "")
-                         + (" [FIXED: a setting or count, a knob cannot drive it]" if p.get("fixed") else ""))
+        per = f" + {b['cost_per']['tenths'] / 10:g} per {b['cost_per']['param']}" if b.get("cost_per") else ""
+        lines.append(f"- {b['name']} [{_port_text(b['in'])} -> {_port_text(b['out'])}; cost {b['cost'] / 10:g}{per}] {b.get('ai', b['doc'])}")
+        lines.append("  " + "; ".join(_param_text(p) for p in b["params"]))
     return "\n".join(lines)
 
 
 def _example_json(stem: str = "harm_trem") -> str:
+    """An example effect on few lines, without what the reader does not need (positions, values that are the default anyway)."""
     from . import recipes_dir
     doc = json.loads((Path(recipes_dir()) / f"{stem}.ogfx").read_text(encoding="utf-8"))
     doc.pop("ui", None)
     for b in doc["blocks"]:
         b.pop("ui", None)
-    return json.dumps(doc, indent=1)
+        spec = {p["name"]: p["default"] for p in block_by_name(b["type"])["params"]}
+        b["params"] = {k: v for k, v in b.get("params", {}).items() if v != spec[k]}
+    return json.dumps(doc, separators=(",", ":"))
 
+
+MAX_PROMPT = 15_000            # characters: chatbots refuse very long messages (ChatGPT: estimates start around 15,000)
 
 RULES = f"""You design guitar effects for the Valeton GP-100 pedal (OpenGP100 firmware). An effect is a small graph of blocks. Answer with ONE JSON object
-(the effect "recipe") that the pedal's effect builder loads. Reply with only the JSON, nothing else.
+(the "recipe"), nothing else: no comments, no trailing commas.
 
-HOW A RECIPE WORKS
-- "blocks" is a list; block 0 is the first. Blocks run in list order, once per small chunk of audio.
-- Signals travel through numbered buffers 0..{MAX_BUFFERS - 1}. Buffer 0 is the effect's own audio: it holds the guitar when the effect
-  starts and whatever is in buffer 0 at the end is the output. A block lists the buffers it reads in "in" and writes in "out", one entry per
-  port, in port order (null or left out = not connected).
-- A buffer holds either AUDIO (stereo) or CONTROL (a slow 0..1 signal, mono). The first block that writes a buffer decides which. A block can
-  only read a buffer that an EARLIER block wrote. Audio ports take audio buffers, control ports take control buffers. The two outputs of
-  one block must go to different buffers. There is no feedback between blocks (only the delay blocks have feedback inside themselves).
-- A block may read and write the same buffer (for example a filter with in [0] and out [0] filters the effect's audio in place).
-- A block with output named "wet" gives only the processed signal: mix it with the dry signal (buffer 0 kept in another buffer) using "mix".
-- "controls" are the knobs on the pedal (at most {MAX_CONTROLS}): each has "name" (1-{CONTROL_NAME_MAX} characters, letters and digits), "unit"
-  (one of {', '.join(repr(u) for u in table()['units'])}), "min", "max", "default". Knobs show on the pedal as numbers from min to max.
-- "maps" connect a knob to a block parameter: {{"control": "<knob name>", "block": <block number>, "param": "<parameter name>", "curve": "linear" | "exp" | "direct", "min": a, "max": b}}.
-  linear: knob min..max -> a..b evenly; exp: the same in even steps of pitch (a and b must be above 0; use it for Hz); direct: the knob's
-  value is used as the parameter's value ("min" and "max" are left out; the knob range must be a range the parameter accepts). A parameter
-  can have only one knob; one knob can drive several parameters. Parameters marked FIXED can never be given a knob.
-- Tempo: parameters called "sync" pick a note value of the pedal's tempo: 0 off, then 1/1, 1/2, 1/2., 1/4, 1/4., 1/4T, 1/8, 1/8., 1/8T, 1/16,
-  1/16T, 1/32 as 1..12. When on, the block's rate or time is ignored.
+FORMAT
+{{"format":1,"name":"...","short":"...","group":"modulation",
+"controls":[{{"name":"Rate","unit":"Hz","min":0.5,"max":12,"default":4}}],
+"blocks":[{{"type":"<block>","in":[<buffer or null>],"out":[<buffer or null>],"params":{{"<name>":<number>}}}}],
+"maps":[{{"control":"Rate","block":0,"param":"rate","curve":"linear","min":0.5,"max":12}}]}}
 
-LIMITS
-- at most {MAX_BLOCKS} blocks, {MAX_MAPS} maps, {MAX_BUFFERS} buffers, {MAX_CONTROLS} knobs; the compiled recipe must fit {MAX_BLOB} bytes.
-- name: 1-{NAME_MAX} characters; "short": 1-{SHORT_MAX} characters (shown in the effect list); "group" is always "modulation".
-- Delay memory: all the rings of delay, diffuse, multitap and tank blocks together may use {MEMORY_BUDGET // 1024} KB. A ring is sized from the longest time its
-  block can reach (its value or any knob on it), rounded up to a power of two of stereo frames (8 bytes). A delay of 1400 ms alone uses the whole
-  budget; 742 ms uses half. Keep delays short unless long echoes are the point. A tank block always uses 88 KB.
-- Cost: each block has a cost (see the list). The whole effect should stay small: most good effects cost 2 to 8 units in total (a tank alone is 7); the
-  pedal's whole chain of up to 8 effects has {DSP_UNITS} units.
-- Every number must be finite (no NaN, no infinity). Parameter values outside their range are clamped.
+RULES
+- Blocks run in list order. Signals travel through buffers 0..{MAX_BUFFERS - 1}. Buffer 0 holds the guitar at the start; what is in it at the end is the
+  output. "in" and "out" list one buffer per port, in port order (null = not connected).
+- A buffer is AUDIO (stereo) or CONTROL (0..1); the first block that writes it decides. A block can only read a buffer that an EARLIER block
+  wrote, of the kind its port wants. Two outputs of one block need different buffers. No feedback between blocks. A block may read and write the
+  same buffer.
+- An output called 'wet' is only the processed sound: "mix" it with the dry signal, so do not overwrite buffer 0 before that.
+- "controls" are the pedal's knobs, at most {MAX_CONTROLS}: name 1-{CONTROL_NAME_MAX} characters, unit one of {', '.join(repr(u) for u in table()['units'])}.
+- "maps" let a knob drive a parameter: "linear" min..max evenly; "exp" for Hz (min and max above 0); "direct" uses the knob's value as it is (no
+  min and max). One knob can drive several parameters, a parameter has one knob. FIXED parameters cannot have one.
+- Note value (every "sync"): 0 off, 1..12 = 1/1, 1/2, 1/2., 1/4, 1/4., 1/4T, 1/8, 1/8., 1/8T, 1/16, 1/16T, 1/32 of the pedal's tempo; the block's rate or
+  time is then ignored.
+- Drawn curves: "curve", and "shaper" with curve 3, have "points" beside "params": [[x,y],[x,y,bend],...], left to right, 2..{MAX_POINTS} points, x and y
+  0..1, first x 0, last x 1. Two points at the same x jump. bend -1..1 shapes the line to the next point (above 0 slow at first, below 0 fast at
+  first). At most {MAX_CURVES} blocks with points.
+- Limits: {MAX_BLOCKS} blocks, {MAX_MAPS} maps, {MAX_BLOB} bytes compiled; name 1-{NAME_MAX} characters, short 1-{SHORT_MAX}. Aim for a total cost of 2 to 10 (the pedal's whole chain has
+  {DSP_UNITS}).
+- Delay memory: {MEMORY_BUDGET // 1024} KB in all. A delay, diffuse, multitap or stutter takes 8 bytes per frame (44.1 kHz) of the longest time it can reach, rounded up to a
+  power of two frames: 1400 ms = 512 KB, 742 ms = 256 KB. A tank takes 88 KB, a pitch 18 KB.
 
-JSON FORMAT
-{{"format": 1, "name": "...", "short": "...", "group": "modulation",
-  "controls": [{{"name": "Rate", "unit": "Hz", "min": 0.5, "max": 12, "default": 4}}, ...],
-  "blocks": [{{"type": "<block name>", "in": [<buffer or null>, ...], "out": [<buffer or null>, ...], "params": {{"<name>": <number>}}}}, ...],
-  "maps": [...]}}
-Plain JSON only: no comments, no trailing commas. Leave out "ui" (the app lays the blocks out).
-
-THE BLOCKS (use exactly these names)
+BLOCKS: name [inputs -> outputs, ? = optional; cost] what it does, then its parameters as min..max=default
 {blocks_text()}
 
-EXAMPLE (Harm Trem: the lows and highs pulse in opposite phase)
+EXAMPLES
+Harm Trem, lows and highs pulse in opposite phase:
 {_example_json()}
-
-IDEAS (use what fits the request)
-- Reverb: use one "tank" block (it is a whole reverb: wet only, mix it with the dry signal). "shimmer" feeds the tail back an octave up,
-  a control input on "mod" makes it drift. Do not build a reverb out of many delays when a tank will do.
-- Ducking (the effect gets quieter while you play): an "env" block reading the dry guitar, its control output into the second input of a
-  "vca" that carries the wet signal (the vca gives in * gain * (1 - control)). EXAMPLE (Ducking Verb):
+Ducking Verb, quieter while you play (env into the vca's control):
 {_example_json("ducking_verb")}
-- Ping-pong echoes: a "delay" with "spread" 1 bounces the repeats left and right; "lowcut" keeps the repeats from getting muddy (delay and multitap).
-- A control input on a "diffuse" block with "mod" above 0 makes the smear drift (a lush, modulated reverb tail).
+Note Swell, a drawn volume shape once per note (the curve's "inverse" output into the vca):
+{_example_json("note_swell")}
+
+TIPS
+- Reverb: one "tank", not many delays; "shimmer" adds an octave up; "freeze" on a knob holds the sound under your playing.
+- Rhythms: a synced "curve" ('inverse' output) into a "vca". Ping-pong: "delay" with "spread" 1; "lowcut" keeps repeats clean.
+- Beat repeat: a synced "stutter" with "hold" on a knob. Harmony or detune: "pitch" mixed with the dry signal.
 """
 
 
-def prompt(description: str = "", current=None) -> str:
-    """The text to paste into a chatbot. `current`: the open effect (a Graph or a recipe dict) to start from, or None."""
-    text = RULES
+def prompt(description: str = "") -> str:
+    """The text to paste into a chatbot."""
     description = (description or "").strip()
-    if current is not None:
-        doc = current.to_recipe() if hasattr(current, "to_recipe") else dict(current)
-        doc = json.loads(json.dumps(doc))
-        doc.pop("ui", None)
-        for b in doc.get("blocks", []):
-            b.pop("ui", None)
-        text += "\nSTART FROM THIS EFFECT and change it as asked:\n" + json.dumps(doc, indent=1) + "\n"
-    text += "\nWHAT THE EFFECT SHOULD DO:\n" + (description if description else "(not said: make something musical and simple that shows what the blocks can do)") + "\n"
-    text += "\nAnswer with only the JSON.\n"
-    return text
+    return RULES + "\nWHAT THE EFFECT SHOULD DO:\n" + \
+        (description if description else "(not said: make something musical and simple that shows what the blocks can do)") + \
+        "\n\nAnswer with only the JSON.\n"
 
 
 # ---------------------------------------------------------------------------------------------------------------- reading an answer

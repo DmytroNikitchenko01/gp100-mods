@@ -19,9 +19,9 @@ def phaser():
 def test_prompt_mentions_every_block_param_and_limit():
     text = ai.prompt()
     for b in fx.table()["blocks"]:
-        assert f'"{b["name"]}"' in text, b["name"]
+        row = text.split(f"\n- {b['name']} [")[1].split("\n- ")[0]
         for p in b["params"]:
-            assert f'param "{p["name"]}"' in text, (b["name"], p["name"])
+            assert f"{p['name']} {p['min']:g}..{p['max']:g}={p['default']:g}" in row, (b["name"], p["name"])
     for n in (24, 16, 32, 4096, 512, 12, 7):
         assert str(n) in text
     assert "FIXED" in text and "Answer with only the JSON" in text and "Harm Trem" in text
@@ -29,12 +29,13 @@ def test_prompt_mentions_every_block_param_and_limit():
     assert "a warm slow phaser" in ai.prompt("a warm slow phaser")
 
 
-def test_prompt_with_the_open_effect_includes_its_json():
-    from gp100mods.fxbuilder.graph import Graph
-    g = Graph.from_recipe(fx.load_ogfx(fx.recipes_dir() / "gate.ogfx"))
-    text = ai.prompt("make it harder", g)
-    assert "START FROM THIS EFFECT" in text and '"type": "gate"' in text and "make it harder" in text
-    assert '"ui"' not in text.split("START FROM THIS EFFECT")[1].split("WHAT THE EFFECT")[0]
+def test_prompt_fits_in_one_chatbot_message():
+    assert len(ai.prompt("x" * 400)) <= ai.MAX_PROMPT
+
+
+def test_the_examples_in_the_prompt_are_real_recipes():
+    lines = [ln for ln in ai.prompt().splitlines() if ln.startswith('{"format":1') and "<block>" not in ln and ln.endswith("}")]
+    assert len(lines) == 3 and all(ai.load_pasted(ln).ok for ln in lines)
 
 
 @pytest.mark.parametrize("wrap", [
@@ -149,4 +150,4 @@ def test_prompt_teaches_the_tank_and_ducking():
     from gp100mods.fxbuilder import ai
     text = ai.prompt("a ducking reverb")
     assert "tank" in text and "Ducking Verb" in text and "spread" in text and "lowcut" in text
-    assert text.count('"format": 1') == 3                 # the format line and the two examples
+    assert '"points"' in text and "bend" in text and "Note Swell" in text and "freeze" in text and "stutter" in text

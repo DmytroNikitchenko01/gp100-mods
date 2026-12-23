@@ -1,0 +1,130 @@
+{
+ "format": 1,
+ "name": "Rhythm Chop",
+ "short": "Chop",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Depth",
+   "min": 0,
+   "max": 99,
+   "default": 99
+  },
+  {
+   "name": "Smooth",
+   "min": 1,
+   "max": 40,
+   "default": 4,
+   "unit": "ms"
+  }
+ ],
+ "blocks": [
+  {
+   "type": "curve",
+   "in": [],
+   "out": [
+    null,
+    1
+   ],
+   "params": {
+    "sync": 2,
+    "smooth": 4
+   },
+   "points": [
+    [
+     0,
+     1
+    ],
+    [
+     0.375,
+     1
+    ],
+    [
+     0.375,
+     0
+    ],
+    [
+     0.5,
+     0
+    ],
+    [
+     0.5,
+     1
+    ],
+    [
+     0.625,
+     1
+    ],
+    [
+     0.625,
+     0
+    ],
+    [
+     0.75,
+     0
+    ],
+    [
+     0.75,
+     1
+    ],
+    [
+     0.875,
+     1
+    ],
+    [
+     0.875,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "ui": {
+    "x": 60,
+    "y": 20
+   }
+  },
+  {
+   "type": "vca",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0
+   ],
+   "params": {},
+   "ui": {
+    "x": 290,
+    "y": 20
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": "Depth",
+   "block": 0,
+   "param": "depth",
+   "curve": "linear",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "control": "Smooth",
+   "block": 0,
+   "param": "smooth",
+   "curve": "direct"
+  }
+ ],
+ "ui": {
+  "in": [
+   -180,
+   100
+  ],
+  "out": [
+   520,
+   100
+  ]
+ }
+}

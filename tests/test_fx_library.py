@@ -85,3 +85,17 @@ def test_draft_round_trip_and_not_listed(tmp_path):
     assert e is not None and e.error is None and len(Graph.load(e.path).nodes) == 1
     library.draft_clear(folder)
     assert library.draft_load(folder) is None
+
+
+def test_free_name_numbers_a_taken_name_and_fits_the_pedal(tmp_path):
+    folder = library.my_dir(tmp_path)
+    assert library.free_name(folder, "Harm Trem") == "Harm Trem"
+    library.save(folder, harm())
+    assert library.free_name(folder, "harm trem") == "harm trem 2"            # Windows file names ignore case
+    g = harm()
+    g.name = "Twelve chars"
+    library.save(folder, g)
+    assert library.free_name(folder, "Twelve chars") == "Twelve cha 2"
+    g.name = "Twelve cha 2"
+    library.save(folder, g)
+    assert library.free_name(folder, "Twelve cha 2") == "Twelve cha 3"

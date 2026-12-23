@@ -1,0 +1,113 @@
+{
+ "format": 1,
+ "name": "Freeze Pad",
+ "short": "Freeze",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Freeze",
+   "min": 0,
+   "max": 1,
+   "default": 0
+  },
+  {
+   "name": "Decay",
+   "min": 0,
+   "max": 99,
+   "default": 60
+  },
+  {
+   "name": "Shimmer",
+   "min": 0,
+   "max": 99,
+   "default": 20
+  },
+  {
+   "name": "Mix",
+   "min": 0,
+   "max": 99,
+   "default": 50
+  }
+ ],
+ "blocks": [
+  {
+   "type": "tank",
+   "in": [
+    0
+   ],
+   "out": [
+    1
+   ],
+   "params": {
+    "size": 1.6,
+    "decay": 0.8,
+    "damp": 0.25,
+    "shimmer": 0.2,
+    "lowcut": 100
+   },
+   "ui": {
+    "x": 60,
+    "y": 20
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0
+   ],
+   "params": {
+    "gain_b": 0.8
+   },
+   "ui": {
+    "x": 290,
+    "y": 20
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": "Freeze",
+   "block": 0,
+   "param": "freeze",
+   "curve": "direct"
+  },
+  {
+   "control": "Decay",
+   "block": 0,
+   "param": "decay",
+   "curve": "linear",
+   "min": 0.3,
+   "max": 0.96
+  },
+  {
+   "control": "Shimmer",
+   "block": 0,
+   "param": "shimmer",
+   "curve": "linear",
+   "min": 0,
+   "max": 0.7
+  },
+  {
+   "control": "Mix",
+   "block": 1,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0,
+   "max": 1.4
+  }
+ ],
+ "ui": {
+  "in": [
+   -180,
+   100
+  ],
+  "out": [
+   520,
+   100
+  ]
+ }
+}

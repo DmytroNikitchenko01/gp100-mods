@@ -1,0 +1,129 @@
+{
+ "format": 1,
+ "name": "Note Filter",
+ "short": "NoteF",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Speed",
+   "min": 0.5,
+   "max": 10,
+   "default": 3,
+   "unit": "Hz"
+  },
+  {
+   "name": "Range",
+   "min": 0,
+   "max": 99,
+   "default": 80
+  },
+  {
+   "name": "Reso",
+   "min": 0,
+   "max": 99,
+   "default": 45
+  },
+  {
+   "name": "Sens",
+   "min": -65,
+   "max": -15,
+   "default": -42,
+   "unit": "dB"
+  }
+ ],
+ "blocks": [
+  {
+   "type": "curve",
+   "in": [
+    0
+   ],
+   "out": [
+    1
+   ],
+   "params": {
+    "mode": 1,
+    "rate": 3,
+    "sens": -42,
+    "smooth": 3
+   },
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     0.03,
+     1,
+     -0.8
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "ui": {
+    "x": 60,
+    "y": 20
+   }
+  },
+  {
+   "type": "filter",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0
+   ],
+   "params": {
+    "freq": 220,
+    "q": 3,
+    "mod": 3.4
+   },
+   "ui": {
+    "x": 290,
+    "y": 20
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": "Speed",
+   "block": 0,
+   "param": "rate",
+   "curve": "direct"
+  },
+  {
+   "control": "Range",
+   "block": 1,
+   "param": "mod",
+   "curve": "linear",
+   "min": 0,
+   "max": 4
+  },
+  {
+   "control": "Reso",
+   "block": 1,
+   "param": "q",
+   "curve": "linear",
+   "min": 0.7,
+   "max": 7
+  },
+  {
+   "control": "Sens",
+   "block": 0,
+   "param": "sens",
+   "curve": "direct"
+  }
+ ],
+ "ui": {
+  "in": [
+   -180,
+   100
+  ],
+  "out": [
+   520,
+   100
+  ]
+ }
+}

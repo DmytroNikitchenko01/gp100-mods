@@ -7,16 +7,28 @@ from __future__ import annotations
 
 import copy
 import json
+import unicodedata
 from pathlib import Path
 
-from .compile import (CONTROL, AUDIO, CURVES, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_MAPS, MEMORY_BUDGET, NO_BUFFER, RecipeError,
-                      block_by_name, cost_units, memory_bytes, ring_frames, table, validate)
+from .compile import (CONTROL, CONTROL_NAME_MAX, AUDIO, CURVES, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MEMORY_BUDGET, NO_BUFFER, RecipeError,
+                      block_by_name, cost_units, memory_bytes, normalise_points, ring_frames, table, validate)
 
 IN, OUT = "in", "out"            # the effect's audio coming in / going out (buffer 0)
 
 
 class GraphError(RecipeError):
     """An edit or export that cannot be done; the message says why, in plain words."""
+
+
+def knob_name(text: str, taken=()) -> str:
+    """A name the pedal can show: plain letters, at most 7, not one of `taken` (Crossover -> Crossov, then Crosso2)."""
+    plain = unicodedata.normalize("NFKD", str(text))
+    base = "".join(ch for ch in plain if 0x20 <= ord(ch) < 0x7F).strip()[:CONTROL_NAME_MAX].rstrip() or "Knob"
+    name, k = base, 1
+    while name in taken:
+        k += 1
+        name = base[:CONTROL_NAME_MAX - len(str(k))].rstrip() + str(k)
+    return name
 
 
 def _kind(port) -> int:
@@ -27,7 +39,7 @@ class Graph:
     def __init__(self):
         self.name, self.short, self.group = "My FX", "MyFX", "modulation"
         self.controls: list = []                 # {"name","unit","min","max","default"}
-        self.nodes: list = []                    # {"id","type","params":{name:value},"x","y"}
+        self.nodes: list = []                    # {"id","type","params":{name:value},"x","y"} and "points" (a drawn curve)
         self.cables: list = []                   # {"src": id|IN, "sp": port, "dst": id|OUT, "dp": port}
         self.maps: list = []                     # {"control": index, "node": id, "param": name, "curve", "min", "max"}
         self.pos = {IN: [-260.0, 80.0], OUT: [520.0, 80.0]}
@@ -76,6 +88,14 @@ class Graph:
         del self._undo[:-100]
         self._redo.clear()
 
+    def set_name(self, name: str):
+        """Names the effect for good: undo and redo keep this name (used when it is saved under it)."""
+        if name != self.name:
+            self.name = name
+            self.short = "".join(ch for ch in name if ch.isascii() and ch.isprintable())[:6] or "MyFX"
+        for steps in (self._undo, self._redo):
+            steps[:] = [(self.name, self.short, *s[2:]) for s in steps]
+
     def undo(self) -> bool:
         if not self._undo:
             return False
@@ -101,6 +121,8 @@ class Graph:
         values = {p["name"]: p["default"] for p in spec["params"]}
         values.update(params or {})
         self.nodes.append({"id": nid, "type": type_name, "params": values, "x": float(x), "y": float(y)})
+        if type_name == "curve":
+            self.nodes[-1]["points"] = [[0.0, 1.0], [1.0, 0.0]]
         return nid
 
     def remove_node(self, nid):
@@ -127,6 +149,16 @@ class Graph:
         if checkpoint:
             self.checkpoint()
         n["params"][name] = min(p["max"], max(p["min"], float(value)))
+
+    def set_points(self, nid, points, checkpoint=True):
+        """The drawn curve of a block: [[x, y], [x, y, bend], ...], everything 0..1 (bend -1..1). None = a straight line."""
+        n = self.node(nid)
+        if not self.spec(nid).get("points"):
+            raise GraphError(f"{n['type']} has no curve to draw")
+        normalise_points(points, n["type"])                  # refuses what the pedal would refuse
+        if checkpoint:
+            self.checkpoint()
+        n["points"] = copy.deepcopy(points)
 
     def can_connect(self, src, sp, dst, dp):
         """(True, "") or (False, why). Used to light up the ports a cable can go to."""
@@ -175,10 +207,13 @@ class Graph:
         if len(self.controls) >= MAX_CONTROLS:
             raise GraphError(f"at most {MAX_CONTROLS} knobs")
         self.checkpoint()
+        name = knob_name(name, [c["name"] for c in self.controls])
         self.controls.append({"name": name, "unit": unit, "min": float(lo), "max": float(hi), "default": float(default)})
         return len(self.controls) - 1
 
     def update_control(self, index, **fields):
+        if "name" in fields:
+            fields["name"] = knob_name(fields["name"], [c["name"] for i, c in enumerate(self.controls) if i != index])
         self.checkpoint()
         self.controls[index].update(fields)
 
@@ -226,6 +261,8 @@ class Graph:
             out.append("Out: connect something to the output")
         if not self.nodes:
             out.append("Add at least one block")
+        if sum(bool(n.get("points")) for n in self.nodes) > MAX_CURVES:
+            out.append(f"At most {MAX_CURVES} drawn curves in one effect: remove one")
         if self.memory() > MEMORY_BUDGET:
             out.append(f"The delays need {self.memory() // 1024} KB of memory, at most {MEMORY_BUDGET // 1024} KB: shorten a delay time")
         return out
@@ -301,6 +338,8 @@ class Graph:
             blocks.append({"type": n["type"], "in": [None if x == NO_BUFFER else x for x in ins],
                            "out": [None if x == NO_BUFFER else x for x in outs], "params": dict(n["params"]),
                            "ui": {"x": int(n["x"]), "y": int(n["y"])}})
+            if n.get("points"):
+                blocks[-1]["points"] = copy.deepcopy(n["points"])
         index = {nid: i for i, nid in enumerate(order)}
         maps = []
         for m in self.maps:
@@ -374,6 +413,8 @@ class Graph:
             g.nodes.append({"id": nid, "type": b["type"], "params": {**{p["name"]: p["default"] for p in block_by_name(b["type"])["params"]},
                                                                     **{k: float(v) for k, v in (b.get("params") or {}).items()}},
                             "x": float(ui.get("x", 60 + 230 * (i % 4))), "y": float(ui.get("y", 40 + 140 * (i // 4)))})
+            if b.get("points"):
+                g.nodes[-1]["points"] = copy.deepcopy(b["points"])
             for port, buf in enumerate(list(b.get("in", []))[:2]):
                 if buf is not None:
                     src, sp = writer[int(buf)]

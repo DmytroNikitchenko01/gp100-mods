@@ -33,6 +33,12 @@ int main(int argc, char **argv)
         for (unsigned p = 0; p < GP100_FXB_BLOCK_PARAMS; ++p) printf(" %.9g", r.block[b].param[p]);
         printf("]");
     }
+    for (unsigned k = 0; k < r.curve_count; ++k) {
+        printf(" curve%u", r.curve[k].block);
+        for (unsigned p = 0; p < r.curve[k].count; ++p) printf(" %u,%u,%d", r.curve[k].point[p].x, r.curve[k].point[p].y, r.curve[k].point[p].bend);
+        printf(" at:");
+        for (unsigned i = 0; i <= 20; ++i) printf(" %.5f", gp100_fxb_points_at(&r.curve[k], (float)i / 20.0f));
+    }
     printf("\n");
     return 0;
 }

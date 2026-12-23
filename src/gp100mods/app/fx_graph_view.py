@@ -16,12 +16,14 @@ from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QPainter, QPainte
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGraphicsItem, QGraphicsObject, QGraphicsPathItem,
                                QGraphicsScene, QGraphicsView, QLineEdit, QMenu)
 
-from gp100mods.fxbuilder.graph import IN, OUT, Graph, GraphError, MAX_CONTROLS
+from gp100mods.fxbuilder.graph import IN, OUT, Graph, GraphError
 
 from . import theme
+from .fx_curve import has_curve, paint_curve, points_of
 
 C = theme.C
 NODE_W, HEADER, ROW, PARAM_ROW = 190.0, 28.0, 22.0, 22.0
+CURVE_H = 72.0                                 # the picture of a drawn curve inside its block
 BTN_W = 18.0                                   # the - and + at the ends of a value row
 KNOB_COLORS = ["#4fc3f7", "#f06292", "#aed581", "#ffd54f", "#ba68c8", "#ff8a65", "#4db6ac", "#90a4ae"]
 PORT_R = 6.5
@@ -32,11 +34,11 @@ READABLE = 0.6                                 # opening an effect never zooms o
 CATEGORY = {"split": "#6ea8e8", "mix": "#6ea8e8", "vca": "#6ea8e8", "pan": "#6ea8e8", "lfo": "#a78be0", "env": "#a78be0",
             "filter": "#e0ac52", "shaper": "#ec7f72", "delay": "#55c6b1", "allpass": "#e0ac52", "diffuse": "#55c6b1", "osc": "#a78be0",
             "ring": "#ec7f72", "sh": "#a78be0", "step": "#a78be0", "slew": "#a78be0", "math": "#a78be0", "comp": "#6ea8e8", "gate": "#6ea8e8",
-            "crush": "#ec7f72", "multitap": "#55c6b1", "tank": "#55c6b1"}
-TITLE = {"split": "Split", "mix": "Mix", "vca": "Gain (VCA)", "pan": "Pan", "lfo": "LFO", "env": "Envelope", "filter": "Filter",
+            "crush": "#ec7f72", "multitap": "#55c6b1", "tank": "#55c6b1", "curve": "#a78be0", "pitch": "#e0ac52", "stutter": "#55c6b1"}
+TITLE = {"split": "Split", "mix": "Mix", "vca": "Gain (VCA)", "pan": "Pan", "lfo": "LFO", "curve": "Drawn curve", "env": "Envelope", "filter": "Filter",
          "shaper": "Shaper", "delay": "Delay", "allpass": "Allpass", "diffuse": "Diffuser", "osc": "Oscillator", "ring": "Ring mod",
          "sh": "Sample hold", "step": "Step seq", "slew": "Slew", "math": "Math", "comp": "Compressor", "gate": "Gate", "crush": "Crusher",
-         "multitap": "Multitap", "tank": "Reverb tank"}
+         "multitap": "Multitap", "tank": "Reverb tank", "pitch": "Pitch shift", "stutter": "Stutter"}
 
 
 def port_color(kind: str) -> QColor:
@@ -136,15 +138,23 @@ class NodeItem(QGraphicsObject):
     def size(self):
         if self.is_pill:
             return PILL_W, PILL_H
-        ports = max(len(self.g.in_ports(self.nid)), len(self.g.out_ports(self.nid)), 1)
-        return NODE_W, HEADER + 10 + ports * ROW + 6 + len(self._shown()) * PARAM_ROW + 8
+        return NODE_W, self._rows_top() + len(self._shown()) * PARAM_ROW + 8
+
+    def curve_rect(self) -> QRectF | None:
+        """Where the drawn curve sits (also on a folded block: it says most about it); None for a block without one."""
+        if self.is_pill or not has_curve(self.g.node(self.nid)):
+            return None
+        return QRectF(8, self._ports_bottom(), NODE_W - 16, CURVE_H)
 
     def _shown(self):
         return [] if self.nid in self.sc.collapsed else self._params()
 
-    def _rows_top(self) -> float:
+    def _ports_bottom(self) -> float:
         ports = max(len(self.g.in_ports(self.nid)), len(self.g.out_ports(self.nid)), 1)
         return HEADER + 10 + ports * ROW + 6
+
+    def _rows_top(self) -> float:
+        return self._ports_bottom() + (CURVE_H + 8 if self.curve_rect() is not None else 0)
 
     def row_rect(self, k: int) -> QRectF:
         return QRectF(6, self._rows_top() + k * PARAM_ROW, NODE_W - 12, PARAM_ROW - 3)
@@ -207,6 +217,12 @@ class NodeItem(QGraphicsObject):
                 self.sc.toggle_collapsed(self.nid)
                 e.accept()
                 return
+            box = self.curve_rect()
+            if box is not None and box.contains(pos) and e.button() == Qt.LeftButton:
+                sc, nid = self.sc, self.nid
+                QTimer.singleShot(0, lambda: sc.draw_requested.emit(nid))
+                e.accept()
+                return
             hit = self.row_at(pos)
             if hit:
                 prm, part = hit
@@ -266,6 +282,8 @@ class NodeItem(QGraphicsObject):
                      if m and m["curve"] != "direct" and m["control"] < len(self.g.controls) else "")
             self.setToolTip(f"{prm['name']}" + (f" ({prm['unit']})" if prm["unit"] and not choices(prm) else "") + extra
                             + ("\nCannot be put on a pedal knob." if prm.get("fixed") else "\nRight-click: pedal knob, reset."))
+        elif (box := self.curve_rect()) is not None and box.contains(e.pos()):
+            self.setToolTip("Click to draw")
         else:
             self.setToolTip(self.g.spec(self.nid)["doc"] if not self.is_pill else "")
         super().hoverMoveEvent(e)
@@ -310,7 +328,9 @@ class NodeItem(QGraphicsObject):
             ports = max(len(self.g.in_ports(self.nid)), len(self.g.out_ports(self.nid)), 1)
             y = HEADER + 10 + ports * ROW + 6
             if node["type"] == "lfo" and self.sc.motion:
-                self._wave(p, QRectF(w - 78, HEADER + 10, 66, ports * ROW - 4), node["params"])
+                self._wave(p, QRectF(w - 128, HEADER + 14, 66, ports * ROW - 10), node["params"])
+            if (box := self.curve_rect()) is not None:
+                self._curve(p, box, node, color)
             for k, prm in enumerate(self._shown()):
                 self._paint_row(p, k, prm, node)
         for side, index, kind in self.ports():
@@ -393,6 +413,17 @@ class NodeItem(QGraphicsObject):
         p.setPen(QPen(QColor(CONTROL_COLOR), 1.6))
         p.setBrush(Qt.NoBrush)
         p.drawPath(path)
+
+    def _curve(self, p, box: QRectF, node, color):
+        p.setPen(QPen(QColor(C["border"]), 1))
+        p.setBrush(QColor(C["input"]))
+        p.drawRoundedRect(box, 6, 6)
+        r = box.adjusted(6, 7, -6, -7)
+        if node["type"] == "shaper":
+            p.setPen(QPen(QColor(255, 255, 255, 26), 1))
+            p.drawLine(QPointF(r.center().x(), box.top() + 1), QPointF(r.center().x(), box.bottom() - 1))
+            p.drawLine(QPointF(box.left() + 1, r.center().y()), QPointF(box.right() - 1, r.center().y()))
+        paint_curve(p, r, points_of(node), color, node["type"] == "shaper")
 
     def _port(self, p, side, index, kind):
         pos = self.port_pos(side, index)
@@ -501,6 +532,7 @@ class GraphScene(QGraphicsScene):
     knobs_changed = Signal()           # a pedal knob was added or (re)assigned from a row: the side list must be rebuilt
     paste_requested = Signal()         # Ctrl+V on the canvas
     edit_requested = Signal(object, str, QRectF)    # (node id, param name, the row's bar in scene coordinates): type a value
+    draw_requested = Signal(object)    # node id: open the window that draws its curve
     quick_add = Signal(QPointF, object)    # (where, the port a cable came from or None): pick a block to add there
 
     def __init__(self, graph: Graph):
@@ -661,6 +693,20 @@ class GraphScene(QGraphicsScene):
         except GraphError as err:
             self.refused.emit(str(err))
             return
+        self._redraw(nid)
+        self.graph_changed.emit()
+
+    def _redraw(self, nid):
+        """A shaper set to "drawn" grows by its picture."""
+        self.nodes[nid].prepareGeometryChange()
+        self.nodes[nid].update()
+
+    def set_points(self, nid, points, drag=False):
+        """The drawn curve of a block. A whole drag is one undo step."""
+        if not drag or not self._value_drag:
+            self.graph.checkpoint()
+        self._value_drag = drag
+        self.graph.set_points(nid, points, checkpoint=False)
         self.nodes[nid].update()
         self.graph_changed.emit()
 
@@ -723,15 +769,7 @@ class GraphScene(QGraphicsScene):
                 self.graph.clear_map(nid, name)
             else:
                 if which == -2:
-                    if len(self.graph.controls) >= MAX_CONTROLS:
-                        raise GraphError(f"at most {MAX_CONTROLS} knobs")
-                    base, k = name.capitalize()[:10], 1
-                    taken = {c["name"] for c in self.graph.controls}
-                    label = base
-                    while label in taken:
-                        k += 1
-                        label = f"{base[:9]}{k}"
-                    which = self.graph.add_control(label, prm["unit"] if len(prm["unit"]) < 6 else "", prm["min"], prm["max"],
+                    which = self.graph.add_control(name.capitalize(), prm["unit"] if len(prm["unit"]) < 6 else "", prm["min"], prm["max"],
                                                    self.value_of(nid, prm))
                 self.graph.set_map(which, nid, name, "exp" if is_log(prm) else "linear", prm["min"], prm["max"])
         except GraphError as err:
