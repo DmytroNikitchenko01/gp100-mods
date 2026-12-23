@@ -10,7 +10,8 @@ on the output chosen in the system's sound settings, together with everything el
 **Effect** (Global > USB Audio, the default); with one side **Dry** the app plays the other one in both ears. The volume there and in the system's mixer change only the computer's side.
 
 The window shows the delay the computer adds: about 9 ms on the PC we tried (15 before), 6 with **Shortest delay**, which a busy
-computer can make crackle. After a gap in the sound it keeps a little more in reserve, and gives that back when the computer is calm
+computer can make crackle. If another program (a music player) was already playing on the same output it is about 20 ms: the system opened
+the headphones with a larger buffer then. After a gap in the sound it keeps a little more in reserve, and gives that back when the computer is calm
 again. A wireless headset adds its own delay on top, which no program can see. Without the app: `python -m gp100mods.listen`.
 
 The app's own exercises, tuner and tabs listen at the same time. Otherwise the pedal's sound card can be used by one program at a time, so close an amp program or recorder first. On Windows the system can do the

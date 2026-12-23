@@ -1,11 +1,21 @@
-GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.13.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.14.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods), whose last release was 0.5.4.
 
+## New in 0.14.0
+
+* **The pedal's sound reaches the computer sooner.** With **Effects > Output > This computer** (Linux) the computer adds about 9 ms instead of 15,
+  measured on one PC. **Shortest delay** beside it makes that about 6 ms; a busy computer can then make it crackle. When another program was
+  already playing on the same headphones it is 20 ms instead of 23: the system then keeps a larger buffer of its own.
+* **The delay goes back down.** After a busy moment the computer keeps more sound in reserve; it now gives that back within a minute or so
+  instead of keeping it until you switch the sound off.
+* **The pedal keeps only what the preset needs** when it sends its sound with effects: up to 1 ms less delay for light presets, nothing for the
+  heaviest ones. The sound itself is the same. For this part install the firmware.
+
 ## New in 0.13.0.1
 
-Only the app is new, the firmware is still 0.13.0: a pedal that runs it needs no install.
+Only the app was new, the firmware was still 0.13.0.
 
 * **Frequencies, four times finer:** every note of a chord is a peak of its own, and **Larger** makes the picture twice as high. With a held curve
   both lines are smoothed, so that two sounds can be compared (Linux).
@@ -81,7 +91,7 @@ Read [docs/recovery.md](https://github.com/DmytroNikitchenko01/gp100-mods/blob/m
 
 **Tested:** this firmware was installed on one pedal, with the app from source on Ubuntu 24.04: install, backup and restore, the Editor, and USB
 audio both ways. The Windows and Linux packages pass the automatic tests but were not used with a pedal.
-**Not tested:** the marking of your playing and the frequency display with a real guitar (only with computed sound), Windows with a pedal, macOS (no download; build it from source, see the README), other pedals.
+**Not tested:** the marking of your playing and the frequency display with a real guitar, the shorter delay by ear (only with computed sound), Windows with a pedal, macOS (no download; build it from source, see the README), other pedals.
 
 **Disclaimer:** unofficial, not affiliated with Valeton, provided as is without warranty. Flashing can leave the pedal unusable, and a
 firmware update with the official GP-100 app can erase the presets on it.

@@ -72,7 +72,7 @@ The pedal has 1.45 ms for each block of 64 samples. A chain that needs longer cr
 | A typical drive | 13 units | 8 | 0.6.0 |
 | A typical reverb | 6 units | 4 | 0.6.0 |
 | First cabinet | 17 units | 4 (each further one 14) | 0.7.0 |
-| Recording with effects over USB: what the pedal keeps in reserve | | as much as the preset needs: 31 frames for one at 34 %, was 72 for all (0.9 ms) | next |
+| Recording with effects over USB: what the pedal keeps in reserve | | as much as the preset needs: 31 frames for one at 34 %, was 72 for all (0.9 ms) | 0.14.0 |
 | Effects with USB audio running (Auto) | 45 units | 65 | 0.8.0 |
 | Preset change | the screen was drawn first | the sound comes first: about 27 ms less silence | 0.6.0 |
 | Screen | 33 ms for every change | only what changed: 6 to 15 ms for the tuner | 0.8.0 |
@@ -149,7 +149,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | See the sound | the frequencies behind all effects, live beside the knobs, with zones, a hint about what stands out, and a held curve to compare settings and presets; Linux | 0.13.0 |
 | Marks your playing | tells right, wrong, missed, early and late notes and chords, and says so when it could not hear them. On 144 made-up performances: no right note called wrong, no wrong note called right | 0.13.0 |
 | Fretboard, scales, chords | for 4 to 9 strings and any tuning, also what you play now | 0.13.0 |
-| The pedal's sound on the computer (Linux) | about 9 ms on the computer's side, 6 with Shortest delay, was 15; a busy moment no longer makes it longer for good | next |
+| The pedal's sound on the computer (Linux) | about 9 ms on the computer's side, 6 with Shortest delay, was 15 (20, was 23, while other music plays); a busy moment no longer makes it longer for good | 0.14.0 |
 | Exercises | computed for your tuning, with metronome, marks and a record of your progress | 0.13.0 |
 | Six color themes, English and Russian | changed in the running app; the language with the next start | 0.13.0 |
 

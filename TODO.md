@@ -73,6 +73,14 @@ there.
 * **How:** 19 KB more DTCM beside `first cabinet` in `sources/audio/engine/audio_binding.c`. Not free today (about 12 KB): after T14.
 * **Proof:** as for the first one: 13 cabinet runs bit-identical, `cpu_next_cabinet` = 4 in the catalog.
 
+### T54 The short delay also while other music plays ❓ S
+* **Why:** listening through the computer takes 9 ms, but 20 when a music player was already playing on the same headphones.
+* **How:** PipeWire opened the output for the player's blocks of 1024 (`/proc/asound/cardN/pcm0p/sub0/hw_params`: period 512) and probably keeps
+  a period more in reserve, because USB cards count as "batch" (10.7 ms at 48 kHz fits). First find out: does it stay short when the pedal's
+  sound starts first and the player second? Then either a WirePlumber rule for the output (`api.alsa.period-size`, as in `docs/usb-audio.md`), written
+  only with the user's yes, or `src/gp100mods/listen.py` asks for it while it runs.
+* **Proof:** `delay_ms` of `python -m gp100mods.listen` with a player running: 19.5 ms on 2026-12-23, 0.13.0 had 22.8.
+
 ### T17 Blocks of 32 samples ❓ L
 * **Why:** 2 to 3 ms less delay when playing through a computer.
 * **How:** 64 is written into the engine, the looper, the cabinet's FFT and the USB buffers; every charge must be measured again, and the fixed

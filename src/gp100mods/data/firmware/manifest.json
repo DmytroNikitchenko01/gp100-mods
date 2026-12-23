@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.13.0",
+      "id": "opengp100-0.14.0",
       "label": "OpenGP100",
-      "version": "0.13.0",
-      "file": "opengp100-0.13.0.sec0",
-      "sha256": "fef69303ba9b4a69ce5dd71988b40bb23d4c07f96866489a180e198f5610b4d1",
-      "notes": "The app can change the pedal's Global menu, for example send the dry guitar to the computer. New in 0.12: Pitch Shifter keeps power chords clean, NAM captures run at 48 kHz.",
+      "version": "0.14.0",
+      "file": "opengp100-0.14.0.sec0",
+      "sha256": "8feb014b76d4e7043687d814d71ff3965dc52c91dd6f4e3bf0016fa08ae52b8a",
+      "notes": "Recording over USB waits only as long as the preset needs, up to 1 ms less delay. New in 0.13: the app can change the pedal's Global menu. New in 0.12: Pitch Shifter keeps power chords clean, NAM captures run at 48 kHz.",
       "features": [],
       "fills": [
         {

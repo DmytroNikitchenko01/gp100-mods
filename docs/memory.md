@@ -8,7 +8,7 @@ python .agent-kit/tools/memreport.py 0.12.0 --write            # after opengp100
 python .agent-kit/tools/memreport.py wip --build DIR --vs 0.12.0   # what a build of your own changes
 ```
 
-`tests/test_memory_record.py` fails when the firmware in the app has no row here (0.13.0.1 is 0.13.0 with a newer app).
+`tests/test_memory_record.py` fails when the firmware in the app has no row here.
 
 ## Room left, by release
 
@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.14.0 | 72.1 | 29.1 | 9.9 | 77.2 | 59.4 | 870 |
 | 0.13.0 | 72.9 | 29.9 | 9.9 | 77.2 | 59.4 | 870 |
 | 0.12.0 | 73.3 | 29.9 | 9.9 | 77.2 | 59.4 | 871 |
 | 0.11.0 | 76.8 | 30.9 | 10.0 | 82.8 | 59.4 | 872 |
@@ -47,18 +48,18 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.13.0)
+## What fills them (0.14.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 647 of 719 KB used, **72.9 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 647 of 719 KB used, **72.1 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 487 | code that is copied to the SDRAM |  |
-| 98.1 | code that is copied to the ITCM |  |
+| 98.9 | code that is copied to the ITCM |  |
 | 47.1 | code that runs from the flash |  |
 | 14.5 | everything smaller | |
 
-**ITCM**: code that runs in every audio block. 98.1 of 128 KB used, **29.9 KB free**.
+**ITCM**: code that runs in every audio block. 98.9 of 128 KB used, **29.1 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
@@ -67,11 +68,11 @@ What the big steps were:
 | 6.6 | `audio_binding.c` |  |
 | 5.5 | `room_reverb.c` |  |
 | 4.1 | pow_log_data (C library) |  |
+| 3.4 | `usb_device_adapter.c` |  |
 | 3.3 | `usb_device_ehci.c` |  |
-| 3.3 | `usb_device_adapter.c` |  |
 | 2.5 | memcpy, memset |  |
 | 2.4 | `usb_device_audio.c` |  |
-| 40.4 | everything smaller | |
+| 41.2 | everything smaller | |
 
 **DTCM**: data of the audio engine, stack. 118 of 128 KB used, **9.9 KB free**.
 

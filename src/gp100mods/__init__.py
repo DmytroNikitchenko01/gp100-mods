@@ -3,4 +3,4 @@
 Nothing in this package contains Valeton firmware. Every tool takes the user's own official firmware file as input
 and refuses anything it does not recognise.
 """
-__version__ = "0.13.0.1"
+__version__ = "0.14.0"
