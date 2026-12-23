@@ -219,44 +219,151 @@ static int test_steering_and_overrun(void)
            gp100_usb_capture_available(&capture) < GP100_USB_CAPTURE_RING_FRAMES - 64u ? 0 : 4;
 }
 
-/* Dry on both sides: a small fill, more after every time it ran dry, never more than the full block; a change of the
- * source starts the stream again with the other fill. */
-static int test_early_target(void)
+/* A whole stream: every block takes `need` frames of time until it is written (late: it also begins that much later). The
+ * frames must arrive one after the other. Returns the fill at the start of the last block, or a negative error. */
+static int run_stream(gp100_usb_capture_ring_t *capture, unsigned blocks, unsigned need, unsigned late, bool early)
+{
+    static int32_t input[128];
+    static int32_t next_in, next_out;
+    static double due;
+    int32_t output[16];
+    size_t fill = 0u;
+
+    if (capture->write_index == 0u && capture->read_index == 0u && !capture->started) {
+        next_in = 1;
+        next_out = 0;
+        due = 0.0;
+        capture->current_gain = 1.0f;
+    }
+    for (unsigned block = 0u; block < blocks; ++block) {
+        for (unsigned frame = 0u; frame < 64u; ++frame) {
+            if (frame == (block % 100u == 50u ? late : 0u)) {
+                fill = gp100_usb_capture_available(capture);
+                gp100_usb_capture_block_start(capture, early);
+            }
+            if (frame == need + (block % 100u == 50u ? late : 0u)) {
+                for (unsigned i = 0u; i < 64u; ++i, ++next_in) {
+                    input[2u * i] = input[2u * i + 1u] = next_in * 4;
+                }
+                (void)gp100_usb_capture_publish(capture, input, 64u, 0);
+            }
+            for (due += 1.0; due >= 5.5125; due -= 5.5125) {
+                const size_t count = gp100_usb_capture_next_frames(capture);
+                if (count > 7u || gp100_usb_capture_read(capture, output, count) == GP100_USB_CAPTURE_READ_ERROR) {
+                    return -1;
+                }
+                for (size_t i = 0u; i < count && capture->started; ++i) {
+                    const int32_t got = (output[2u * i] + 2) / 4;
+                    if (next_out != 0 && got != next_out) {
+                        return -2;
+                    }
+                    next_out = got + 1;
+                }
+            }
+        }
+    }
+    return (int)fill;
+}
+
+/* The buffer keeps what the preset needs, not what the slowest one would, and no frame is lost when that changes. */
+static int test_target_follows_the_effects(void)
 {
     static gp100_usb_capture_ring_t capture;
-    int32_t output[12];
+    int fill;
 
     gp100_usb_capture_reset(&capture);
-    capture.write_index = GP100_USB_CAPTURE_TARGET_EARLY_FRAMES;
-    gp100_usb_capture_block_start(&capture, true);
-    if (!capture.started || capture.target != GP100_USB_CAPTURE_TARGET_EARLY_FRAMES) {
+    fill = run_stream(&capture, 4000u, 22u, 0u, false);
+    if (fill < 24 || fill > 40 || capture.restarts != 0u || capture.short_packets != 0u) {
         return 1;
     }
-    for (unsigned dry = 1u; dry <= 20u; ++dry) {
-        const unsigned expected = GP100_USB_CAPTURE_TARGET_EARLY_FRAMES + dry * GP100_USB_CAPTURE_TARGET_STEP_FRAMES;
-        capture.read_index = capture.write_index = 0u;
-        (void)gp100_usb_capture_read(&capture, output, 6u);
-        if (capture.started || capture.restarts != dry ||
-            capture.target != (expected < GP100_USB_CAPTURE_TARGET_FRAMES ? expected : GP100_USB_CAPTURE_TARGET_FRAMES)) {
-            return 2;
-        }
-        capture.write_index = capture.target;
-        gp100_usb_capture_block_start(&capture, true);
-        if (!capture.started) {
-            return 3;
-        }
+    fill = run_stream(&capture, 60u, 58u, 0u, false);           /* a heavy preset: later within 87 ms, not a frame lost */
+    if (fill < 60 || fill > 76 || capture.restarts != 0u || capture.short_packets == 0u || capture.short_packets > 24u) {
+        return 2;
     }
-    gp100_usb_capture_clear_buffer(&capture);           /* the next stream tries the small fill again */
-    capture.write_index = GP100_USB_CAPTURE_TARGET_EARLY_FRAMES + 5u;
-    gp100_usb_capture_block_start(&capture, true);
-    if (!capture.started || capture.read_index != 5u) {
-        return 4;
-    }
-    gp100_usb_capture_block_start(&capture, false);
-    if (capture.started || capture.target != GP100_USB_CAPTURE_TARGET_FRAMES || capture.restarts != 20u) {
-        return 5;
+    fill = run_stream(&capture, 4000u, 5u, 0u, false);          /* and back */
+    if (fill < 10 || fill > 22 || capture.restarts != 0u) {
+        return 3;
     }
     return 0;
+}
+
+/* A stream starts with what the effects needed before it, and while the computer plays, too, it only grows. */
+static int test_start_and_keep(void)
+{
+    static gp100_usb_capture_ring_t capture;
+    int fill;
+
+    gp100_usb_capture_reset(&capture);
+    for (unsigned block = 0u; block < 600u; ++block) {
+        gp100_usb_capture_idle_need(&capture, block < 200u ? 60u : 28u);
+    }
+    gp100_usb_capture_clear_buffer(&capture);
+    if (capture.target != 28u + GP100_USB_CAPTURE_MARGIN_FRAMES) {
+        return 1;
+    }
+    capture.keep = true;
+    fill = run_stream(&capture, 2000u, 22u, 0u, false);
+    if (fill < 28 || fill > 42 || capture.short_packets != 0u || capture.restarts != 0u) {
+        return 2;
+    }
+    fill = run_stream(&capture, 100u, 58u, 0u, false);
+    if (fill < 60 || capture.restarts != 0u) {
+        return 3;
+    }
+    fill = run_stream(&capture, 4000u, 5u, 0u, false);
+    return fill >= 60 && capture.restarts == 0u ? 0 : 4;
+}
+
+/* Blocks that begin late now and then: a little more in reserve, until it is enough. */
+static int test_reserve_for_late_blocks(void)
+{
+    static gp100_usb_capture_ring_t capture;
+    uint32_t before;
+
+    gp100_usb_capture_reset(&capture);
+    if (run_stream(&capture, 4000u, 22u, 14u, false) < 0 || capture.reserve == 0u || capture.restarts != 0u) {
+        return 1;
+    }
+    before = capture.short_packets;
+    if (run_stream(&capture, 4000u, 22u, 14u, false) < 0 || capture.short_packets != before ||
+        capture.reserve > GP100_USB_CAPTURE_RESERVE_MAX_FRAMES) {
+        return 2;
+    }
+    if (run_stream(&capture, 45000u, 22u, 0u, false) > 40 || capture.reserve != 0u || capture.restarts != 0u) {
+        return 3;                                               /* on time again for a minute: all of it is given back */
+    }
+    return 0;
+}
+
+/* Dry on both sides starts with a small fill; a change of the source starts the stream again with the other one. No audio
+ * at all: silence at full pace after a few short packets, so that the computer's program goes on. */
+static int test_early_target_and_silence(void)
+{
+    static gp100_usb_capture_ring_t capture;
+    int32_t output[16];
+    size_t frames = 0u;
+
+    gp100_usb_capture_reset(&capture);
+    capture.write_index = GP100_USB_CAPTURE_TARGET_EARLY_FRAMES + 5u;
+    gp100_usb_capture_block_start(&capture, true);
+    if (!capture.started || capture.read_index != 5u || capture.target != GP100_USB_CAPTURE_TARGET_EARLY_FRAMES) {
+        return 1;
+    }
+    for (unsigned packet = 0u; packet < 8000u; ++packet) {
+        const size_t count = gp100_usb_capture_next_frames(&capture);
+        (void)gp100_usb_capture_read(&capture, output, count);
+        frames += count;
+    }
+    if (capture.started || capture.restarts != 1u || frames < 43900u || frames > 44100u) {
+        return 2;
+    }
+    capture.write_index = (capture.read_index + 40u) % GP100_USB_CAPTURE_RING_FRAMES;
+    gp100_usb_capture_block_start(&capture, true);
+    if (!capture.started) {
+        return 3;
+    }
+    gp100_usb_capture_block_start(&capture, false);
+    return !capture.started && capture.target == GP100_USB_CAPTURE_TARGET_FRAMES && capture.restarts == 1u ? 0 : 4;
 }
 
 static int test_clear_live_buffer(void)
@@ -405,10 +512,25 @@ int main(int argc, char **argv)
         fprintf(stderr, "steering test failed: %d\n", result);
         return 50 + result;
     }
-    result = test_early_target();
+    result = test_early_target_and_silence();
     if (result != 0) {
         fprintf(stderr, "early target test failed: %d\n", result);
         return 100 + result;
+    }
+    result = test_target_follows_the_effects();
+    if (result != 0) {
+        fprintf(stderr, "target follows the effects test failed: %d\n", result);
+        return 110 + result;
+    }
+    result = test_start_and_keep();
+    if (result != 0) {
+        fprintf(stderr, "start and keep test failed: %d\n", result);
+        return 130 + result;
+    }
+    result = test_reserve_for_late_blocks();
+    if (result != 0) {
+        fprintf(stderr, "reserve test failed: %d\n", result);
+        return 120 + result;
     }
     result = test_reader_validation();
     if (result != 0) {
