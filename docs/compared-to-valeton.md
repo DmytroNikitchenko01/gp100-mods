@@ -92,7 +92,7 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | --- | --- | --- | --- |
 | Signal chain | nine modules, each once, order free | any effect anywhere, the same one twice, two amps, two cabinets | OpenGP100 |
 | Length of a preset | 9 | as many as the power allows, at most 32 (8 until 0.10.0). On the pedal: 16 random presets of 10 to 18 effects at the limit, half of them with USB audio, not one late block while knobs and switches moved | 0.11.0 |
-| Presets of your own | 99, and 99 of Valeton's | 198: P100 to P198 are stored where Valeton keeps its own. On the pedal: 99 new ones saved (84 ms each), read back, reordered, kept by an update and by a way to 0.14.0 and back | next |
+| Presets of your own | 99, and 99 of Valeton's | 198: P100 to P198 are stored where Valeton keeps its own. On the pedal: 99 new ones saved (84 ms each), read back, reordered, kept by an update and by a way to 0.14.0 and back | 0.15.0 |
 | Real names | hints in the manual only | on the pedal and in the app; the old names still find them | 0.11.0 |
 | New effects | | Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah, Rotary Speaker, Psyche delay: [new effects](new-effects.md) | OpenGP100, 0.5.4 |
 | NAM captures | | ten slots for real amps recorded by others or you: [NAM](nam.md) | 0.5.0 |
@@ -137,12 +137,12 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Groups in the order of a chain | the effect list goes from Dynamics to Reverb as the signal usually does | 0.12.0 |
 | Delete a preset | right click on it; the preset that plays goes on playing | 0.12.0 |
 | Follows the pedal | a knob, name or preset changed on the pedal shows up within a second | 0.8.0 |
-| Copy effects | one or several, with every setting, footswitch and the expression pedal, into another preset: Ctrl+C, Ctrl+V; what does not fit changes nothing | next |
-| Presets as files | save one to keep or share; open one, also Valeton's .prst, and it plays at once without being stored | next |
-| Undo and redo | every change of a preset, up to 200 steps: Ctrl+Z, Ctrl+Shift+Z; only what differs is sent, so the rest goes on sounding; Discard can be undone too | next |
-| What is new | a list by version, for the app and the pedal; opens once after an update | next |
-| Compare (A/B) | one button plays the preset as it is saved, then your changes again; nothing is lost, and Save keeps your changes in both positions | next |
-| Favorites and tags | mark presets and show only those; kept in the app, they follow a preset that was moved on the pedal | next |
+| Copy effects | one or several, with every setting, footswitch and the expression pedal, into another preset: Ctrl+C, Ctrl+V; what does not fit changes nothing | 0.15.0 |
+| Presets as files | save one to keep or share; open one, also Valeton's .prst, and it plays at once without being stored | 0.15.0 |
+| Undo and redo | every change of a preset, up to 200 steps: Ctrl+Z, Ctrl+Shift+Z; only what differs is sent, so the rest goes on sounding; Discard can be undone too | 0.15.0 |
+| What is new | a list by version, for the app and the pedal; opens once after an update | 0.15.0 |
+| Compare (A/B) | one button plays the preset as it is saved, then your changes again; nothing is lost, and Save keeps your changes in both positions | 0.15.0 |
+| Favorites and tags | mark presets and show only those; kept in the app, they follow a preset that was moved on the pedal | 0.15.0 |
 | Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |
 | Output window | everything for jacks and headphones, Global EQ included | 0.9.0 |
 | Tuner window | big note, needle, strings of the tuning, and which way to turn the peg | 0.10.0 |
@@ -154,13 +154,13 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Play along to tabs | Guitar Pro and MusicXML: notes and tab, all instruments, any speed, a part repeated | 0.13.0 |
 | Volumes always at hand | guitar and music, on every page; and how long a note takes from the string to the computer's output | 0.13.0 |
 | Tabs like a player of their own | map of the song with its sections, repeat a section with a double click, 5% faster every round, mute your own part, volumes per instrument, keys for everything; distorted songs are played by a recorded band: two guitars per track through amplifiers, a real bass and a metal drum kit | 0.13.0 |
-| A slapped bass sounds slapped | in songs with distorted guitars it went through the driven amplifier of the other basses and buzzed | next |
+| A slapped bass sounds slapped | in songs with distorted guitars it went through the driven amplifier of the other basses and buzzed | 0.15.0 |
 | See the sound | the frequencies behind all effects, live beside the knobs, with zones, a hint about what stands out, and a held curve to compare settings and presets; Linux | 0.13.0 |
 | Marks your playing | tells right, wrong, missed, early and late notes and chords, and says so when it could not hear them. On 144 made-up performances: no right note called wrong, no wrong note called right | 0.13.0 |
-| Marks high-gain playing too | the app takes the guitar from before the effects while it marks, and knows the preset's Pitch Shifter. A song of 576 strokes, played right by the computer through a high-gain preset: 576 right, before 96 right and 235 called missed; of 61 wrong strokes 61 found. Not yet tried by a player | next |
+| Marks high-gain playing too | the app takes the guitar from before the effects while it marks, and knows the preset's Pitch Shifter. A song of 576 strokes, played right by the computer through a high-gain preset: 576 right, before 96 right and 235 called missed; of 61 wrong strokes 61 found. Not yet tried by a player | 0.15.0 |
 | Fretboard, scales, chords | for 4 to 9 strings and any tuning, also what you play now | 0.13.0 |
 | The pedal's sound on the computer (Linux) | about 12 ms on the computer's side (9 in 0.14.0, but browsers could break up), 6 to 10 with Shortest delay, was 15 (20, was 23, while other music plays); a busy moment no longer makes it longer for good | 0.14.0 |
-| Buffers of the sound on the computer | drawn as they are, chosen by the app or by hand | next |
+| Buffers of the sound on the computer | drawn as they are, chosen by the app or by hand | 0.15.0 |
 | Exercises | computed for your tuning, with metronome, marks and a record of your progress | 0.13.0 |
 | Six color themes, English and Russian | changed in the running app; the language with the next start | 0.13.0 |
 
@@ -177,7 +177,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | The app sometimes crashed in the background (3 of 24 test runs) | 0 of 24 | 0.8.0 |
 | A video as boot animation never worked, a big GIF took 1.7 GB of memory | works, 38 MB | 0.8.0 |
 
-Every release runs about 230 tests of the C code and 390 of the app. Ten of the C tests need Valeton's data and do not run here.
+Every release runs about 230 tests of the C code and 950 of the app. Ten of the C tests need Valeton's data and do not run here.
 
 ## What Valeton's firmware does better
 

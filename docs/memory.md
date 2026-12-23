@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.15.0 | 71.9 | 29.1 | 9.9 | 77.2 | 59.4 | 670 |
 | 0.14.0 | 72.1 | 29.1 | 9.9 | 77.2 | 59.4 | 870 |
 | 0.13.0 | 72.9 | 29.9 | 9.9 | 77.2 | 59.4 | 870 |
 | 0.12.0 | 73.3 | 29.9 | 9.9 | 77.2 | 59.4 | 871 |
@@ -35,6 +36,7 @@ What the big steps were:
 * 0.11.0, SDRAM: the pool for the effects went from 3 to 14 MB, for ten delays in a preset instead of two. The stack went from 16 to 24 KB; a MIDI
   buffer moved out of the DTCM for it.
 * 0.12.0, cached OCRAM and ITCM: the 48 kHz converter for NAM.
+* 0.15.0, SDRAM: a backup on its way holds 200 KB more, the 99 new presets.
 * Every release: 1 to 5 KB of the flash for code.
 
 ## Where something new can go
@@ -48,15 +50,15 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.14.0)
+## What fills them (0.15.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 647 of 719 KB used, **72.1 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 648 of 719 KB used, **71.9 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 487 | code that is copied to the SDRAM |  |
 | 98.9 | code that is copied to the ITCM |  |
-| 47.1 | code that runs from the flash |  |
+| 47.2 | code that runs from the flash |  |
 | 14.5 | everything smaller | |
 
 **ITCM**: code that runs in every audio block. 98.9 of 128 KB used, **29.1 KB free**.
@@ -104,13 +106,13 @@ What the big steps were:
 | 1.0 | `s_rxSaiWords` | `audio_transport.c` |
 | 1.1 | everything smaller | |
 
-**SDRAM**: everything else. 31,898 of 32,768 KB used, **870 KB free**.
+**SDRAM**: everything else. 32,098 of 32,768 KB used, **670 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 15,676 | `s_looperStorage`: the looper's recording | `application.c` |
 | 14,336 | effect state: pool for the effects of the current preset |  |
-| 712 | `s_image`: a backup or restore of the user data on its way | `user_data_transfer.c` |
+| 912 | `s_image`: a backup or restore of the user data on its way | `user_data_transfer.c` |
 | 487 | code of the effects and the core: copied from the flash at the start; all effects, played or not |  |
 | 390 | `s_effectProcessors`: one processor for each of the 32 places of a chain | `audio_binding.c` |
 | 85.0 | `s_monoOverdubBackup`: the looper's undo while overdubbing | `application.c` |

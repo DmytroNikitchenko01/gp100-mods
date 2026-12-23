@@ -119,7 +119,7 @@
  "Custom text on the About screen": "Свой текст на экране About",
  "up to {n} characters": "до {n} символа|до {n} символов|до {n} символов",
  "Letters, digits and punctuation only. The version number is no longer shown.": "Только латинские буквы, цифры и знаки препинания. Номер версии больше не показывается.",
- "Recording over USB waits only as long as the preset needs, up to 1 ms less delay. New in 0.13: the app can change the pedal's Global menu. New in 0.12: Pitch Shifter keeps power chords clean, NAM captures run at 48 kHz.": "Запись по USB ждёт ровно столько, сколько нужно пресету: задержка меньше на величину до 1 мс. Новое в 0.13: приложение может менять меню Global педали. Новое в 0.12: Pitch Shifter чисто играет квинтаккорды (power chords), капчеры NAM работают на 48 кГц.",
+ "198 presets of your own instead of 99; the ones you have stay where they are. New in 0.14: recording over USB waits only as long as the preset needs, up to 1 ms less delay. New in 0.13: the app can change the pedal's Global menu.": "198 своих пресетов вместо 99; те, что у вас есть, остаются на своих местах. Новое в 0.14: запись по USB ждёт ровно столько, сколько нужно пресету, задержка меньше на величину до 1 мс. Новое в 0.13: приложение может менять меню Global педали.",
  "drum samples": "звуки ударных",
  "drum patterns": "ритмы ударных",
  "OpenGP100 user-data backup": "Резервная копия данных OpenGP100",
