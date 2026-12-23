@@ -431,6 +431,23 @@ def test_the_file_menu_and_the_memory_bar(page):
     assert page.mem.limit == fx.compile.MEMORY_BUDGET
 
 
+def test_send_suggests_a_free_slot_or_the_one_with_the_same_name(connected, qapp, monkeypatch):
+    p, fake = connected, connected.editor.fake
+    p.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    chorus = fx.compile_recipe(fx.load_ogfx(__import__("pathlib").Path(__file__).parent / "data" / "chorus.ogfx"))
+    seen = []
+    monkeypatch.setattr(fx_page.SendDialog, "exec", lambda self: seen.append(self.slot()))
+    fake.fx_slots[0] = chorus
+    p.editor._loadFx.emit()
+    assert wait_for(lambda: p.slots.get(0) is not None, qapp)
+    p.send_btn.click()                                                # the button itself: it once always suggested slot 1
+    fake.fx_slots[2] = p.last_blob
+    p.editor._loadFx.emit()
+    assert wait_for(lambda: p.slots.get(2) is not None, qapp)
+    p.send_btn.click()
+    assert seen == [1, 2]
+
+
 def test_my_effect_dropped_on_a_slot_opens_the_send_dialog_on_that_slot(connected, qapp, monkeypatch):
     p, fake = connected, connected.editor.fake
     p.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
@@ -677,7 +694,7 @@ def test_the_pedal_slot_list_says_why_it_is_empty(connected, qapp):
     p.knob_rows[0].more.setChecked(True)                              # the opened settings stay inside the panel
     qapp.processEvents()
     assert p.right.widget().minimumSizeHint().width() <= p.right.viewport().width()
-    p.setStyleSheet("* { letter-spacing: 4px; }")                      # wider fonts (Windows) must fit too
+    p.setStyleSheet("* { letter-spacing: 7px; }")                      # wider fonts (Windows) must fit too
     qapp.processEvents()
     assert p.right.widget().minimumSizeHint().width() <= p.right.viewport().width()
 
