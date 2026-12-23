@@ -120,7 +120,9 @@ Keep the build (`opengp100-build --workdir $GP100_DEPS/release-VERSION`), then, 
    (`tests/test_memory_record.py` fails without it). A number that jumps gets a line under *What the big steps were*.
 2. Correct the numbers in the *Memory* line above, and the flash map and the processor table in `docs/memory.md` if they changed. Processor numbers are
    measured on the pedal, never estimated.
-3. Tell the human what got tighter.
+3. Give the version its date in `src/gp100mods/data/whats_new.json` (the app's *What's new*): what a player notices, for the app and the firmware apart, in
+   English and Russian. Add the lines with the feature, not at the release; `tests/test_whats_new.py` fails when the running version is missing.
+4. Tell the human what got tighter.
 
 ## Learn from the last agent, teach the next one
 
