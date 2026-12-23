@@ -223,8 +223,8 @@ there.
 ## Project
 
 ### T37 Offer our fixes to the author ❓ S
-* **What:** they are in his code too: a dark pedal at start (ea4b4ba), settings stored at every knob step (caebc23), the installer's false
-  "failed" (3d7fd49).
+* **What:** they are in his code too: a dark pedal at start (73bf0b0), settings stored at every knob step (372055b), the installer's false
+  "failed" (7f78527).
 * **How:** one branch each from `upstream/main`, without the agent kit.
 
 ### T38 Old branches and one sentence ❓ S

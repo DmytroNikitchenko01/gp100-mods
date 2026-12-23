@@ -96,6 +96,8 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   after releases); the body says why, what was measured, and that the output is bit-identical (or how it changes).
 * Commit with the repository-local identity (the fork account's GitHub noreply address); the hook refuses a commit when
   `git config --local user.email` is empty.
+* No trace of an AI in commits, tags, PRs and releases: no `Co-Authored-By`, no session links, no "generated with" (the human's decision, 2026-12-23;
+  the history was rewritten for it, so hashes from before are gone).
 * Push, open or update a PR only when the human asks. PR text is English, in the author's plain style, with numbers.
 * Never commit Valeton's data or user data: `*.bin`, `*.frmw`, `*.ogpbackup`, `sources/assets/cabinets|rhythm/*.wav`,
   flash dumps. They are git-ignored; never `git add -f` them.

@@ -130,7 +130,7 @@ quickly, knobs moved while off, preset loads, stereo to mono, two branches merge
 around the hit with `objdump -D -b binary -marm -Mforce-thumb`; the constants sit a few hundred bytes after the code.
 Read only: nothing from that file goes into a commit.
 
-**Evidence:** Z38 CL's jump at 1.275 is Valeton's (offset 0x81961); d566c64 keeps the level and removes only the jump.
+**Evidence:** Z38 CL's jump at 1.275 is Valeton's (offset 0x81961); f6ddfff keeps the level and removes only the jump.
 
 ### 1.12 Measure and compare the pedal's screens without the pedal
 
@@ -141,7 +141,7 @@ Read only: nothing from that file goes into a commit.
 step, and the panel bus time; `uifuzz 60000 LOG` writes a hash of the picture after each of 60,000 random events: `cmp` two logs.
 
 **Evidence:** 2026-12-22: 83 % of the drawing was `fill_rect` and `memcmp`, not text or pictures; a fifth of the
-instructions was left after c636e69, with 60,000 of 60,000 pictures identical.
+instructions was left after a804e06, with 60,000 of 60,000 pictures identical.
 
 ### 1.13 Score a pitch effect on chords, not only on single notes
 
@@ -212,7 +212,7 @@ frames and fixed at the start. For recording alone read `ring_in` and `target` i
 each; do not guess from the charges.
 
 **Evidence:** a chain with a new cabinet memory failed; the culprit was Shimmer (31 of 42 late blocks): a reverb switched on
-again cleared the rest of its memory in one block. Fixed in f928c70.
+again cleared the rest of its memory in one block. Fixed in 0200c4f.
 
 ### 2.6 Test the tuner on the pedal without touching a string
 
@@ -288,7 +288,7 @@ before the fix and never after it; for the cycle collector: `-p gc_in_worker` (`
 
 Whether it comes depends on the number of allocations: 0 of 35 runs of the old code do not acquit it. Look at all threads of the dump.
 
-**Evidence:** 18 runs under gdb showed nothing, the 9th run with dumps did; 4a3b07d. 2026-12-23: 97 under gdb nothing, 4 of 19 with dumps.
+**Evidence:** 18 runs under gdb showed nothing, the 9th run with dumps did; 6aeb8ad. 2026-12-23: 97 under gdb nothing, 4 of 19 with dumps.
 
 ### 3.4 Test a program that plays sound without touching the user's sound
 
@@ -325,7 +325,7 @@ that loads as nothing: alphaTab does not skip the padding byte of an odd chunk.
 
 "It marks me wrong" has three suspects: delay, notes, sound. Take the song's targets (alphaTab in node, `page.js` `targets()`), play them with the
 clean strings of `band.sf3`, send that through the preset with `render.py run`, and give both sounds to `score.mark`, with known mistakes in one take.
-**Evidence**: f0cf794. The history said timing 98%, so not the delay; dry 576 of 576 right, behind the high-gain chain 96. Check wrong strokes too: a
+**Evidence**: 1c617dc. The history said timing 98%, so not the delay; dry 576 of 576 right, behind the high-gain chain 96. Check wrong strokes too: a
 marker that accepts everything also gives 576. Track numbers count from 0 in alphaTab: the first "bass" measured was a guitar.
 
 ## 4. Git and PRs

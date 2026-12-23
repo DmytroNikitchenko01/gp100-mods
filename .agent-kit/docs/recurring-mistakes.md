@@ -45,7 +45,7 @@ newlib-nano's `memset` and `memcpy` are byte loops in flash as well (~4 instruct
 8.84 M instructions, a NAM capture change 1.3 M in the audio ISR; word versions (cabnam audit 21dd2c8,
 `board/memset_memcpy.c`) are bit-exact on 130 of 130 and cut both by 70-88 % (`audit/phase1/system/system.md`).
 A struct copy or a `= {0}` of 40 bytes becomes such a call too: `arm-none-eabi-nm -u FILE.obj` shows it. A memcpy of our
-own must not declare its parameters `restrict`: GCC then broke copies to a lower, overlapping address (5f68692).
+own must not declare its parameters `restrict`: GCC then broke copies to a lower, overlapping address (d05ec4e).
 
 ### 1.4 The emulator stops on a double-precision instruction
 
@@ -84,7 +84,7 @@ function raises register pressure for every user. Compare the whole family, not 
 **Rule:** End a glide when `next == current`, not when it is within a fixed tolerance. `current += (target - current) * k`
 stalls in float32 about ulp/(2k) short of the target, so `current != target` stays true and the coefficients are redone
 in every block. A test must run the glide to its end and check that it stopped. Time a full 10 -> 90 % turn too: a kept per-sample
-speed limit left amp knobs 174 ms behind, and zip tests (sweeps of 0.5 s and more) never showed it (d8ca37f: 64 ms).
+speed limit left amp knobs 174 ms behind, and zip tests (sweeps of 0.5 s and more) never showed it (8a629f5: 64 ms).
 
 **Evidence:** `audio/dsp/knob_follow_internal.h` and `tests/audio/dsp/test_knob_follow.c` (branch drive-perf); Vin-Rack Tone
 +24 % (branch delay); `$GP100_DEPS/audit/phase3/amp.md`, `delay.md`, `drive.md`: three authors hit it independently.
@@ -99,7 +99,7 @@ the knob while off, wait, switch on, and compare with a run that had the knob th
 own state, not only its output: a stopped LFO hides the glide.
 
 **Evidence:** Penesas VOL 1 -> 156 ms, Bass Dist Bass 2 -> 154 ms, Bias Trem 0 -> 456 ms, COMP4 -17 dB; LFOs started at
-0 Hz after a reset (47dd58f, 83b42b2). Found only by an independent review (`$GP100_DEPS/audit/phase3/review-dsp.md`).
+0 Hz after a reset (19c0c0f, ba7f54f). Found only by an independent review (`$GP100_DEPS/audit/phase3/review-dsp.md`).
 
 ### 1.9 Dropping a filter's history at the switch clicks
 
@@ -256,8 +256,8 @@ change that is stored at every step. Mark it with `gp100_settings_writer_mark_di
 **Rule:** The image has outgrown its flash slot (it must end at 0x60133ddc). Look at compiler flags before you cut code:
 `-Os` for files that only dispatch or draw costs no speed. Check with emubench and the map file.
 
-**Evidence:** `effect_processor.c` 67 -> 19 KB with 130 of 130 outputs identical and +0.03 % instructions (2ec89bb, branch
-code-size); screens and other non-audio code another 42 KB (e6bb2fe).
+**Evidence:** `effect_processor.c` 67 -> 19 KB with 130 of 130 outputs identical and +0.03 % instructions (088d1bc, branch
+code-size); screens and other non-audio code another 42 KB (3aa55af).
 
 ### 2.12 A larger array in a patch or preset struct overflows the stack, and nothing says so
 
@@ -418,7 +418,7 @@ IOMUXC_GPR16/17) back first. After a bare `NVIC_SystemReset()` the factory's boo
 ones: `arm-none-eabi-objdump -d` of the .elf, every `AIRCR` write.
 
 **Evidence:** 2026-12-22, kernel log of the user's install of 0.9.0: off USB at 12:30:31, back at 12:31:38; a restart takes 6 s.
-Factory Reset in the pedal's menu took the same way (`app/main.c`, `GP100_ServiceFactoryReset`); fixed in ccee060. 0.10.0
+Factory Reset in the pedal's menu took the same way (`app/main.c`, `GP100_ServiceFactoryReset`); fixed in 002a430. 0.10.0
 on the pedal, the same erase over USB: off at 13:27:45, back at 13:27:52. Factory Reset from the menu was not tried.
 
 ## 4. App, tests, update files
@@ -457,7 +457,7 @@ The same symptom from a second worktree: the venv's `gp100mods` is the main chec
 `PYTHONPATH=<worktree>/src` builds the file from the published version. Before an install, look for the version in the file:
 `grep -c 0.11.0 <file>`; after it, `hello()` must show the new protocol.
 
-**Evidence:** 74f4c8f had the audit's sources with the 0.5.4 build; fixed in 264dbf3 (0.6.0). 2026-12-22: 0.9.0 went onto the pedal
+**Evidence:** e4f40d8 had the audit's sources with the 0.5.4 build; fixed in 8e7d8e9 (0.6.0). 2026-12-22: 0.9.0 went onto the pedal
 instead of 0.11.0; `max_blocks: 8` gave it away.
 
 ### 4.4 A Qt test dies in a line that does nothing wrong
@@ -470,7 +470,7 @@ gets narrower. `runDeletionInMainThread`: a window was dropped, not deleted; clo
 Python holds too is freed twice: give the pool a function (`app/workers.py`). `getOverride` in the main thread and `~QSettings` (or another Qt
 destructor) in a worker: the cycle collector ran there; keep `collect_garbage_here(app)`.
 
-**Evidence:** 8af7635 (92,255 frames, 6 of 6 runs); f0b17b0 (3 of 24 runs, then 0); 4a3b07d (3 of 3 forced runs, then 0); 2026-12-23: 4 of 19 runs, then 0 of 41.
+**Evidence:** fb405f0 (92,255 frames, 6 of 6 runs); 5789b0a (3 of 24 runs, then 0); 6aeb8ad (3 of 3 forced runs, then 0); 2026-12-23: 4 of 19 runs, then 0 of 41.
 
 ### 4.5 The Editor never connects in a script of your own
 
@@ -511,7 +511,7 @@ the doubles as floats. Counters cannot see that: send a known signal through and
 in a method of its own, give it a `QMenu(page)` in the test and `trigger()` its action. A pytest behind `| tail` exits with 0 when
 it is killed: look for the line with `passed`.
 
-**Evidence:** `EditorPage._fill_preset_menu`, `_fill_footswitch_menu`; `preset_menu` in `tests/test_editor_gui.py` (42c8e0a).
+**Evidence:** `EditorPage._fill_preset_menu`, `_fill_footswitch_menu`; `preset_menu` in `tests/test_editor_gui.py` (ad5f7c2).
 
 ### 4.9 `opengp100-build` says a compiler is missing, although it is given
 
