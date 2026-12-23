@@ -87,6 +87,20 @@ there.
 
 ## The pedal
 
+### T55 198 preset slots instead of 99 ❓ L
+* **Why:** more room for one's own presets. Valeton's 99 factory presets are still written to the pedal (480 KB at `0x700000`), but OpenGP100 does not
+  show them and nothing in its sources reads them.
+* **How:** deleting them alone gives no slot: the limit is `GP100_PRESETS_PER_BANK` = 99 in the code, and 3.4 MB of flash are free anyway. A second
+  store like the one at `0x78B000` (200 KB: `sources/storage/preset_store.[ch]`, `flash_layout.h`) can take the place of the factory data. Logical numbers up
+  to 197 exist already (`GP100_TOTAL_LOGICAL_PRESETS`, the old bank F), but `gp100_preset_flash_address`, `app/preset_runtime.c` (own presets only
+  below 99), the order store, the save, reorder and play screens and the names over SysEx stop at 99. In the app: `editor/protocol.py` `names`,
+  the preset list, backup, the converter (`presets.py` `MAX_PRESETS`). MIDI: a program change holds 0 to 127, the second bank needs Bank Select.
+* **Can go wrong:** the official updater writes `0x700000` again with every Valeton file, and our installer does too (`stock_usb_update.py`,
+  "Factory presets"): both would overwrite the new slots. So first find out whether a free place that no update touches is better, and that a
+  Factory Reset and a way back to Valeton's firmware still work. The old 99 presets must stay where they are.
+* **Proof:** host tests of the store with a power cut at every write; on the pedal a backup, 198 presets saved, read back, reordered, an update
+  over it, and the backup restored.
+
 ### T18 The expression pedal moves up to three knobs M
 * **Why:** Valeton's firmware can do it, ours moves one.
 * **How:** `gp100_patch_expression_t` in `sources/storage/patch_chain.[ch]` holds one link at 0x240 of the preset. First find out whether three
