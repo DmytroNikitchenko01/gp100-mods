@@ -20,6 +20,7 @@ from gp100mods.bundle import load_manifest
 from gp100mods.i18n import language, tr
 
 from . import scale, tab_view, theme
+from .dry_guitar import DryGuitar
 from .errors import ErrorReporter
 from .look import app_icon, help_button, nav_icon, update_icon
 from .pages import OpenGP100Page, StockPage
@@ -129,6 +130,7 @@ class MainWindow(QMainWindow):
         self.editor_page.updateRequested.connect(lambda: self.show_page(UPDATE_PAGE))
         self.stack.addWidget(self.editor_page)
         self.studio = Studio(self)
+        self.studio.ear = DryGuitar(self.studio)
         self.volumes = VolumePanel(self.studio)
         self.editor_page.spectrum.set_studio(self.studio)
         self.volume_place.addWidget(self.volumes)

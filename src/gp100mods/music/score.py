@@ -14,7 +14,7 @@ expected note or chord ("target"):
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -24,6 +24,7 @@ RATE = 22050                    # recordings are kept and analysed at this rate
 HIT, WRONG, MISSED, UNSURE = "hit", "wrong", "missed", "unsure"
 FFT, STEP = 1024, 220           # 10 ms
 SQUASHED = 2.0                  # peak over mean level: a chord has 3 to 4, with heavy distortion 1.3
+STEADY = 7.5                    # dB between the quiet and the loud moments of a guitar that sounds: dry 8 to 15, through a high-gain amplifier 3 to 6
 BINS, LOW_MIDI, HIGH_MIDI = 3, 28, 100            # per semitone; the range of the note spectrum
 
 
@@ -63,6 +64,8 @@ class Report:
     delay: float = 0.0                              # seconds that everything came later, taken out of the timing
     tolerance: float = .06
     bars: dict = field(default_factory=dict)        # bar -> (right, judged)
+    fresh: bool = False                             # `mark` found that the delay it was told is not true any more
+    moved: int = 0                                  # semitones that everything was played above (+) or below the tab: taken out by `mark`
 
     def count(self, result: str) -> int:
         return sum(v.result == result for v in self.verdicts)
@@ -181,6 +184,22 @@ def common_delay(targets, found, around: float = 0.0, reach: float = .3) -> floa
     return float(np.median(near)) if len(near) else float(best)
 
 
+def possible_delays(targets, found, low: float = -.1, high: float = .35) -> list[float]:
+    """Delays that many attacks share, the most likely first. Even eighth notes fit just as well one note later: only their pitches tell."""
+    times = np.array([t for t, _ in found])
+    offsets = np.concatenate([times[(times - t.time >= low) & (times - t.time <= high)] - t.time for t in targets if not t.slur] or [times[:0]])
+    if not len(offsets):
+        return []
+    grid = np.arange(low, high, .005)
+    votes, out = np.exp(-.5 * ((grid[:, None] - offsets) / .022) ** 2).sum(axis=1), []
+    for i in np.argsort(votes)[::-1]:
+        if votes[i] < .5 * votes.max() or len(out) == 3:
+            break
+        if all(abs(grid[i] - d) > .06 for d in out):
+            out.append(float(grid[i]))
+    return out
+
+
 def match(targets, found, reach: float = .18) -> dict[int, int]:
     """target index -> attack index, in order, with the least total error. Not matching costs as much as being `reach` late."""
     n, m = len(targets), len(found)
@@ -285,6 +304,21 @@ def _single(x, target: Target, rate) -> tuple[float, float]:
     return float(middle), float(np.mean(agree) * len(agree) / len(looks))
 
 
+def _squashed(x) -> bool:
+    """Heavy distortion: hardly any peaks above the mean level."""
+    return len(x) > 0 and float(np.abs(x).max()) < SQUASHED * float(np.sqrt(np.mean(x * x)))
+
+
+def _steady(x, rate) -> bool:
+    """Does the level hardly move while something sounds? Distortion and compression do that, and hide where a note begins."""
+    n = rate // 100
+    if len(x) < 50 * n:
+        return False
+    db = 10 * np.log10((x[:len(x) // n * n].reshape(-1, n) ** 2).mean(axis=1) + 1e-12)
+    db = db[db > np.percentile(db, 95) - 30]
+    return float(np.percentile(db, 90) - np.percentile(db, 10)) < STEADY
+
+
 def _judge(x, target: Target, attacked: bool, rate) -> Verdict:
     """`x`: the sound that belongs to this target."""
     v = Verdict(target, UNSURE)
@@ -335,7 +369,8 @@ def _judge(x, target: Target, attacked: bool, rate) -> Verdict:
             gone.append(p)
     others = [n for n, a in strengths.items() if a >= .3 and min(target.pitches) - 12 <= n <= max(target.pitches) + 9      # above: overtones
               and n not in target.pitches and not _overtone(n, target.pitches)
-              and not any(_overtone(p, (n,)) for p in target.pitches)]
+              and not any(_overtone(p, (n,)) for p in target.pitches)
+              and not any(abs(n - p) <= 2 and present[p] > a for p in sure)]              # a low string that is stopped soon smears into its neighbours
     part_sure = len(sure) / len(present)
     v.heard, v.missing = tuple(others), tuple(gone)
     if part_sure >= .6 and not others and len(gone) <= max(0, len(present) // 4):
@@ -345,7 +380,7 @@ def _judge(x, target: Target, attacked: bool, rate) -> Verdict:
         v.result, v.confidence = WRONG, .6
     elif part_sure >= .75:
         v.result, v.confidence = HIT, .55
-    if v.result == WRONG and np.abs(part).max() < SQUASHED * np.sqrt(np.mean(part * part)):
+    if v.result == WRONG and _squashed(part):
         v.result, v.confidence, v.distorted = UNSURE, 0.0, True    # distortion makes new notes out of a chord: nobody could tell
     return v
 
@@ -371,6 +406,7 @@ def evaluate(x: np.ndarray, targets, *, rate: int = RATE, delay: float | None = 
     pairs = match(targets, shifted)
     used = set(pairs.values())
     level = np.sqrt(np.mean(x * x)) if len(x) else 0.0
+    level_held = len(pairs) < .6 * len(targets) and _steady(x, rate)
     verdicts = []
     for i, target in enumerate(targets):
         at = shifted[pairs[i]][0] if i in pairs else target.time
@@ -380,6 +416,8 @@ def evaluate(x: np.ndarray, targets, *, rate: int = RATE, delay: float | None = 
         a, b = int((at + late) * rate), int((end + late) * rate)
         piece = x[max(0, a):max(0, b)]
         v = _judge(piece, target, i in pairs, rate)
+        if level_held and v.result == WRONG:
+            v = Verdict(target, UNSURE, distorted=True)           # distortion adds notes of its own
         if i in pairs:
             v.offset = at - target.time
             if abs(v.offset) > tolerance and not target.slur:
@@ -390,6 +428,8 @@ def evaluate(x: np.ndarray, targets, *, rate: int = RATE, delay: float | None = 
                 pass                                              # a slurred note without an attack is how it should be
             elif len(piece) < .05 * rate:
                 v = Verdict(target, UNSURE)                       # the recording ended before
+            elif loud >= max(3e-4, .06 * level) and (level_held or _squashed(piece)):
+                v = Verdict(target, UNSURE, distorted=True)       # distortion holds the level: a stroke in it leaves no attack to find
             elif loud < max(3e-4, .06 * level) or v.result != HIT:
                 v = Verdict(target, MISSED, confidence=.7)
             elif i and set(target.pitches) & set(targets[i - 1].pitches):
@@ -438,3 +478,32 @@ def evaluate(x: np.ndarray, targets, *, rate: int = RATE, delay: float | None = 
             right, judged = report.bars.get(v.target.bar, (0, 0))
             report.bars[v.target.bar] = (right + (v.result == HIT and not v.timing), judged + 1)
     return report
+
+
+def mark(x: np.ndarray, targets, *, rate: int = RATE, delay: float | None = None, tolerance: float = .06) -> Report:
+    """`evaluate`, without trusting what is known from before: the delay may have changed (other headphones), and the guitar may be tuned
+    otherwise than the tab says."""
+    def look(delay):
+        return _moved(x, targets, evaluate(x, targets, rate=rate, delay=delay, tolerance=tolerance), rate, tolerance)
+    report = look(delay)
+    if targets and report.count(HIT) < .9 * len(targets):
+        others = [d for d in possible_delays(targets, attacks(np.asarray(x, np.float32), rate)) if abs(d - report.delay) > .02]
+        fresh = max((look(d) for d in others), key=lambda r: r.count(HIT), default=report)
+        if fresh.count(HIT) > max(report.count(HIT) + max(1, .1 * len(targets)), .5 * len(targets)):
+            report, report.fresh = fresh, delay is not None
+    return report
+
+
+def _moved(x, targets, report, rate, tolerance) -> Report:
+    """If nearly all notes are wrong by the same number of semitones, the instrument is tuned otherwise: that is no mistake of the player."""
+    steps = Counter(v.heard[0] - v.target.pitches[0] for v in report.verdicts if v.result == WRONG and len(v.target.pitches) == 1 and len(v.heard) == 1)
+    step, count = steps.most_common(1)[0] if steps else (0, 0)
+    if not step or count < 8 or count < .6 * report.judged:
+        return report
+    moved = evaluate(x, [replace(t, pitches=tuple(p + step for p in t.pitches)) for t in targets], rate=rate, delay=report.delay, tolerance=tolerance)
+    if moved.count(HIT) <= report.count(HIT) + count / 2:
+        return report
+    for v, t in zip(moved.verdicts, sorted(targets, key=lambda t: t.time)):
+        v.target, v.heard, v.missing = t, tuple(h - step for h in v.heard), tuple(m - step for m in v.missing)
+    moved.moved = step
+    return moved

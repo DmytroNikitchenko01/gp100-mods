@@ -524,6 +524,12 @@ class ResultCard(Card):
         for key in ("missed", "wrong", "unsure"):
             self.numbers[key].set(str(r.count(key)))
         lines = []
+        if r.moved:
+            n = abs(r.moved)
+            lines.append(trn(n, "You played everything {n} semitone higher than written; that was not counted as a mistake.",
+                             "You played everything {n} semitones higher than written; that was not counted as a mistake.") if r.moved > 0 else
+                         trn(n, "You played everything {n} semitone lower than written; that was not counted as a mistake.",
+                             "You played everything {n} semitones lower than written; that was not counted as a mistake."))
         found = r.mistakes()
         if found:
             lines.append(tr("Most frequent: {what}.", what=", ".join(f"{tr(MISTAKES[k]).lower()} ({n})" for k, n in found[:3])))

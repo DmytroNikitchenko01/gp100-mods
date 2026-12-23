@@ -470,7 +470,7 @@ class SongPlayer(QWidget):
         self._show_sounds()
         self.neck = Neck(self.studio.instrument)
         v.addWidget(self.neck)
-        self.session = Session(self.studio, parent=self, delay_key="tabs/delay")
+        self.session = Session(self.studio, parent=self, delay_key="tabs/delay", by_ear=True)
         self.session.judged.connect(self._judged)
         self.session.finished.connect(self._finished)
         self.session.failed.connect(self._failed)
@@ -836,9 +836,11 @@ class SongPlayer(QWidget):
         self.view.call("options", {"loop": False})
         self.view.call("range", *self._chosen())
         self.began, self.played = time.time(), self._chosen()
-        self.session.start(Plan(self.targets, self.length))
-        if not self.session.running:
-            return
+        self._say(tr("Asking the pedal for the dry guitar…") if self.studio.ear is not None else "")
+        self.session.start(Plan(self.targets, self.length), self._practise)
+        self._show_running()
+
+    def _practise(self):
         self._say(tr("Listening. Play along."))
         self._show_running()
         self.view.call("play")
@@ -890,7 +892,7 @@ class SongPlayer(QWidget):
         self._options()
         self._show_running()
         if report is None:
-            if self.note.text() == tr("Listening. Play along."):
+            if self.note.text() in (tr("Listening. Play along."), tr("Asking the pedal for the dry guitar…")):
                 self._say("")
             return
         self._say(tr("Green: right. Yellow: early ‹ or late ›. Red ×: wrong or missed. Grey ?: could not be heard clearly."))

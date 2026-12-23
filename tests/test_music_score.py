@@ -164,3 +164,40 @@ def test_the_worst_stretch():
     r = S.Report([], [], bars={0: (4, 4), 1: (4, 4), 2: (1, 4), 3: (2, 4), 4: (4, 4), 5: (3, 4), 6: (4, 4)})
     assert r.worst_bars() == (2, 3)
     assert S.Report([], [], bars={0: (4, 4)}).worst_bars() is None
+
+
+# ---------------------------------------------------------------- `mark`: what is known from before may not be true any more
+def later(targets, seconds, up=0):
+    return [(t.time + seconds, tuple(p + up for p in t.pitches), t.length) for t in targets]
+
+
+def test_a_delay_learned_with_other_headphones_is_found_out():
+    targets = scale_targets()
+    x = play(later(targets, .2), targets[-1].time + 2)
+    assert S.evaluate(x, targets, delay=.03).count(S.HIT) < len(targets)
+    r = S.mark(x, targets, delay=.03)
+    assert r.fresh and r.count(S.HIT) == len(targets) and abs(r.delay - .2) < .03
+    assert not S.mark(x, targets, delay=.2).fresh
+    assert S.mark(x, targets).count(S.HIT) == len(targets)              # nothing learned yet, and even notes: one note early fits as well
+
+
+def test_everything_played_in_another_tuning_is_one_remark_and_no_mistakes():
+    targets = scale_targets()
+    r = S.mark(play(later(targets, .02, up=-2), targets[-1].time + 2), targets)
+    assert r.moved == -2 and r.count(S.HIT) == len(targets) and r.verdicts[0].target.pitches == targets[0].pitches
+
+
+def test_a_few_wrong_notes_stay_wrong():
+    targets = scale_targets()
+    notes = [(t, (p[0] + (i in (3, 7)),), n) for i, (t, p, n) in enumerate(later(targets, .02))]
+    r = S.mark(play(notes, targets[-1].time + 2), targets)
+    assert not r.moved and [i for i, v in enumerate(r.verdicts) if v.result == S.WRONG] == [3, 7]
+
+
+def test_a_level_that_stands_still_is_not_judged():
+    """High gain: no attack to be found, notes of its own. "Not sure" is true, "missed" is not."""
+    targets = scale_targets(bpm=200)
+    x = play(later(targets, .02), targets[-1].time + 2)
+    e = np.sqrt(np.convolve(x * x, np.ones(400) / 400, "same")) + 1e-3
+    r = S.mark((x / e * .1).astype(np.float32), targets)
+    assert r.count(S.MISSED) == r.count(S.WRONG) == 0

@@ -151,8 +151,10 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Play along to tabs | Guitar Pro and MusicXML: notes and tab, all instruments, any speed, a part repeated | 0.13.0 |
 | Volumes always at hand | guitar and music, on every page; and how long a note takes from the string to the computer's output | 0.13.0 |
 | Tabs like a player of their own | map of the song with its sections, repeat a section with a double click, 5% faster every round, mute your own part, volumes per instrument, keys for everything; distorted songs are played by a recorded band: two guitars per track through amplifiers, a real bass and a metal drum kit | 0.13.0 |
+| A slapped bass sounds slapped | in songs with distorted guitars it went through the driven amplifier of the other basses and buzzed | next |
 | See the sound | the frequencies behind all effects, live beside the knobs, with zones, a hint about what stands out, and a held curve to compare settings and presets; Linux | 0.13.0 |
 | Marks your playing | tells right, wrong, missed, early and late notes and chords, and says so when it could not hear them. On 144 made-up performances: no right note called wrong, no wrong note called right | 0.13.0 |
+| Marks high-gain playing too | the app takes the guitar from before the effects while it marks, and knows the preset's Pitch Shifter. A song of 576 strokes, played right by the computer through a high-gain preset: 576 right, before 96 right and 235 called missed; of 61 wrong strokes 61 found. Not yet tried by a player | next |
 | Fretboard, scales, chords | for 4 to 9 strings and any tuning, also what you play now | 0.13.0 |
 | The pedal's sound on the computer (Linux) | about 12 ms on the computer's side (9 in 0.14.0, but browsers could break up), 6 to 10 with Shortest delay, was 15 (20, was 23, while other music plays); a busy moment no longer makes it longer for good | 0.14.0 |
 | Buffers of the sound on the computer | drawn as they are, chosen by the app or by hand | next |

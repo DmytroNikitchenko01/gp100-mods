@@ -55,8 +55,10 @@ class Session(QObject):
     failed = Signal(str)
     _started = Signal(float)
 
-    def __init__(self, studio, marking=True, parent=None, delay_key="practice/delay"):
+    def __init__(self, studio, marking=True, parent=None, delay_key="practice/delay", by_ear=False):
+        """`by_ear`: the targets are what is heard, behind a Pitch Shifter (a song). Otherwise they are places on the player's own neck."""
         super().__init__(parent)
+        self.by_ear, self.shift, self.ready = by_ear, 0, False
         self.delay_key = delay_key                # the metronome and the tab player reach the ear in different ways
         self.studio, self.marking = studio, marking
         self.running, self.plan, self.player = False, None, None
@@ -78,13 +80,29 @@ class Session(QObject):
         self.zero = statistics.median(self._clock)
 
     # ---- running
-    def start(self, plan: Plan):
+    def start(self, plan: Plan, then=None):
+        """`then()` is called when it really begins: before that the pedal is asked for the guitar without its effects."""
         self.stop(mark=False)
+        self.ready, self.shift = False, 0
         self.plan, self.zero, self._clock = plan, None, deque(maxlen=15)
         self.take, self.next, self.busy = Take(), 0, False
         self.known = app_settings().contains(self.delay_key)
         self.delay = app_settings().value(self.delay_key, DEFAULT_DELAY, float)
         self.running = True
+        if self.marking and self.studio.ear is not None:
+            self.studio.ear.borrow(lambda side, shift: self._go(then, side, shift))
+        else:
+            self._go(then)
+
+    def _go(self, then=None, side=None, shift=0):
+        """`side`: where the dry guitar is recorded, None = nowhere; `shift`: what the pedal's Pitch Shifter adds, in semitones."""
+        if not self.running:
+            return
+        plan, self.ready = self.plan, True
+        if self.by_ear:
+            self.shift = -shift if side is not None else 0
+        else:
+            self.shift = 0 if side is not None else shift
         if self.marking:
             self.studio.listen(self, self.take.add)
             if not self.running:
@@ -95,6 +113,18 @@ class Session(QObject):
             self.player.start()
             self.player.add(plan.sound, self._started.emit)
         self.timer.start()
+        if then:
+            then()
+
+    def _targets(self, targets, later: float) -> list:
+        """As the recording should have them: `later` seconds on, and moved by the Pitch Shifter."""
+        return [replace(t, time=t.time + later, pitches=tuple(p + self.shift for p in t.pitches)) for t in targets]
+
+    def _as_written(self, verdicts, targets):
+        """The verdicts of `_targets`, about the notes of the plan again."""
+        for v, t in zip(verdicts, targets):
+            v.target, v.heard, v.missing = t, tuple(h - self.shift for h in v.heard), tuple(m - self.shift for m in v.missing)
+        return verdicts
 
     def _volume(self):
         if self.player:
@@ -111,7 +141,7 @@ class Session(QObject):
             self.zero = when + self.plan.lead
 
     def _listening(self):
-        if self.running and self.marking and not self.studio.listening:
+        if self.running and self.ready and self.marking and not self.studio.listening:
             error = self.studio.error
             self.stop(mark=False)
             if error:
@@ -128,22 +158,23 @@ class Session(QObject):
             self.player = None
         at = self.position()
         self.studio.release(self)
+        if self.marking and self.studio.ear is not None:
+            self.studio.ear.release()
         done = [t for t in self.plan.targets if at is not None and t.time + min(t.length, .3) + self.delay < at]
         if not (self.marking and mark and done):
             self.finished.emit(None)
             return
         sound = self.take.since(self.zero - 1.0)
-        shifted = [replace(t, time=t.time + 1.0) for t in done]
+        shifted, done = self._targets(done, 1.0), sorted(done, key=lambda t: t.time)
         delay = self.delay if self.known else None
-        job = Job(0, lambda _: score.evaluate(sound, shifted, delay=delay, tolerance=tolerance()), self)
-        job.signals.done.connect(lambda _i, report: self._marked(report))
+        job = Job(0, lambda _: score.mark(sound, shifted, delay=delay, tolerance=tolerance()), self)
+        job.signals.done.connect(lambda _i, report: self._marked(report, done))
         job.signals.failed.connect(lambda _i, text: (self.failed.emit(text), self.finished.emit(None)))
         job.start()
 
-    def _marked(self, report):
-        for v in report.verdicts:
-            v.target.time -= 1.0
-        report.extras = [(t - 1.0, m) for t, m in report.extras]
+    def _marked(self, report, done):
+        self._as_written(report.verdicts, done)
+        report.extras = [(t - 1.0, m and m - self.shift) for t, m in report.extras]
         if report.count(score.HIT) >= 8 and (report.notes or 0) > .6:          # good enough to learn this set-up's delay from
             app_settings().setValue(self.delay_key, report.delay)
         self.finished.emit(report)
@@ -167,21 +198,23 @@ class Session(QObject):
             return                                                # a few notes are needed to find out the delay
         first, a = self.next, max(0, self.next - 3)
         start = targets[a].time - .4
-        window = [replace(t, time=t.time - start) for t in targets[a:min(len(targets), end + 1)]]
+        window = self._targets(targets[a:min(len(targets), end + 1)], -start)
         sound, delay, limit = self.take.since(self.zero + start), self.delay if self.known else None, tolerance()
         self.busy, self.next = True, end
 
         def mark(_progress):
-            report = score.evaluate(sound, window, delay=delay, tolerance=limit)
-            return report.verdicts[first - a:end - a], report.delay
+            report = score.mark(sound, window, delay=delay, tolerance=limit)
+            return self._as_written(report.verdicts[first - a:end - a], targets[first:end]), report.delay, report.fresh
 
         job = Job(0, mark, self)
         job.signals.done.connect(lambda _i, found: self._show(*found))
         job.signals.failed.connect(lambda _i, _t: setattr(self, "busy", False))
         job.start()
 
-    def _show(self, verdicts, delay):
+    def _show(self, verdicts, delay, fresh):
         self.busy = False
+        if fresh:
+            self.delay = delay                                     # other headphones than last time
         if not self.known and sum(v.result == score.HIT for v in verdicts) >= 5:
             self.known, self.delay = True, delay
         if self.running:

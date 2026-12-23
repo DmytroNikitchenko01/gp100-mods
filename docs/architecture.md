@@ -40,8 +40,13 @@ user's data folder). `app/session.py` runs one session: sound out, guitar in, a 
 
 **Marking** does not transcribe the recording and compare afterwards. The expected notes are known, so it asks narrow questions: when was the
 attack (matched in order, a delay common to all is taken out), does the sound there fit the expected notes or others better, and is that
-sure? If not, the verdict is "not sure" and counts neither way. A chord with heavy distortion is such a case: let the pedal record one
-side dry.
+sure? If not, the verdict is "not sure" and counts neither way.
+
+Distortion holds the level, so the beginnings of notes are lost in it. While a session is marked, `app/dry_guitar.py` therefore sets the left
+side of the pedal's USB recording to dry and sets it back afterwards (also after a crash: `practice/borrowed_side`); it does nothing if a side is
+dry already. A song is what one hears, the dry side is what the fingers play: a Pitch Shifter in the preset lies between them, and
+`Session.shift` takes it into account. `score.mark` doubts what was learned before: another delay (up to 350 ms) or the whole piece played some
+semitones beside the tab are found out if much more of it is right that way.
 
 **One sound card, two listeners.** Only one program can read the pedal's sound card. While `gp100mods.listen` plays the pedal on the computer it
 hands on what it records to a local socket (`listen.Tap`, `audio.SharedRecorder`); `Studio` changes between that and its own recorder.

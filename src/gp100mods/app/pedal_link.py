@@ -49,6 +49,8 @@ class PedalLink(QObject):
                     try:
                         client, close = self.connector()
                         can = client.hello()["protocol"] >= protocol.SETTINGS_PROTOCOL
+                        from .dry_guitar import give_back
+                        give_back(client)
                         self.loaded.emit(client.settings(), can)
                     except (ConnectionError, OSError, TimeoutError, RuntimeError, protocol.PedalError) as e:
                         if close:

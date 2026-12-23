@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 
 from gp100mods import valeton
+from gp100mods.editor import protocol
 from gp100mods.i18n import tr
 from gp100mods.music import audio
 from gp100mods.music.fretboard import Instrument
@@ -66,6 +67,7 @@ class Studio(QObject):
         self.recorder, self.taps, self.owners, self.error = None, [], set(), ""
         self.wholes, self.deaf, self._pitch = [], set(), False
         self._failed.connect(self._recorder_failed)
+        self.channel, self.dry, self.ear = None, None, None            # dry: the side a DryGuitar has borrowed (0 or 1)
         self.shared = False                                          # True = the recorder gets its sound from `computer`
         self.computer = getattr(getattr(window, "editor_page", None), "computer", None)
         if self.computer is not None:                                # it plays the pedal here, and only one can have the pedal's sound card
@@ -118,7 +120,7 @@ class Studio(QObject):
             self.listeningChanged.emit()
 
     def _record(self):
-        channel = audio.Channel(app_settings().value("practice/channel", audio.AUTO, str))
+        channel = self.channel = audio.Channel(self._side())
         self.shared = self.computer is not None and self.computer.on
         if self.shared:
             self.recorder = self.shared_class(self._feed, self._failed.emit, self.computer.tap, channel=channel)
@@ -126,6 +128,23 @@ class Studio(QObject):
             self.recorder = self.recorder_class(self._feed, self._failed.emit, channel=channel)
         self.recorder.whole = self._whole
         self.recorder.start()
+
+    def _side(self) -> str:
+        return app_settings().value("practice/channel", audio.AUTO, str) if self.dry is None else (audio.LEFT, audio.RIGHT)[self.dry]
+
+    def set_dry(self, side):
+        """The pedal records the guitar without effects on this side now (0, 1), or as its settings say (None)."""
+        if side is None and self.dry is None:
+            return
+        self.dry, before = side, self.dry
+        if self.channel is not None:
+            self.channel.choice = self._side()
+        if self.computer is None:
+            return
+        if before is None:
+            self._sides = self.computer.recording
+        self.computer.set_recording(self._sides if side is None else                            # only the other side is played on this computer
+                                    {n: protocol.DRY if i == side else protocol.EFFECT for i, n in enumerate(("usb_left", "usb_right"))})
 
     def _whole(self, block):
         for _, w in list(self.wholes):
@@ -223,6 +242,8 @@ class Studio(QObject):
 
     def close(self):
         self.stop_playing()
+        if self.ear is not None:
+            self.ear.release(wait=2)
         self.owners.clear()
         self.taps.clear()
         self.wholes.clear()

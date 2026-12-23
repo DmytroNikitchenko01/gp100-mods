@@ -200,6 +200,8 @@ class EditorWorker(QObject):
         if os.environ.get("GP100_EDITOR_DEBUG"):
             print(f"[editor] connected in {time.monotonic() - t0:.2f} s, protocol {hello['protocol']}", flush=True)
         try:
+            from .dry_guitar import give_back
+            give_back(self.client)
             hello["settings"] = self.client.settings()          # which sides are recorded dry: ComputerSound wants to know
         except Exception:                                      # noqa: BLE001 - old firmware; nothing else needs it
             pass

@@ -512,5 +512,8 @@
  "the held sound": "запомненный звук",
  "Against {name}: {what}.": "По сравнению с «{name}»: {what}.",
  "the same": "так же",
- "{name} {n} dB": "{name} {n} дБ"
+ "{name} {n} dB": "{name} {n} дБ",
+ "Asking the pedal for the dry guitar…": "Беру с педали чистый звук гитары…",
+ "You played everything {n} semitones higher than written; that was not counted as a mistake.": "Всё сыграно на {n} полутон выше, чем написано. Ошибкой это не считается.|Всё сыграно на {n} полутона выше, чем написано. Ошибкой это не считается.|Всё сыграно на {n} полутонов выше, чем написано. Ошибкой это не считается.",
+ "You played everything {n} semitones lower than written; that was not counted as a mistake.": "Всё сыграно на {n} полутон ниже, чем написано. Ошибкой это не считается.|Всё сыграно на {n} полутона ниже, чем написано. Ошибкой это не считается.|Всё сыграно на {n} полутонов ниже, чем написано. Ошибкой это не считается."
 }
