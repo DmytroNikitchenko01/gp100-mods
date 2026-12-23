@@ -26,6 +26,7 @@ from .look import app_icon, help_button, nav_icon, update_icon
 from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
 from .volume import VolumePanel
+from .whats_new import WhatsNew, news_waiting
 from .studio import TAB_FILES, Studio
 from .update_page import UpdatePage
 from .widgets import Card, app_settings, label
@@ -210,9 +211,11 @@ class MainWindow(QMainWindow):
         self.update_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(update_check.RELEASES_URL)))
         self.update_link.hide()
         sv.addWidget(self.update_link)
-        version = label(tr("Version {version}", version=__version__), role="small")
-        version.setIndent(12)
-        sv.addWidget(version)
+        self.version_btn = QPushButton(f"v{__version__}  ·  " + tr("What's new"))
+        self.version_btn.setProperty("link", True)
+        self.version_btn.setCursor(Qt.PointingHandCursor)
+        self.version_btn.clicked.connect(self.show_whats_new)
+        sv.addWidget(self.version_btn, 0, Qt.AlignLeft)
         return side
 
     def _firmware_bar(self) -> QWidget:
@@ -298,6 +301,9 @@ class MainWindow(QMainWindow):
         if tag:
             self.update_link.setText(" " + tr("{version} available", version=tag))
             self.update_link.show()
+
+    def show_whats_new(self):
+        WhatsNew(self).exec()
 
     def _pedal_busy(self, busy: bool):
         """While the pedal is being written nothing else may talk to it, and the Editor would explain its state wrongly."""
@@ -484,12 +490,15 @@ def run(argv=None):
         splash = StartPicture()
         splash.show()
         app.processEvents()
+    news = not selftest and news_waiting(app_settings())         # asked before the window writes its own settings
     w = MainWindow()
     if not selftest:
         w.prepare(splash.say)
     w.show()
     if splash:
         splash.finish(w)
+    if news:
+        QTimer.singleShot(500, w.show_whats_new)
     if selftest:                                       # used by the packaging CI: window builds, encoder imports, exit 0
         import imageio_ffmpeg
         imageio_ffmpeg.get_ffmpeg_exe()
