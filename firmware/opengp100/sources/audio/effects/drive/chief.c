@@ -90,18 +90,16 @@ static chief_coefficients_t pre_clip_coefficients(float gain)
 static float clipped_sample(gp100_chief_t *effect, float input)
 {
     float samples[4];
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float output = 0.0f;
     size_t index;
     for (index = 0u; index < 4u; ++index)
         samples[index] = chief_nonlinearity(effect->previous_clip_input +
-                                            step * (float)index);
-    memmove(&effect->oversample_history[4], effect->oversample_history,
-            36u * sizeof(float));
-    for (index = 0u; index < 4u; ++index)
-        effect->oversample_history[index] = samples[3u - index];
+                                            step * (float)(index + 1u));
+    const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
+    #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)
-        output += reconstruction_fir[index] * effect->oversample_history[index];
+        output += reconstruction_fir[index] * window[index];
     effect->previous_clip_input = input;
     return output;
 }
@@ -209,9 +207,14 @@ bool gp100_chief_process(gp100_chief_t *effect, uint8_t gain,
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
         return false;
     set_targets(effect, gain, volume, bass, middle, treble);
+    /* The tone stack is ~100 flops: redo it only when Bass, Middle or Treble moved. */
+    float tone_bass = effect->control[CHIEF_BASS];
+    float tone_middle = effect->control[CHIEF_MIDDLE];
+    float tone_treble = effect->control[CHIEF_TREBLE];
+    chief_coefficients_t tone =
+        tone_coefficients(tone_bass, tone_middle, tone_treble);
     for (frame = 0u; frame < frames; ++frame) {
         size_t control;
-        chief_coefficients_t tone;
         float output;
         for (control = 0u; control < 5u; ++control)
             effect->control[control] = glide(effect->control[control],
@@ -224,9 +227,14 @@ bool gp100_chief_process(gp100_chief_t *effect, uint8_t gain,
                         pre_clip_coefficients(effect->control[CHIEF_GAIN]),
                         output);
         output = clipped_sample(effect, output);
-        tone = tone_coefficients(effect->control[CHIEF_BASS],
-                                 effect->control[CHIEF_MIDDLE],
-                                 effect->control[CHIEF_TREBLE]);
+        if (effect->control[CHIEF_BASS] != tone_bass ||
+            effect->control[CHIEF_MIDDLE] != tone_middle ||
+            effect->control[CHIEF_TREBLE] != tone_treble) {
+            tone_bass = effect->control[CHIEF_BASS];
+            tone_middle = effect->control[CHIEF_MIDDLE];
+            tone_treble = effect->control[CHIEF_TREBLE];
+            tone = tone_coefficients(tone_bass, tone_middle, tone_treble);
+        }
         output = third_order(&effect->tone_filter, tone, output);
         output = effect->output_x1 * 0.8894f + effect->output_y1 * 0.1106f;
         effect->output_x1 = effect->tone_filter.y1;

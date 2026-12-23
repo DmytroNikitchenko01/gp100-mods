@@ -138,21 +138,21 @@ static bass_distortion_coefficients_t tone_coefficients(float bass,
         4u};
 }
 
-static float reconstruct(float history[40], const float samples[4])
+static float reconstruct(gp100_fir40_ring_t *ring, const float samples[4])
 {
     float output = 0.0f;
     size_t i;
-    memmove(&history[4], history, 36u * sizeof(float));
-    for (i = 0u; i < 4u; ++i) history[i] = samples[3u - i];
+    const float *history = gp100_fir40_push_four(ring, samples);
+    #pragma GCC unroll 40
     for (i = 0u; i < 40u; ++i) output += history[i] * reconstruction_fir[i];
     return output;
 }
 
 static void interpolate(float previous, float input, float samples[4])
 {
-    float step = (input - previous) / 3.0f;
+    float step = (input - previous) * 0.25f;
     size_t i;
-    for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)i;
+    for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)(i + 1u);
 }
 
 static float hard_clip_stage(gp100_bass_distortion_t *effect,
@@ -164,7 +164,7 @@ static float hard_clip_stage(gp100_bass_distortion_t *effect,
     for (i = 0u; i < 4u; ++i)
         samples[i] = fmaxf(-4.0f, fminf(4.0f, samples[i]));
     effect->previous_stage_input[0] = input;
-    return reconstruct(effect->oversample_history[0], samples);
+    return reconstruct(&effect->oversample_history[0], samples);
 }
 
 static float rational_shape(float input)
@@ -185,8 +185,11 @@ static float rational_stage(gp100_bass_distortion_t *effect,
     interpolate(effect->previous_stage_input[1], input, samples);
     for (i = 0u; i < 4u; ++i) samples[i] = rational_shape(samples[i]);
     effect->previous_stage_input[1] = input;
-    return reconstruct(effect->oversample_history[1], samples);
+    return reconstruct(&effect->oversample_history[1], samples);
 }
+
+/* Bass: a full turn in 28 ms (Treble keeps its 0.0001 a sample, 227 ms). */
+#define BASS_DISTORTION_BASS_STEP 0.0008f
 
 static float glide(float current, float target, float step)
 {
@@ -219,9 +222,12 @@ bool gp100_bass_distortion_process(
     static const bass_distortion_coefficients_t post_clip = {
         {14.3645897f, -1.37005794f, -12.9339199f},
         {1.0f, -1.37005794f, 0.430668414f}, 2u};
+    /* The factory third-order filter has a pole at z = -1, cancelled by a zero at -1: in float the cancellation
+     * is inexact and leaves an undamped oscillation at Nyquist. Both factors of (1 + z^-1) are divided out: the
+     * same response in exact arithmetic, one order less. */
     static const bass_distortion_coefficients_t reconstruction = {
-        {0.129373103f, -0.123409197f, -0.128966600f, 0.123815700f},
-        {1.0f, -0.885922074f, -0.998733580f, 0.887188494f}, 3u};
+        {0.129373103f, -0.252782285f, 0.123815700f},
+        {1.0f, -1.88592207f, 0.887188494f}, 2u};
     float gain_target, bass_target;
     size_t n;
     if (effect == NULL || !effect->configured || gain > 99u || blend > 99u ||
@@ -234,22 +240,27 @@ bool gp100_bass_distortion_process(
     effect->treble_target = factory_mix_tone[treble];
     effect->blend = glide(effect->blend, effect->blend_target, 0.005f);
     effect->volume = glide(effect->volume, effect->volume_target, 0.005f);
-    if (!enabled || frames == 0u) return true;
+    if (!enabled) {
+        /* Off: Bass and Treble sit at their targets, so switching on does not fade them in. */
+        effect->bass = bass_target;
+        effect->treble = effect->treble_target;
+        return true;
+    }
+    if (frames == 0u) return true;
 
-    /* Gain and Bass latch at the start of the block. Only the smoothed
-     * Treble control can change the tone filter within a block. */
+    /* Gain latches at the start of the block. Bass glides 0.0008 a sample and Treble 0.0001, and the tone
+     * filter is redone only while one of them moves. */
     const bass_distortion_coefficients_t dry_c = input_coefficients(0u, gain_target);
     const bass_distortion_coefficients_t wet_c = input_coefficients(1u, gain_target);
     bass_distortion_coefficients_t tone_c =
-        tone_coefficients(bass_target, effect->treble);
+        tone_coefficients(effect->bass, effect->treble);
     effect->gain = gain_target;
-    effect->bass = bass_target;
     for (n = 0u; n < frames; ++n) {
         float dry, wet, output;
-        const float next_treble = glide(effect->treble, effect->treble_target, 0.0001f);
-        if (next_treble != effect->treble) {
-            effect->treble = next_treble;
-            tone_c = tone_coefficients(bass_target, next_treble);
+        if (effect->bass != bass_target || effect->treble != effect->treble_target) {
+            effect->bass = glide(effect->bass, bass_target, BASS_DISTORTION_BASS_STEP);
+            effect->treble = glide(effect->treble, effect->treble_target, 0.0001f);
+            tone_c = tone_coefficients(effect->bass, effect->treble);
         }
         dry = filter(&effect->input_filter[0], dry_c, audio[n * 2u]);
         wet = filter(&effect->input_filter[1], wet_c, audio[n * 2u]);

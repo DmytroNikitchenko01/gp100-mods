@@ -28,5 +28,24 @@ int main(void)
         gp100_bass_distortion_reset(&effect, 100u, 0u, 0u, 0u, 0u) ||
         gp100_bass_distortion_process(
             &effect, 0u, 0u, 0u, 0u, 100u, NULL, 0u, true)) return 5;
+    /* After an impulse the output must die away. The factory reconstruction filter's pole at z = -1 kept an
+     * undamped oscillation at Nyquist alive (about 1e-8) for as long as the effect ran. */
+    {
+        float block[128] = {0.5f, 0.5f};
+        float peak = 0.0f;
+        size_t b, frame;
+        if (!gp100_bass_distortion_reset(&effect, 50u, 50u, 50u, 50u, 50u))
+            return 6;
+        for (b = 0u; b < 1378u; ++b) {          /* 2 s of 64-frame blocks */
+            if (!gp100_bass_distortion_process(&effect, 50u, 50u, 50u, 50u,
+                                               50u, block, 64u, true))
+                return 6;
+            for (frame = 0u; frame < 64u; ++frame) {
+                if (b == 1377u) peak = fmaxf(peak, fabsf(block[frame * 2u]));
+                block[frame * 2u] = block[frame * 2u + 1u] = 0.0f;
+            }
+        }
+        if (!(peak < 1e-15f)) return 7;
+    }
     return 0;
 }
