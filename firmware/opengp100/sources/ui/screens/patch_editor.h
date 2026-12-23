@@ -39,6 +39,7 @@ typedef struct gp100_patch_editor {
     /* Live preview. The picker works on the real preset (so the effect is audible) and keeps the
      * preset from before it opened in `backup`; EXIT puts it back, PARA keeps the chosen effect. */
     bool live_preview;            /* set by the application from the feature flag */
+    bool from_looper;             /* opened by "Edit tone": EXIT goes back to the Looper */
     bool preview_pending;         /* the highlighted effect is not applied yet (debounce) */
     bool preview_applied;         /* the preset currently differs from `backup` because of the preview */
     bool preview_muted;           /* Quick 3 in the effect list switched the preview off for this picker */

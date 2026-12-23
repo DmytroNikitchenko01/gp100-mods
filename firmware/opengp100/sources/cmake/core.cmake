@@ -125,7 +125,6 @@ add_library(gp100_core STATIC
     audio/effects/drive/green_overdrive.c
     audio/effects/drive/la_charger.c
     audio/effects/drive/lazaro.c
-    ui/screens/language_screen.c
     looper/looper_engine.c
     ui/screens/looper_screen.c
     ui/screens/loop_drums_menu.c

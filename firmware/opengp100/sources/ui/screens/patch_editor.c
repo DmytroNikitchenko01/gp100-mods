@@ -897,6 +897,7 @@ bool gp100_patch_editor_render(
                 screen.hint = "[HOLD PARA] signal chain";
             } else {
                 screen.hint = screen.page_count > 1u ? "[PARA] page  [EDIT] effect"
+                                                     : editor->from_looper ? "[EDIT] effect  [EXIT] loop"
                                                      : "[EDIT] effect  [EXIT] play";
             }
         }

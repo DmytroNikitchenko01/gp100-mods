@@ -153,8 +153,9 @@ bool gp100_looper_screen_adjust(
                    settings, GP100_SETTINGS_LOOP_PLAYBACK_VOLUME,
                    playback_level);
     case GP100_LOOPER_SCREEN_PRESET:
-        *logical_preset_index = gp100_midi_step_preset(
-            *logical_preset_index, increase ? 1 : -1);
+        /* Only the user presets load: wrap over them, like PARA on Play. */
+        *logical_preset_index = (uint16_t)((*logical_preset_index % GP100_PRESETS_PER_BANK +
+            (increase ? 1u : GP100_PRESETS_PER_BANK - 1u)) % GP100_PRESETS_PER_BANK);
         return true;
     default:
         return false;
@@ -441,7 +442,8 @@ gp100_looper_event_result_t gp100_looper_screen_handle_event(
     if (decoded.control == GP100_BUTTON_SAVE &&
         decoded.action == GP100_BUTTON_RELEASE) {
         target = GP100_UI_MODE_SAVE;
-    } else if (decoded.control == GP100_BUTTON_GLOBAL) {
+    } else if (decoded.control == GP100_BUTTON_GLOBAL &&
+               decoded.action == GP100_BUTTON_RELEASE) {   /* not on press: a hold opens the guide */
         target = GP100_UI_MODE_GLOBAL;
     } else if (decoded.control == GP100_BUTTON_EXIT) {
         target = GP100_UI_MODE_PLAY;

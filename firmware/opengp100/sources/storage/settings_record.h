@@ -11,6 +11,9 @@
 extern "C" {
 #endif
 
+/* Language identifiers the stored setting and the SysEx message accept (there is no language menu). */
+#define GP100_LANGUAGE_COUNT 9u
+
 #define GP100_SETTINGS_FLASH_BASE UINT32_C(0x007f0000)
 #define GP100_SETTINGS_FLASH_BYTES 0x9000u
 #define GP100_SETTINGS_SECTOR_COUNT 9u

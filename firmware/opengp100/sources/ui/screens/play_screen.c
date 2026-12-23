@@ -1003,8 +1003,8 @@ static bool draw_overlay(gp100_display_canvas_t *canvas, const gp100_play_screen
 
 /* Shown after PARA was turned with unsaved edits. A tall box over the middle and the knobs (the knobs are drawn first,
  * the box is drawn last) so it can also say where the warning is turned off. */
-static bool draw_unsaved_warning(gp100_display_canvas_t *canvas,
-                                 const gp100_play_screen_theme_t *theme)
+bool gp100_play_screen_draw_unsaved_warning(gp100_display_canvas_t *canvas,
+                                            const gp100_play_screen_theme_t *theme)
 {
     enum { kTop = 32, kHeight = 76, kTitleY = kTop + 5, kLineY = kTop + 20, kLineStep = 12, kHintY = kTop + 50 };
     draw_framed_box(canvas, theme, GP100_UI_DANGER, kTop, kHeight);
@@ -1212,5 +1212,5 @@ bool gp100_play_screen_render(
         return false;
     }
     /* The unsaved-changes box covers the controls, so it is drawn after them (never together with the lock notice). */
-    return snapshot->lock_notice || snapshot->usb_notice || snapshot->tap_mode || !snapshot->unsaved_warning || draw_unsaved_warning(canvas, theme);
+    return snapshot->lock_notice || snapshot->usb_notice || snapshot->tap_mode || !snapshot->unsaved_warning || gp100_play_screen_draw_unsaved_warning(canvas, theme);
 }

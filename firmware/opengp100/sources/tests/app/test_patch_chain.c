@@ -714,6 +714,160 @@ static void test_performance_is_not_unsaved(void)
     assert(runtime->ui.unsaved_warning && runtime->ui.logical_preset == 0u);
 }
 
+static bool load_any(void *context, uint16_t index, gp100_preset_record_t *preset)
+{
+    const patch_fixture_t *fixture = context;
+    if (index >= GP100_PRESETS_PER_BANK) {
+        return false;
+    }
+    *preset = fixture->slots[index % 2u];
+    return true;
+}
+
+static void press_any(patch_fixture_t *fixture, uint32_t code)
+{
+    const gp100_event_t event = {.code = code};
+    assert(gp100_firmware_runtime_handle_event(
+        &fixture->runtime, &event, load_any, fixture, &fixture->event));
+}
+
+static void tap(patch_fixture_t *fixture, uint8_t control)
+{
+    press_any(fixture, gp100_button_event_code(control, GP100_BUTTON_PRESS));
+    press_any(fixture, gp100_button_event_code(control, GP100_BUTTON_RELEASE));
+}
+
+static void turn(patch_fixture_t *fixture, uint8_t control, bool forward, uint8_t amount)
+{
+    press_any(fixture, gp100_encoder_event_code(control, forward, amount));
+}
+
+/* Looper PARA wrap and warning, Save's short EDIT, the Global menu, help over an open picker, "Edit tone". */
+static void test_menu_navigation(void)
+{
+    static int32_t looper_storage[128];
+    patch_fixture_t fixture = {0};
+    gp100_settings_record_t settings;
+    empty_patch(&fixture.slots[0]);
+    empty_patch(&fixture.slots[1]);
+    assert(gp100_patch_insert(&fixture.slots[0], 0u, GP100_EFFECT_PRE_FX, 0u) == GP100_PATCH_OK);
+    assert(gp100_make_development_settings(&settings));
+    assert(gp100_firmware_runtime_init(&fixture.runtime, 0u, &fixture.slots[0], &settings,
+                                       looper_storage, 128u, 0u, 239u));
+    gp100_firmware_runtime_t *runtime = &fixture.runtime;
+    runtime->clock_ms = 1000u;
+
+    /* Save: a short EDIT press keeps the screen and the typed name. */
+    tap(&fixture, GP100_BUTTON_SAVE);
+    assert(runtime->ui.mode == GP100_UI_MODE_SAVE);
+    turn(&fixture, GP100_ENCODER_QUICK_1, true, 1u);
+    char typed[sizeof(runtime->ui.save.name)];
+    memcpy(typed, runtime->ui.save.name, sizeof(typed));
+    tap(&fixture, GP100_BUTTON_EDIT);
+    assert(runtime->ui.mode == GP100_UI_MODE_SAVE && memcmp(typed, runtime->ui.save.name, sizeof(typed)) == 0);
+    tap(&fixture, GP100_BUTTON_EXIT);
+
+    /* Global menu: wraps, GLOBAL closes it, it opens where it was left. */
+    press_any(&fixture, gp100_button_event_code(GP100_BUTTON_GLOBAL, GP100_BUTTON_RELEASE));
+    assert(runtime->ui.mode == GP100_UI_MODE_GLOBAL && runtime->ui.global.menu_item == GP100_GLOBAL_IO);
+    turn(&fixture, GP100_ENCODER_PARA, false, 1u);
+    assert(runtime->ui.global.menu_item == GP100_GLOBAL_ABOUT);
+    tap(&fixture, GP100_BUTTON_GLOBAL);
+    assert(runtime->ui.mode == GP100_UI_MODE_PLAY);
+    tap(&fixture, GP100_BUTTON_GLOBAL);
+    assert(runtime->ui.mode == GP100_UI_MODE_GLOBAL && runtime->ui.global.menu_item == GP100_GLOBAL_ABOUT);
+
+    /* A fast turn of the global BPM knob takes bigger steps. */
+    runtime->ui.global.menu_item = GP100_GLOBAL_TEMPO_SOURCE;
+    turn(&fixture, GP100_ENCODER_QUICK_1, true, 1u);
+    int16_t bpm = 0, faster = 0;
+    assert(gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_GLOBAL_BPM, &bpm));
+    turn(&fixture, GP100_ENCODER_QUICK_2, true, 8u);
+    assert(gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_GLOBAL_BPM, &faster) && faster == bpm + 8);
+    turn(&fixture, GP100_ENCODER_QUICK_1, false, 1u);
+    tap(&fixture, GP100_BUTTON_EXIT);
+
+    /* The Drum screen's BPM knob too, with the patch's tempo and with the drums' own. */
+    for (int16_t from_patch = 0; from_patch < 2; ++from_patch) {
+        assert(gp100_settings_set_i16(&runtime->settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, from_patch));
+        gp100_settings_update_crc(&runtime->settings);
+        assert(gp100_ui_runtime_set_mode(&runtime->ui, GP100_UI_MODE_DRUM, &runtime->preset, &runtime->settings));
+        int16_t own = 0;
+        assert(gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_TEMPO, &own));
+        const int before = from_patch ? (int)gp100_preset_tempo_bpm(&runtime->preset) : own;
+        turn(&fixture, GP100_DRUM_CONTROL_TEMPO, true, 8u);
+        assert(gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_TEMPO, &own));
+        assert((from_patch ? (int)gp100_preset_tempo_bpm(&runtime->preset) : own) == before + 8);
+        tap(&fixture, GP100_BUTTON_EXIT);
+    }
+    runtime->preset_modified = false;
+
+    /* Help over the effect list: GLOBAL hold opens it, EXIT or GLOBAL returns to the same list. */
+    tap(&fixture, GP100_BUTTON_EDIT);
+    tap(&fixture, GP100_BUTTON_EDIT);
+    assert(runtime->ui.patch_editor.picker == GP100_PATCH_PICK_EFFECT);
+    turn(&fixture, GP100_ENCODER_PARA, true, 1u);
+    press_any(&fixture, GP100_UI_TICK_EVENT_CODE);
+    const uint8_t choice = runtime->ui.patch_editor.choice;
+    const gp100_preset_record_t edited = runtime->preset;
+    for (int by_global = 0; by_global < 2; ++by_global) {
+        press_any(&fixture, gp100_button_event_code(GP100_BUTTON_GLOBAL, GP100_BUTTON_PRESS));
+        press_any(&fixture, gp100_button_event_code(GP100_BUTTON_GLOBAL, GP100_BUTTON_HOLD));
+        press_any(&fixture, gp100_button_event_code(GP100_BUTTON_GLOBAL, GP100_BUTTON_RELEASE));
+        assert(runtime->ui.mode == GP100_UI_MODE_GLOBAL && runtime->ui.global.view == GP100_GLOBAL_VIEW_GUIDE);
+        tap(&fixture, by_global ? GP100_BUTTON_GLOBAL : GP100_BUTTON_EXIT);
+        assert(runtime->ui.mode == GP100_UI_MODE_EDIT);
+        assert(runtime->ui.patch_editor.picker == GP100_PATCH_PICK_EFFECT && runtime->ui.patch_editor.choice == choice);
+        assert(memcmp(&edited, &runtime->preset, sizeof(edited)) == 0);
+    }
+    assert(runtime->ui.global.menu_item == GP100_GLOBAL_TEMPO_SOURCE);   /* help did not move the menu */
+    tap(&fixture, GP100_BUTTON_PARA);
+    assert(runtime->preset_modified);
+    tap(&fixture, GP100_BUTTON_EXIT);
+    assert(runtime->ui.mode == GP100_UI_MODE_PLAY);
+
+    /* Looper: PARA with unsaved edits warns first, and wraps at both ends. */
+    assert(gp100_ui_runtime_set_mode(&runtime->ui, GP100_UI_MODE_LOOPER, &runtime->preset, &runtime->settings));
+    runtime->clock_ms = 2000u;
+    turn(&fixture, GP100_ENCODER_PARA, false, 1u);
+    assert(runtime->ui.unsaved_warning && runtime->ui.logical_preset == 0u);
+    runtime->clock_ms = 3000u;
+    turn(&fixture, GP100_ENCODER_PARA, false, 1u);
+    assert(!runtime->ui.unsaved_warning && runtime->ui.logical_preset == GP100_PRESETS_PER_BANK - 1u);
+    turn(&fixture, GP100_ENCODER_PARA, true, 1u);
+    assert(runtime->ui.logical_preset == 0u);
+
+    /* Looper: holding GLOBAL opens the guide and comes back; a short press opens the Global menu. */
+    press_any(&fixture, gp100_button_event_code(GP100_BUTTON_GLOBAL, GP100_BUTTON_PRESS));
+    assert(runtime->ui.mode == GP100_UI_MODE_LOOPER);
+    press_any(&fixture, gp100_button_event_code(GP100_BUTTON_GLOBAL, GP100_BUTTON_HOLD));
+    press_any(&fixture, gp100_button_event_code(GP100_BUTTON_GLOBAL, GP100_BUTTON_RELEASE));
+    assert(runtime->ui.mode == GP100_UI_MODE_GLOBAL && runtime->ui.global.view == GP100_GLOBAL_VIEW_GUIDE);
+    assert(runtime->ui.global.guide_page == gp100_guide_page_for_mode(GP100_UI_MODE_LOOPER, false));
+    tap(&fixture, GP100_BUTTON_EXIT);
+    assert(runtime->ui.mode == GP100_UI_MODE_LOOPER);
+    tap(&fixture, GP100_BUTTON_GLOBAL);
+    assert(runtime->ui.mode == GP100_UI_MODE_GLOBAL && runtime->ui.global.view == GP100_GLOBAL_VIEW_MENU);
+    tap(&fixture, GP100_BUTTON_GLOBAL);
+    assert(gp100_ui_runtime_set_mode(&runtime->ui, GP100_UI_MODE_LOOPER, &runtime->preset, &runtime->settings));
+
+    /* Looper > EDIT menu > Edit tone: EXIT goes back, also after a footswitch preset change. */
+    tap(&fixture, GP100_BUTTON_EDIT);
+    assert(runtime->ui.loop_drums_menu.open);
+    turn(&fixture, GP100_ENCODER_PARA, true, 1u);
+    runtime->ui.loop_drums_menu.selected = GP100_LOOP_DRUMS_ROW_EDIT_TONE;
+    tap(&fixture, GP100_BUTTON_PARA);
+    assert(runtime->ui.mode == GP100_UI_MODE_EDIT);
+    tap(&fixture, GP100_BUTTON_FOOTSWITCH_PLUS);
+    tap(&fixture, GP100_BUTTON_EXIT);
+    assert(runtime->ui.mode == GP100_UI_MODE_LOOPER && !runtime->ui.looper_pair_release_guard);
+    press_any(&fixture, gp100_button_event_code(GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE));
+    assert(runtime->ui.mode == GP100_UI_MODE_PLAY);
+    tap(&fixture, GP100_BUTTON_EDIT);
+    tap(&fixture, GP100_BUTTON_EXIT);
+    assert(runtime->ui.mode == GP100_UI_MODE_PLAY);   /* a normal visit to Edit still leaves to Play */
+}
+
 static void test_stomp_thumbnails(void)
 {
     static uint16_t pixels[160u * 128u];
@@ -1404,21 +1558,23 @@ static void test_guide_and_help(void)
     button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT);
 
-    /* Help from an open picker reverts the preview first (the picker opens from the EDIT menu: Insert). */
+    /* Help from an open picker keeps the preview, and EXIT returns to the list (opened from the EDIT menu: Insert). */
     button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->ui.patch_editor.picker == GP100_PATCH_PICK_EFFECT);
     knob(&fixture, GP100_ENCODER_PARA, true);
     tick(&fixture);
-    assert(memcmp(&runtime->preset, &original, sizeof(original)) != 0);
+    const gp100_preset_record_t previewed = runtime->preset;
+    assert(memcmp(&previewed, &original, sizeof(original)) != 0);
     button(&fixture, GP100_BUTTON_GLOBAL, GP100_BUTTON_HOLD);
     assert(runtime->ui.mode == GP100_UI_MODE_GLOBAL &&
            runtime->ui.global.guide_page == gp100_guide_page_for_mode(GP100_UI_MODE_CONSTRUCT, true));
-    assert(memcmp(&runtime->preset, &original, sizeof(original)) == 0 && !runtime->preset_modified);
+    assert(memcmp(&runtime->preset, &previewed, sizeof(previewed)) == 0);
     button(&fixture, GP100_BUTTON_GLOBAL, GP100_BUTTON_RELEASE);
     button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT &&
-           runtime->ui.patch_editor.picker == GP100_PATCH_PICK_NONE);
+           runtime->ui.patch_editor.picker == GP100_PATCH_PICK_EFFECT);
+    assert(memcmp(&runtime->preset, &previewed, sizeof(previewed)) == 0);
     for (size_t page = 0u; page < GP100_GUIDE_PAGE_COUNT; ++page) {
         assert(gp100_guide_page_title(page) != NULL && gp100_guide_page_line(page, 0u) != NULL);
     }
@@ -1986,6 +2142,7 @@ int main(void)
     test_picker_navigation();
     test_hold_edit_menu_and_undo();
     test_guide_and_help();
+    test_menu_navigation();
     test_mode_chips();
     test_picker_knobs();
     test_knob_columns();

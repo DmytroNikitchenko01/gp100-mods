@@ -70,9 +70,12 @@ bool gp100_ui_runtime_set_mode(
         runtime->looper_pair_release_guard = true;
         runtime->looper_clear_feedback = false;
         break;
-    case GP100_UI_MODE_GLOBAL:
+    case GP100_UI_MODE_GLOBAL: {
+        const gp100_global_menu_item_t remembered = runtime->global.menu_item;
         gp100_global_controller_init(&runtime->global);
+        runtime->global.menu_item = remembered;   /* open where it was left */
         break;
+    }
     case GP100_UI_MODE_SAVE:
         if (!gp100_save_screen_init(
                 &runtime->save, runtime->logical_preset, preset)) {
@@ -195,16 +198,11 @@ bool gp100_ui_runtime_handle_event(
         const bool editor_mode = context == GP100_UI_MODE_EDIT || context == GP100_UI_MODE_CONSTRUCT;
         const bool picker_open = editor_mode &&
                                  runtime->patch_editor.picker == GP100_PATCH_PICK_EFFECT;
-        const bool reverted = editor_mode && gp100_patch_is_native(preset) &&
-                              gp100_patch_editor_cancel(&runtime->patch_editor, preset);
 
         if (!enter_mode(runtime, GP100_UI_MODE_GLOBAL, preset, settings, &next_updates)) {
             return false;
         }
         gp100_global_controller_open_guide(&runtime->global, context, picker_open);
-        if (reverted) {
-            next_updates |= GP100_UI_UPDATE_PRESET;
-        }
         *updates = next_updates;
         return true;
     }
@@ -360,9 +358,12 @@ bool gp100_ui_runtime_handle_event(
         if (result == GP100_GLOBAL_EVENT_PRESET_ORDER_COMMIT)
             next_updates |= GP100_UI_UPDATE_PRESET_ORDER_COMMIT;
         if (runtime->global.guide_return_pending) {
-            /* The guide was opened by holding GLOBAL: EXIT goes back to that screen. */
+            /* The guide was opened by holding GLOBAL: go back to that screen as it was left (no re-init, so an
+             * open effect list or menu is still there). */
             next_mode = runtime->global.guide_return;
             runtime->global.guide_return_pending = false;
+            runtime->mode = next_mode;
+            next_updates |= GP100_UI_UPDATE_MODE;
         }
         if (result != GP100_GLOBAL_EVENT_UNHANDLED)
             next_updates |= GP100_UI_UPDATE_REDRAW;
@@ -401,9 +402,28 @@ bool gp100_ui_runtime_handle_event(
     default:
         return false;
     }
+    /* "Edit tone" from the Looper's menu (also via its Drum screen): EXIT goes back to the Looper. */
+    if (next_mode == GP100_UI_MODE_EDIT && (from == GP100_UI_MODE_LOOPER ||
+        (from == GP100_UI_MODE_DRUM && runtime->drum_from_looper))) {
+        runtime->patch_editor.from_looper = true;
+    }
+    if (from == GP100_UI_MODE_EDIT && next_mode == GP100_UI_MODE_PLAY && runtime->patch_editor.from_looper &&
+        gp100_decode_ui_control_event(event, &control) && control.kind == GP100_UI_CONTROL_BUTTON &&
+        control.control == GP100_BUTTON_EXIT) {
+        next_mode = GP100_UI_MODE_LOOPER;
+    }
+    if (next_mode == GP100_UI_MODE_PLAY || next_mode == GP100_UI_MODE_LOOPER ||
+        next_mode == GP100_UI_MODE_DRUM || next_mode == GP100_UI_MODE_TUNER) {
+        runtime->patch_editor.from_looper = false;
+    }
     if (!enter_mode(
             runtime, next_mode, preset, settings, &next_updates)) {
         return false;
+    }
+    /* Only the release of the two-footswitch hold that opened the Looper is ignored. */
+    if (runtime->mode == GP100_UI_MODE_LOOPER && from != GP100_UI_MODE_LOOPER &&
+        gp100_decode_ui_control_event(event, &control) && control.kind != GP100_UI_CONTROL_FOOTSWITCH_PAIR) {
+        runtime->looper_pair_release_guard = false;
     }
     if (edit_held && from == GP100_UI_MODE_EDIT && runtime->mode == GP100_UI_MODE_CONSTRUCT) {
         gp100_patch_editor_open_menu(&runtime->patch_editor);

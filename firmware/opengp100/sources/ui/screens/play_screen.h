@@ -196,6 +196,10 @@ bool gp100_play_screen_default_theme(
     const gp100_bitmap_font_t *regular_font,
     const gp100_bitmap_font_t *small_font);
 
+/* The box asking to turn PARA again; also shown over the Looper screen. */
+bool gp100_play_screen_draw_unsaved_warning(gp100_display_canvas_t *canvas,
+                                            const gp100_play_screen_theme_t *theme);
+
 bool gp100_play_screen_render(
     gp100_display_canvas_t *canvas,
     const gp100_play_screen_snapshot_t *snapshot,

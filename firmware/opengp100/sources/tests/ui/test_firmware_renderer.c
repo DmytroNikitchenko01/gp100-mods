@@ -89,13 +89,6 @@ int main(void)
             &renderer, &canvas, &runtime, &context)) {
         return 12;
     }
-    runtime.ui.global.view = GP100_GLOBAL_VIEW_LANGUAGE;
-    memset(&runtime.ui.global.language, 0,
-           sizeof(runtime.ui.global.language));
-    if (!gp100_firmware_renderer_render(
-            &renderer, &canvas, &runtime, &context)) {
-        return 13;
-    }
     runtime.ui.global.view = GP100_GLOBAL_VIEW_FACTORY_RESET;
     gp100_factory_reset_init(&runtime.ui.global.factory_reset);
     if (!gp100_firmware_renderer_render(

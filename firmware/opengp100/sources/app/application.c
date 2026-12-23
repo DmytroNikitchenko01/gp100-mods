@@ -36,7 +36,6 @@
 #include "ui/firmware_renderer.h"
 #include "storage/genre_record.h"
 #include "ui/screens/edit_screen.h"
-#include "ui/screens/language_screen.h"
 #include "input/analog_control.h"
 #include "protocol/midi/midi_runtime.h"
 #include "protocol/midi/midi_stream.h"

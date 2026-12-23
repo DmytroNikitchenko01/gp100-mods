@@ -46,8 +46,12 @@ int main(void)
     }
     gp100_global_controller_init(&controller);
     if (gp100_global_controller_factory_page(&controller) != 1u ||
-        gp100_global_controller_move(&controller, false) !=
-            GP100_GLOBAL_NAVIGATION_UNCHANGED ||
+        gp100_global_controller_move(&controller, false) !=       /* wraps to About and back */
+            GP100_GLOBAL_NAVIGATION_UPDATED ||
+        controller.menu_item != GP100_GLOBAL_ABOUT ||
+        gp100_global_controller_move(&controller, true) !=
+            GP100_GLOBAL_NAVIGATION_UPDATED ||
+        controller.menu_item != GP100_GLOBAL_IO ||
         gp100_global_controller_move(&controller, true) !=
             GP100_GLOBAL_NAVIGATION_UPDATED ||
         gp100_global_controller_factory_page(&controller) != 2u) {
@@ -77,16 +81,7 @@ int main(void)
         controller.page_index != 1u) {
         return 1;
     }
-    controller.menu_item = GP100_GLOBAL_LANGUAGE;
     controller.page_index = 0u;
-    if (gp100_global_controller_activate(&controller) !=
-            GP100_GLOBAL_NAVIGATION_UPDATED ||
-        gp100_global_controller_factory_page(&controller) != 14u ||
-        gp100_global_controller_exit(&controller) !=
-            GP100_GLOBAL_NAVIGATION_UPDATED ||
-        controller.menu_item != GP100_GLOBAL_LANGUAGE) {
-        return 1;
-    }
     controller.menu_item = GP100_GLOBAL_FACTORY_RESET;
     if (gp100_global_controller_activate(&controller) !=
             GP100_GLOBAL_NAVIGATION_UPDATED ||
@@ -401,10 +396,19 @@ int main(void)
     controller.expression_item = GP100_EXPRESSION_VOLUME_RANGE;
     event.code = gp100_button_event_code(
         GP100_BUTTON_GLOBAL, GP100_BUTTON_RELEASE);
+    /* A release without a press here (the one that opened the menu) does nothing; press + release closes. */
+    if (gp100_global_controller_handle_event(
+            &controller, &settings, &event, &next_mode) !=
+            GP100_GLOBAL_EVENT_UNHANDLED) {
+        return 29;
+    }
+    event.code = gp100_button_event_code(GP100_BUTTON_GLOBAL, GP100_BUTTON_PRESS);
+    (void)gp100_global_controller_handle_event(&controller, &settings, &event, &next_mode);
+    event.code = gp100_button_event_code(GP100_BUTTON_GLOBAL, GP100_BUTTON_RELEASE);
     if (gp100_global_controller_handle_event(
             &controller, &settings, &event, &next_mode) !=
             GP100_GLOBAL_EVENT_MODE_CHANGED ||
-        next_mode != GP100_UI_MODE_GLOBAL ||
+        next_mode != GP100_UI_MODE_PLAY ||
         controller.view != GP100_GLOBAL_VIEW_EXPRESSION ||
         controller.menu_item != GP100_GLOBAL_EXPRESSION_SETTING ||
         controller.expression_item != GP100_EXPRESSION_VOLUME_RANGE) {
@@ -447,33 +451,6 @@ int main(void)
             &preset, &pedal_position) ||
         pedal_position != GP100_VOLUME_PEDAL_PRE) {
         return 16;
-    }
-    controller.view = GP100_GLOBAL_VIEW_LANGUAGE;
-    controller.menu_item = GP100_GLOBAL_LANGUAGE;
-    memset(&controller.language, 0, sizeof(controller.language));
-    event.code = gp100_encoder_event_code(
-        GP100_ENCODER_PARA, true, 2u);
-    if (gp100_global_controller_handle_event(
-            &controller, &settings, &event, &next_mode) !=
-            GP100_GLOBAL_EVENT_NAVIGATED ||
-        controller.language.selected_index != 2u) {
-        return 18;
-    }
-    event.code = gp100_button_event_code(
-        GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
-    if (gp100_global_controller_handle_event(
-            &controller, &settings, &event, &next_mode) !=
-            GP100_GLOBAL_EVENT_SETTINGS_CHANGED ||
-        !controller.language.committed ||
-        !gp100_settings_get_i16(
-            &settings, GP100_SETTINGS_LANGUAGE_INDEX,
-            &adjusted_value) || adjusted_value != 2 ||
-        gp100_global_controller_handle_event(
-            &controller, &settings, &event, &next_mode) !=
-            GP100_GLOBAL_EVENT_NAVIGATED ||
-        controller.view != GP100_GLOBAL_VIEW_MENU ||
-        controller.menu_item != GP100_GLOBAL_LANGUAGE) {
-        return 19;
     }
     controller.view = GP100_GLOBAL_VIEW_MENU;
     controller.menu_item = GP100_GLOBAL_FACTORY_RESET;
