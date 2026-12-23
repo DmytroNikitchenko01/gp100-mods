@@ -6,7 +6,7 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import drums as D, features, frmw, presets as P
+from . import drums as D, features, frmw, presets as P, screen_themes
 from .bootanim import format as F
 
 SLOT_BASE = 0x80000
@@ -92,7 +92,7 @@ def _seal(data: bytes, sections: list) -> bytes:
 
 
 def compose(section0: bytes, valeton, anim: F.Animation | None = None, patches=(), flags: int | None = None, fills=(), presets=(),
-            drums=None) -> bytes:
+            drums=None, theme: str | None = None) -> bytes:
     """OpenGP100 section 0 (as bundled) + the user's verified Valeton parts + switch patches + boot animation
     (None = built-in logo) -> a complete update file for the GP-100 app.
 
@@ -100,6 +100,7 @@ def compose(section0: bytes, valeton, anim: F.Animation | None = None, patches=(
     fills: Valeton-derived regions to restore from the user's verified official file (bundle.Fill); each result is checked
     against its SHA-256, so a wrong or damaged official file can never produce a firmware.
     flags: feature flags to store in the firmware (None = leave the block as bundled); needs a firmware that has the block.
+    theme: a screen theme (an id of screen_themes.THEMES); None or the default one = the firmware's own colors.
     presets: preset records (presets.Preset.record bytes, None = leave the slot empty), slot P01 first. They are stored after the
     boot animation (see docs/opengp100-port.md) and shown in a slot until something is saved there.
     drums: a drums.Kit (our own drum samples). Its sample bank is written over the firmware's drum-sample region, which is then no
@@ -136,6 +137,10 @@ def compose(section0: bytes, valeton, anim: F.Animation | None = None, patches=(
         if not features.supports(bytes(sec0)):
             raise ValueError("this firmware version has no feature switches")
         sec0[features.REL:features.REL + features.BLOCK_BYTES] = features.build_block(flags)
+    if theme is not None and theme != screen_themes.DEFAULT:
+        if not (features.supports(bytes(sec0)) and features.supports_screen_theme(bytes(sec0))):
+            raise ValueError("this firmware version has no screen themes")
+        sec0[features.REL + features.THEME_OFFSET:features.REL + features.BLOCK_BYTES] = screen_themes.block_for(theme)
     for p in patches:
         o, old, new = p["offset"], p["old"], p["new"]
         if o + len(old) > AREA_REL:
