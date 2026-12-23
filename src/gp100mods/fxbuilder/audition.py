@@ -174,7 +174,7 @@ def _pluck(freq: float, seconds: float, rng, decay=0.996, bright=0.5) -> np.ndar
     return out
 
 
-RIFF_BPM = 120.0          # the tempo synced blocks follow while the built-in riff plays (a WAV file you pick gets 120 too)
+RIFF_BPM = 95.5           # the tempo synced blocks follow while the built-in riff plays: 16 beats per loop (a WAV file you pick gets 120)
 GENERATED_RIFF_BPM = 112.0
 
 

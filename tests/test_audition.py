@@ -163,9 +163,9 @@ def test_wav_loading_float_files(tmp_path):
 def test_builtin_riff_is_the_recorded_file():
     r = A.builtin_riff()
     assert A.riff_path().exists() and A.riff_path().stat().st_size < 4_000_000      # it ships in the app: keep it small
-    assert r.dtype == np.float32 and 35 * 44100 < len(r) < 40 * 44100
+    assert r.dtype == np.float32 and abs(len(r) / A.RATE - 16 * 60 / A.RIFF_BPM) < 0.02      # exactly 16 beats, so it loops in time
     assert 0.2 < np.abs(r).max() <= 1.0 and np.isfinite(r).all()
-    assert abs(r[0]) < 0.01 and abs(r[-1]) < 0.01                                     # faded: the loop point does not click
+    assert abs(r[0]) < 0.01 and abs(r[-1]) < 0.01                                     # the loop point does not click
     assert A.builtin_riff() is r                                                      # read once
 
 
