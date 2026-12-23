@@ -1,6 +1,7 @@
 #include "factory_reset_plan.h"
 #include "flash_layout.h"
 #include "device_identity.h"
+#include "preset_store.h"
 #include "expression_calibration_record.h"
 #include "protocol/midi/sysex/vendor_sysex_user_amp.h"
 
@@ -27,12 +28,15 @@
      GP100_RESET_SETTINGS_SECTORS)
 #define GP100_RESET_DESCRIPTOR_FIRST_STEP \
     (GP100_RESET_GENRE_FIRST_STEP + GP100_RESET_GENRE_SECTORS)
+#define GP100_RESET_PRESET2_FIRST_STEP \
+    (GP100_RESET_DESCRIPTOR_FIRST_STEP + GP100_RESET_USER_AMP_DESCRIPTOR_SECTORS)
+#define GP100_RESET_PRESET2_SECTORS \
+    (GP100_PRESET_STORE_BYTES / GP100_FACTORY_RESET_SECTOR_BYTES)
 
 _Static_assert(
-    GP100_RESET_DESCRIPTOR_FIRST_STEP +
-        GP100_RESET_USER_AMP_DESCRIPTOR_SECTORS ==
+    GP100_RESET_PRESET2_FIRST_STEP + GP100_RESET_PRESET2_SECTORS ==
         GP100_FACTORY_RESET_SECTOR_STEPS,
-    "Recovered factory-reset ranges must total 167 sectors");
+    "Valeton's factory-reset ranges are 167 sectors; the presets from P101 on follow");
 _Static_assert(GP100_FACTORY_RESET_SECTOR_STEPS + GP100_RESET_USER_AMP_BLOB_SECTORS +
                GP100_RESET_CALIBRATION_SECTORS == GP100_FULL_USER_RESET_SECTOR_STEPS,
                "Full reset must include the extra user stores");
@@ -62,8 +66,12 @@ bool gp100_factory_reset_sector_address(
         *address = GP100_RESET_GENRE_START +
                    (uint32_t)(step - GP100_RESET_GENRE_FIRST_STEP) *
                        GP100_FACTORY_RESET_SECTOR_BYTES;
-    } else {
+    } else if (step < GP100_RESET_PRESET2_FIRST_STEP) {
         *address = GP100_RESET_USER_AMP_DESCRIPTOR_START;
+    } else {
+        *address = GP100_PRESET_STORE2_BASE +
+                   (uint32_t)(step - GP100_RESET_PRESET2_FIRST_STEP) *
+                       GP100_FACTORY_RESET_SECTOR_BYTES;
     }
     return true;
 }

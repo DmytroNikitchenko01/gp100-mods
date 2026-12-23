@@ -25,11 +25,14 @@ static const float fir[40] = {
 
 static float glide(float c, float t)
 {
-    if (c < t)
-        return fminf(c + .0001f, t);
-    if (c > t)
-        return fmaxf(c - .0001f, t);
-    return t;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = t - c;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return t;
+    next = c + distance * (1.f / 1024.f);
+    return next == c ? t : next;
 }
 static float filter(gp100_bad_kt_cl_filter_t *s, bad_kt_coefficients_t c,
                     float x)
@@ -66,17 +69,17 @@ static float shape(float x)
 }
 static float power_stage(gp100_bad_kt_cl_amplifier_t *a, float x)
 {
-    float p[4], d = (x - a->previous_nonlinear_input) / 3.f, y = 0.f;
+    float p[4], d = (x - a->previous_nonlinear_input) / 4.0f, y = 0.f;
     size_t i;
     p[0] = a->previous_nonlinear_input;
     p[1] = p[0] + d;
     p[2] = p[0] + 2.f * d;
-    p[3] = x;
-    memmove(&a->fir_history[4], a->fir_history, 36u * sizeof(float));
+    p[3] = p[0] + d * 3.f;
     for (i = 0; i < 4u; ++i)
-        a->fir_history[i] = shape(p[3u - i]);
+        p[i] = shape(p[i]);
+    const float *const h = gp100_fir40_push_four(&a->fir_history, p);
     for (i = 0; i < 40u; ++i)
-        y += a->fir_history[i] * fir[i];
+        y += h[i] * fir[i];
     a->previous_nonlinear_input = x;
     return y;
 }

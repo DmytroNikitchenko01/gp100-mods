@@ -45,11 +45,30 @@ static float curve(const uint16_t *table, uint8_t value)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
+}
+
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_bog_redm_filter_t *state, coefficients_t c,
+                         float input)
+{
+    float output = c.b[0] * input;
+    size_t i;
+    for (i = 0; i < c.order; ++i)
+        output += c.b[i + 1] * state->x[i] - c.a[i + 1] * state->y[i];
+    state->x[1] = state->x[0];
+    state->y[1] = state->y[0];
+    state->x[0] = input;
+    state->y[0] = output;
+    return output;
 }
 
 static float filter(gp100_bog_redm_filter_t *state, coefficients_t c,
@@ -60,10 +79,15 @@ static float filter(gp100_bog_redm_filter_t *state, coefficients_t c,
     for (i = 0; i < c.order; ++i)
         output += c.b[i + 1] * state->x[i] - c.a[i + 1] * state->y[i];
     output /= c.a[0];
-    for (i = c.order; i > 1; --i)
+    if (c.order > 2u)
     {
-        state->x[i - 1] = state->x[i - 2];
-        state->y[i - 1] = state->y[i - 2];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (c.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -178,18 +202,18 @@ static float shape(float input)
 
 static float nonlinear_stage(gp100_bog_redm_amplifier_t *a, float input)
 {
-    float point[4], step = (input - a->previous_nonlinear_input) / 3.f,
+    float point[4], step = (input - a->previous_nonlinear_input) / 4.0f,
                     output = 0.f;
     size_t i;
     point[0] = a->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + 2.f * step;
-    point[3] = input;
-    memmove(&a->fir_history[4], a->fir_history, 36 * sizeof(float));
+    point[3] = point[0] + step * 3.f;
     for (i = 0; i < 4; ++i)
-        a->fir_history[i] = shape(point[3 - i]);
+        point[i] = shape(point[i]);
+    const float *const h = gp100_fir40_push_four(&a->fir_history, point);
     for (i = 0; i < 40; ++i)
-        output += a->fir_history[i] * fir[i];
+        output += h[i] * fir[i];
     a->previous_nonlinear_input = input;
     return output;
 }
@@ -249,12 +273,14 @@ bool gp100_bog_redm_amplifier_process(gp100_bog_redm_amplifier_t *a,
         {1.075799942f, -1.986999989f, .9241999984f, 0},
         2};
     size_t n, i;
+    coefficients_t block_presence;
     presence_gains_t gains;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
     gains = presence_gains(a->presence_target);
+    block_presence = presence(gains);
     for (n = 0; n < frames; ++n)
     {
         float x;
@@ -267,8 +293,15 @@ bool gp100_bog_redm_amplifier_process(gp100_bog_redm_amplifier_t *a,
             continue;
         a->presence = a->presence_target;
         x = audio[n * 2];
-        for (i = 0; i < 2; ++i)
-            x = filter(&a->input_filter[i], input[i], x);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const coefficients_t *table = input;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 2; ++i)
+                x = filter_unit(&a->input_filter[i], table[i], x);
+        }
         x = filter(&a->gain_filter, gain_filter(a->gain), x);
         x = filter(&a->fixed_filter, fixed_first, x);
         x = filter(&a->voicing_filter, voicing, x);
@@ -276,7 +309,7 @@ bool gp100_bog_redm_amplifier_process(gp100_bog_redm_amplifier_t *a,
         x = nonlinear_stage(a, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x *= a->master;
-        x = filter(&a->presence_filter, presence(gains), x);
+        x = filter(&a->presence_filter, block_presence, x);
         x *= 5.f * .0881f * 7.f * .55f * 1.1f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

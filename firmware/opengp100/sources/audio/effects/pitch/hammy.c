@@ -15,14 +15,15 @@
 #define HAMMY_HISTORY_MARGIN 20.0f
 #define HAMMY_SPLICE_SPAN_SCALE 256.0f
 #define HAMMY_LOW_PASS_LIMIT 22000.0f
+#define HAMMY_SCORE_PIECE 22             /* period_score checks for a lost candidate every 22 steps (88 samples) */
 
 /* Exact Range endpoint maps: -2 Oct, -1 Oct, +1 Oct, +2 Oct, +/-1, +/-2. */
 static const int8_t range_low_semitones[6] = {0, 0, 0, 0, -12, -24};
 static const int8_t range_high_semitones[6] = {-24, -12, 12, 24, 12, 24};
 
-static bool parameters_valid(uint8_t range, uint8_t volume, uint8_t position)
+static bool parameters_valid(uint8_t range, float volume, float position)
 {
-    return range <= 5u && volume <= 99u && position <= 99u;
+    return range <= 5u && volume >= 0.0f && volume <= 99.0f && position >= 0.0f && position <= 99.0f;
 }
 
 static float move_toward(float current, float target, float step)
@@ -70,13 +71,14 @@ static float filter_sample(gp100_hammy_filter_t *filter, float input)
 static void set_targets(gp100_hammy_t *hammy,
                         uint8_t range,
                         bool harmony,
-                        uint8_t volume,
-                        uint8_t position)
+                        float volume,
+                        float position)
 {
     hammy->range = range;
     hammy->harmony = harmony;
-    hammy->volume_target = (float)volume * 0.01f;
-    hammy->position_target = (float)position * 0.01f;
+    hammy->volume_target = volume * 0.01f;
+    /* Position 0..99 spans the whole Range: 99 is the end point, not 99 % of the way to it */
+    hammy->position_target = position / 99.0f;
 }
 
 static void update_controls(gp100_hammy_t *hammy, size_t frame_count)
@@ -100,7 +102,7 @@ static void update_controls(gp100_hammy_t *hammy, size_t frame_count)
 
 /* Keep the factory's linear coordinates for the detector while audio stays
  * in a circular history. During detection, write_index holds the newest sample. */
-static float history_sample(const gp100_hammy_t *hammy, int sample)
+static int history_slot(const gp100_hammy_t *hammy, int sample)
 {
     int slot = (int)hammy->write_index - (hammy->history_position - sample);
 
@@ -109,14 +111,29 @@ static float history_sample(const gp100_hammy_t *hammy, int sample)
     } else if (slot >= (int)GP100_HAMMY_DELAY_SAMPLES) {
         slot -= (int)GP100_HAMMY_DELAY_SAMPLES;
     }
-    return hammy->delay[slot];
+    return slot;
+}
+
+static float history_sample(const gp100_hammy_t *hammy, int sample)
+{
+    return hammy->delay[history_slot(hammy, sample)];
+}
+
+/* Crossing `index` (0 = the oldest kept). The list is a ring, so dropping the oldest ones moves no data. */
+static float *crossing(gp100_hammy_t *hammy, size_t index)
+{
+    return &hammy->crossings[(hammy->crossing_head + index) & (GP100_HAMMY_CROSSING_RING - 1u)];
+}
+
+static float crossing_at(const gp100_hammy_t *hammy, size_t index)
+{
+    return hammy->crossings[(hammy->crossing_head + index) & (GP100_HAMMY_CROSSING_RING - 1u)];
 }
 
 static void discard_old_crossings(gp100_hammy_t *hammy, size_t count)
 {
     hammy->crossing_count -= count;
-    memmove(hammy->crossings, hammy->crossings + count,
-            hammy->crossing_count * sizeof(hammy->crossings[0]));
+    hammy->crossing_head += count;
     hammy->crossing_anchor -= (int)count;
     hammy->pending_crossing_anchor -= (int)count;
     if (hammy->crossing_anchor < 10 && hammy->crossing_count > 10u) {
@@ -145,8 +162,10 @@ static void advance_history_position(gp100_hammy_t *hammy)
         hammy->hard_transient_marker -= HAMMY_HISTORY_COMPACTION_SAMPLES;
     }
     for (index = 0u; index < hammy->crossing_count; ++index) {
-        hammy->crossings[index] -= HAMMY_HISTORY_COMPACTION_SAMPLES;
-        if (hammy->crossings[index] < HAMMY_FACTORY_LOOKAHEAD) {
+        float *position = crossing(hammy, index);
+
+        *position -= HAMMY_HISTORY_COMPACTION_SAMPLES;
+        if (*position < HAMMY_FACTORY_LOOKAHEAD) {
             ++stale;
         }
     }
@@ -176,7 +195,7 @@ static void update_transient_envelope(
     hard_transient = ratio >= 3.2f && envelope >= 0.01f;
     if (hard_transient && !hammy->hard_transient) {
         hammy->hard_transient_marker = hammy->crossing_count == 0u
-            ? 0 : (int)hammy->crossings[hammy->crossing_count - 1u];
+            ? 0 : (int)crossing_at(hammy, hammy->crossing_count - 1u);
     }
     hammy->hard_transient = hard_transient;
     soft_transient = ratio >= 1.6f && envelope >= 0.001f;
@@ -189,28 +208,54 @@ static void update_transient_envelope(
     hammy->transient_envelope[hammy->transient_envelope_position] = envelope;
 }
 
+/* Steps of 4 samples through the history ring from `slot` that stay inside it: at least 1, at most `left`. */
+static int steps_before_wrap(int slot, int left)
+{
+    int steps = ((int)GP100_HAMMY_DELAY_SAMPLES - 1 - slot) / 4 + 1;
+
+    return steps < left ? steps : left;
+}
+
+static int wrap_slot(int slot)
+{
+    return slot >= (int)GP100_HAMMY_DELAY_SAMPLES ? slot - (int)GP100_HAMMY_DELAY_SAMPLES : slot;
+}
+
+/* Lower is better; a candidate that cannot beat `best_score` stops early, with a score that does not beat it either. */
 static float period_score(
     const gp100_hammy_t *hammy,
     float anchor,
-    float candidate)
+    float candidate,
+    float best_score)
 {
-    int anchor_start = (int)anchor - HAMMY_FACTORY_LOOKAHEAD;
-    int candidate_start = (int)candidate - HAMMY_FACTORY_LOOKAHEAD;
-    int offset;
+    const float *delay = hammy->delay;
+    int anchor_slot = history_slot(hammy, (int)anchor - HAMMY_FACTORY_LOOKAHEAD);
+    int candidate_slot = history_slot(hammy, (int)candidate - HAMMY_FACTORY_LOOKAHEAD);
+    int left = 2 * HAMMY_FACTORY_LOOKAHEAD / 4;
+    bool continuous = fabsf((anchor - candidate) / hammy->raw_period - 1.0f) <=
+                      HAMMY_PERIOD_CONTINUITY_LIMIT;
     float score = 0.0f;
 
-    /* Compare every fourth sample over two lookahead windows centered
-     * on the integer positions of the two crossings. */
-    for (offset = 0; offset < 2 * HAMMY_FACTORY_LOOKAHEAD; offset += 4) {
-        score += fabsf(
-            history_sample(hammy, anchor_start + offset) -
-            history_sample(hammy, candidate_start + offset));
+    /* Compare every fourth sample over two lookahead windows centered on the integer positions of the two crossings,
+     * in pieces that do not wrap around the ring. The sum only grows, so a candidate that already loses stops. */
+    while (left > 0) {
+        int steps = steps_before_wrap(anchor_slot > candidate_slot ? anchor_slot : candidate_slot,
+                                      left < HAMMY_SCORE_PIECE ? left : HAMMY_SCORE_PIECE);
+        const float *a = delay + anchor_slot;
+        const float *b = delay + candidate_slot;
+        const float *a_end = a + 4 * steps;
+
+        for (; a != a_end; a += 4, b += 4) {
+            score += fabsf(*a - *b);
+        }
+        anchor_slot = wrap_slot(anchor_slot + 4 * steps);
+        candidate_slot = wrap_slot(candidate_slot + 4 * steps);
+        left -= steps;
+        if ((continuous ? (float)((double)score * 0.8) : score) >= best_score) {
+            break;
+        }
     }
-    if (fabsf((anchor - candidate) / hammy->raw_period - 1.0f) <=
-        HAMMY_PERIOD_CONTINUITY_LIMIT) {
-        score = (float)((double)score * 0.8);
-    }
-    return score;
+    return continuous ? (float)((double)score * 0.8) : score;
 }
 
 static void stabilize_period(gp100_hammy_t *hammy)
@@ -250,17 +295,17 @@ static void score_period_candidates(gp100_hammy_t *hammy)
     if (oldest < 0) {
         oldest = 0;
     }
-    anchor = hammy->crossings[hammy->crossing_anchor];
+    anchor = crossing_at(hammy, (size_t)hammy->crossing_anchor);
     for (candidate_index = hammy->crossing_anchor - headroom;
          candidate_index >= oldest; candidate_index -= 2) {
-        float crossing = hammy->crossings[candidate_index];
-        float period = anchor - crossing;
+        float candidate = crossing_at(hammy, (size_t)candidate_index);
+        float period = anchor - candidate;
         float score;
 
         if (period < HAMMY_PERIOD_MINIMUM) {
             continue;
         }
-        if (crossing < HAMMY_FACTORY_LOOKAHEAD ||
+        if (candidate < HAMMY_FACTORY_LOOKAHEAD ||
             (!attack_marked && previous_period > HAMMY_PERIOD_MINIMUM &&
              (double)period > (double)previous_period * 4.5)) {
             break;
@@ -269,7 +314,7 @@ static void score_period_candidates(gp100_hammy_t *hammy)
             (double)period < (double)previous_period / 2.5) {
             continue;
         }
-        score = period_score(hammy, anchor, crossing);
+        score = period_score(hammy, anchor, candidate, best_score);
         if (score < best_score) {
             best_score = score;
             best_period = period;
@@ -352,10 +397,9 @@ static void update_period_detector(gp100_hammy_t *hammy)
         float fraction = center / (center - next);
 
         if (isfinite(fraction)) {
-            float crossing = fraction + (float)hammy->history_position;
+            float position = fraction + (float)hammy->history_position;
 
-            hammy->crossings[hammy->crossing_count] =
-                (crossing - HAMMY_FACTORY_LOOKAHEAD) - 1.0f;
+            *crossing(hammy, hammy->crossing_count) = (position - HAMMY_FACTORY_LOOKAHEAD) - 1.0f;
             if (hammy->extremum_armed) {
                 hammy->pending_crossing_anchor = (int)hammy->crossing_count;
                 hammy->extremum_armed = false;
@@ -464,8 +508,8 @@ static float shift_sample(gp100_hammy_t *hammy, float input)
 bool gp100_hammy_reset(gp100_hammy_t *hammy,
                             uint8_t range,
                             bool harmony,
-                            uint8_t volume,
-                            uint8_t position)
+                            float volume,
+                            float position)
 {
     if (hammy == NULL || !parameters_valid(range, volume, position)) {
         return false;
@@ -480,9 +524,10 @@ bool gp100_hammy_reset(gp100_hammy_t *hammy,
     configure_filter(&hammy->input_high_pass, 20.0f, true);
     configure_filter(&hammy->anti_alias_low_pass, HAMMY_LOW_PASS_LIMIT, false);
     hammy->anti_alias_ratio = 1.0f;
-    hammy->volume = 1.0f;
-    hammy->harmony_mix = 1.0f;
-    hammy->position = 0.5f;
+    /* start at the preset's own values, not gliding to them */
+    hammy->volume = hammy->volume_target;
+    hammy->harmony_mix = harmony ? 0.5f : 1.0f;
+    hammy->position = hammy->position_target;
     update_controls(hammy, 0u);
     hammy->configured = true;
     return true;
@@ -491,8 +536,8 @@ bool gp100_hammy_reset(gp100_hammy_t *hammy,
 bool gp100_hammy_process(gp100_hammy_t *hammy,
                               uint8_t range,
                               bool harmony,
-                              uint8_t volume,
-                              uint8_t position,
+                              float volume,
+                              float position,
                               float *interleaved_stereo,
                               size_t frame_count,
                               bool enabled)
@@ -504,6 +549,15 @@ bool gp100_hammy_process(gp100_hammy_t *hammy,
         (frame_count != 0u && interleaved_stereo == NULL) ||
         frame_count > SIZE_MAX / 2u) {
         return false;
+    }
+    if (!enabled) {
+        hammy->bypassed = true;
+        return true;
+    }
+    if (hammy->bypassed) {
+        /* Switched on again: start afresh at the current knobs, as after a preset load. The history and the period
+         * detector still hold the input from before the bypass, which would play for the first milliseconds. */
+        gp100_hammy_reset(hammy, range, harmony, volume, position);
     }
     set_targets(hammy, range, harmony, volume, position);
     update_controls(hammy, frame_count);
@@ -520,9 +574,6 @@ bool gp100_hammy_process(gp100_hammy_t *hammy,
         float shifted;
         float output;
 
-        if (!enabled) {
-            continue;
-        }
         input = interleaved_stereo[frame * 2u];
         shifted = shift_sample(hammy, input);
         update_transient_envelope(hammy, shifted);

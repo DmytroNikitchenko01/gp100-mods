@@ -36,6 +36,24 @@ static void fill_signal(float *samples, size_t frames)
     }
 }
 
+static unsigned s_fade_blocks;
+
+/* A switched-off slot fades out over GP100_EFFECT_FADE_FRAMES (effect_transition.c), then passes its input
+ * through unchanged. Counts the disabled blocks beyond the first. */
+static void assert_settles_to_bypass(gp100_effect_processor_t *processor,
+                                     gp100_effect_family_t family,
+                                     const gp100_effect_slot_state_t *slot,
+                                     float *samples, const float *before)
+{
+    for (size_t block = 0u; block <= GP100_EFFECT_FADE_FRAMES / 64u; ++block) {
+        memcpy(samples, before, 64u * 2u * sizeof(*samples));
+        assert(gp100_effect_processor_process(
+                   processor, family, slot, samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
+    }
+    s_fade_blocks += GP100_EFFECT_FADE_FRAMES / 64u;
+    assert(memcmp(samples, before, 64u * 2u * sizeof(*samples)) == 0);
+}
+
 typedef struct test_asset_reader {
     size_t cabinet_reads;
     size_t user_amp_descriptor_reads;
@@ -230,19 +248,8 @@ int main(void)
 
         memcpy(before, samples, sizeof(samples));
         slot.enabled = false;
-        assert(gp100_effect_processor_process(
-                   &processor, GP100_EFFECT_PRE_FX, &slot,
-                   samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
-        if (algorithm == GP100_PRE_FX_LIMITTER) {
-            /* Let the lookahead crossfade finish, then check settled bypass. */
-            for (size_t block = 0u; block < 2u; ++block) {
-                memcpy(samples, before, sizeof(samples));
-                assert(gp100_effect_processor_process(
-                           &processor, GP100_EFFECT_PRE_FX, &slot,
-                           samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
-            }
-        }
-        assert(memcmp(samples, before, sizeof(samples)) == 0);
+        /* The Limitter's own look-ahead crossfade also ends within the slot fade. */
+        assert_settles_to_bypass(&processor, GP100_EFFECT_PRE_FX, &slot, samples, before);
     }
 
     for (algorithm = 0u;
@@ -257,10 +264,7 @@ int main(void)
         assert(processor.distortion_algorithm == algorithm);
         slot.enabled = false;
         memcpy(before, samples, sizeof(samples));
-        assert(gp100_effect_processor_process(
-                   &processor, GP100_EFFECT_DISTORTION, &slot,
-                   samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
-        assert(memcmp(samples, before, sizeof(samples)) == 0);
+        assert_settles_to_bypass(&processor, GP100_EFFECT_DISTORTION, &slot, samples, before);
     }
 
     /* The final five catalog slots load the shared SnapTone model core. */
@@ -277,10 +281,7 @@ int main(void)
 
         memcpy(before, samples, sizeof(samples));
         slot.enabled = false;
-        assert(gp100_effect_processor_process(
-                   &processor, GP100_EFFECT_AMPLIFIER, &slot,
-                   samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
-        assert(memcmp(samples, before, sizeof(samples)) == 0);
+        assert_settles_to_bypass(&processor, GP100_EFFECT_AMPLIFIER, &slot, samples, before);
     }
     for (algorithm = 46u; algorithm < 51u; ++algorithm) {
         uint32_t descriptor_offset;
@@ -345,25 +346,29 @@ int main(void)
 
         memcpy(before, samples, sizeof(samples));
         slot.enabled = false;
-        assert(gp100_effect_processor_process(
-                   &processor, GP100_EFFECT_CABINET, &slot,
-                   samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
-        assert(memcmp(samples, before, sizeof(samples)) == 0);
+        assert_settles_to_bypass(&processor, GP100_EFFECT_CABINET, &slot, samples, before);
         assert(asset_reader.cabinet_reads == algorithm + 1u);
     }
     assert(processor.cabinet_loaded && processor.cabinet_algorithm == 59u);
     assert(gp100_effect_processor_invalidate_cabinet(
         &processor, 58u));
     assert(processor.cabinet_loaded);
+    assert(!processor.cabinet_reload_pending);
     assert(gp100_effect_processor_invalidate_cabinet(
         &processor, 59u));
-    assert(!processor.cabinet_loaded && !processor.cabinet->configured);
+    assert(processor.cabinet_loaded && processor.cabinet->configured &&
+           processor.cabinet_reload_pending);
     slot.enabled = true;
     fill_signal(samples, 64u);
+    /* The audio keeps the old IR; only a prepare reads the record again. */
     assert(gp100_effect_processor_process(
                &processor, GP100_EFFECT_CABINET, &slot,
                samples, 64u) == GP100_EFFECT_PROCESSOR_PROCESSED);
-    assert(processor.cabinet_loaded && asset_reader.cabinet_reads == 61u);
+    assert(asset_reader.cabinet_reads == 60u);
+    assert(gp100_effect_processor_prepare_slot(
+        &processor, GP100_EFFECT_CABINET, &slot));
+    assert(processor.cabinet_loaded && !processor.cabinet_reload_pending &&
+           asset_reader.cabinet_reads == 61u);
     assert(!gp100_effect_processor_invalidate_cabinet(NULL, 59u));
     assert(!gp100_effect_processor_invalidate_cabinet(
         &processor, GP100_CABINET_COUNT));
@@ -384,10 +389,7 @@ int main(void)
 
         memcpy(before, samples, sizeof(samples));
         slot.enabled = false;
-        assert(gp100_effect_processor_process(
-                   &processor, GP100_EFFECT_MODULATION, &slot,
-                   samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
-        assert(memcmp(samples, before, sizeof(samples)) == 0);
+        assert_settles_to_bypass(&processor, GP100_EFFECT_MODULATION, &slot, samples, before);
     }
 
     for (algorithm = 0u;
@@ -402,10 +404,7 @@ int main(void)
         assert(processor.noise_reduction_algorithm == algorithm);
         slot.enabled = false;
         memcpy(before, samples, sizeof(samples));
-        assert(gp100_effect_processor_process(
-                   &processor, GP100_EFFECT_NOISE_REDUCTION, &slot,
-                   samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
-        assert(memcmp(samples, before, sizeof(samples)) == 0);
+        assert_settles_to_bypass(&processor, GP100_EFFECT_NOISE_REDUCTION, &slot, samples, before);
     }
 
     {
@@ -419,7 +418,8 @@ int main(void)
                    &processor, GP100_EFFECT_NOISE_REDUCTION, &slot,
                    wet, 2u) == GP100_EFFECT_PROCESSOR_PROCESSED);
         assert(wet[0] == 0.0f && wet[1] == 0.0f);
-        assert(wet[2] > 0.0f && wet[2] == wet[3]);
+        /* one gain on both channels: the right channel keeps its own (silent) signal */
+        assert(wet[2] > 0.0f && wet[3] == 0.0f);
         gp100_effect_processor_set_gate_detector(&processor, NULL, 0u);
     }
 
@@ -435,10 +435,7 @@ int main(void)
         assert(processor.equalizer_algorithm == algorithm);
         slot.enabled = false;
         memcpy(before, samples, sizeof(samples));
-        assert(gp100_effect_processor_process(
-                   &processor, GP100_EFFECT_EQUALIZER, &slot,
-                   samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
-        assert(memcmp(samples, before, sizeof(samples)) == 0);
+        assert_settles_to_bypass(&processor, GP100_EFFECT_EQUALIZER, &slot, samples, before);
     }
 
     for (algorithm = 0u;
@@ -457,10 +454,7 @@ int main(void)
 
         memcpy(before, samples, sizeof(samples));
         slot.enabled = false;
-        assert(gp100_effect_processor_process(
-                   &processor, GP100_EFFECT_DELAY, &slot,
-                   samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
-        assert(memcmp(samples, before, sizeof(samples)) == 0);
+        assert_settles_to_bypass(&processor, GP100_EFFECT_DELAY, &slot, samples, before);
     }
 
     for (algorithm = 0u;
@@ -479,13 +473,11 @@ int main(void)
 
         memcpy(before, samples, sizeof(samples));
         slot.enabled = false;
-        assert(gp100_effect_processor_process(
-                   &processor, GP100_EFFECT_REVERB, &slot,
-                   samples, 64u) == GP100_EFFECT_PROCESSOR_BYPASSED);
-        assert(memcmp(samples, before, sizeof(samples)) == 0);
+        assert_settles_to_bypass(&processor, GP100_EFFECT_REVERB, &slot, samples, before);
     }
     assert(processor.processed_blocks == GP100_TOTAL_EFFECT_ALGORITHMS + 3u);
-    assert(processor.bypassed_blocks == GP100_TOTAL_EFFECT_ALGORITHMS + 3u);
+    /* One per algorithm, the unloaded slot at the start, and the blocks of every fade. */
+    assert(processor.bypassed_blocks == GP100_TOTAL_EFFECT_ALGORITHMS + 1u + s_fade_blocks);
     assert(processor.unsupported_blocks == 2u);
     assert(processor.processing_errors == 0u);
 
@@ -571,10 +563,11 @@ int main(void)
         assert(processor.recall_initialize_mask == 0u);
     }
 
-    /* Swp Echo's editor dependencies and its DSP sync inputs are crossed. */
+    /* Swp Echo: TimeSync (slot 6) syncs Time (slot 2), SwpSync (slot 5)
+     * syncs SwpRate (slot 4), as the parameter rules and the catalog say. */
     load_defaults(GP100_EFFECT_DELAY, &slot, 8u);
-    slot.parameters[5] = 1.0f;
-    slot.parameters[4] = 4.0f;
+    slot.parameters[6] = 1.0f;
+    slot.parameters[2] = 4.0f;
     fill_signal(samples, 64u);
     assert(gp100_effect_processor_process(
                &processor, GP100_EFFECT_DELAY, &slot,
@@ -583,16 +576,16 @@ int main(void)
     assert(!processor.delay->sweep_echo.sweep_sync);
     assert(processor.delay->sweep_echo.target_delay_samples == 22050.0f);
 
-    slot.parameters[5] = 0.0f;
-    slot.parameters[6] = 1.0f;
-    slot.parameters[2] = 4.0f;
-    slot.parameters[4] = 52.0f;
+    slot.parameters[6] = 0.0f;
+    slot.parameters[2] = 100.0f;
+    slot.parameters[5] = 1.0f;
+    slot.parameters[4] = 4.0f;
     assert(gp100_effect_processor_process(
                &processor, GP100_EFFECT_DELAY, &slot,
                samples, 64u) == GP100_EFFECT_PROCESSOR_PROCESSED);
     assert(!processor.delay->sweep_echo.time_sync);
     assert(processor.delay->sweep_echo.sweep_sync);
-    assert(processor.delay->sweep_echo.target_delay_samples == 882.0f);
+    assert(processor.delay->sweep_echo.target_delay_samples == 4410.0f);
     assert(processor.delay->sweep_echo.target_sweep_step == 1.0f / 22050.0f);
 
     load_defaults(GP100_EFFECT_DELAY, &slot, 10u);

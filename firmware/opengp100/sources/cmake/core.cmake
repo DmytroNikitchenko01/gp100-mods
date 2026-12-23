@@ -80,6 +80,7 @@ add_library(gp100_core STATIC
     storage/flash_commit.c
     storage/flash_update.c
     ui/firmware_renderer.c
+    ui/ui_palette.c
     app/firmware_runtime.c
     audio/effects/amp/flagman_amplifier.c
     audio/effects/modulation/flanger.c
@@ -190,6 +191,7 @@ add_library(gp100_core STATIC
     audio/effects/delay/t_echo.c
     audio/effects/drive/taichi_overdrive.c
     tuner/tuner_model.c
+    tuner/tuner_pitch.c
     ui/screens/tuner_screen.c
     audio/effects/wah/touch_wah.c
     audio/effects/modulation/triangle_trem.c
@@ -203,7 +205,7 @@ add_library(gp100_core STATIC
     protocol/usb/usb_audio_level.c
     protocol/usb/usb_audio_packet.c
     protocol/usb/usb_audio_playback.c
-    protocol/usb/usb_audio_schedule.c
+    protocol/usb/usb_audio_rate.c
     protocol/usb/usb_descriptors.c
     protocol/usb/usb_device_state.c
     protocol/usb/usb_midi_packet.c
@@ -229,14 +231,19 @@ add_library(gp100_core STATIC
     audio/effects/modulation/vibe.c
     audio/effects/modulation/vibrato.c
     audio/effects/delay/vin_rack.c
-    audio/effects/drive/yellow_overdrive.c)
+    audio/effects/drive/yellow_overdrive.c
+    audio/effects/effect_transition.c)
 
 target_include_directories(gp100_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${GP100_GENERATED_DIR}")
 
 # NAM block kernel: tone3000's float32 Cortex-M7 engine (audio/effects/nam/t3k/), built the way tone3000 verifies it.
 target_sources(gp100_core PRIVATE
     audio/effects/nam/a2f_blob.c
+    audio/effects/nam/nam_rate.c
     audio/effects/nam/t3k/nam_a2lite.c)
+# 64 frames of the pedal are 66 or 72 at the network's rate (audio/effects/nam/nam_rate.h). One value for every file that
+# includes nam_a2lite.h: it sizes the structs.
+target_compile_definitions(gp100_core PUBLIC NAM_A2LITE_MAX_BUFFER_SIZE=72)
 # Test builds only: several NAM blocks, none refused for CPU (see audio/effects/nam/nam.h). Off for real firmware.
 option(GP100_NAM_UNLIMITED "Allow any number of NAM blocks (up to 4 networks), charge them no CPU" OFF)
 if(GP100_NAM_UNLIMITED)
@@ -270,6 +277,11 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
                                 audio/effects/amp/mini_bass_amplifier.c
                                 audio/effects/amp/z38_od_amplifier.c
         PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+endif()
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    # Its copy loops must not become calls to newlib-nano's memcpy, which copies a byte at a time.
+    set_source_files_properties(audio/effects/effect_transition.c
+        PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 endif()
 
 if(CMAKE_CROSSCOMPILING)

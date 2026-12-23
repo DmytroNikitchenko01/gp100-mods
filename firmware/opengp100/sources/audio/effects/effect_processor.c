@@ -229,8 +229,10 @@ static bool reset_delay(gp100_effect_processor_t *processor,
         return gp100_sweep_echo_reset(
             &processor->delay->sweep_echo, control_u8(parameter[0]),
             control_u8(parameter[1]), parameter[2], control_u8(parameter[3]),
-            parameter[4], control_bool(parameter[5]),
-            control_bool(parameter[6]), control_bool(parameter[7]));
+            parameter[4],
+            control_bool(parameter[6]) /* TimeSync */,
+            control_bool(parameter[5]) /* SwpSync */,
+            control_bool(parameter[7]));
     GP100_EFFECT_CASE(DELAY, 9u)
         return gp100_ping_pong_reset(
             &processor->delay->ping_pong, control_u8(parameter[0]),
@@ -313,9 +315,11 @@ static bool process_delay(gp100_effect_processor_t *processor,
         return gp100_sweep_echo_process(
             &processor->delay->sweep_echo, control_u8(parameter[0]),
             control_u8(parameter[1]), parameter[2], control_u8(parameter[3]),
-            parameter[4], control_bool(parameter[5]),
-            control_bool(parameter[6]), control_bool(parameter[7]), period,
-            samples, frame_count, enabled);
+            parameter[4],
+            control_bool(parameter[6]) /* TimeSync */,
+            control_bool(parameter[5]) /* SwpSync */,
+            control_bool(parameter[7]), period, samples, frame_count,
+            enabled);
     GP100_EFFECT_CASE(DELAY, 9u)
         return gp100_ping_pong_process(
             &processor->delay->ping_pong, control_u8(parameter[0]),
@@ -349,7 +353,7 @@ static bool reset_reverb(gp100_effect_processor_t *processor,
                          const gp100_effect_slot_state_t *slot,
                          const float parameter[GP100_EFFECT_MAX_PARAMETERS])
 {
-    memset(processor->reverb, 0, sizeof(*processor->reverb));
+    /* Every reverb resets through gp100_reverb_fdn_reset, which clears the whole state itself. */
     switch (slot->algorithm_index) {
     GP100_EFFECT_CASE(REVERB, 0u)
         return gp100_room_reverb_reset(
@@ -541,11 +545,11 @@ static bool reset_pre_fx(gp100_effect_processor_t *processor,
             control_u8(parameter[5]), control_bool(parameter[6]));
     GP100_EFFECT_CASE(PRE_FX, 7u)
         return gp100_vintage_wah_reset(
-            &processor->pre_fx->vintage_wah, control_u8(parameter[0]),
+            &processor->pre_fx->vintage_wah, parameter[0],
             control_u8(parameter[1]), control_u8(parameter[2]));
     GP100_EFFECT_CASE(PRE_FX, 8u)
         return gp100_classic_wah_reset(
-            &processor->pre_fx->classic_wah, control_u8(parameter[0]),
+            &processor->pre_fx->classic_wah, parameter[0],
             control_u8(parameter[1]), control_u8(parameter[2]));
     GP100_EFFECT_CASE(PRE_FX, 9u)
         return gp100_octaver_reset(
@@ -560,12 +564,11 @@ static bool reset_pre_fx(gp100_effect_processor_t *processor,
         return gp100_pitch_bender_reset(
             &processor->pre_fx->pitch_bender, control_i8(parameter[0]),
             control_i8(parameter[1]), control_u8(parameter[2]),
-            control_u8(parameter[3]), control_u8(parameter[4]));
+            control_u8(parameter[3]), parameter[4]);
     GP100_EFFECT_CASE(PRE_FX, 12u)
         return gp100_hammy_reset(
             &processor->pre_fx->hammy, control_u8(parameter[0]),
-            control_bool(parameter[1]), control_u8(parameter[2]),
-            control_u8(parameter[3]));
+            control_bool(parameter[1]), parameter[2], parameter[3]);
     GP100_EFFECT_CASE(PRE_FX, 13u)
         return gp100_saturate_reset(
             &processor->pre_fx->saturate, control_u8(parameter[0]),
@@ -655,12 +658,12 @@ static bool process_pre_fx(gp100_effect_processor_t *processor,
             processor->tempo_period_ms, samples, frame_count, enabled);
     GP100_EFFECT_CASE(PRE_FX, 7u)
         return gp100_vintage_wah_process(
-            &processor->pre_fx->vintage_wah, control_u8(parameter[0]),
+            &processor->pre_fx->vintage_wah, parameter[0],
             control_u8(parameter[1]), control_u8(parameter[2]),
             samples, frame_count, enabled);
     GP100_EFFECT_CASE(PRE_FX, 8u)
         return gp100_classic_wah_process(
-            &processor->pre_fx->classic_wah, control_u8(parameter[0]),
+            &processor->pre_fx->classic_wah, parameter[0],
             control_u8(parameter[1]), control_u8(parameter[2]),
             samples, frame_count, enabled);
     GP100_EFFECT_CASE(PRE_FX, 9u)
@@ -678,13 +681,13 @@ static bool process_pre_fx(gp100_effect_processor_t *processor,
         return gp100_pitch_bender_process(
             &processor->pre_fx->pitch_bender, control_i8(parameter[0]),
             control_i8(parameter[1]), control_u8(parameter[2]),
-            control_u8(parameter[3]), control_u8(parameter[4]),
+            control_u8(parameter[3]), parameter[4],
             samples, frame_count, enabled);
     GP100_EFFECT_CASE(PRE_FX, 12u)
         return gp100_hammy_process(
             &processor->pre_fx->hammy, control_u8(parameter[0]),
-            control_bool(parameter[1]), control_u8(parameter[2]),
-            control_u8(parameter[3]), samples, frame_count, enabled);
+            control_bool(parameter[1]), parameter[2], parameter[3],
+            samples, frame_count, enabled);
     GP100_EFFECT_CASE(PRE_FX, 13u)
         return gp100_saturate_process(
             &processor->pre_fx->saturate, control_u8(parameter[0]),
@@ -1361,7 +1364,7 @@ static bool reset_modulation(gp100_effect_processor_t *processor,
         }
         return true;
     }
-    memset(processor->modulation, 0, sizeof(*processor->modulation));
+    /* Each reset below clears its own state; the union is as large as Detune (33 KB). */
     switch (slot->algorithm_index) {
     GP100_EFFECT_CASE(MODULATION, 0u)
         return gp100_a_chorus_reset(
@@ -1644,8 +1647,7 @@ bool gp100_effect_processor_invalidate_cabinet(
     }
     if (processor->cabinet_loaded &&
         processor->cabinet_algorithm == cabinet_index) {
-        processor->cabinet_loaded = false;
-        gp100_cabinet_reset(processor->cabinet);
+        processor->cabinet_reload_pending = true;
     }
     return true;
 }
@@ -1691,7 +1693,7 @@ static gp100_effect_processor_result_t process_slot(
     size_t frame_count,
     bool prepare_only)
 {
-    float parameter[GP100_EFFECT_MAX_PARAMETERS] = {0.0f};
+    float parameter[GP100_EFFECT_MAX_PARAMETERS];
     size_t parameter_count;
     size_t index;
     bool reset_required;
@@ -1741,11 +1743,22 @@ static gp100_effect_processor_result_t process_slot(
         ++processor->unsupported_blocks;
         return GP100_EFFECT_PROCESSOR_UNSUPPORTED;
     }
+    if (!prepare_only &&
+        processor->transition[family].settled != (uint8_t)slot->enabled) {
+        return gp100_effect_transition_process(processor, family, slot,
+                                               interleaved_stereo, frame_count);
+    }
     parameter_count = gp100_effect_parameter_count(
         family, slot->algorithm_index);
     if (parameter_count == 0u || parameter_count > GP100_EFFECT_MAX_PARAMETERS) {
         ++processor->processing_errors;
         return GP100_EFFECT_PROCESSOR_ERROR;
+    }
+    /* Ten stores: the initializer this replaces, or a plain loop, is a call to memset for these 40 bytes in
+     * every slot and block. */
+#pragma GCC unroll 10
+    for (index = 0u; index < GP100_EFFECT_MAX_PARAMETERS; ++index) {
+        parameter[index] = 0.0f;
     }
     for (index = 0u; index < parameter_count; ++index) {
         if (!parameter_value(family, slot, index, &parameter[index])) {
@@ -1836,8 +1849,13 @@ static gp100_effect_processor_result_t process_slot(
     } else if (GP100_PROFILE_CABINET && family == GP100_EFFECT_CABINET) {
         reset_required = !processor->cabinet_loaded ||
             processor->cabinet_algorithm != slot->algorithm_index;
-        if (reset_required || preset_recalled) {
-            const bool loaded = !reset_required && !slot->enabled
+        /* A rewritten record is read again only by a prepare (main loop). */
+        const bool rewritten =
+            prepare_only && processor->cabinet_reload_pending;
+        if (reset_required || preset_recalled || rewritten) {
+            const bool from_flash =
+                reset_required || rewritten || slot->enabled;
+            const bool loaded = !from_flash
                 ? gp100_cabinet_load_record(
                     processor->cabinet, processor->cabinet_record,
                     sizeof(processor->cabinet_record))
@@ -1849,6 +1867,9 @@ static gp100_effect_processor_result_t process_slot(
             }
             processor->cabinet_algorithm = slot->algorithm_index;
             processor->cabinet_loaded = true;
+            if (from_flash) {
+                processor->cabinet_reload_pending = false;
+            }
         }
         if (!prepare_only && !gp100_cabinet_process(
                 processor->cabinet, parameter[0], interleaved_stereo,
@@ -1930,6 +1951,7 @@ static gp100_effect_processor_result_t process_slot(
         }
     }
     if (prepare_only) {
+        gp100_effect_transition_prepared(processor, family, slot);
         return GP100_EFFECT_PROCESSOR_PROCESSED;
     }
     if (!slot->enabled) {

@@ -1,5 +1,8 @@
 import random
+import subprocess
+import weakref
 
+import pytest
 from PIL import Image
 
 from gp100mods.bootanim import encode as E, format as F
@@ -52,3 +55,50 @@ def test_folder_of_images(tmp_path):
         Image.new("RGB", (32, 32), (i * 80, 0, 0)).save(tmp_path / f"{i}.png")
     anim, _ = E.encode(tmp_path, E.Options(fps=10))
     assert len(anim.frames) == 3
+
+
+def test_a_video_works(tmp_path):
+    """imageio-ffmpeg has no `fps` argument: every video ended in a TypeError."""
+    ffmpeg = pytest.importorskip("imageio_ffmpeg")
+    clip = tmp_path / "a.mp4"
+    subprocess.run([ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=30",
+                    "-pix_fmt", "yuv420p", str(clip)], check=True)
+    anim, _ = E.encode(clip, E.Options(fps=10))
+    assert len(anim.frames) == 20 and anim.total_ms == 2000
+    anim, _ = E.encode(clip, E.Options(fps=10, max_ms=500))
+    assert len(anim.frames) == 5 and anim.total_ms == 500
+
+
+def test_only_the_needed_part_is_read_and_nothing_is_kept_at_full_size(tmp_path, monkeypatch):
+    """600 frames of 1280x720 took 1.7 GB: every frame was kept until all were read, also the ones after the maximum length."""
+    alive, most, read = [], [0], [0]
+    real = E._composite
+
+    def composite(im, background):
+        frame = real(im, background)
+        alive.append(weakref.ref(frame))
+        read[0] += 1
+        most[0] = max(most[0], sum(ref() is not None for ref in alive))
+        return frame
+    monkeypatch.setattr(E, "_composite", composite)
+    g = tmp_path / "a.gif"
+    ims = [Image.new("RGB", (640, 480), (i * 6, 0, 255 - i * 6)) for i in range(40)]
+    ims[0].save(g, save_all=True, append_images=ims[1:], duration=50, loop=0)
+    anim, _ = E.encode(g, E.Options(max_ms=1000))
+    assert anim.total_ms == 1000 and read[0] == 20 and most[0] <= 3
+
+
+def test_a_conversion_can_be_stopped(tmp_path):
+    make_gif(tmp_path / "a.gif")
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def progress(what, _part):
+        seen.append(what)
+        if len(seen) == 2:
+            raise Stop
+    with pytest.raises(Stop):
+        E.encode(tmp_path / "a.gif", E.Options(), progress)
+    assert seen == ["reading", "reading"]                   # it is asked for every frame

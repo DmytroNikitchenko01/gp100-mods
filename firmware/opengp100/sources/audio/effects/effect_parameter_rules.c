@@ -304,8 +304,9 @@ static const uint8_t *const family_rule_codes[] = {
 };
 
 /*
- * A selector value of 1.0 changes a continuous rate/time parameter to the
- * firmware's 0..10 beat-division scale (default division 4).
+ * A selector that is on changes a continuous rate/time parameter to the
+ * firmware's 0..10 beat-division scale (default division 4). "On" is
+ * >= 0.5, as the effect processor reads the switch (control_bool).
  */
 static const tempo_sync_rule_t tempo_sync_rules[] = {
     {GP100_EFFECT_PRE_FX, 6u, 1u, 6u},
@@ -449,7 +450,7 @@ bool gp100_effect_parameter_rule(
     sync_selector_slot = tempo_sync_selector_slot(family, algorithm_index,
                                                    parameter_index);
     if (sync_selector_slot >= 0 && stored_parameters != NULL &&
-        stored_parameters[(size_t)sync_selector_slot] == 1.0f) {
+        stored_parameters[(size_t)sync_selector_slot] >= 0.5f) {
         rule->minimum = 0.0f;
         rule->maximum = 10.0f;
         rule->default_value = 4.0f;

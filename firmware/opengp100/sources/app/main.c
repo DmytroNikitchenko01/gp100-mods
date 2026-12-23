@@ -45,7 +45,10 @@ static bool GP100_ServiceFactoryReset(void)
                        s_factoryResetRebootStartedMs) >=
             GP100_FACTORY_RESET_REBOOT_DELAY_MS)
         {
-            NVIC_SystemReset();
+            /* Not a bare NVIC_SystemReset: the factory's split of the fast memory has to be back before a restart
+             * (board/stock_slot_entry.S). Without it the pedal stayed dark until it was unplugged. */
+            GP100_USB_DeviceStop();
+            GP100_ResetAfterUserRestore();
         }
         return false;
     }
@@ -180,24 +183,15 @@ int main(void)
             {
                 g_gp100_board_state.peripheral_errors |= kGP100_ErrorAnalogStart;
             }
-#if defined(GP100_AUTOSTART_TUNER_CAPTURE)
-            /* Factory startup leaves the GPIO1_IO21/QTMR3 interval producer
-             * running continuously; Tuner mode gates only reduction/UI use. */
-            if (!GP100_ApplicationStartTunerCapture())
-            {
-                g_gp100_board_state.peripheral_errors |=
-                    kGP100_ErrorTunerStart;
-            }
-#endif
             if (!GP100_ApplicationInitializeDisplay())
             {
                 g_gp100_board_state.peripheral_errors |=
                     kGP100_ErrorDisplayInit;
             }
 #if defined(GP100_AUTOSTART_AUDIO)
-            /* The first application frame has reached the panel. Start the
-             * codec and transport with the current expression level. */
-            else if (!GP100_ApplicationStartAudio())
+            /* Start the codec and transport with the current expression level,
+             * even without a panel: a dark pedal must still play. */
+            if (!GP100_ApplicationStartAudio())
             {
                 g_gp100_board_state.peripheral_errors |= kGP100_ErrorAudioStart;
             }
@@ -245,7 +239,6 @@ int main(void)
                 GP100_ApplicationStopAnalog();
                 GP100_ApplicationStopControls();
                 GP100_ApplicationStopMidi();
-                GP100_ApplicationStopTunerCapture();
                 GP100_USB_DeviceStop();
                 if (GP100_StockRecoveryAvailable())
                 {

@@ -9,6 +9,7 @@ from PIL import Image                     # noqa: E402
 from PySide6.QtCore import QEventLoop, QThreadPool, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
 
+from conftest import themed_app  # noqa: E402
 from gp100mods import bundle, frmw, update_file as U, valeton  # noqa: E402
 from gp100mods.app import main as app_main  # noqa: E402
 from gp100mods.app.main import MainWindow  # noqa: E402
@@ -19,7 +20,7 @@ V21_FILE = os.environ.get("GP100_V21_FILE")
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication(sys.argv)
+    return themed_app()
 
 
 def wait(ms):
@@ -72,6 +73,7 @@ def make_gif(path, frames=3):
 def test_nothing_is_cut_off_at_the_smallest_window_size(window):
     from PySide6.QtWidgets import QScrollArea
     window.resize(window.minimumSize())
+    window.show()                                         # a window that was never shown has not laid out its pages
     for index in (0, 2):                                  # the two pages that scroll up and down, never sideways
         window.show_page(index)
         for mode in ("default", "custom"):
@@ -300,6 +302,60 @@ def test_opengp100_fine_master_checkbox_sets_the_flag(qapp, tmp_path, dialogs, m
     w.close()
 
 
+def test_screen_theme_is_kept_and_shows_its_screens(qapp, tmp_path, monkeypatch):
+    from gp100mods import features, screen_themes
+    monkeypatch.setattr(features, "supports_screen_theme", lambda section0: True)      # the bundled build may be older than the themes
+    w = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "v")
+    w.settings.clear()
+    card = w.og.theme_card
+    card.set_theme(screen_themes.DEFAULT)
+    assert card.isVisibleTo(w.og) and list(card.buttons) == [t.id for t in screen_themes.THEMES]
+    assert all(not b.icon().isNull() for b in card.buttons.values())
+    before = card.screens[0].pixmap().toImage()
+    w.resize(w.minimumSize())
+    w.show_page(0)
+    w.show()
+    qapp.processEvents()
+    # nothing of it is cut off in the smallest window (other cards may need more room: the offscreen fonts of Windows are wide)
+    assert card.minimumSizeHint().width() <= card.parentWidget().parentWidget().width()
+    card.buttons["ocean"].click()
+    assert card.theme() == "ocean" and sum(b.isChecked() for b in card.buttons.values()) == 1
+    assert all(not s.pixmap().isNull() for s in card.screens) and card.screens[0].pixmap().toImage() != before
+    w.close()
+    again = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "v")
+    assert again.og.theme_card.theme() == "ocean"
+    again.settings.setValue("options/screen_theme", "from a newer app")
+    again.close()
+    third = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "v")
+    assert third.og.theme_card.theme() == screen_themes.DEFAULT
+    third.settings.clear()
+    third.close()
+
+
+@needs_official
+def test_screen_theme_is_written_into_the_update_file(qapp, tmp_path, dialogs, monkeypatch):
+    """The chosen colors are in the file; the usual look leaves the block empty; the switches are not touched by it."""
+    from gp100mods import features, screen_themes, update_file as U
+    monkeypatch.setattr(features, "supports_screen_theme", lambda section0: True)      # the bundled build may be older than the themes
+    w = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "vreal")
+    w.settings.clear()
+    w.set_valeton(V21_FILE)
+    w.show_page(0)
+    default_ready(w)
+    flags = set()
+    for theme in ("violet", screen_themes.DEFAULT):
+        w.og.theme_card.set_theme(theme)
+        out = tmp_path / f"{theme}.bin"
+        save_to(monkeypatch, out)
+        w.og.generate_file()
+        sec0 = U.section0_of(out.read_bytes())
+        assert (screen_themes.read_block(features.read_theme(sec0)) or screen_themes.DEFAULT) == theme
+        flags.add(features.read(sec0))
+    assert len(flags) == 1
+    w.settings.clear()
+    w.close()
+
+
 @needs_official
 def test_opengp100_live_preview_checkbox_sets_the_flag(qapp, tmp_path, dialogs, monkeypatch):
     """The preview is on by default (flag clear); unticking the box sets flag bit 2 (NO_LIVE_PREVIEW) and leaves the other flags alone."""
@@ -368,15 +424,15 @@ def test_opengp100_global_bpm_checkbox_sets_the_flag(qapp, tmp_path, dialogs, mo
 
 
 def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
-    from gp100mods.app.main import MainWindow, SIDEBAR_NARROW, SIDEBAR_WIDTH
+    from gp100mods.app.main import FX_PAGE, MainWindow, SIDEBAR_NARROW, SIDEBAR_WIDTH
     w = MainWindow()
     try:
         w.set_collapsed(False)
         w.show()
         w.set_collapsed(True)
         assert w.side.width() == SIDEBAR_NARROW or w.side.minimumWidth() == SIDEBAR_NARROW
-        assert not w.version.isVisible() and not w.change.isVisible()
-        assert all(not b.text() and b.toolTip() for b in [w.nav_buttons[0], w.nav_buttons[3], w.settings_btn])
+        assert not w.version_btn.isVisible() and not w.volumes.isVisible()
+        assert all(not b.text() and b.toolTip() for b in [w.nav_buttons[3], w.nav_buttons[FX_PAGE], w.firmware_btn])
         w.resize(1200, 800)
         w.close()
         restored = []
@@ -388,7 +444,7 @@ def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
             MainWindow.restoreGeometry = real
         assert w2.collapsed and restored == [w.saveGeometry()]     # (the test screen is too small to compare sizes)
         w2.set_collapsed(False)
-        assert w2.nav_buttons[3].text() == "Editor" and w2.side.minimumWidth() == SIDEBAR_WIDTH
+        assert w2.nav_buttons[3].text() == "Effects" and w2.side.minimumWidth() == SIDEBAR_WIDTH
         w2.close()
     finally:
         QThreadPool.globalInstance().waitForDone(10000)        # the windows' background jobs

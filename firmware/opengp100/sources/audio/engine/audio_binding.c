@@ -50,11 +50,16 @@ static gp100_audio_patch_t s_pendingPatch;
 static gp100_audio_mode_t s_pendingMode;
 static bool s_patchPending;
 static bool s_presetRecallPending;
+static bool s_cabinetReloadPending;   /* a rewritten cabinet waits for GP100_AudioBindingService */
+/* The state of the chain's first cabinet, in DTCM (.bss). A cabinet reads nearly all of it in every block: from SDRAM
+ * that takes three to four times as long whenever the other blocks have used the data cache. */
+static gp100_cabinet_t s_firstCabinet __attribute__((aligned(GP100_PATCH_DSP_ALIGNMENT)));
 static gp100_effect_chain_ops_t s_effectOps;
 static gp100_global_equalizer_t s_globalEqualizer;
 static gp100_audio_master_level_t s_masterLevel;
 static volatile char s_markerTouch;
 static gp100_audio_master_fine_t s_masterFine;
+static gp100_audio_balance_t s_balance;
 static bool s_masterFineEnabled;     /* feature flag, read once at start-up (the flag block lives in flash) */
 static gp100_output_source_t s_outputLeft;
 static gp100_output_source_t s_outputRight;
@@ -89,9 +94,12 @@ GP100_SDRAM_BSS_SECTION_ALIGN(
     static gp100_effect_processor_t s_effectProcessors[GP100_PATCH_MAX_BLOCKS], 32);
 extern uint8_t __effect_state_start__[];
 extern uint8_t __effect_state_end__[];
+static gp100_tuner_pitch_t *volatile s_tunerPitch;    /* the open tuner's; NULL: closed */
 static bool s_effectLayoutDirty;
 static uint32_t s_fxSlotsSeen;   /* user effect slots changed: state sizes may differ, so rebind everything */
 static bool s_gateActive;
+/* Gates switched off that still fade out (bit = slot): their detector is fed until the fade has ended. */
+static uint8_t s_gateLeaving;
 static uint16_t s_effectTempoBpm;
 
 static bool GP100_AudioBindingReadAsset(void *context, uint32_t flashOffset,
@@ -142,6 +150,9 @@ static void GP100_AudioBindingPublishPatch(
     s_effects = patch->effects;
     s_effectTempoBpm = patch->tempoBpm;
     s_gateActive = false;
+    s_gateLeaving = (uint8_t)gp100_effect_transition_leaving(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
+                                                             s_effects.slots, GP100_PATCH_MAX_BLOCKS,
+                                                             1u << GP100_EFFECT_NOISE_REDUCTION);
     for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
     {
         const gp100_effect_slot_state_t *slot = &s_effects.slots[i];
@@ -171,6 +182,7 @@ static bool GP100_AudioBindingPrepareEffects(void)
         s_effectLayoutDirty = true;
     }
     const bool rebuild = s_effectLayoutDirty;
+    const size_t fastCabinet = gp100_patch_fast_cabinet(s_effects.slots);
     for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
     {
         const gp100_effect_slot_state_t *slot = &s_effects.slots[i];
@@ -192,15 +204,26 @@ static bool GP100_AudioBindingPrepareEffects(void)
         }
         if (rebuild)
         {
-            const size_t bytes = gp100_patch_state_bytes(slot->family, slot->algorithm_index);
-            if (bytes == 0u || bytes > GP100_PATCH_DSP_BYTES - used ||
-                !gp100_effect_processor_bind(
-                    processor, slot->family, __effect_state_start__ + used))
+            if (i == fastCabinet)
             {
-                return false;
+                if (!gp100_effect_processor_bind(processor, slot->family, &s_firstCabinet))
+                {
+                    return false;
+                }
+                memset(&s_firstCabinet, 0, sizeof(s_firstCabinet));
             }
-            memset(__effect_state_start__ + used, 0, bytes);
-            used += bytes;
+            else
+            {
+                const size_t bytes = gp100_patch_state_bytes(slot->family, slot->algorithm_index);
+                if (bytes == 0u || bytes > GP100_PATCH_DSP_BYTES - used ||
+                    !gp100_effect_processor_bind(
+                        processor, slot->family, __effect_state_start__ + used))
+                {
+                    return false;
+                }
+                memset(__effect_state_start__ + used, 0, bytes);
+                used += bytes;
+            }
             if (!gp100_effect_processor_set_asset_reader(
                     processor, GP100_AudioBindingReadAsset, NULL))
             {
@@ -219,11 +242,38 @@ static bool GP100_AudioBindingPrepareEffects(void)
     return true;
 }
 
+/* An empty looper that is idle with nothing pending (no clear, transition, fade or drum clock, levels at their
+ * targets) passes its input through: gp100_looper_process_factory_block runs 64 frames that do nothing, and the
+ * wet block is zero. Once a block has left the wet buffer zero in that state, skip the conversion, the copy, the
+ * looper and the subtraction; the buffer stays zero. The test is wider than the looper needs. */
+static bool s_looperWetZero;
+
+static bool GP100_AudioBindingLooperQuiet(const gp100_looper_engine_t *looper)
+{
+    return looper->state == GP100_LOOPER_IDLE && looper->recorded_samples == 0u &&
+           looper->playback_position == 0u && looper->drum_bpm == 0u && !looper->synced_loop &&
+           !looper->waiting_for_grid && !looper->count_in_wait && !looper->dub_at_end &&
+           !looper->stop_at_end && !looper->fade_out_active && looper->clear_blocks == 0u &&
+           looper->recording_preroll_blocks == 0u && looper->recording_exit_blocks == 0u &&
+           looper->playback_entry_blocks == 0u && looper->wrap_transition_blocks == 0u &&
+           looper->playback_mode_switch_blocks == 0u && looper->seam_frames_remaining == 0u &&
+           looper->record_level == looper->record_level_target &&
+           looper->playback_level == looper->playback_level_target &&
+           looper->last_callback_was_factory_block;
+}
+
 static bool GP100_AudioBindingProcessLooper(const float *interleavedStereo)
 {
     gp100_looper_process_result_t result;
     size_t sample;
 
+    if (s_looperWetZero && GP100_AudioBindingLooperQuiet(s_looper))
+    {
+        ++s_status.looper_blocks;
+        s_looperWrapped = false;
+        return true;
+    }
+    s_looperWetZero = false;
     if (!gp100_audio_float_to_pcm24(
             interleavedStereo, s_looperInputPcm, GP100_AUDIO_BLOCK_SAMPLES, NULL))
     {
@@ -242,6 +292,16 @@ static bool GP100_AudioBindingProcessLooper(const float *interleavedStereo)
         s_looperWetPcm[sample] -= s_looperInputPcm[sample];
     }
     ++s_status.looper_blocks;
+    if (GP100_AudioBindingLooperQuiet(s_looper))
+    {
+        bool zero = true;
+
+        for (sample = 0u; zero && sample < GP100_AUDIO_BLOCK_SAMPLES; ++sample)
+        {
+            zero = s_looperWetPcm[sample] == 0;
+        }
+        s_looperWetZero = zero;
+    }
     s_looperWrapped = result.loop_wrapped;
     if (result.loop_wrapped)
     {
@@ -397,6 +457,82 @@ static void GP100_AudioBindingDrumControl(gp100_rhythm_settings_t *rhythm)
     }
 }
 
+/* The drums mix 16 voices into 64 samples, clear or advance 16 voice blocks and scale the result in every block,
+ * also while they are off. A render that starts with the player stopped, nothing queued and no voice playing clears
+ * every voice block; if the player is still stopped after it, the renders that follow mix and clear zeros only,
+ * until the sequencer starts the player (it queues voices only while it runs). In those blocks skip the render, step
+ * the gain as its 64 samples would and mix no drums. The output is the same: the chain keeps x where it got x + 0.0f,
+ * which differs only for -0.0f, and the USB playback add that follows makes that +0.0f either way. */
+static bool s_rhythmVoicesSilent;
+static bool s_rhythmBlockSilent;
+
+/* Out of line: it is used three times and ITCM is nearly full. */
+__attribute__((noinline)) static bool GP100_AudioBindingRhythmIdle(void)
+{
+    if (s_rhythmPlayer.enabled || s_rhythmPlayer.trigger_count != 0u)
+    {
+        return false;
+    }
+    for (size_t voice = 0u; voice < GP100_RHYTHM_MAX_VOICES; ++voice)
+    {
+        if (s_rhythmPlayer.voices[voice].blocks_remaining != 0u)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool GP100_AudioBindingRhythmSequencerDone(
+    void *context, uint16_t patternIndex, bool enabled, uint16_t tempoBpm)
+{
+    (void)context;
+    (void)patternIndex;
+    (void)enabled;
+    (void)tempoBpm;
+    return true;
+}
+
+static bool GP100_AudioBindingRhythmBlock(const gp100_rhythm_settings_t *rhythm)
+{
+    s_rhythmBlockSilent = false;
+    if (s_rhythmVoicesSilent)
+    {
+        if (!gp100_rhythm_player_update(&s_rhythmPlayer, rhythm->pattern_index,
+                                        rhythm->enabled, rhythm->tempo_bpm))
+        {
+            return false;
+        }
+        if (GP100_AudioBindingRhythmIdle())
+        {
+            int32_t step = (int32_t)rhythm->target_gain_q8 - s_rhythmState.current_gain_q8;
+
+            if (step > (int32_t)GP100_RHYTHM_BLOCK_SAMPLES)
+            {
+                step = (int32_t)GP100_RHYTHM_BLOCK_SAMPLES;
+            }
+            else if (step < -(int32_t)GP100_RHYTHM_BLOCK_SAMPLES)
+            {
+                step = -(int32_t)GP100_RHYTHM_BLOCK_SAMPLES;
+            }
+            s_rhythmState.current_gain_q8 += step;
+            s_rhythmBlockSilent = true;
+            return true;
+        }
+        /* Started again: the sequencer has run for this block, render and scale. */
+        s_rhythmVoicesSilent = false;
+        const gp100_rhythm_hooks_t renderOnly = {
+            GP100_AudioBindingRhythmSequencerDone, s_rhythmHooks.render_voices, s_rhythmHooks.context};
+        return gp100_rhythm_process_block(&s_rhythmState, rhythm, &renderOnly,
+                                          s_rhythmMono, GP100_RHYTHM_BLOCK_SAMPLES);
+    }
+    const bool idleBefore = GP100_AudioBindingRhythmIdle();
+    const bool ready = gp100_rhythm_process_block(&s_rhythmState, rhythm, &s_rhythmHooks,
+                                                  s_rhythmMono, GP100_RHYTHM_BLOCK_SAMPLES);
+    s_rhythmVoicesSilent = ready && idleBefore && GP100_AudioBindingRhythmIdle();
+    return ready;
+}
+
 static void GP100_AudioBindingMixOutputs(
     float *interleavedStereo,
     size_t frameCount,
@@ -406,9 +542,7 @@ static void GP100_AudioBindingMixOutputs(
     GP100_AudioBindingDrumControl(&rhythm);
     s_looperWrapped = false;
     const bool rhythmReady = frameCount == GP100_RHYTHM_BLOCK_SAMPLES &&
-        gp100_rhythm_process_block(
-            &s_rhythmState, &rhythm, &s_rhythmHooks,
-            s_rhythmMono, GP100_RHYTHM_BLOCK_SAMPLES);
+        GP100_AudioBindingRhythmBlock(&rhythm);
     if (s_looperCountIn && s_rhythmPlayer.count_in_done)
     {
         /* The count-in ended on this beat: record from the next block, with no pre-roll. */
@@ -450,7 +584,8 @@ static void GP100_AudioBindingMixOutputs(
     }
     if (gain != 0.0f)
     {
-        gp100_audio_mix_output(interleavedStereo, rhythmReady && !s_drumMuted ? s_rhythmMono : NULL,
+        gp100_audio_mix_output(interleavedStereo,
+                               rhythmReady && !s_drumMuted && !s_rhythmBlockSilent ? s_rhythmMono : NULL,
                                frameCount, gain / GP100_PCM24_SCALE,
                                s_outputLeft, s_outputRight);
     }
@@ -469,16 +604,21 @@ static void GP100_AudioBindingAddPcm(
     }
 }
 
-static bool GP100_AudioBindingWriteUsbCapture(bool looperWetReady)
+static bool GP100_AudioBindingWriteUsbCapture(bool looperWetReady, bool captureStreaming)
 {
     size_t sample;
 
+    if (!captureStreaming)
+    {
+        /* Nobody reads these samples: keep only the record gain moving. */
+        return GP100_USB_CaptureIdle(GP100_AUDIO_BLOCK_FRAMES);
+    }
     if (!gp100_audio_float_to_pcm24(
             s_interleaved, s_usbEffectPcm, GP100_AUDIO_BLOCK_SAMPLES, NULL))
     {
         return false;
     }
-    if (looperWetReady)
+    if (looperWetReady && !s_looperWetZero)
     {
         for (sample = 0u; sample < GP100_AUDIO_BLOCK_SAMPLES; ++sample)
         {
@@ -517,6 +657,11 @@ static bool GP100_AudioBindingCabinetBypass(
     }
     *bypass = (gp100_cabinet_bypass_t)value;
     return true;
+}
+
+void GP100_AudioBindingSetTuner(gp100_tuner_pitch_t *pitch)
+{
+    s_tunerPitch = pitch;
 }
 
 static bool GP100_AudioBindingDesiredMode(
@@ -567,9 +712,15 @@ static void GP100_AudioBindingProcess(
     const bool effectsActive = s_engine.transition.mode == GP100_AUDIO_MODE_EFFECTS;
     size_t clipped = 0u;
     size_t frame;
+    /* The dry guitar goes to the computer as soon as it is there, not when the effects are done. */
+    const bool captureDryOnly = s_usbRecordLeft == GP100_USB_RECORD_SOURCE_DRY &&
+        s_usbRecordRight == GP100_USB_RECORD_SOURCE_DRY;
     bool usbDryReady;
+    bool captureStreaming;
+    bool captureWritten;
 
     (void)userData;
+    GP100_USB_AudioBlockStart(captureDryOnly);
     if (!gp100_audio_pcm24_to_float(
             input, s_interleaved, GP100_AUDIO_BLOCK_SAMPLES))
     {
@@ -599,6 +750,10 @@ static void GP100_AudioBindingProcess(
     {
         const int32_t pcm = (int32_t)(s_interleaved[frame] * GP100_DSP_PCM_SCALE);
         s_interleaved[frame] = (float)pcm / GP100_PCM24_SCALE;
+    }
+    if (s_tunerPitch != NULL)
+    {
+        gp100_tuner_pitch_feed(s_tunerPitch, s_interleaved, GP100_AUDIO_BLOCK_FRAMES, 2u);
     }
     if (!gp100_audio_input_level_apply(
             &s_inputLevel, s_interleaved, GP100_AUDIO_BLOCK_FRAMES))
@@ -645,8 +800,12 @@ static void GP100_AudioBindingProcess(
         ++s_status.processing_errors;
         return;
     }
-    usbDryReady = gp100_audio_float_to_pcm24(
+    /* Read once: with a processed side the capture block is built from this dry signal at the end of the callback. */
+    captureStreaming = GP100_USB_CaptureStreaming();
+    usbDryReady = !captureStreaming || gp100_audio_float_to_pcm24(
         s_interleaved, s_usbDryPcm, GP100_AUDIO_BLOCK_SAMPLES, NULL);
+    captureWritten = captureStreaming && captureDryOnly && usbDryReady &&
+        GP100_USB_CaptureWrite(s_usbDryPcm, GP100_AUDIO_BLOCK_FRAMES);
     if (looperWetReady)
     {
         GP100_AudioBindingAddPcm(s_interleaved, s_looperWetPcm);
@@ -658,7 +817,13 @@ static void GP100_AudioBindingProcess(
         {
             s_interleaved[frame] *= GP100_EFFECT_DSP_FULL_SCALE;
         }
-        if (s_gateActive)
+        if (s_gateLeaving != 0u)
+        {
+            s_gateLeaving &= (uint8_t)gp100_effect_transition_leaving(
+                s_effectProcessors, GP100_PATCH_MAX_BLOCKS, s_effects.slots, GP100_PATCH_MAX_BLOCKS,
+                1u << GP100_EFFECT_NOISE_REDUCTION);
+        }
+        if (s_gateActive || s_gateLeaving != 0u)
         {
             memcpy(s_gateDetector, s_interleaved, sizeof(s_gateDetector));
         }
@@ -691,8 +856,8 @@ static void GP100_AudioBindingProcess(
             }
         }
     }
-    if (result != GP100_AUDIO_BLOCK_INVALID && usbDryReady &&
-        GP100_AudioBindingWriteUsbCapture(looperWetReady))
+    if (captureWritten || (result != GP100_AUDIO_BLOCK_INVALID && usbDryReady &&
+        GP100_AudioBindingWriteUsbCapture(looperWetReady, captureStreaming)))
     {
         ++s_status.usb_capture_blocks;
     }
@@ -702,7 +867,8 @@ static void GP100_AudioBindingProcess(
     }
     if (result != GP100_AUDIO_BLOCK_INVALID)
     {
-        if (monitorEffects && looperWetReady)
+        /* A zero wet block would only turn -0.0f into +0.0f, as the USB playback add below does anyway. */
+        if (monitorEffects && looperWetReady && !s_looperWetZero)
         {
             GP100_AudioBindingAddPcm(s_interleaved, s_looperWetPcm);
         }
@@ -751,6 +917,7 @@ static void GP100_AudioBindingProcess(
         }
         gp100_output_limiter_process(&s_outputLimiter, &s_outputLimiterConfig,
                                      s_interleaved, GP100_AUDIO_BLOCK_FRAMES);
+        gp100_audio_balance_apply(&s_balance, s_interleaved, GP100_AUDIO_BLOCK_FRAMES);
     }
     if (result == GP100_AUDIO_BLOCK_INVALID ||
         !masterApplied ||
@@ -783,6 +950,9 @@ static bool GP100_AudioBindingSyncRuntime(
     int16_t inputLevel;
     int16_t outputLeft;
     int16_t outputRight;
+    int16_t balance;
+    float balanceLeft;
+    float balanceRight;
     int16_t limiterEnabled;
     int16_t limiterThreshold;
     int16_t limiterCeiling;
@@ -809,6 +979,9 @@ static bool GP100_AudioBindingSyncRuntime(
                                &outputLeft) ||
         !gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_OUTPUT_RIGHT,
                                &outputRight) ||
+        !gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_OUTPUT_BALANCE,
+                               &balance) ||
+        !gp100_audio_balance_gains(balance, &balanceLeft, &balanceRight) ||
         !gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_LIMITER_ENABLED,
                                &limiterEnabled) ||
         !gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_LIMITER_THRESHOLD_DB,
@@ -848,10 +1021,10 @@ static bool GP100_AudioBindingSyncRuntime(
     }
     patch.chain = runtime->chain;
     patch.effects = runtime->effects;
+    uint32_t mask = 0u;
     /* Whatever the stored preset says, what runs never exceeds the CPU limit of the moment (USB audio or not). */
     {
         bool wasOn[GP100_PATCH_MAX_BLOCKS];
-        uint32_t mask = 0u;
         for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
         {
             wasOn[i] = patch.effects.slots[i].enabled;
@@ -881,6 +1054,7 @@ static bool GP100_AudioBindingSyncRuntime(
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &drumFromPatch);
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_LOOPER_DRUMS_OUT, &drumsOut);
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_COUNT_IN, &drumCountIn);
+    GP100_AudioTransportWaitForSlack();
     interruptMask = DisableGlobalIRQ();
     s_rhythmSettings = runtime->rhythm;
     int16_t globalTempo = 0;
@@ -896,8 +1070,8 @@ static bool GP100_AudioBindingSyncRuntime(
         EnableGlobalIRQ(interruptMask);
         return false;
     }
-    if (s_status.running && (s_patchPending || presetRecalled ||
-        GP100_AudioBindingModelsChanged(&patch.effects)))
+    if (s_status.running && (s_patchPending || s_cabinetReloadPending ||
+        presetRecalled || GP100_AudioBindingModelsChanged(&patch.effects)))
     {
         s_pendingPatch = patch;
         s_pendingMode = desiredMode;
@@ -907,7 +1081,16 @@ static bool GP100_AudioBindingSyncRuntime(
     }
     else
     {
+        /* A block switched off goes on running while it fades out. If a block the CPU limit had switched off
+         * comes back meanwhile, the two together can exceed the limit: then the leaving blocks stop at once,
+         * as a shed block does. Interrupts are off, so no fade moves while this is read. */
+        mask |= (uint8_t)gp100_effect_transition_over_budget(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
+                                                             patch.effects.slots, GP100_PATCH_MAX_BLOCKS,
+                                                             gp100_patch_cpu_budget(), gp100_patch_slot_cpu_cost);
         GP100_AudioBindingPublishPatch(&patch, presetRecalled);
+        /* A block switched off for the CPU limit stops at once: a fade would go on costing what it costs on. */
+        gp100_effect_transition_cut_slots(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
+                                          patch.effects.slots, GP100_PATCH_MAX_BLOCKS, mask);
         s_patchPending = false;
     }
     if (!gp100_audio_engine_request_mode(&s_engine, desiredMode))
@@ -933,6 +1116,8 @@ static bool GP100_AudioBindingSyncRuntime(
     s_outputLimiterConfig = limiterConfiguration;
     s_masterLevel.target_percent = (uint8_t)masterVolume;
     s_masterFine.target_percent = (uint8_t)masterVolume;
+    s_balance.target_left = balanceLeft;
+    s_balance.target_right = balanceRight;
     s_inputLevel.target_db = inputLevel;
     __DMB();
     EnableGlobalIRQ(interruptMask);
@@ -949,11 +1134,16 @@ bool GP100_AudioBindingRecallPreset(const gp100_firmware_runtime_t *runtime)
     return GP100_AudioBindingSyncRuntime(runtime, true);
 }
 
+bool GP100_AudioBindingPatchPending(void)
+{
+    return s_patchPending;
+}
+
 bool GP100_AudioBindingService(void)
 {
     uint32_t interruptMask;
 
-    if (!s_patchPending)
+    if (!s_patchPending && !s_cabinetReloadPending)
     {
         return false;
     }
@@ -964,9 +1154,13 @@ bool GP100_AudioBindingService(void)
         EnableGlobalIRQ(interruptMask);
         return false;
     }
-    GP100_AudioBindingPublishPatch(&s_pendingPatch, s_presetRecallPending);
+    if (s_patchPending)
+    {
+        GP100_AudioBindingPublishPatch(&s_pendingPatch, s_presetRecallPending);
+    }
     s_patchPending = false;
     s_presetRecallPending = false;
+    s_cabinetReloadPending = false;
     __DMB();
     EnableGlobalIRQ(interruptMask);
 
@@ -999,6 +1193,7 @@ bool GP100_AudioBindingInvalidateCabinet(uint16_t cabinetIndex)
 {
     uint32_t interruptMask;
     bool valid;
+    bool reload;
 
     if (!s_status.initialized)
     {
@@ -1006,10 +1201,25 @@ bool GP100_AudioBindingInvalidateCabinet(uint16_t cabinetIndex)
     }
     interruptMask = DisableGlobalIRQ();
     valid = true;
+    reload = false;
     for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
     {
         valid &= gp100_effect_processor_invalidate_cabinet(
             &s_effectProcessors[i], cabinetIndex);
+        reload |= s_effectProcessors[i].cabinet_reload_pending;
+    }
+    /* Loading an IR (an FFT per partition) is too long for the audio
+     * interrupt. The audio keeps the old IR while it fades out, as for a
+     * model change; GP100_AudioBindingService reloads it with the chain
+     * stopped and fades back in to the mode the chain was going to. */
+    if (reload && s_status.running)
+    {
+        if (!s_patchPending && !s_cabinetReloadPending)
+        {
+            s_pendingMode = s_engine.transition.target_mode;
+        }
+        s_cabinetReloadPending = true;
+        (void)gp100_audio_engine_request_mode(&s_engine, GP100_AUDIO_MODE_STOPPED);
     }
     __DMB();
     EnableGlobalIRQ(interruptMask);
@@ -1077,6 +1287,7 @@ bool GP100_AudioBindingInitialize(
     }
     s_rhythmPlayer.meters = gp100_rhythm_factory_meters;   /* count-in = one bar of the pattern */
     gp100_rhythm_reset(&s_rhythmState);
+    s_rhythmVoicesSilent = false;
     s_rhythmHooks.update_sequencer = gp100_rhythm_player_update;
     s_rhythmHooks.render_voices = gp100_rhythm_player_render;
     s_rhythmHooks.context = &s_rhythmPlayer;
@@ -1095,6 +1306,7 @@ bool GP100_AudioBindingInitialize(
     gp100_global_equalizer_reset(&s_globalEqualizer);
     gp100_audio_master_level_reset(&s_masterLevel);
     gp100_audio_master_fine_reset(&s_masterFine);
+    gp100_audio_balance_reset(&s_balance);
     s_masterFineEnabled = gp100_feature_enabled(GP100_FEATURE_FINE_MASTER_VOLUME);
     s_markerTouch = gp100_fine_master_marker[0];      /* referenced, so --gc-sections keeps the marker string */
     memset(&s_outputLimiter, 0, sizeof(s_outputLimiter));
@@ -1164,9 +1376,14 @@ void GP100_AudioBindingStop(void)
     if (s_patchPending)
     {
         GP100_AudioBindingPublishPatch(&s_pendingPatch, s_presetRecallPending);
+    }
+    if (s_patchPending || s_cabinetReloadPending)
+    {
+        /* GP100_AudioBindingStart prepares the effects, a rewritten cabinet too. */
         (void)gp100_audio_engine_request_mode(&s_engine, s_pendingMode);
         s_patchPending = false;
         s_presetRecallPending = false;
+        s_cabinetReloadPending = false;
     }
 }
 

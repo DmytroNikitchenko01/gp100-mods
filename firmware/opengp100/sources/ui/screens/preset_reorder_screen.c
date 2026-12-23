@@ -13,7 +13,7 @@ bool gp100_preset_reorder_render(gp100_display_canvas_t *canvas,
     if (canvas == NULL || state == NULL || font == NULL ||
         canvas->width < GP100_UI_LOGICAL_WIDTH ||
         canvas->height < GP100_UI_LOGICAL_HEIGHT ||
-        state->cursor >= GP100_PRESETS_PER_BANK || state->from >= GP100_PRESETS_PER_BANK) {
+        state->cursor >= GP100_USER_PRESETS || state->from >= GP100_USER_PRESETS) {
         return false;
     }
 
@@ -28,8 +28,8 @@ bool gp100_preset_reorder_render(gp100_display_canvas_t *canvas,
 
     uint16_t first = state->cursor > visible_rows / 2
         ? (uint16_t)(state->cursor - visible_rows / 2) : 0u;
-    if (first > GP100_PRESETS_PER_BANK - visible_rows) {
-        first = GP100_PRESETS_PER_BANK - visible_rows;
+    if (first > GP100_USER_PRESETS - visible_rows) {
+        first = GP100_USER_PRESETS - visible_rows;
     }
     for (uint16_t row = 0u; row < visible_rows; ++row) {
         const uint16_t position = first + row;
@@ -44,7 +44,7 @@ bool gp100_preset_reorder_render(gp100_display_canvas_t *canvas,
             picked ? GP100_UI_ACCENT : selected ? GP100_UI_PANEL : GP100_UI_BACKGROUND,
             GP100_TEXT_ALIGN_LEFT, true
         };
-        char code[4];
+        char code[GP100_PRESET_CODE_SIZE];
         char name[GP100_PRESET_NAME_SIZE + 1u] = "Empty";
 
         if (load_name != NULL) {

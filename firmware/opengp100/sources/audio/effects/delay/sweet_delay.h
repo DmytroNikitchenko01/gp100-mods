@@ -28,7 +28,10 @@ typedef struct gp100_sweet_delay {
     gp100_sweet_delay_third_order_t write_filter;
     gp100_sweet_delay_third_order_t reconstruction_filter;
     gp100_sweet_delay_biquad_t wet_filter;
-    float shaper_history[GP100_SWEET_DELAY_SHAPER_TAPS];
+    /* Two copies of the 40-tap history (written at i and i + 40), so the
+     * newest 40 values are contiguous from shaper_position. */
+    float shaper_history[2u * GP100_SWEET_DELAY_SHAPER_TAPS];
+    size_t shaper_position;
     float shaper_previous_sample;
     float tone_previous_input;
     float tone_previous_output;

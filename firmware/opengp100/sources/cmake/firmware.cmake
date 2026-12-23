@@ -2,8 +2,6 @@ option(GP100_INCLUDE_CABINET_ASSETS
     "Pack cabinet and rhythm assets into the standalone image" ON)
 option(GP100_AUTOSTART_AUDIO
     "Start the recovered 44.1 kHz SAI/eDMA path during normal boot" ON)
-option(GP100_AUTOSTART_TUNER_CAPTURE
-    "Start the recovered continuous GPIO/QTMR tuner capture during boot" ON)
 set(GP100_STOCK_UPDATE_TEMPLATE "" CACHE FILEPATH
     "Override the Valeton GP-100 v2.1 BIN used to build the USB update")
 if(NOT GP100_STOCK_UPDATE_TEMPLATE)
@@ -58,6 +56,10 @@ if(GP100_AUTOSTART_AUDIO)
         PROPERTIES COMPILE_OPTIONS -Os)
 endif()
 
+# -O3 is for the code that computes sound. This one file only hands blocks to the effects, but GCC inlines its
+# per-algorithm switches into 67 KB of the 128 KB of ITCM; for size it is 19 KB.
+set_source_files_properties(audio/effects/effect_processor.c PROPERTIES COMPILE_OPTIONS -Os)
+
 function(gp100_add_firmware name boot_dcd)
     set(firmware "${name}.elf")
     set(SOURCES
@@ -111,7 +113,6 @@ function(gp100_add_firmware name boot_dcd)
         assets/ui/iq_boot_logo.c
         audio/engine/audio_binding.c
         board/input/control_input.c
-        board/input/tuner_capture.c
         protocol/usb/usb_device_adapter.c
         ${MCUX_USB_ROOT}/device/usb_device_dci.c
         ${MCUX_USB_ROOT}/device/usb_device_ehci.c
@@ -124,18 +125,14 @@ function(gp100_add_firmware name boot_dcd)
         ${SDK}/drivers/cache/armv7-m7/fsl_cache.c
         board/flash_storage.c
         board/memmove.c
+        board/memset_memcpy.c
         ${SDK}/devices/MIMXRT1052/drivers/fsl_romapi.c)
-    # Its loops must not be turned back into a call to memmove (see audio/dsp/word_memmove.h).
-    set_source_files_properties(board/memmove.c
+    # Their loops must not be turned back into calls to memmove, memset or memcpy (see audio/dsp/word_memmove.h).
+    set_source_files_properties(board/memmove.c board/memset_memcpy.c
         PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 
     if(GP100_AUTOSTART_AUDIO)
         target_compile_definitions(${firmware} PRIVATE GP100_AUTOSTART_AUDIO=1)
-    endif()
-
-    if(GP100_AUTOSTART_TUNER_CAPTURE)
-        target_compile_definitions(${firmware} PRIVATE
-            GP100_AUTOSTART_TUNER_CAPTURE=1)
     endif()
 
     target_include_directories(${firmware} PRIVATE
@@ -260,7 +257,7 @@ if(BUILD_TESTING)
         COMMAND python3 -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_image.py"
                 "${standalone}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
                 ${GP100_IMAGE_CHECK_ASSETS})
-    if(GP100_AUTOSTART_AUDIO AND GP100_AUTOSTART_TUNER_CAPTURE AND NOT GP100_EFFECT_PROFILE)
+    if(GP100_AUTOSTART_AUDIO AND NOT GP100_EFFECT_PROFILE)
         get_target_property(GP100_CORE_SOURCES gp100_core SOURCES)
         list(FILTER GP100_CORE_SOURCES INCLUDE REGEX "[.]c$")
     endif()
@@ -269,7 +266,7 @@ if(BUILD_TESTING)
         add_test(NAME ${image}_sdram_layout
             COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_sdram.py"
                     $<TARGET_FILE:${image}.elf> "${CMAKE_NM}")
-        if(GP100_AUTOSTART_AUDIO AND GP100_AUTOSTART_TUNER_CAPTURE AND NOT GP100_EFFECT_PROFILE)
+        if(GP100_AUTOSTART_AUDIO AND NOT GP100_EFFECT_PROFILE)
             add_test(NAME ${image}_core_link
                 COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_core_link.py"
                         "${CMAKE_CURRENT_BINARY_DIR}/${image}.map"

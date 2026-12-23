@@ -56,6 +56,7 @@ class FakePedal:
         self.announced = False                            # recovery refuses a transfer the official app did not announce
         self.record_written = False
         self.drop_after_packets = None
+        self.leaves_at_the_last_step = None               # the mode it restarts in, once, instead of answering
         self.packets = 0
         self.receiver = None
 
@@ -202,6 +203,10 @@ class FakePedal:
             self.record_written = False
             self.reply(u.ACK)
         elif opcode == 8:
+            if self.leaves_at_the_last_step:
+                mode, self.leaves_at_the_last_step = self.leaves_at_the_last_step, None
+                self.reboot(mode)
+                return
             self.record_written = True
             self.reply(u.ACK)
         else:
@@ -330,6 +335,33 @@ def test_transfer_restarts_after_a_disconnect(u, package, tmp_path):
     slot = u.load_update(package)[0]
     assert fake.mode == "opengp100" and fake.flashed[0][:len(slot)] == slot
     assert any("packet zero" in line for line in log)
+
+
+def test_a_pedal_that_starts_before_it_confirms_the_last_step_is_done(u, package, tmp_path):
+    fake = connect(u, FakePedal(u))
+    fake.leaves_at_the_last_step = "opengp100"
+    log = []
+    device = u.install(package, None, tmp_path / "state", log=log.append)
+    slot = u.load_update(package)[0]
+    assert device.is_opengp100 and fake.flashed[0][:len(slot)] == slot
+    assert not any("packet zero" in line for line in log) and any("before it confirmed" in line for line in log)
+    assert any("readback matched" in line for line in log) and not list((tmp_path / "state").glob("*.install.json"))
+
+
+def test_a_pedal_that_falls_back_at_the_last_step_gets_everything_again(u, package, tmp_path, monkeypatch):
+    fake = connect(u, FakePedal(u))
+    wait = u.wait_for_device
+
+    def wait_less(previous, pid, *args, **kwargs):
+        if pid == u.NORMAL_PID and fake.mode == "recovery":
+            raise TimeoutError("not waited for in a test")
+        return wait(previous, pid, *args, **kwargs)
+
+    monkeypatch.setattr(u, "wait_for_device", wait_less)
+    fake.leaves_at_the_last_step = "recovery"
+    log = []
+    u.install(package, None, tmp_path / "state", log=log.append)
+    assert fake.mode == "opengp100" and fake.record_written and any("packet zero" in line for line in log)
 
 
 def test_data_is_sent_like_the_official_app(u, package, tmp_path):
@@ -691,7 +723,15 @@ def test_backup_keeps_the_global_tempo_and_dsp_limits(monkeypatch):
     image = bytearray(b"\xff" * ud.IMAGE_BYTES)
     ud.write(image, ud.SETTINGS_STORE, ud.encode_settings(settings))
     back = ud.decode_settings(bytes(image))
-    assert back["tempo"] == [1, 133] and back["dsp_limits"] == [76, 45, 1]
+    assert back["tempo"] == [1, 133] and back["dsp_limits"] == [76, 45, 1] and "balance" not in back
+    ud.write(image, ud.SETTINGS_STORE, ud.encode_settings({**settings, "balance": -7}))         # OGS6
+    back = ud.decode_settings(bytes(image))
+    assert back["balance"] == -7 and back["tempo"] == [1, 133] and back["dsp_limits"] == [76, 45, 1]
+    other = dict(no_cab_left=1, no_cab_right=0, output_left=0, output_right=2, balance=12, master_volume=64, is_jacks=True,
+                 global_eq={name: float(i) for i, name in enumerate(ud.EQ_FIELDS)})
+    ud.write(image, ud.SETTINGS_STORE, ud.encode_settings({**settings, "other_output": other}))       # OGS7
+    back = ud.decode_settings(bytes(image))
+    assert back["other_output"] == other and back["balance"] == 0 and back["tempo"] == [1, 133]
 
 
 # ---- chains of more than 8 effects (chain version 2) and backups made before them -------------------------------------
@@ -754,3 +794,33 @@ def test_backup_refuses_what_cannot_be_stored(u):
         damaged[offset] = value
         with pytest.raises(ValueError):
             codec.decode_preset(codec.append_crc(damaged), 0)
+
+
+@linux_only
+def test_linux_skips_a_device_that_is_still_enumerating(tmp_path):
+    """Right after a re-enumeration sysfs has idProduct, but it reads empty."""
+    usb, _ = make_sysfs(tmp_path, [("2-1", "84ef", "", None), ("2-2", "84ef", "0022", "VALETON GP100 PRODUCT")])
+    assert [p.pid for p in portable.linux_pedals(usb)] == ["0022"]
+
+
+def test_opengp100_that_restarts_before_its_enter_recovery_reply(u, tmp_path, monkeypatch):
+    """The pedal may drop off USB before its reply is read (raw MIDI reports ENODEV): that is the jump into recovery."""
+    error = {"errno": errno.ENODEV}
+
+    class Gone:
+        def __init__(self, device): pass
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
+        def exchange(self, request, matches, timeout=3):
+            raise OSError(error["errno"], "Pedal disconnected")
+
+    connect(u, FakePedal(u))                       # with the app's replacements: the updater's own file writing is for Linux only
+    monkeypatch.setattr(u, "Midi", Gone)
+    monkeypatch.setattr(u, "wait_for_device", lambda previous, pid, *a, **k: ("waited", pid))
+    device = type("Device", (), {"is_opengp100": True, "is_stock": False})()
+    record = bytes(range(128)) + bytes(8)
+    got, kept = u.start_recovery(device, tmp_path / "state", record, lambda _: None)
+    assert got == ("waited", u.RECOVERY_PID) and kept == record
+    error["errno"] = errno.EIO
+    with pytest.raises(OSError):
+        u.start_recovery(device, tmp_path / "state", record, lambda _: None)

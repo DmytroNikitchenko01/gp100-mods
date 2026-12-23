@@ -36,7 +36,6 @@ enum
     kGP100_ErrorSaiClock       = 1u << 5,
     kGP100_ErrorPitClock       = 1u << 6,
     kGP100_ErrorControlTimerClock = 1u << 7,
-    kGP100_ErrorTunerTimerClock = 1u << 8,
     kGP100_ErrorRhythmTimerClock = 1u << 9,
     kGP100_ErrorDisplayInit = 1u << 10,
     kGP100_ErrorAnalogStart = 1u << 11,
@@ -45,7 +44,6 @@ enum
     kGP100_ErrorFlashStorage = 1u << 14,
     kGP100_ErrorFactoryReset = 1u << 15,
     kGP100_ErrorAudioStart = 1u << 16,
-    kGP100_ErrorTunerStart = 1u << 17,
     kGP100_ErrorAudioClock = 1u << 18,
 };
 

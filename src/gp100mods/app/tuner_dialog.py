@@ -1,0 +1,287 @@
+"""The pedal's own tuner on the computer's screen (protocol 11). Opening this window opens the tuner on the pedal, closing it goes back to
+Play; leaving the tuner on the pedal closes the window. The pedal listens and decides what it hears, the window only shows it."""
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtWidgets import QButtonGroup, QDialog, QHBoxLayout, QPushButton, QSpinBox, QVBoxLayout, QWidget
+
+from gp100mods.editor.protocol import (TUNER_DRY, TUNER_EFFECTS, TUNER_MUTE, TUNER_NEAREST, TUNER_OPEN, TUNER_OUTPUT, TUNER_REFERENCE,
+                                       TUNER_STRING, TUNER_TUNING, note_name)
+from gp100mods.i18n import tr, trn
+
+from .theme import C, keyboard_focus
+from .widgets import NoWheelComboBox, label
+
+POLL_MS = 40           # pause between two readings; the pedal draws its own screen about as often
+IN_TUNE_CENTS = 3      # as on the pedal (tuner_model.h: GP100_TUNER_IN_TUNE_CENTS)
+SCALE_CENTS = 50
+
+
+def spell(note: int) -> str:
+    return "{}{}".format(*note_name(note))
+
+
+class Meter(QWidget):
+    """The note, and a needle on a scale of 50 cents to both sides."""
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(460, 210)
+        self.note = self.cents = None                # cents None = nothing sounds
+        self.hint = ""
+
+    def show_reading(self, note, cents, hint):
+        if (note, cents, hint) != (self.note, self.cents, self.hint):
+            self.note, self.cents, self.hint = note, cents, hint
+            self.setAccessibleName(f"{spell(note)}, {hint}" if note is not None else hint)
+            self.update()
+
+    def color(self) -> str:
+        if self.cents is None:
+            return C["muted"]
+        return C["ok"] if abs(self.cents) <= IN_TUNE_CENTS else C["accent"]
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, middle, color = self.width(), self.width() / 2, QColor(self.color())
+
+        def font(size, bold=False):
+            f = QFont(self.font())
+            f.setPixelSize(size)
+            f.setBold(bold)
+            p.setFont(f)
+            return p.fontMetrics()
+
+        if self.note is not None:
+            name, octave = note_name(self.note)
+            letters = font(84, True).horizontalAdvance(name)
+            p.setPen(color)
+            p.drawText(QRectF(middle - letters / 2, 0, letters + 4, 104), Qt.AlignLeft | Qt.AlignVCenter, name)
+            font(26, True)
+            p.drawText(QRectF(middle + letters / 2 + 6, 58, 40, 34), Qt.AlignLeft | Qt.AlignVCenter, str(octave))
+
+        left, right, y = 28.0, w - 28.0, 138.0
+        at = lambda cents: middle + (right - left) / 2 * max(-1.0, min(1.0, cents / SCALE_CENTS))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(C["track"]))
+        p.drawRoundedRect(QRectF(left, y - 3, right - left, 6), 3, 3)
+        p.setBrush(QColor(C["ok"]))
+        p.drawRoundedRect(QRectF(at(-IN_TUNE_CENTS), y - 3, at(IN_TUNE_CENTS) - at(-IN_TUNE_CENTS), 6), 3, 3)
+        font(11)
+        for cents in range(-SCALE_CENTS, SCALE_CENTS + 1, 10):
+            x = at(cents)
+            p.setPen(QPen(QColor(C["muted"] if cents % 50 == 0 else C["off"]), 1.5))
+            p.drawLine(QPointF(x, y + 9), QPointF(x, y + (17 if cents % 50 == 0 else 13)))
+            if cents % 50 == 0:
+                p.setPen(QColor(C["muted"]))
+                p.drawText(QRectF(x - 30, y + 18, 60, 16), Qt.AlignCenter, f"{cents:+d}" if cents else "0")
+        if self.cents is not None:
+            p.setPen(Qt.NoPen)
+            p.setBrush(color)
+            p.drawRoundedRect(QRectF(at(self.cents) - 3, y - 18, 6, 36), 3, 3)
+        font(14, True)
+        p.setPen(color)
+        p.drawText(QRectF(0, y + 40, w, 26), Qt.AlignCenter, self.hint)
+        p.end()
+
+
+class TunerDialog(QDialog):
+    """`page` is the EditorPage: its signals reach the pedal's thread, its worker answers with `tunerLoaded` and `tuningsLoaded`."""
+    SOUNDS = ((TUNER_MUTE, tr("Mute"), tr("Nothing plays while you tune")),
+              (TUNER_EFFECTS, tr("Thru"), tr("The preset goes on playing")),
+              (TUNER_DRY, tr("Bypass"), tr("The guitar without any effect")))
+
+    def __init__(self, page, parent=None):
+        super().__init__(parent or page)
+        self.page = page
+        self.setWindowTitle(tr("Tuner"))
+        self.asked = self.answered = 0               # questions and changes sent / the last one the pedal answered
+        self.tunings = []
+        self.state = None                            # the last reading, None = not read yet
+        self.nearest_btn, self.strings = None, []    # the buttons of the tuning: follow the played string, or one of them
+        self._showing = False
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(12)
+        self.meter = Meter()
+        self.meter.show_reading(None, None, tr("Opening the tuner on the pedal…"))
+        lay.addWidget(self.meter, 1)
+        self.string_box = QWidget()
+        self.string_row = QHBoxLayout(self.string_box)
+        self.string_row.setContentsMargins(0, 0, 0, 0)
+        self.string_row.setSpacing(6)
+        lay.addWidget(self.string_box)
+
+        self.controls = QWidget()
+        row = QHBoxLayout(self.controls)
+        row.setContentsMargins(0, 4, 0, 0)
+        row.setSpacing(8)
+        self.tuning_box = NoWheelComboBox()
+        self.tuning_box.setAccessibleName(tr("Tuning"))
+        self.tuning_box.setMinimumWidth(130)
+        self.tuning_box.activated.connect(lambda i: self._set(TUNER_TUNING, i))
+        row.addWidget(label(tr("Tuning"), role="small", wrap=False))
+        row.addWidget(self.tuning_box)
+        self.reference = QSpinBox()
+        self.reference.setRange(435, 445)
+        self.reference.setSuffix(tr(" Hz"))
+        self.reference.setAccessibleName(tr("Reference pitch A4"))
+        self.reference.setToolTip(tr("The pitch of A4. 440 Hz unless the others are tuned differently"))
+        self.reference.setKeyboardTracking(False)
+        self.reference.setMinimumWidth(100)
+        self.reference.lineEdit().setTextMargins(8, 0, 0, 0)
+        self.reference.valueChanged.connect(lambda hz: self._set(TUNER_REFERENCE, hz))
+        row.addSpacing(8)
+        row.addWidget(label("A4", role="small", wrap=False))
+        row.addWidget(self.reference)
+        row.addSpacing(8)
+        row.addStretch(1)
+        self.sound = QButtonGroup(self)
+        for value, name, tip in self.SOUNDS:
+            b = self._segment(name, tip)
+            self.sound.addButton(b, value)
+            row.addWidget(b)
+        self.sound.idClicked.connect(lambda value: self._set(TUNER_OUTPUT, value))
+        lay.addWidget(self.controls)
+        foot = QHBoxLayout()
+        foot.addWidget(label(tr("This is the pedal's own tuner. It closes together with this window."), role="small"), 1)
+        self.close_btn = QPushButton(tr("Close"))
+        self.close_btn.setAutoDefault(False)
+        self.close_btn.clicked.connect(self.accept)
+        foot.addWidget(self.close_btn)
+        lay.addLayout(foot)
+
+        self.poll_timer = QTimer(self)
+        self.poll_timer.setInterval(POLL_MS)
+        self.poll_timer.timeout.connect(self._poll)
+        w = page.worker
+        self._signals = ((w.tunerLoaded, self._loaded), (w.tuningsLoaded, self._tunings_loaded), (w.failed, self._failed),
+                         (w.disconnected, self._lost))
+        for signal, slot in self._signals:
+            signal.connect(slot)
+        self.finished.connect(self._closed)
+        keyboard_focus(self)
+        self.controls.setEnabled(False)
+        page._loadTunings.emit()
+        self._set(TUNER_OPEN, 1)
+        self.poll_timer.start()
+
+    @staticmethod
+    def _segment(name, tip="") -> QPushButton:
+        b = QPushButton(name)
+        b.setCheckable(True)
+        b.setAutoDefault(False)
+        b.setProperty("segment", True)
+        b.setToolTip(tip)
+        return b
+
+    # ---- to the pedal
+    def _set(self, what, value):
+        if not self._showing:
+            self.asked += 1
+            self.page._tuner.emit(self.asked, [(what, value)])
+
+    def _poll(self):
+        if self.page.connected_ok and self.asked == self.answered:
+            self.asked += 1
+            self.page._tuner.emit(self.asked, [])
+
+    # ---- from the pedal
+    def _tunings_loaded(self, tunings):
+        self.tunings = tunings
+        self.tuning_box.clear()
+        self.tuning_box.addItems([name for name, _ in tunings])
+
+    def _loaded(self, state, number):
+        self.answered = max(self.answered, number)
+        if state is None or number != self.asked or not self.tunings:
+            return                                   # refused, or older than what was changed since
+        if not state["open"]:                        # left on the pedal, with a footswitch or a button
+            self.reject()
+            return
+        before, self.state = self.state, state
+        self._showing = True
+        try:
+            if before is None or before["tuning"] != state["tuning"]:
+                self.tuning_box.setCurrentIndex(state["tuning"])
+                self._build_strings(self.tunings[state["tuning"]][1])
+            if before is None or before["reference"] != state["reference"]:
+                self.reference.setValue(state["reference"])
+            button = self.sound.button(state["output"])
+            if button is not None:
+                button.setChecked(True)
+            self.controls.setEnabled(True)
+            self.string_box.setEnabled(True)
+        finally:
+            self._showing = False
+        self._show_strings(state)
+        self._show_pitch(state)
+
+    def _show_pitch(self, state):
+        fixed = bool(self.strings) and state["chosen"] is not None
+        if not state["sounds"]:
+            self.meter.show_reading(state["target"] if fixed else None, None,
+                                    tr("Play the {note} string", note=spell(state["target"])) if fixed else tr("Play a string"))
+            return
+        cents = round(state["cents"])
+        if abs(state["cents"]) <= IN_TUNE_CENTS:
+            hint = tr("In tune")
+        else:
+            hint = (trn(cents, "{n} cents too high: loosen the string", "{n} cents too high: loosen the string") if cents > 0 else
+                    trn(-cents, "{n} cents too low: tighten the string", "{n} cents too low: tighten the string"))
+            if abs(cents) > SCALE_CENTS:
+                hint = tr("{hint} (it sounds like {note})", hint=hint, note=spell(state["note"]))
+        self.meter.show_reading(state["target"], round(state["cents"], 1), hint)
+
+    def _build_strings(self, notes):
+        while self.string_row.count():
+            item = self.string_row.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+        self.nearest_btn, self.strings = None, []
+        if not notes:
+            return
+        self.nearest_btn = self._segment(tr("Auto"), tr("Follow the string that is played"))
+        self.nearest_btn.clicked.connect(lambda: self._set(TUNER_STRING, TUNER_NEAREST))
+        self.string_row.addWidget(self.nearest_btn)
+        for i, note in enumerate(notes):
+            b = self._segment(spell(note), tr("Tune only this string"))
+            b.clicked.connect(lambda _checked=False, i=i: self._set(TUNER_STRING, i))
+            self.strings.append(b)
+            self.string_row.addWidget(b, 1)
+        keyboard_focus(self)
+
+    def _show_strings(self, state):
+        if self.nearest_btn is not None:
+            self.nearest_btn.setChecked(state["chosen"] is None)
+        for i, b in enumerate(self.strings):
+            tuned = i in state["tuned"]
+            b.setChecked(state["string"] == i and (state["sounds"] or state["chosen"] is not None))
+            name = spell(self.tunings[state["tuning"]][1][i]) + (" ✓" if tuned else "")
+            if b.text() != name:
+                b.setText(name)
+                b.setStyleSheet(f"color:{C['ok']}" if tuned else "")
+
+    def _failed(self, text):
+        self.meter.show_reading(None, None, text)
+
+    def _lost(self, why):
+        """The Editor looks for the pedal again by itself; the next poll goes on from there, or closes the window if the pedal has
+        restarted and is not in the tuner any more."""
+        self.answered = self.asked
+        self.controls.setEnabled(False)
+        self.string_box.setEnabled(False)
+        self.meter.show_reading(None, None, why.partition(". ")[0] or tr("Not connected"))
+
+    def _closed(self, _result=0):
+        self.poll_timer.stop()
+        self._set(TUNER_OPEN, 0)                     # changes nothing if the pedal has left the tuner already
+        for signal, slot in self._signals:
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass

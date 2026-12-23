@@ -8,19 +8,31 @@ As seen in a USB capture of the official app (V2.1 update): before each destinat
 gives the exact data size, sends 90 bytes per packet with 0xFF filling the last one, ends each transfer with command 0x05
 plus the byte 0x7B, and restarts the pedal with its vendor message instead of recovery command 0x09. (The recovery code in
 OpenGP100 author's flash dump ignores 0x0B and the 0x7B, and restarts on that vendor message.)
+
+It also knows a pedal that is already done: see `program_recovery`.
 """
 from __future__ import annotations
 
+import errno
 import struct
+
+from ..i18n import tr
 
 ANNOUNCE = 0x0B
 ANNOUNCE_DATA = b"\x01V210"
 END_DATA = b"\x7b"
 PACKET_BYTES = 90
+WRITE_RECORD = 8                       # the last step: the device record, without which the pedal stays in recovery
+GONE = (errno.ENODEV, errno.ENOENT, errno.EIO, errno.EPIPE)
+
+
+class _LeftAtTheLastStep(Exception):
+    """The pedal went off USB after the device record was sent and before its answer was read."""
 
 
 def install(updater):
     """Replace the transfer functions in the updater module."""
+    his_expect_ack, his_program_recovery = updater.expect_ack, updater.program_recovery
 
     def restart_like_the_official_app(midi):
         """The updater ends with recovery command 0x09; send the official app's message instead."""
@@ -58,6 +70,29 @@ def install(updater):
                 log(f"{name}: {i + 1}/{count} packets")
         updater.expect_ack(midi, 5, END_DATA)
 
+    def expect_ack(midi, operation, data=b"", timeout=5):
+        try:
+            his_expect_ack(midi, operation, data, timeout)
+        except OSError as error:
+            if operation == WRITE_RECORD and error.errno in GONE:
+                raise _LeftAtTheLastStep from error
+            raise
+
+    def program_recovery(device, application, cabinets, record, log, factory_presets=None):
+        """Sometimes the pedal starts the new firmware before its answer to the last step is read. The updater then waited for
+        the recovery program and reported a failed install, while the pedal was already running the new firmware. So look if it
+        starts; the updater compares the device record afterwards, as always. If it does not start, he sends everything again."""
+        try:
+            his_program_recovery(device, application, cabinets, record, log, factory_presets)
+        except _LeftAtTheLastStep as left:
+            log(tr("The pedal restarted before it confirmed the last step. Waiting for it to start."))
+            try:
+                updater.wait_for_device(device, updater.NORMAL_PID)
+            except TimeoutError:
+                raise left.__cause__ from None
+
     updater.begin_transfer = begin_transfer
     updater.transfer = transfer
+    updater.expect_ack = expect_ack
+    updater.program_recovery = program_recovery
     return updater

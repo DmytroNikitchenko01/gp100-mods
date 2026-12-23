@@ -1,5 +1,7 @@
 #include "super_overdrive.h"
 
+#include "audio/dsp/knob_follow_internal.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -73,14 +75,14 @@ static float third_order(gp100_super_filter_t *s,
 
 static float clip(gp100_super_overdrive_t *e,float input)
 {
-    float step=(input-e->previous_clip_input)/3.0f,s[4],out=0.0f;
+    float step=(input-e->previous_clip_input)*0.25f,s[4],out=0.0f;
     float pos=1.4f-e->gain*0.3f,neg=0.65f-e->gain*0.15f; size_t i;
-    for(i=0;i<4u;++i){float x=e->previous_clip_input+step*(float)i;
+    for(i=0;i<4u;++i){float x=e->previous_clip_input+step*(float)(i+1u);
         float y=x<=0?-(1-expf(x*2))*neg:(1-expf(-x))*pos;
         s[i]=y*0.995f+x*0.004999995f;}
-    memmove(&e->oversample_history[4],e->oversample_history,36*sizeof(float));
-    for(i=0;i<4u;++i)e->oversample_history[i]=s[3u-i];
-    for(i=0;i<40u;++i)out+=reconstruction_fir[i]*e->oversample_history[i];
+    const float *w=gp100_fir40_push_four(&e->oversample_history,s);
+    #pragma GCC unroll 40
+    for(i=0;i<40u;++i)out+=reconstruction_fir[i]*w[i];
     e->previous_clip_input=input;return out;
 }
 
@@ -95,20 +97,30 @@ bool gp100_super_overdrive_reset(gp100_super_overdrive_t *e,
 bool gp100_super_overdrive_process(gp100_super_overdrive_t *e,
     uint8_t gain,uint8_t tone,uint8_t volume,float *audio,size_t frames,bool on)
 {
-    size_t n,i;float gain_value,tone_value;
+    size_t n,i,start;float gain_value,tone_value;
     if(!e||!e->configured||gain>99u||tone>99u||volume>99u||
         (frames&&!audio)||frames>SIZE_MAX/2u)return false;
     e->volume_target=(float)volume*0.01f;
+    const float volume_before=e->volume;
     if(e->volume<e->volume_target)e->volume=fminf(e->volume+0.005f,e->volume_target);
     else if(e->volume>e->volume_target)e->volume=fmaxf(e->volume-0.005f,e->volume_target);
     /* The GAIN and TONE curves are powf of this block's knob values: once per block instead of every sample. */
     gain_value=curve(gain,1.5f);tone_value=curve(tone,2.0f);
-    for(n=0;n<frames;++n){float conditioned,out;if(!on)continue;
-        e->gain=gain_value;e->tone=tone_value;
-        conditioned=biquad(&e->input_filter,input_c,audio[n*2u]);
-        out=biquad(&e->gain_filter,drive_c(e->gain),conditioned)*3.0f;
-        out=clip(e,out)+conditioned;
-        out=third_order(&e->tone_filter,tone_c(e->tone),out)*0.8f*e->volume;
-        for(i=0;i<4u;++i)out=biquad(&e->output_filter[i],output_c[i],out);
-        audio[n*2u]=out;audio[n*2u+1u]=out;}return true;
+    /* Off: the knobs sit at their targets, so switching on does not glide them in. */
+    if(!on){e->gain=gain_value;e->tone=tone_value;gp100_dc_blocker_rescale(&e->dc_blocker,volume_before,e->volume);return true;}
+    if(!frames)return true;
+    super_coefficients_t dc=drive_c(e->gain),tc=tone_c(e->tone);
+    for(start=0;start<frames;start+=GP100_KNOB_STRIDE){
+        const size_t end=frames-start>GP100_KNOB_STRIDE?start+GP100_KNOB_STRIDE:frames;
+        if(e->gain!=gain_value){e->gain=gp100_knob_follow(e->gain,gain_value);dc=drive_c(e->gain);}
+        if(e->tone!=tone_value){e->tone=gp100_knob_follow(e->tone,tone_value);tc=tone_c(e->tone);}
+        for(n=start;n<end;++n){float conditioned,out;
+            conditioned=biquad(&e->input_filter,input_c,audio[n*2u]);
+            out=biquad(&e->gain_filter,dc,conditioned)*3.0f;
+            out=clip(e,out)+conditioned;
+            out=third_order(&e->tone_filter,tc,out)*0.8f*e->volume;
+            for(i=0;i<4u;++i)out=biquad(&e->output_filter[i],output_c[i],out);
+            /* The asymmetric clipper leaves DC (-21 dB re the note) that the output filters pass. */
+            out=gp100_dc_block(&e->dc_blocker,out);
+            audio[n*2u]=out;audio[n*2u+1u]=out;}}return true;
 }

@@ -56,7 +56,7 @@ class FakeOg:
 def test_reads():
     fake = FakeOg(); c = P.Client(fake)
     assert c.hello() == {"protocol": 1, "max_blocks": 8, "chunk_bytes": 96, "chunks": 9, "record_bytes": 0x30e}
-    assert c.status() == {"position": 3, "modified": False, "blocks": 1}
+    assert c.status() == {"position": 3, "modified": False, "blocks": 1, "output": None}
     assert c.read_patch() == bytes(fake.record)
     assert c.names(0, 20) == [f"P{i:02d}" for i in range(20)]       # chunks of at most 8
     assert all(len(raw) == 2 and raw[1] <= 8 for a, _, raw in fake.calls if a == P.READ_NAMES)
@@ -127,3 +127,14 @@ def test_footswitch_assignment_and_the_toe_switch_rule():
         c.set_footswitch(7, model.FS_PLUS)
     with pytest.raises(P.PedalError):
         c.set_footswitch(0, 5)
+
+
+def test_sync_is_on_from_half_like_the_firmware():
+    from gp100mods.editor import model
+    effect = next(e for e in model.catalog().effects(7) if e.name == "Digital Delay")
+    time = next(p for p in effect.params if p.name == "Time")
+    for value, synced in ((0.0, False), (0.3, False), (0.5, True), (0.7, True), (1.0, True)):
+        values = [0.0] * model.PARAMS_PER_BLOCK
+        values[time.sync_slot] = value
+        view = model.Block(0, 7, effect.id, True, values, effect).view(time)
+        assert (view.max == 10.0) == synced, value

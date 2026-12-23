@@ -8,6 +8,7 @@
 #define GP100_AUDIO_INPUT_MAX_DB 20
 #define GP100_AUDIO_INPUT_MAX_GAIN 10.0f
 #define GP100_AUDIO_INPUT_GAIN_STEP 0.01f
+#define GP100_AUDIO_BALANCE_STEP 0.05f
 
 void gp100_audio_mix_output(
     float *interleaved_stereo, const int32_t *drums, size_t frame_count,
@@ -240,6 +241,50 @@ bool gp100_audio_master_fine_apply(
         interleaved_stereo[sample] *= scale;
     }
     return true;
+}
+
+void gp100_audio_balance_reset(gp100_audio_balance_t *balance)
+{
+    *balance = (gp100_audio_balance_t){1.0f, 1.0f, 1.0f, 1.0f};
+}
+
+bool gp100_audio_balance_gains(int16_t half_db, float *left, float *right)
+{
+    if (half_db < -GP100_AUDIO_BALANCE_MAX_HALF_DB || half_db > GP100_AUDIO_BALANCE_MAX_HALF_DB) {
+        return false;
+    }
+    *left = half_db > 0 ? powf(10.0f, (float)-half_db / 40.0f) : 1.0f;
+    *right = half_db < 0 ? powf(10.0f, (float)half_db / 40.0f) : 1.0f;
+    return true;
+}
+
+static float balance_step(float gain, float target)
+{
+    const float change = target - gain;
+    return change > GP100_AUDIO_BALANCE_STEP ? gain + GP100_AUDIO_BALANCE_STEP
+           : change < -GP100_AUDIO_BALANCE_STEP ? gain - GP100_AUDIO_BALANCE_STEP : target;
+}
+
+void gp100_audio_balance_apply(gp100_audio_balance_t *balance, float *interleaved_stereo, size_t frame_count)
+{
+    float left = balance->left;
+    float right = balance->right;
+    const float next_left = balance_step(left, balance->target_left);
+    const float next_right = balance_step(right, balance->target_right);
+
+    if (frame_count == 0u || (left == 1.0f && right == 1.0f && next_left == 1.0f && next_right == 1.0f)) {
+        return;
+    }
+    const float slope_left = (next_left - left) / (float)frame_count;
+    const float slope_right = (next_right - right) / (float)frame_count;
+    for (size_t frame = 0u; frame < frame_count; ++frame) {
+        left += slope_left;
+        right += slope_right;
+        interleaved_stereo[2u * frame] *= left;
+        interleaved_stereo[2u * frame + 1u] *= right;
+    }
+    balance->left = next_left;          /* exactly, whatever the ramp's rounding */
+    balance->right = next_right;
 }
 
 void gp100_audio_input_level_reset(

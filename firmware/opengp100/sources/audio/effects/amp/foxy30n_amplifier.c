@@ -31,11 +31,14 @@ static float control_curve(uint8_t value, float exponent)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
 }
 
 static float filter(gp100_foxy30n_filter_t *state,
@@ -127,22 +130,26 @@ static float nonlinear_stage(gp100_foxy30n_amplifier_t *amplifier,
 {
     float drive = envelope * 1.5f + .3f;
     float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .17f);
-    float step = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float point[4];
     float output = 0.f;
+    const float *h =
+        &amplifier->fir_history.data[amplifier->fir_history.position];
     size_t i;
     point[0] = amplifier->previous_nonlinear_input;
     point[1] = point[0] + step;
     point[2] = point[0] + step * 2.f;
-    point[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
-    for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * amplifier->fir_history[i];
-    amplifier->fir_history[0] = shaped_sample(point[3], drive) * normalization;
-    amplifier->fir_history[1] = shaped_sample(point[2], drive) * normalization;
-    amplifier->fir_history[2] = shaped_sample(point[1], drive) * normalization;
-    amplifier->fir_history[3] = shaped_sample(point[0], drive) * normalization;
+    point[3] = point[0] + step * 3.f;
+    /* The sum runs before this sample's values are stored: it reads the
+     * previous newest four twice and not the oldest four, as the shifted
+     * history did. */
+    for (i = 0u; i < 4u; ++i)
+        output += reconstruction_fir[i] * h[i];
+    for (; i < 40u; ++i)
+        output += reconstruction_fir[i] * h[i - 4u];
+    for (i = 0u; i < 4u; ++i)
+        point[i] = shaped_sample(point[i], drive) * normalization;
+    gp100_fir40_push_four(&amplifier->fir_history, point);
     amplifier->previous_nonlinear_input = input;
     return output;
 }

@@ -23,7 +23,7 @@ typedef struct gp100_flanger {
     float current_feedback;
     float target_bias;
     float current_bias;
-    uint32_t lfo_sample;
+    uint32_t lfo_phase;  /* 2^32 = one LFO cycle */
     uint8_t rate_selector;
     bool tempo_sync;
     bool configured;

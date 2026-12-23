@@ -561,20 +561,20 @@ def test_an_unfinished_effect_stops_the_audition_instead_of_keeping_the_old_soun
 
 
 def test_add_effect_dialog_has_a_user_effects_group(qapp):
-    from gp100mods.app.add_effect_dialog import USER_FX, AddEffectDialog
+    from gp100mods.app.add_effect_dialog import AddEffectDialog
     from gp100mods.editor import model as editor_model
     cat = editor_model.catalog()
     cat.set_user_fx({})                                                               # nothing on the pedal
     d = AddEffectDialog(cat)
     items = [d.groups.item(i) for i in range(d.groups.count())]
-    row = next(i for i, it in enumerate(items) if it.data(Qt.UserRole) == USER_FX)
+    row = next(i for i, it in enumerate(items) if it.data(Qt.UserRole) == cat.USER_FX)
     assert "User effects  (0)" == items[row].text()
     d.groups.setCurrentRow(row)
-    assert "No user effects" in d.effects.item(0).text()
+    assert d.effects.count() == 0 and "No user effects" in d.nothing.text()
     cat.set_user_fx({2: fx.blob_to_recipe(fx.compile_recipe(fx.load_ogfx(HARM)))})
     d = AddEffectDialog(cat)
     items = [d.groups.item(i) for i in range(d.groups.count())]
-    row = next(i for i, it in enumerate(items) if it.data(Qt.UserRole) == USER_FX)
+    row = next(i for i, it in enumerate(items) if it.data(Qt.UserRole) == cat.USER_FX)
     assert items[row].text() == "User effects  (1)"
     d.groups.setCurrentRow(row)
     assert d.effects.count() == 1 and d.effects.item(0).text() == "Harm Trem"

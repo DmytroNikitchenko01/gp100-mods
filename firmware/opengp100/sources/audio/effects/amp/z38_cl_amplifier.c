@@ -37,11 +37,30 @@ static float linear_curve(uint8_t value)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
+}
+
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_z38_cl_filter_t *state, z38_coefficients_t c,
+                         float input)
+{
+    float output = c.b[0] * input;
+    size_t i;
+    for (i = 0u; i < c.order; ++i)
+        output += c.b[i + 1u] * state->x[i] - c.a[i + 1u] * state->y[i];
+    state->x[1] = state->x[0];
+    state->y[1] = state->y[0];
+    state->x[0] = input;
+    state->y[0] = output;
+    return output;
 }
 
 static float filter(gp100_z38_cl_filter_t *state, z38_coefficients_t c,
@@ -52,10 +71,15 @@ static float filter(gp100_z38_cl_filter_t *state, z38_coefficients_t c,
     for (i = 0u; i < c.order; ++i)
         output += c.b[i + 1u] * state->x[i] - c.a[i + 1u] * state->y[i];
     output /= c.a[0];
-    for (i = c.order; i > 1u; --i)
+    if (c.order > 2u)
     {
-        state->x[i - 1u] = state->x[i - 2u];
-        state->y[i - 1u] = state->y[i - 2u];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (c.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -92,8 +116,14 @@ static float nonlinear(float input)
     float magnitude = fabsf(input);
     float power;
     unsigned i;
+    /* The stock code clips to 1.275 from |x| = 1.275 on, where the curve
+     * is only at 0.786: a jump of 38 % of the limit. From there a straight
+     * line reaches the limit at 1.425 instead. */
     if (magnitude >= 1.275f)
-        return copysignf(1.275f, input);
+        return copysignf(magnitude >= 1.425f
+                             ? 1.275f
+                             : .78649902f + (magnitude - 1.275f) * 3.2566736f,
+                         input);
     power = 1.f - magnitude * .7521f / 1024.f;
     for (i = 0u; i < 10u; ++i)
         power *= power;
@@ -103,18 +133,18 @@ static float nonlinear(float input)
 static float power_stage(gp100_z38_cl_amplifier_t *amplifier, float input)
 {
     float points[4], output = 0.f;
-    float step = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     size_t i;
     points[0] = amplifier->previous_nonlinear_input;
     points[1] = points[0] + step;
     points[2] = points[0] + step * 2.f;
-    points[3] = input;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
+    points[3] = points[0] + step * 3.f;
     for (i = 0u; i < 4u; ++i)
-        amplifier->fir_history[i] = nonlinear(points[3u - i]);
+        points[i] = nonlinear(points[i]);
+    const float *const h =
+        gp100_fir40_push_four(&amplifier->fir_history, points);
     for (i = 0u; i < 40u; ++i)
-        output += amplifier->fir_history[i] * reconstruction_fir[i];
+        output += h[i] * reconstruction_fir[i];
     amplifier->previous_nonlinear_input = input;
     return output;
 }
@@ -182,8 +212,15 @@ bool gp100_z38_cl_amplifier_process(gp100_z38_cl_amplifier_t *a,
         if (!enabled)
             continue;
         signal = audio[n * 2u] * 29.4f * a->gain;
-        for (i = 0u; i < 3u; ++i)
-            signal = filter(&a->voicing[i], voicing[i], signal);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const z38_coefficients_t *table = voicing;
+            __asm__("" : "+r"(table));
+            for (i = 0u; i < 3u; ++i)
+                signal = filter_unit(&a->voicing[i], table[i], signal);
+        }
         signal = filter(
             &a->tone, tone_coefficients(a->bass, a->middle, a->treble), signal);
         signal = power_stage(a, signal);

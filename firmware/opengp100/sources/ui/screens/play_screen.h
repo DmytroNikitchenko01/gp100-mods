@@ -95,6 +95,8 @@ typedef struct gp100_play_screen_snapshot {
     bool lock_progress;        /* runtime state: the whole screen is the LOCKING / UNLOCKING progress screen */
     uint8_t lock_progress_percent;   /* 0..100 */
     bool lock_notice;          /* runtime state: "hold PARA to unlock" over the footswitch area */
+    bool phones;               /* the output settings for headphones play: the volume reads "Phones" */
+    bool output_notice;        /* runtime state: "PHONES" or "JACKS" over the footswitch area after a switch */
     bool tempo_global;         /* the BPM is the global tempo (Global > Global BPM): the label reads "G BPM" */
     bool tap_mode;             /* runtime state: tap-tempo mode is on */
     bool tap_flash;            /* runtime state: beat flash phase while tap-tempo mode is on */
@@ -184,7 +186,7 @@ gp100_play_event_result_t gp100_play_handle_event(
 
 /* Format logical index 0..197 as the factory's P01..P99/F01..F99 code. */
 bool gp100_play_screen_patch_code(uint16_t logical_preset,
-                                       char code[4]);
+                                       char code[GP100_PRESET_CODE_SIZE]);
 
 /* Short portable labels for the factory's nine colored STOMP glyphs. */
 const char *gp100_play_screen_family_label(

@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_plustortion_filter {
     float x1, x2, y1, y2;
 } gp100_plustortion_filter_t;
@@ -14,10 +16,11 @@ typedef struct gp100_plustortion {
     gp100_plustortion_filter_t pre_clip_filter[2];
     gp100_plustortion_filter_t interstage_filter;
     gp100_plustortion_filter_t output_filter[4];
-    float clip_history[2][40];
+    gp100_fir40_ring_t clip_history[2];
     float previous_clip_input[2];
     float volume;
     float volume_target;
+    float drive_b0, drive_b1, drive_a1;
     bool configured;
 } gp100_plustortion_t;
 

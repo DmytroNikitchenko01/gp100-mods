@@ -138,6 +138,15 @@ bool GP100_ControlInputPop(gp100_event_t *event)
     return haveEvent;
 }
 
+bool GP100_ControlInputPending(void)
+{
+    const uint32_t irqMask = DisableGlobalIRQ();
+    const bool pending = gp100_event_queue_count(&s_eventQueue) != 0u;
+
+    EnableGlobalIRQ(irqMask);
+    return pending;
+}
+
 uint32_t GP100_ControlInputDroppedEvents(void)
 {
     return s_droppedEvents;

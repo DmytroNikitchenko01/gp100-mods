@@ -61,6 +61,20 @@ bool gp100_tuner_screen_adjust(
     gp100_tuner_screen_control_t control,
     bool increase);
 
+/* What the menu and the Editor can set, by value. */
+typedef enum gp100_tuner_screen_value {
+    GP100_TUNER_SCREEN_SET_TUNING = 0,
+    GP100_TUNER_SCREEN_SET_OUTPUT_MODE,
+    GP100_TUNER_SCREEN_SET_REFERENCE_HZ
+} gp100_tuner_screen_value_t;
+
+/* Set one value in the model and in the settings. False, and nothing changed, if it is out of range. */
+bool gp100_tuner_screen_set(
+    gp100_tuner_model_t *model,
+    gp100_settings_record_t *settings,
+    gp100_tuner_screen_value_t what,
+    uint16_t value);
+
 /* Return to Play on the factory's ordinary button/chord exit gestures. */
 gp100_tuner_screen_mode_result_t
 gp100_tuner_screen_handle_mode_event(

@@ -1,5 +1,6 @@
 #include "b_chorus.h"
 
+#include "audio/dsp/lfo_internal.h"
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -7,8 +8,6 @@
 
 #define B_CHORUS_SAMPLE_RATE 44100.0f
 #define B_CHORUS_CONTROL_GLIDE 0x1.db8cdap-13f
-#define B_CHORUS_FOUR_PI 12.566371f
-#define B_CHORUS_TWO_OVER_PI 0.63661975f
 
 typedef struct b_chorus_iir3_coefficients {
     float b[4];
@@ -76,10 +75,16 @@ static float iir3(gp100_b_chorus_iir3_t *state,
     return output;
 }
 
-static float delay_sample(gp100_b_chorus_t *chorus,
-                          size_t channel,
-                          float input,
-                          float delay_samples)
+static void delay_write(gp100_b_chorus_t *chorus, float input)
+{
+    chorus->delay[chorus->write_index] = input;
+    chorus->write_index++;
+    if (chorus->write_index == GP100_B_CHORUS_DELAY_SAMPLES) {
+        chorus->write_index = 0u;
+    }
+}
+
+static float delay_read(const gp100_b_chorus_t *chorus, float delay_samples)
 {
     size_t integer_delay = (size_t)delay_samples;
     float fraction = delay_samples - (float)integer_delay;
@@ -88,18 +93,13 @@ static float delay_sample(gp100_b_chorus_t *chorus,
     float newer;
     float older;
 
-    chorus->delay[channel][chorus->write_index[channel]] = input;
-    chorus->write_index[channel]++;
-    if (chorus->write_index[channel] == GP100_B_CHORUS_DELAY_SAMPLES) {
-        chorus->write_index[channel] = 0u;
-    }
-    index = (chorus->write_index[channel] +
+    index = (chorus->write_index +
              GP100_B_CHORUS_DELAY_SAMPLES - integer_delay) %
             GP100_B_CHORUS_DELAY_SAMPLES;
     previous = index == 0u ? GP100_B_CHORUS_DELAY_SAMPLES - 1u
                            : index - 1u;
-    newer = chorus->delay[channel][index];
-    older = chorus->delay[channel][previous];
+    newer = chorus->delay[index];
+    older = chorus->delay[previous];
     return older * fraction + newer * (1.0f - fraction);
 }
 
@@ -111,23 +111,18 @@ static void process_sample(gp100_b_chorus_t *chorus,
     float filtered = input_filter(&chorus->input_filter, input);
     float delay_input = iir3(&chorus->pre_delay_filter,
                              &chorus_coefficients, filtered);
-    float triangle = asinf(sinf(chorus->current_rate_step * B_CHORUS_FOUR_PI *
-                                (float)chorus->lfo_sample)) *
-                     B_CHORUS_TWO_OVER_PI;
+    float triangle = gp100_lfo_triangle(chorus->lfo_phase);
     float phase[2] = {(triangle + 1.0f) * 0.5f,
                       (1.0f - triangle) * 0.5f};
     float output[2];
     size_t channel;
 
-    chorus->lfo_sample++;
-    if (chorus->current_rate_step > 0.0f &&
-        (float)chorus->lfo_sample >= 1.0f / chorus->current_rate_step) {
-        chorus->lfo_sample = 0u;
-    }
+    chorus->lfo_phase += gp100_lfo_increment(chorus->current_rate_step);
+    delay_write(chorus, delay_input);
     for (channel = 0u; channel < 2u; ++channel) {
         float delay_time = 154.0f + phase[channel] * 91.0f *
                            chorus->current_depth;
-        float wet = delay_sample(chorus, channel, delay_input, delay_time);
+        float wet = delay_read(chorus, delay_time);
 
         wet = iir3(&chorus->output_filter[channel],
                    &chorus_coefficients, wet);
@@ -164,7 +159,7 @@ bool gp100_b_chorus_process(gp100_b_chorus_t *chorus,
                                  uint8_t tone,
                                  bool tempo_sync,
                                  uint16_t tempo_period_ms,
-                                 float *interleaved_stereo,
+                                 float *restrict interleaved_stereo,
                                  size_t frame_count,
                                  bool enabled)
 {
@@ -184,6 +179,16 @@ bool gp100_b_chorus_process(gp100_b_chorus_t *chorus,
     chorus->target_tone = (float)tone * 0.01f;
     chorus->rate_selector = (uint8_t)rate;
     chorus->tempo_sync = tempo_sync;
+    if (chorus->current_rate_step == 0.0f) {
+        /* After a reset the LFO starts at its rate instead of gliding up from 0. */
+        chorus->current_rate_step = chorus->target_rate_step;
+    }
+    if (!enabled) {
+        /* Off: a knob moved now is in place when the block comes back on. */
+        chorus->current_depth = chorus->target_depth;
+        chorus->current_rate_step = chorus->target_rate_step;
+        chorus->current_tone = chorus->target_tone;
+    }
     depth_delta = (chorus->target_depth - chorus->current_depth) *
                   B_CHORUS_CONTROL_GLIDE;
     rate_delta = (chorus->target_rate_step - chorus->current_rate_step) *

@@ -93,6 +93,23 @@ bool gp100_audio_master_fine_apply(
     float *interleaved_stereo,
     size_t frame_count);
 
+/* Left/right balance of the outputs, for listeners who hear one ear worse (or a room that is lopsided). It only turns the
+ * other side down, so it cannot clip and the limiter's ceiling still holds. Settled at centre it leaves every sample as
+ * it is. */
+#define GP100_AUDIO_BALANCE_MAX_HALF_DB 40
+
+typedef struct gp100_audio_balance {
+    float left;             /* gain now; moves toward the target by at most GP100_AUDIO_BALANCE_STEP per block */
+    float right;
+    float target_left;
+    float target_right;
+} gp100_audio_balance_t;
+
+void gp100_audio_balance_reset(gp100_audio_balance_t *balance);
+/* half_db: -40..40, positive = right louder (the left side is turned down). */
+bool gp100_audio_balance_gains(int16_t half_db, float *left, float *right);
+void gp100_audio_balance_apply(gp100_audio_balance_t *balance, float *interleaved_stereo, size_t frame_count);
+
 void gp100_audio_input_level_reset(
     gp100_audio_input_level_t *level);
 

@@ -6,15 +6,17 @@ under the group shown in the table. Descriptions follow the OpenGP100 author's d
 | Effect | Group | What it is |
 | --- | --- | --- |
 | [Studio Comp](#studio-comp) | Dynamics | Parallel compressor with separate Wet and Dry levels |
-| [Limitter](#limitter) | Dynamics | A limiter you can place anywhere in the chain |
-| [Muff](#muff) | Drive | 1974 "White Can" Big Muff fuzz |
-| [OCTB](#octb) | Pitch | Analog-style single-note octaver |
-| [Balls](#balls) | Wah | Clean twin envelope filter |
-| [Envelope](#envelope) | Wah | M82-inspired envelope filter |
-| [C-Wah2](#c-wah2) | Wah | Vocal wah |
-| [Rotary](#rotary) | Modulation | Rotating speaker (horn and drum) |
+| [Limiter](#limiter) | Dynamics | A limiter you can place anywhere in the chain |
+| [EHX Big Muff '74](#ehx-big-muff-74) | Drive | 1974 "White Can" Big Muff fuzz |
+| [Analog Octaver](#analog-octaver) | Pitch | Analog-style single-note octaver |
+| [EHX Bassballs](#ehx-bassballs) | Wah | Clean twin envelope filter |
+| [MXR M82 Envelope](#mxr-m82-envelope) | Wah | M82-inspired envelope filter |
+| [Vocal Wah](#vocal-wah) | Wah | Vocal wah |
+| [Rotary Speaker](#rotary-speaker) | Modulation | Rotating speaker (horn and drum) |
 | [Psyche](#psyche) | Delay | Stereo delay whose feedback shifts pitch, with Sync and tap tempo |
 | [NAM](nam.md) | OG100 | Plays your own Neural Amp Modeler amp captures |
+
+Until 0.5.5 some of them had other names: [effect names](effect-names.md).
 
 All of them are together in their own group: **OG100** on the pedal, **OpenGP100** in the app's Add screen. The other effects stay in
 the groups above as well.
@@ -49,42 +51,42 @@ independent levels, and the effect adds zero samples of audio delay. Press PARA 
 | Ratio | 1:1 to 40:1, plus inf:1 | 4:1 |
 | Knee | 0 to 24 dB | 0 dB |
 
-## Limitter
+## Limiter
 
 Limits the signal at the point where you put it in the chain. Threshold, Ceiling and Release are saved in the preset. Each active
-Limitter adds about 2 ms of lookahead.
+Limiter adds about 2 ms of lookahead.
 
-## Muff
+## EHX Big Muff '74
 
 The 1974 White Can (74 #3) Big Muff. **Sustain** drives two silicon-diode feedback stages, **Tone** blends the bass and treble
 branches, **Volume** sets the output level. Circuit traced by Kit Rae.
 
-## OCTB
+## Analog Octaver
 
 Analog-style octave division of a single note. **Direct**, **Oct 1** and **Oct 2** mix the input with voices one and two octaves below
 it. Press PARA for **Range**: start with Low for bass. Range changes the detector and the tone of the first octave.
 
-OCTB is the new name of Octaver2, with levels up to 150 instead of 99. Presets that used Octaver2 load as OCTB and sound the same.
+It was called Octaver2, later OCTB, and its levels go up to 150 instead of 99. Presets that used it load and sound the same.
 
-## Balls
+## EHX Bassballs
 
 A clean twin envelope filter (after the Electro-Harmonix Bassballs). **Response** sets how far the two resonances sweep with
 your playing dynamics.
 
-## Envelope
+## MXR M82 Envelope
 
 An envelope filter inspired by the M82.
 **Dry** and **FX** set the direct and filtered levels, **Decay** sets where the sweep settles, **Q** shapes the resonance and **Sens**
 adjusts how easily playing opens the filter. The model sweeps from 76 Hz to 3.2 kHz, with a decay stop frequency of 76 Hz to 1.3 kHz.
 Its envelope timing and sensitivity are estimates, not measured values.
 
-## C-Wah2
+## Vocal Wah
 
-A vocal wah. Compared with C-Wah it has a narrower, more vocal peak, sweeps from about 460 Hz to
+A vocal wah. Compared with the Dunlop Cry Baby it has a narrower, more vocal peak, sweeps from about 460 Hz to
 2.2 kHz, and mixes in less dry signal. **Range** is the pedal position: assign it to the EXP pedal. **VOL** sets the level.
-The old C-Wah is still there.
+The Cry Baby is still there.
 
-## Rotary
+## Rotary Speaker
 
 A stereo rotating speaker. The horn (treble) and the drum (bass) spin separately.
 **Speed** switches between Slow and Fast (you can assign it to the EXP pedal); **Accel** sets how quickly the rotors speed up and slow down.

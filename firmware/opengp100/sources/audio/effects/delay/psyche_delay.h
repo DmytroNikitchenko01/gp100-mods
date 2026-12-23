@@ -53,7 +53,8 @@ typedef struct gp100_psyche_delay {
     float line[GP100_PSYCHE_DELAY_FRAMES][2];
 } gp100_psyche_delay_t;
 
-/* Clears the state and jumps to the given settings. */
+/* Clears the state, except the line, and jumps to the given settings. The line must be zero: the caller clears
+ * the whole state before the first reset, as for every delay. */
 bool gp100_psyche_delay_reset(gp100_psyche_delay_t *delay,
                               const gp100_psyche_params_t *params);
 

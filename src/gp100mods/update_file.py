@@ -6,8 +6,9 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import drums as D, features, frmw, presets as P
+from . import drums as D, features, frmw, presets as P, screen_themes
 from .bootanim import format as F
+from .i18n import tr
 
 SLOT_BASE = 0x80000
 AREA_REL = F.FLASH_OFFSET - SLOT_BASE            # offset of the animation area inside section 0
@@ -45,23 +46,23 @@ def _sections(data: bytes):
 def inspect(path) -> Info:
     data = Path(path).read_bytes()
     if data[:4] != b"FRMW" or len(data) < 0x100:
-        return Info(False, "This is not a GP-100 firmware update file (it should start with 'FRMW').")
+        return Info(False, tr("This is not a GP-100 firmware update file (it should start with 'FRMW')."))
     try:
         r, secs = _sections(data)
     except Exception as e:                       # noqa: BLE001
-        return Info(False, f"not a firmware update file ({e})")
+        return Info(False, tr("not a firmware update file ({error})", error=e))
     if not r["ok"]:
         bad = [c["check"] for c in r["checks"] if not c["ok"]]
-        return Info(False, "firmware checks failed: " + ", ".join(bad))
+        return Info(False, tr("firmware checks failed: {checks}", checks=", ".join(bad)))
     off, size = secs[0]
     s0 = data[off:off + size]
     if len(s0) < AREA_REL + F.HEADER_BYTES or s0[AREA_REL:AREA_REL + 4] != F.MAGIC:
-        return Info(True, "valid update file, but this firmware has no boot-animation area "
-                          "(build it with the boot-animation patch)")
+        return Info(True, tr("valid update file, but this firmware has no boot-animation area "
+                             "(build it with the boot-animation patch)"))
     try:
         anim = F.parse_area(s0[AREA_REL:])
     except ValueError as e:
-        return Info(True, f"boot-animation area is damaged ({e})", supports_animation=True)
+        return Info(True, tr("boot-animation area is damaged ({error})", error=e), supports_animation=True)
     n = len(anim.frames)
     fl = features.read(s0)
     used = len(F.build_area(anim)) if n else F.HEADER_BYTES
@@ -87,12 +88,12 @@ def _seal(data: bytes, sections: list) -> bytes:
     head[0x0E] = sum(body) & 0xFF
     out = bytes(head) + body
     if not frmw.parse(out)["ok"]:
-        raise RuntimeError("internal error: result fails the firmware checks")
+        raise RuntimeError(tr("internal error: result fails the firmware checks"))
     return out
 
 
 def compose(section0: bytes, valeton, anim: F.Animation | None = None, patches=(), flags: int | None = None, fills=(), presets=(),
-            drums=None) -> bytes:
+            drums=None, theme: str | None = None) -> bytes:
     """OpenGP100 section 0 (as bundled) + the user's verified Valeton parts + switch patches + boot animation
     (None = built-in logo) -> a complete update file for the GP-100 app.
 
@@ -100,6 +101,7 @@ def compose(section0: bytes, valeton, anim: F.Animation | None = None, patches=(
     fills: Valeton-derived regions to restore from the user's verified official file (bundle.Fill); each result is checked
     against its SHA-256, so a wrong or damaged official file can never produce a firmware.
     flags: feature flags to store in the firmware (None = leave the block as bundled); needs a firmware that has the block.
+    theme: a screen theme (an id of screen_themes.THEMES); None or the default one = the firmware's own colors.
     presets: preset records (presets.Preset.record bytes, None = leave the slot empty), slot P01 first. They are stored after the
     boot animation (see docs/opengp100-port.md) and shown in a slot until something is saved there.
     drums: a drums.Kit (our own drum samples). Its sample bank is written over the firmware's drum-sample region, which is then no
@@ -110,13 +112,13 @@ def compose(section0: bytes, valeton, anim: F.Animation | None = None, patches=(
     body, schema = split_schema(bytes(section0))                      # the tag goes back at the very end
     sec0 = bytearray(body)
     if len(sec0) < AREA_REL + F.HEADER_BYTES or bytes(sec0[AREA_REL:AREA_REL + 4]) != F.MAGIC:
-        raise ValueError("this firmware has no boot-animation area")
+        raise ValueError(tr("this firmware has no boot-animation area"))
     area = F.build_area(anim) if anim and anim.frames else F.empty_area()
     area += b"\xff" * (-len(area) % 4)
     if drums is not None:
         f = {x.name: x for x in fills}.get("drum samples")
         if f is None or f.length != D.SAMPLE_BANK_SIZE or len(drums.samples) != D.SAMPLE_BANK_SIZE:
-            raise ValueError("this firmware version cannot take a custom drum kit")
+            raise ValueError(tr("this firmware version cannot take a custom drum kit"))
         D.verify(drums.samples)
         sec0[f.dest:f.dest + f.length] = drums.samples
         fills = [x for x in fills if x.name != "drum samples"]
@@ -124,18 +126,22 @@ def compose(section0: bytes, valeton, anim: F.Animation | None = None, patches=(
         import hashlib
         official = valeton.section0 if getattr(valeton, "file", b"") else b""
         if not official:
-            raise ValueError("the official Valeton firmware is needed to build this version")
+            raise ValueError(tr("the official Valeton firmware is needed to build this version"))
         for f in fills:
             region = bytearray(official[f.source:f.source + f.length])
             for off, data in f.patch:
                 region[off:off + len(data)] = data
             if len(region) != f.length or hashlib.sha256(region).hexdigest() != f.sha256:
-                raise ValueError(f"the official firmware does not match what {f.name} needs")
+                raise ValueError(tr("the official firmware does not match what {part} needs", part=tr(f.name)))
             sec0[f.dest:f.dest + f.length] = region
     if flags is not None:
         if not features.supports(bytes(sec0)):
-            raise ValueError("this firmware version has no feature switches")
+            raise ValueError(tr("this firmware version has no feature switches"))
         sec0[features.REL:features.REL + features.BLOCK_BYTES] = features.build_block(flags)
+    if theme is not None and theme != screen_themes.DEFAULT:
+        if not (features.supports(bytes(sec0)) and features.supports_screen_theme(bytes(sec0))):
+            raise ValueError(tr("this firmware version has no screen themes"))
+        sec0[features.REL + features.THEME_OFFSET:features.REL + features.BLOCK_BYTES] = screen_themes.block_for(theme)
     for p in patches:
         o, old, new = p["offset"], p["old"], p["new"]
         if o + len(old) > AREA_REL:
@@ -146,12 +152,12 @@ def compose(section0: bytes, valeton, anim: F.Animation | None = None, patches=(
         if here == new:
             continue
         if here != old:
-            raise ValueError(f"patch at 0x{o:x} does not match this firmware build; refusing to apply it")
+            raise ValueError(tr("patch at {address} does not match this firmware build; refusing to apply it", address=f"0x{o:x}"))
         sec0[o:o + len(new)] = new
     area += b"\xff" * (_round_up(len(area)) - len(area))              # the preset block starts on a 4 KiB boundary
     area += P.build_block(presets)                                  # always present, so stale presets of an older install never show
     if len(area) > F.AREA_BYTES:
-        raise ValueError("the boot animation and the presets do not fit together; use a shorter animation or fewer presets")
+        raise ValueError(tr("the boot animation and the presets do not fit together; use a shorter animation or fewer presets"))
     sec0 = bytes(sec0[:AREA_REL]) + area
     sec0 += b"\xff" * (SEC0_SIZE - len(schema) - len(sec0)) + schema   # erased flash, as in OpenGP100's own update file
     return _seal(valeton.header, [sec0, *valeton.sections])

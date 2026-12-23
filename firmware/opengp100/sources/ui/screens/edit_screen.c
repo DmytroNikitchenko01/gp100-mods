@@ -746,7 +746,7 @@ bool gp100_edit_screen_default_theme(
     theme->background_rgb565 = GP100_UI_BACKGROUND;
     theme->foreground_rgb565 = GP100_UI_FOREGROUND;
     theme->selected_rgb565 = GP100_UI_ACCENT;
-    theme->chain_selection_rgb565 = GP100_UI_RGB565(255, 76, 76);
+    theme->chain_selection_rgb565 = GP100_UI_SELECTION;
     theme->panel_rgb565 = GP100_UI_PANEL;
     theme->value_rgb565 = GP100_UI_CONTROL;
     theme->track_rgb565 = GP100_UI_TRACK;
@@ -886,7 +886,7 @@ static bool render_header(gp100_display_canvas_t *canvas,
                           const gp100_edit_screen_snapshot_t *snapshot,
                           const gp100_edit_screen_theme_t *theme)
 {
-    char code[4];
+    char code[GP100_PRESET_CODE_SIZE];
     char page[16];
 
     if (!gp100_play_screen_patch_code(snapshot->logical_preset, code)) {
@@ -932,7 +932,7 @@ static bool render_header(gp100_display_canvas_t *canvas,
                       theme->background_rgb565)) &&
            (snapshot->selection_label == NULL ||
             draw_fitted_text(canvas, theme->small_font, 80, 28,
-                             snapshot->selection_label, 136u,
+                             snapshot->selection_label, GP100_EDIT_NAME_WIDTH,
                              theme->foreground_rgb565, theme->background_rgb565));
 }
 
@@ -963,8 +963,10 @@ static bool render_native_card(gp100_display_canvas_t *canvas,
     if (card->present) {
         char user_name[GP100_EDIT_SCREEN_USER_NAME_BYTES];
         char label[6];
-        const char *name = gp100_edit_screen_model_name(
-            card->family, card->algorithm, user_name);
+        const char *name = gp100_effect_algorithm_short_name(card->family, card->algorithm);
+        if (name == NULL) {                 /* a user cabinet, or an effect that this build does not have */
+            name = gp100_edit_screen_model_name(card->family, card->algorithm, user_name);
+        }
         const size_t length = strlen(name);
         (void)copy_text(label, sizeof(label), name);
         if (length > 5u &&
@@ -993,7 +995,7 @@ static bool render_native_card(gp100_display_canvas_t *canvas,
             return false;
         }
         return draw_fitted_text(canvas, theme->small_font, middle, kChainY + 33,
-                                label, kChainCardWidth - 6,
+                                label, GP100_EDIT_CARD_LABEL_WIDTH,
                                 enabled ? theme->foreground_rgb565 : theme->disabled_rgb565,
                                 theme->background_rgb565);
     }

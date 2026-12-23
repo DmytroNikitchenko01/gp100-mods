@@ -1,6 +1,7 @@
 #include "blues_overdrive.h"
 
 #include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/knob_follow_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -85,16 +86,16 @@ static float rational_shape(float x)
 static float clip_stage(gp100_blues_overdrive_t *e, float input,
                         unsigned stage)
 {
-    float step = (input - e->previous_clip_input[stage]) / 3.0f;
+    float step = (input - e->previous_clip_input[stage]) * 0.25f;
     float samples[4];
     size_t i;
     for (i = 0u; i < 4u; ++i) {
-        float x = e->previous_clip_input[stage] + step * (float)i;
+        float x = e->previous_clip_input[stage] + step * (float)(i + 1u);
         samples[i] = stage == 0u ? rational_shape(x)
                                  : fmaxf(-4.0f, fminf(4.0f, x));
     }
     e->previous_clip_input[stage] = input;
-    return gp100_decimate_four(e->oversample_history[stage], samples);
+    return gp100_decimate_four_ring(&e->oversample_history[stage], samples);
 }
 
 bool gp100_blues_overdrive_reset(gp100_blues_overdrive_t *e,
@@ -114,7 +115,7 @@ bool gp100_blues_overdrive_process(
     gp100_blues_overdrive_t *e, uint8_t gain, uint8_t tone,
     uint8_t volume, float *audio, size_t frames, bool enabled)
 {
-    size_t n;
+    size_t n, start;
     if (e == NULL || !e->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
@@ -123,24 +124,38 @@ bool gp100_blues_overdrive_process(
         e->volume = fminf(e->volume + 0.005f, e->volume_target);
     else if (e->volume > e->volume_target)
         e->volume = fmaxf(e->volume - 0.005f, e->volume_target);
-    for (n = 0u; n < frames; ++n) {
-        float output;
-        if (!enabled) continue;
-        e->gain = gain_volume_curve(gain);
-        e->tone = tone_curve(tone);
-        output = filter(&e->gain_filter[0], gain_coefficients(e->gain, false),
-                        audio[n * 2u]);
-        output = filter(&e->intermediate_filter, intermediate_coefficients,
-                        output);
-        output = clip_stage(e, output, 0u);
-        output = filter(&e->gain_filter[1], gain_coefficients(e->gain, true),
-                        output);
-        output = clip_stage(e, output, 1u);
-        output = filter(&e->tone_filter, tone_coefficients(e->tone), output);
-        output = filter(&e->output_filter, output_coefficients, output);
-        output *= e->volume * 0.6f;
-        audio[n * 2u] = output;
-        audio[n * 2u + 1u] = output;
+    const float gain_target = gain_volume_curve(gain);
+    if (!enabled) {
+        /* Off: the knobs sit at their targets, so switching on does not glide them in. */
+        e->gain = gain_target;
+        return true;
+    }
+    if (frames == 0u) return true;
+    e->tone = tone_curve(tone);
+    blues_coefficients_t first_c = gain_coefficients(e->gain, false);
+    blues_coefficients_t second_c = gain_coefficients(e->gain, true);
+    const blues_coefficients_t tone_c = tone_coefficients(e->tone);
+    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
+        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+        if (e->gain != gain_target) {
+            e->gain = gp100_knob_follow(e->gain, gain_target);
+            first_c = gain_coefficients(e->gain, false);
+            second_c = gain_coefficients(e->gain, true);
+        }
+        for (n = start; n < end; ++n) {
+            float output;
+            output = filter(&e->gain_filter[0], first_c, audio[n * 2u]);
+            output = filter(&e->intermediate_filter, intermediate_coefficients,
+                            output);
+            output = clip_stage(e, output, 0u);
+            output = filter(&e->gain_filter[1], second_c, output);
+            output = clip_stage(e, output, 1u);
+            output = filter(&e->tone_filter, tone_c, output);
+            output = filter(&e->output_filter, output_coefficients, output);
+            output *= e->volume * 0.6f;
+            audio[n * 2u] = output;
+            audio[n * 2u + 1u] = output;
+        }
     }
     return true;
 }

@@ -8,6 +8,8 @@ import struct
 
 import numpy as np
 
+from ..i18n import tr
+
 RATE = 44100
 TAPS = 1024
 NAME_BYTES = 16
@@ -21,7 +23,7 @@ MAX_SECONDS = 30             # refuse silly files early
 def read_wav(data: bytes):
     """-> (mono float64 samples, sample rate). 16/24/32-bit integer or 32-bit float WAV, any channel count."""
     if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
-        raise ValueError("That is not a WAV file.")
+        raise ValueError(tr("That is not a WAV file."))
     fmt = pcm = None
     pos = 12
     while pos + 8 <= len(data):
@@ -34,12 +36,12 @@ def read_wav(data: bytes):
             break
         pos += 8 + size + (size & 1)
     if fmt is None or pcm is None or len(fmt) < 16:
-        raise ValueError("That WAV file is damaged (no format or no audio).")
+        raise ValueError(tr("That WAV file is damaged (no format or no audio)."))
     code, channels, rate, _, _, bits = struct.unpack_from("<HHIIHH", fmt)
     if code == 0xFFFE and len(fmt) >= 26:               # WAVE_FORMAT_EXTENSIBLE: the real code is the GUID's first two bytes
         code = struct.unpack_from("<H", fmt, 24)[0]
     if channels < 1 or rate < 8000 or rate > 384000:
-        raise ValueError("That WAV file has an unusual format that cannot be used.")
+        raise ValueError(tr("That WAV file has an unusual format that cannot be used."))
     if code == 1 and bits in (16, 24, 32):
         frame = bits // 8
         n = len(pcm) // (frame * channels)
@@ -54,12 +56,12 @@ def read_wav(data: bytes):
         n = len(pcm) // (4 * channels)
         x = np.frombuffer(pcm[:n * 4 * channels], dtype="<f4").astype(np.float64)
     else:
-        raise ValueError("Only 16, 24 and 32-bit WAV files (integer or float) can be used.")
+        raise ValueError(tr("Only 16, 24 and 32-bit WAV files (integer or float) can be used."))
     x = x.reshape(n, channels).mean(axis=1)
     if n == 0:
-        raise ValueError("That WAV file has no audio.")
+        raise ValueError(tr("That WAV file has no audio."))
     if n > MAX_SECONDS * rate:
-        raise ValueError("That WAV file is too long for an impulse response.")
+        raise ValueError(tr("That WAV file is too long for an impulse response."))
     return np.nan_to_num(x), rate
 
 
@@ -95,7 +97,7 @@ def convert_wav(data: bytes, name: str) -> bytes:
     x = resample(x, rate)
     peak = float(np.abs(x).max())
     if peak < 1e-6:
-        raise ValueError("That WAV file is silent.")
+        raise ValueError(tr("That WAV file is silent."))
     start = int(np.argmax(np.abs(x) >= 0.01 * peak))       # drop silence before the first real sample
     x = x[max(start - 4, 0):][:TAPS]
     x = np.concatenate([x, np.zeros(TAPS - len(x))])

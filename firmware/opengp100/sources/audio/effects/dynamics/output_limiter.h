@@ -8,6 +8,7 @@
 #define GP100_LIMITER_SAMPLE_RATE 44100u
 #define GP100_LIMITER_LOOKAHEAD_FRAMES 88u /* 2 ms at 44.1 kHz */
 #define GP100_LIMITER_WINDOW_FRAMES (GP100_LIMITER_LOOKAHEAD_FRAMES + 1u)
+#define GP100_LIMITER_GLIDE_FRAMES 882u    /* 20 ms: a new threshold and ceiling glide there */
 #define GP100_LIMITER_MIN_THRESHOLD_DB (-60)
 #define GP100_LIMITER_MAX_THRESHOLD_DB 12
 #define GP100_LIMITER_MIN_CEILING_DB (-60)
@@ -39,6 +40,14 @@ typedef struct gp100_output_limiter {
     gp100_output_limiter_peak_t peaks[GP100_LIMITER_WINDOW_FRAMES + 1u];
     double gain_sum;
     float gain;
+    float threshold;            /* the threshold and ceiling in use: they glide to the config's in a straight */
+    float ceiling;              /* line over GP100_LIMITER_GLIDE_FRAMES, and makeup is their ratio */
+    float makeup;
+    float threshold_step;
+    float ceiling_step;
+    float threshold_target;
+    float ceiling_target;
+    unsigned glide_frames;
     uint32_t frame;
     unsigned position;
     unsigned wet_frames;

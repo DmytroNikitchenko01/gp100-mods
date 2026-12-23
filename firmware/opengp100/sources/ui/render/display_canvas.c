@@ -1,6 +1,7 @@
 #include "display_canvas.h"
 
 #include <limits.h>
+#include <string.h>
 
 static bool canvas_is_valid(const gp100_display_canvas_t *canvas)
 {
@@ -86,6 +87,63 @@ static size_t pixel_index(const gp100_display_canvas_t *canvas,
     return storage_y * canvas->stride_pixels + storage_x;
 }
 
+/* How far apart in the storage a pixel's right and lower neighbours are. */
+static void pixel_steps(const gp100_display_canvas_t *canvas, ptrdiff_t *right, ptrdiff_t *down)
+{
+    const ptrdiff_t stride = (ptrdiff_t)canvas->stride_pixels;
+
+    if (canvas->rotation == GP100_DISPLAY_ROTATION_CLOCKWISE) {
+        *right = -stride;
+        *down = 1;
+    } else if (canvas->rotation == GP100_DISPLAY_ROTATION_COUNTER_CLOCKWISE) {
+        *right = stride;
+        *down = -1;
+    } else {
+        *right = 1;
+        *down = stride;
+    }
+}
+
+/* A canvas is mostly rectangles: fill them along the rows of the storage, two pixels at a time. */
+static void fill_run(uint16_t *pixel, size_t count, uint16_t rgb565)
+{
+    const uint32_t two_pixels = (uint32_t)rgb565 << 16 | rgb565;
+
+    for (; count >= 8u; count -= 8u, pixel += 8) {
+        memcpy(&pixel[0], &two_pixels, sizeof(two_pixels));
+        memcpy(&pixel[2], &two_pixels, sizeof(two_pixels));
+        memcpy(&pixel[4], &two_pixels, sizeof(two_pixels));
+        memcpy(&pixel[6], &two_pixels, sizeof(two_pixels));
+    }
+    for (; count != 0u; --count) {
+        *pixel++ = rgb565;
+    }
+}
+
+/* The rectangle must lie inside the canvas. */
+static void fill_storage(const gp100_display_canvas_t *canvas, size_t x, size_t y,
+                         size_t width, size_t height, uint16_t rgb565)
+{
+    size_t run = width;
+    size_t runs = height;
+    uint16_t *pixel;
+
+    if (canvas->rotation == GP100_DISPLAY_ROTATION_NONE) {
+        pixel = &canvas->pixels[pixel_index(canvas, x, y)];
+    } else {
+        /* A column of the canvas is a row of the storage. Start at the corner with the lowest address. */
+        const bool clockwise = canvas->rotation == GP100_DISPLAY_ROTATION_CLOCKWISE;
+
+        run = height;
+        runs = width;
+        pixel = &canvas->pixels[pixel_index(canvas, clockwise ? x + width - 1u : x,
+                                            clockwise ? y : y + height - 1u)];
+    }
+    for (; runs != 0u; --runs, pixel += canvas->stride_pixels) {
+        fill_run(pixel, run, rgb565);
+    }
+}
+
 bool gp100_display_put_pixel(gp100_display_canvas_t *canvas,
                                   int32_t x,
                                   int32_t y,
@@ -110,7 +168,6 @@ bool gp100_display_fill_rect(gp100_display_canvas_t *canvas,
     int64_t top = y;
     int64_t right = left + width;
     int64_t bottom = top + height;
-    int64_t row;
 
     if (!canvas_is_valid(canvas) || width == 0u || height == 0u) {
         return false;
@@ -131,13 +188,7 @@ bool gp100_display_fill_rect(gp100_display_canvas_t *canvas,
         return false;
     }
 
-    for (row = top; row < bottom; ++row) {
-        int64_t column;
-        for (column = left; column < right; ++column) {
-            canvas->pixels[pixel_index(canvas, (size_t)column,
-                                       (size_t)row)] = rgb565;
-        }
-    }
+    fill_storage(canvas, (size_t)left, (size_t)top, (size_t)(right - left), (size_t)(bottom - top), rgb565);
     return true;
 }
 
@@ -319,9 +370,15 @@ bool gp100_display_blit_indexed(
     size_t palette_count,
     bool transparent_zero)
 {
-    uint16_t row;
     uint8_t index_mask;
     bool drew_pixel = false;
+    int64_t first_column;
+    int64_t last_column;
+    int64_t first_row;
+    int64_t last_row;
+    ptrdiff_t right;
+    ptrdiff_t down;
+    uint16_t *line;
 
     if (!indexed_arguments_are_valid(canvas, width, height, source,
                                      source_row_bytes, source_x,
@@ -331,28 +388,39 @@ bool gp100_display_blit_indexed(
     }
     index_mask = (uint8_t)(((uint16_t)1u << bits_per_pixel) - 1u);
 
-    for (row = 0u; row < height; ++row) {
-        const uint8_t *source_row = source + (size_t)row * source_row_bytes;
-        uint16_t column;
-        int64_t y = (int64_t)destination_y + row;
+    /* The part of the picture that is on the canvas: columns and rows first..last - 1. */
+    first_column = destination_x < 0 ? -(int64_t)destination_x : 0;
+    first_row = destination_y < 0 ? -(int64_t)destination_y : 0;
+    last_column = (int64_t)canvas->width - destination_x;
+    last_column = last_column < width ? last_column : width;
+    last_row = (int64_t)canvas->height - destination_y;
+    last_row = last_row < height ? last_row : height;
+    if (first_column >= last_column || first_row >= last_row) {
+        return false;
+    }
+    pixel_steps(canvas, &right, &down);
+    line = &canvas->pixels[pixel_index(canvas, (size_t)(destination_x + first_column),
+                                       (size_t)(destination_y + first_row))];
 
-        if (y < 0 || y >= canvas->height) {
-            continue;
-        }
-        for (column = 0u; column < width; ++column) {
-            size_t bit_index = (source_x + column) * bits_per_pixel;
-            uint8_t packed = source_row[bit_index / CHAR_BIT];
-            uint8_t shift = (uint8_t)(CHAR_BIT - bits_per_pixel -
-                                      (bit_index % CHAR_BIT));
-            uint8_t index = (uint8_t)((packed >> shift) & index_mask);
-            int64_t x = (int64_t)destination_x + column;
+    for (size_t row = (size_t)first_row; row < (size_t)last_row; ++row, line += down) {
+        const size_t first_bit = (source_x + (size_t)first_column) * bits_per_pixel;
+        const uint8_t *packed = source + row * source_row_bytes + first_bit / CHAR_BIT;
+        uint32_t shift = CHAR_BIT - (uint32_t)(first_bit % CHAR_BIT);
+        uint16_t *pixel = line;
 
-            if (x < 0 || x >= canvas->width ||
-                (transparent_zero && index == 0u)) {
+        for (size_t left = (size_t)(last_column - first_column); left != 0u; --left, pixel += right) {
+            uint8_t index;
+
+            if (shift == 0u) {
+                shift = CHAR_BIT;
+                ++packed;
+            }
+            shift -= bits_per_pixel;
+            index = (uint8_t)((*packed >> shift) & index_mask);
+            if (transparent_zero && index == 0u) {
                 continue;
             }
-            canvas->pixels[pixel_index(canvas, (size_t)x, (size_t)y)] =
-                palette == NULL ? (uint16_t)index : palette[index];
+            *pixel = palette == NULL ? (uint16_t)index : palette[index];
             drew_pixel = true;
         }
     }

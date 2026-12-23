@@ -140,7 +140,7 @@ int main(void)
     }
     if (!gp100_global_screen_snapshot_from_settings(
             &snapshot, &settings, GP100_GLOBAL_IO, 0u, "2.1.0") ||
-        snapshot.page_count != 2u || snapshot.first_visible_item != 0u ||
+        snapshot.page_count != 3u || snapshot.first_visible_item != 0u ||
         strcmp(snapshot.controls[0].value, "-3dB") != 0 ||
         strcmp(snapshot.controls[1].label, "NoCab L") != 0 ||
         strcmp(snapshot.controls[2].label, "NoCab R") != 0 ||
@@ -158,7 +158,31 @@ int main(void)
         strcmp(snapshot.controls[2].label, "Out R") != 0 ||
         strcmp(snapshot.controls[0].value, "FX+Drum") != 0 ||
         strcmp(snapshot.controls[2].value, "FX+Drum") != 0 ||
-        snapshot.controls[1].present) {
+        strcmp(snapshot.controls[1].label, "Balance") != 0 ||
+        strcmp(snapshot.controls[1].value, "CENTER") != 0) {
+        return 3;
+    }
+    /* Balance: half a decibel per click, named after the louder side, 20 dB at most. */
+    for (index = 0u; index < 45u; ++index) {
+        static const char *const expected[] = {"R+0.5dB", "R+1dB", "R+1.5dB"};
+        event.code = gp100_encoder_event_code(GP100_ENCODER_QUICK_2, true, 1u);
+        if (gp100_global_controller_handle_event(&controller, &settings, &event, &next_mode) !=
+                GP100_GLOBAL_EVENT_SETTINGS_CHANGED ||
+            !gp100_global_controller_snapshot(&controller, &snapshot, &settings, NULL) ||
+            strcmp(snapshot.controls[1].value, index < 3u ? expected[index] : snapshot.controls[1].value) != 0 ||
+            strlen(snapshot.controls[1].value) > 7u) {
+            return 3;
+        }
+    }
+    if (strcmp(snapshot.controls[1].value, "R+20dB") != 0) {
+        return 3;
+    }
+    for (index = 0u; index < 43u; ++index) {
+        event.code = gp100_encoder_event_code(GP100_ENCODER_QUICK_2, false, 1u);
+        (void)gp100_global_controller_handle_event(&controller, &settings, &event, &next_mode);
+    }
+    if (!gp100_global_controller_snapshot(&controller, &snapshot, &settings, NULL) ||
+        strcmp(snapshot.controls[1].value, "L+1.5dB") != 0 || !gp100_settings_validate(&settings)) {
         return 3;
     }
     event.code = gp100_encoder_event_code(GP100_ENCODER_QUICK_1, true, 1u);
@@ -174,6 +198,33 @@ int main(void)
         !gp100_global_controller_snapshot(&controller, &snapshot, &settings, NULL) ||
         strcmp(snapshot.controls[0].value, "Chain") != 0 ||
         strcmp(snapshot.controls[2].value, "Drums") != 0) {
+        return 3;
+    }
+    /* Page 3: whose settings play. Both pages name them once the second set exists. */
+    event.code = gp100_button_event_code(GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
+    if (snapshot.output != NULL ||
+        gp100_global_controller_handle_event(&controller, &settings, &event, &next_mode) !=
+            GP100_GLOBAL_EVENT_NAVIGATED || controller.page_index != 2u ||
+        !gp100_global_controller_snapshot(&controller, &snapshot, &settings, NULL) ||
+        strcmp(snapshot.controls[0].label, "Output") != 0 || strcmp(snapshot.controls[0].value, "JACKS") != 0 ||
+        snapshot.controls[1].present || snapshot.controls[2].present) {
+        return 3;
+    }
+    for (index = 0u; index < 2u; ++index) {     /* the second click changes nothing */
+        event.code = gp100_encoder_event_code(GP100_ENCODER_QUICK_1, true, 1u);
+        if (gp100_global_controller_handle_event(&controller, &settings, &event, &next_mode) !=
+                GP100_GLOBAL_EVENT_SETTINGS_CHANGED ||
+            !gp100_global_controller_snapshot(&controller, &snapshot, &settings, NULL) ||
+            strcmp(snapshot.controls[0].value, "PHONES") != 0 || snapshot.output == NULL ||
+            strcmp(snapshot.output, "PHONES") != 0 || !gp100_settings_validate(&settings)) {
+            return 3;
+        }
+    }
+    event.code = gp100_encoder_event_code(GP100_ENCODER_QUICK_1, false, 1u);
+    if (gp100_global_controller_handle_event(&controller, &settings, &event, &next_mode) !=
+            GP100_GLOBAL_EVENT_SETTINGS_CHANGED ||
+        !gp100_global_controller_snapshot(&controller, &snapshot, &settings, NULL) ||
+        strcmp(snapshot.output, "JACKS") != 0) {
         return 3;
     }
     event.code = gp100_button_event_code(GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);

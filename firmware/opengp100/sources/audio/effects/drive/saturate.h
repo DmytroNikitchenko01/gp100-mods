@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/decimation_internal.h"
+
 typedef struct gp100_saturate_filter {
     float x1;
     float x2;
@@ -16,7 +18,7 @@ typedef struct gp100_saturate {
     gp100_saturate_filter_t input_filter;
     gp100_saturate_filter_t reconstruction_filter;
     gp100_saturate_filter_t high_cut_filter;
-    float shaped_history[40];
+    gp100_fir40_ring_t shaped_history;
     float previous_oversample_input;
     float gain;
     float mix;

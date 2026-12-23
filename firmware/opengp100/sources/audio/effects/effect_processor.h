@@ -128,6 +128,7 @@
 #include "audio/effects/amp/foxy_bass_amplifier.h"
 #include "audio/effects/amp/mess_bass_amplifier.h"
 #include "audio/effects/amp/ac_pre_amplifier.h"
+#include "audio/effects/effect_transition.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -345,10 +346,13 @@ typedef struct gp100_effect_processor {
     bool noise_reduction_loaded;
     bool equalizer_loaded;
     bool cabinet_loaded;
+    bool cabinet_reload_pending;   /* the loaded cabinet's record was rewritten: the next prepare reloads it */
     uint32_t processed_blocks;
     uint32_t bypassed_blocks;
     uint32_t unsupported_blocks;
     uint32_t processing_errors;
+    /* Switching a slot on or off fades it (effect_transition.c). */
+    gp100_effect_transition_t transition[GP100_EFFECT_FAMILY_COUNT];
 } gp100_effect_processor_t;
 
 typedef enum gp100_effect_processor_result {
@@ -361,6 +365,48 @@ typedef enum gp100_effect_processor_result {
 
 void gp100_effect_processor_reset(
     gp100_effect_processor_t *processor);
+
+/* effect_transition.c: runs a slot whose on/off switch is fading, and ends a fade when the slot is prepared. */
+gp100_effect_processor_result_t gp100_effect_transition_process(
+    gp100_effect_processor_t *processor,
+    gp100_effect_family_t family,
+    const gp100_effect_slot_state_t *slot,
+    float *interleaved_stereo,
+    size_t frame_count);
+void gp100_effect_transition_prepared(
+    gp100_effect_processor_t *processor,
+    gp100_effect_family_t family,
+    const gp100_effect_slot_state_t *slot);
+/* Switches a slot off without a fade, from its next block on: for a block switched off to keep the chain
+ * within its CPU limit, which must not go on costing what it costs when on. */
+void gp100_effect_transition_cut(
+    gp100_effect_processor_t *processor,
+    gp100_effect_family_t family,
+    const gp100_effect_slot_state_t *slot);
+/* gp100_effect_transition_cut for every slot in `mask` (bit i: slots[i]), on the processor it runs on. */
+void gp100_effect_transition_cut_slots(
+    gp100_effect_processor_t *processors,
+    size_t processor_count,
+    const gp100_effect_slot_state_t *slots,
+    size_t slot_count,
+    uint32_t mask);
+/* The slots of the families in `families` (bit f: family f) that are switched off but still run (fading
+ * out, or restarting in their next block), which cost CPU like a block that is on: bit i for slots[i]. */
+uint32_t gp100_effect_transition_leaving(
+    const gp100_effect_processor_t *processors,
+    size_t processor_count,
+    const gp100_effect_slot_state_t *slots,
+    size_t slot_count,
+    uint32_t families);
+/* The leaving slots if what runs, the slots on and the leaving ones, is charged (`cost`) more than
+ * `budget`: they must stop at once. 0 when it fits. Call with the audio interrupt off. */
+uint32_t gp100_effect_transition_over_budget(
+    const gp100_effect_processor_t *processors,
+    size_t processor_count,
+    const gp100_effect_slot_state_t *slots,
+    size_t slot_count,
+    unsigned budget,
+    unsigned (*cost)(const gp100_effect_slot_state_t *slots, size_t index));
 
 /* Attach caller-owned state for one family. Each native block binds
  * independent state, even when several blocks use the same family. */
@@ -400,8 +446,12 @@ void gp100_effect_processor_recall_preset(
     gp100_effect_processor_t *processor,
     const gp100_effect_runtime_t *effects);
 
-/* Invalidates a rewritten cabinet only when it is currently selected. The
- * next process call reloads the record and starts with cleared FIR history. */
+/* Marks a rewritten cabinet for reloading, only when it is currently
+ * selected (cabinet_reload_pending). Process calls keep playing the IR already
+ * loaded: loading one takes about 0.3 M instructions, too long for the audio
+ * interrupt. The next prepare (gp100_effect_processor_prepare or _prepare_slot,
+ * run while the chain is stopped) reloads the record and starts with cleared
+ * FIR history. */
 bool gp100_effect_processor_invalidate_cabinet(
     gp100_effect_processor_t *processor,
     uint16_t cabinet_index);

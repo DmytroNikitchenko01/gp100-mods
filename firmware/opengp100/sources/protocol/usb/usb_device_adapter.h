@@ -27,6 +27,10 @@ bool GP100_USB_DeviceInitialize(void);
 void GP100_USB_DeviceStop(void);
 void GP100_USB_DeviceGetStatus(gp100_usb_device_status_t *status);
 
+/* First thing in every audio block, before its processing time varies: steers the recording stream's pace.
+ * captureEarly: this block's recording is written before the effects run (gp100_usb_capture_block_start). */
+void GP100_USB_AudioBlockStart(bool captureEarly);
+
 /* Publish the recovered Global USB Audio gains. Host playback uses the
  * monitor level (-20..+6 dB); device capture uses the recording level
  * (-20..+20 dB). */
@@ -47,6 +51,11 @@ void GP100_USB_SetAudioActive(bool active);
 bool GP100_USB_PlaybackRead(int32_t *interleavedStereo, size_t frameCount);
 bool GP100_USB_CaptureWrite(
     const int32_t *interleavedStereo, size_t frameCount);
+/* Whether a host has the capture stream open. While it has not, the audio callback calls
+ * GP100_USB_CaptureIdle instead of building and writing the capture block: no host reads those samples (the
+ * ring is cleared when a stream starts), only the record gain must keep moving. */
+bool GP100_USB_CaptureStreaming(void);
+bool GP100_USB_CaptureIdle(size_t frameCount);
 
 /* Queues one complete raw MIDI message for USB-MIDI cable zero. Long SysEx
  * replies are packetized into consecutive 64-byte bulk transfers. */

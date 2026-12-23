@@ -1,11 +1,16 @@
 """Small reusable pieces: cards, the pedal-screen preview, form rows."""
 from __future__ import annotations
 
-from PySide6.QtCore import QBuffer, QIODevice, QSettings, QSize, Qt
-from PySide6.QtGui import QMovie
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+import unicodedata
+from pathlib import Path
+
+from PySide6.QtCore import QBuffer, QIODevice, QRegularExpression, QSettings, QSize, Qt
+from PySide6.QtGui import QMovie, QRegularExpressionValidator
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
+                               QSlider, QVBoxLayout, QWidget)
 
 from gp100mods.bootanim import format as F
+from gp100mods.i18n import tr, trn
 
 
 def label(text="", role=None, muted=False, wrap=True) -> QLabel:
@@ -55,6 +60,23 @@ class Card(QFrame):
         self.style().polish(self)
 
 
+class _NoWheel:
+    def wheelEvent(self, e):
+        e.ignore()                        # scrolling the page must not change a value on the way past
+
+
+class NoWheelComboBox(_NoWheel, QComboBox):
+    pass
+
+
+class NoWheelDoubleSpinBox(_NoWheel, QDoubleSpinBox):
+    pass
+
+
+class NoWheelSlider(_NoWheel, QSlider):
+    pass
+
+
 def form_row(text: str, widget: QWidget, width: int = 120) -> QWidget:
     row = QWidget()
     lay = QHBoxLayout(row)
@@ -66,6 +88,53 @@ def form_row(text: str, widget: QWidget, width: int = 120) -> QWidget:
     lay.addWidget(lb)
     lay.addWidget(widget, 1)
     return row
+
+
+PEDAL_TEXT = QRegularExpression("[ -~]*")            # what the pedal can store and show: printable ASCII
+PEDAL_TEXT_HINT = tr("The pedal can show only Latin letters, digits and signs.")
+
+
+def pedal_text(text: str) -> str:
+    """`text` with what the pedal cannot show left out ("Café" becomes "Cafe")."""
+    plain = unicodedata.normalize("NFKD", text)
+    return " ".join("".join(c for c in plain if " " <= c <= "~").split())
+
+
+def pedal_name_box(text: str = "", length: int = 11) -> QLineEdit:
+    """A text box that takes only what the pedal can store. `inputRejected` tells when something was refused."""
+    box = QLineEdit(text)
+    box.setMaxLength(length)
+    box.setValidator(QRegularExpressionValidator(PEDAL_TEXT, box))
+    return box
+
+
+def ask_pedal_name(parent, title: str, question: str, text: str, length: int) -> str | None:
+    """Ask for a name until the pedal can show it (None = cancelled)."""
+    note = ""
+    while True:
+        text, ok = QInputDialog.getText(parent, title, question + note, text=text)
+        if not ok:
+            return None
+        text = text.strip()
+        if text and len(text) <= length and PEDAL_TEXT.match(text).capturedLength() == len(text):
+            return text
+        note = "\n" + (trn(length, "Give it a name (1 to {n} characters).", "Give it a name (1 to {n} characters).")
+                       if not text or len(text) > length else PEDAL_TEXT_HINT)
+
+
+def ask_save_path(parent, title: str, start: str, file_filter: str, ending: str) -> str:
+    """The name to save under ("" = cancelled). Linux file dialogs give the name as it was typed: a missing ending is added here, and
+    then this app has to ask about replacing a file, because the dialog asked about the name without it."""
+    while True:
+        path, _ = QFileDialog.getSaveFileName(parent, title, start, file_filter)
+        if not path or path.lower().endswith(ending):
+            return path
+        path += ending
+        if not Path(path).exists() or QMessageBox.question(
+                parent, tr("Replace file"), tr("{file} already exists. Replace it?", file=Path(path).name),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+            return path
+        start = path
 
 
 def app_settings() -> QSettings:
@@ -83,7 +152,7 @@ class PreviewScreen(QLabel):
         self.setAlignment(Qt.AlignCenter)
         self.setStyleSheet("background:#050607; border:2px solid #2f3440; border-radius:14px; color:#5b6272;")
         self.movie = None
-        self.show_text("No animation")
+        self.show_text(tr("No animation"))
 
     def show_text(self, text):
         self._stop()

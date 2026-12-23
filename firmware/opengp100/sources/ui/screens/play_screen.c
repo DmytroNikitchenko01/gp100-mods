@@ -129,6 +129,7 @@ bool gp100_play_screen_snapshot_from_records(
         return false;
     }
     next.master_volume = (uint16_t)setting;
+    next.phones = gp100_settings_phones_active(settings);
     next.native = gp100_patch_is_native(preset);
     if (next.native) {
         for (size_t i = 0u; i < gp100_patch_count(preset); ++i) {
@@ -209,11 +210,9 @@ static uint16_t stepped_value(uint16_t value,
         : (uint16_t)(value - amount);
 }
 
-static uint16_t adjacent_preset(const gp100_preset_record_t *preset,
-                                uint16_t logical_preset, bool increase)
+static uint16_t adjacent_preset(uint16_t logical_preset, bool increase)
 {
-    const uint16_t count = gp100_patch_is_native(preset)
-        ? GP100_PRESETS_PER_BANK : GP100_TOTAL_LOGICAL_PRESETS;
+    const uint16_t count = GP100_USER_PRESETS;
     if (increase) {
         return logical_preset + 1u >= count ? 0u : (uint16_t)(logical_preset + 1u);
     }
@@ -288,7 +287,7 @@ gp100_play_action_result_t gp100_play_adjust(
         gp100_preset_update_crc(preset);
         return GP100_PLAY_ACTION_PRESET_CHANGED;
     case GP100_PLAY_CONTROL_PRESET:
-        *logical_preset = adjacent_preset(preset, *logical_preset, increase);
+        *logical_preset = adjacent_preset(*logical_preset, increase);
         return GP100_PLAY_ACTION_SELECT_PRESET;
     default:
         return GP100_PLAY_ACTION_INVALID;
@@ -314,7 +313,7 @@ gp100_play_action_result_t gp100_play_footswitch(
     }
     if (mode == GP100_FOOTSWITCH_MODE_PATCH) {
         *logical_preset = adjacent_preset(
-            preset, *logical_preset, footswitch != 0u);
+            *logical_preset, footswitch != 0u);
         return GP100_PLAY_ACTION_SELECT_PRESET;
     }
     if (mode != GP100_FOOTSWITCH_MODE_STOMP) {
@@ -597,6 +596,12 @@ gp100_play_event_result_t gp100_play_handle_event(
         }
         return play_action_event_result(action);
     }
+    /* Holding EXIT changes between the output settings for the jacks and those for headphones. */
+    if (decoded.kind == GP100_UI_CONTROL_BUTTON && decoded.control == GP100_BUTTON_EXIT &&
+        decoded.action == GP100_BUTTON_HOLD) {
+        gp100_settings_switch_output(settings);
+        return GP100_PLAY_EVENT_SETTINGS_CHANGED;
+    }
     mode = gp100_play_handle_mode_event(
         event, drum_enabled, next_mode);
     switch (mode) {
@@ -612,18 +617,21 @@ gp100_play_event_result_t gp100_play_handle_event(
 }
 
 bool gp100_play_screen_patch_code(uint16_t logical_preset,
-                                       char code[4])
+                                       char code[GP100_PRESET_CODE_SIZE])
 {
     uint16_t number;
 
     if (code == NULL || logical_preset >= GP100_TOTAL_LOGICAL_PRESETS) {
         return false;
     }
-    code[0] = logical_preset < GP100_PRESETS_PER_BANK ? 'P' : 'F';
-    number = (uint16_t)(logical_preset % GP100_PRESETS_PER_BANK + 1u);
-    code[1] = (char)('0' + number / 10u);
-    code[2] = (char)('0' + number % 10u);
-    code[3] = '\0';
+    number = (uint16_t)(logical_preset + 1u);
+    *code++ = 'P';
+    if (number >= 100u) {
+        *code++ = (char)('0' + number / 100u);
+    }
+    *code++ = (char)('0' + number / 10u % 10u);
+    *code++ = (char)('0' + number % 10u);
+    *code = '\0';
     return true;
 }
 
@@ -950,9 +958,9 @@ static bool draw_controls(
     const uint16_t bpm_fg = snapshot->tap_mode
                                 ? (snapshot->tap_flash ? GP100_UI_DANGER : theme->accent_rgb565)
                                 : snapshot->tempo_global ? GP100_UI_MODE_LOOPER_COLOR : theme->foreground_rgb565;
-    return draw_text(canvas, theme->small_font, 25, 97, "Master",
+    return draw_text(canvas, theme->small_font, 25, 97, snapshot->phones ? "Phones" : "Master",
                      GP100_TEXT_ALIGN_CENTER,
-                     theme->foreground_rgb565, theme->bottom_rgb565) &&
+                     snapshot->phones ? GP100_UI_MODE_LOOPER_COLOR : theme->foreground_rgb565, theme->bottom_rgb565) &&
            draw_text(canvas, theme->small_font, 80, 97, snapshot->tap_mode ? (snapshot->tempo_global ? "G TAP" : "TAP") : snapshot->tempo_global ? "G BPM" : "BPM",
                      GP100_TEXT_ALIGN_CENTER, bpm_fg, theme->bottom_rgb565) &&
            draw_text(canvas, theme->small_font, 133, 97, "P-VOL",
@@ -1040,6 +1048,14 @@ static bool draw_usb_notice(gp100_display_canvas_t *canvas, const gp100_play_scr
     return draw_overlay(canvas, theme, GP100_UI_DANGER, "USB AUDIO", count, "back when audio stops");
 }
 
+/* Shown for a moment after a switch between the settings for the jacks and for headphones. */
+static bool draw_output_notice(gp100_display_canvas_t *canvas, const gp100_play_screen_snapshot_t *snapshot,
+                               const gp100_play_screen_theme_t *theme)
+{
+    return draw_overlay(canvas, theme, theme->accent_rgb565, snapshot->phones ? "PHONES" : "JACKS",
+                        "own volume, EQ, balance", "hold EXIT to switch");
+}
+
 /* A padlock, 9 x 11 pixels: shackle on top, body with a keyhole below. */
 static void draw_padlock(gp100_display_canvas_t *canvas, int32_t x, int32_t y,
                          uint16_t colour, uint16_t keyhole)
@@ -1112,7 +1128,7 @@ bool gp100_play_screen_render(
     const gp100_play_screen_snapshot_t *snapshot,
     const gp100_play_screen_theme_t *theme)
 {
-    char patch_code[4];
+    char patch_code[GP100_PRESET_CODE_SIZE];
 
     if (canvas == NULL || theme == NULL || !snapshot_is_valid(snapshot) ||
         theme->large_font == NULL || theme->regular_font == NULL ||
@@ -1183,8 +1199,8 @@ bool gp100_play_screen_render(
         return false;
     }
     if (snapshot->save_notice) {
-        char saved[4];
-        char playing[] = "Playing P00";
+        char saved[GP100_PRESET_CODE_SIZE];
+        char playing[] = "Playing P000";
         memcpy(playing + 8, patch_code, sizeof(patch_code));
         const bool copy = snapshot->save_destination != snapshot->logical_preset;
         if (!gp100_play_screen_patch_code(snapshot->save_destination, saved) ||
@@ -1203,6 +1219,9 @@ bool gp100_play_screen_render(
         return false;
     }
     if (snapshot->usb_notice && !snapshot->lock_notice && !draw_usb_notice(canvas, snapshot, theme)) {
+        return false;
+    }
+    if (snapshot->output_notice && !snapshot->lock_notice && !draw_output_notice(canvas, snapshot, theme)) {
         return false;
     }
     if (snapshot->locked && !draw_lock_tag(canvas, snapshot, theme)) {

@@ -109,11 +109,14 @@ static bellman_coefficients_t presence_coefficients(float presence)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + 0.0001f, target);
-    if (current > target)
-        return fmaxf(current - 0.0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
 }
 
 static float nonlinear_stage(gp100_bellman59n_amplifier_t *amplifier,
@@ -121,22 +124,22 @@ static float nonlinear_stage(gp100_bellman59n_amplifier_t *amplifier,
 {
     float drive = envelope * 2.0f + 1.4f;
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), 0.1f);
-    float step = (input - amplifier->previous_nonlinear_input) / 3.0f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float output = 0.0f;
+    float shaped[4];
+    const float *h;
     size_t i;
-    memmove(&amplifier->fir_history[4], amplifier->fir_history,
-            36u * sizeof(float));
     for (i = 0u; i < 4u; ++i)
     {
         float point = amplifier->previous_nonlinear_input + step * (float)i;
-        float shaped =
+        shaped[i] =
             copysignf(0.15f * (1.0f - expf(-drive * fabsf(point))), point) *
             normalization;
-        amplifier->fir_history[3u - i] = shaped;
     }
     amplifier->previous_nonlinear_input = input;
+    h = gp100_fir40_push_four(&amplifier->fir_history, shaped);
     for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * amplifier->fir_history[i];
+        output += reconstruction_fir[i] * h[i];
     return output;
 }
 

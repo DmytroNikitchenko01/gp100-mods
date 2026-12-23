@@ -86,7 +86,8 @@ static void verify_unavailable_preset(gp100_effect_family_t family, uint32_t id)
     assert(gp100_patch_validate(&preset));
     memset(journal, 0xff, sizeof(journal));
     memcpy(legacy, preset.bytes, sizeof(preset.bytes));
-    assert(gp100_preset_store_load(journal, legacy, 0u, &loaded));
+    const gp100_preset_regions_t regions = {journal, journal, legacy};
+    assert(gp100_preset_store_load(&regions, 0u, &loaded));
     gp100_patch_block_t block;
     assert(gp100_patch_block_at(&loaded, 0u, &block));
     assert(block.algorithm == GP100_PATCH_UNKNOWN_ALGORITHM && block.enabled);
@@ -147,7 +148,9 @@ static void verify_user_cab_names(void)
     size_t first = 0u;
 
     while (!gp100_effect_algorithm_is_user_slot(GP100_EFFECT_CABINET, first)) {
-        ++first;
+        if (++first >= gp100_effect_algorithm_count(GP100_EFFECT_CABINET)) {
+            return; /* a reduced build without user cabinets */
+        }
     }
     gp100_edit_screen_set_user_cab_names(NULL);
     assert(strcmp(gp100_edit_screen_model_name(GP100_EFFECT_CABINET, first + 2u, buffer), "User 03") == 0);

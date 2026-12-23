@@ -63,6 +63,8 @@ def main(argv=None):
     x.add_argument("args", nargs="+")
     sub.add_parser("save", help="save the current preset in its own slot (WRITES FLASH)")
     c = sub.add_parser("recall", help="load a stored preset (discards unsaved edits)"); c.add_argument("position", type=int)
+    q = sub.add_parser("output", help="print the output settings that play; with 'jacks' or 'phones': let that set play")
+    q.add_argument("set", nargs="?", choices=("jacks", "phones"))
     sub.add_parser("captures", help="list the NAM capture slots")
     u_ = sub.add_parser("capture-add", help="convert a .nam file and store it: SLOT(1-10) FILE [--name NAME]")
     u_.add_argument("slot", type=int); u_.add_argument("file"); u_.add_argument("--name")
@@ -102,6 +104,10 @@ def main(argv=None):
                 else: client.set_expression(int(a.args[0]), int(a.args[1]), float(a.args[2]), float(a.args[3]))
             elif a.cmd == "save": client.save()
             elif a.cmd == "recall": client.recall(a.position)
+            elif a.cmd == "output":
+                if a.set: client.select_output(protocol.PHONES if a.set == "phones" else protocol.JACKS)
+                state = client.output()
+                print("phones" if state["playing"] == protocol.PHONES else "jacks", [round(v, 3) for v in state["values"]])
             elif a.cmd == "captures":
                 for i, info in enumerate(client.captures(), 1):
                     print(f"{i:2d} {info['name'] + ' (' + str(info['length']) + ' bytes)' if info else '(empty)'}")

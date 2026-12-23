@@ -40,8 +40,8 @@ static const float half_fir[20] = {
 
 static const float interpolation_phases[8][5] = {
     {-.0000417f, -.0058887f, .0758057f, .0617957f, -.0066209f},
-    {-.0011711f, .0017899f, .0964619f, .0327264f, -.0048301f},
     {-.0005088f, -.0032559f, .0877509f, .0470175f, -.006067f},
+    {-.0011711f, .0017899f, .0964619f, .0327264f, -.0048301f},
     {-.0021369f, .0095427f, .1010551f, .0199836f, -.0034084f},
     {-.0034084f, .0199836f, .1010551f, .0095427f, -.0021369f},
     {-.0048301f, .0327264f, .0964619f, .0017899f, -.0011711f},
@@ -55,11 +55,33 @@ static float curve(const uint16_t *table, uint8_t value)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + .0001f, target);
-    if (current > target)
-        return fmaxf(current - .0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
+}
+
+/* filter() for the tables whose a[0] are 1.f and whose order is 2: no
+ * division (x / 1.f == x) and the two-entry shift. */
+static float filter_unit(gp100_juice_r100_filter_t *state,
+                         coefficients_t coefficients, float input)
+{
+    float output = coefficients.b[0] * input;
+    size_t i;
+
+    for (i = 0; i < coefficients.order; ++i)
+        output += coefficients.b[i + 1] * state->x[i];
+    for (i = 0; i < coefficients.order; ++i)
+        output -= coefficients.a[i + 1] * state->y[i];
+    state->x[1] = state->x[0];
+    state->y[1] = state->y[0];
+    state->x[0] = input;
+    state->y[0] = output;
+    return output;
 }
 
 static float filter(gp100_juice_r100_filter_t *state,
@@ -73,10 +95,15 @@ static float filter(gp100_juice_r100_filter_t *state,
     for (i = 0; i < coefficients.order; ++i)
         output -= coefficients.a[i + 1] * state->y[i];
     output /= coefficients.a[0];
-    for (i = coefficients.order; i > 1; --i)
+    if (coefficients.order > 2u)
     {
-        state->x[i - 1] = state->x[i - 2];
-        state->y[i - 1] = state->y[i - 2];
+        state->x[2] = state->x[1];
+        state->y[2] = state->y[1];
+    }
+    if (coefficients.order > 1u)
+    {
+        state->x[1] = state->x[0];
+        state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
@@ -123,8 +150,10 @@ static void interpolate(gp100_juice_r100_amplifier_t *amplifier,
     size_t i;
     size_t j;
 
-    memmove(&amplifier->input_history[1], amplifier->input_history,
-            4 * sizeof(float));
+    amplifier->input_history[4] = amplifier->input_history[3];
+    amplifier->input_history[3] = amplifier->input_history[2];
+    amplifier->input_history[2] = amplifier->input_history[1];
+    amplifier->input_history[1] = amplifier->input_history[0];
     amplifier->input_history[0] = input;
     for (i = 0; i < 8; ++i)
     {
@@ -139,17 +168,17 @@ static void interpolate(gp100_juice_r100_amplifier_t *amplifier,
 static float delayed_decimator(gp100_juice_r100_amplifier_t *amplifier,
                                const float phase[8])
 {
+    const float *h;
     float output = 0.f;
+    float shaped[8];
     size_t i;
 
-    memmove(&amplifier->nonlinear_history[8], amplifier->nonlinear_history,
-            32 * sizeof(float));
-    for (i = 0; i < 20; ++i)
-        output += (amplifier->nonlinear_history[i] +
-                   amplifier->nonlinear_history[39 - i]) *
-                  half_fir[i];
     for (i = 0; i < 8; ++i)
-        amplifier->nonlinear_history[i] = saturate(phase[7 - i]);
+        shaped[i] = saturate(phase[i]);
+    h = gp100_fir40_push_eight(&amplifier->nonlinear_history, shaped);
+#pragma GCC unroll 20
+    for (i = 0; i < 20; ++i)
+        output += (h[i] + h[39 - i]) * half_fir[i];
     return output;
 }
 
@@ -225,8 +254,16 @@ bool gp100_juice_r100_amplifier_process(
         amplifier->middle = amplifier->middle_target;
 
         sample = audio[frame * 2] * 49.f * amplifier->gain;
-        for (i = 0; i < 3; ++i)
-            sample = filter(&amplifier->input_filter[i], input[i], sample);
+        {
+            /* The table is read through a pointer GCC cannot see through: with
+             * the constants in view it unrolls the loop and fuses the
+             * multiply-adds differently. */
+            const coefficients_t *table = input;
+            __asm__("" : "+r"(table));
+            for (i = 0; i < 3; ++i)
+                sample =
+                    filter_unit(&amplifier->input_filter[i], table[i], sample);
+        }
         interpolate(amplifier, sample, phase);
         sample = delayed_decimator(amplifier, phase);
         sample =

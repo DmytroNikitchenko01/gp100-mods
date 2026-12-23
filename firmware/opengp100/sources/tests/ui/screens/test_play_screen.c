@@ -152,7 +152,7 @@ int main(void)
     gp100_play_screen_snapshot_t snapshot;
     gp100_preset_record_t preset;
     gp100_settings_record_t settings;
-    char code[4];
+    char code[GP100_PRESET_CODE_SIZE];
     size_t assignment;
     size_t family;
     int16_t footswitch_mode;
@@ -214,9 +214,9 @@ int main(void)
         !gp100_play_screen_patch_code(98u, code) ||
         strcmp(code, "P99") != 0 ||
         !gp100_play_screen_patch_code(99u, code) ||
-        strcmp(code, "F01") != 0 ||
+        strcmp(code, "P100") != 0 ||
         !gp100_play_screen_patch_code(197u, code) ||
-        strcmp(code, "F99") != 0 ||
+        strcmp(code, "P198") != 0 ||
         gp100_play_screen_patch_code(198u, code) ||
         strcmp(gp100_play_screen_family_label(
                    GP100_EFFECT_DELAY), "DLY") != 0 ||
@@ -586,6 +586,28 @@ int main(void)
     }
     gp100_play_set_left_hold_tap_tempo(false);
     footswitch_release_pending = false;
+    /* Holding EXIT: the settings for headphones, and back. */
+    for (unsigned round = 0u; round < 2u; ++round) {
+        gp100_play_screen_snapshot_t shown;
+        event.code = gp100_button_event_code(GP100_BUTTON_EXIT, GP100_BUTTON_HOLD);
+        if (gp100_play_handle_event(
+                &settings, &preset, &logical_preset, &drum_enabled,
+                &tap_tempo_enabled, &footswitch_release_pending,
+                &tap_count, &last_tap_tick, &event, &next_mode) != GP100_PLAY_EVENT_SETTINGS_CHANGED ||
+            !gp100_settings_validate(&settings) || !gp100_settings_has_two_outputs(&settings) ||
+            gp100_settings_phones_active(&settings) != (round == 0u) ||
+            !gp100_play_screen_snapshot_from_records(&shown, logical_preset, &preset, &settings, false, false) ||
+            shown.phones != (round == 0u)) {
+            return 38;
+        }
+        event.code = gp100_button_event_code(GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
+        if (gp100_play_handle_event(
+                &settings, &preset, &logical_preset, &drum_enabled,
+                &tap_tempo_enabled, &footswitch_release_pending,
+                &tap_count, &last_tap_tick, &event, &next_mode) != GP100_PLAY_EVENT_UNHANDLED) {
+            return 38;
+        }
+    }
     event.code = gp100_button_event_code(
         GP100_BUTTON_SAVE, GP100_BUTTON_RELEASE);
     if (gp100_play_handle_event(

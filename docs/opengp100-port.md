@@ -37,7 +37,7 @@ Our `ui/boot_animation.c` (in the firmware): if the reserved area at flash `0x1C
 The app converts Valeton editor presets (`.prst`, see `src/gp100mods/presets.py`) into OpenGP100's native preset records and stores them
 in a "GPPR" block right after the boot-animation area (4 KiB aligned; the firmware finds it from the animation header's size). Layout:
 `"GPPR"`, u16 version 1, u16 header size 0x20, u16 count, u16 record size 0x30E, reserved 0xFF up to 0x20, then `count` records
-(slot P01 first; an all-0xFF record leaves that slot empty). The firmware uses a record only while nothing has been saved in that slot and
+(slot P01 first, up to P99; an all-0xFF record leaves that slot empty). The firmware uses a record only while nothing has been saved in that slot and
 its CRC is valid. The block is always written (even with 0 presets) so presets of an older install can never show up.
 Conversion keeps blocks that are on, plus switched-off blocks a footswitch or the expression pedal controls; one expression target is
 supported; if a preset exceeds the CPU/memory budget the least audible blocks are dropped and reported.

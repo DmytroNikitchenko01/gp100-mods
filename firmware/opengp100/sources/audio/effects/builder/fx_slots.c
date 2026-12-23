@@ -12,7 +12,8 @@ static const gp100_fx_slot_info_t s_empty;
 
 static void refresh(void)
 {
-    static gp100_fxb_recipe_t recipe;   /* parse scratch; the main loop is the only caller */
+    /* parse scratch; the main loop is the only caller */
+    static gp100_fxb_recipe_t recipe __attribute__((section(".sdram_bss"), aligned(4)));
 
     memset(s_info, 0, sizeof(s_info));
     if (s_reader == NULL) return;

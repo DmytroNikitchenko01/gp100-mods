@@ -6,7 +6,6 @@
 #include "usb_audio_capture.h"
 #include "usb_audio_packet.h"
 #include "usb_audio_playback.h"
-#include "usb_audio_schedule.h"
 #include "usb_descriptors.h"
 #include "usb_device_state.h"
 #include "usb_midi_packet.h"
@@ -27,7 +26,12 @@
 
 #define GP100_USB_CONTROLLER kUSB_ControllerEhci0
 #define GP100_USB_AUDIO_PACKET_BYTES 192u
-#define GP100_USB_PLAYBACK_TRANSFERS 4u
+/* Packets queued in the controller: how long an interrupt may come late (125 us each) before one is lost. Recording
+ * packets are filled when they are queued, so each adds its 125 us of delay. */
+#define GP100_USB_PLAYBACK_TRANSFERS 8u
+#define GP100_USB_CAPTURE_TRANSFERS 2u
+#define GP100_USB_FEEDBACK_BYTES 4u
+#define GP100_USB_FEEDBACK_INTERVAL 4u
 #define GP100_USB_MIDI_IN_PACKET_BYTES 64u
 #define GP100_USB_MIDI_OUT_PACKET_BYTES 256u
 #define GP100_USB_MIDI_ENCODED_BYTES 384u
@@ -52,7 +56,9 @@ static usb_device_endpoint_struct_t s_captureEndpoint[] = {
 };
 static usb_device_endpoint_struct_t s_playbackEndpoint[] = {
     {GP100_USB_AUDIO_PLAYBACK_ENDPOINT, USB_ENDPOINT_ISOCHRONOUS,
-     GP100_USB_AUDIO_PACKET_BYTES, 1u}
+     GP100_USB_AUDIO_PACKET_BYTES, 1u},
+    {GP100_USB_AUDIO_FEEDBACK_ENDPOINT, USB_ENDPOINT_ISOCHRONOUS,
+     GP100_USB_FEEDBACK_BYTES, GP100_USB_FEEDBACK_INTERVAL}
 };
 
 static usb_device_audio_entity_struct_t s_audioEntities[] = {
@@ -87,8 +93,8 @@ static usb_device_interface_struct_t s_captureAlternates[] = {
 };
 static usb_device_interface_struct_t s_playbackAlternates[] = {
     {0u, {0u, NULL}, NULL},
-    {1u, {1u, s_playbackEndpoint}, NULL},
-    {2u, {1u, s_playbackEndpoint}, NULL}
+    {1u, {2u, s_playbackEndpoint}, NULL},
+    {2u, {2u, s_playbackEndpoint}, NULL}
 };
 
 static usb_device_interfaces_struct_t s_captureInterfaces[] = {
@@ -124,7 +130,8 @@ GP100_SDRAM_BSS_SECTION_ALIGN(
     static gp100_usb_capture_ring_t s_captureRing, 32);
 GP100_SDRAM_BSS_SECTION_ALIGN(
     static gp100_usb_playback_ring_t s_playbackRing, 32);
-static gp100_usb_audio_schedule_t s_captureSchedule;
+static size_t s_capturePacketIndex;
+static uint32_t s_blockStartCycles;
 static gp100_usb_capture_controls_t s_captureControls;
 static gp100_usb_playback_controls_t s_playbackControls;
 static volatile gp100_usb_device_status_t s_status;
@@ -137,7 +144,10 @@ static size_t s_midiInOffset;
 static uint32_t s_midiInTransferLength;
 
 AT_NONCACHEABLE_SECTION_ALIGN(
-    static uint8_t s_audioCapturePacket[GP100_USB_AUDIO_PACKET_BYTES], 32);
+    static uint8_t s_audioCapturePackets[GP100_USB_CAPTURE_TRANSFERS]
+                                        [GP100_USB_AUDIO_PACKET_BYTES], 32);
+AT_NONCACHEABLE_SECTION_ALIGN(
+    static uint8_t s_feedbackPacket[GP100_USB_FEEDBACK_BYTES], 32);
 AT_NONCACHEABLE_SECTION_ALIGN(
     static uint8_t s_audioPlaybackPackets[GP100_USB_PLAYBACK_TRANSFERS]
                                          [GP100_USB_AUDIO_PACKET_BYTES], 32);
@@ -236,7 +246,6 @@ static usb_status_t GP100_USB_AudioControlRequest(
         if ((changes & GP100_USB_ENDPOINT_RATE_CHANGED) != 0u) {
             gp100_usb_capture_clear_buffer(&s_captureRing);
             gp100_usb_playback_clear_buffer(&s_playbackRing);
-            gp100_usb_audio_schedule_reset(&s_captureSchedule);
         }
         return kStatus_USB_Success;
     case USB_DEVICE_AUDIO_CS_GET_CUR_CLOCK_VALID_CONTROL:
@@ -276,25 +285,37 @@ static usb_status_t GP100_USB_AudioControlRequest(
     }
 }
 
-static bool GP100_USB_QueueCapture(class_handle_t handle, bool firstPacket)
+/* The SDK's audio and device request APIs allow one pending transfer per direction. The audio packets are queued
+ * directly on EHCI, so the next ones are ready while a completion waits to be serviced. The SDK still owns endpoint
+ * setup, cancellation, and completion dispatch. */
+static bool GP100_USB_QueueSend(usb_device_handle handle, uint8_t endpoint, uint8_t *packet, size_t packetBytes)
+{
+    const usb_device_struct_t *device = (const usb_device_struct_t *)handle;
+
+    return USB_DeviceEhciSend(device->controllerHandle, endpoint, packet, (uint32_t)packetBytes) ==
+           kStatus_USB_Success;
+}
+
+static bool GP100_USB_QueueCapture(bool firstPackets)
 {
     gp100_usb_audio_format_t format;
-    int32_t frames[24u * 2u];
-    uint8_t frameCount;
+    int32_t frames[8u * 2u];
+    size_t frameCount;
     size_t packetBytes;
+    uint8_t *packet;
 
     if (!gp100_usb_device_audio_format(
-            &s_deviceState, GP100_USB_INTERFACE_CAPTURE, &format) ||
-        !gp100_usb_audio_next_frame_count(
-            &s_captureSchedule, s_deviceState.sample_rate, &frameCount) ||
-        frameCount > sizeof(frames) / (2u * sizeof(frames[0]))) {
+            &s_deviceState, GP100_USB_INTERFACE_CAPTURE, &format)) {
         return false;
     }
-    if (firstPacket) {
+    packet = s_audioCapturePackets[s_capturePacketIndex];
+    s_capturePacketIndex = (s_capturePacketIndex + 1u) % GP100_USB_CAPTURE_TRANSFERS;
+    frameCount = gp100_usb_capture_next_frames(&s_captureRing);
+    if (firstPackets) {
         /* Prime the stream with silence. Gain advances on completion only. */
         packetBytes = (size_t)frameCount *
             (format == GP100_USB_AUDIO_PCM16_STEREO ? 4u : 8u);
-        memset(s_audioCapturePacket, 0, packetBytes);
+        memset(packet, 0, packetBytes);
     } else {
         if (!s_audioActive) {
             memset(frames, 0, frameCount * 2u * sizeof(frames[0]));
@@ -306,25 +327,29 @@ static bool GP100_USB_QueueCapture(class_handle_t handle, bool firstPacket)
         GP100_USB_RefreshPacketControls();
         if (!gp100_usb_capture_encode_packet(
                 &s_captureControls, format, frames, frameCount,
-                s_audioCapturePacket, sizeof(s_audioCapturePacket),
-                &packetBytes)) {
+                packet, GP100_USB_AUDIO_PACKET_BYTES, &packetBytes)) {
             return false;
         }
     }
-    return USB_DeviceAudioSend(
-               handle, GP100_USB_AUDIO_CAPTURE_ENDPOINT & 0x0fu,
-               s_audioCapturePacket, (uint32_t)packetBytes) ==
-           kStatus_USB_Success;
+    return GP100_USB_QueueSend(s_deviceHandle, GP100_USB_AUDIO_CAPTURE_ENDPOINT, packet, packetBytes);
+}
+
+/* Frames per microframe the computer should send, Q16.16 little endian. */
+static bool GP100_USB_QueueFeedback(void)
+{
+    const uint32_t step = s_playbackRing.rate.step;
+
+    for (size_t i = 0u; i < GP100_USB_FEEDBACK_BYTES; ++i) {
+        s_feedbackPacket[i] = (uint8_t)(step >> (8u * i));
+    }
+    return GP100_USB_QueueSend(s_deviceHandle, GP100_USB_AUDIO_FEEDBACK_ENDPOINT,
+                               s_feedbackPacket, GP100_USB_FEEDBACK_BYTES);
 }
 
 static bool GP100_USB_QueuePlayback(usb_device_handle handle, uint8_t *packet)
 {
     const usb_device_struct_t *device = (const usb_device_struct_t *)handle;
 
-    /* The SDK audio and device request APIs allow one pending receive.
-     * Queue playback directly on EHCI so more microframes can arrive while
-     * a completion is being serviced. The SDK still owns endpoint setup,
-     * cancellation, and completion dispatch. */
     return USB_DeviceEhciRecv(device->controllerHandle,
                              GP100_USB_AUDIO_PLAYBACK_ENDPOINT, packet,
                              GP100_USB_AUDIO_PACKET_BYTES) == kStatus_USB_Success;
@@ -333,6 +358,7 @@ static bool GP100_USB_QueuePlayback(usb_device_handle handle, uint8_t *packet)
 static usb_status_t GP100_USB_CaptureCallback(
     class_handle_t handle, uint32_t event, void *parameter)
 {
+    (void)handle;
     if (event == kUSB_DeviceAudioEventStreamSendResponse) {
         usb_device_endpoint_callback_message_struct_t *message =
             (usb_device_endpoint_callback_message_struct_t *)parameter;
@@ -341,7 +367,7 @@ static usb_status_t GP100_USB_CaptureCallback(
             return kStatus_USB_Success;
         }
         ++s_status.audio_in_packets;
-        if (!GP100_USB_QueueCapture(handle, false)) {
+        if (!GP100_USB_QueueCapture(false)) {
             ++s_status.transfer_errors;
             return kStatus_USB_Error;
         }
@@ -354,6 +380,19 @@ static usb_status_t GP100_USB_PlaybackCallback(
     class_handle_t handle, uint32_t event, void *parameter)
 {
     (void)handle;
+    if (event == kUSB_DeviceAudioEventStreamSendResponse) {
+        const usb_device_endpoint_callback_message_struct_t *message =
+            (const usb_device_endpoint_callback_message_struct_t *)parameter;
+
+        if (message == NULL || message->length == USB_CANCELLED_TRANSFER_LENGTH) {
+            return kStatus_USB_Success;
+        }
+        if (!GP100_USB_QueueFeedback()) {
+            ++s_status.transfer_errors;
+            return kStatus_USB_Error;
+        }
+        return kStatus_USB_Success;
+    }
     if (event == kUSB_DeviceAudioEventStreamRecvResponse) {
         usb_device_endpoint_callback_message_struct_t *message =
             (usb_device_endpoint_callback_message_struct_t *)parameter;
@@ -531,14 +570,14 @@ static void GP100_USB_ApplyEndpointChanges(
         GP100_USB_MidiStart(handle) != kStatus_USB_Success) {
         ++s_status.transfer_errors;
     }
-    if ((changes & (GP100_USB_ENDPOINT_CAPTURE_START |
-                    GP100_USB_ENDPOINT_CAPTURE_STOP)) != 0u) {
-        gp100_usb_audio_schedule_reset(&s_captureSchedule);
-    }
     if ((changes & GP100_USB_ENDPOINT_CAPTURE_START) != 0u) {
         gp100_usb_capture_clear_buffer(&s_captureRing);
-        if (!GP100_USB_QueueCapture(s_classConfig[0].classHandle, true)) {
-            ++s_status.transfer_errors;
+        s_capturePacketIndex = 0u;
+        for (size_t i = 0; i < GP100_USB_CAPTURE_TRANSFERS; ++i) {
+            if (!GP100_USB_QueueCapture(true)) {
+                ++s_status.transfer_errors;
+                break;
+            }
         }
     }
     if ((changes & (GP100_USB_ENDPOINT_PLAYBACK_START |
@@ -551,6 +590,9 @@ static void GP100_USB_ApplyEndpointChanges(
                 ++s_status.transfer_errors;
                 break;
             }
+        }
+        if (!GP100_USB_QueueFeedback()) {
+            ++s_status.transfer_errors;
         }
     }
 }
@@ -571,7 +613,6 @@ static usb_status_t GP100_USB_DeviceCallback(
         memset(s_controls.volume, 0, sizeof(s_controls.volume));
         gp100_usb_capture_clear_buffer(&s_captureRing);
         gp100_usb_playback_clear_buffer(&s_playbackRing);
-        gp100_usb_audio_schedule_reset(&s_captureSchedule);
         s_midiInBusy = false;
         s_midiInLength = 0u;
         s_midiInOffset = 0u;
@@ -708,7 +749,6 @@ bool GP100_USB_DeviceInitialize(void)
     s_deviceState.audio_refused = s_audioRefused;
     gp100_usb_capture_reset(&s_captureRing);
     gp100_usb_playback_reset(&s_playbackRing);
-    gp100_usb_audio_schedule_reset(&s_captureSchedule);
     gp100_usb_capture_controls_reset(&s_captureControls);
     gp100_usb_playback_controls_reset(&s_playbackControls);
 
@@ -812,6 +852,20 @@ void GP100_USB_SetAudioActive(bool active)
     EnableGlobalIRQ(interruptMask);
 }
 
+void GP100_USB_AudioBlockStart(bool captureEarly)
+{
+    uint32_t interruptMask;
+
+    s_blockStartCycles = DWT->CYCCNT;
+    if (!GP100_USB_CaptureStreaming()) {
+        return;
+    }
+    interruptMask = DisableGlobalIRQ();
+    s_captureRing.keep = s_deviceState.alternate[GP100_USB_INTERFACE_PLAYBACK] != 0u;
+    gp100_usb_capture_block_start(&s_captureRing, captureEarly);
+    EnableGlobalIRQ(interruptMask);
+}
+
 bool GP100_USB_PlaybackRead(int32_t *interleavedStereo, size_t frameCount)
 {
     gp100_usb_playback_read_result_t result;
@@ -854,6 +908,31 @@ bool GP100_USB_CaptureWrite(
      * Alternate selection clears the ring while preserving that gain. */
     result = gp100_usb_capture_publish(
         &s_captureRing, interleavedStereo, frameCount, s_recordLevelDb);
+    EnableGlobalIRQ(interruptMask);
+    return result;
+}
+
+bool GP100_USB_CaptureStreaming(void)
+{
+    return s_audioActive &&
+           s_deviceState.alternate[GP100_USB_INTERFACE_CAPTURE] != 0u;
+}
+
+bool GP100_USB_CaptureIdle(size_t frameCount)
+{
+    bool result;
+    uint32_t interruptMask;
+
+    interruptMask = DisableGlobalIRQ();
+    if (!s_audioActive) {
+        EnableGlobalIRQ(interruptMask);
+        return true;
+    }
+    /* In frames of time, and a packet more: the computer takes them 5 or 6 at a time. */
+    gp100_usb_capture_idle_need(
+        &s_captureRing, (DWT->CYCCNT - s_blockStartCycles) / (SystemCoreClock / 44100u) + 6u);
+    result = gp100_usb_capture_advance_gain(
+        &s_captureRing, frameCount, s_recordLevelDb);
     EnableGlobalIRQ(interruptMask);
     return result;
 }

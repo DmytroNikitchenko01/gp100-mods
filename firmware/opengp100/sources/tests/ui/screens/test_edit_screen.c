@@ -1,6 +1,10 @@
+#include "assets/ui/development_font.h"
+#include "audio/effects/builder/fx_slots.h"
+#include "audio/effects/effect_catalog.h"
 #include "ui/screens/edit_screen.h"
 #include "ui/ui_palette.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static const gp100_bitmap_font_t empty_font = {
@@ -44,6 +48,41 @@ static bool make_preset(gp100_preset_record_t *preset)
         write_u16(preset->bytes, 0x276u + assignment * 2u, UINT16_MAX);
     }
     return gp100_preset_set_effect_positions(preset, positions);
+}
+
+/* Every name fits its place on the screen, and no two effects of a family look the same. */
+static bool names_fit(void)
+{
+    const gp100_bitmap_font_t *font = gp100_development_font_5x7();
+    for (size_t f = 0u; f < GP100_EFFECT_FAMILY_COUNT; ++f) {
+        const gp100_effect_family_t family = (gp100_effect_family_t)f;
+        for (size_t i = 0u; i < gp100_effect_algorithm_count(family); ++i) {
+            const char *name = gp100_effect_algorithm_name(family, i);
+            const char *label = gp100_effect_algorithm_short_name(family, i);
+            uint16_t width, height;
+            if (name == NULL || label == NULL) {
+                /* the slots of the effect builder have a name (their effect's) but no short one */
+                if (name != label && !(label == NULL && gp100_fx_slot_for_algorithm(i, NULL) && family == GP100_EFFECT_MODULATION)) {
+                    return false;
+                }
+                continue;
+            }
+            if (strlen(label) > 5u || !gp100_display_measure_text(font, name, &width, &height) ||
+                width > GP100_EDIT_NAME_WIDTH ||
+                !gp100_display_measure_text(font, label, &width, &height) || width > GP100_EDIT_CARD_LABEL_WIDTH) {
+                fprintf(stderr, "%s / %s: %u pixels\n", name, label, (unsigned)width);
+                return false;
+            }
+            for (size_t j = 0u; j < i; ++j) {
+                if (strcmp(name, gp100_effect_algorithm_name(family, j)) == 0 ||
+                    strcmp(label, gp100_effect_algorithm_short_name(family, j)) == 0) {
+                    fprintf(stderr, "%s / %s: twice\n", name, label);
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
 }
 
 int main(void)
@@ -402,5 +441,5 @@ int main(void)
             &preset, GP100_EFFECT_CABINET, &enabled) || enabled) {
         return 25;
     }
-    return 0;
+    return names_fit() ? 0 : 26;
 }

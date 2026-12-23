@@ -26,6 +26,10 @@ app works out of the box. Its two Valeton regions are blank; `tests/test_committ
 JBOSound). The original is not in the repository, only the converted WAVs. Anyone distributing a generated file or a packaged app must
 keep the credit in `data/drums/CREDITS.md` (the app shows a short version next to the option). Changes are described there.
 
+**Names of devices:** effects are named after the amps, pedals and cabinets they are modelled on, so that players can find the sound.
+These names are trademarks of their owners, who have nothing to do with this project and did not approve it. What an effect is modelled on
+comes from Valeton's manuals ([effect names](effect-names.md)).
+
 **Font (committed, `src/gp100mods/data/fonts/`):** Inter by The Inter Project Authors, SIL Open Font License 1.1, unmodified.
 Anyone distributing the app must keep `data/fonts/LICENSE.txt` with it.
 
@@ -33,3 +37,9 @@ Anyone distributing the app must keep `data/fonts/LICENSE.txt` with it.
 the tools of OpenGP5/NAM-Loader (MIT). Names, links and
 licence texts are in `firmware/opengp100/sources/audio/effects/nam/NOTICE-NAM.md`, and a copy ships with the app
 (`src/gp100mods/data/NOTICE-NAM.md`). Anyone distributing the firmware or the app must keep it.
+
+**Tab player (committed, `src/gp100mods/data/alphatab/`):** alphaTab 1.9.0 (MPL-2.0, Daniel Kuschny and contributors; source:
+https://github.com/CoderLine/alphaTab), the music font Bravura (SIL Open Font License 1.1, Steinberg), both unmodified, and the sound font
+GeneralUser GS 2.0.3 by S. Christian Collins (free to use and change in software; packed smaller by `tools/soundfont_sf3.py`).
+`band.sf3` (made by `tools/band_font.py`): guitars and bass by Karoryfer Lecolds (Black And Green Guitars, Black And Blue Basses; CC0), drums from the
+MuldjordKit by Lars Muldjord (CC BY 4.0), mixed and shortened here. The cabinet in `band.js` is an impulse response by Darwin's Cat (CC BY 4.0). Anyone distributing the app must keep the `LICENSE-*.txt` files with them. `index.html`, `page.css` and `page.js` are ours.

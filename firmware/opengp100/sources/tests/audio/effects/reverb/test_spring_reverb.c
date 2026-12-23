@@ -52,11 +52,18 @@ int main(void)
         audio[0] != 0.125f || audio[1] != -0.25f ||
         gp100_spring_reverb_process(&state, 100u, 50u, 50u, false,
                                          audio, 1u, true) ||
-        gp100_spring_reverb_process(&state, 20u, 100u, 50u, false,
-                                         audio, 1u, true) ||
         gp100_spring_reverb_process(&state, 20u, 50u, 100u, false,
                                          audio, 1u, true)) {
         return 5;
+    }
+
+    /* Tone's range is 0..100: 100 plays as 99. */
+    if (!gp100_spring_reverb_reset(&state, 30u, 100u, 50u, false) ||
+        fabsf(state.damping - 0.99f) > 0.000001f ||
+        !gp100_spring_reverb_process(&state, 30u, 100u, 50u, false,
+                                          audio, 1u, true) ||
+        fabsf(state.damping - 0.99f) > 0.000001f) {
+        return 6;
     }
     return 0;
 }

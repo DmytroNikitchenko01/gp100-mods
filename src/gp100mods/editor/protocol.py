@@ -12,6 +12,10 @@ import struct
 import time
 import zlib
 
+from gp100mods.i18n import tr
+
+from . import model
+
 BASE = 0x4F470000
 HELLO, STATUS, READ_PATCH, READ_NAMES = BASE + 0x00, BASE + 0x01, BASE + 0x10, BASE + 0x12
 DIAGNOSTICS = BASE + 0x02
@@ -20,6 +24,7 @@ SET_FOOTSWITCH = BASE + 0x22
 INSERT_BLOCK, REMOVE_BLOCK, MOVE_BLOCK, NEW_PATCH = BASE + 0x31, BASE + 0x32, BASE + 0x33, BASE + 0x34
 SET_EXPRESSION, SET_FIELDS = BASE + 0x40, BASE + 0x41
 SET_USB_AUDIO, SET_DSP_LIMIT = BASE + 0x50, BASE + 0x51
+READ_OUTPUT, SET_OUTPUT, SELECT_OUTPUT = BASE + 0x52, BASE + 0x53, BASE + 0x54
 SAVE, SAVE_AS, RECALL = BASE + 0x60, BASE + 0x61, BASE + 0x62
 CAPTURE_LIST, CAPTURE_BEGIN, CAPTURE_DATA = BASE + 0x70, BASE + 0x71, BASE + 0x72
 CAPTURE_COMMIT, CAPTURE_DELETE = BASE + 0x73, BASE + 0x74
@@ -29,30 +34,67 @@ FXSLOT_USAGE = BASE + 0x7e
 FXSLOT_SLOTS, FXSLOT_PIECE, FXSLOT_BASE_ID = 16, 64, 0x4F470100   # user effect slots; bytes per FXSLOT_DATA message; algorithm id of slot 0
 FXSLOT_MAX_BLOB = 4096                      # one slot sector
 FXSLOT_STATES = {0: "empty", 1: "ok", 2: "needs newer firmware", 3: "damaged"}
+READ_TUNER, SET_TUNER, READ_TUNING = BASE + 0x55, BASE + 0x56, BASE + 0x57
+READ_SETTINGS, SET_SETTING = BASE + 0x58, BASE + 0x59
 CAPTURE_SLOTS, CAPTURE_PIECE = 10, 64      # user capture slots on the pedal; bytes per CAPTURE_DATA message
 CAPTURE_PROTOCOL = 6                       # the first protocol that has capture commands
 USB_AUDIO_PROTOCOL = 7                     # the first protocol that can switch the USB sound card off
 LIMITS_PROTOCOL = 8                        # the first protocol that can change the DSP limits (experiments)
 SAVED_LIMITS_PROTOCOL = 9                  # the pedal stores both limits and the USB mode
+FX_SLOT_PROTOCOL = 10                      # the first protocol that has user effect slots (effect builder) ...
+LONG_CHAIN_PROTOCOL = 10                   # ... and more than 8 effects in a preset ("max_blocks" of hello)
+OUTPUTS_PROTOCOL = 11                      # the first protocol with the two sets of output settings
+TUNER_PROTOCOL = 12                        # the first protocol that opens and reads the pedal's tuner
+SETTINGS_PROTOCOL = 13                     # the first protocol that changes the settings of the Global menu
+MORE_PRESETS_PROTOCOL = 14                 # the first protocol with 198 presets instead of 99
 READ, WRITE = 0x11, 0x12
-FX_SLOT_PROTOCOL = 10                      # the first protocol that has user effect slots (effect builder)
-PROTOCOL_VERSION = 10                      # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
-                              # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch) or 8 (+ DSP limits)
+PROTOCOL_VERSION = 14         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+                              # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
+                              # 9 (+ saved DSP limits), 10 (+ user effect slots, up to 32 effects), 11 (+ output settings), 12 (+ tuner),
+                              # 13 (+ the settings of the Global menu) or 14 (198 presets)
 NAME_BYTES, NAMES_MAX = 12, 8
+SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
+# The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
+JACKS, PHONES = 0, 1
+OUT_NO_CAB_LEFT, OUT_NO_CAB_RIGHT, OUT_LEFT, OUT_RIGHT, OUT_BALANCE, OUT_VOLUME = range(6)      # the balance is in half decibels
+EQ_ENABLED, EQ_LOW_CUT, EQ_HIGH_CUT, EQ_BANDS = 6, 7, 8, 9      # from EQ_BANDS on: frequency, Q and gain of four bands
+OUTPUT_VALUES = EQ_BANDS + 4 * 3
+EQ_FLAT = {EQ_LOW_CUT: 19.0, EQ_HIGH_CUT: 20001.0, **{EQ_BANDS + 3 * band + 2: 0.0 for band in range(4)}}     # both cuts off, 0 dB
+# What SET_TUNER can set, and what the tuner plays while it is open
+TUNER_OPEN, TUNER_TUNING, TUNER_OUTPUT, TUNER_REFERENCE, TUNER_STRING = range(5)
+TUNER_MUTE, TUNER_EFFECTS, TUNER_DRY = range(3)
+TUNER_NEAREST = 0xFF                       # TUNER_STRING: no string chosen, the tuner follows the one that is played
+# The settings of the Global menu, in the order of the firmware's gp100_og_edit_setting_t: name -> (lowest, highest value, where
+# Valeton's settings snapshot has it: older firmware can at least be read)
+SETTINGS = {"usb_left": (0, 1, 0x24), "usb_right": (0, 1, 0x26), "usb_record_db": (-20, 20, 0x2A), "usb_monitor_db": (-20, 6, 0x22),
+            "input_db": (-20, 20, 0x20), "stomp": (0, 1, 0x02), "tap_pre": (0, 1, 0x2E), "tap_mod": (0, 1, 0x3A),
+            "tap_delay": (0, 1, 0x3C), "global_tempo": (0, 1, None), "global_bpm": (40, 250, None), "limiter": (0, 1, None),
+            "limiter_threshold": (-60, 12, None), "limiter_ceiling": (-60, 0, None), "limiter_release": (1, 120, None),
+            "quick_remove": (0, 1, 0x16), "no_unsaved_warning": (0, 1, 0x18)}
+DRY, EFFECT = 0, 1                         # "usb_left" and "usb_right": what the computer records on this side
+SETTINGS_SNAPSHOT = 0x13000000             # Valeton's own command, read only
+NOTES = ("E", "F", "F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#")
 # Valeton's own user cab commands (class 0x12 = write, 0x11 = read); payloads are raw, not nibble coded here
 CAB_RENAME, CAB_RESET, CAB_DATA = 0x12001000, 0x12001001, 0x12001002
 CAB_SLOTS, CAB_RECORD, CAB_CHUNKS, CAB_CHUNK_NIBBLES = 20, 0x1020, 295, 28
 
-STATUS_TEXT = {10: "the pedal did not accept the impulse response (try again)", 1: "bad request", 2: "this preset is not a native OpenGP100 patch", 3: "no such block",
-               4: "no such parameter or bad value", 5: "the pedal does not have enough processing power for that effect in this preset. Remove or change another effect first (the limit is lower while your computer plays audio through the pedal)",
-               9: "the pedal did not store the capture (check it is an A2-Lite capture and try again)", 6: "the pedal does not have enough memory for that effect in this preset. Remove or change another effect first", 7: "this preset is full. Remove an effect first", 8: "the pedal refused it",
-               11: "its firmware is too old for this effect. Update the pedal's firmware to use it"}
+STATUS_TEXT = {10: tr("the pedal did not accept the impulse response (try again)"), 1: tr("bad request"), 2: tr("this is not a native OpenGP100 preset"), 3: tr("no such block"),
+               4: tr("no such parameter or bad value"), 5: tr("the pedal does not have enough processing power for that effect in this preset. Remove or change another effect first (the limit is lower while your computer plays audio through the pedal)"),
+               9: tr("the pedal did not store the capture (check it is an A2-Lite capture and try again)"), 6: tr("the pedal does not have enough memory for that effect in this preset. Remove or change another effect first"), 7: tr("there is no room for another effect in this preset"), 8: tr("the pedal refused it"),
+               11: tr("its firmware is too old for this effect. Update the pedal's firmware to use it"),
+               SWITCHED: tr("it switched to another preset in the meantime. Nothing was changed"), NOT_STORED: tr("it did not store the preset"),
+               SLOT_CHANGED: tr("this slot holds another preset now. Nothing was changed")}
+
+
+def note_name(index: int) -> tuple[str, int]:
+    """The tuner counts notes from E0 = 0: 24 -> ("E", 2), 53 -> ("A", 4)."""
+    return NOTES[index % 12], (index + 4) // 12
 
 
 class PedalError(Exception):
     def __init__(self, status: int):
         self.status = status
-        super().__init__(STATUS_TEXT.get(status, f"error {status}"))
+        super().__init__(STATUS_TEXT.get(status, tr("error {number}", number=status)))
 
 
 class MidiTransport:
@@ -100,7 +142,8 @@ class Client:
     def status(self) -> dict:
         r = self._call(STATUS, READ)
         return {"position": struct.unpack("<H", r[0:2])[0], "modified": bool(r[2]),
-                "blocks": None if r[3] == 0xFF else r[3]}      # None = not a native patch
+                "blocks": None if r[3] == 0xFF else r[3],      # None = not a native patch
+                "output": r[4] if len(r) > 4 else None}        # the output settings that play: JACKS or PHONES (protocol 11)
 
     def diagnostics(self, reset_peaks: bool = False) -> dict:
         """Load and health numbers (firmware with NAM support; older firmware answers 'bad request').
@@ -128,9 +171,8 @@ class Client:
         if len(r) >= 78:
             out["limit_standalone"], out["limit_usb"] = r[76], r[77]       # the pedal's DSP limits now (charge units)
         if len(r) >= 76:
-            # ids of the blocks that are off over USB audio: byte 75 has ids 0..7, firmware with long chains all 32 at 78
-            mask = struct.unpack_from("<I", r, 78)[0] if len(r) >= 82 else r[75]
-            out["usb_shed_ids"] = [i for i in range(32) if mask >> i & 1]
+            mask = struct.unpack_from("<I", r, 78)[0] if len(r) >= 82 else r[75]       # protocol 10: 32 blocks
+            out["usb_shed_ids"] = [i for i in range(32) if mask >> i & 1]      # ids of the blocks that are off over USB audio
         return out
 
     def read_patch(self) -> bytes:
@@ -145,8 +187,24 @@ class Client:
             raise PedalError(1)
         return bytes(data)
 
-    def names(self, start: int = 0, count: int = 99) -> list:
+    def chain(self) -> list:
+        """The ids of the preset's blocks in signal order. The first piece of the record holds them up to 8 effects."""
+        r = self._call(READ_PATCH, READ, [0])
+        if r[0] != 0 or len(r) < 25:
+            raise PedalError(1)
+        if r[1 + model.CHAIN_AT] == model.CHAIN_FIXED:
+            return list(r[17:17 + min(r[16], model.FIXED_BLOCKS)])
+        return [b.id for b in model.read_chain(self.read_patch())]
+
+    @property
+    def preset_count(self) -> int:
+        return 198 if self.hello(cached=True)["protocol"] >= MORE_PRESETS_PROTOCOL else 99
+
+    def names(self, start: int = 0, count: int | None = None) -> list:
+        """The names of `count` presets, or of all from `start` on."""
         out = []
+        if count is None:
+            count = self.preset_count - start
         while count > 0:
             n = min(count, NAMES_MAX)
             r = self._call(READ_NAMES, READ, [start, n])
@@ -178,6 +236,69 @@ class Client:
         self._call(SET_DSP_LIMIT, WRITE, raw)
         if full_power is not None and getattr(self, "_hello", None):
             self._hello["saved_limits"] = (standalone, usb, full_power)
+
+    # -- the two sets of output settings (protocol 11)
+    def output(self, which: int | None = None) -> dict:
+        """One set of output settings, JACKS or PHONES (None = the one that plays): {"set", "playing", "both" (False = there is no
+        set for headphones yet), "values" (OUTPUT_VALUES numbers)}."""
+        r = self._call(READ_OUTPUT, READ, [] if which is None else [which])
+        if len(r) != 3 + 4 * OUTPUT_VALUES or r[0] > 1 or r[2] > 1:
+            raise PedalError(1)
+        return {"playing": r[0], "both": bool(r[1]), "set": r[2], "values": struct.unpack(f"<{OUTPUT_VALUES}f", r[3:])}
+
+    def set_output(self, which: int, index: int, value: float) -> float:
+        """Change one value of a set, also of the one that does not play. Returns what the pedal stored (it clamps)."""
+        return struct.unpack("<f", self._call(SET_OUTPUT, WRITE, bytes([which, index]) + struct.pack("<f", value))[:4])[0]
+
+    def select_output(self, which: int):
+        """Let this set play."""
+        self._call(SELECT_OUTPUT, WRITE, [which])
+
+    # -- the settings of the Global menu (protocol 13)
+    def settings(self) -> dict:
+        """{name in SETTINGS: value}. Firmware before protocol 13 tells some of them (and cannot change any)."""
+        if self.hello(cached=True)["protocol"] < SETTINGS_PROTOCOL:
+            reply = self.t.raw_exchange(SETTINGS_SNAPSHOT, READ, b"")
+            data = bytes(a << 4 | b for a, b in zip(reply[0:256:2], reply[1:256:2]))
+            if len(data) != 128:
+                raise PedalError(1)
+            return {name: struct.unpack_from("<h", data, at)[0] for name, (_, _, at) in SETTINGS.items() if at is not None}
+        r = self._call(READ_SETTINGS, READ)
+        if not r or len(r) != 1 + 2 * r[0]:
+            raise PedalError(1)
+        return dict(zip(SETTINGS, struct.unpack(f"<{r[0]}h", r[1:])))       # a newer pedal may know more of them
+
+    def set_setting(self, name: str, value: int) -> int:
+        """Returns what the pedal stored (it keeps the value in its range)."""
+        return struct.unpack("<h", self._call(SET_SETTING, WRITE, struct.pack("<Bh", list(SETTINGS).index(name), value))[:2])[0]
+
+    # -- the tuner (protocol 12)
+    def tuner(self) -> dict:
+        """What the pedal's tuner hears. "note" and "target" count from E0 (note_name); "cents" is from the target: the note itself
+        (chromatic) or a string of the tuning. "chosen" = the string that was chosen, None = the nearest; "tuned" = set of strings."""
+        r = self._call(READ_TUNER, READ)
+        if len(r) != 19:
+            raise PedalError(1)
+        cents, target_cents = struct.unpack("<2f", r[11:])
+        return {"open": bool(r[0]), "sounds": bool(r[1]), "note": r[2], "target": r[3], "string": r[4],
+                "chosen": None if r[5] == TUNER_NEAREST else r[5], "tuning": r[6], "output": r[7],
+                "tuned": {i for i in range(7) if r[8] >> i & 1}, "reference": r[9] | r[10] << 8,
+                "note_cents": cents, "cents": target_cents}
+
+    def set_tuner(self, what: int, value: int):
+        """TUNER_OPEN with 1 or 0, or, while it is open, one of the other TUNER_ values."""
+        self._call(SET_TUNER, WRITE, struct.pack("<BH", what, value))
+
+    def tunings(self) -> list:
+        """[(name, notes of the strings from the lowest up)]; the first one, without strings, is chromatic."""
+        out, count = [], 1
+        while len(out) < count:
+            r = self._call(READ_TUNING, READ, [len(out)])
+            if len(r) != 22 or r[2] > 7:
+                raise PedalError(1)
+            count = r[1]
+            out.append((r[10:].split(b"\0")[0].decode("ascii", "replace"), tuple(r[3:3 + r[2]])))
+        return out
 
     def set_footswitch(self, block_id: int, value: int):
         """model.FS_*: none, -, +, both, or the toe switch (only for the block the expression pedal is linked to)."""
@@ -227,6 +348,25 @@ class Client:
     def recall(self, position: int):
         """Load a stored preset; with the current position this discards unsaved edits."""
         self._call(RECALL, WRITE, [position])
+
+    def clear_preset(self, slot: int):
+        """Store an empty preset in this slot, in place of everything it held; the slot becomes the current one. The pedal has no
+        command that erases a slot, so this writes what it makes for one that was never used: no effects, level 50, 120 BPM."""
+        self.recall(slot)
+        try:
+            self.new_patch()
+            self.set_fields(model.EMPTY_NAME, 50, 120)
+            if self.status()["position"] != slot:      # a footswitch in the meantime: the preset it chose must not be emptied
+                raise PedalError(SWITCHED)
+            self.save()
+            for _ in range(40):                        # the pedal writes its flash after answering
+                time.sleep(0.05)
+                if not self.status()["modified"]:
+                    return
+            raise PedalError(NOT_STORED)
+        except PedalError:
+            self.recall(self.status()["position"])     # as it is stored: nothing half empty stays in the working copy
+            raise
 
     # -- NAM captures (protocol 6)
     def capture_info(self, slot: int):

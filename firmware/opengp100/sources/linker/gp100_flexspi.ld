@@ -62,6 +62,7 @@ SECTIONS
         *audio_biquad.c.obj(.text .text.* .rodata .rodata.*)
         *nam_a2lite.c.obj(.text .text.*)
         *nam.c.obj(.text .text.*)
+        *nam_rate.c.obj(.text .text.*)
         *audio_engine.c.obj(.text .text.* .rodata .rodata.*)
         *audio_output.c.obj(.text .text.* .rodata .rodata.*)
         *output_limiter.c.obj(.text .text.* .rodata .rodata.*)
@@ -69,6 +70,20 @@ SECTIONS
         *audio_route.c.obj(.text .text.* .rodata .rodata.*)
         *audio_transition.c.obj(.text .text.* .rodata .rodata.*)
         *libm.a:*(.text .text.* .rodata .rodata.*)
+        /* The USB interrupt has a higher priority than the audio interrupt, so an audio block waits for it: up to
+         * 0.1 ms while this code ran from flash. Code only: the USB controller reads the descriptors itself. */
+        *usb_device_ehci.c.obj(.text .text.*)
+        *usb_device_dci.c.obj(.text .text.*)
+        *usb_device_ch9.c.obj(.text .text.*)
+        *usb_device_class.c.obj(.text .text.*)
+        *usb_device_audio.c.obj(.text .text.*)
+        *usb_device_adapter.c.obj(.text .text.*)
+        *usb_audio_packet.c.obj(.text .text.*)
+        *usb_audio_capture.c.obj(.text .text.*)
+        *usb_audio_playback.c.obj(.text .text.*)
+        *usb_audio_rate.c.obj(.text .text.*)
+        *usb_device_state.c.obj(.text .text.*)
+        *usb_midi_packet.c.obj(.text .text.*)
         /* Keep the ROM-call wrappers and their literals available while
          * FlexSPI is recovering from an erase, program, or cache reset. */
         *flash_storage.c.obj(.text .text.* .rodata .rodata.*)
@@ -144,7 +159,7 @@ SECTIONS
     } > OCRAM
 
     /* BOARD_ConfigMPU makes OCRAM from 0x20210000 up cacheable (write-back, write-allocate): the NAM network
-     * (audio/effects/nam/nam.c) reads and writes about 111 KB here in every audio block. Nothing the DMA
+     * (audio/effects/nam/nam.c) reads and writes about 116 KB here in every audio block. Nothing the DMA
      * controllers touch may go here. */
     .ocram_cached 0x20210000 (NOLOAD) :
     {

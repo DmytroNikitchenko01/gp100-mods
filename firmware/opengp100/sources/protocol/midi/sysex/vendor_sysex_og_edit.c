@@ -1,6 +1,7 @@
 #include "vendor_sysex_og_edit.h"
 
 #include "audio/effects/builder/fx_slots.h"
+#include "audio/effects/dynamics/output_limiter.h"
 #include "audio/effects/effect_catalog.h"
 #include "audio/effects/nam/nam.h"
 #include "storage/capture_store.h"
@@ -68,8 +69,11 @@ void gp100_og_edit_set_capture_reader(gp100_og_edit_capture_reader_t reader)
     s_capture_reader = reader;
 }
 
+/* Transfers take their time anyway: these buffers are in SDRAM and leave the DTCM to what every audio block reads. */
+#define TRANSFER_MEMORY __attribute__((section(".sdram_bss"), aligned(4)))
+
 /* The capture being sent. s_stage_slot 0xff = no transfer; s_job_pending: a store/erase waits for the main loop. */
-static uint8_t s_stage[GP100_CAPTURE_SLOT_BYTES] __attribute__((aligned(4)));
+static uint8_t s_stage[GP100_CAPTURE_SLOT_BYTES] TRANSFER_MEMORY;
 static uint8_t s_stage_slot = 0xffu;
 static size_t s_stage_length;
 static size_t s_stage_received;
@@ -185,7 +189,7 @@ static gp100_og_edit_result_t handle_capture(
 }
 
 /* User effect slots: the same staging as the captures, with its own buffer. */
-static uint8_t s_fx_stage[GP100_FX_SLOT_BYTES] __attribute__((aligned(4)));
+static uint8_t s_fx_stage[GP100_FX_SLOT_BYTES] TRANSFER_MEMORY;
 static uint8_t s_fx_stage_slot = 0xffu;
 static size_t s_fx_stage_length;
 static size_t s_fx_stage_received;
@@ -302,7 +306,7 @@ static gp100_og_edit_result_t handle_fx_slot(
             return done(address, GP100_OG_EDIT_REJECTED, response, capacity, length);
         }
         {
-            static gp100_fxb_recipe_t scratch;
+            static gp100_fxb_recipe_t scratch TRANSFER_MEMORY;
             recipe = &scratch;
         }
         if (gp100_fxb_parse(s_fx_stage, s_fx_stage_length, recipe) != GP100_FXB_OK) {
@@ -392,6 +396,103 @@ static gp100_og_edit_status_t set_parameter(
     return GP100_OG_EDIT_OK;
 }
 
+/* The bytes of an address go over MIDI as they are: every one below 0x80. */
+_Static_assert(((GP100_OG_EDIT_READ_TUNER | GP100_OG_EDIT_SET_TUNER | GP100_OG_EDIT_READ_TUNING) & UINT32_C(0x80808080)) == 0u,
+               "A SysEx data byte has 7 bits");
+
+gp100_og_edit_result_t gp100_og_edit_read_tuner(
+    const gp100_sysex_view_t *request,
+    const gp100_tuner_model_t *tuner,
+    bool open,
+    uint8_t *response,
+    size_t capacity,
+    size_t *length)
+{
+    const uint32_t address = request->address;
+    uint8_t raw[1];
+    uint8_t out[23];
+    size_t raw_length = 0u;
+
+    if (request->payload_length > 2u * sizeof(raw) ||
+        !gp100_sysex_nibble_decode(request->payload, request->payload_length, raw, sizeof(raw), &raw_length)) {
+        return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+    }
+    memset(out, 0, sizeof(out));
+    out[0] = GP100_OG_EDIT_OK;
+    if (address == GP100_OG_EDIT_READ_TUNING) {
+        const gp100_tuner_tuning_t *tuning = raw_length == 1u ? gp100_tuner_tuning(raw[0]) : NULL;
+        if (tuning == NULL) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        out[1] = raw[0];
+        out[2] = GP100_TUNER_TUNING_COUNT;
+        out[3] = tuning->string_count;
+        memcpy(out + 4, tuning->notes, GP100_TUNER_MAX_STRINGS);
+        strncpy((char *)out + 11, tuning->name, 11u);
+        return reply(address, out, 23u, response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    }
+    if (raw_length != 0u) {
+        return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+    }
+    out[1] = open ? 1u : 0u;
+    out[2] = open && tuner->reading.valid ? 1u : 0u;
+    out[3] = tuner->reading.stable_note_index;
+    out[4] = tuner->reading.target_note_index;
+    out[5] = tuner->reading.target_string;
+    out[6] = tuner->string_manual ? tuner->manual_string : GP100_OG_EDIT_TUNER_NEAREST;
+    out[7] = tuner->tuning;
+    out[8] = (uint8_t)tuner->output_mode;
+    out[9] = tuner->tuned_mask;
+    out[10] = (uint8_t)(tuner->reference_hz & 0xffu);
+    out[11] = (uint8_t)(tuner->reference_hz >> 8);
+    memcpy(out + 12, &tuner->reading.cents, 4u);
+    memcpy(out + 16, &tuner->reading.target_cents, 4u);
+    return reply(address, out, 20u, response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+}
+
+bool gp100_og_edit_decode_tuner(const gp100_sysex_view_t *request, gp100_og_edit_tuner_value_t *what, uint16_t *value)
+{
+    uint8_t raw[3];
+    size_t raw_length = 0u;
+
+    if (request->payload_length != 2u * sizeof(raw) ||
+        !gp100_sysex_nibble_decode(request->payload, request->payload_length, raw, sizeof(raw), &raw_length) ||
+        raw_length != sizeof(raw) || raw[0] > GP100_OG_EDIT_TUNER_STRING) {
+        return false;
+    }
+    *what = (gp100_og_edit_tuner_value_t)raw[0];
+    *value = (uint16_t)(raw[1] | ((uint16_t)raw[2] << 8));
+    return true;
+}
+
+/* The ranges are those of the Global menu (ui/screens/global_screen.c). */
+static const struct {
+    uint8_t field;
+    int16_t minimum;
+    int16_t maximum;
+} s_settings[GP100_OG_EDIT_SETTING_COUNT] = {
+    [GP100_OG_EDIT_SETTING_USB_RECORD_LEFT] = {GP100_SETTINGS_USB_RECORD_SOURCE_LEFT, 0, 1},
+    [GP100_OG_EDIT_SETTING_USB_RECORD_RIGHT] = {GP100_SETTINGS_USB_RECORD_SOURCE_RIGHT, 0, 1},
+    [GP100_OG_EDIT_SETTING_USB_RECORD_LEVEL] = {GP100_SETTINGS_USB_RECORD_LEVEL_DB, -20, 20},
+    [GP100_OG_EDIT_SETTING_USB_MONITOR_LEVEL] = {GP100_SETTINGS_USB_MONITOR_LEVEL_DB, -20, 6},
+    [GP100_OG_EDIT_SETTING_INPUT_LEVEL] = {GP100_SETTINGS_INPUT_LEVEL_DB, -20, 20},
+    [GP100_OG_EDIT_SETTING_FOOTSWITCH_MODE] = {GP100_SETTINGS_FOOTSWITCH_MODE, 0, 1},
+    [GP100_OG_EDIT_SETTING_TAP_PRE] = {GP100_SETTINGS_TAP_SYNC_PRE, 0, 1},
+    [GP100_OG_EDIT_SETTING_TAP_MODULATION] = {GP100_SETTINGS_TAP_SYNC_MODULATION, 0, 1},
+    [GP100_OG_EDIT_SETTING_TAP_DELAY] = {GP100_SETTINGS_TAP_SYNC_DELAY, 0, 1},
+    [GP100_OG_EDIT_SETTING_TEMPO_SOURCE] = {GP100_SETTINGS_TEMPO_SOURCE, 0, 1},
+    [GP100_OG_EDIT_SETTING_GLOBAL_BPM] = {GP100_SETTINGS_GLOBAL_BPM, 40, 250},
+    [GP100_OG_EDIT_SETTING_LIMITER] = {GP100_SETTINGS_LIMITER_ENABLED, 0, 1},
+    [GP100_OG_EDIT_SETTING_LIMITER_THRESHOLD] = {GP100_SETTINGS_LIMITER_THRESHOLD_DB,
+        GP100_LIMITER_MIN_THRESHOLD_DB, GP100_LIMITER_MAX_THRESHOLD_DB},
+    [GP100_OG_EDIT_SETTING_LIMITER_CEILING] = {GP100_SETTINGS_LIMITER_CEILING_DB,
+        GP100_LIMITER_MIN_CEILING_DB, GP100_LIMITER_MAX_CEILING_DB},
+    [GP100_OG_EDIT_SETTING_LIMITER_RELEASE] = {GP100_SETTINGS_LIMITER_RELEASE_DB_PER_SEC,
+        GP100_LIMITER_MIN_RELEASE_DB_PER_SEC, GP100_LIMITER_MAX_RELEASE_DB_PER_SEC},
+    [GP100_OG_EDIT_SETTING_QUICK_REMOVE] = {GP100_SETTINGS_QUICK_REMOVE, 0, 1},
+    [GP100_OG_EDIT_SETTING_NO_UNSAVED_WARNING] = {GP100_SETTINGS_UNSAVED_WARNING_OFF, 0, 1},
+};
+
 gp100_og_edit_result_t gp100_og_edit_handle(
     const gp100_sysex_view_t *request,
     gp100_preset_record_t *preset,
@@ -445,7 +546,35 @@ gp100_og_edit_result_t gp100_og_edit_handle(
             out[2] = (uint8_t)(current_position >> 8);
             out[3] = preset_modified ? 1u : 0u;
             out[4] = native ? (uint8_t)gp100_patch_count(preset) : 0xffu;
-            return reply(address, out, 5u, response, capacity, length)
+            out[5] = gp100_settings_phones_active(settings) ? 1u : 0u;
+            return reply(address, out, 6u, response, capacity, length)
+                ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+        }
+        if (address == GP100_OG_EDIT_READ_OUTPUT) {
+            float values[GP100_SETTINGS_OUTPUT_VALUES];
+            if (raw_length > 1u || (raw_length == 1u && raw[0] > 1u)) {
+                return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+            }
+            out[0] = GP100_OG_EDIT_OK;
+            out[1] = gp100_settings_phones_active(settings) ? 1u : 0u;
+            out[2] = gp100_settings_has_two_outputs(settings) ? 1u : 0u;
+            out[3] = raw_length == 1u ? raw[0] : out[1];
+            gp100_settings_get_output_values(settings, out[3] == 1u, values);
+            _Static_assert(4u + sizeof(values) <= sizeof(out), "One output set fits a reply");
+            memcpy(out + 4, values, sizeof(values));
+            return reply(address, out, 4u + sizeof(values), response, capacity, length)
+                ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+        }
+        if (address == GP100_OG_EDIT_READ_SETTINGS && raw_length == 0u) {
+            _Static_assert(2u + 2u * GP100_OG_EDIT_SETTING_COUNT <= sizeof(out), "The settings fit a reply");
+            out[0] = GP100_OG_EDIT_OK;
+            out[1] = GP100_OG_EDIT_SETTING_COUNT;
+            for (size_t i = 0u; i < GP100_OG_EDIT_SETTING_COUNT; ++i) {
+                int16_t value = 0;
+                (void)gp100_settings_get_i16(settings, (gp100_settings_field_t)s_settings[i].field, &value);
+                memcpy(out + 2u + 2u * i, &value, sizeof(value));
+            }
+            return reply(address, out, 2u + 2u * GP100_OG_EDIT_SETTING_COUNT, response, capacity, length)
                 ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
         }
         if (address == GP100_OG_EDIT_DIAGNOSTICS) {
@@ -474,7 +603,7 @@ gp100_og_edit_result_t gp100_og_edit_handle(
     }
 
     if (address == GP100_OG_EDIT_RECALL) {
-        if (raw_length != 1u || raw[0] >= GP100_PRESETS_PER_BANK) {
+        if (raw_length != 1u || raw[0] >= GP100_USER_PRESETS) {
             return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
         }
         effect->recall_requested = true;
@@ -502,6 +631,55 @@ gp100_og_edit_result_t gp100_og_edit_handle(
         return done(address, gp100_patch_set_budgets(raw[0], raw[1]) ? GP100_OG_EDIT_OK : GP100_OG_EDIT_BAD_PARAMETER,
                     response, capacity, length);
     }
+    if (address == GP100_OG_EDIT_SET_SETTING) {
+        int16_t value;
+        if (raw_length != 3u) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        if (raw[0] >= GP100_OG_EDIT_SETTING_COUNT) {
+            return done(address, GP100_OG_EDIT_BAD_PARAMETER, response, capacity, length);
+        }
+        memcpy(&value, raw + 1, sizeof(value));
+        if (value < s_settings[raw[0]].minimum) value = s_settings[raw[0]].minimum;
+        if (value > s_settings[raw[0]].maximum) value = s_settings[raw[0]].maximum;
+        effect->settings = *settings;
+        if (!gp100_settings_set_i16(&effect->settings, (gp100_settings_field_t)s_settings[raw[0]].field, value)) {
+            return done(address, GP100_OG_EDIT_REJECTED, response, capacity, length);
+        }
+        gp100_settings_update_crc(&effect->settings);
+        effect->outputs_changed = !gp100_settings_equal(&effect->settings, settings);
+        out[0] = GP100_OG_EDIT_OK;
+        memcpy(out + 1, &value, sizeof(value));
+        return reply(address, out, 3u, response, capacity, length)
+            ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    }
+    if (address == GP100_OG_EDIT_SELECT_OUTPUT) {
+        if (raw_length != 1u || raw[0] > 1u) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        if (gp100_settings_phones_active(settings) != (raw[0] == 1u)) {
+            effect->settings = *settings;
+            gp100_settings_switch_output(&effect->settings);
+            effect->outputs_changed = true;
+        }
+        return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+    }
+    if (address == GP100_OG_EDIT_SET_OUTPUT) {
+        float value;
+        if (raw_length != 6u || raw[0] > 1u) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        memcpy(&value, raw + 2, sizeof(value));
+        effect->settings = *settings;
+        if (!gp100_settings_set_output_value(&effect->settings, raw[0] == 1u, raw[1], &value)) {
+            return done(address, GP100_OG_EDIT_BAD_PARAMETER, response, capacity, length);
+        }
+        effect->outputs_changed = !gp100_settings_equal(&effect->settings, settings);
+        out[0] = GP100_OG_EDIT_OK;
+        memcpy(out + 1, &value, sizeof(value));
+        return reply(address, out, 5u, response, capacity, length)
+            ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    }
     if (address == GP100_OG_EDIT_NEW_PATCH) {
         if (raw_length != 0u) {
             return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
@@ -522,7 +700,7 @@ gp100_og_edit_result_t gp100_og_edit_handle(
     }
     if (address == GP100_OG_EDIT_SAVE_AS) {
         gp100_og_edit_status_t status = GP100_OG_EDIT_BAD_REQUEST;
-        if (raw_length == 1u + GP100_PRESET_NAME_SIZE && raw[0] < GP100_PRESETS_PER_BANK &&
+        if (raw_length == 1u + GP100_PRESET_NAME_SIZE && raw[0] < GP100_USER_PRESETS &&
             raw[0] != current_position && raw[GP100_PRESET_NAME_SIZE] == 0u && raw[1] != 0u) {
             bool text_ok = true;
             bool ended = false;

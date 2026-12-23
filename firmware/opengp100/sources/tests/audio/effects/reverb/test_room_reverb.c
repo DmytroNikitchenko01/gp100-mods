@@ -71,5 +71,15 @@ int main(void)
         state.lfo_phase != 0.0f) {
         return 6;
     }
+
+    /* Decay 0 < 1 < 2. */
+    if (!gp100_room_reverb_reset(&state, 20u, 50u, 0u, false) ||
+        state.decay != 0.0f ||
+        !gp100_room_reverb_reset(&state, 20u, 50u, 1u, false) ||
+        fabsf(state.decay - 0.03045f) > 0.000001f ||
+        !gp100_room_reverb_reset(&state, 20u, 50u, 2u, false) ||
+        !(state.decay > 0.0304f)) {
+        return 7;
+    }
     return 0;
 }

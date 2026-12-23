@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import frmw
+from .i18n import tr
 
 HEADER_BYTES = frmw.HEADER_SIZE
 
@@ -82,8 +83,8 @@ def extract(data: bytes, profile: Profile = V21) -> Parts:
     """Verify `data` is exactly the official file and return the parts we reuse."""
     if len(data) != profile.size or _sha(data) != profile.sha256:
         raise NotOfficialError(
-            f"This is not the official {profile.name} update file. It must be the unmodified file from Valeton "
-            "(the official GP-100 app can download it); other versions and modified files cannot be used.")
+            tr("This is not the official {name} update file. It must be the unmodified file from Valeton "
+               "(the official GP-100 app can download it); other versions and modified files cannot be used.", name=profile.name))
     r = frmw.parse(data)
     secs = r["sections"]
     return Parts(data[:HEADER_BYTES], tuple(data[s["file_offset"]:s["file_end"]] for s in secs[1:4]), bytes(data))
@@ -91,10 +92,10 @@ def extract(data: bytes, profile: Profile = V21) -> Parts:
 
 def _check(parts: Parts, profile: Profile) -> None:
     if _sha(parts.header) != profile.header_sha256:
-        raise NotOfficialError("stored Valeton data is damaged (header)")
+        raise NotOfficialError(tr("stored Valeton data is damaged (header)"))
     for i, (b, n, h) in enumerate(zip(parts.sections, profile.section_sizes, profile.section_sha256), start=1):
         if len(b) != n or _sha(b) != h:
-            raise NotOfficialError(f"stored Valeton data is damaged (section {i})")
+            raise NotOfficialError(tr("stored Valeton data is damaged (section {n})", n=i))
 
 
 def import_official(path, directory: Path | None = None, profile: Profile = V21) -> Parts:

@@ -36,9 +36,9 @@ int main(void)
         gp100_factory_reset_percent(&state) != 0u) {
         return 2;
     }
-    if (!gp100_factory_reset_update(&state, 84u) ||
+    if (!gp100_factory_reset_update(&state, GP100_FACTORY_RESET_SECTOR_STEPS / 2u + 1u) ||
         gp100_factory_reset_percent(&state) != 50u ||
-        gp100_factory_reset_update(&state, 83u) ||
+        gp100_factory_reset_update(&state, GP100_FACTORY_RESET_SECTOR_STEPS / 2u) ||
         gp100_factory_reset_update(
             &state, GP100_FACTORY_RESET_SECTOR_STEPS + 1u) ||
         !gp100_factory_reset_update(

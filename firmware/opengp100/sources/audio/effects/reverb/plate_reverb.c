@@ -12,6 +12,13 @@ static const gp100_reverb_fdn_profile_t plate_profile = {
     true, false, false, false, false, false, false
 };
 
+/* The Decay knob's range is 0..100 (V2.1's rule, effect_parameter_rules.c); the shared FDN takes 0..99, so 100
+ * plays as 99 instead of making every block (and a preset recall) fail. */
+static uint8_t knob_decay(uint8_t value)
+{
+    return value == 100u ? 99u : value;
+}
+
 bool gp100_plate_reverb_reset(gp100_plate_reverb_t *reverb,
                                    uint8_t mix,
                                    uint8_t decay,
@@ -19,7 +26,7 @@ bool gp100_plate_reverb_reset(gp100_plate_reverb_t *reverb,
                                    bool trail)
 {
     return gp100_reverb_fdn_reset(reverb, &plate_profile, mix,
-                                       50u, decay, damping, 0, 0, trail);
+                                       50u, knob_decay(decay), damping, 0, 0, trail);
 }
 
 bool gp100_plate_reverb_process(gp100_plate_reverb_t *reverb,
@@ -32,6 +39,6 @@ bool gp100_plate_reverb_process(gp100_plate_reverb_t *reverb,
                                      bool enabled)
 {
     return gp100_reverb_fdn_process(reverb, &plate_profile, mix,
-                                         50u, decay, damping, 0, 0, trail,
+                                         50u, knob_decay(decay), damping, 0, 0, trail,
                                          audio, frames, enabled);
 }

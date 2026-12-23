@@ -52,6 +52,7 @@ static int test_bypass_slew_and_mode_transition(void)
         GP100_AC_SIM_FILTER_COUNT];
     float audio[8] = {0.25f, -0.5f};
 
+    /* off: the audio and the filters stay; knobs and Mode moved now are in place when it comes on */
     if (!gp100_ac_sim_reset(&simulator, 0u, 0u, 0u, 0u)) {
         return 1;
     }
@@ -59,13 +60,18 @@ static int test_bypass_slew_and_mode_transition(void)
     if (!gp100_ac_sim_process(
             &simulator, 99u, 99u, 99u, 3u, audio, 1u, false) ||
         audio[0] != 0.25f || audio[1] != -0.5f ||
-        !close_enough(simulator.body, 0.05f, 0.0000001f) ||
-        simulator.top != 0.0f || simulator.volume != 0.0f ||
-        simulator.mode != 0u ||
+        simulator.body != simulator.body_target ||
+        simulator.top != simulator.top_target ||
+        simulator.volume != simulator.volume_target ||
+        simulator.mode != 3u || simulator.mode_fade_out_gain != 1.0f || simulator.fading_out ||
         memcmp(saved_filters, simulator.filter, sizeof(saved_filters)) != 0) {
         return 2;
     }
 
+    /* on: knobs slew, and a new Mode fades the old one out and the new one in */
+    if (!gp100_ac_sim_reset(&simulator, 0u, 0u, 0u, 0u)) {
+        return 1;
+    }
     simulator.mode_fade_out_gain = 0.001f;
     if (!gp100_ac_sim_process(
             &simulator, 99u, 99u, 99u, 3u, audio, 4u, true) ||

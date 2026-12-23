@@ -151,14 +151,16 @@ bool gp100_vin_rack_reset(gp100_vin_rack_t *echo,
     }
     memset(echo, 0, offsetof(gp100_vin_rack_t, delay_line));
     echo->target_mix = echo->current_mix = (float)mix * 0.01f;
-    echo->target_feedback = (float)feedback * 0.01f;
-    /* The package initializer loads Time and FdBk in the opposite order
-     * from its process callback. The first blocks glide from these seeds. */
-    echo->current_feedback = time * 0.01f;
+    /* FdBk and Time start at their knob values. (The stock initializer
+     * seeded them swapped, FdBk from Time / 100 and the delay from FdBk in
+     * ms, and the first blocks glided from there: up to 5x feedback.) */
+    echo->target_feedback = echo->current_feedback = (float)feedback * 0.01f;
     echo->current_mod = (float)modulation * 0.01f;
     echo->target_tone = echo->current_tone = (float)tone * 0.01f;
-    echo->current_delay_samples = gp100_effect_delay_samples(feedback, tempo_sync, 1u);
-    echo->target_delay_samples = gp100_effect_delay_samples((uint32_t)time, tempo_sync, 1u);
+    /* In Sync the tempo is not known here: the first block sets the time. */
+    echo->current_delay_samples = tempo_sync ? 0.0f :
+        gp100_effect_delay_samples((uint32_t)time, tempo_sync, 1u);
+    echo->target_delay_samples = echo->current_delay_samples;
     reset_modulation(echo);
     update_tone(echo);
     echo->tempo_sync = tempo_sync;
@@ -198,7 +200,9 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
         gp100_effect_delay_samples((uint32_t)time, tempo_sync, tempo_period_ms);
     echo->current_mod = (float)modulation * 0.01f;
     echo->target_tone = (float)tone * 0.01f;
-    if (tempo_sync) {
+    /* In Sync too the time glides to a new tempo or division, like a Time
+     * change in free mode; only the first block starts at the target. */
+    if (echo->current_delay_samples == 0.0f) {
         echo->current_delay_samples = echo->target_delay_samples;
     }
     echo->tempo_sync = tempo_sync;
@@ -219,12 +223,16 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
 
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
-        if (!tempo_sync) {
-            echo->current_delay_samples += time_delta;
-        }
+        echo->current_delay_samples += time_delta;
         if (echo->current_tone != echo->target_tone) {
-            echo->current_tone += tone_delta;
-            update_tone(echo);
+            /* In float32 the glide stops about 1.3e-4 short of the target
+             * (the step rounds to nothing): recompute only when it moved. */
+            const float next = echo->current_tone + tone_delta;
+
+            if (next != echo->current_tone) {
+                echo->current_tone = next;
+                update_tone(echo);
+            }
         }
         if (!enabled && !trail) {
             if (echo->rings_active) {
@@ -253,12 +261,13 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
         }
         if (echo->hold_counter >= 2u) {
             echo->hold_counter = 0u;
-            echo->held_sample[0] = filtered[0];
-            echo->held_sample[1] = filtered[1];
+            /* Quantized here, once per held value, not on every frame. */
+            echo->held_sample[0] = quantize(filtered[0]);
+            echo->held_sample[1] = quantize(filtered[1]);
         }
         echo->hold_counter++;
         for (channel = 0u; channel < 2u; ++channel) {
-            float wet = quantize(echo->held_sample[channel]);
+            float wet = echo->held_sample[channel];
             audio[frame * 2u + channel] =
                 mix_sample(input[channel], wet, echo->current_mix,
                            enabled, trail);

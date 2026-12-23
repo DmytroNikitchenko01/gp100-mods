@@ -20,6 +20,7 @@ typedef struct gp100_partitioned_convolution {
     gp100_complex_t *impulse_spectra;
     gp100_complex_t *input_spectra;
     size_t partition_count;
+    size_t active_partitions;   /* partitions up to the last one with a nonzero tap; the rest add nothing */
     size_t spectrum_position;
     float overlap[GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES];
     gp100_complex_t
@@ -34,8 +35,9 @@ typedef struct gp100_partitioned_convolution {
 /*
  * Initializes a 64-sample uniform partitioned convolver. tap_count must be a
  * nonzero multiple of 64. Each caller-owned spectrum array needs
- * (tap_count / 64) * 128 complex elements and must remain alive until the
- * convolver is no longer used.
+ * (tap_count / 64) * 65 complex elements and must remain alive until the
+ * convolver is no longer used. impulse is only read during this call and may
+ * lie at the start of input_spectra, which is cleared at the end.
  */
 bool gp100_partitioned_convolution_initialize(
     gp100_partitioned_convolution_t *state,
@@ -45,6 +47,11 @@ bool gp100_partitioned_convolution_initialize(
     size_t impulse_spectra_capacity,
     gp100_complex_t *input_spectra,
     size_t input_spectra_capacity);
+
+/* Forgets the input history: the next block starts from silence, as after
+ * initialize. The impulse stays. */
+void gp100_partitioned_convolution_clear_history(
+    gp100_partitioned_convolution_t *state);
 
 /* Processes samples in place. sample_count must be a multiple of 64. */
 bool gp100_partitioned_convolution_process(

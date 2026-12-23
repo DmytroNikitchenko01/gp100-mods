@@ -13,6 +13,7 @@
 #include "vendor_sysex_preset.h"
 #include "vendor_sysex_settings.h"
 #include "vendor_sysex_system.h"
+#include "ui/screens/tuner_screen.h"
 
 #include <string.h>
 
@@ -374,6 +375,12 @@ static gp100_sysex_live_status_t handle_read(
         uint8_t raw[2];
         size_t raw_length;
 
+        if (request->address == GP100_OG_EDIT_READ_TUNER || request->address == GP100_OG_EDIT_READ_TUNING) {
+            return gp100_og_edit_read_tuner(
+                       request, &runtime->ui.tuner, runtime->ui.mode == GP100_UI_MODE_TUNER,
+                       response, response_capacity, response_length) == GP100_OG_EDIT_RESPONSE
+                ? GP100_SYSEX_LIVE_RESPONSE : GP100_SYSEX_LIVE_UNHANDLED;
+        }
         if (request->address == GP100_OG_EDIT_READ_NAMES) {
             gp100_preset_loader_t loader = NULL;
             if (hooks != NULL) {
@@ -385,7 +392,7 @@ static gp100_sysex_live_status_t handle_read(
                     request->payload, request->payload_length, raw,
                     sizeof(raw), &raw_length) ||
                 raw_length != 2u || raw[1] > GP100_OG_EDIT_NAMES_MAX ||
-                raw[0] + raw[1] > GP100_PRESETS_PER_BANK) {
+                raw[0] + raw[1] > GP100_USER_PRESETS) {
                 return GP100_SYSEX_LIVE_INVALID;
             }
             memset(names, 0, sizeof(names));
@@ -571,6 +578,42 @@ static bool download_address_matches(bool selected, uint32_t address)
            address == GP100_SYSEX_CURRENT_ADVANCE;
 }
 
+/* Apply a SET_TUNER request to `next`, the copy of the runtime that is taken over when all went well. */
+static gp100_og_edit_status_t set_tuner(gp100_firmware_runtime_t *next, gp100_og_edit_tuner_value_t what, uint16_t value)
+{
+    static const gp100_tuner_screen_value_t setting[] = {
+        [GP100_OG_EDIT_TUNER_TUNING] = GP100_TUNER_SCREEN_SET_TUNING,
+        [GP100_OG_EDIT_TUNER_OUTPUT] = GP100_TUNER_SCREEN_SET_OUTPUT_MODE,
+        [GP100_OG_EDIT_TUNER_REFERENCE] = GP100_TUNER_SCREEN_SET_REFERENCE_HZ,
+    };
+    gp100_tuner_model_t *tuner = &next->ui.tuner;
+    const bool open = next->ui.mode == GP100_UI_MODE_TUNER;
+
+    if (what == GP100_OG_EDIT_TUNER_OPEN) {
+        if (value > 1u) {
+            return GP100_OG_EDIT_BAD_PARAMETER;
+        }
+        /* Closing leaves every other screen alone: only the tuner goes back to Play. */
+        return (value == 1u) == open ||
+               gp100_ui_runtime_set_mode(&next->ui, value == 1u ? GP100_UI_MODE_TUNER : GP100_UI_MODE_PLAY,
+                                         &next->preset, &next->settings)
+            ? GP100_OG_EDIT_OK : GP100_OG_EDIT_REJECTED;
+    }
+    if (!open) {
+        return GP100_OG_EDIT_REJECTED;
+    }
+    if (what == GP100_OG_EDIT_TUNER_STRING) {
+        if (value == GP100_OG_EDIT_TUNER_NEAREST) {
+            gp100_tuner_set_string_manual(tuner, false);
+            return GP100_OG_EDIT_OK;
+        }
+        return value < GP100_TUNER_MAX_STRINGS && gp100_tuner_set_string(tuner, (uint8_t)value)
+            ? GP100_OG_EDIT_OK : GP100_OG_EDIT_BAD_PARAMETER;
+    }
+    return gp100_tuner_screen_set(tuner, &next->settings, setting[what], value)
+        ? GP100_OG_EDIT_OK : GP100_OG_EDIT_BAD_PARAMETER;
+}
+
 static gp100_sysex_live_status_t handle_write(
     const gp100_sysex_view_t *request,
     gp100_sysex_domain_t domain,
@@ -740,6 +783,25 @@ static gp100_sysex_live_status_t handle_write(
             return GP100_SYSEX_LIVE_INVALID;
     }
 
+    if (domain == GP100_SYSEX_DOMAIN_OG_EDIT && request->address == GP100_OG_EDIT_SET_TUNER) {
+        gp100_og_edit_tuner_value_t what;
+        uint16_t value;
+        const gp100_og_edit_status_t status = gp100_og_edit_decode_tuner(request, &what, &value)
+            ? set_tuner(&next, what, value) : GP100_OG_EDIT_BAD_REQUEST;
+
+        if (!gp100_og_edit_build_status(request->address, status, response, response_capacity, response_length))
+            return GP100_SYSEX_LIVE_UNHANDLED;
+        if (status == GP100_OG_EDIT_OK) {
+            result->tuner_changed = true;
+            if (!gp100_settings_equal(&next.settings, &runtime->settings)) {
+                next.settings_dirty = true;
+                result->settings_changed = true;
+            }
+            *runtime = next;
+        }
+        return GP100_SYSEX_LIVE_RESPONSE;
+    }
+
     if (domain == GP100_SYSEX_DOMAIN_OG_EDIT) {
         gp100_og_edit_effect_t effect;
 
@@ -757,6 +819,13 @@ static gp100_sysex_live_status_t handle_write(
                 runtime->settings_dirty = true;
                 result->settings_changed = true;
             }
+            return GP100_SYSEX_LIVE_RESPONSE;
+        }
+        if (effect.outputs_changed) {
+            runtime->settings = effect.settings;
+            runtime->settings_dirty = true;
+            result->settings_changed = true;
+            result->outputs_changed = true;
             return GP100_SYSEX_LIVE_RESPONSE;
         }
         if (effect.recall_requested) {

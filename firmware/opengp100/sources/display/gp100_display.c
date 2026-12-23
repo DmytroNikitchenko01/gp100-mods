@@ -33,9 +33,26 @@ static void GP100_DisplayDelayMs(uint32_t milliseconds)
     }
 }
 
+/* The driver returns when the transfer-complete flag is set. When an interrupt comes while the driver fills the queue, the
+ * queue runs empty, the flag is set too early, and the last byte is still on its way when the driver returns. The D/C line
+ * must not change under that byte, and the driver would refuse the next transfer ("busy"). */
+static bool GP100_DisplayWaitIdle(void)
+{
+    for (uint32_t tries = 0u; tries < 100000u; ++tries)          /* a few milliseconds; a byte takes 0.8 us */
+    {
+        if (LPSPI_GetTxFifoCount(LPSPI1) == 0u &&
+            (LPSPI_GetStatusFlags(LPSPI1) & (uint32_t)kLPSPI_ModuleBusyFlag) == 0u)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static status_t GP100_DisplayWrite(const uint8_t *bytes, size_t count)
 {
     lpspi_transfer_t transfer = {0};
+    status_t status;
 
     if ((bytes == NULL) || (count == 0u))
     {
@@ -46,7 +63,12 @@ static status_t GP100_DisplayWrite(const uint8_t *bytes, size_t count)
     transfer.rxData = NULL;
     transfer.dataSize = count;
     transfer.configFlags = kLPSPI_MasterPcs0;
-    return LPSPI_MasterTransferBlocking(LPSPI1, &transfer);
+    status = LPSPI_MasterTransferBlocking(LPSPI1, &transfer);
+    if (status == kStatus_Success && !GP100_DisplayWaitIdle())
+    {
+        status = kStatus_LPSPI_Timeout;
+    }
+    return status;
 }
 
 void GP100_DisplaySetEnabled(bool enabled)

@@ -41,23 +41,21 @@ static float clipped_sample(gp100_yellow_overdrive_t *effect,
                             float input)
 {
     float samples[4];
-    float step = (input - effect->previous_clip_input) / 3.0f;
+    float step = (input - effect->previous_clip_input) * 0.25f;
     float positive = 1.4f - effect->gain * 0.3f;
     float negative = 0.65f - effect->gain * 0.15f;
     float output = 0.0f;
     size_t index;
     for (index = 0u; index < 4u; ++index) {
-        float x = effect->previous_clip_input + step * (float)index;
+        float x = effect->previous_clip_input + step * (float)(index + 1u);
         float y = x <= 0.0f ? -(1.0f - expf(x * 2.0f)) * negative
                             : (1.0f - expf(-x)) * positive;
         samples[index] = y * 0.995f + x * 0.004999995f;
     }
-    memmove(&effect->oversample_history[4], effect->oversample_history,
-            36u * sizeof(float));
-    for (index = 0u; index < 4u; ++index)
-        effect->oversample_history[index] = samples[3u - index];
+    const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
+    #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)
-        output += reconstruction_fir[index] * effect->oversample_history[index];
+        output += reconstruction_fir[index] * window[index];
     effect->previous_clip_input = input;
     return output;
 }
@@ -92,12 +90,12 @@ bool gp100_yellow_overdrive_process(
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
     else if (effect->volume > effect->volume_target)
         effect->volume = fmaxf(effect->volume - 0.005f, effect->volume_target);
+    if (!enabled || frames == 0u) return true;
+    effect->gain = gain_curve(gain);
     for (frame = 0u; frame < frames; ++frame) {
         yellow_coefficients_t drive;
         yellow_coefficients_t level;
         float conditioned, output;
-        if (!enabled) continue;
-        effect->gain = gain_curve(gain);
         conditioned = biquad(&effect->input_filter, input_c, audio[frame * 2u]);
         drive = (yellow_coefficients_t){
             effect->gain * 202.3787f + 7.678497f,

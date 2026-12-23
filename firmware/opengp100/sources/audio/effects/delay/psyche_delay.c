@@ -1,6 +1,7 @@
 #include "psyche_delay.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 #define SAMPLE_RATE 44100.0f
@@ -26,14 +27,70 @@ static inline float kernel(float x)
     return 0.0f;
 }
 
+/* The kernel's three pieces, as in kernel(). */
+static inline float kernel0(float x)
+{
+    return (x * 1.3333334f - 2.3333332f) * x * x + 1.0f;
+}
+
+static inline float kernel1(float x)
+{
+    return ((3.0f - x * 0.5833333f) * x - 4.9166665f) * x + 2.5f;
+}
+
+static inline float kernel2(float x)
+{
+    return ((x * 0.083333336f - 0.6666667f) * x + 1.75f) * x - 1.5f;
+}
+
 /* Signal at a fractional distance from the head, with the kernel stretched
- * when the head moves faster than real time so that it does not alias. */
+ * when the head moves faster than real time so that it does not alias.
+ * Away from the ends of the line no tap wraps, and x only grows along each
+ * side, so each kernel piece covers one run of taps: the same taps in the
+ * same order as calling kernel() per tap. */
 static float read_head(const gp100_psyche_delay_t *d, uint32_t base,
                        float frac, float scale, unsigned channel)
 {
     float acc = 0.0f;
     float x = frac * scale;
 
+    if (base >= READ_REACH && base + READ_REACH < FRAMES) {
+        const float *ahead = &d->line[base + 1u][channel];
+        const float *behind = &d->line[base][channel];
+
+        while (x < 1.0f) {
+            acc += kernel0(x) * *ahead;
+            ahead += 2;
+            x += scale;
+        }
+        while (x < 2.0f) {
+            acc += kernel1(x) * *ahead;
+            ahead += 2;
+            x += scale;
+        }
+        while (x < 3.0f) {
+            acc += kernel2(x) * *ahead;
+            ahead += 2;
+            x += scale;
+        }
+        x = (1.0f - frac) * scale;
+        while (x < 1.0f) {
+            acc += kernel0(x) * *behind;
+            behind -= 2;
+            x += scale;
+        }
+        while (x < 2.0f) {
+            acc += kernel1(x) * *behind;
+            behind -= 2;
+            x += scale;
+        }
+        while (x < 3.0f) {
+            acc += kernel2(x) * *behind;
+            behind -= 2;
+            x += scale;
+        }
+        return acc * scale;
+    }
     if (x < 3.0f) {
         uint32_t index = base;
         do {
@@ -140,7 +197,9 @@ bool gp100_psyche_delay_reset(gp100_psyche_delay_t *d,
     if (d == NULL || !params_valid(p)) {
         return false;
     }
-    memset(d, 0, sizeof(*d));
+    /* The line is not cleared here: like every delay, Psyche gets its state cleared before it is bound
+     * (GP100_AudioBindingPrepareEffects), and clearing its 1.4 MB again doubled a preset change's work. */
+    memset(d, 0, offsetof(gp100_psyche_delay_t, line));
     derive(d, p, true);
     memcpy(d->current, d->target, sizeof(d->current));
     d->amplitude[0] = d->amplitude[1] = 0.5f;
@@ -156,6 +215,7 @@ bool gp100_psyche_delay_process(gp100_psyche_delay_t *d,
                                 float *audio, size_t frames, bool enabled)
 {
     float step[8];
+    float head_scale[4];
 
     if (d == NULL || !d->configured || !params_valid(p) ||
         (frames != 0u && audio == NULL)) {
@@ -185,6 +245,20 @@ bool gp100_psyche_delay_process(gp100_psyche_delay_t *d,
     }
     for (unsigned i = 0u; i < 8u; ++i) {
         step[i] = (d->target[i] - d->current[i]) / (float)frames;
+    }
+    /* The ratios are fixed for the block: one division per head, not per
+     * head and frame. */
+    for (unsigned head = 0u; head < 4u; ++head) {
+        float scale = 1.0f;
+
+        if (head > 1u || d->ratio_left <= 1.0f) {
+            if (d->ratio_right > 1.0f) {
+                scale = 1.0f / d->ratio_right;
+            }
+        } else {
+            scale = 1.0f / d->ratio_left;
+        }
+        head_scale[head] = scale;
     }
 
     for (size_t frame = 0u; frame < frames; ++frame) {
@@ -270,8 +344,6 @@ bool gp100_psyche_delay_process(gp100_psyche_delay_t *d,
         d->line[d->write_index][1] = written[1];
 
         for (unsigned head = 0u; head < 4u; ++head) {
-            float scale = 1.0f;
-
             if (gain[head] <= 0.0f) {
                 continue;
             }
@@ -282,15 +354,8 @@ bool gp100_psyche_delay_process(gp100_psyche_delay_t *d,
                  d->delay_int[head] < (int32_t)READ_REACH)) {
                 continue;
             }
-            if (head > 1u || d->ratio_left <= 1.0f) {
-                if (d->ratio_right > 1.0f) {
-                    scale = 1.0f / d->ratio_right;
-                }
-            } else {
-                scale = 1.0f / d->ratio_left;
-            }
             head_out[head] = gain[head] *
-                read_head(d, base[head], d->frac[head], scale,
+                read_head(d, base[head], d->frac[head], head_scale[head],
                           head >> 1);
         }
         wet[0] = head_out[0] + head_out[1];

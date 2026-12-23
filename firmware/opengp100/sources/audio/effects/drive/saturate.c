@@ -134,7 +134,7 @@ static float oversampled_shape(gp100_saturate_t *saturate, float input)
         shaped[index] = shape_sample(sample, saturate->gain);
     }
     saturate->previous_oversample_input = input;
-    return gp100_decimate_four(saturate->shaped_history, shaped);
+    return gp100_decimate_four_ring(&saturate->shaped_history, shaped);
 }
 
 static void set_targets(gp100_saturate_t *saturate,

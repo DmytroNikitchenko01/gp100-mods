@@ -50,11 +50,14 @@ static float bass_curve(uint8_t value)
 
 static float glide(float current, float target)
 {
-    if (current < target)
-        return fminf(current + 0.0001f, target);
-    if (current > target)
-        return fmaxf(current - 0.0001f, target);
-    return target;
+    /* 1/1024 of the distance per sample (23 ms); lands when a step no
+     * longer moves it. */
+    float distance = target - current;
+    float next;
+    if (fabsf(distance) < 1e-6f)
+        return target;
+    next = current + distance * (1.f / 1024.f);
+    return next == current ? target : next;
 }
 
 static float filter(gp100_dark_twin_filter_t *state,
@@ -119,7 +122,7 @@ static float nonlinear_stage(gp100_dark_twin_amplifier_t *amplifier,
 {
     float drive = envelope * 3.5f + .5f;
     float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .13f);
-    float step = (input - amplifier->previous_nonlinear_input) / 3.f;
+    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float points[4] = {
         amplifier->previous_nonlinear_input,
         amplifier->previous_nonlinear_input + step,
@@ -129,7 +132,7 @@ static float nonlinear_stage(gp100_dark_twin_amplifier_t *amplifier,
     for (size_t i = 0u; i < 4u; ++i)
         points[i] = shaped_sample(points[i], drive) * normalization;
     amplifier->previous_nonlinear_input = input;
-    return gp100_decimate_four(amplifier->fir_history, points);
+    return gp100_decimate_four_ring(&amplifier->fir_history, points);
 }
 
 bool gp100_dark_twin_amplifier_reset(

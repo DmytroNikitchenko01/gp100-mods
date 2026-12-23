@@ -1,40 +1,84 @@
-"""GP-100 Firmware Builder: build OpenGP100 (bundled new firmware), update the pedal over USB and edit its presets."""
+"""OpenGP100 Studio: edit the pedal's presets, play along to tabs, practice, and build and install its firmware."""
 from __future__ import annotations
 
+import hashlib
 import os
+import struct
 import sys
 import tempfile
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QThreadPool, QTimer, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton,
+from PySide6.QtCore import QCoreApplication, QLibraryInfo, QRect, QSize, QThreadPool, QTimer, QTranslator, Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QSplashScreen,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from gp100mods import __version__, pedal, update_check, valeton
+from gp100mods import __version__, pedal, update_check, update_file, valeton
+from gp100mods.bootanim.encode import IMAGE_EXT, VIDEO_EXT
 from gp100mods.bundle import load_manifest
+from gp100mods.i18n import language, tr
 
-from . import theme
+from . import scale, tab_view, theme
+from .dry_guitar import DryGuitar
+from .errors import ErrorReporter
 from .look import app_icon, help_button, nav_icon, update_icon
 from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
-from .fx_page import FxPage
+from .volume import VolumePanel
+from .whats_new import WhatsNew, news_waiting
+from .studio import TAB_FILES, Studio
 from .update_page import UpdatePage
-from .widgets import Card, app_settings, centred, label
-from .workers import Job
+from .widgets import Card, app_settings, label
+from .workers import Job, collect_garbage_here
 
 _ARGV: list = []
 SHOW_STOCK_MODS = False        # the "Original firmware + mods" page (pages.StockPage) is hidden; True brings it back
 STOCK_PAGE = 1
-SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 60
+UPDATE_PAGE, EDITOR_PAGE = 2, 3
+FRETBOARD_PAGE, THEORY_PAGE, PRACTICE_PAGE, TABS_PAGE, PROGRESS_PAGE, PEDAL_PAGE, SETTINGS_PAGE, FX_PAGE = range(4, 12)
+PAGE_COUNT = 12
+FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
+START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
+SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 60
+WINDOW_FRAME = 40              # room for the title bar, which is not part of the window's own size
+
+
+class StartPicture(QSplashScreen):
+    """The name and what is being loaded, in the colours of the theme."""
+
+    def __init__(self):
+        ratio = QGuiApplication.primaryScreen().devicePixelRatio()
+        pm = QPixmap(round(380 * ratio), round(150 * ratio))
+        pm.setDevicePixelRatio(ratio)
+        pm.fill(QColor(theme.C["card"]))
+        p = QPainter(pm)
+        p.setPen(QColor(theme.C["text"]))
+        font = p.font()
+        font.setPixelSize(26)
+        font.setBold(True)
+        p.setFont(font)
+        p.drawText(QRect(28, 34, 330, 40), Qt.AlignLeft | Qt.AlignVCenter, "OpenGP100 Studio")
+        p.fillRect(QRect(28, 82, 44, 3), QColor(theme.C["accent"]))
+        p.end()
+        super().__init__(pm)
+
+    def say(self, text):
+        self.showMessage("       " + text + "\n\n", Qt.AlignLeft | Qt.AlignBottom, QColor(theme.C["muted"]))
+        QCoreApplication.processEvents()
+
+
+def start_size(available: QSize) -> QSize:
+    """The size to open with on a screen with this much room (a Full HD laptop at 150 % has about 1280x670)."""
+    return QSize(available.width(), available.height() - WINDOW_FRAME).boundedTo(START_SIZE).expandedTo(MIN_SIZE)
 
 
 class MainWindow(QMainWindow):
     def __init__(self, firmwares=None, valeton_dir=None, profile=valeton.V21):
         super().__init__()
         self.valeton_dir, self.profile = valeton_dir, profile
-        self.setWindowTitle("GP-100 Firmware Builder")
+        self.setWindowTitle("OpenGP100 Studio")
         self.setAcceptDrops(True)
         self.settings = app_settings()
         self.firmwares = load_manifest() if firmwares is None else firmwares
@@ -47,65 +91,7 @@ class MainWindow(QMainWindow):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        # ---- sidebar
-        side = QWidget()
-        side.setObjectName("sidebar")
-        self.side = side
-        sv = QVBoxLayout(side)
-        sv.setSpacing(6)
-        self.collapse_btn = QPushButton()
-        self.collapse_btn.setProperty("nav", True)
-        self.collapse_btn.clicked.connect(lambda: self.set_collapsed(not self.collapsed))
-        sv.addWidget(self.collapse_btn)
-        brand = label("GP-100", wrap=False)
-        brand.setObjectName("brand")
-        brand.setIndent(12)
-        sv.addWidget(brand)
-        sub = label("Firmware Builder", role="small")
-        sub.setIndent(12)
-        sv.addWidget(sub)
-        sv.addSpacing(18)
-        self.nav = QButtonGroup(self)
-        self.nav.setExclusive(True)
-        self.nav_buttons = []
-        self.nav_texts = ("OpenGP100", "Original firmware + mods", "Update pedal", "Editor", "Effect builder")
-        for text in self.nav_texts:
-            b = QPushButton(text)
-            b.setCheckable(True)
-            b.setProperty("nav", True)
-            b.setIcon(nav_icon(("build", "build", "update", "edit", "fx")[len(self.nav_buttons)]))
-            b.setIconSize(QSize(20, 20))
-            self.nav.addButton(b)
-            sv.addWidget(b)
-            self.nav_buttons.append(b)
-        self.nav_buttons[STOCK_PAGE].setVisible(SHOW_STOCK_MODS)
-        sv.addStretch(1)
-        self.settings_btn = QPushButton("Settings")         # one Settings window for every tab (pedal settings, Pedal memory)
-        self.settings_btn.setProperty("nav", True)
-        self.settings_btn.setIcon(nav_icon("settings"))
-        self.settings_btn.setIconSize(QSize(20, 20))
-        self.settings_btn.clicked.connect(lambda: self.editor_page.open_settings(self))
-        sv.addWidget(self.settings_btn)
-        sv.addSpacing(10)
-        self.status = label("", role="small")
-        sv.addWidget(self.status)
-        self.change = QPushButton("Change…")
-        self.change.setProperty("link", True)
-        self.change.clicked.connect(self.pick_valeton)
-        sv.addWidget(self.change)
-        self.version = label(f"Version {__version__}", role="small")
-        sv.addWidget(self.version)
-        self.side_texts = (brand, sub, self.status, self.version)     # hidden while the bar is narrow
-        self.update_link = QPushButton(" ")             # shown only when GitHub has a newer release (see _check_for_update)
-        self.update_link.setObjectName("updateLink")
-        self.update_link.setIcon(update_icon())
-        self.update_link.setIconSize(QSize(18, 18))
-        self.update_link.setCursor(Qt.PointingHandCursor)
-        self.update_link.setToolTip("Open the latest release on GitHub")
-        self.update_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(update_check.RELEASES_URL)))
-        self.update_link.hide()
-        sv.addWidget(self.update_link)
-        outer.addWidget(side)
+        outer.addWidget(self._sidebar())
 
         # ---- content
         content = QWidget()
@@ -118,83 +104,278 @@ class MainWindow(QMainWindow):
         row.setSpacing(12)
         texts = QVBoxLayout()
         texts.setSpacing(1)
-        texts.addWidget(label("Add the official Valeton firmware to start (only once)", role="strong"))
+        texts.addWidget(label(tr("Add the official Valeton firmware to start (only once)"), role="strong"))
         self.banner_text = label("", role="small")
         texts.addWidget(self.banner_text)
         row.addLayout(texts, 1)
         self.banner_help = help_button("")
         row.addWidget(self.banner_help)
-        self.banner_btn = QPushButton("Select file…")
+        self.banner_btn = QPushButton(tr("Select file…"))
         self.banner_btn.setProperty("primary", True)
         self.banner_btn.clicked.connect(self.pick_valeton)
         row.addWidget(self.banner_btn)
         self.banner.body.addLayout(row)
-        cv.addLayout(centred(self.banner))
+        cv.addWidget(self._firmware_bar())
+        cv.addWidget(self.banner)
         self.stack = QStackedWidget()
         self.og = OpenGP100Page(self.settings, lambda: self.valeton_parts, self.firmwares)
         self.stock = StockPage(self.settings, lambda: self.valeton_parts)
         self.update_page = UpdatePage(self.settings, lambda: self.valeton_parts,
                                       lambda: valeton.cache_file(self.valeton_dir, self.profile))
-        self.update_page.busyChanged.connect(lambda busy: self.change.setEnabled(not busy))
+        self.update_page.busyChanged.connect(self._pedal_busy)
+        self.og.generated.connect(self.update_page.set_package)
+        self.og.installRequested.connect(self._install_file)
         self.stack.addWidget(self.og)
         self.stack.addWidget(self.stock)
         self.stack.addWidget(self.update_page)
         self.editor_page = EditorPage()
+        self.editor_page.updateRequested.connect(lambda: self.show_page(UPDATE_PAGE))
         self.stack.addWidget(self.editor_page)
-        self.fx_page = FxPage(self.editor_page)
-        self.stack.addWidget(self.fx_page)
+        self.studio = Studio(self)
+        self.studio.ear = DryGuitar(self.studio)
+        self.volumes = VolumePanel(self.studio)
+        self.editor_page.spectrum.set_studio(self.studio)
+        self.volume_place.addWidget(self.volumes)
+        self.made = {}                                      # page number -> page, for the pages that are built when they are first shown
+        for _ in range(FRETBOARD_PAGE, PAGE_COUNT):
+            self.stack.addWidget(QWidget())
         cv.addWidget(self.stack, 1)
         outer.addWidget(content, 1)
 
         for i, b in enumerate(self.nav_buttons):
             b.clicked.connect(lambda _=False, i=i: self.show_page(i))
-        self.show_page(int(self.settings.value("page", 0)))
+        self.firmware_btn.clicked.connect(lambda: self.show_page(self.firmware_page))
+        theme.changed.signal.connect(self._draw_icons)
+        self._draw_icons()
+        self.show_page(self.settings.value("page", EDITOR_PAGE, int))
+        self._refresh_valeton()
+        theme.keyboard_focus(self)
+        content.setFocus()                                  # else the first button would show the keyboard's border at the start
+        self.setMinimumSize(MIN_SIZE)
+        self.resize(start_size(self.screen().availableGeometry().size()))
         self.update_tag = ""
-        self.collapsed = False
         self.set_collapsed(self.settings.value("sidebar/collapsed", False, type=bool))
         QShortcut(QKeySequence("Ctrl+B"), self, activated=lambda: self.set_collapsed(not self.collapsed))
-        self._refresh_valeton()
-        self.resize(1080, 780)
-        self.setMinimumSize(1040, 680)
         if (saved := self.settings.value("window/geometry")) is not None:
             self.restoreGeometry(saved)                         # size, place and maximized, as it was closed
         self._check_for_update()
 
-    def _check_for_update(self):
-        """One quiet background check; the button appears only if there is something newer."""
-        job = Job(0, lambda _progress: update_check.latest_newer(__version__))
-        job.signals.done.connect(self._update_found)
-        self._update_job = job                           # keeps the signal object alive until it reports
-        QThreadPool.globalInstance().start(job)
+    def _sidebar(self) -> QWidget:
+        """Playing and learning on top; what belongs to the machine (pedal, firmware, this app) apart from it at the bottom."""
+        side = QWidget()
+        side.setObjectName("sidebar")
+        self.side = side
+        sv = QVBoxLayout(side)
+        sv.setContentsMargins(12, 18, 12, 12)
+        sv.setSpacing(3)
+        brand = label("OpenGP100", wrap=False)
+        brand.setObjectName("brand")
+        brand.setIndent(12)
+        row = QHBoxLayout()
+        row.setSpacing(0)
+        row.addWidget(brand, 1)
+        self.collapse_btn = QPushButton()
+        self.collapse_btn.setProperty("link", True)
+        self.collapse_btn.setCursor(Qt.PointingHandCursor)
+        self.collapse_btn.clicked.connect(lambda: self.set_collapsed(not self.collapsed))
+        row.addWidget(self.collapse_btn)
+        sv.addLayout(row)
+        self.side_texts = [brand]                             # hidden while the bar is narrow
+        self.nav = QButtonGroup(self)
+        self.nav.setExclusive(True)
+        self.nav_buttons, self.icons, self.side_buttons = [None] * PAGE_COUNT, [], []
 
-    def _update_found(self, _job_id, tag):
-        if tag:
-            self.update_tag = tag
-            self.set_collapsed(self.collapsed)
-            self.update_link.show()
+        def add(page, text, icon):
+            b = QPushButton(text.replace("&", "&&"))              # a single one would underline the next letter
+            b.setCheckable(True)
+            b.setProperty("nav", True)
+            b.setIconSize(QSize(20, 20))
+            self.nav.addButton(b)
+            sv.addWidget(b)
+            self.icons.append((b, icon))
+            self.side_buttons.append((b, b.text()))
+            if page is not None:
+                self.nav_buttons[page] = b
+            return b
+
+        def heading(text):
+            sv.addSpacing(12)
+            h = label(text, role="caps", wrap=False)
+            h.setIndent(12)
+            sv.addWidget(h)
+            self.side_texts.append(h)
+
+        heading(tr("PLAY"))
+        add(EDITOR_PAGE, tr("Effects"), "edit")
+        add(FX_PAGE, tr("Effect builder"), "fx")
+        add(TABS_PAGE, tr("Tabs"), "tabs")
+        heading(tr("LEARN"))
+        add(PRACTICE_PAGE, tr("Practice"), "practice")
+        add(FRETBOARD_PAGE, tr("Fretboard"), "fretboard")
+        add(THEORY_PAGE, tr("Scales & chords"), "theory")
+        add(PROGRESS_PAGE, tr("My progress"), "progress")
+        sv.addStretch(1)
+        self.volume_place = QVBoxLayout()                  # the panel needs what is made later
+        sv.addLayout(self.volume_place)
+        sv.addStretch(1)
+        add(PEDAL_PAGE, tr("Pedal settings"), "pedal")
+        self.firmware_btn = add(None, tr("Firmware"), "build")
+        add(SETTINGS_PAGE, tr("App settings"), "settings")
+        self.update_link = QPushButton(" ")             # shown only when GitHub has a newer release (see _check_for_update)
+        self.update_link.setObjectName("updateLink")
+        self.update_link.setIconSize(QSize(18, 18))
+        self.update_link.setCursor(Qt.PointingHandCursor)
+        self.update_link.setToolTip(tr("Open the latest release on GitHub"))
+        self.update_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(update_check.RELEASES_URL)))
+        self.update_link.hide()
+        sv.addWidget(self.update_link)
+        self.version_btn = QPushButton(f"v{__version__}  ·  " + tr("What's new"))
+        self.version_btn.setProperty("link", True)
+        self.version_btn.setCursor(Qt.PointingHandCursor)
+        self.version_btn.clicked.connect(self.show_whats_new)
+        sv.addWidget(self.version_btn, 0, Qt.AlignLeft)
+        self.side_texts.append(self.version_btn)
+        return side
 
     def set_collapsed(self, on):
         """The left bar as icons only (Ctrl+B or the arrow at its top); remembered."""
         self.collapsed = bool(on)
         self.settings.setValue("sidebar/collapsed", self.collapsed)
         self.side.setFixedWidth(SIDEBAR_NARROW if on else SIDEBAR_WIDTH)
-        self.side.layout().setContentsMargins(8 if on else 12, 12, 8 if on else 12, 14)
-        for w in self.side_texts:
+        self.side.layout().setContentsMargins(8 if on else 12, 18, 8 if on else 12, 12)
+        for w in (*self.side_texts, self.volumes):
             w.setVisible(not on)
-        self.change.setVisible(not on and self.valeton_parts is not None)
-        for b, text in zip([*self.nav_buttons, self.settings_btn], [*self.nav_texts, "Settings"]):
+        for b, text in self.side_buttons:
             b.setText("" if on else text)
-            b.setToolTip(text if on else "")
+            b.setToolTip(text.replace("&&", "&") if on else "")
         self.collapse_btn.setText("»" if on else "«")
-        self.collapse_btn.setToolTip("Show the names (Ctrl+B)" if on else "Narrow this bar (Ctrl+B)")
+        self.collapse_btn.setToolTip(tr("Show the names (Ctrl+B)") if on else tr("Narrow this bar (Ctrl+B)"))
+        self._show_update()
+
+    def _firmware_bar(self) -> QWidget:
+        """Everything about the pedal's firmware is one entry of the menu; here its pages are chosen."""
+        self.firmware_bar = QWidget()
+        row = QHBoxLayout(self.firmware_bar)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        group = QButtonGroup(self)
+        for page, text in ((0, tr("Build")), (STOCK_PAGE, tr("Original firmware + mods")), (UPDATE_PAGE, tr("Update pedal"))):
+            b = self.nav_buttons[page] = QPushButton(text)
+            b.setCheckable(True)
+            b.setProperty("segment", True)
+            group.addButton(b)
+            row.addWidget(b)
+        self.nav_buttons[STOCK_PAGE].setVisible(SHOW_STOCK_MODS)
+        row.addStretch(1)
+        self.status = label("", role="small", wrap=False)
+        row.addWidget(self.status)
+        self.change = QPushButton(tr("Change…"))
+        self.change.setProperty("link", True)
+        self.change.clicked.connect(self.pick_valeton)
+        row.addWidget(self.change)
+        self.firmware_page = UPDATE_PAGE if self.settings.value("firmware_page", 0, int) == UPDATE_PAGE else 0
+        return self.firmware_bar
+
+    def _draw_icons(self):
+        for button, icon in self.icons:
+            button.setIcon(nav_icon(icon))
+        self.update_link.setIcon(update_icon())
+
+    def _make(self, page: int):
+        """The pages for learning are built when they are first shown: the app starts fast, and without what only they need."""
+        if page < FRETBOARD_PAGE or page in self.made:
+            return
+        if page == FRETBOARD_PAGE:
+            from .fretboard_page import FretboardPage as Page
+        elif page == THEORY_PAGE:
+            from .theory_page import TheoryPage as Page
+        elif page == PRACTICE_PAGE:
+            from .practice_page import PracticePage as Page
+        elif page == TABS_PAGE:
+            from .tabs_page import TabsPage as Page
+        elif page == PROGRESS_PAGE:
+            from .progress_page import ProgressPage as Page
+        elif page == PEDAL_PAGE:
+            from .pedal_page import PedalPage as Page
+        elif page == FX_PAGE:
+            from .fx_page import FxPage
+
+            def Page(_studio):
+                return FxPage(self.editor_page)
+        else:
+            from .app_settings_page import AppSettingsPage as Page
+        w = self.made[page] = Page(self.studio)
+        old = self.stack.widget(page)
+        self.stack.removeWidget(old)
+        old.deleteLater()
+        self.stack.insertWidget(page, w)
+        theme.keyboard_focus(w)
+
+    def prepare(self, say=lambda text: None):
+        """Everything at the start, behind the start picture, so that no page builds itself before the player's eyes. The web engine must come
+        before the window is shown in any case: Qt makes the whole window anew for it."""
+        say(tr("Pages…"))
+        for page in range(FRETBOARD_PAGE, PAGE_COUNT):
+            self._make(page)
+            QCoreApplication.processEvents()
+        if tab_view.available():
+            say(tr("Tabs and instruments…"))
+            self.made[TABS_PAGE].prepare()
+            self._wait_for(lambda: self.made[TABS_PAGE].player.view.sounds, 8)
+
+    @staticmethod
+    def _wait_for(done, seconds):
+        until = time.monotonic() + seconds
+        while not done() and time.monotonic() < until:
+            QCoreApplication.processEvents()
+            time.sleep(.005)                                  # waiting for events with Qt has no end when none come
+
+    def _check_for_update(self):
+        """One quiet background check; the button appears only if there is something newer."""
+        job = Job(0, lambda _progress: update_check.latest_newer(__version__), self)
+        job.signals.done.connect(self._update_found)
+        job.start()
+
+    def _update_found(self, _job_id, tag):
+        if tag:
+            self.update_tag = tag
+            self._show_update()
+            self.update_link.show()
+
+    def _show_update(self):
         if self.update_tag:
-            self.update_link.setText("" if on else f" {self.update_tag} available")
-            self.update_link.setToolTip(f"{self.update_tag} available: open the latest release on GitHub")
+            text = tr("{version} available", version=self.update_tag)
+            self.update_link.setText("" if self.collapsed else " " + text)
+            self.update_link.setToolTip(text + ". " + tr("Open the latest release on GitHub"))
+
+    def show_whats_new(self):
+        WhatsNew(self).exec()
+
+    def _pedal_busy(self, busy: bool):
+        """While the pedal is being written nothing else may talk to it, and the Editor would explain its state wrongly."""
+        self.change.setEnabled(not busy)
+        editor = self.nav_buttons[EDITOR_PAGE]
+        editor.setEnabled(not busy)
+        editor.setToolTip(tr("Wait until the pedal update is finished") if busy else tr("Effects") if self.collapsed else "")
+        self.editor_page.set_blocked(busy)
+        for page in (TABS_PAGE, PRACTICE_PAGE, FRETBOARD_PAGE, PEDAL_PAGE, FX_PAGE):       # they use the pedal's sound card or its settings
+            self.nav_buttons[page].setEnabled(not busy)
+
+    def _install_file(self, path):
+        self.update_page.set_package(path)
+        self.show_page(UPDATE_PAGE)
 
     def show_page(self, i):
         hidden = i == STOCK_PAGE and not SHOW_STOCK_MODS     # also a page remembered from an older version
         i = i if 0 <= i < self.stack.count() and not hidden else 0
+        self._make(i)
         self.stack.setCurrentIndex(i)
+        firmware = i in FIRMWARE_PAGES
+        self.firmware_bar.setVisible(firmware)
+        if firmware:
+            self.firmware_page = i
+            self.firmware_btn.setChecked(True)
+            self.settings.setValue("firmware_page", i)
         self.banner.setVisible(self.valeton_parts is None and i in BUILD_PAGES)
         self.nav_buttons[i].setChecked(True)
         self.settings.setValue("page", i)
@@ -203,23 +384,25 @@ class MainWindow(QMainWindow):
     def _refresh_valeton(self):
         ok = self.valeton_parts is not None
         self.banner.setVisible(not ok and self.stack.currentIndex() in BUILD_PAGES)
-        self.change.setVisible(ok and not self.collapsed)
+        self.change.setVisible(ok)
         if ok:
-            self.status.setText(f"✔ {self.profile.name} loaded")
+            self.status.setText(tr("✔ {name} loaded", name=self.profile.name))
         else:
-            self.status.setText("Official firmware not loaded yet")
-            self.banner_text.setText(f"{self.profile.name} update file, unmodified. It stays on this computer.")
+            self.status.setText(tr("Official firmware not loaded yet"))
+            self.banner_text.setText(tr("You need Valeton's official V2.1 update file. The official GP-100 app can download it. It "
+                                        "stays on this computer."))
             self.banner_help.setToolTip(
-                "<div style='width:300px'>To protect your pedal, this app only builds on top of the unmodified official update file "
-                "(the official GP-100 app can download it). Other versions or modified files are refused. Valeton's files are "
-                "never included in this app.</div>")
+                "<div style='width:300px'>" + tr(
+                    "To protect your pedal, this app only builds on top of the unmodified official update file "
+                    "(the official GP-100 app can download it). Other versions or modified files are refused. Valeton's files are "
+                    "never included in this app.") + "</div>")
         self.og.refresh()
         self.stock.refresh()
         self.update_page.refresh()
 
     def pick_valeton(self):
-        p, _ = QFileDialog.getOpenFileName(self, f"Official {self.profile.name}", self.settings.value("valeton_dir", ""),
-                                           "Firmware (*.bin);;All files (*)")
+        p, _ = QFileDialog.getOpenFileName(self, tr("Official {name}", name=self.profile.name), self.settings.value("valeton_dir", ""),
+                                           tr("Firmware") + " (*.bin);;" + tr("All files") + " (*)")
         if p:
             self.set_valeton(p)
 
@@ -227,45 +410,104 @@ class MainWindow(QMainWindow):
         try:
             self.valeton_parts = valeton.import_official(path, self.valeton_dir, self.profile)
         except valeton.NotOfficialError as e:
-            QMessageBox.warning(self, "Wrong firmware file", str(e))
+            QMessageBox.warning(self, tr("Wrong firmware file"), str(e))
             return
         except OSError as e:
-            QMessageBox.warning(self, "Could not read the file", str(e))
+            QMessageBox.warning(self, tr("Could not read the file"), str(e))
             return
         self.settings.setValue("valeton_dir", str(Path(path).parent))
         self._refresh_valeton()
 
-    # ---- drag and drop: a .bin is the official firmware, anything else is an animation for the visible page
+    # ---- drag and drop: what a file is for depends on its kind and on the visible page
+    @staticmethod
+    def _dropped(e) -> list:
+        """The files and folders of this computer that are being dragged (a link from a browser is not one)."""
+        return [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile() and Path(u.toLocalFile()).exists()]
+
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls():
+        if self._dropped(e) and not self.update_page.busy:
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        urls = e.mimeData().urls()
-        if not urls:
+        paths = self._dropped(e)
+        if paths and not self.update_page.busy:
+            self.drop_files(paths)
+
+    def drop_files(self, paths):
+        page, first = self.stack.currentWidget(), paths[0]
+        kind = first.suffix.lower()
+        songs = [p for p in paths if p.suffix.lower() in TAB_FILES]
+        if songs:                                             # a song belongs to one page only, whichever is open
+            self.show_page(TABS_PAGE)
+            self.made[TABS_PAGE].add_files(songs)
             return
-        p = urls[0].toLocalFile()
-        if self.update_page.busy:
-            return
-        page = self.stack.currentWidget()
-        if page is self.update_page:                          # a .bin here is the official file or the one to install
-            if p.lower().endswith(".bin"):
-                if Path(p).stat().st_size == self.profile.size and self.valeton_parts is None:
-                    self.set_valeton(p)
-                else:
-                    page.set_package(p)
-        elif p.lower().endswith(".bin"):
-            self.set_valeton(p)
+        if page is self.editor_page:
+            if not page.drop_file(first):
+                self._not_here(first, tr("The Editor takes presets (.ogpreset, .prst), NAM captures (.nam) and cabinet IRs (.wav)."))
+        elif kind == ".bin":
+            self._drop_bin(first)
+        elif page is self.update_page:
+            self._not_here(first, tr("Update pedal takes firmware files (.bin). To put back a backup, click Restore…"))
+        elif kind == ".prst" and page is self.og:
+            page.add_preset_files([str(p) for p in paths if p.suffix.lower() == ".prst"])
+        elif first.is_dir() or kind in IMAGE_EXT | VIDEO_EXT:
+            page.media.set_media(str(first))
         else:
-            page.media.set_media(p)
+            self._not_here(first, tr("This page takes presets (.prst), a GIF, video or image for the boot animation, and the official "
+                                     "firmware file (.bin)."))
+
+    def _not_here(self, path, text):
+        QMessageBox.information(self, tr("This file cannot be used here"), f"{path.name}\n\n{text}")
+
+    def _drop_bin(self, path):
+        """The official file and the ones made here have the same ending and the same size: look inside."""
+        try:
+            data = path.read_bytes()
+        except OSError as e:
+            QMessageBox.warning(self, tr("Could not read the file"), str(e))
+            return
+        if hashlib.sha256(data).hexdigest() == self.profile.sha256:
+            self.set_valeton(str(path))
+            return
+        try:
+            ours = bool(update_file.split_schema(update_file.section0_of(data))[1])
+        except (ValueError, KeyError, IndexError, TypeError, struct.error):          # not a firmware file at all
+            ours = False
+        if self.stack.currentWidget() is self.update_page and (ours or self.valeton_parts is not None):
+            self.update_page.set_package(path)
+        elif ours:
+            self._not_here(path, tr("This is a finished OpenGP100 firmware. Drop it on the Update pedal page to install it."))
+        else:
+            self.set_valeton(str(path))                       # explains itself when it is not the official file
 
     def closeEvent(self, e):
         if self.update_page.busy:                             # closing now would interrupt writing to the pedal
-            QMessageBox.warning(self, "The pedal is being updated", "Wait until the operation is finished before closing.")
+            QMessageBox.warning(self, tr("The pedal is being updated"), tr("Wait until the operation is finished before closing."))
+            e.ignore()
+            return
+        if not self._may_lose_edits():
             e.ignore()
             return
         self.settings.setValue("window/geometry", self.saveGeometry())
+        self.studio.close()
+        self.og.media.cancel()                                # nobody waits for these results any more
+        self.stock.media.cancel()
         super().closeEvent(e)
+
+    def _may_lose_edits(self) -> bool:
+        """Ask about preset changes that are not saved. "Save" closes the window later, once the pedal has said that it saved them."""
+        page = self.editor_page
+        if not page.unsaved():
+            return True
+        box = QMessageBox(QMessageBox.Question, tr("Unsaved changes"),
+                          tr("Preset {slot} has changes that are not saved on the pedal. They are lost when you change "
+                             "the preset or switch the pedal off.", slot=page.slot_badge.text()),
+                          QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, self)
+        box.button(QMessageBox.Discard).setText(tr("Close without saving"))
+        answer = box.exec()
+        if answer == QMessageBox.Save:
+            page.save_and(self.close)
+        return answer == QMessageBox.Discard
 
 
 def run(argv=None):
@@ -273,12 +515,37 @@ def run(argv=None):
     argv = list(argv or sys.argv)
     selftest = "--selftest" in argv
     _ARGV = [a for a in argv if a != "--selftest"]        # Qt keeps pointers into argv: it must outlive the app
+    QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)     # the Tabs page's web engine needs it before the application exists
+    tab_view.prepare()
+    scaled = not selftest and scale.before()
     app = QApplication(_ARGV)
-    theme.apply(app, Path(tempfile.mkdtemp(prefix="gp100mods-theme-")))
+    collect_garbage_here(app)
+    if scaled:
+        scale.after(app)
+    translator = QTranslator(app)                      # Qt's own buttons: Cancel, Save, Yes
+    if language() != "en" and translator.load(f"qtbase_{language()}", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+        app.installTranslator(translator)
+    reporter = ErrorReporter()
+    if not selftest:                                   # the self-test has nobody to click a message away: it must just fail
+        reporter.install()
+    pictures = tempfile.TemporaryDirectory(prefix="gp100mods-theme-")      # the style's small icons, needed until the app ends
+    theme.apply(app, Path(pictures.name), app_settings().value("theme", theme.DEFAULT_THEME, str))
     app.setDesktopFileName("GP100FirmwareBuilder")   # Wayland matches the icon through the .desktop file of this name
     app.setWindowIcon(app_icon())                      # every window and dialog inherits it
+    splash = None
+    if not selftest:
+        splash = StartPicture()
+        splash.show()
+        app.processEvents()
+    news = not selftest and news_waiting(app_settings())         # asked before the window writes its own settings
     w = MainWindow()
+    if not selftest:
+        w.prepare(splash.say)
     w.show()
+    if splash:
+        splash.finish(w)
+    if news:
+        QTimer.singleShot(500, w.show_whats_new)
     if selftest:                                       # used by the packaging CI: window builds, encoder imports, exit 0
         import imageio_ffmpeg
         imageio_ffmpeg.get_ffmpeg_exe()
@@ -302,6 +569,8 @@ def run(argv=None):
     w.deleteLater()
     app.processEvents()
     del w
+    reporter.remove()
+    pictures.cleanup()
     return code
 
 

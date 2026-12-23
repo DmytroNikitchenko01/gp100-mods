@@ -4,13 +4,13 @@
 #include "vintage_wah.h"
 
 bool gp100_fixed_wah_reset(gp100_vintage_wah_t *wah,
-                                uint8_t range,
+                                float range,
                                 uint8_t resonance,
                                 uint8_t output_level,
                                 float input_omega);
 
 bool gp100_fixed_wah_process(gp100_vintage_wah_t *wah,
-                                  uint8_t range,
+                                  float range,
                                   uint8_t resonance,
                                   uint8_t output_level,
                                   float resonance_blend,

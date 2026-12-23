@@ -53,13 +53,20 @@ Press **EDIT** in the Looper or Drum screen for the **LOOP + DRUMS** menu: tempo
 
 ## Tuner
 
-The tuner shows the note, the direction to turn and a needle. Choose from 12 tunings (including Drop D, DADGAD, 7-string and bass); the footswitches pick the string.
+The tuner shows the note, the direction to turn and a needle. Choose from 12 tunings (including Drop D, DADGAD, 7-string and bass); the footswitches pick the string. It listens to the guitar before the input level, so no setting changes what it shows.
 Press **EDIT** for tuning, string, output and reference pitch. The tuning is remembered.
+
+The **Tuner** button in the app's Editor opens the pedal's tuner and shows it on the computer, with the same settings. Closing the window
+ends the tuner; leaving the tuner on the pedal closes the window.
 
 ## Presets and outputs (GLOBAL)
 
 * **Presets:** press PARA on a preset to pick it up, turn to move it, press again to drop it. EXIT cancels.
-* **I/O:** input gain and cabinet bypass per side; on page 2, what each output plays (FX + drums, chain, or drums).
+* **I/O:** input gain and cabinet bypass per side; on page 2, what each output plays (FX + drums, chain, or drums) and the **Balance**: the side that should be louder and by how much (up to 20 dB, in steps of 0.5). It turns the other side down, on the headphones and on both output jacks; USB recordings stay as they are.
+* **Headphones and jacks:** hold **EXIT** in Play to switch between two sets of output settings, **JACKS** and **PHONES** (also in GLOBAL > I/O, page 3). Each has its own volume, Balance, Global EQ, cabinet bypass and choice of what each side plays.
+  The first switch copies the jacks' settings, with the cabinets on; what you change after that belongs to the phones. While they are active, the volume in Play reads **Phones**. Both sets are saved, and so is the active one.
+  The app's **Editor** shows the active set on its **Output** button; its window switches between the two and changes everything in them.
+  The pedal has one converter for all outputs: a set changes what you hear on the headphones *and* on the jacks. They cannot sound different at the same moment.
 * **Output Limiter:** on/off, threshold and ceiling.
 * **Global BPM:** one BPM for every patch (knob, tap tempo and the Editor change it). Play, Drums and the Looper show **G BPM** while it is on, and the drums follow it. Off gives each patch its own BPM back. On by default after a new install or factory reset (the app's Global BPM option can change that); an updated pedal keeps its setting.
 

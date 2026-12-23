@@ -1,6 +1,7 @@
 #include "protocol/usb/usb_descriptors.h"
 #include "protocol/usb/usb_device_state.h"
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,10 +64,28 @@ static int test_configuration_shape(void)
             uint8_t endpoint = view.bytes[position + 2u];
 
             ++endpoint_descriptors;
+            if ((endpoint & 0x80u) != 0u && (view.bytes[position + 3u] & 3u) == 1u && (endpoint & 0x0fu) < 6u) {
+                return 7;                                       /* ERR050101: a number other devices do not use */
+            }
+            if (current_interface != 3u && (endpoint & 0x80u) == 0u && view.bytes[position + 3u] != 0x05u) {
+                return 5;                                       /* asynchronous playback */
+            }
+            if (endpoint == GP100_USB_AUDIO_CAPTURE_ENDPOINT && view.bytes[position + 3u] != 0x05u) {
+                return 6;                                       /* asynchronous recording */
+            }
             if (endpoint == GP100_USB_AUDIO_CAPTURE_ENDPOINT) {
                 endpoint_mask |= 1u;
             } else if (endpoint == GP100_USB_AUDIO_PLAYBACK_ENDPOINT) {
                 endpoint_mask |= 2u;
+            } else if (endpoint == GP100_USB_AUDIO_FEEDBACK_ENDPOINT) {
+                /* Isochronous feedback, 4 bytes, in the playback interface, right after its data endpoint. */
+                if (current_interface != 2u || view.bytes[position + 3u] != 0x11u ||
+                    view.bytes[position + 4u] != 4u || view.bytes[position + 5u] != 0u ||
+                    view.bytes[position - 8u] != 8u || view.bytes[position - 7u] != 0x25u ||
+                    (endpoint & 0x0fu) != GP100_USB_AUDIO_PLAYBACK_ENDPOINT) {
+                    return 4;
+                }
+                endpoint_mask |= 16u;
             } else if (endpoint == GP100_USB_MIDI_IN_ENDPOINT) {
                 endpoint_mask |= 4u;
             } else if (endpoint == GP100_USB_MIDI_OUT_ENDPOINT) {
@@ -94,7 +113,7 @@ static int test_configuration_shape(void)
     }
 
     return position == view.length && interface_descriptors == 8u &&
-                   endpoint_descriptors == 6u && endpoint_mask == 15u &&
+                   endpoint_descriptors == 8u && endpoint_mask == 31u &&
                    audio_capture_formats == 2u &&
                    audio_playback_formats == 2u
                ? 0
@@ -267,6 +286,37 @@ static int decode_factory_scatter(FILE *artifact, uint8_t *output)
     return 0;
 }
 
+/* Everything but the audio clock is the factory's: without the feedback endpoint, and with the factory's length, endpoint
+ * numbers and synchronisation types put back, the bytes are the same. */
+static bool factory_configuration_but_for_the_clock(gp100_usb_descriptor_view_t ours, const uint8_t *factory, size_t limit)
+{
+    uint8_t bytes[GP100_USB_CONFIGURATION_DESCRIPTOR_BYTES];
+    size_t length = 0u;
+
+    for (size_t position = 0u; position < ours.length; position += ours.bytes[position]) {
+        const uint8_t *descriptor = ours.bytes + position;
+        uint8_t *copy = bytes + length;
+
+        if (descriptor[1] == 5u && descriptor[2] == GP100_USB_AUDIO_FEEDBACK_ENDPOINT) {
+            continue;
+        }
+        memcpy(copy, descriptor, descriptor[0]);
+        length += descriptor[0];
+        if (descriptor[1] == 4u && descriptor[2] == GP100_USB_INTERFACE_PLAYBACK && descriptor[3] != 0u) {
+            copy[4] = 1u;
+        } else if (descriptor[1] == 5u && descriptor[2] == GP100_USB_AUDIO_PLAYBACK_ENDPOINT) {
+            copy[2] = 0x02u;
+            copy[3] = 0x09u;
+        } else if (descriptor[1] == 5u && descriptor[2] == GP100_USB_AUDIO_CAPTURE_ENDPOINT) {
+            copy[2] = 0x82u;
+            copy[3] = 0x0du;
+        }
+    }
+    bytes[2] = (uint8_t)length;
+    bytes[3] = (uint8_t)(length >> 8u);
+    return length <= limit && memcmp(bytes, factory, length) == 0;
+}
+
 static int test_against_artifact(const char *artifact_path)
 {
     uint8_t initialized[FACTORY_INIT_BYTES];
@@ -291,10 +341,9 @@ static int test_against_artifact(const char *artifact_path)
             initialized + FACTORY_DEVICE_OFFSET,
             device.bytes,
             device.length) != 0 ||
-        memcmp(
-            initialized + FACTORY_CONFIGURATION_OFFSET,
-            configuration.bytes,
-            configuration.length) != 0) {
+        !factory_configuration_but_for_the_clock(
+            configuration, initialized + FACTORY_CONFIGURATION_OFFSET,
+            FACTORY_INIT_BYTES - FACTORY_CONFIGURATION_OFFSET)) {
         return 20;
     }
     if (clock_rate_range.length != FACTORY_CLOCK_RATE_RANGE_BYTES ||
