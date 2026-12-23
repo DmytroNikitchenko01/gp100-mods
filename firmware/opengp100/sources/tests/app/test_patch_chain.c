@@ -105,9 +105,12 @@ static void test_front_panel(void)
     assert(runtime->chain.count == 2u);
     assert(gp100_patch_block_at(&runtime->preset, 0u, &first));
     assert(gp100_patch_block_at(&runtime->preset, 1u, &second));
-    assert(first.id != second.id && first.family == second.family);
-    assert(first.algorithm == 0u && first.footswitches == 1u);
-    assert(second.algorithm == 1u && second.footswitches == 0u);
+    gp100_picker_effect_t listed;
+    assert(first.id != second.id);
+    assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 0u, &listed));
+    assert(first.family == listed.family && first.algorithm == listed.algorithm && first.footswitches == 1u);
+    assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 1u, &listed));
+    assert(second.family == listed.family && second.algorithm == listed.algorithm && second.footswitches == 0u);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT);
     knob(&fixture, GP100_ENCODER_QUICK_3, false);
     assert(runtime->chain.slot_at_position[0] == second.id);
@@ -367,12 +370,12 @@ static void test_picker_cross_family_replace(void)
     assert(gp100_effect_picker_at(fixture.runtime.ui.patch_editor.group,
                                   fixture.runtime.ui.patch_editor.choice, &selected));
     assert(selected.family == GP100_EFFECT_NOISE_REDUCTION && selected.algorithm == 1u);
-    for (size_t i = 0u; i < 3u; ++i) {
+    for (size_t i = 0u; i < 2u; ++i) {
         knob(&fixture, GP100_ENCODER_PARA, false);
     }
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(gp100_patch_block_at(&fixture.runtime.preset, 0u, &block));
-    assert(block.id == original_id && block.family == GP100_EFFECT_PRE_FX && block.algorithm == 0u);
+    assert(block.id == original_id && block.family == GP100_EFFECT_PRE_FX && block.algorithm == 1u);
 }
 
 /* PARA and Quick 2 wrap inside the group; only Quick 1 changes the group. */
@@ -1217,7 +1220,7 @@ static void test_long_chain_damaged(void)
     }
 }
 
-static void start_runtime(patch_fixture_t *fixture, size_t effects, bool live_preview)
+static void start_with(patch_fixture_t *fixture, gp100_picker_effect_t effect, size_t effects, bool live_preview)
 {
     static int32_t looper_storage[128];
     gp100_settings_record_t settings;
@@ -1225,12 +1228,20 @@ static void start_runtime(patch_fixture_t *fixture, size_t effects, bool live_pr
     empty_patch(&fixture->slots[0]);
     empty_patch(&fixture->slots[1]);
     for (size_t i = 0u; i < effects; ++i) {
-        assert(gp100_patch_insert(&fixture->slots[0], i, GP100_EFFECT_PRE_FX, 0u) == GP100_PATCH_OK);
+        assert(gp100_patch_insert(&fixture->slots[0], i, effect.family, effect.algorithm) == GP100_PATCH_OK);
     }
     assert(gp100_make_development_settings(&settings));
     assert(gp100_firmware_runtime_init(&fixture->runtime, 0u, &fixture->slots[0], &settings,
                                        looper_storage, 128u, 0u, 239u));
     fixture->runtime.ui.patch_editor.live_preview = live_preview;
+}
+
+/* A preset of the first effect in the picker's list. */
+static void start_runtime(patch_fixture_t *fixture, size_t effects, bool live_preview)
+{
+    gp100_picker_effect_t first;
+    assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 0u, &first));
+    start_with(fixture, first, effects, live_preview);
 }
 
 static void tick(patch_fixture_t *fixture)
@@ -1253,6 +1264,8 @@ static void test_live_preview(void)
     const gp100_preset_record_t original = runtime->preset;
     assert(gp100_patch_block_at(&runtime->preset, 0u, &block));
     const uint8_t id = block.id;
+    gp100_picker_effect_t next;
+    assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 1u, &next));
 
     /* Changing: turning only moves the highlight; the effect loads when the debounce tick arrives. */
     button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
@@ -1264,7 +1277,7 @@ static void test_live_preview(void)
     assert(memcmp(&runtime->preset, &original, sizeof(original)) == 0);
     tick(&fixture);
     assert(!runtime->ui.patch_editor.preview_pending && runtime->ui.patch_editor.preview_applied);
-    assert(runtime->effects.slots[id].algorithm_index == 1u && runtime->preset_modified);
+    assert(runtime->effects.slots[id].algorithm_index == next.algorithm && runtime->preset_modified);
     knob(&fixture, GP100_ENCODER_PARA, true);
     tick(&fixture);
     gp100_picker_effect_t third;
@@ -1284,9 +1297,9 @@ static void test_live_preview(void)
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->ui.patch_editor.picker == GP100_PATCH_PICK_NONE);
     assert(gp100_patch_block_at(&runtime->preset, 0u, &block));
-    assert(block.id == id && block.algorithm == 1u && runtime->preset_modified);
+    assert(block.id == id && block.algorithm == next.algorithm && runtime->preset_modified);
     tick(&fixture);   /* a late tick is harmless */
-    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == 1u);
+    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == next.algorithm);
 
     /* Adding previews an inserted effect and removes it again on EXIT. */
     const gp100_preset_record_t before_add = runtime->preset;
@@ -1323,7 +1336,7 @@ static void test_live_preview(void)
     knob(&fixture, GP100_ENCODER_PARA, true);
     button(&fixture, GP100_BUTTON_SAVE, GP100_BUTTON_RELEASE);
     assert(runtime->ui.mode == GP100_UI_MODE_SAVE && runtime->preset_modified);
-    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == 1u);
+    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == next.algorithm);
     button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
     hold_para_for_chain(&fixture);
     knob(&fixture, GP100_ENCODER_PARA, true);
@@ -1341,7 +1354,7 @@ static void test_live_preview(void)
     tick(&fixture);
     assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == 0u);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
-    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == 1u);
+    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == next.algorithm);
 
     /* An expression pedal event does not disturb an open picker. */
     start_runtime(&fixture, 1u, true);
@@ -1687,7 +1700,7 @@ static void test_knob_columns(void)
     gp100_display_canvas_t canvas;
     gp100_edit_screen_theme_t theme;
     const gp100_bitmap_font_t *font = gp100_development_font_5x7();
-    start_runtime(&fixture, 3u, true);
+    start_with(&fixture, (gp100_picker_effect_t){GP100_EFFECT_PRE_FX, 0u}, 3u, true);       /* it has three knobs */
     assert(gp100_display_canvas_init(&canvas, pixels, GP100_UI_LOGICAL_WIDTH, GP100_UI_LOGICAL_HEIGHT,
                                      GP100_UI_LOGICAL_WIDTH));
     assert(gp100_edit_screen_default_theme(&theme, NULL, font, font));

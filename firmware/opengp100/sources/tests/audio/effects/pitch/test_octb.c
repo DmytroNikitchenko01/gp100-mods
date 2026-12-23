@@ -118,7 +118,7 @@ int main(void)
                                                           UINT32_C(0x4f470002));
     assert(saved_model == GP100_PRE_FX_OCTB);
     assert(strcmp(gp100_effect_algorithm_name(GP100_EFFECT_PRE_FX, (size_t)saved_model),
-                  "OCTB") == 0);
+                  "Analog Octaver") == 0);
     check_note(1428u, 0u); /* Bass low B, 30.9 Hz. */
     check_note(1070u, 0u); /* Bass low E, 41.2 Hz. */
     check_note(400u, 1u);  /* A2, 110.3 Hz. */

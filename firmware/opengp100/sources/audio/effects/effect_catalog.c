@@ -5,10 +5,15 @@
 #include "audio/effects/nam/nam.h"
 #include "gp100_effect_profile.h"
 
+typedef struct algorithm_name {
+    const char *name;       /* what it models: up to 23 characters fit the edit screen */
+    const char *short_name; /* under its picture in the chain: up to 5 characters */
+} algorithm_name_t;
+
 typedef struct family_descriptor {
     const char *name;
     const uint32_t *algorithm_ids;
-    const char *const *algorithm_names;
+    const algorithm_name_t *algorithm_names;
     const uint8_t *parameter_counts;
     size_t algorithm_count;
 } family_descriptor_t;
@@ -152,70 +157,214 @@ static const uint32_t reverb_algorithms[] = {
     UINT32_C(0x0c000005), UINT32_C(0x0c000009)
 };
 
-static const char *const pre_fx_names[] = {
-    "COMP", "COMP4", "Boost", "14 Boost", "AC Sim", "T-Wah", "A-WAH",
-    "V-Wah", "C-Wah", "OCTA", "Pitch", "P-Bend", "Hammy", "Saturate",
-    "Step Filter", "Ring Mod", [GP100_PRE_FX_LIMITTER] = "Limitter",
-    [GP100_PRE_FX_OCTB] = "OCTB", [GP100_PRE_FX_BALLS] = "Balls",
-    [GP100_PRE_FX_ENVELOPE] = "Envelope",
-    [GP100_PRE_FX_STUDIO_COMP] = "Studio Comp",
-    [GP100_PRE_FX_NAM] = "NAM",
-    [GP100_PRE_FX_C_WAH2] = "C-Wah2"
+/* The names of the real devices that Valeton's manual (or, for the extras, their author) gives as the model, else what the
+ * effect does. The factory's (or the author's) own name follows as a comment; tools/build_effect_profile.py reads it too.
+ * The order is that of the algorithm ids. */
+static const algorithm_name_t pre_fx_names[] = {
+    {"Ross Compressor", "Ross"}, /* COMP */
+    {"Keeley C4 Compressor", "C4"}, /* COMP4 */
+    {"Xotic EP Booster", "EPBst"}, /* Boost */
+    {"Fortin Grind", "Grind"}, /* 14 Boost */
+    {"Acoustic Sim", "AcSim"}, /* AC Sim */
+    {"Touch Wah", "T-Wah"}, /* T-Wah */
+    {"Auto Wah", "A-Wah"}, /* A-WAH */
+    {"Vox V846 Wah", "V846"}, /* V-Wah */
+    {"Dunlop Cry Baby", "CryBb"}, /* C-Wah */
+    {"Poly Octaver", "OCTA"}, /* OCTA */
+    {"Pitch Shifter", "Pitch"}, /* Pitch */
+    {"Pitch Bend", "P-Bnd"}, /* P-Bend */
+    {"DigiTech Whammy", "Whamy"}, /* Hammy */
+    {"Tape Saturation", "TapeS"}, /* Saturate */
+    {"Step Filter", "StepF"},
+    {"Ring Mod", "RingM"},
+    [GP100_PRE_FX_LIMITTER] = {"Limiter", "Limit"}, /* Limitter */
+    [GP100_PRE_FX_OCTB] = {"Analog Octaver", "OCTB"}, /* OCTB */
+    [GP100_PRE_FX_BALLS] = {"EHX Bassballs", "Balls"}, /* Balls */
+    [GP100_PRE_FX_ENVELOPE] = {"MXR M82 Envelope", "M82"}, /* Envelope */
+    [GP100_PRE_FX_STUDIO_COMP] = {"Studio Comp", "StudC"},
+    [GP100_PRE_FX_NAM] = {"NAM", "NAM"},
+    [GP100_PRE_FX_C_WAH2] = {"Vocal Wah", "VoWah"} /* C-Wah2 */
 };
 
-static const char *const distortion_names[] = {
-    "Penesas", "Scream OD", "Tube Clipper", "TaiChi OD", "Plustortion",
-    "Chief", "Green OD", "Yellow OD", "Super OD", "Blues OD", "Lazaro",
-    "Red Haze", "Darktale", "Flex OD", "SM Dist", "La Charger",
-    "Bass Dist", "Boost", "14 Boost", [GP100_DISTORTION_MUFF] = "Muff"
+static const algorithm_name_t distortion_names[] = {
+    {"Klon Centaur", "Klon"}, /* Penesas */
+    {"Tube Screamer", "TScrm"}, /* Scream OD */
+    {"Butler Tube Driver", "TubeD"}, /* Tube Clipper */
+    {"Hermida Zendrive", "Zen"}, /* TaiChi OD */
+    {"MXR Distortion+", "Dist+"}, /* Plustortion */
+    {"Marshall Guv'nor", "Guvnr"}, /* Chief */
+    {"Ibanez TS-808", "TS808"}, /* Green OD */
+    {"Boss OD-1", "OD-1"}, /* Yellow OD */
+    {"Boss SD-1", "SD-1"}, /* Super OD */
+    {"Boss BD-2", "BD-2"}, /* Blues OD */
+    {"EHX Big Muff Pi", "BMuff"}, /* Lazaro */
+    {"Arbiter Fuzz Face", "FuzzF"}, /* Red Haze */
+    {"ProCo RAT", "RAT"}, /* Darktale */
+    {"Flex OD", "Flex"},
+    {"Boss DS-1", "DS-1"}, /* SM Dist */
+    {"MI Audio Crunch Box", "CrBox"}, /* La Charger */
+    {"Boss ODB-3", "ODB-3"}, /* Bass Dist */
+    {"Xotic EP Booster", "EPBst"}, /* Boost */
+    {"Fortin Grind", "Grind"}, /* 14 Boost */
+    [GP100_DISTORTION_MUFF] = {"EHX Big Muff '74", "Muf74"} /* Muff */
 };
 
-static const char *const amplifier_names[] = {
-    "Tweedy", "Bellman 59N", "Dark Twin", "L-Star CL", "Foxy 30N",
-    "BogSV CL", "J-120 CL", "Match CL", "Z38 CL", "Knights CL",
-    "Bad-KT CL", "UK 45", "UK 50JP", "UK 800", "Flagman", "Z38 OD",
-    "BogSV OD", "Bellman 59B", "Foxy 30TB", "SUPDual OD", "Match OD",
-    "Solo100 OD", "L-Star OD", "Bad-KT OD", "Mess2C+ 1", "Mess2C+ 2",
-    "Knights OD", "Dizz VH", "Eagle 120", "EV 51", "Solo100 LD",
-    "Mess4 LD", "Mess DualV", "Power LD", "Flagman+", "Juice R100",
-    "Mess DualM", "Bog BlueV", "Bog RedM", "UK 900", "Classic Bass",
-    "Bass Pre", "Mini Bass", "Foxy Bass", "Mess Bass", "AC Pre",
-    NULL, NULL, NULL, NULL, NULL
+static const algorithm_name_t amplifier_names[] = {
+    {"Fender Tweed Deluxe", "TwdDx"}, /* Tweedy */
+    {"Fender '59 Bassman N", "BmanN"}, /* Bellman 59N */
+    {"Fender '65 Twin Reverb", "Twin"}, /* Dark Twin */
+    {"Mesa Lone Star CL", "LonCL"}, /* L-Star CL */
+    {"Vox AC30 Normal", "AC30N"}, /* Foxy 30N */
+    {"Bogner Shiva CL", "ShvCL"}, /* BogSV CL */
+    {"Roland JC-120", "JC120"}, /* J-120 CL */
+    {"Matchless Chieftain CL", "ChfCL"}, /* Match CL */
+    {"Dr. Z Maz 38 CL", "MazCL"}, /* Z38 CL */
+    {"Grindrod Pendragon CL", "PenCL"}, /* Knights CL */
+    {"Bad Cat Hot Cat CL", "CatCL"}, /* Bad-KT CL */
+    {"Marshall JTM45", "JTM45"}, /* UK 45 */
+    {"Marshall JMP50 Jumped", "JMP50"}, /* UK 50JP */
+    {"Marshall JCM800", "M-800"}, /* UK 800 */
+    {"Friedman BE-100", "BE100"}, /* Flagman */
+    {"Dr. Z Maz 38 OD", "MazOD"}, /* Z38 OD */
+    {"Bogner Shiva OD", "ShvOD"}, /* BogSV OD */
+    {"Fender '59 Bassman B", "BmanB"}, /* Bellman 59B */
+    {"Vox AC30 Top Boost", "AC30T"}, /* Foxy 30TB */
+    {"Supro Dual-Tone", "Supro"}, /* SUPDual OD */
+    {"Matchless Chieftain OD", "ChfOD"}, /* Match OD */
+    {"Soldano SLO-100 Crunch", "SLO-C"}, /* Solo100 OD */
+    {"Mesa Lone Star OD", "LonOD"}, /* L-Star OD */
+    {"Bad Cat Hot Cat OD", "CatOD"}, /* Bad-KT OD */
+    {"Mesa Mark IIC+ 1", "IIC+1"}, /* Mess2C+ 1 */
+    {"Mesa Mark IIC+ 2", "IIC+2"}, /* Mess2C+ 2 */
+    {"Grindrod Pendragon OD", "PenOD"}, /* Knights OD */
+    {"Diezel VH4", "VH4"}, /* Dizz VH */
+    {"ENGL Savage 120", "Savge"}, /* Eagle 120 */
+    {"Peavey 5150", "5150"}, /* EV 51 */
+    {"Soldano SLO-100 Lead", "SLO-L"}, /* Solo100 LD */
+    {"Mesa Mark IV Lead", "MkIV"}, /* Mess4 LD */
+    {"Mesa Dual Rectifier V", "RectV"}, /* Mess DualV */
+    {"ENGL Powerball II", "PBall"}, /* Power LD */
+    {"Friedman BE-100+", "BE+"}, /* Flagman+ */
+    {"Orange Rockerverb 100", "RV100"}, /* Juice R100 */
+    {"Mesa Dual Rectifier M", "RectM"}, /* Mess DualM */
+    {"Bogner Ecstasy Blue", "XTC-B"}, /* Bog BlueV */
+    {"Bogner Ecstasy Red", "XTC-R"}, /* Bog RedM */
+    {"Marshall JCM900", "M-900"}, /* UK 900 */
+    {"Ampeg SVT", "SVT"}, /* Classic Bass */
+    {"Alembic F-2B", "F-2B"}, /* Bass Pre */
+    {"Ampeg B-15", "B-15"}, /* Mini Bass */
+    {"Vox AC-100 Bass", "AC100"}, /* Foxy Bass */
+    {"Mesa Bass 400", "Ms400"}, /* Mess Bass */
+    {"AER Colourizer 2", "AER"}, /* AC Pre */
+    {NULL, NULL}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL}
 };
 
-static const char *const noise_reduction_names[] = {"Gate 1", "Gate 2"};
-
-static const char *const cabinet_names[] = {
-    "TWD 2x12", "DarkTW 2x12", "L-Star 2x12", "2Rick 2x12", "J-120 2x12",
-    "UK-GN 2x12", "Free 2x12", "UK-75 4x12", "UK-GN 4x12", "UK-LD 4x12",
-    "UK-DK 4x12", "UK-MD 4x12", "Pogner 4x12", "Dizz 4x12", "Eagle 4x12",
-    "EV51 4x12", "Solo 4x12", "US 4x12", "Mess-D 4x12", "U-ban 4x12",
-    "Juice 4x12", "H-Way 4x12", "BogSV 1x12", "Dark 1x12", "Regular 1x12",
-    "Bad-KT 1x12", "Foxy 1x12", "Studio 1x12", "SUP 1x6", "TWD 1x8",
-    "TWD-P 1x10", "Bellman 4x10", "MessBass 2x10", "Max 4x10", "Ameg 4x10",
-    "Ameg 8x10", "D", "OM", "Jumbo", "GA",
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+static const algorithm_name_t noise_reduction_names[] = {
+    {"ISP Decimator", "Decim"}, /* Gate 1 */
+    {"Noise Gate", "Gate"} /* Gate 2 */
 };
 
-static const char *const equalizer_names[] = {"EQ 1", "EQ 2", "Mess EQ"};
-
-static const char *const modulation_names[] = {
-    "A-Chorus", "G-Chorus", "B-Chorus", "Detune", "Flanger", "Vibrato",
-    "Phaser", "Vibe", "Opto Trem", "Sine Trem", "Triangle Trem", "Bias Trem",
-    "Rotary",
-    "User FX 1", "User FX 2", "User FX 3", "User FX 4", "User FX 5", "User FX 6", "User FX 7", "User FX 8",
-    "User FX 9", "User FX 10", "User FX 11", "User FX 12", "User FX 13", "User FX 14", "User FX 15", "User FX 16"
+static const algorithm_name_t cabinet_names[] = {
+    {"Fender Custom 2x12", "Fen12"}, /* TWD 2x12 */
+    {"Fender '65 Twin 2x12", "Twn12"}, /* DarkTW 2x12 */
+    {"Mesa Lone Star 2x12", "Lon12"}, /* L-Star 2x12 */
+    {"Two-Rock 2x12", "2Rk12"}, /* 2Rick 2x12 */
+    {"Roland JC-120 2x12", "JC-12"}, /* J-120 2x12 */
+    {"Marshall 2550 2x12", "M2550"}, /* UK-GN 2x12 */
+    {"Fryette Deliver. 2x12", "Fry12"}, /* Free 2x12 */
+    {"Marshall G12T-75 4x12", "G1275"}, /* UK-75 4x12 */
+    {"Marshall Greenback 4x12", "Green"}, /* UK-GN 4x12 */
+    {"Marshall 1960AV 4x12", "1960V"}, /* UK-LD 4x12 */
+    {"Marshall '68 4x12", "Msh68"}, /* UK-DK 4x12 */
+    {"Marshall Custom 4x12", "MshCu"}, /* UK-MD 4x12 */
+    {"Bogner Uber Open 4x12", "UberO"}, /* Pogner 4x12 */
+    {"Diezel 4x12", "Dzl12"}, /* Dizz 4x12 */
+    {"ENGL 4x12", "Eng12"}, /* Eagle 4x12 */
+    {"Peavey 6505 4x12", "6505"}, /* EV51 4x12 */
+    {"Soldano 4x12", "Sol12"}, /* Solo 4x12 */
+    {"Mesa Road King 4x12", "RdKng"}, /* US 4x12 */
+    {"Mesa Rectifier 4x12", "Rec12"}, /* Mess-D 4x12 */
+    {"Bogner Uber Closed 4x12", "UberC"}, /* U-ban 4x12 */
+    {"Orange PPC412 4x12", "PPC12"}, /* Juice 4x12 */
+    {"Hiwatt SE4123 4x12", "Hiwat"}, /* H-Way 4x12 */
+    {"Bogner Shiva 1x12", "Shv12"}, /* BogSV 1x12 */
+    {"Fender Vibrolux 1x12", "Vibro"}, /* Dark 1x12 */
+    {"Morgan AC-20 1x12", "Morgn"}, /* Regular 1x12 */
+    {"Bad Cat Hot Cat 1x12", "Cat12"}, /* Bad-KT 1x12 */
+    {"Vox AC15 1x12", "AC15"}, /* Foxy 1x12 */
+    {"Mesa '80s 1x12", "Mes12"}, /* Studio 1x12 */
+    {"Supro 1x6", "Supr6"}, /* SUP 1x6 */
+    {"Fender Champ 1x8", "Champ"}, /* TWD 1x8 */
+    {"Fender Princeton 1x10", "Princ"}, /* TWD-P 1x10 */
+    {"Fender '59 Bassman 4x10", "Bmn10"}, /* Bellman 4x10 */
+    {"Mesa Bass 2x10", "MsB10"}, /* MessBass 2x10 */
+    {"SWR Workingman's 4x10", "SWR10"}, /* Max 4x10 */
+    {"Ampeg SVT-410HE 4x10", "SVT-4"}, /* Ameg 4x10 */
+    {"Ampeg SVT-810E 8x10", "SVT-8"}, /* Ameg 8x10 */
+    {"Acoustic Dreadnought", "Dread"}, /* D */
+    {"Acoustic OM", "OM"}, /* OM */
+    {"Acoustic Jumbo", "Jumbo"}, /* Jumbo */
+    {"Acoustic GA", "GA"}, /* GA */
+    {NULL, NULL}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL},
+    {NULL, NULL}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL},
+    {NULL, NULL}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL},
+    {NULL, NULL}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL}
 };
 
-static const char *const delay_names[] = {
-    "Sweet", "P-Echo", "M-Echo", "T-Echo", "999 Echo", "Rev Echo",
-    "Slapbk", "Vin-Rack", "Swp Echo", "Ping Pong", "M-Echo2", "Dual Echo", "Psyche"
+static const algorithm_name_t equalizer_names[] = {
+    {"Guitar EQ 1", "EQ 1"}, /* EQ 1 */
+    {"Guitar EQ 2", "EQ 2"}, /* EQ 2 */
+    {"Mesa 5-Band EQ", "MesEQ"} /* Mess EQ */
 };
 
-static const char *const reverb_names[] = {
-    "Room", "Hall", "Church", "Plate", "Spring", "N-Star", "Deep Sea",
-    "Mod Verb", "Clear Sky", "Shimmer"
+static const algorithm_name_t modulation_names[] = {
+    {"Arion SCH-1 Chorus", "SCH-1"}, /* A-Chorus */
+    {"Boss CE-1 Chorus", "CE-1"}, /* G-Chorus */
+    {"Bass Chorus", "BasCh"}, /* B-Chorus */
+    {"Detune", "Detun"},
+    {"Flanger", "Flang"},
+    {"Boss VB-2 Vibrato", "VB-2"}, /* Vibrato */
+    {"MXR Phase 90", "Ph 90"}, /* Phaser */
+    {"Voodoo Lab Micro Vibe", "MVibe"}, /* Vibe */
+    {"Demeter Tremulator", "Tremu"}, /* Opto Trem */
+    {"Sine Trem", "SinTr"},
+    {"Triangle Trem", "TriTr"},
+    {"Bias Trem", "BiaTr"},
+    [GP100_MODULATION_ROTARY] = {"Rotary Speaker", "Rotar"}, /* Rotary */
+    /* the user effect slots: a stored effect shows its own name */
+    {"User FX 1", "FX 1"}, {"User FX 2", "FX 2"}, {"User FX 3", "FX 3"}, {"User FX 4", "FX 4"},
+    {"User FX 5", "FX 5"}, {"User FX 6", "FX 6"}, {"User FX 7", "FX 7"}, {"User FX 8", "FX 8"},
+    {"User FX 9", "FX 9"}, {"User FX 10", "FX 10"}, {"User FX 11", "FX 11"}, {"User FX 12", "FX 12"},
+    {"User FX 13", "FX 13"}, {"User FX 14", "FX 14"}, {"User FX 15", "FX 15"}, {"User FX 16", "FX 16"}
+};
+
+static const algorithm_name_t delay_names[] = {
+    {"Boss DM-2 Delay", "DM-2"}, /* Sweet */
+    {"Digital Delay", "Digit"}, /* P-Echo */
+    {"Solid-State Tape Echo", "SSTap"}, /* M-Echo */
+    {"Tube Tape Echo", "TbTap"}, /* T-Echo */
+    {"Maxon AD900 Delay", "AD900"}, /* 999 Echo */
+    {"Reverse Echo", "RevEc"}, /* Rev Echo */
+    {"Slapback Echo", "Slap"}, /* Slapbk */
+    {"80s Rack Delay", "Rack"}, /* Vin-Rack */
+    {"Sweep Echo", "Sweep"}, /* Swp Echo */
+    {"Ping Pong", "PPong"},
+    {"Multi-Tap Echo", "M-Tap"}, /* M-Echo2 */
+    {"Dual Echo", "Dual"},
+    [GP100_DELAY_PSYCHE] = {"Psyche", "Psych"}
+};
+
+static const algorithm_name_t reverb_names[] = {
+    {"Room", "Room"},
+    {"Hall", "Hall"},
+    {"Church", "Churc"},
+    {"Plate", "Plate"},
+    {"Spring", "Sprng"},
+    {"N-Star", "NStar"},
+    {"Deep Sea", "DpSea"},
+    {"Mod Verb", "ModVb"},
+    {"Clear Sky", "ClSky"},
+    {"Shimmer", "Shimr"}
 };
 #else
 #include "gp100_effect_catalog_profile.inc"
@@ -420,7 +569,22 @@ const char *gp100_effect_algorithm_name(
     if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &slot)) {
         return gp100_fx_slot_display_name(slot);
     }
-    return descriptor->algorithm_names[algorithm_index];
+    return descriptor->algorithm_names[algorithm_index].name;
+}
+
+const char *gp100_effect_algorithm_short_name(
+    gp100_effect_family_t family,
+    size_t algorithm_index)
+{
+    const family_descriptor_t *descriptor = family_descriptor(family);
+
+    if (descriptor == NULL || !gp100_effect_available(family, algorithm_index)) {
+        return NULL;
+    }
+    if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, NULL)) {
+        return NULL; /* the card shows the stored effect's own name */
+    }
+    return descriptor->algorithm_names[algorithm_index].short_name;
 }
 
 bool gp100_effect_algorithm_is_user_slot(
@@ -430,7 +594,7 @@ bool gp100_effect_algorithm_is_user_slot(
     const family_descriptor_t *descriptor = family_descriptor(family);
 
     return descriptor != NULL && gp100_effect_available(family, algorithm_index) &&
-           descriptor->algorithm_names[algorithm_index] == NULL;
+           descriptor->algorithm_names[algorithm_index].name == NULL;
 }
 
 int gp100_effect_algorithm_index(

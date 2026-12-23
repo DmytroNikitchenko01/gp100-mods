@@ -44,6 +44,11 @@ const char *gp100_effect_algorithm_name(
     gp100_effect_family_t family,
     size_t algorithm_index);
 
+/* Up to 5 characters, for the chain; NULL like the name. */
+const char *gp100_effect_algorithm_short_name(
+    gp100_effect_family_t family,
+    size_t algorithm_index);
+
 bool gp100_effect_algorithm_is_user_slot(
     gp100_effect_family_t family,
     size_t algorithm_index);

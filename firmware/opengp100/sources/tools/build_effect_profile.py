@@ -21,21 +21,22 @@ LEGACY_EFFECT_NAMES = {
 
 
 def catalog_entries(source, family):
-    names = re.search(rf"\b{family}_names\[\]\s*=\s*\{{([^}}]+)\}};", source)
+    """Yields (the names that select the model, its name and short name or None for a user slot, its id)."""
+    names = re.search(rf"\b{family}_names\[\]\s*=\s*\{{\n(.*?)\n\}};", source, re.DOTALL)
     algorithms = re.search(rf"\b{family}_algorithms\[\]\s*=\s*\{{([^}}]+)\}};", source)
     if names is None or algorithms is None:
         raise ValueError(f"catalog arrays missing for {family}")
-    labels = re.findall(r'"([^"\\]*)"|\b(NULL)\b', names[1])
+    labels = re.findall(r'\{(?:"([^"\\]*)", "([^"\\]*)"|NULL, NULL)\},?(?: /\* (.*?) \*/)?', names[1])
     ids = re.findall(r"UINT32_C\((0x[0-9a-fA-F]+)\)", algorithms[1])
     if len(labels) != len(ids) or not 0 < len(labels) <= 64:
         raise ValueError(f"unexpected catalog layout for {family}")
     user_slot = 0
-    for (label, is_user_slot), model_id in zip(labels, ids):
-        display_name = label if not is_user_slot else None
-        if is_user_slot:
+    for (name, short_name, factory_name), model_id in zip(labels, ids):
+        if name:
+            yield {name.casefold(), (factory_name or name).casefold()}, (name, short_name), model_id
+        else:
             user_slot += 1
-            label = f"{USER_FAMILIES[family]} User {user_slot:02d}"
-        yield label, display_name, model_id
+            yield {f"{USER_FAMILIES[family]} User {user_slot:02d}".casefold()}, None, model_id
 
 
 def write_if_changed(path, value):
@@ -53,7 +54,7 @@ def main():
     try:
         source = args.catalog.read_text()
         catalog = {family: list(catalog_entries(source, family)) for family in FAMILIES}
-        known = {name.casefold() for entries in catalog.values() for name, _, _ in entries}
+        known = {name for entries in catalog.values() for selectors, _, _ in entries for name in selectors}
         selected = {name.strip().casefold() for name in args.effects}
         selected = {LEGACY_EFFECT_NAMES.get(name, name) for name in selected}
         if selected - known:
@@ -61,17 +62,17 @@ def main():
         masks = {}
         metadata = ["/* Generated catalog entries for the selected models. */"]
         for family, entries in catalog.items():
-            masks[family] = sum(1 << i for i, (name, _, _) in enumerate(entries)
-                                if not args.reduced or name.casefold() in selected)
+            masks[family] = sum(1 << i for i, (selectors, _, _) in enumerate(entries)
+                                if not args.reduced or selectors & selected)
             enabled = [(i, label, model_id) for i, (_, label, model_id) in enumerate(entries)
                        if masks[family] & (1 << i)]
             metadata.append(f"static const uint32_t {family}_algorithms[{len(entries)}] = {{")
             metadata.extend([f"    [{i}] = UINT32_C({model_id})," for i, _, model_id in enabled]
                             or ["    0u"])
             metadata.append("};")
-            metadata.append(f"static const char *const {family}_names[{len(entries)}] = {{")
-            metadata.extend([f'    [{i}] = "{label}",' for i, label, _ in enabled if label is not None]
-                            or ["    NULL"])
+            metadata.append(f"static const algorithm_name_t {family}_names[{len(entries)}] = {{")
+            metadata.extend([f'    [{i}] = {{"{label[0]}", "{label[1]}"}},' for i, label, _ in enabled if label is not None]
+                            or ["    {NULL, NULL}"])
             metadata.append("};")
         header = ["/* Generated from the build's effect profile. */", "#pragma once",
                   "#include <stdint.h>", f"#define GP100_PROFILE_FULL {int(not args.reduced)}"]
