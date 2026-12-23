@@ -155,7 +155,7 @@ class Downloads(QObject):
         return found
 
     def wait(self):
-        self.known, self.fresh, self.until = self._files(), {}, time.monotonic() + self.PATIENCE_S
+        self.known, self.fresh, self.until = self._files(), {}, time.perf_counter() + self.PATIENCE_S
         self.timer.start()
 
     def look(self):
@@ -166,7 +166,7 @@ class Downloads(QObject):
         if done:
             self.stop()
             self.arrived.emit(max(done, key=lambda p: fresh[p]))
-        elif time.monotonic() > self.until:
+        elif time.perf_counter() > self.until:
             self.stop()
 
     def stop(self):
@@ -408,7 +408,7 @@ class SongPlayer(QWidget):
         self.speed.setAccessibleName(tr("Speed"))
         self.speed.setToolTip(tr("Speed") + "  (↑ ↓)")
         self.speed_text = label("100%", wrap=False)
-        self.speed_text.setFixedWidth(92)
+        self.speed_text.setMinimumWidth(92)              # wider fonts (Windows) need more for "100%  100 BPM"
         self.speed.valueChanged.connect(self._speed)
         bar.addWidget(label(tr("Speed"), muted=True, wrap=False))
         bar.addWidget(self.speed, 1)
@@ -594,7 +594,7 @@ class SongPlayer(QWidget):
         if to != self.to:
             self.to = to
             if self.playing:
-                tab_view.send_sound_to(to)
+                self.view.send_sound_to(to)
 
     # ---- the place in the song
     def _seek(self, bar):
@@ -654,7 +654,7 @@ class SongPlayer(QWidget):
             self.playing = data["playing"]
             self.play_btn.setText(tr("Pause") if self.playing else tr("Play"))
             if self.playing:
-                QTimer.singleShot(150, lambda: tab_view.send_sound_to(self.studio.output()))
+                QTimer.singleShot(150, lambda: self.view.send_sound_to(self.studio.output()))
         elif kind == "finished":                                        # with Repeat on it comes after every round, and the song goes on
             if self.trainer.isChecked() and self.loop.isChecked() and not self.session.running and self.speed.value() < 100:
                 self.speed.setValue(min(100, self.speed.value() + 5))
@@ -859,7 +859,7 @@ class SongPlayer(QWidget):
             self.map.set_place(self.whole.seconds(data["tick"]))
         if data["seek"] or not self.playing or self.clock is None or data["tick"] <= self.first_tick:
             return                                                      # during the count-in the song stands still
-        at, now = self.clock.seconds(data["tick"]), time.monotonic()
+        at, now = self.clock.seconds(data["tick"]), time.perf_counter()
         self.seen = at, now
         if self.session.running:
             self.session.clock(at, now)
@@ -867,12 +867,12 @@ class SongPlayer(QWidget):
     def _show_notes(self):
         """The notes of this moment on the neck, between two messages of the player by the clock."""
         at, when = getattr(self, "seen", (None, 0))
-        if not self.playing or at is None or time.monotonic() - when > .5:
+        if not self.playing or at is None or time.perf_counter() - when > .5:
             self.neck.show_sounding({})
             if not self.playing and not self.session.running:
                 self.frame.stop()
             return
-        at += time.monotonic() - when
+        at += time.perf_counter() - when
         frets = self.studio.instrument.frets
         self.neck.show_sounding({p: 1.0 for t in self.targets if t.time <= at < t.time + t.length for p in t.places if p[1] <= frets})
 

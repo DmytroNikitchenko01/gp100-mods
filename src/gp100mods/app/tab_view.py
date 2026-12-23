@@ -10,11 +10,14 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QFile, QIODevice, QObject, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+from gp100mods.music import audio
 
 from .theme import C, changed
 from .widgets import app_settings
@@ -22,6 +25,7 @@ from .widgets import app_settings
 DIR = Path(__file__).resolve().parent.parent / "data" / "alphatab"
 SCHEME = b"gp100"
 SOUND = "tabs/sound_file"
+PEDAL_LABEL = "(84ef:0021)"                              # Chromium adds the USB numbers to the name of an output
 PLAYER, BAND = "alphaTab.min.js", "band.js"               # band.js: a metal band in place of the sound font's guitars, bass and drums
 MUSICIANS = "band.sf3"                                    # what it plays (tools/band_font.py)
 FILES = {"index.html": "text/html", "page.css": "text/css", "page.js": "text/javascript", "alphaTab.min.js": "text/javascript",
@@ -105,6 +109,7 @@ class TabView(QWidget):
                     print("tab page:", text, f"{source}:{line}", flush=True)
 
         super().__init__()
+        self._sees = False
         self.ready, self.sounds, self._calls = False, False, []           # sounds: the instruments are loaded
         self.profile = QWebEngineProfile(self)                    # keeps nothing on the disk
         self.handler = Handler(self)
@@ -160,6 +165,23 @@ class TabView(QWidget):
             self.page.runJavaScript(code)
         else:
             self._calls.append(code)
+
+    def send_sound_to(self, output: str | None):
+        """Play on this output of the system from now on (None = leave it)."""
+        if sys.platform != "win32":
+            return send_sound_to(output)
+        if not output:
+            return
+        self._see_outputs()
+        self.call("output", PEDAL_LABEL if output == audio.pedal_output() else "")
+
+    def _see_outputs(self):
+        """The page is told the names of the outputs only if it may record. It never does: it has no code for it, and nothing is opened here."""
+        if self._sees or not hasattr(self.profile, "queryPermission"):                                       # Qt 6.8
+            return
+        from PySide6.QtWebEngineCore import QWebEnginePermission
+        self.profile.queryPermission(QUrl("gp100://app"), QWebEnginePermission.PermissionType.MediaAudioCapture).grant()
+        self._sees = True
 
     def close_page(self):
         """The page must go before its profile."""

@@ -275,6 +275,8 @@ class BuffersView(QWidget):
         self.watch.watch(self.sound.on and self.isVisible())
         if not self.sound.on:
             self.graph = None
+        elif "system" in s:                                  # Windows: the process that plays knows it
+            self.graph = tuple(s["system"])
         if "spare" not in s:
             self.bar.show_parts([])
             for part in (self.pieces, self.kept, self.system, self.rest):
@@ -296,5 +298,6 @@ class BuffersView(QWidget):
         if spare > least:
             notes.append(tr("The reserve is larger for a while because of a click, and goes back by itself."))
         if self.graph and self.sound.buffers.mode == BY_HAND and self.graph[0] != self.sound.buffers.by_hand[0]:
-            notes.append(tr("The system does not use the buffer you chose: another program decides."))
+            notes.append(tr("This output does not offer the buffer you chose, the system uses the nearest one.") if "system" in s else
+                         tr("The system does not use the buffer you chose: another program decides."))
         self.text.setText(" ".join(notes))

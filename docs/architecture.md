@@ -49,7 +49,11 @@ dry already. A song is what one hears, the dry side is what the fingers play: a 
 semitones beside the tab are found out if much more of it is right that way.
 
 **One sound card, two listeners.** Only one program can read the pedal's sound card. While `gp100mods.listen` plays the pedal on the computer it
-hands on what it records to a local socket (`listen.Tap`, `audio.SharedRecorder`); `Studio` changes between that and its own recorder.
+hands on what it records to a local socket (`listen.Tap`, `audio.SharedRecorder`); `Studio` changes between that and its own recorder. On Windows
+several programs can record at once, so everyone opens the pedal itself.
+
+**The sound card** is ALSA on Linux (`listen.Pcm`) and WASAPI in shared mode on Windows (`wasapi.Pcm`), both through `ctypes` and with the same
+methods, so the resampler, the pace control, the recorder and the player are the same code.
 
 **Songsterr** has no way for other programs to read its tabs, and its terms forbid automated downloads. So `SongsterrCard` opens the browser and
 waits for the file the player downloads there; the app itself sends nothing.

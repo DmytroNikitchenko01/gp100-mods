@@ -38,7 +38,7 @@ class Cards:
         card = self
 
         class Pcm:
-            format = L.S32
+            format, rate, at_once = L.S32, L.RATE, L.BLOCK
 
             def __init__(self):
                 self.period, self.buffer = card.taken, buffer
@@ -50,6 +50,9 @@ class Cards:
                 card.now += len(raw) + (3000 if card.count // len(raw) in card.late_at else 0)      # the computer had no time
                 card.stop.set() if card.count >= card.blocks * len(raw) else None
                 return len(raw)
+
+            def waiting(self):
+                return L.BLOCK
 
             def queued(self):
                 while card.due <= card.now:
@@ -274,14 +277,14 @@ def test_an_update_of_the_pedal_stops_it(qapp):                                 
     page.shutdown()
 
 
-@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="listening to the pedal is for Linux only")
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="only Linux needs to hand it on")
 def test_what_is_recorded_is_handed_on_and_one_side_can_play_in_both_ears(monkeypatch, tmp_path):
     from gp100mods.music import audio
     path, got = str(tmp_path / "tap"), []
     recorder = audio.SharedRecorder(lambda block, end: got.append((block, end)), pytest.fail, path, audio.Channel(audio.LEFT))
     recorder.start()
-    end = time.monotonic() + 5
-    while not (tmp_path / "tap").exists() and time.monotonic() < end:
+    end = time.perf_counter() + 5
+    while not (tmp_path / "tap").exists() and time.perf_counter() < end:
         time.sleep(.005)
     tap, at = L.Tap(path), 0
     for n in range(400):                                             # 0.58 s; the left side counts, the right one is silent
@@ -292,10 +295,10 @@ def test_what_is_recorded_is_handed_on_and_one_side_can_play_in_both_ears(monkey
         if n == 199:
             tap.lost()
         time.sleep(.0002)
-    while sum(len(b) for b, _ in got) < at and time.monotonic() < end:
+    while sum(len(b) for b, _ in got) < at and time.perf_counter() < end:
         time.sleep(.005)
     recorder.stop()
-    assert np.array_equal(np.concatenate([b for b, _ in got]), np.arange(at)) and abs(got[-1][1] - time.monotonic()) < 2
+    assert np.array_equal(np.concatenate([b for b, _ in got]), np.arange(at)) and abs(got[-1][1] - time.perf_counter()) < 2
     tap.add(block)                                                   # nobody is there any more: it goes on
 
     cards = Cards(0, 128, 1500)

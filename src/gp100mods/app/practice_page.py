@@ -525,7 +525,7 @@ class Quiz(QObject):
         self.page.neck.show_marks({})
         self.page.note.setText(tr("{at} of {count}", at=self.at + 1, count=len(self.questions))
                                + ("  ·  " + tr("on string {string}", string=len(self.studio.instrument.strings) - string) if string is not None else ""))
-        self.waiting, self.slips, self.steady, self.since = True, False, 0, time.monotonic()
+        self.waiting, self.slips, self.steady, self.since = True, False, 0, time.perf_counter()
 
     def heard(self, h):
         if not self.waiting or not h.midi:
@@ -538,16 +538,16 @@ class Quiz(QObject):
             return
         string, note = self.questions[self.at]
         if played % 12 != note or string is not None and string not in [s for s, _ in self.studio.instrument.places(played)]:
-            if time.monotonic() - self.since > .8:                # the note before may still ring
+            if time.perf_counter() - self.since > .8:                # the note before may still ring
                 self.slips = True
             return
         self.right += not self.slips
-        self.times.append(time.monotonic() - self.since)
+        self.times.append(time.perf_counter() - self.since)
         self._reveal(C["ok"])
 
     def skip(self):
         if self.waiting:
-            self.times.append(time.monotonic() - self.since)
+            self.times.append(time.perf_counter() - self.since)
             self._reveal(C["warn"], 2200)
 
     def _reveal(self, color, wait=900):

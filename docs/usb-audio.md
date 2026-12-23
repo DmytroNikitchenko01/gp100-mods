@@ -5,8 +5,9 @@ through it, so you hear the program in the pedal's headphones.
 
 ## Only listening: the pedal on the computer's headphones
 
-On Linux the app can do this by itself: **Sound on computer** in the sidebar; **Delay and buffers…** below it opens the window. It plays what the pedal records over USB, with the effects,
-on the output chosen in the system's sound settings, together with everything else that plays there. Both recording sides must be
+On Linux and Windows the app can do this by itself: **Sound on computer** in the sidebar; **Delay and buffers…** below it opens the window. It plays what the pedal records over USB, with the effects,
+on the output chosen in the system's sound settings, together with everything else that plays there. The numbers and the buffers
+below are those of Linux; [Windows](#windows) has its own. Both recording sides must be
 **Effect** (Global > USB Audio, the default); with one side **Dry** the app plays the other one in both ears. The volume there and in the system's mixer change only the computer's side.
 
 The window shows the delay the computer adds: about 12 ms on the PC we tried (9 in 0.14.0, when the system buffer was 64 and Chrome broke up now and then; 15 before),
@@ -15,8 +16,8 @@ computer can make crackle. If another program (a music player) was already playi
 the headphones with a larger buffer then. After a gap in the sound it keeps a little more in reserve, and gives that back when the computer is calm
 again. A wireless headset adds its own delay on top, which no program can see. Without the app: `python -m gp100mods.listen`.
 
-The app's own exercises, tuner and tabs listen at the same time. Otherwise the pedal's sound card can be used by one program at a time, so close an amp program or recorder first. On Windows the system can do the
-same: Sound settings > More sound settings > Recording > the pedal > Properties > Listen to this device (not tried with the pedal).
+The app's own exercises, tuner and tabs listen at the same time. Otherwise the pedal's sound card can be used by one program at a time, so close an amp program or recorder first. On Windows several programs can listen
+at once.
 
 ### The buffers
 
@@ -74,7 +75,24 @@ included, recording the dry guitar:
 
 The analog input and output of the pedal add about 3 ms (computed, not measured), the program's own processing comes on top.
 In the first seconds the delay can grow by 1 to 3 ms: when the computer is late with its data the pedal plays on with a little more in
-reserve, so that it does not happen again. Windows and macOS were not measured.
+reserve, so that it does not happen again. macOS was not measured.
+
+## Windows
+
+**Use the firmware that comes with 0.16.0 or newer.** With an older one the pedal could stop answering the app the moment the computer played
+something to it, until the USB cable was unplugged; Windows' own MIDI service then hung for every program. The cause is a fault of the pedal's processor (NXP's
+erratum ERR050101): while the pedal took sound, a request to a USB hub, mouse or keyboard on the same controller could switch off its MIDI input. The
+sound now uses endpoint numbers that such devices do not have.
+
+Measured on Windows 11 (2026-12-23), the computer's side of the way from the pedal to the output, as the app shows it:
+
+| Output | Automatic | Shortest delay |
+|---|---|---|
+| USB headset, monitor | about 30 ms | about 29 ms, 1 gap in 20 s |
+| SteelSeries Sonar (a virtual mixer) | 28-43 ms | breaks up: stay with Automatic |
+
+Most of it is Windows: it hands over the pedal's sound every 7 ms and takes the output's every 10 ms, so a smaller buffer saves little. For an amp program use its
+own ASIO or exclusive mode. If the app hears nothing, look at Settings > Privacy & security > Microphone: desktop apps must be allowed, the pedal counts as one.
 
 ## Linux: PipeWire
 

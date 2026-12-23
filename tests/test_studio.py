@@ -40,10 +40,10 @@ class Card:
                 if card.broken:
                     self.failed(card.broken)
                     return
-                at = time.monotonic()
+                at = time.perf_counter()
                 noise = np.random.default_rng(1)
                 while not self.stopped.wait(.01):
-                    n = int((time.monotonic() - at) * audio.RATE)
+                    n = int((time.perf_counter() - at) * audio.RATE)
                     block = noise.normal(0, 1e-4, n).astype(np.float32)
                     for t, x in list(card.events):
                         a = round((at - t) * audio.RATE)
@@ -64,7 +64,7 @@ class Card:
 
             def add(self, sound, starts=None, done=None):
                 if starts:
-                    card.zero = time.monotonic() + .05
+                    card.zero = time.perf_counter() + .05
                     starts(card.zero)
                     card.started.set()
 
@@ -91,9 +91,9 @@ def studio(tmp_path, card):
 
 def wait(until, seconds=10):
     from PySide6.QtWidgets import QApplication
-    end = time.monotonic() + seconds
+    end = time.perf_counter() + seconds
     while not until():
-        assert time.monotonic() < end, "it did not happen"
+        assert time.perf_counter() < end, "it did not happen"
         QApplication.processEvents()
         time.sleep(.002)
 
@@ -401,8 +401,8 @@ def test_a_note_that_arrives_after_the_quiz_hurts_nobody(studio):
             page.player.toggle()
             gc.collect()
             keep = [Mark("A", "#fff") for _ in range(300)]            # takes the memory the quiz had
-            wait_some = time.monotonic() + .02
-            wait(lambda: time.monotonic() > wait_some)
+            wait_some = time.perf_counter() + .02
+            wait(lambda: time.perf_counter() > wait_some)
             del keep
     finally:
         sys.excepthook = hook

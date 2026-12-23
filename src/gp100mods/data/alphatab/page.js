@@ -83,6 +83,12 @@ const tab = {
         tell('range', { first: at(r.startTick), last: at(Math.max(r.startTick, r.endTick - 1)) });
     },
     seek(n) { api.tickPosition = api.tickCache.masterBars[n].start; if (!api.isReadyForPlayback) return; api.scrollToCursor(); },
+    /* Where it sounds (Windows): the output with this in its name, '' = the one chosen in the system's settings. */
+    async output(name) {
+        const all = name ? await navigator.mediaDevices.enumerateDevices() : [];
+        const found = all.find(d => d.kind === 'audiooutput' && d.label.includes(name));
+        try { await api.setOutputDevice(found ? { deviceId: found.deviceId } : null); } catch (e) { console.warn('output', String(e)); }
+    },
     play() { api.play(); }, pause() { api.pause(); }, stop() { api.stop(); },
     from(first) { api.tickPosition = first === null ? 0 : api.tickCache.masterBars[first].start; api.play(); },
 
