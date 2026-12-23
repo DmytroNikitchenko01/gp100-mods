@@ -1,4 +1,4 @@
-"""docs/memory.md has a row for the current version, and its map of the flash chip has no holes and no overlaps."""
+"""docs/memory.md has a row for the current firmware (a fourth number is for the app alone), and its map of the flash chip has no holes and no overlaps."""
 import re
 from pathlib import Path
 
@@ -10,8 +10,9 @@ DOC = (Path(__file__).resolve().parents[1] / "docs/memory.md").read_text(encodin
 def test_the_current_version_has_its_row():
     history = DOC.split("<!-- history -->")[1].split("<!-- /history -->")[0]
     versions = re.findall(r"^\| (\d+\.\d+\.\d+) \|", history, re.M)
-    assert versions[0] == gp100mods.__version__, "run .agent-kit/tools/memreport.py VERSION --write"
-    assert f"## What fills them ({gp100mods.__version__})" in DOC
+    firmware = ".".join(gp100mods.__version__.split(".")[:3])
+    assert versions[0] == firmware, "run .agent-kit/tools/memreport.py VERSION --write"
+    assert f"## What fills them ({firmware})" in DOC
 
 
 def test_the_flash_map_covers_the_chip():

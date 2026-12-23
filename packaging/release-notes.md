@@ -3,6 +3,13 @@ instead of the old one. You need your own copy of Valeton's official GP-100 Firm
 
 This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods), whose last release was 0.5.4.
 
+## New in 0.13.0.1
+
+Only the app is new, the firmware is still 0.13.0: a pedal that runs it needs no install.
+
+* **Frequencies, four times finer:** every note of a chord is a peak of its own, and **Larger** makes the picture twice as high. With a held curve
+  both lines are smoothed, so that two sounds can be compared (Linux).
+
 ## New in 0.13.0
 
 * **A practice room:** tabs that play along and mark what you play, exercises, the fretboard, scales and chords for 4 to 9 strings in any

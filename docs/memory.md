@@ -8,7 +8,7 @@ python .agent-kit/tools/memreport.py 0.12.0 --write            # after opengp100
 python .agent-kit/tools/memreport.py wip --build DIR --vs 0.12.0   # what a build of your own changes
 ```
 
-`tests/test_memory_record.py` fails when the version of the app has no row here.
+`tests/test_memory_record.py` fails when the firmware in the app has no row here (0.13.0.1 is 0.13.0 with a newer app).
 
 ## Room left, by release
 
