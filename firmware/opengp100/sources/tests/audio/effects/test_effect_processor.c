@@ -355,15 +355,22 @@ int main(void)
     assert(gp100_effect_processor_invalidate_cabinet(
         &processor, 58u));
     assert(processor.cabinet_loaded);
+    assert(!processor.cabinet_reload_pending);
     assert(gp100_effect_processor_invalidate_cabinet(
         &processor, 59u));
-    assert(!processor.cabinet_loaded && !processor.cabinet->configured);
+    assert(processor.cabinet_loaded && processor.cabinet->configured &&
+           processor.cabinet_reload_pending);
     slot.enabled = true;
     fill_signal(samples, 64u);
+    /* The audio keeps the old IR; only a prepare reads the record again. */
     assert(gp100_effect_processor_process(
                &processor, GP100_EFFECT_CABINET, &slot,
                samples, 64u) == GP100_EFFECT_PROCESSOR_PROCESSED);
-    assert(processor.cabinet_loaded && asset_reader.cabinet_reads == 61u);
+    assert(asset_reader.cabinet_reads == 60u);
+    assert(gp100_effect_processor_prepare_slot(
+        &processor, GP100_EFFECT_CABINET, &slot));
+    assert(processor.cabinet_loaded && !processor.cabinet_reload_pending &&
+           asset_reader.cabinet_reads == 61u);
     assert(!gp100_effect_processor_invalidate_cabinet(NULL, 59u));
     assert(!gp100_effect_processor_invalidate_cabinet(
         &processor, GP100_CABINET_COUNT));
