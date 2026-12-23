@@ -321,6 +321,13 @@ monitor (`parec`): bands, left/right correlation, holes. Both must agree.
 third-octave levels with openly licensed recordings of the style (archive.org, netlabels): it showed guitars 16 dB over the bass at once. A sample file
 that loads as nothing: alphaTab does not skip the padding byte of an odd chunk.
 
+### 3.7 Marking complaints: play the player's own song through their own preset, on the computer
+
+"It marks me wrong" has three suspects: delay, notes, sound. Take the song's targets (alphaTab in node, `page.js` `targets()`), play them with the
+clean strings of `band.sf3`, send that through the preset with `render.py run`, and give both sounds to `score.mark`, with known mistakes in one take.
+**Evidence**: f0cf794. The history said timing 98%, so not the delay; dry 576 of 576 right, behind the high-gain chain 96. Check wrong strokes too: a
+marker that accepts everything also gives 576. Track numbers count from 0 in alphaTab: the first "bass" measured was a guitar.
+
 ## 4. Git and PRs
 
 ### 4.1 Re-author a branch before pushing
