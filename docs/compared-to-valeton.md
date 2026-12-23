@@ -29,6 +29,7 @@ blocks. So:
 | | Valeton | Now |
 | --- | --- | --- |
 | Effects in a preset | 9 modules, one of each kind | up to 32, any kind, any order; the pedal's power is the limit |
+| Presets of your own | 99 | 198 |
 | Effect names | made up ("Penesas", "UK 50JP") | the gear they are modelled on ("Klon Centaur") |
 | Your own amps | none | 10 NAM captures |
 | Output settings | one set | two: jacks and headphones, with left/right balance |
@@ -91,6 +92,7 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | --- | --- | --- | --- |
 | Signal chain | nine modules, each once, order free | any effect anywhere, the same one twice, two amps, two cabinets | OpenGP100 |
 | Length of a preset | 9 | as many as the power allows, at most 32 (8 until 0.10.0). On the pedal: 16 random presets of 10 to 18 effects at the limit, half of them with USB audio, not one late block while knobs and switches moved | 0.11.0 |
+| Presets of your own | 99, and 99 of Valeton's | 198: P100 to P198 are stored where Valeton keeps its own. On the pedal: 99 new ones saved (84 ms each), read back, reordered, kept by an update and by a way to 0.14.0 and back | next |
 | Real names | hints in the manual only | on the pedal and in the app; the old names still find them | 0.11.0 |
 | New effects | | Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah, Rotary Speaker, Psyche delay: [new effects](new-effects.md) | OpenGP100, 0.5.4 |
 | NAM captures | | ten slots for real amps recorded by others or you: [NAM](nam.md) | 0.5.0 |
@@ -138,6 +140,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Copy effects | one or several, with every setting, footswitch and the expression pedal, into another preset: Ctrl+C, Ctrl+V; what does not fit changes nothing | next |
 | Presets as files | save one to keep or share; open one, also Valeton's .prst, and it plays at once without being stored | next |
 | Undo and redo | every change of a preset, up to 200 steps: Ctrl+Z, Ctrl+Shift+Z; only what differs is sent, so the rest goes on sounding; Discard can be undone too | next |
+| What is new | a list by version, for the app and the pedal; opens once after an update | next |
 | Compare (A/B) | one button plays the preset as it is saved, then your changes again; nothing is lost, and Save keeps your changes in both positions | next |
 | Favorites and tags | mark presets and show only those; kept in the app, they follow a preset that was moved on the pedal | next |
 | Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |
@@ -180,7 +183,7 @@ Every release runs about 230 tests of the C code and 390 of the app. Ten of the 
 
 * **Valeton's app works with it.** With OpenGP100 it only shows "Device Connected".
 * **The expression pedal can move three knobs at once.** Here it moves one.
-* **99 factory presets.** OpenGP100 comes without them; put your own `.prst` presets into the file you build.
+* **99 factory presets.** OpenGP100 comes without them, their place holds 99 more of your own; put your own `.prst` presets into the file you build.
 * **It is the manufacturer's.** OpenGP100 is unofficial, and flashing always carries a risk: [recovery](recovery.md).
 * **Tested by many.** This fork's firmware was tested on one pedal, on Linux.
 

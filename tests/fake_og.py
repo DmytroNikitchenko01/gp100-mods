@@ -241,6 +241,8 @@ class FakeOg:
             return bytes([0, c]) + bytes(self.record[c * 96:(c + 1) * 96]) if c < 9 else bytes([1])
         if address == P.READ_NAMES:
             s, n = raw
+            if s + n > len(self.stored):
+                return bytes([1])
             names = [bytes((self.record if i == self.position else self.stored[i])[2:14]).split(b"\0")[0]
                      for i in range(s, s + n)]
             return bytes([0, s, n]) + b"".join(x.ljust(12, b"\0") for x in names)
@@ -385,6 +387,8 @@ class FakeOg:
             self.limits = (raw[0], raw[1])
             return bytes([0])
         if address == P.RECALL:
+            if raw[0] >= len(self.stored):
+                return bytes([1])
             self.position, self.record, self.modified = raw[0], bytearray(self.stored[raw[0]]), False
             return bytes([0])
         if address == P.DIAGNOSTICS:

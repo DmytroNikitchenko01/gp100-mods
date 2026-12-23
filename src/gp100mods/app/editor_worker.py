@@ -63,7 +63,7 @@ class EditorWorker(QObject):
     unavailable = Signal(str)             # not connected, trying again will not help
     patchLoaded = Signal(bytes, object)   # record, status dict
     insertFinished = Signal(int, object)  # requested position, (record, status) or None on failure
-    namesLoaded = Signal(object)          # list of 99 names
+    namesLoaded = Signal(object)          # list of the names of all presets, 99 or 198
     slotNameLoaded = Signal(int, str)
     applied = Signal(int, int, float)     # block id, parameter index, value the pedal applied
     refused = Signal(int, int)            # the same, for a value the pedal did not take
@@ -224,7 +224,7 @@ class EditorWorker(QObject):
     @Slot()
     def refresh(self):
         if self._send_patch():
-            self._run(lambda: self.namesLoaded.emit(self.client.names(0, 99)))
+            self._run(lambda: self.namesLoaded.emit(self.client.names()))
 
     @Slot(int, object)
     def set_params(self, preset, changes):
@@ -285,7 +285,7 @@ class EditorWorker(QObject):
                 return
             self.client.save_as(slot, name)
             time.sleep(0.4)                    # the pedal writes its flash after answering
-            self.namesLoaded.emit(self.client.names(0, 99))
+            self.namesLoaded.emit(self.client.names())
             self.savedAs.emit(slot, name)
         self._run(go)
 

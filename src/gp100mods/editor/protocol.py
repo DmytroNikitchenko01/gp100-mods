@@ -39,11 +39,12 @@ OUTPUTS_PROTOCOL = 10                      # the first protocol with the two set
 TUNER_PROTOCOL = 11                        # the first protocol that opens and reads the pedal's tuner
 LONG_CHAIN_PROTOCOL = 12                   # the first protocol with more than 8 effects in a preset ("max_blocks" of hello)
 SETTINGS_PROTOCOL = 13                     # the first protocol that changes the settings of the Global menu
+MORE_PRESETS_PROTOCOL = 14                 # the first protocol with 198 presets instead of 99
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 13         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 14         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ output settings), 11 (+ tuner), 12 (+ up to 32 effects)
-                              # or 13 (+ the settings of the Global menu)
+                              # 13 (+ the settings of the Global menu) or 14 (198 presets)
 NAME_BYTES, NAMES_MAX = 12, 8
 SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
@@ -187,8 +188,15 @@ class Client:
             return list(r[17:17 + min(r[16], model.FIXED_BLOCKS)])
         return [b.id for b in model.read_chain(self.read_patch())]
 
-    def names(self, start: int = 0, count: int = 99) -> list:
+    @property
+    def preset_count(self) -> int:
+        return 198 if self.hello(cached=True)["protocol"] >= MORE_PRESETS_PROTOCOL else 99
+
+    def names(self, start: int = 0, count: int | None = None) -> list:
+        """The names of `count` presets, or of all from `start` on."""
         out = []
+        if count is None:
+            count = self.preset_count - start
         while count > 0:
             n = min(count, NAMES_MAX)
             r = self._call(READ_NAMES, READ, [start, n])

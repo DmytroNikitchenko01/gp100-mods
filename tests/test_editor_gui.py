@@ -1210,3 +1210,22 @@ def test_a_right_click_does_not_load_the_preset(page, qapp):
     wait_for(lambda: False, qapp, 200)
     assert asked and lst.itemAt(asked[0]) is lst.item(3)                                 # the menu opens for that row
     assert page.position == page.fake.position == lst.currentRow() == 0                  # and the preset that plays stays
+
+
+def test_198_presets(qapp):
+    """Protocol 14: the list, a copy and a recall go up to P198; an older pedal has 99 (test_shows_preset_chain_and_firmware_names)."""
+    fake = FakeOg()
+    fake.stored += [bytes(model.RECORD_BYTES)] * 99
+    fake.protocol = 14
+    p = EditorPage(connector=fake.connector)
+    try:
+        p.show()
+        assert wait_for(lambda: p.patch is not None and p.names, qapp) and p.preset_list.count() == 198
+        assert p.preset_list.item(99).text().startswith("100 ") and p.preset_list.item(197).text().startswith("198 ")
+        p._saveAs.emit(0, 197, "LAST", "")
+        assert wait_for(lambda: p.names[197] == "LAST", qapp) and bytes(fake.stored[197][2:6]) == b"LAST"
+        p.preset_list.setCurrentRow(197)
+        assert wait_for(lambda: fake.position == 197 and p.slot_badge.text() == "P198", qapp)
+    finally:
+        p.shutdown()
+        p.close()
