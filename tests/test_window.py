@@ -151,6 +151,7 @@ def test_choices_are_remembered_and_can_be_reset(window, tmp_path, official):   
         assert again.og.new_drums.isChecked() and again.og.reset_btn.isHidden()
     finally:
         again.close()
+    assert QThreadPool.globalInstance().waitForDone(8000)       # the first window converts it too, and Windows deletes no file that is open
     (tmp_path / "a.gif").unlink()
     third = MainWindow(firmwares=window.firmwares, valeton_dir=tmp_path / "vcache", profile=official[1])
     try:
