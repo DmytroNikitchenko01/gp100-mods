@@ -44,7 +44,7 @@ static int test_packets(void)
 /* A pedal and a computer with different clocks. Time runs in microframes of the computer (USB). The pedal's blocks start
  * by its own clock; a block delivers its recording `load` of a block later, and `load` jumps between nothing and nearly
  * the whole block; with `early` (dry guitar) it always comes 3 % into the block. The computer follows the feedback `delay` microframes late. Every frame must come through once, in
- * order, and the delay must stay where it was. */
+ * order. The delay of the recording follows the load, at most by a block; the dry guitar's stays where it was. */
 static int test_two_clocks(double pedal_ppm, unsigned delay, bool early)
 {
     static gp100_usb_capture_ring_t capture;
@@ -103,7 +103,7 @@ static int test_two_clocks(double pedal_ppm, unsigned delay, bool early)
             next_block += block_length;
         }
         /* This microframe's packets. */
-        const uint8_t in = gp100_usb_audio_rate_next_frames(&capture.rate);
+        const size_t in = gp100_usb_capture_next_frames(&capture);
         int32_t frames[16];
         const gp100_usb_capture_read_result_t got = gp100_usb_capture_read(&capture, frames, in);
         if (got == GP100_USB_CAPTURE_READ_BUFFERING && last_captured >= 0) {
@@ -137,7 +137,7 @@ static int test_two_clocks(double pedal_ppm, unsigned delay, bool early)
             high = fill > high ? fill : high;
         }
     }
-    if (capture.restarts != 0u || playback.restarts != 0u || high - low > 64 + 6 + 8) {
+    if (capture.restarts != 0u || playback.restarts != 0u || high - low > 64 + 6 + 8 + (early ? 0 : 64)) {
         fprintf(stderr, "ppm %g delay %u early %d: restarts %u %u, recording delay %d..%d\n", pedal_ppm, delay, (int)early,
                 (unsigned)capture.restarts, (unsigned)playback.restarts, (int)low, (int)high);
         return result != 0 ? result : 7;

@@ -131,6 +131,7 @@ GP100_SDRAM_BSS_SECTION_ALIGN(
 GP100_SDRAM_BSS_SECTION_ALIGN(
     static gp100_usb_playback_ring_t s_playbackRing, 32);
 static size_t s_capturePacketIndex;
+static uint32_t s_blockStartCycles;
 static gp100_usb_capture_controls_t s_captureControls;
 static gp100_usb_playback_controls_t s_playbackControls;
 static volatile gp100_usb_device_status_t s_status;
@@ -299,7 +300,7 @@ static bool GP100_USB_QueueCapture(bool firstPackets)
 {
     gp100_usb_audio_format_t format;
     int32_t frames[8u * 2u];
-    uint8_t frameCount;
+    size_t frameCount;
     size_t packetBytes;
     uint8_t *packet;
 
@@ -309,7 +310,7 @@ static bool GP100_USB_QueueCapture(bool firstPackets)
     }
     packet = s_audioCapturePackets[s_capturePacketIndex];
     s_capturePacketIndex = (s_capturePacketIndex + 1u) % GP100_USB_CAPTURE_TRANSFERS;
-    frameCount = gp100_usb_audio_rate_next_frames(&s_captureRing.rate);
+    frameCount = gp100_usb_capture_next_frames(&s_captureRing);
     if (firstPackets) {
         /* Prime the stream with silence. Gain advances on completion only. */
         packetBytes = (size_t)frameCount *
@@ -855,10 +856,12 @@ void GP100_USB_AudioBlockStart(bool captureEarly)
 {
     uint32_t interruptMask;
 
+    s_blockStartCycles = DWT->CYCCNT;
     if (!GP100_USB_CaptureStreaming()) {
         return;
     }
     interruptMask = DisableGlobalIRQ();
+    s_captureRing.keep = s_deviceState.alternate[GP100_USB_INTERFACE_PLAYBACK] != 0u;
     gp100_usb_capture_block_start(&s_captureRing, captureEarly);
     EnableGlobalIRQ(interruptMask);
 }
@@ -925,6 +928,9 @@ bool GP100_USB_CaptureIdle(size_t frameCount)
         EnableGlobalIRQ(interruptMask);
         return true;
     }
+    /* In frames of time, and a packet more: the computer takes them 5 or 6 at a time. */
+    gp100_usb_capture_idle_need(
+        &s_captureRing, (DWT->CYCCNT - s_blockStartCycles) / (SystemCoreClock / 44100u) + 6u);
     result = gp100_usb_capture_advance_gain(
         &s_captureRing, frameCount, s_recordLevelDb);
     EnableGlobalIRQ(interruptMask);

@@ -6,12 +6,33 @@
 #define GP100_AUDIO24_SCALE_IN (1.0f / 8388608.0f)
 #define GP100_AUDIO24_SCALE_OUT 8388607.0f
 
+static uint16_t capture_target(uint16_t need, uint16_t reserve)
+{
+    const uint16_t target = (uint16_t)(need + GP100_USB_CAPTURE_MARGIN_FRAMES + reserve);
+
+    return target > GP100_USB_CAPTURE_TARGET_EARLY_FRAMES ? target : GP100_USB_CAPTURE_TARGET_EARLY_FRAMES;
+}
+
+static void capture_start_target(gp100_usb_capture_ring_t *capture)
+{
+    capture->target = capture->early ? GP100_USB_CAPTURE_TARGET_EARLY_FRAMES :
+        capture->effects_need == 0u ? GP100_USB_CAPTURE_TARGET_FRAMES :
+        capture_target(capture->effects_need, 0u);
+    capture->last_need = (uint16_t)(capture->target - GP100_USB_CAPTURE_MARGIN_FRAMES);
+    capture->need = 0u;
+    capture->window = 0u;
+    capture->refill = 0u;
+    capture->grow = false;
+    capture->short_run = 0u;
+    capture->short_block = false;
+}
+
 void gp100_usb_capture_reset(
     gp100_usb_capture_ring_t *capture)
 {
     if (capture != NULL) {
         memset(capture, 0, sizeof(*capture));
-        capture->target = GP100_USB_CAPTURE_TARGET_FRAMES;
+        capture_start_target(capture);
         gp100_usb_audio_rate_reset(&capture->rate);
     }
 }
@@ -22,10 +43,15 @@ void gp100_usb_capture_clear_buffer(
     if (capture != NULL) {
         const float gain = capture->current_gain;
         const uint32_t restarts = capture->restarts;
+        const uint32_t short_packets = capture->short_packets;
+        const uint16_t effects_need = capture->effects_need;
 
         gp100_usb_capture_reset(capture);
         capture->current_gain = gain;
         capture->restarts = restarts;
+        capture->short_packets = short_packets;
+        capture->effects_need = effects_need;
+        capture_start_target(capture);
     }
 }
 
@@ -48,6 +74,45 @@ static int32_t capture_sample(int32_t sample, float gain)
     return (int32_t)(normalized * GP100_AUDIO24_SCALE_OUT);
 }
 
+/* A block is about to be written: what the computer took since it began had to come out of the buffer. */
+static void capture_measure_need(gp100_usb_capture_ring_t *capture)
+{
+    const uint16_t known = capture->need > capture->last_need ? capture->need : capture->last_need;
+    const uint16_t need = capture->asked < GP100_USB_CAPTURE_TARGET_FRAMES ? capture->asked : GP100_USB_CAPTURE_TARGET_FRAMES;
+    uint16_t target;
+
+    if (capture->short_block && need <= known && capture->reserve < GP100_USB_CAPTURE_RESERVE_MAX_FRAMES) {
+        capture->reserve += GP100_USB_CAPTURE_RESERVE_STEP_FRAMES;
+    }
+    if (capture->short_block) {
+        capture->calm = 0u;
+    }
+    capture->short_block = false;
+    if (need > capture->need) {
+        capture->need = need;
+    }
+    target = capture_target(need > known ? need : known, capture->reserve);
+    if (capture->keep && target < capture->target) {
+        target = capture->target;
+    }
+    if (target > capture->target) {
+        capture->grow = true;
+    }
+    capture->target = target;
+    if (++capture->window >= GP100_USB_CAPTURE_WINDOW_BLOCKS) {
+        capture->last_need = capture->need;
+        if (!capture->early) {
+            capture->effects_need = capture->need;
+        }
+        capture->need = 0u;
+        capture->window = 0u;
+        if (capture->reserve != 0u && ++capture->calm >= GP100_USB_CAPTURE_RESERVE_WINDOWS) {
+            capture->reserve -= GP100_USB_CAPTURE_RESERVE_STEP_FRAMES;
+            capture->calm = 0u;
+        }
+    }
+}
+
 bool gp100_usb_capture_publish(
     gp100_usb_capture_ring_t *capture,
     const int32_t *interleaved_stereo,
@@ -63,6 +128,9 @@ bool gp100_usb_capture_publish(
         capture->write_index >= GP100_USB_CAPTURE_RING_FRAMES ||
         !gp100_usb_capture_gain_for_db(gain_db, &target_gain)) {
         return false;
+    }
+    if (capture->started && frame_count != 0u) {
+        capture_measure_need(capture);
     }
     if (gp100_usb_capture_available(capture) + frame_count >= GP100_USB_CAPTURE_RING_FRAMES) {
         /* The computer stopped reading: start again with what comes now. */
@@ -187,13 +255,19 @@ void gp100_usb_capture_block_start(gp100_usb_capture_ring_t *capture, bool early
 {
     const size_t available = gp100_usb_capture_available(capture);
 
+    capture->asked = 0u;
     if (capture->early != early) {
         /* The source changed: the block comes at another moment, so the stream starts again with the other fill. */
         capture->early = early;
-        capture->target = early ? GP100_USB_CAPTURE_TARGET_EARLY_FRAMES : GP100_USB_CAPTURE_TARGET_FRAMES;
+        capture_start_target(capture);
         capture->started = false;
     }
     if (capture->started) {
+        if (capture->grow) {
+            /* At once, one frame a packet, not at the pace that follows the clocks. */
+            capture->refill = available < capture->target ? (uint16_t)(capture->target - available) : 0u;
+            capture->grow = false;
+        }
         gp100_usb_audio_rate_steer(&capture->rate, (int32_t)available - (int32_t)capture->target);
     } else if (available >= capture->target) {
         /* Drop what is over the target, so the delay is the same after every start. */
@@ -202,6 +276,51 @@ void gp100_usb_capture_block_start(gp100_usb_capture_ring_t *capture, bool early
         gp100_usb_audio_rate_reset(&capture->rate);
         capture->started = true;
     }
+}
+
+void gp100_usb_capture_idle_need(gp100_usb_capture_ring_t *capture, uint32_t frames)
+{
+    const uint16_t need = frames < 64u ? (uint16_t)frames : 64u;
+
+    if (need > capture->need) {
+        capture->need = need;
+    }
+    if (capture->need > capture->effects_need) {
+        capture->effects_need = capture->need;
+    }
+    if (++capture->window >= GP100_USB_CAPTURE_WINDOW_BLOCKS) {
+        capture->effects_need = capture->need;
+        capture->need = 0u;
+        capture->window = 0u;
+    }
+}
+
+size_t gp100_usb_capture_next_frames(gp100_usb_capture_ring_t *capture)
+{
+    size_t frames = gp100_usb_audio_rate_next_frames(&capture->rate);
+    const size_t available = gp100_usb_capture_available(capture);
+
+    if (!capture->started) {
+        return frames;
+    }
+    if (capture->asked < UINT16_MAX - frames) {
+        capture->asked = (uint16_t)(capture->asked + frames);
+    }
+    if (capture->refill != 0u && frames > GP100_USB_CAPTURE_PACKET_MIN_FRAMES) {
+        --frames;
+        --capture->refill;
+    }
+    if (available >= frames) {
+        capture->short_run = 0u;
+        return frames;
+    }
+    if (capture->short_run >= GP100_USB_CAPTURE_SHORT_PACKETS_MAX) {
+        return frames;                  /* the read finds the buffer dry and starts the stream again */
+    }
+    ++capture->short_run;
+    ++capture->short_packets;
+    capture->short_block = true;
+    return available;
 }
 
 gp100_usb_capture_read_result_t gp100_usb_capture_read(
@@ -221,9 +340,7 @@ gp100_usb_capture_read_result_t gp100_usb_capture_read(
     if (capture->started && gp100_usb_capture_available(capture) < frame_count) {
         capture->started = false;
         ++capture->restarts;
-        if (capture->target < GP100_USB_CAPTURE_TARGET_FRAMES) {
-            capture->target += GP100_USB_CAPTURE_TARGET_STEP_FRAMES;
-        }
+        capture_start_target(capture);
     }
     if (!capture->started) {
         if (frame_count != 0u) {
