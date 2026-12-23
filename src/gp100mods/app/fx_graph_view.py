@@ -27,6 +27,8 @@ KNOB_COLORS = ["#4fc3f7", "#f06292", "#aed581", "#ffd54f", "#ba68c8", "#ff8a65",
 PORT_R = 6.5
 PILL_W, PILL_H = 74.0, 40.0
 AUDIO_COLOR, CONTROL_COLOR = "#ff8c42", "#a78be0"
+BLOCK_MIME = "application/x-gp100-block"       # a block dragged from the panel onto the canvas
+READABLE = 0.6                                 # opening an effect never zooms out further than this (the Fit button does)
 CATEGORY = {"split": "#6ea8e8", "mix": "#6ea8e8", "vca": "#6ea8e8", "pan": "#6ea8e8", "lfo": "#a78be0", "env": "#a78be0",
             "filter": "#e0ac52", "shaper": "#ec7f72", "delay": "#55c6b1", "allpass": "#e0ac52", "diffuse": "#55c6b1", "osc": "#a78be0",
             "ring": "#ec7f72", "sh": "#a78be0", "step": "#a78be0", "slew": "#a78be0", "math": "#a78be0", "comp": "#6ea8e8", "gate": "#6ea8e8",
@@ -216,6 +218,11 @@ class NodeItem(QGraphicsObject):
                     self._rowdrag = (prm, part)
                     
                     self.sc.press_row(self.nid, prm, part, e.screenPos())
+                e.accept()
+                return
+            if e.button() == Qt.RightButton:
+                sc, nid, pos = self.sc, self.nid, e.screenPos()
+                QTimer.singleShot(0, lambda: sc.node_menu(nid, pos))
                 e.accept()
                 return
         self._checkpointed = False
@@ -494,6 +501,7 @@ class GraphScene(QGraphicsScene):
     knobs_changed = Signal()           # a pedal knob was added or (re)assigned from a row: the side list must be rebuilt
     paste_requested = Signal()         # Ctrl+V on the canvas
     edit_requested = Signal(object, str, QRectF)    # (node id, param name, the row's bar in scene coordinates): type a value
+    quick_add = Signal(QPointF, object)    # (where, the port a cable came from or None): pick a block to add there
 
     def __init__(self, graph: Graph):
         super().__init__()
@@ -733,6 +741,24 @@ class GraphScene(QGraphicsScene):
         self.graph_changed.emit()
         self.knobs_changed.emit()
 
+    def node_menu(self, nid, screen_pos):
+        menu = QMenu()
+        remove = menu.addAction("Remove this block")
+        if menu.exec(QPoint(int(screen_pos.x()), int(screen_pos.y()))) is remove and nid in self.nodes:
+            self.graph.remove_node(nid)
+            self.rebuild()
+            self.graph_changed.emit()
+
+    def _empty_at(self, pos: QPointF) -> bool:
+        return self.port_at(pos) is None and not any(isinstance(it, (NodeItem, CableItem)) for it in self.items(pos))
+
+    def mouseDoubleClickEvent(self, e):
+        if e.button() == Qt.LeftButton and self._empty_at(e.scenePos()):
+            self.quick_add.emit(e.scenePos(), None)
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
+
     def row_menu(self, nid, prm, screen_pos):
         m = self.map_of(nid, prm)
         menu = QMenu()
@@ -849,6 +875,10 @@ class GraphScene(QGraphicsScene):
                     self.refused.emit(str(err))
             self._clear_preview()
             self.rebuild()
+            # a new cable (not one pulled off an input) let go over empty canvas, well away from where it began
+            if not done and d["picked"] is None and self._empty_at(e.scenePos()) and \
+                    (e.scenePos() - self.nodes[fn].mapToScene(self.nodes[fn].port_pos(fs, fi))).manhattanLength() > 40:
+                self.quick_add.emit(e.scenePos(), (fn, fs, fi))
             if done:
                 self.pop(self.nodes[dst].mapToScene(self.nodes[dst].port_pos("in", dp)))
                 self.graph_changed.emit()
@@ -954,6 +984,8 @@ class GraphScene(QGraphicsScene):
 
 
 class GraphView(QGraphicsView):
+    block_dropped = Signal(str, QPointF)
+
     def __init__(self, scene_: GraphScene):
         super().__init__(scene_)
         self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
@@ -968,6 +1000,20 @@ class GraphView(QGraphicsView):
         self.zoomed = False                      # the person zoomed: do not re-fit when the window changes size
         self._editor = None
         scene_.edit_requested.connect(self._edit)
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, e):
+        e.acceptProposedAction() if e.mimeData().hasFormat(BLOCK_MIME) else e.ignore()
+
+    def dragMoveEvent(self, e):
+        e.acceptProposedAction() if e.mimeData().hasFormat(BLOCK_MIME) else e.ignore()
+
+    def dropEvent(self, e):
+        if not e.mimeData().hasFormat(BLOCK_MIME):
+            e.ignore()
+            return
+        e.acceptProposedAction()
+        self.block_dropped.emit(bytes(e.mimeData().data(BLOCK_MIME)).decode(), self.mapToScene(e.position().toPoint()))
 
     def _edit(self, nid, name, rect):
         """A small line edit over the row: Enter keeps the number, Esc or clicking away drops it."""
@@ -1040,9 +1086,10 @@ class GraphView(QGraphicsView):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if not self.zoomed and self.isVisible():
-            self.fit()
+            self.fit(readable=True)
 
-    def fit(self):
+    def fit(self, readable: bool = False):
+        """The whole effect in the window; readable=True stops at READABLE and shows the start of the chain instead."""
         self.zoomed = False
         r = self.scene().itemsBoundingRect().adjusted(-30, -30, 30, 30)
         self.resetTransform()
@@ -1051,3 +1098,8 @@ class GraphView(QGraphicsView):
             self.resetTransform()
             self.scale(1.2, 1.2)
             self.centerOn(r.center())
+        elif readable and self.transform().m11() < READABLE:
+            self.resetTransform()
+            self.scale(READABLE, READABLE)
+            w, h = self.viewport().width() / READABLE, self.viewport().height() / READABLE
+            self.centerOn(r.left() + min(w, r.width()) / 2, r.center().y() if r.height() <= h else r.top() + h / 2)

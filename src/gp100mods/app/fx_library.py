@@ -5,13 +5,13 @@ from pathlib import Path
 
 from PySide6.QtCore import QMimeData, QUrl, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QDrag, QGuiApplication
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from gp100mods.fxbuilder import ai, library
 
 from . import theme
-from .widgets import label
+from .widgets import Card, label
 
 C = theme.C
 MIME = "application/x-gp100-effect"
@@ -78,6 +78,7 @@ class LibraryWidget(_Tree):
         self.itemClicked.connect(self._clicked)
         self.dropped.connect(self.send_file)
         self.slots, self.usage, self.pedal_ok = {}, {}, False
+        self.pedal_note = "Looking for the pedal…"
         self.current_path = None
         self.refresh()
 
@@ -112,7 +113,7 @@ class LibraryWidget(_Tree):
             self._note(g, "Saved effects show here.")
         g = self._group("ON THE PEDAL")
         if not self.pedal_ok:
-            self._note(g, "Connect the pedal (Editor tab) to see its 16 slots.")
+            self._note(g, self.pedal_note)
         else:
             for i in range(16):
                 rec = self.slots.get(i)
@@ -148,8 +149,8 @@ class LibraryWidget(_Tree):
         it.setFlags(Qt.NoItemFlags)
         it.setData(0, KIND, "note")
 
-    def set_pedal(self, ok, slots=None):
-        self.pedal_ok = ok
+    def set_pedal(self, ok, slots=None, note="Looking for the pedal…"):
+        self.pedal_ok, self.pedal_note = ok, note
         if slots is not None:
             self.slots = slots
         self.refresh()
@@ -211,6 +212,15 @@ class LibraryWidget(_Tree):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.folder)))
 
 
+IDEAS = (("Swirly phaser", "a slow swirling phaser with a rate knob"),
+         ("Lo-fi echo", "a dark, worn tape echo with a wobble"),
+         ("Pumping tremolo", "a tremolo in time with the tempo"),
+         ("Octave fuzz", "a nasty fuzz with a ring modulator edge"),
+         ("Ambient wash", "a huge shimmering reverb that ducks while I play"),
+         ("Surprise me", "something unusual and playable that I would not think of myself"))
+CHATBOTS = (("ChatGPT", "https://chatgpt.com/"), ("Claude", "https://claude.ai/new"), ("Gemini", "https://gemini.google.com/app"))
+
+
 class AskAiWindow(QDialog):
     """Non-modal: stays open while the person is in the browser and through retries."""
     loaded = Signal(object)                          # the Graph that was pasted
@@ -220,63 +230,136 @@ class AskAiWindow(QDialog):
         self.page = page
         self.setWindowTitle("Ask an AI to make an effect")
         self.setModal(False)
-        self.setMinimumSize(560, 600)
+        self.setMinimumSize(560, 620)
         lay = QVBoxLayout(self)
-        lay.setSpacing(8)
-        lay.addWidget(label("1.  Tell a chatbot what you want", role="strong"))
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(10)
+
+        def step(title, hint=""):
+            card = Card()
+            card.layout().setContentsMargins(14, 12, 14, 14)
+            card.body.setSpacing(8)
+            card.body.addWidget(label(title, role="strong"))
+            if hint:
+                card.body.addWidget(label(hint, role="small"))
+            return card
+
+        # ---- 1: what
+        card = step("1.  Tell a chatbot what you want")
         self.what = QLineEdit()
         self.what.setPlaceholderText("What should it do? (optional)")
-        self.what.setToolTip("For example: a slow swirling phaser with a rate knob")
-        lay.addWidget(self.what)
-        row = QHBoxLayout()
+        self.what.setClearButtonEnabled(True)
+        card.body.addWidget(self.what)
+        chips = QGridLayout()
+        chips.setSpacing(6)
+        for k, (name, text) in enumerate(IDEAS):
+            b = QPushButton(name)
+            b.setToolTip(text)
+            b.setStyleSheet("QPushButton { padding: 4px 8px; font-size: 12px; border-radius: 11px; }")
+            b.clicked.connect(lambda _=False, t=text: self.what.setText(t))
+            chips.addWidget(b, k // 3, k % 3)
+        card.body.addLayout(chips)
         self.start_from = QCheckBox("Start from the effect that is open")
-        row.addWidget(self.start_from)
-        row.addStretch(1)
+        card.body.addWidget(self.start_from)
+        lay.addWidget(card)
+
+        # ---- 2: hand it over
+        card = step("2.  Give the prompt to a chatbot", "Paste it there and send it. The answer is a block of text starting with { .")
+        row = QHBoxLayout()
+        row.setSpacing(6)
         self.copy_btn = QPushButton("Copy prompt")
+        self.copy_btn.setProperty("primary", True)
         self.copy_btn.clicked.connect(self.copy_prompt)
         row.addWidget(self.copy_btn)
-        lay.addLayout(row)
-        lay.addWidget(label("Paste the prompt into any chatbot (ChatGPT, Claude, Gemini, ...). It answers with a block of text starting with { .",
-                            role="small"))
-        lay.addWidget(label("2.  Paste its answer here", role="strong"))
+        row.addStretch(1)
+        row.addWidget(label("Copy and open", role="small", wrap=False))
+        self.bot_buttons = {}
+        for name, url in CHATBOTS:
+            b = QPushButton(name)
+            b.setStyleSheet("QPushButton { padding: 6px 10px; }")
+            b.clicked.connect(lambda _=False, url=url: self.copy_and_open(url))
+            self.bot_buttons[name] = b
+            row.addWidget(b)
+        card.body.addLayout(row)
+        self.copied = label("", role="small")
+        self.copied.hide()
+        card.body.addWidget(self.copied)
+        lay.addWidget(card)
+
+        # ---- 3: the answer
+        card = step("3.  Bring its answer back")
         self.paste = QPlainTextEdit()
         self.paste.setPlaceholderText("Paste the whole answer. Extra words around it are fine.")
-        lay.addWidget(self.paste, 1)
+        self.paste.setMinimumHeight(80)
+        card.body.addWidget(self.paste, 1)
         row = QHBoxLayout()
         self.status = label("", role="small")
         row.addWidget(self.status, 1)
+        self.paste_btn = QPushButton("Paste and load")
+        self.paste_btn.setProperty("primary", True)
+        self.paste_btn.setToolTip("Takes the answer from the clipboard and loads it")
+        self.paste_btn.clicked.connect(self.paste_and_load)
+        row.addWidget(self.paste_btn)
         self.load_btn = QPushButton("Load effect")
-        self.load_btn.setProperty("primary", True)
         self.load_btn.clicked.connect(self.load)
+        self.paste.textChanged.connect(lambda: self.load_btn.setEnabled(bool(self.paste.toPlainText().strip())))
+        self.load_btn.setEnabled(False)
         row.addWidget(self.load_btn)
-        lay.addLayout(row)
-        self.err_title = label("3.  It did not load. Tell the chatbot what was wrong", role="strong")
-        lay.addWidget(self.err_title)
+        card.body.addLayout(row)
+        lay.addWidget(card, 1)
+
+        # ---- only after a failed load
+        self.error_card = step("It did not load. Tell the chatbot what was wrong")
+        self.error_card.set_warn(True)
         self.errors = QPlainTextEdit()
         self.errors.setReadOnly(True)
-        self.errors.setMaximumHeight(150)
-        lay.addWidget(self.errors)
+        self.errors.setMaximumHeight(96)
+        self.error_card.body.addWidget(self.errors)
+        row = QHBoxLayout()
+        row.addStretch(1)
         self.copy_err = QPushButton("Copy errors for the AI")
         self.copy_err.clicked.connect(self.copy_errors)
-        lay.addWidget(self.copy_err)
-        self._result = None
+        row.addWidget(self.copy_err)
+        self.error_card.body.addLayout(row)
+        lay.addWidget(self.error_card)
+        self._result, self._copied_prompt = None, None
         self._show_errors(False)
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.start_from.setText(f"Change “{self.page.graph.name}” instead of making a new effect")
+        self.what.setFocus()
+
     def _show_errors(self, on):
-        for w in (self.err_title, self.errors, self.copy_err):
-            w.setVisible(on)
+        self.error_card.setVisible(on)
 
     def prompt(self) -> str:
         return ai.prompt(self.what.text(), self.page.graph if self.start_from.isChecked() else None)
 
     def copy_prompt(self):
+        note = "✓  Prompt copied. Paste it into a chatbot."
         try:
             text = self.prompt()
         except Exception as e:                          # an unfinished graph cannot be given as the start
-            self.status.setText(f"Cannot start from the open effect: {e}")
+            note = f"Prompt copied without the open effect (it is not finished: {e})"
             text = ai.prompt(self.what.text(), None)
         QGuiApplication.clipboard().setText(text)
-        self.status.setText("Prompt copied. Paste it into a chatbot.")
+        self._copied_prompt = text
+        self.copied.setText(note)
+        self.copied.setStyleSheet(f"color:{C['ok'] if note.startswith('✓') else C['warn']}")
+        self.copied.show()
+
+    def copy_and_open(self, url):
+        self.copy_prompt()
+        QDesktopServices.openUrl(QUrl(url))
+
+    def paste_and_load(self):
+        text = QGuiApplication.clipboard().text()
+        if "{" not in text or text == self._copied_prompt:
+            self.status.setText("Copy the chatbot's answer first: there is none on the clipboard.")
+            return
+        self.paste.setPlainText(text)
+        self.load()
 
     def load(self, text=None):
         text = self.paste.toPlainText() if not isinstance(text, str) else text

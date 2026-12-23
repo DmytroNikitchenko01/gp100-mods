@@ -317,6 +317,7 @@ def test_wheel_never_changes_a_panel_value_without_focus(page, qapp):
     from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QSlider
     page.add_block("lfo")
     page.add_knob()
+    page.knob_rows[0].more.setChecked(True)                           # range and unit sit behind "..."
     qapp.processEvents()
     widgets = [w for k in (QDoubleSpinBox, QSlider, QComboBox) for w in page.findChildren(k) if w.isVisible()]
     assert len(widgets) > 4
@@ -393,7 +394,7 @@ def test_ask_an_ai_loads_an_answer_and_keeps_the_window_for_retries(page):
     assert not w.isModal() and w.isVisible()
     w.paste.setPlainText("Sure! here you go {nonsense")
     res = w.load()
-    assert not res.ok and w.isVisible() and w.errors.isVisible() and w.copy_err.isVisible()
+    assert not res.ok and w.isVisible() and w.errors.isVisible() and w.copy_err.isVisible() and w.error_card.isVisible()
     w.copy_errors()
     assert "could not be loaded" in QApplication.clipboard().text()
     good = (fx.recipes_dir() / "phaser.ogfx").read_text()
@@ -425,9 +426,12 @@ def test_ctrl_v_with_json_loads_it_and_other_text_is_left_alone(page):
     assert page.dirty
 
 
-def test_the_new_menu_and_the_memory_bar(page):
-    labels = [a.text() for a in page.new_menu.actions()]
-    assert labels == ["Empty", "From an example", "Ask an AI…"]
+def test_the_file_menu_and_the_memory_bar(page):
+    labels = [a.text() for a in page.file_menu.actions() if not a.isSeparator()]
+    assert labels == ["Empty", "From an example", "Ask an AI…", "Open…", "Export…"]
+    assert page.btn["ask"].isVisible()                                # on the Blocks tab too
+    page.show_tab(1)
+    assert page.btn["ask"].isVisible() and page.library.isVisible()
     page.new()
     nid = page.graph.add_node("delay")
     page.graph.set_param(nid, "time", 1400.0)
@@ -591,3 +595,113 @@ def test_a_long_chain_is_wrapped_and_every_block_is_reachable(page):
     last_block = page.graph.nodes[-1]["id"]
     assert page.view.viewport().rect().contains(view_pos(page, OUT, "in", 0))
     assert page.view.viewport().rect().contains(view_pos(page, last_block, "out", 0))
+
+
+def test_block_panel_search_and_click(page):
+    pal = page.palette_panel
+    assert set(page.add_buttons) == {b["name"] for b in fx.table()["blocks"]}
+    pal.search.setText("de")
+    assert "delay" in pal.shown() and "lfo" not in pal.shown()
+    assert page.add_buttons["delay"].isVisible() and not page.add_buttons["lfo"].isVisible()
+    page.new()
+    pal.search.returnPressed.emit()                                   # Enter adds the first match
+    assert [n["type"] for n in page.graph.nodes] == [pal.shown()[0]] or len(page.graph.nodes) == 1
+    assert pal.search.text() == "" and page.add_buttons["lfo"].isVisible()
+    page.add_buttons["lfo"].click()
+    assert page.graph.nodes[-1]["type"] == "lfo"
+
+
+def test_quick_add_from_a_double_click_and_from_a_dropped_cable(page, qapp):
+    page.new()
+    QTest.mouseDClick(page.view.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(20, 20))
+    assert page.popup.isVisible()
+    page.popup.search.setText("delay")
+    page.popup.search.returnPressed.emit()
+    assert [n["type"] for n in page.graph.nodes] == ["delay"]
+    page.new()
+    page.add_block_at("lfo", page.view.mapToScene(page.view.viewport().rect().center()))
+    lfo = page.graph.nodes[0]["id"]
+    drag(page, view_pos(page, lfo, "out", 0), QPoint(15, 15))          # a control cable let go over nothing
+    assert page.popup.isVisible()
+    assert "vca" in page.popup.names and "delay" in page.popup.names and "lfo" not in page.popup.names
+    page.popup.search.setText("gain")
+    page.popup.search.returnPressed.emit()
+    vca = page.graph.nodes[-1]["id"]
+    assert [(c["src"], c["dst"]) for c in page.graph.cables] == [(lfo, vca)]
+
+
+def test_a_block_dragged_from_the_panel_lands_where_it_is_dropped(page):
+    from PySide6.QtCore import QMimeData, QPointF
+    from PySide6.QtGui import QDropEvent
+    from gp100mods.app.fx_graph_view import BLOCK_MIME
+    page.new()
+    mime = QMimeData()
+    mime.setData(BLOCK_MIME, b"mix")
+    at = QPoint(60, 60)
+    page.view.dropEvent(QDropEvent(QPointF(at), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier))
+    n = page.graph.nodes[-1]
+    assert n["type"] == "mix"
+    want = page.view.mapToScene(at)
+    assert abs(n["x"] + 90 - want.x()) < 2 and abs(n["y"] + 40 - want.y()) < 2
+
+
+def test_stop_lets_the_riff_ring_out_and_play_takes_over(page, monkeypatch):
+    from gp100mods.fxbuilder import audition
+    if not audition.available():
+        pytest.skip("no audition library")
+
+    def start(self):
+        self.stream = True
+
+    def stop(self):
+        self.stream = None
+    monkeypatch.setattr(audition, "audio_output_available", lambda: True)
+    monkeypatch.setattr(audition.Player, "start", start)
+    monkeypatch.setattr(audition.Player, "stop", stop)
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page.toggle_play()
+    p = page.player
+    page.toggle_play()                                                # stop: still sounding, the button already says Play
+    assert page.player is p and p.playing and p.releasing and "Play" in page.play.text()
+    page.toggle_play()                                                # play again while it rings
+    assert page.player is p and not p.releasing and "Stop" in page.play.text()
+    page.toggle_play()
+    p.done = True
+    page._level()
+    assert page.player is None and not p.playing
+
+
+def test_the_pedal_slot_list_says_why_it_is_empty(connected, qapp):
+    p = connected
+    head = lambda: p.library.topLevelItem(2).child(0).text(0)
+    p.editor._loadFx.emit()
+    assert wait_for(lambda: p.library.pedal_ok, qapp)
+    p.editor.connected_ok = False
+    p._pedal_state()
+    assert not p.library.pedal_ok and "Looking for the pedal" in head()
+    p.editor.connected_ok, p.editor.protocol = True, 4
+    p._pedal_state()
+    assert "Needs newer firmware" in head()
+
+    p.knob_rows[0].more.setChecked(True)                              # the opened settings stay inside the panel
+    qapp.processEvents()
+    assert p.right.widget().minimumSizeHint().width() <= p.right.viewport().width()
+
+
+def test_ask_an_ai_ideas_chatbots_and_paste_and_load(page, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+    from gp100mods.app import fx_library
+    opened = []
+    monkeypatch.setattr(fx_library.QDesktopServices, "openUrl", lambda u: opened.append(u.toString()))
+    page.show_ask_ai()
+    w = page.ask_window
+    assert "Harm Trem" in w.start_from.text()
+    next(b for b in w.findChildren(QPushButton) if b.text() == "Lo-fi echo").click()
+    assert "tape echo" in w.what.text()
+    w.bot_buttons["Claude"].click()
+    assert opened == ["https://claude.ai/new"] and "tape echo" in QApplication.clipboard().text() and w.copied.isVisible()
+    w.paste_btn.click()                                        # our own prompt is still on the clipboard: not an answer
+    assert w.isVisible() and not w.error_card.isVisible() and "answer first" in w.status.text()
+    QApplication.clipboard().setText((fx.recipes_dir() / "crusher.ogfx").read_text())
+    w.paste_btn.click()
+    assert not w.isVisible() and page.graph.name == "Crusher"

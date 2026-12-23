@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QSize, QThreadPool, QTimer, Qt, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
@@ -26,6 +26,7 @@ from .workers import Job
 _ARGV: list = []
 SHOW_STOCK_MODS = False        # the "Original firmware + mods" page (pages.StockPage) is hidden; True brings it back
 STOCK_PAGE = 1
+SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 60
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 
 
@@ -49,10 +50,13 @@ class MainWindow(QMainWindow):
         # ---- sidebar
         side = QWidget()
         side.setObjectName("sidebar")
-        side.setFixedWidth(196)
+        self.side = side
         sv = QVBoxLayout(side)
-        sv.setContentsMargins(12, 20, 12, 14)
         sv.setSpacing(6)
+        self.collapse_btn = QPushButton()
+        self.collapse_btn.setProperty("nav", True)
+        self.collapse_btn.clicked.connect(lambda: self.set_collapsed(not self.collapsed))
+        sv.addWidget(self.collapse_btn)
         brand = label("GP-100", wrap=False)
         brand.setObjectName("brand")
         brand.setIndent(12)
@@ -64,7 +68,8 @@ class MainWindow(QMainWindow):
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
         self.nav_buttons = []
-        for text in ("OpenGP100", "Original firmware + mods", "Update pedal", "Editor", "Effect builder"):
+        self.nav_texts = ("OpenGP100", "Original firmware + mods", "Update pedal", "Editor", "Effect builder")
+        for text in self.nav_texts:
             b = QPushButton(text)
             b.setCheckable(True)
             b.setProperty("nav", True)
@@ -88,7 +93,9 @@ class MainWindow(QMainWindow):
         self.change.setProperty("link", True)
         self.change.clicked.connect(self.pick_valeton)
         sv.addWidget(self.change)
-        sv.addWidget(label(f"Version {__version__}", role="small"))
+        self.version = label(f"Version {__version__}", role="small")
+        sv.addWidget(self.version)
+        self.side_texts = (brand, sub, self.status, self.version)     # hidden while the bar is narrow
         self.update_link = QPushButton(" ")             # shown only when GitHub has a newer release (see _check_for_update)
         self.update_link.setObjectName("updateLink")
         self.update_link.setIcon(update_icon())
@@ -142,9 +149,15 @@ class MainWindow(QMainWindow):
         for i, b in enumerate(self.nav_buttons):
             b.clicked.connect(lambda _=False, i=i: self.show_page(i))
         self.show_page(int(self.settings.value("page", 0)))
+        self.update_tag = ""
+        self.collapsed = False
+        self.set_collapsed(self.settings.value("sidebar/collapsed", False, type=bool))
+        QShortcut(QKeySequence("Ctrl+B"), self, activated=lambda: self.set_collapsed(not self.collapsed))
         self._refresh_valeton()
         self.resize(1080, 780)
         self.setMinimumSize(1040, 680)
+        if (saved := self.settings.value("window/geometry")) is not None:
+            self.restoreGeometry(saved)                         # size, place and maximized, as it was closed
         self._check_for_update()
 
     def _check_for_update(self):
@@ -156,8 +169,27 @@ class MainWindow(QMainWindow):
 
     def _update_found(self, _job_id, tag):
         if tag:
-            self.update_link.setText(f" {tag} available")
+            self.update_tag = tag
+            self.set_collapsed(self.collapsed)
             self.update_link.show()
+
+    def set_collapsed(self, on):
+        """The left bar as icons only (Ctrl+B or the arrow at its top); remembered."""
+        self.collapsed = bool(on)
+        self.settings.setValue("sidebar/collapsed", self.collapsed)
+        self.side.setFixedWidth(SIDEBAR_NARROW if on else SIDEBAR_WIDTH)
+        self.side.layout().setContentsMargins(8 if on else 12, 12, 8 if on else 12, 14)
+        for w in self.side_texts:
+            w.setVisible(not on)
+        self.change.setVisible(not on and self.valeton_parts is not None)
+        for b, text in zip([*self.nav_buttons, self.settings_btn], [*self.nav_texts, "Settings"]):
+            b.setText("" if on else text)
+            b.setToolTip(text if on else "")
+        self.collapse_btn.setText("»" if on else "«")
+        self.collapse_btn.setToolTip("Show the names (Ctrl+B)" if on else "Narrow this bar (Ctrl+B)")
+        if self.update_tag:
+            self.update_link.setText("" if on else f" {self.update_tag} available")
+            self.update_link.setToolTip(f"{self.update_tag} available: open the latest release on GitHub")
 
     def show_page(self, i):
         hidden = i == STOCK_PAGE and not SHOW_STOCK_MODS     # also a page remembered from an older version
@@ -171,7 +203,7 @@ class MainWindow(QMainWindow):
     def _refresh_valeton(self):
         ok = self.valeton_parts is not None
         self.banner.setVisible(not ok and self.stack.currentIndex() in BUILD_PAGES)
-        self.change.setVisible(ok)
+        self.change.setVisible(ok and not self.collapsed)
         if ok:
             self.status.setText(f"✔ {self.profile.name} loaded")
         else:
@@ -232,6 +264,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "The pedal is being updated", "Wait until the operation is finished before closing.")
             e.ignore()
             return
+        self.settings.setValue("window/geometry", self.saveGeometry())
         super().closeEvent(e)
 
 

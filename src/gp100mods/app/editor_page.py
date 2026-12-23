@@ -6,7 +6,7 @@ import time
 from dataclasses import replace
 
 from PySide6.QtCore import QSize, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
@@ -227,6 +227,10 @@ class EditorPage(QWidget):
         presets.setFixedWidth(184)
         presets.layout().setContentsMargins(10, 14, 6, 10)
         self.preset_list = QListWidget()
+        if hasattr(QFont, "setFeature"):                    # digits of one width, so the names line up (Qt 6.7+)
+            digits = QFont(self.preset_list.font())
+            digits.setFeature(QFont.Tag("tnum"), 1)
+            self.preset_list.setFont(digits)
         self.preset_list.currentItemChanged.connect(self._preset_clicked)
         presets.body.addWidget(self.preset_list)
         body.addWidget(presets)
@@ -310,6 +314,7 @@ class EditorPage(QWidget):
         self.save_btn = QPushButton("Save to pedal")
         self.save_btn.setProperty("primary", True)
         self.save_btn.clicked.connect(self._save_current)
+        QShortcut(QKeySequence.Save, self, activated=lambda: self.save_btn.isEnabled() and self.save_btn.click())
         self.captures_btn = QPushButton("NAM captures…")
         self.captures_btn.setToolTip("Load your own Neural Amp Modeler captures (.nam files) onto the pedal")
         self.captures_btn.clicked.connect(self._open_captures)

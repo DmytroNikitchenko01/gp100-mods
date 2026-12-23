@@ -174,3 +174,51 @@ def test_builtin_riff_falls_back_to_the_generated_one(monkeypatch, tmp_path):
     monkeypatch.setattr(A, "riff_path", lambda: tmp_path / "missing.wav")
     assert np.array_equal(A.builtin_riff(), A.default_riff())
     A._builtin = None
+
+
+def test_release_lets_an_echo_ring_out_then_finishes():
+    """Stop = the guitarist stops: the source goes silent, the echoes go on, and the player says when they are over."""
+    import numpy as np
+
+    class Echo:                                             # one repeat 1.4 s later, a quarter as loud
+        def __init__(self):
+            self.ring, self.at = np.zeros(int(1.4 * A.RATE), np.float32), 0
+
+        def process(self, x):
+            i = (self.at + np.arange(len(x))) % len(self.ring)
+            y = x + self.ring[i]
+            self.ring[i] = x * 0.25
+            self.at += len(x)
+            return np.stack([y, y], axis=1).astype(np.float32)
+
+    p = A.Player(Echo(), np.full(A.RATE, 0.5, np.float32))
+    for _ in range(100):
+        p._render(512)
+    p.release()
+    heard = []
+    while not p.done:
+        heard.append(float(np.abs(p._render(512)).max()))
+        assert len(heard) < A.TAIL_MAX * A.RATE / 512 + 2
+    t = 512 / A.RATE
+    last = max(i for i, v in enumerate(heard) if v > 0.01) * t
+    assert 1.2 < last < 1.6, last                           # the repeat after the silent gap was not cut off
+    assert len(heard) * t < last + A.TAIL_HOLD + 0.1
+    p.resume()
+    assert not p.releasing and not p.done and np.abs(p._render(512)).max() > 0.4
+
+
+def test_release_fades_out_an_effect_that_never_goes_quiet():
+    import numpy as np
+
+    class Drone:
+        def process(self, x):
+            return np.full((len(x), 2), 0.5, np.float32)
+
+    p = A.Player(Drone(), np.zeros(1000, np.float32))
+    p.release()
+    last = None
+    n = 0
+    while not p.done:
+        last = p._render(4096)
+        n += 1
+    assert n * 4096 >= A.TAIL_MAX * A.RATE and np.abs(last[-1]).max() < 0.01

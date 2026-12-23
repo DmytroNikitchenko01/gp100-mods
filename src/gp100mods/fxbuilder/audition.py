@@ -321,8 +321,14 @@ def preferred_output(devices):
     return next((i for i, name in devices if not name.endswith("(pedal)")), None)
 
 
+TAIL_QUIET = 1e-3        # output peak (about -60 dB) under which the ring-out counts as silent
+TAIL_HOLD = 2.0          # seconds of silence before the end: longer than the longest echo, so a repeat still to come is not cut
+TAIL_MAX = 20.0          # an effect that never goes quiet (an oscillator, endless feedback) is faded out here
+FADE = 0.02              # the riff itself stops with a short fade, not a click
+
+
 class Player:
-    """Loops a source through an Engine to the sound card. Knob changes (set_control) apply at once, without a restart.
+    """Loops a source through an Engine to the sound card. After release() the source is silent and the effect rings out. Knob changes (set_control) apply at once, without a restart.
     Needs the optional `sounddevice` package (pip install gp100mods[audition])."""
 
     def __init__(self, engine: Engine, source: np.ndarray, block=256, device=None):
@@ -330,6 +336,22 @@ class Player:
         self.error = None                 # why the stream stopped, if the callback failed
         self.stream = None
         self.level = 0.0                  # recent output level 0..1 (the editor's cables follow it)
+        self.tail = None                  # None while the source plays, else samples since release()
+        self.quiet = 0
+        self.done = False                 # the ring-out has finished: the stream can be closed
+
+    def release(self):
+        """The guitarist stops playing: no more source, the echoes go on until they have died away."""
+        if self.tail is None:
+            self.quiet, self.done, self.tail = 0, False, 0
+
+    def resume(self):
+        """Play the source from its start again, over whatever still rings."""
+        self.pos, self.quiet, self.done, self.tail = 0, 0, False, None
+
+    @property
+    def releasing(self) -> bool:
+        return self.tail is not None
 
     def _next(self, frames: int) -> np.ndarray:
         out = np.empty(frames, np.float32)
@@ -341,9 +363,28 @@ class Player:
             i += take
         return out
 
+    def _render(self, frames: int) -> np.ndarray:
+        tail = self.tail                  # read once: the UI thread may change it
+        fade = int(FADE * RATE)
+        if tail is None:
+            return np.clip(self.engine.process(self._next(frames)), -1.0, 1.0)
+        x = np.zeros(frames, np.float32)
+        if tail < fade:
+            n = min(frames, fade - tail)
+            x[:n] = self._next(n) * (1.0 - (tail + np.arange(n, dtype=np.float32)) / fade)
+        out = np.clip(self.engine.process(x), -1.0, 1.0)
+        left = int(TAIL_MAX * RATE) - tail          # the last second fades, if it is still sounding then
+        if left < RATE + frames:
+            out *= np.clip((left - np.arange(frames, dtype=np.float32)) / RATE, 0.0, 1.0)[:, None]
+        self.quiet = self.quiet + frames if np.abs(out).max() < TAIL_QUIET else 0
+        if self.tail is not None:         # not resumed meanwhile
+            self.tail = tail + frames
+            self.done = self.quiet >= TAIL_HOLD * RATE or tail + frames >= TAIL_MAX * RATE
+        return out
+
     def _callback(self, outdata, frames, time, status):
         try:
-            out = np.clip(self.engine.process(self._next(frames)), -1.0, 1.0)
+            out = self._render(frames)
             outdata[:] = out
             self.level = min(1.0, float(np.sqrt(np.mean(out ** 2))) * 5.0)
         except Exception as e:            # never let an error in here end the stream without a word

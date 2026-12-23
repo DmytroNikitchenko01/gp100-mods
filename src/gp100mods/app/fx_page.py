@@ -9,8 +9,9 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QPointF, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDockWidget, QMainWindow, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
-                               QMessageBox, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+                               QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QStackedWidget, QVBoxLayout,
+                               QWidget, QWidgetAction)
 
 from gp100mods import fxbuilder as fx
 from gp100mods.editor import model as editor_model
@@ -20,8 +21,9 @@ from gp100mods.fxbuilder.graph import Graph, GraphError
 from gp100mods.editor.protocol import FX_SLOT_PROTOCOL as FX_PROTOCOL
 
 from . import theme
-from .fx_graph_view import CATEGORY, TITLE, GraphScene, GraphView
+from .fx_graph_view import KNOB_COLORS, GraphScene, GraphView
 from .fx_library import AskAiWindow, LibraryWidget
+from .fx_palette import BlockPalette, QuickAdd, block_names
 from .look import help_button
 from .widgets import Card, app_settings, label
 
@@ -179,67 +181,90 @@ def guard_wheel(root):
 
 
 class KnobRow(QFrame):
-    """One knob of the effect: its name, range and default, and a slider to try it while the riff plays."""
+    """One knob of the effect: its name and a slider to try it while the riff plays; name, unit and range open with "..."."""
     edited = Signal(int, str, object)       # index, field, value
     moved = Signal(int, float)
     removed = Signal(int)
 
-    def __init__(self, index, c):
+    def __init__(self, index, c, open_=False):
         super().__init__()
         self.setObjectName("knobRow")
-        self.setStyleSheet(f"QFrame#knobRow {{ background: {C['raised']}; border-radius: 10px; }}")
+        self.setStyleSheet(f"QFrame#knobRow {{ background: {C['raised']}; border-radius: 8px; "
+                           f"border-left: 3px solid {KNOB_COLORS[index % len(KNOB_COLORS)]}; }}")
         self.index = index
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(10, 8, 10, 8)
-        lay.setSpacing(6)
+        lay.setContentsMargins(10, 6, 6, 6)
+        lay.setSpacing(2)
+        self.lo, self.hi, self.unit_text = c["min"], c["max"], c.get("unit", "")
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        head.addWidget(label(c["name"], role="strong", wrap=False), 1)
+        self.value = label(self._fmt(c["default"]), role="small", wrap=False)
+        head.addWidget(self.value)
+        self.more = QPushButton("⋯")
+        self.more.setCheckable(True)
+        self.more.setToolTip("Name, unit, range, remove")
+        self.more.setStyleSheet(f"QPushButton {{ padding: 0 6px; border: none; background: transparent; }} "
+                                f"QPushButton:checked {{ color: {C['accent']}; }}")
+        head.addWidget(self.more)
+        lay.addLayout(head)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(0, 1000)
+        self.slider.setValue(self._pos(c["default"]))
+        self.slider.valueChanged.connect(self._slid)
+        lay.addWidget(self.slider)
+
+        self.details = QWidget()
+        d = QVBoxLayout(self.details)
+        d.setContentsMargins(0, 4, 0, 0)
+        d.setSpacing(6)
         top = QHBoxLayout()
+        top.setSpacing(4)
         self.name = QLineEdit(c["name"])
         self.name.setMaxLength(fx.compile.CONTROL_NAME_MAX)
-        self.name.setFixedWidth(96)
+        self.name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)     # the panel is narrow: share what there is
         self.name.editingFinished.connect(lambda: self.edited.emit(index, "name", self.name.text().strip() or c["name"]))
-        top.addWidget(self.name)
+        top.addWidget(self.name, 1)
         self.unit = QComboBox()
         self.unit.addItems([u or "no unit" for u in UNITS])
         self.unit.setCurrentIndex(UNITS.index(c.get("unit", "")))
         self.unit.currentIndexChanged.connect(lambda i: self.edited.emit(index, "unit", UNITS[i]))
-        top.addWidget(self.unit)
-        top.addStretch(1)
-        rm = QPushButton("✕")
-        rm.setToolTip("Remove this knob")
-        rm.setFixedWidth(34)
-        rm.clicked.connect(lambda: self.removed.emit(index))
-        top.addWidget(rm)
-        lay.addLayout(top)
+        self.unit.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        top.addWidget(self.unit, 1)
+        d.addLayout(top)
         rng = QHBoxLayout()
+        rng.setSpacing(4)
         self.spins = {}
         for field in ("min", "max", "default"):
-            lay_ = QVBoxLayout()
-            lay_.setSpacing(2)
-            lay_.addWidget(label(field, role="small"))
+            col = QVBoxLayout()
+            col.setSpacing(2)
+            col.addWidget(label(field, role="small"))
             s = QDoubleSpinBox()
             s.setRange(-99999, 99999)
             s.setDecimals(2)
-            s.setFixedWidth(74)
+            # no arrows (NoButtons would squeeze the text to nothing under the app's stylesheet)
+            s.setStyleSheet("QDoubleSpinBox { padding: 0 2px; } QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0; }"
+                            "QDoubleSpinBox::up-arrow, QDoubleSpinBox::down-arrow { image: none; width: 0; }")
+            s.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             s.setValue(c[field])
             s.editingFinished.connect(lambda f=field, s=s: self.edited.emit(index, f, s.value()))
             self.spins[field] = s
-            lay_.addWidget(s)
-            rng.addLayout(lay_)
-        lay.addLayout(rng)
-        self.slider = QSlider(Qt.Horizontal)
-        self.slider.setRange(0, 1000)
-        self.lo, self.hi = c["min"], c["max"]
-        self.slider.setValue(self._pos(c["default"]))
-        self.value = label(self._fmt(c["default"]), role="small")
-        self.slider.valueChanged.connect(self._slid)
-        lay.addWidget(self.slider)
-        lay.addWidget(self.value)
+            col.addWidget(s)
+            rng.addLayout(col)
+        d.addLayout(rng)
+        rm = QPushButton("Remove this knob")
+        rm.clicked.connect(lambda: self.removed.emit(index))
+        d.addWidget(rm)
+        lay.addWidget(self.details)
+        self.more.setChecked(open_)
+        self.details.setVisible(open_)
+        self.more.toggled.connect(self.details.setVisible)
 
     def _pos(self, v):
         return int(round(1000 * (v - self.lo) / (self.hi - self.lo))) if self.hi > self.lo else 0
 
     def _fmt(self, v):
-        return f"{v:.2f}".rstrip("0").rstrip(".")
+        return f"{v:.2f}".rstrip("0").rstrip(".") + (f" {self.unit_text}" if self.unit_text else "")
 
     def current(self):
         return self.lo + (self.hi - self.lo) * self.slider.value() / 1000.0
@@ -275,7 +300,6 @@ class FxPage(QWidget):
         self._build()
         self.scene.graph_changed.connect(self._changed)
         self.scene.graph_moved.connect(lambda: self._mark_dirty())
-        self.scene.selected.connect(self._select)
         self.scene.refused.connect(lambda why: self._say(why, bad=True))
         self.scene.knobs_changed.connect(self._rebuild_knobs)
         self.scene.knob_set.connect(self._knob_moved)
@@ -298,16 +322,17 @@ class FxPage(QWidget):
             w.fxUsage.connect(self._send_usage)
             w.fxWritten.connect(self._written)
             w.failed.connect(self._send_failed)
+            w.connected.connect(self._pedal_state)
+            w.disconnected.connect(self._pedal_state)
         self.send_dialog = None
         self._set_calm(self.calm)
         self.load_graph(self._starter())
-        QTimer.singleShot(0, self.view.fit)
 
     # ------------------------------------------------------------ building the page
     def _build(self):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(12)
+        outer.setSpacing(8)
         head = QHBoxLayout()
         head.setSpacing(8)
         title = label("Effect builder", role="h1", wrap=False)
@@ -320,149 +345,156 @@ class FxPage(QWidget):
         self.name.setPlaceholderText("Effect name")
         self.name.editingFinished.connect(self._name_edited)
         head.addWidget(self.name)
-        head.addStretch(1)
         self.btn = {}
-        for key, text, fn in (("new", "New ▾", None), ("open", "Open…", self.open), ("save", "Save", self.save),
-                              ("export", "Export…", self.export_file), ("undo", "Undo", self.undo), ("redo", "Redo", self.redo),
-                              ("fit", "Fit", lambda: self.view.fit()), ("panels", "Panels ▾", None)):
+
+        def button(key, text, fn=None, tip=""):
             b = QPushButton(text)
             if fn is not None:
                 b.clicked.connect(lambda _=False, fn=fn: fn())
             b.setStyleSheet("QPushButton { padding-left: 8px; padding-right: 8px; }")          # the title fits beside them
+            b.setToolTip(tip)
             self.btn[key] = b
             head.addWidget(b)
-        self.new_menu = QMenu(self)
-        self.new_menu.addAction("Empty", self.new)
-        self.examples_menu = self.new_menu.addMenu("From an example")
+            return b
+
+        button("undo", "Undo", self.undo, "Undo (Ctrl+Z)")
+        button("redo", "Redo", self.redo, "Redo (Ctrl+Shift+Z)")
+        button("fit", "Fit", lambda: self.view.fit(), "Show the whole effect")
+        head.addStretch(1)
+        head.addWidget(help_button("Click a block on the left or drag it onto the canvas. Double-click the canvas, or let a cable go over "
+                                   "empty space, to add one right there. Drag from a dot to another dot to connect them. Orange cables carry "
+                                   "sound, purple dashed ones carry a control signal (for example from an LFO). Right-click a value to put it "
+                                   "on a pedal knob. Pull a cable off the dot it ends in to take it out, or click a cable or a block and press "
+                                   "Delete. Mouse wheel zooms, drag the background to move around."))
+        button("file", "File")
+        button("save", "Save", self.save, "Keep it in My effects (Ctrl+S)")
+        button("panels", "Panels")
+        self.file_menu = QMenu(self)
+        self.file_menu.addAction("Empty", self.new)
+        self.examples_menu = self.file_menu.addMenu("From an example")
         for e in library.examples():
             self.examples_menu.addAction(e.name, lambda e=e: self.open_entry(e))
-        self.new_menu.addAction("Ask an AI…", self.show_ask_ai)
-        self.btn["new"].setMenu(self.new_menu)
-        self.btn["export"].setToolTip("Save a copy of the effect as a file anywhere (to share it).")
+        self.file_menu.addAction("Ask an AI…", self.show_ask_ai)
+        self.file_menu.addSeparator()
+        self.file_menu.addAction("Open…", self.open)
+        export = self.file_menu.addAction("Export…", self.export_file)
+        export.setToolTip("Save a copy of the effect as a file anywhere (to share it).")
+        self.file_menu.setToolTipsVisible(True)
+        self.btn["file"].setMenu(self.file_menu)
         outer.addLayout(head)
 
-        palette = QVBoxLayout()
-        palette.setSpacing(4)
-        top = QHBoxLayout()
-        top.setSpacing(6)
-        top.addWidget(label("ADD", role="caps", wrap=False))
-        self.add_buttons = {}
-        rows = [top, QHBoxLayout()]
-        rows[1].setSpacing(6)
-        blocks = fx.table()["blocks"]
-        for k, blk in enumerate(blocks):
-            b = QPushButton(TITLE.get(blk["name"], blk["name"]))
-            b.setToolTip(blk["doc"])
-            b.setStyleSheet(f"QPushButton {{ border-bottom: 3px solid {CATEGORY.get(blk['name'], C['muted'])}; padding: 6px 8px; }}")
-            b.clicked.connect(lambda _=False, name=blk["name"]: self.add_block(name))
-            self.add_buttons[blk["name"]] = b
-            rows[0 if k < 12 else 1].addWidget(b)
-        rows[0].addStretch(1)
-        rows[0].addWidget(help_button("Drag from a dot to another dot to connect them. Orange cables carry sound, purple dashed ones carry a "
-                                      "control signal (for example from an LFO). The values are inside each block. Pull a cable off the dot it "
-                                      "ends in to take it out, or click a cable or a block and press Delete. Mouse wheel zooms, drag the "
-                                      "background to move around."))
-        rows[1].addStretch(1)
-        palette.addLayout(rows[0])
-        palette.addLayout(rows[1])
-        outer.addLayout(palette)
-        # The panels are docks: drag a title bar to move one (left, right, bottom, tabbed, floating), the x hides it,
-        # "Panels" in the header brings it back. The layout is remembered.
-        self.dock_host = QMainWindow()
-        self.dock_host.setWindowFlags(Qt.Widget)
-        self.dock_host.setDockNestingEnabled(True)
-        self.dock_host.setStyleSheet("QMainWindow::separator { background: transparent; width: 8px; height: 8px; }")
+        mid = QHBoxLayout()
+        mid.setSpacing(8)
+
+        # ---- left: the blocks, or the effects
+        self.left = QWidget()
+        self.left.setFixedWidth(206)
+        lv = QVBoxLayout(self.left)
+        lv.setContentsMargins(0, 0, 0, 0)
+        lv.setSpacing(6)
+        tabs = QHBoxLayout()
+        tabs.setSpacing(4)
+        self.left_stack = QStackedWidget()
+        self.tabs = []
+        for i, text in enumerate(("Blocks", "Effects")):
+            b = QPushButton(text)
+            b.setCheckable(True)
+            b.setAutoExclusive(True)
+            b.setStyleSheet(f"QPushButton {{ padding: 6px 4px; border: none; border-radius: 6px; font-weight: 600; background: transparent; "
+                            f"color: {C['muted']}; }} QPushButton:checked {{ background: {C['raised']}; color: {C['accent']}; }}")
+            b.clicked.connect(lambda _=False, i=i: self.show_tab(i))
+            tabs.addWidget(b, 1)
+            self.tabs.append(b)
+        lv.addLayout(tabs)
+        self.palette_panel = BlockPalette()
+        self.palette_panel.picked.connect(self.add_block)
+        self.add_buttons = self.palette_panel.buttons
+        self.left_stack.addWidget(self.palette_panel)
         self.library = LibraryWidget(self.lib_dir)
         self.library.open_example.connect(self.open_entry)
         self.library.open_mine.connect(self.open_entry)
         self.library.open_draft.connect(self._open_draft)
         self.library.open_slot.connect(self.open_slot)
         self.library.send_file.connect(self.send_file)
-        lib = QWidget()
-        ll = QVBoxLayout(lib)
-        ll.setContentsMargins(0, 0, 0, 0)
-        ll.setSpacing(6)
-        ll.addWidget(self.library, 1)
-        ask = QPushButton("Ask an AI…")
+        self.left_stack.addWidget(self.library)
+        lv.addWidget(self.left_stack, 1)
+        ask = QPushButton("Ask an AI…")                 # under both tabs: always in sight
         ask.setToolTip("Let a chatbot design an effect for you.")
+        ask.setStyleSheet(f"QPushButton {{ border-color: {C['accent']}; color: {C['accent']}; font-weight: 600; }}")
         ask.clicked.connect(self.show_ask_ai)
         self.btn["ask"] = ask
-        ll.addWidget(ask)
+        lv.addWidget(ask)
+        mid.addWidget(self.left)
+
+        # ---- the canvas
         frame = QFrame()
         frame.setObjectName("graphFrame")
         frame.setStyleSheet(f"QFrame#graphFrame {{ border: 1px solid {C['border']}; border-radius: 12px; }}")
         fl = QVBoxLayout(frame)
         fl.setContentsMargins(2, 2, 2, 2)
         fl.addWidget(self.view)
-        self.dock_host.setCentralWidget(frame)
-        self.inspector = QVBoxLayout()
-        self.inspector.setSpacing(6)
-        insp = QWidget()
-        il = QVBoxLayout(insp)
-        il.setContentsMargins(4, 4, 4, 4)
-        il.addLayout(self.inspector)
-        il.addStretch(1)
+        mid.addWidget(frame, 1)
+        self.scene.quick_add.connect(self.quick_add)
+        self.view.block_dropped.connect(self.add_block)
+
+        # ---- right: the pedal knobs
         kn = QWidget()
         kl = QVBoxLayout(kn)
-        kl.setContentsMargins(4, 4, 4, 4)
+        kl.setContentsMargins(0, 2, 4, 0)
+        kl.setSpacing(6)
+        kl.addWidget(label("PEDAL KNOBS", role="caps", wrap=False))
+        self.knobs = QVBoxLayout()
+        self.knobs.setSpacing(6)
+        kl.addLayout(self.knobs)
         add = QPushButton("Add knob")
         add.clicked.connect(self.add_knob)
         kl.addWidget(add)
-        self.knobs = QVBoxLayout()
-        self.knobs.setSpacing(8)
-        kl.addLayout(self.knobs)
         kl.addStretch(1)
-        self.docks = {}
-        for key, title, widget, area, width in (("library", "Effects", lib, Qt.LeftDockWidgetArea, 190),
-                                                ("block", "Block", insp, Qt.RightDockWidgetArea, 250),
-                                                ("knobs", "Pedal knobs", kn, Qt.RightDockWidgetArea, 285)):
-            scroll = QScrollArea() if key != "library" else None
-            if scroll is not None:
-                scroll.setWidgetResizable(True)
-                scroll.setFrameShape(QFrame.NoFrame)
-                scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-                scroll.setWidget(widget)
-            d = QDockWidget(title)
-            d.setObjectName("dock_" + key)
-            d.setWidget(scroll or widget)
-            d.setMinimumWidth(150)
-            d.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable)
-            self.dock_host.addDockWidget(area, d)
-            self.docks[key] = d
-        mid = QVBoxLayout()
-        mid.setContentsMargins(0, 0, 0, 0)
-        mid.addWidget(self.dock_host, 1)
-        self.panels_menu = QMenu(self)
+        self.right = QScrollArea()
+        self.right.setWidgetResizable(True)
+        self.right.setFrameShape(QFrame.NoFrame)
+        self.right.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.right.setWidget(kn)
+        self.right.setFixedWidth(214)
+        mid.addWidget(self.right)
         outer.addLayout(mid, 1)
+
+        self.panels_menu = QMenu(self)
+        self.panel_actions = {}
+        for key, text, widget in (("left", "Blocks and effects", self.left), ("right", "Pedal knobs", self.right)):
+            act = self.panels_menu.addAction(text)
+            act.setCheckable(True)
+            on = app_settings().value(f"fx/panel_{key}", True, type=bool)
+            act.setChecked(on)
+            widget.setVisible(on)
+            act.toggled.connect(lambda on, key=key, w=widget: (w.setVisible(on), app_settings().setValue(f"fx/panel_{key}", on)))
+            self.panel_actions[key] = act
+        self.btn["panels"].setMenu(self.panels_menu)
+        self.show_tab(int(app_settings().value("fx/tab", 0)))
 
         self.problem = label("", role="small")
         outer.addWidget(self.problem)
+
+        # ---- bottom: hear it, what it costs, send it
         bar = QHBoxLayout()
-        bar.setSpacing(10)
-        bars = QVBoxLayout()
-        bars.setSpacing(0)
-        self.cpu = CpuBar()
-        self.mem = CpuBar("{pct}% echo memory")
-        self.mem.setToolTip("Delays and diffusers keep their sound in memory: longer times need more. The pedal has a fixed amount for one effect.")
-        bars.addWidget(self.cpu)
-        bars.addWidget(self.mem)
-        bar.addLayout(bars, 1)
-        riff = QWidget()
-        rl = QVBoxLayout(riff)
-        rl.setContentsMargins(4, 4, 4, 4)
-        rl.setSpacing(8)
+        bar.setSpacing(8)
         self.play = QPushButton("▶  Play riff")
+        self.play.setFixedWidth(108)
         self.play.clicked.connect(self.toggle_play)
-        rl.addWidget(self.play)
+        bar.addWidget(self.play)
         self.source_box = QComboBox()
         self.source_box.addItems(["Built-in riff", "My WAV file…"])
         self.source_box.activated.connect(self._source_picked)
-        rl.addWidget(self.source_box)
+        self.source_box.setFixedWidth(130)
+        bar.addWidget(self.source_box)
+        riff = QWidget()                              # the rarer settings of the riff player, in a menu
+        rl = QVBoxLayout(riff)
+        rl.setContentsMargins(10, 8, 10, 8)
+        rl.setSpacing(8)
         self.device_box = QComboBox()
         self.device_box.setToolTip("Where the riff plays. Not the pedal's own USB audio: that goes through the pedal, not to your speakers.")
         self.device_box.setMaximumWidth(220)
         self._fill_devices()
-        guard_wheel(self)
         rl.addWidget(self.device_box)
         self.amp = QCheckBox("Amp-ish")
         self.amp.setChecked(True)
@@ -476,34 +508,68 @@ class FxPage(QWidget):
         rl.addWidget(self.calm_box)
         self.export_btn = QPushButton("Save sound…")
         self.export_btn.setToolTip("Render the riff through the effect into a WAV file.")
-        self.export_btn.clicked.connect(self.export_wav)
         rl.addWidget(self.export_btn)
-        rl.addStretch(1)
-        riff.setMaximumHeight(riff.sizeHint().height())     # a taller window gives the room to the knobs, not to empty space here
-        d = QDockWidget("Riff player")
-        d.setObjectName("dock_riff")
-        d.setWidget(riff)
-        d.setMinimumWidth(150)
-        d.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable)
-        self.dock_host.addDockWidget(Qt.RightDockWidgetArea, d)
-        self.docks["riff"] = d
-        self.dock_host.resizeDocks([self.docks["library"]], [190], Qt.Horizontal)
-        self.dock_host.resizeDocks([self.docks["block"], self.docks["knobs"], d], [285, 285, 285], Qt.Horizontal)
-        self.dock_host.resizeDocks([self.docks["block"], self.docks["knobs"], d], [110, 330, 170], Qt.Vertical)
-        for key in ("library", "block", "knobs", "riff"):
-            self.panels_menu.addAction(self.docks[key].toggleViewAction())
-        self.panels_menu.addSeparator()
-        self.panels_menu.addAction("Reset the layout", self.reset_docks)
-        self.btn["panels"].setMenu(self.panels_menu)
-        self._default_docks = self.dock_host.saveState()
-        state = app_settings().value("fx/docks")
-        if state:
-            self.dock_host.restoreState(state)
+        self.sound_menu = QMenu(self)
+        act = QWidgetAction(self.sound_menu)
+        act.setDefaultWidget(riff)
+        self.sound_menu.addAction(act)
+        self.export_btn.clicked.connect(lambda: (self.sound_menu.close(), self.export_wav()))
+        more = QPushButton("Sound")
+        more.setToolTip("Output, amp, motion, save the sound as a file")
+        more.setMenu(self.sound_menu)
+        self.btn["sound"] = more
+        bar.addWidget(more)
+        bars = QVBoxLayout()
+        bars.setSpacing(0)
+        self.cpu = CpuBar()
+        self.mem = CpuBar("{pct}% echo memory")
+        self.mem.setToolTip("Delays and diffusers keep their sound in memory: longer times need more. The pedal has a fixed amount for one effect.")
+        bars.addWidget(self.cpu)
+        bars.addWidget(self.mem)
+        bar.addLayout(bars, 1)
         self.send_btn = QPushButton("Send to pedal…")
         self.send_btn.setProperty("primary", True)
         self.send_btn.clicked.connect(self.send)
         bar.addWidget(self.send_btn)
         outer.addLayout(bar)
+        guard_wheel(self)
+        QShortcut(QKeySequence.Save, self, activated=self.save)
+
+    def show_tab(self, i):
+        i = 1 if i == 1 else 0
+        self.tabs[i].setChecked(True)
+        self.left_stack.setCurrentIndex(i)
+        app_settings().setValue("fx/tab", i)
+
+    # ------------------------------------------------------------ quick add
+    def quick_add(self, scene_pos, source):
+        """A small search list at the spot; with a cable (source = the port it came from) only blocks that can take it."""
+        names = block_names()
+        if source is not None:
+            nid, side, index = source
+            kind = dict(self.graph.out_ports(nid) if side == "out" else self.graph.in_ports(nid))[index]["kind"]
+            other = "in" if side == "out" else "out"
+            fits = {b["name"] for b in fx.table()["blocks"] if any(p and p["kind"] == kind for p in b[other])}
+            names = [n for n in names if n in fits]
+        popup = QuickAdd(self, names)
+        popup.picked.connect(lambda name: self.add_block_at(name, scene_pos, source))
+        self.popup = popup
+        popup.open_at(self.view.viewport().mapToGlobal(self.view.mapFromScene(scene_pos)))
+
+    def add_block_at(self, name, scene_pos, source=None):
+        nid = self.add_block(name, scene_pos)
+        if nid is None or source is None:
+            return
+        src, side, index = source
+        kind = dict(self.graph.out_ports(src) if side == "out" else self.graph.in_ports(src))[index]["kind"]
+        port = next(i for i, p in (self.graph.in_ports(nid) if side == "out" else self.graph.out_ports(nid)) if p["kind"] == kind)
+        try:
+            self.graph.connect(src, index, nid, port) if side == "out" else self.graph.connect(nid, port, src, index)
+        except GraphError as e:
+            self._say(str(e), bad=True)
+            return
+        self.scene.rebuild()
+        self._changed(rebuild=False)
 
     # ------------------------------------------------------------ small helpers
     def _say(self, text, bad=False):
@@ -547,16 +613,15 @@ class FxPage(QWidget):
             self.scene.auto_layout()
         self.name.setText(graph.name)
         self._rebuild_knobs()
-        self._select(None)
         self._changed(rebuild=False)
         self.dirty = False
-        QTimer.singleShot(0, self.view.fit)
+        QTimer.singleShot(0, lambda: self.view.fit(readable=True))
 
     def new(self):
         self._confirm_discard()
         self.path = None
         self.load_graph(Graph())
-        self._say("Add blocks above, then connect the dots from In to Out.")
+        self._say("Add blocks from the left, then connect the dots from In to Out.")
 
     def open_entry(self, entry):
         """An example or a My effects file."""
@@ -713,7 +778,8 @@ class FxPage(QWidget):
         self.scene.rebuild()
         self.name.setText(self.graph.name)
         self._rebuild_knobs()
-        self._select(keep if keep in self.scene.nodes else None)
+        if keep in self.scene.nodes:
+            self.scene.nodes[keep].setSelected(True)
         self._changed(rebuild=False)
 
     def _name_edited(self):
@@ -724,10 +790,12 @@ class FxPage(QWidget):
             self.graph.short = "".join(ch for ch in text if ch.isascii() and ch.isprintable())[:fx.compile.SHORT_MAX] or "MyFX"
             self._changed(rebuild=False)
 
-    def add_block(self, name):
-        sel = self.view.mapToScene(self.view.viewport().rect().center())
-        x = sel.x() - 90 + random.randint(-30, 30)
-        y = sel.y() - 40 + random.randint(-30, 30)
+    def add_block(self, name, at=None):
+        """At a spot on the canvas, or near the middle of what is shown. Returns the new block's id, or None."""
+        spread = 30 if at is None else 0
+        sel = self.view.mapToScene(self.view.viewport().rect().center()) if at is None else at
+        x = sel.x() - 90 + random.randint(-spread, spread)
+        y = sel.y() - 40 + random.randint(-spread, spread)
         try:
             nid = self.graph.add_node(name, x, y)
         except GraphError as e:
@@ -737,6 +805,7 @@ class FxPage(QWidget):
         self.scene.nodes[nid].setSelected(True)
         self.scene.pop(self.scene.nodes[nid].mapToScene(QPointF(90, 20)))
         self._changed(rebuild=False)
+        return nid
 
     def add_knob(self):
         try:
@@ -760,10 +829,11 @@ class FxPage(QWidget):
                 self._clear(item.layout())
 
     def _rebuild_knobs(self):
+        opened = {r.index for r in getattr(self, "knob_rows", []) if r.more.isChecked()}
         self._clear(self.knobs)
         self.knob_rows = []
         for i, c in enumerate(self.graph.controls):
-            row = KnobRow(i, c)
+            row = KnobRow(i, c, open_=i in opened)
             val = self.knob_values.get(c["name"])
             if val is not None and c["min"] <= val <= c["max"]:
                 row.slider.blockSignals(True)
@@ -799,7 +869,6 @@ class FxPage(QWidget):
         if field != "name":
             self._rebuild_knobs()
         self._changed(rebuild=False)
-        self._select(self.scene._selected_node())
 
     def _knob_moved(self, index, value):
         c = self.graph.controls[index]
@@ -811,20 +880,6 @@ class FxPage(QWidget):
         self.graph.remove_control(index)
         self._rebuild_knobs()
         self._changed(rebuild=False)
-        self._select(self.scene._selected_node())
-
-    # ------------------------------------------------------------ inspector
-    def _select(self, nid):
-        self._clear(self.inspector)
-        if nid is None or nid in ("in", "out"):
-            self.inspector.addWidget(label("Click a block to see what it does. The values are inside the block: drag, click - and +, or double-click "
-                                           "to type. Right-click a value to put it on a pedal knob.", role="small"))
-            return
-        spec = self.graph.spec(nid)
-        self.inspector.addWidget(label(spec["doc"], role="small"))
-        row = QPushButton("Remove this block")
-        row.clicked.connect(lambda: (self.graph.remove_node(nid), self.scene.rebuild(), self._changed(rebuild=False), self._select(None)))
-        self.inspector.addWidget(row)
 
     # ------------------------------------------------------------ after every edit
     def _changed(self, rebuild=True, keep_selection=False):
@@ -925,9 +980,15 @@ class FxPage(QWidget):
 
     def toggle_play(self):
         if self.player is not None and self.player.playing:
-            self.player.stop()
-            self.play.setText("▶  Play riff")
-            return
+            if not self.player.releasing:                        # stop playing: the effect rings out (see _level)
+                self.player.release()
+                self.play.setText("▶  Play riff")
+                return
+            if self.player.device == self.device_box.currentData() and not self.player.error:
+                self.player.resume()                             # played again while it still rings
+                self.play.setText("■  Stop")
+                return
+            self._stop_player()
         if not audition.available():
             self._say("Hearing the effect needs the audition library (built from a development checkout).", bad=True)
             return
@@ -950,10 +1011,17 @@ class FxPage(QWidget):
     def _level(self):
         if self.player is not None and self.player.error:
             self._say(f"The sound stopped: {self.player.error}", bad=True)
+            self._stop_player()
+        elif self.player is not None and self.player.done:
+            self._stop_player()
+        self.scene.level = self.player.level if self.player is not None and self.player.playing else 0.0
+
+    def _stop_player(self):
+        """Silence now (no ring-out)."""
+        if self.player is not None:
             self.player.stop()
             self.player = None
-            self.play.setText("▶  Play riff")
-        self.scene.level = self.player.level if self.player is not None and self.player.playing else 0.0
+        self.play.setText("▶  Play riff")
 
     def export_wav(self):
         if self.last_blob is None or not audition.available():
@@ -992,6 +1060,17 @@ class FxPage(QWidget):
             for i, rec in slots.items():
                 if rec is not None and "blocks" in rec:
                     self.editor._usageFx.emit(i)                 # "used by presets ..." in the list
+
+    def _pedal_state(self, *_):
+        """Connected or not: the list of the pedal's slots must not show old ones, or a wrong reason."""
+        if not getattr(self.editor, "connected_ok", False):
+            self.library.set_pedal(False)
+        elif self.protocol < FX_PROTOCOL:
+            self.library.set_pedal(False, note="Needs newer firmware.")
+        elif not self.library.pedal_ok:
+            self.library.set_pedal(False, note="Reading the slots…")
+            if self.isVisible():
+                self.editor._loadFx.emit()
 
     def _send_stage(self, text, sent, total):
         if self.send_dialog is not None:
@@ -1048,18 +1127,8 @@ class FxPage(QWidget):
             self.send_dialog.status.setText(text)
             self.send_dialog.send_btn.setEnabled(True)
 
-    def reset_docks(self):
-        for d in self.docks.values():
-            d.setFloating(False)
-        self.dock_host.restoreState(self._default_docks)
-        for d in self.docks.values():
-            d.show()
-
     def hideEvent(self, e):
-        app_settings().setValue("fx/docks", self.dock_host.saveState())
         if self.editor is not None:
             self.editor.want_connection(self, False)
-        if self.player is not None and self.player.playing:
-            self.player.stop()
-            self.play.setText("▶  Play riff")
+        self._stop_player()
         super().hideEvent(e)

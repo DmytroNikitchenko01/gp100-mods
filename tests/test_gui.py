@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 from PIL import Image                     # noqa: E402
-from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
+from PySide6.QtCore import QEventLoop, QThreadPool, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
 
 from gp100mods import bundle, frmw, update_file as U, valeton  # noqa: E402
@@ -365,3 +365,32 @@ def test_opengp100_global_bpm_checkbox_sets_the_flag(qapp, tmp_path, dialogs, mo
         assert flags is not None and bool(flags & features.PATCH_BPM_DEFAULT) == (not checked)
         assert flags & features.FINE_MASTER_VOLUME
     w.close()
+
+
+def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
+    from gp100mods.app.main import MainWindow, SIDEBAR_NARROW, SIDEBAR_WIDTH
+    w = MainWindow()
+    try:
+        w.set_collapsed(False)
+        w.show()
+        w.set_collapsed(True)
+        assert w.side.width() == SIDEBAR_NARROW or w.side.minimumWidth() == SIDEBAR_NARROW
+        assert not w.version.isVisible() and not w.change.isVisible()
+        assert all(not b.text() and b.toolTip() for b in [w.nav_buttons[0], w.nav_buttons[3], w.settings_btn])
+        w.resize(1200, 800)
+        w.close()
+        restored = []
+        real = MainWindow.restoreGeometry
+        MainWindow.restoreGeometry = lambda self, g: (restored.append(g), real(self, g))[1]
+        try:
+            w2 = MainWindow()
+        finally:
+            MainWindow.restoreGeometry = real
+        assert w2.collapsed and restored == [w.saveGeometry()]     # (the test screen is too small to compare sizes)
+        w2.set_collapsed(False)
+        assert w2.nav_buttons[3].text() == "Editor" and w2.side.minimumWidth() == SIDEBAR_WIDTH
+        w2.close()
+    finally:
+        QThreadPool.globalInstance().waitForDone(10000)        # the windows' background jobs
+        w.settings.remove("sidebar/collapsed")
+        w.settings.remove("window/geometry")
