@@ -187,6 +187,17 @@ Pitch effects, wahs and the ring modulator show "ALIAS": they make new tones on 
 
 **Evidence:** 2026-12-24: after five agents had been through the effects it still found the Supro's rumble, aliasing at high Gain in 14 clean amps, a dead fifth of the Grind.
 
+### 1.18 Find effects that push themselves out of the I-cache, before you flash
+
+**Use when:** any firmware build that will be released, also when the effects' own code did not change.
+
+**Do:** `python3 .agent-kit/tools/icache.py BUILD_DIR`. It counts the cache lines that the functions of one effect cannot keep together (32 KB, 2
+ways). Up to 3 is normal; from about 10 on measure that effect with `hwtest.py`. Cure: code that several effects run for every sample belongs into the
+ITCM (`linker/gp100_flexspi.ld`), not a lucky order of the files.
+
+**Evidence:** JMP50 Jumped, machine code identical to the byte: 0 lines, 12.2 units; 17 lines, 22.5 units; shared stages in the ITCM: 11.8. The emulator
+said +1 % (`hw/bench/r018.json`, `sizetry.json`, `sizetry2.json`).
+
 ## 2. The pedal
 
 ### 2.1 Back up the user's data before the first install

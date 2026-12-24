@@ -255,7 +255,7 @@ change that is stored at every step. Mark it with `gp100_settings_writer_mark_di
   linker: `application load image overlaps factory audio`).
 * **Rule:** the code outgrew the flash. The code for SDRAM and ITCM is compressed there since 0.18.0, so look first at what runs from the flash and
   is not (`.text`, 50 KB). Room for a new effect: 54 % of its size in the flash, all of it in the SDRAM. `memreport.py` says what is left.
-* **Evidence:** 0.17.0 merged with the Effect builder had 1.1 KB left; compressed 293 KB (`docs/memory.md`).
+* **Evidence:** 0.17.0 merged with the Effect builder had 1.1 KB left; compressed and with shared code 323 KB (`docs/memory.md`).
 
 ### 2.12 A larger array in a patch or preset struct overflows the stack, and nothing says so
 
