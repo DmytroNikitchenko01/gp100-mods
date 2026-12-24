@@ -47,8 +47,13 @@ class _BlockButton(QPushButton):
         self._from = e.position().toPoint() if e.button() == Qt.LeftButton else None
         super().mousePressEvent(e)
 
+    def mouseReleaseEvent(self, e):
+        self._from = None
+        super().mouseReleaseEvent(e)
+
     def mouseMoveEvent(self, e):
-        if self._from is not None and (e.position().toPoint() - self._from).manhattanLength() >= QApplication.startDragDistance():
+        # the style sheet turns mouse tracking on: moves come without a button held, too
+        if e.buttons() & Qt.LeftButton and self._from is not None and (e.position().toPoint() - self._from).manhattanLength() >= QApplication.startDragDistance():
             self._from = None
             self.setDown(False)                              # no click after the drag
             mime = QMimeData()

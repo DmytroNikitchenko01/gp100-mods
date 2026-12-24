@@ -27,15 +27,14 @@ class VolumePanel(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)                             # its buttons are as wide as those of the menu
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(0)
-        title = label(tr("SOUND"), role="caps", wrap=False)
-        title.setIndent(12)
-        grid.addWidget(title, 0, 0, 1, 2)
+        self.title = label(tr("SOUND"), role="caps", wrap=False)
+        self.title.setIndent(12)
+        grid.addWidget(self.title, 0, 0, 1, 2)
         self.here = QPushButton()
         self.here.setCheckable(True)
         self.here.setProperty("side", True)
         self.here.setCursor(Qt.PointingHandCursor)
         self.here.clicked.connect(self._switch)
-        grid.setRowMinimumHeight(1, 4)
         grid.addWidget(self.here, 2, 0, 1, 2)
         self.guitar = self._slider(tr("Volume of the guitar on this computer"), self.computer.volume, self.computer.set_volume)
         self.music = self._slider(tr("Volume of tabs, practice and examples. The drums and the metronome above the effects have a volume of their own."), studio.percent(), studio.set_volume)
@@ -68,17 +67,20 @@ class VolumePanel(QWidget):
         self.more.setStyleSheet("padding: 4px 0 4px 12px;")             # close to its button, apart from the sliders
         grid.addWidget(self.more, 3, 0, 1, 2)
         grid.setColumnStretch(1, 1)
-        grid.setRowMinimumHeight(4, 6)
-        for row in (6, 7, 8):
-            grid.setRowMinimumHeight(row, 24)
-        grid.setRowMinimumHeight(9, 10)
         self.grid = grid
+        self.set_tight(False)
         for w in (self.here, self.guitar_name, self.guitar):
             w.setVisible(self.computer.POSSIBLE)
         self.computer.changed.connect(self._show)
         self.computer.volumeChanged.connect(self._show)
         studio.volumeChanged.connect(self._show)
         self._show()
+
+    def set_tight(self, tight: bool):
+        """In a low window: no heading and smaller distances, or the buttons would be squeezed."""
+        self.title.setVisible(not tight)
+        for row, height in {1: 0 if tight else 4, 4: 0 if tight else 6, **dict.fromkeys((6, 7, 8), 20 if tight else 24), 9: 4 if tight else 10}.items():
+            self.grid.setRowMinimumHeight(row, height)
 
     def add_button(self, button):
         """A button of the same kind below the sliders."""

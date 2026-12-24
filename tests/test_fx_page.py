@@ -2,7 +2,8 @@
 import json
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
@@ -1149,3 +1150,24 @@ def test_an_effect_can_be_taken_off_the_pedal(connected, qapp, monkeypatch):
     assert "Chorus" in asked[0] and "presets 4" in asked[0]
     assert wait_for(lambda: fake.fx_slots[1] is None and p.slots.get(1) is None, qapp)
     assert wait_for(lambda: p.problem.text() == "Slot 2 is empty.", qapp)
+
+
+def test_a_click_adds_a_block_once_and_no_drag_begins_after_it(page, qapp, monkeypatch):
+    from gp100mods.app import fx_palette
+    drags = []
+    monkeypatch.setattr(fx_palette.QDrag, "exec", lambda self, *a: drags.append(self))
+    page.resize(1280, 800)
+    page.show()
+    qapp.processEvents()
+    button, before = page.palette_panel.buttons["delay"], len(page.graph.nodes)
+    assert button.hasMouseTracking()                                 # the style asks for it: moves arrive without a button held
+    QTest.mouseClick(button, Qt.LeftButton, pos=QPoint(10, 10))
+    QTest.mouseMove(button, QPoint(40, 12))
+    QTest.mouseMove(button, QPoint(70, 14))
+    qapp.processEvents()
+    assert len(page.graph.nodes) == before + 1 and not drags         # the next click on the canvas would have dropped a second one
+    QTest.mousePress(button, Qt.LeftButton, pos=QPoint(10, 10))      # a real drag still works
+    move = QMouseEvent(QEvent.MouseMove, QPointF(60, 12), button.mapToGlobal(QPointF(60, 12)), Qt.NoButton, Qt.LeftButton, Qt.NoModifier)
+    qapp.sendEvent(button, move)
+    QTest.mouseRelease(button, Qt.LeftButton, pos=QPoint(60, 12))
+    assert len(drags) == 1 and len(page.graph.nodes) == before + 1

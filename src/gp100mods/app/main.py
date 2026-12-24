@@ -11,8 +11,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QLibraryInfo, QRect, QSize, QThreadPool, QTimer, QTranslator, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QSplashScreen,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QSizePolicy,
+                               QSpacerItem, QSplashScreen, QStackedWidget, QVBoxLayout, QWidget)
 
 from gp100mods import __version__, pedal, update_check, update_file, valeton, web_engine
 from gp100mods.bootanim.encode import IMAGE_EXT, VIDEO_EXT
@@ -44,6 +44,7 @@ FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
 SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 60
+LOW_WINDOW = 680                             # below this height the sound block of the sidebar moves together
 WINDOW_FRAME = 40              # room for the title bar, which is not part of the window's own size
 
 
@@ -234,6 +235,7 @@ class MainWindow(QMainWindow):
         add(PEDAL_PAGE, tr("Pedal settings"), "pedal")
         self.firmware_btn = add(None, tr("Firmware"), "build")
         add(SETTINGS_PAGE, tr("App settings"), "settings")
+        sv.addItem(QSpacerItem(0, 12, QSizePolicy.Minimum, QSizePolicy.Preferred))    # the version is no place to go to; gives way in a low window
         self.update_link = QPushButton(" ")             # shown only when GitHub has a newer release (see _check_for_update)
         self.update_link.setObjectName("updateLink")
         self.update_link.setIconSize(QSize(18, 18))
@@ -245,10 +247,15 @@ class MainWindow(QMainWindow):
         self.version_btn = QPushButton(f"v{__version__}  ·  " + tr("What's new"))
         self.version_btn.setProperty("link", True)
         self.version_btn.setCursor(Qt.PointingHandCursor)
+        self.version_btn.setStyleSheet("padding: 2px 0 2px 12px; font-size: 12px;")          # in line with the headings
         self.version_btn.clicked.connect(self.show_whats_new)
         sv.addWidget(self.version_btn, 0, Qt.AlignLeft)
         self.side_texts.append(self.version_btn)
         return side
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.volumes.set_tight(self.height() < LOW_WINDOW)
 
     def set_collapsed(self, on):
         """The left bar as icons only (Ctrl+B or the arrow at its top); remembered."""

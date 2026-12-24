@@ -201,5 +201,7 @@ def test_the_sidebar_fits_the_smallest_window():
     w = MainWindow()
     w.resize(MIN_SIZE)
     w.show()
-    assert w.findChild(QWidget, "sidebar").minimumSizeHint().height() <= MIN_SIZE.height()
+    for builder in (False, True):
+        w.show_builder_in_menu(builder)
+        assert w.findChild(QWidget, "sidebar").minimumSizeHint().height() <= MIN_SIZE.height()
     w.close()
