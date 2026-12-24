@@ -1,7 +1,24 @@
-GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.16.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.17.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods), whose last release was 0.5.4.
+
+## New in 0.17.0
+
+The sound changes: **presets can be some dB louder or quieter than before and a little brighter or darker.** Back them up, install the firmware, then
+choose your presets, right click, **Equal loudness**.
+
+* **Amps:** the clean ones are clean, high gain and high notes lose the off-key hash, the Supro no longer hums under every note.
+* **Drives:** the Klon Centaur is rebuilt after its circuit; RAT, DS-1, Tube Screamer, Fuzz Face, Guv'nor, ODB-3 and others are cleaner on high notes.
+* **New noise gates and compressors:** no flutter when a note dies, quiet notes are held up, low notes stay clean.
+* **Denser reverbs, clearer delays:** no metallic ringing, no howl at high FdBk; tape echoes get darker with every repeat.
+* **Poly Octaver** plays a clean octave in tune. Touch Wah, Step Filter and Demeter Tremulator are repaired. All cabinets are about equally loud.
+* **The pedal's knobs** go one step per click, however fast you turn them.
+* **In the app:** a metronome and the pedal's drums above the effects; **Riff** repeats what you played while you turn the knobs; **Equal loudness** for
+  chosen presets; **bends and vibrato** as an exercise; the last five minutes of your playing as a file; the pedal's MASTER in the sidebar; delete, copy or
+  save several presets at once.
+* [Which effects were gone through](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/effects-review.md) and
+  [the measurements](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/compared-to-valeton.md).
 
 ## New in 0.16.0
 
@@ -110,10 +127,10 @@ Give the app Valeton's V2.1 file, choose your options on the **OpenGP100** tab, 
 **Update pedal** tab. Back up your presets there first. The pedal's screen stays dark for about a minute during an install: don't unplug it.
 Read [docs/recovery.md](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/recovery.md) before flashing.
 
-**Tested:** the same firmware with the number 0.14.0 was installed on one pedal (99 new presets saved, read back, reordered, kept by an install
-and by a way to 0.14.0 and back), with the app from source on Ubuntu 24.04: install, backup and restore, the Editor, and USB
-audio both ways. The Windows and Linux packages pass the automatic tests but were not used with a pedal.
-**Not tested:** the new presets with the pedal's own buttons, a Factory Reset with them, the marking of your playing and the frequency display with a real guitar, the shorter delay by ear (only with computed sound), Windows with a pedal, macOS (no download; build it from source, see the README), other pedals.
+**Tested:** installed on one pedal and played for an afternoon with the app from source on Ubuntu 24.04: amps, drives, reverbs, delays, gates,
+compressors, Riff, Equal loudness, bends and vibrato, the metronome, MASTER. The load of every effect was measured on the pedal. The Windows and Linux
+packages pass the automatic tests but were not used with a pedal.
+**Not tested:** this version on Windows with a pedal, macOS (no download; build it from source, see the README), other pedals.
 
 **Disclaimer:** unofficial, not affiliated with Valeton, provided as is without warranty. Flashing can leave the pedal unusable, and a
 firmware update with the official GP-100 app can erase the presets on it.

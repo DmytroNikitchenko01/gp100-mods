@@ -1,5 +1,109 @@
 [
  {
+  "version": "0.17.0",
+  "date": "2026-12-24",
+  "app": [
+   {
+    "en": "A metronome and the pedal's 90 drum rhythms in one line above the effects: Space plays and stops, the knobs stay where they are, and you hear them where you hear the guitar",
+    "ru": "Метроном и 90 ритмов барабанов педали одной строкой над эффектами: пробел включает и выключает, ручки остаются на месте, а слышно их там же, где гитару"
+   },
+   {
+    "en": "Tooltips no longer get in the way: they stand beside the control, let clicks through and go when the mouse moves on",
+    "ru": "Подсказки больше не мешают: они появляются рядом, пропускают клики и исчезают, как только мышь пошла дальше"
+   },
+   {
+    "en": "MASTER of the pedal in the sidebar, while the pedal is connected on the Effects page",
+    "ru": "MASTER педали слева на панели, пока педаль подключена на странице «Эффекты»"
+   },
+   {
+    "en": "Several presets at once: choose them with Ctrl or Shift, then right click to delete, copy, save to files or mark them",
+    "ru": "Несколько пресетов сразу: выберите с Ctrl или Shift, и правой кнопкой их можно удалить, скопировать, сохранить в файлы или пометить"
+   },
+   {
+    "en": "The short list of an effect shows only effects of the same group: Pitch next to Pitch",
+    "ru": "В коротком списке эффекта теперь только эффекты той же группы: питч рядом с питчем"
+   },
+   {
+    "en": "Riff: play something once, and the computer repeats it through the effects while you turn the knobs (needs the new firmware)",
+    "ru": "«Рифф»: сыграйте что-нибудь один раз, и компьютер повторяет это через эффекты, пока вы крутите ручки (нужна новая прошивка)"
+   },
+   {
+    "en": "Equal loudness: choose presets with Ctrl or Shift, right click, and the app measures them and sets their levels (needs the new firmware)",
+    "ru": "«Выровнять громкость»: выберите пресеты с Ctrl или Shift, нажмите правую кнопку, и приложение измерит их и подберёт громкость (нужна новая прошивка)"
+   },
+   {
+    "en": "Bends and vibrato under Practice: see whether a bend arrives in tune and how even your vibrato is",
+    "ru": "Бенды и вибрато в «Занятиях»: видно, попал ли бенд в ноту и насколько ровное вибрато"
+   },
+   {
+    "en": "A/B: while the saved version plays, two buttons say what happens: keep it, or go back to your changes; the wrong one cannot be saved by accident",
+    "ru": "A/B: пока играет сохранённая версия, внизу две понятные кнопки: оставить её или вернуться к своим правкам. Случайно сохранить не тот вариант больше нельзя"
+   },
+   {
+    "en": "Remember my playing: the last 5 minutes you played can be saved as a sound file afterwards (Linux, Windows)",
+    "ru": "«Запоминать игру»: последние 5 минут игры можно сохранить в звуковой файл уже после того, как сыграли (Linux, Windows)"
+   }
+  ],
+  "firmware": [
+   {
+    "en": "New noise gates: no flutter when a note dies, muted strings are cut off at once, long notes fade out naturally",
+    "ru": "Новые нойз-гейты: не дребезжат на затухающей ноте, заглушённые струны обрывают сразу, а длинным нотам дают спокойно затихнуть"
+   },
+   {
+    "en": "New compressors (Ross, C4, Studio Comp): quiet notes are held up, low notes stay clean, Sustain works over its whole range",
+    "ru": "Новые компрессоры (Ross, C4, Studio Comp): тихие ноты держатся, низкие не искажаются, Sustain работает на всём ходе"
+   },
+   {
+    "en": "High-gain amps are cleaner: high notes, bends and double stops lose the harsh off-key hash, and a note rings out without buzz. The Supro no longer hums under every note",
+    "ru": "Хай-гейн усилители чище: на высоких нотах, бендах и двойных нотах нет грязного призвука, а затухающая нота не жужжит. Supro больше не гудит под каждой нотой"
+   },
+   {
+    "en": "Clean and crunch amps: soft playing is really clean, chords carry no tones you did not play, the end of a note does not crackle, high Gain stays free of harsh hash. PRES works on the Marshall JTM45 and the Bassman; the JTM45 is brighter",
+    "ru": "Чистые и кранч-усилители: тихая игра действительно чистая, в аккордах нет лишних призвуков, конец ноты не трещит, на большом Gain нет грязного призвука. PRES заработал на Marshall JTM45 и Bassman, JTM45 стал ярче"
+   },
+   {
+    "en": "Drives: the Klon Centaur is rebuilt after its circuit and works from Gain 0 on; the Blues Driver answers soft playing; RAT, Tube Screamer, DS-1, Fuzz Face, Guv'nor, Crunch Box, ODB-3 and others are cleaner on high notes; Tone of the Big Muff and Gain of the Fortin Grind work over their whole range",
+    "ru": "Драйвы: Klon Centaur собран заново по схеме и работает с Gain 0; Blues Driver отзывается на тихую игру; RAT, Tube Screamer, DS-1, Fuzz Face, Guv'nor, Crunch Box, ODB-3 и другие чище на высоких нотах; Tone у Big Muff и Gain у Fortin Grind работают на всём ходе"
+   },
+   {
+    "en": "Poly Octaver plays a clean octave, in tune and without delay; Touch Wah does not rattle on low strings; Step Filter does not click",
+    "ru": "Poly Octaver даёт чистую октаву: точно в строй и без задержки; Touch Wah не дребезжит на низких струнах; Step Filter не щёлкает"
+   },
+   {
+    "en": "Acoustic Sim, Auto Wah, Step Filter and CE-1 no longer jump in level when you switch them on; presets that use them change by 2 to 6 dB",
+    "ru": "Acoustic Sim, Auto Wah, Step Filter и CE-1 включаются без скачка громкости; пресеты с ними станут громче или тише на 2–6 дБ"
+   },
+   {
+    "en": "All ten reverbs are denser: a smooth tail instead of single echoes and metallic ringing",
+    "ru": "Все десять реверов плотнее: ровный хвост вместо отдельных отзвуков и металлического звона"
+   },
+   {
+    "en": "Delays: repeats stay clear at any Time, tape echoes get darker with every repeat as tape does, and high FdBk no longer blows up. Stereo passes through delays and modulations. Rotary Speaker is no longer louder than the rest, and the Demeter Tremulator pulses instead of moving from side to side",
+    "ru": "Дилеи: повторы не глохнут при любом Time, ленточные темнеют с каждым повтором, как настоящая лента, а большой FdBk больше не уходит в вой. Дилеи и модуляции не портят стерео. Rotary Speaker больше не громче остальных, а Demeter Tremulator теперь пульсирует, а не гоняет звук из стороны в сторону"
+   },
+   {
+    "en": "All built-in cabinets are about equally loud. Presets can get up to 5 dB louder or quieter: check them, or use Equal loudness",
+    "ru": "Все встроенные кабинеты примерно одинаковой громкости. Пресеты могут стать громче или тише (до 5 дБ): проверьте их или нажмите «Выровнять громкость»"
+   },
+   {
+    "en": "The knobs of the pedal go one step per click, however fast you turn them. Times and frequencies go in round steps",
+    "ru": "Ручки педали меняют значение на один шаг за щелчок, как быстро ни крути. Время и частоты идут круглыми шагами"
+   },
+   {
+    "en": "The first note after a preset change is there at full level, and slow volume swells do not buzz",
+    "ru": "Первая нота после смены пресета звучит сразу в полную громкость, а плавные наплывы громкости не жужжат"
+   },
+   {
+    "en": "The limiter does not distort low notes; Tape Saturation has no hole at 4 kHz; the 80 Hz slider of the Mesa EQ moves the bass and not the rumble below it",
+    "ru": "Лимитер не искажает низкие ноты; у Tape Saturation нет провала на 4 кГц; ползунок 80 Гц в Mesa EQ двигает бас, а не гул под ним"
+   },
+   {
+    "en": "The computer can play through the effects instead of the guitar: for the app's Riff and Equal loudness",
+    "ru": "Компьютер может играть через эффекты вместо гитары: для «Риффа» и «Выровнять громкость» в приложении"
+   }
+  ]
+ },
+ {
   "version": "0.16.0",
   "date": "2026-12-23",
   "app": [

@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.16.0",
+      "id": "opengp100-0.17.0",
       "label": "OpenGP100",
-      "version": "0.16.0",
-      "file": "opengp100-0.16.0.sec0",
-      "sha256": "36a1862d323b80a4dfde777cc47795b185167c8710cb0c0ac0701927fc097987",
-      "notes": "The pedal goes on answering the app while the computer plays through it. New in 0.15: 198 presets of your own instead of 99; the ones you have stay where they are.",
+      "version": "0.17.0",
+      "file": "opengp100-0.17.0.sec0",
+      "sha256": "d704b3f5d4df20465fdfffa141da82b743c219f6d7fd2102bb0ebe039d9ca789",
+      "notes": "Nearly every effect is cleaner: amps, drives, reverbs, delays, compressors, gates. Presets can sound a little different and be some dB louder or quieter. The knobs go one step per click.",
       "features": [],
       "fills": [
         {

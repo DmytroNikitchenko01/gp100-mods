@@ -42,6 +42,8 @@ the original firmware it has the following ([the full list, with measurements](d
 * **NAM amp captures.** Load your own `.nam` captures from the app and play them before a cabinet. See [NAM](docs/nam.md).
 * **A free signal chain.** Any effect in any position (even the same one twice), as many as the pedal's power allows, any preset in any slot.
 * **Nine new effects** (Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah, Rotary Speaker, Psyche delay) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).
+* **Effects gone through one by one:** amps, drives, compressors, gates, reverbs and delays with less hash, hum and clicks than the originals.
+  See [which ones and what was done](docs/effects-review.md).
 * **Real names.** Every effect is called after the device it is modelled on: "Klon Centaur" instead of "Penesas". See [effect names](docs/effect-names.md).
 * **Preset reordering** and separate left/right output routing.
 * **USB updates and backups** from this app. You need Valeton firmware V2.1 installed first; get it from Valeton's site.

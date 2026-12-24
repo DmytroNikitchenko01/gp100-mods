@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.17.0 | 35.6 | 26.5 | 8.9 | 77.2 | 59.4 | 636 |
 | 0.16.0 | 71.9 | 29.1 | 8.9 | 77.2 | 59.4 | 670 |
 | 0.15.0 | 71.9 | 29.1 | 9.9 | 77.2 | 59.4 | 670 |
 | 0.14.0 | 72.1 | 29.1 | 9.9 | 77.2 | 59.4 | 870 |
@@ -39,7 +40,9 @@ What the big steps were:
 * 0.12.0, cached OCRAM and ITCM: the 48 kHz converter for NAM.
 * 0.15.0, SDRAM: a backup on its way holds 200 KB more, the 99 new presets.
 * 0.16.0, DTCM: 1 KB for the USB controller's list of 8 endpoints instead of 4.
-* Every release: 1 to 5 KB of the flash for code.
+* 0.17.0, flash for code: 36 KB for the new amps, drives, reverbs and gates: interpolated clipping stages, inlined where they are played. ITCM: 2.6 KB
+  for the reverb, which works on four samples at once. Half of the room in the flash is gone; the next large change must save some first.
+* Every other release: 1 to 5 KB of the flash for code.
 
 ## Where something new can go
 
@@ -52,31 +55,31 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.16.0)
+## What fills them (0.17.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 648 of 719 KB used, **71.9 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 684 of 719 KB used, **35.6 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
-| 487 | code that is copied to the SDRAM |  |
-| 98.9 | code that is copied to the ITCM |  |
+| 521 | code that is copied to the SDRAM |  |
+| 102 | code that is copied to the ITCM |  |
 | 47.2 | code that runs from the flash |  |
 | 14.5 | everything smaller | |
 
-**ITCM**: code that runs in every audio block. 98.9 of 128 KB used, **29.1 KB free**.
+**ITCM**: code that runs in every audio block. 102 of 128 KB used, **26.5 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 18.7 | `effect_processor.c` |  |
 | 11.3 | `nam_a2lite.c` |  |
+| 7.9 | `room_reverb.c` |  |
 | 6.6 | `audio_binding.c` |  |
-| 5.5 | `room_reverb.c` |  |
 | 4.1 | pow_log_data (C library) |  |
 | 3.4 | `usb_device_adapter.c` |  |
 | 3.3 | `usb_device_ehci.c` |  |
-| 2.5 | memcpy, memset |  |
+| 2.8 | `memset_memcpy.c` |  |
 | 2.4 | `usb_device_audio.c` |  |
-| 41.2 | everything smaller | |
+| 40.9 | everything smaller | |
 
 **DTCM**: data of the audio engine, stack. 119 of 128 KB used, **8.9 KB free**.
 
@@ -108,14 +111,14 @@ What the big steps were:
 | 1.0 | `s_rxSaiWords` | `audio_transport.c` |
 | 1.1 | everything smaller | |
 
-**SDRAM**: everything else. 32,098 of 32,768 KB used, **670 KB free**.
+**SDRAM**: everything else. 32,132 of 32,768 KB used, **636 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 15,676 | `s_looperStorage`: the looper's recording | `application.c` |
 | 14,336 | effect state: pool for the effects of the current preset |  |
 | 912 | `s_image`: a backup or restore of the user data on its way | `user_data_transfer.c` |
-| 487 | code of the effects and the core: copied from the flash at the start; all effects, played or not |  |
+| 521 | code of the effects and the core: copied from the flash at the start; all effects, played or not |  |
 | 390 | `s_effectProcessors`: one processor for each of the 32 places of a chain | `audio_binding.c` |
 | 85.0 | `s_monoOverdubBackup`: the looper's undo while overdubbing | `application.c` |
 | 40.0 | `s_transferPixels`: a picture on its way to the panel | `display_transport.c` |
@@ -168,4 +171,5 @@ Empty preset: the peak that `edit diag` shows on the pedal.
 
 | Release | Empty preset | The most expensive effects, in units | Full presets at the limit |
 | --- | --- | --- | --- |
+| 0.17.0 | not measured again | NAM 37, Psyche 16, Marshall JMP50 Jumped 16, EHX Big Muff '74 15; a reverb 4, a typical clean amp 8 instead of 10 | not measured again |
 | 0.12.0 | 4.2 %, with USB audio 6.5 % | NAM 37, Klon Centaur 19, Psyche 16, Marshall JMP50 Jumped 16 | with USB audio: 12 random ones, peak 89.9 %, no late block |
