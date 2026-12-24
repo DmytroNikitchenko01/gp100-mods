@@ -69,15 +69,15 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (65 with USB audio in Auto mode) may be charged
   (`storage/patch_chain.c`, `cpu_cost()`). Charges are a static table, not a measurement; the Editor's "uses X %" is the
   charge over 76.
-* Memory, free in 0.16.0: flash for code 72 of 719 KB, ITCM (hot code, `.ram_function`) 29 of 128, DTCM (engine data, first cabinet, stack) **9 of
-  128**, cached OCRAM (NAM) 77 of 192, OCRAM for DMA 59 of 64, SDRAM **0.7 of 32 MB** (looper 15.3, effect state 14: a bump allocator from
+* Memory, free in 0.17.0: flash for code **36 of 719 KB**, ITCM (hot code, `.ram_function`) 26 of 128, DTCM (engine data, first cabinet, stack) **9 of
+  128**, cached OCRAM (NAM) 77 of 192, OCRAM for DMA 59 of 64, SDRAM **0.6 of 32 MB** (looper 15.3, effect state 14: a bump allocator from
   `__effect_state_start__`). What fills each, by release, and the map of the flash chip: [`docs/memory.md`](docs/memory.md). Look there before you add
   a table, a buffer or an effect. The D-cache makes SDRAM-heavy effects (delays, reverbs) vary from run to run.
 * The emulator bench and the pedal give the same output hash for every algorithm (258 of 258 checked), so a change that
   keeps every emubench hash is bit-exact on the pedal. A change that is meant to sound different says so in the PR.
 * MIDI requests run in the main loop with interrupts off: a slow handler stops audio. Live edit is SysEx at
   `0x4F47xxxx` (read 0x11, write 0x12); every SysEx data byte is 7-bit.
-* Arm GCC 10.3, newlib-nano, `-mfpu=fpv5-d16 -mfloat-abi=hard`. The effects (`gp100_core`) build at `-O3` with GCC's
+* Arm GCC 10.3, newlib-nano, `-mfpu=fpv5-d16 -mfloat-abi=hard`. The effects (`gp100_core`) build at `-O3 -fno-math-errno` with GCC's
   default `-ffp-contract=fast`, except the files `cmake/core.cmake` lists with `-ffp-contract=off`; the NAM kernel builds
   at `-O2 -ffast-math`. Moving float arithmetic can change the output: recurring-mistakes §1.
 
@@ -107,6 +107,8 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 
 ## What is left, what is done
 
+* [`docs/effects-review.md`](docs/effects-review.md): every effect, whether it is written anew, fixed, only checked or not looked at. After you touch an
+  effect, change its line in `docs/effects-review.json` and run `python3 .agent-kit/tools/effects_ledger.py --write`; without `--write` it lists what is open.
 * [`TODO.md`](TODO.md) holds every open idea and job. **When the human mentions an idea, also in passing, write it there at once**, in the same
   session, whether or not you build it now. For people: a title and *Why*, what the player gets. For the one who builds it: *How*
   (files, functions, approach, what can go wrong, "First find out" where it is open) and *Proof* (which test or bench). Look the files up,

@@ -278,6 +278,16 @@ the tool before the first install; the stack is 24 KB since 0.11.0, 9 KB of MIDI
 
 **Evidence:** `.agent-kit/tools/common.py`, `stage_sources` (2026-12-23).
 
+### 2.14 A square root costs more than its 14 cycles
+
+**Looks like:** a clipper with `sqrtf` costs far more on the pedal than its arithmetic: ODB-3 14 units instead of 8.
+
+**Rule:** without `-fno-math-errno` GCC tests every `sqrtf` for a negative argument and waits for the flags. The effects build with it since 0.17.0
+(bit-identical, up to -9.5 % instructions). Then count roots and divisions, 14 cycles each and not pipelined: keep the root of the last point, give the terms of a sum one
+common denominator. A filter that divides by `a[0]` at every sample, or computes a tone stack there while no knob moves, is the next place to look.
+
+**Evidence:** `gp100_smooth_curve_four`, `uk50jp_amplifier.c`, hwbench `sound17d` to `sound17h` (2026-12-24).
+
 ## 3. The pedal: flashing, USB, MIDI
 
 ### 3.1 A SysEx byte at 0x80 or above: no reply at all
@@ -440,6 +450,14 @@ inside the computer is enough: look at the controller's whole tree, not at the p
 
 **Evidence:** 2026-12-23: 0.15.0 (feedback on 0x81) lost MIDI after 8 questions; with 0x86/0x87 `midiload.py both 180` answered 30,876 in 201 streams.
 
+### 3.15 The install stops with "Save or discard preset edits before backing up user data"
+
+**Symptom:** `hwtest.py` or an install ends in a traceback at step 2 although the pedal is fine.
+**Cause:** a knob was turned on the pedal and not saved; the user data cannot be copied then. Nothing was flashed.
+**Do:** these are the human's edits: do not `recall` or `save` on your own. Keep a copy (`Client.read_patch()` into `hw/backup/`) and ask which of the two.
+Check `python -m gp100mods edit status` (`modified`) before you announce an install.
+**Evidence:** 2026-12-24, preset 1.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
@@ -579,6 +597,29 @@ times must use the same clock (`listen.py`, `music/audio.py`, `app/session.py`, 
 **Rule:** Importing any test module runs `tests/conftest.py`, which replaces `portable._system` by an empty USB list. Put the real one back after the import.
 
 **Evidence:** 2026-12-23, a script that drove the real app and took `SONG` from `test_studio.py`.
+
+### 4.14 The pedal is in `/proc/asound/cards`, but not in `pactl list sinks`
+
+**Looks like:** `pedal_output()` is None, and plugging the cable again does not help.
+
+**Rule:** PipeWire leaves a card out while any program has one of its streams open, and our own `gp100mods.listen` holds the recording. Look with
+`cat /proc/asound/OpenGP100/pcm0?/sub0/status` (`owner_pid`). Play through `audio.pedal_device()`, which goes to ALSA directly then. To see what
+PipeWire thinks, start one of your own with `configure()` of `hwbench/pwloop.py` and `WIREPLUMBER_DEBUG=4 PIPEWIRE_DEBUG=4`.
+
+**Evidence:** 2026-12-24, PipeWire 1.0.5: `alsa-udev.c: ALSA card 4 unavailable (busy): wait for it`, 0.5 s of silence played directly meanwhile. Once
+the pedal was missing with nobody recording, right after an install: why is not known.
+
+### 4.15 A shortcut does nothing in a test, `QShortcut` never fires
+* **Looks like:** `QTest.keyClick` with a new key changes nothing, no error, `activatedAmbiguously` is silent too, while clicks work.
+* **Rule:** Look at `QApplication.activeModalWidget()` first: with a pedal that has no saved USB mode the page opens `FirstRunDialog`, and a modal
+  window stops every shortcut of the page. Close it with `reject()`.
+* **Evidence:** `tests/test_beat.py::test_keys`; the same key fired in the `page` fixture of `tests/test_editor_sync.py`.
+
+### 4.16 The app dies with `Segmentation fault` seconds after the start, all tests pass
+* **Looks like:** `segfault at 8 ... in libpyside6.abi3.so`; `PySide::getWrapperForQObject` below `sendThroughApplicationEventFilters` in the backtrace.
+* **Rule:** Never install a Python event filter on the `QApplication`. It also gets the events of objects the web engine is still constructing. Put it
+  on the widgets concerned (`app/tips.py`, `watch`). The tests have no web engine: start the real app several times after such a change.
+* **Evidence:** 2026-12-24, real app offscreen while the pages load: 8 of 8 starts died with the filter, 0 of 8 without.
 
 ## 5. Git, PRs and the fork
 

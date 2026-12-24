@@ -12,41 +12,27 @@ there.
 
 ## To try, nothing to build
 
-* **T1** 🎧 The tuner with real strings. So far only made-up ones, played in over USB.
-* **T2** 🎧 The left/right balance on headphones, by ear.
 * **T3** 🎧 Playing through an amp program (AmpliTube), with Global > USB Audio on **Dry** for both sides. The short way is off until then.
-* **T4** 🎧 The sound changes of 0.6.0 on your own presets: drives, amps, Pitch Bend, Whammy.
-* **T5** 🎧 The app with a pedal on macOS. On Windows everything was tried but the marking of a real guitar (T49).
+* **T5** 🎧 The app with a pedal on macOS.
 
 ## Sound
-
-### T7 Noise gate with hold and hysteresis ❓ S
-* **Why:** a fading note near the threshold makes the gate open and close quickly.
-* **How:** `sources/audio/effects/dynamics/noise_gate.c`: hold 20 ms, close at half the opening level. The patch exists:
-  `GP100_DEPS/audit/phase1/nreq/nreq-gate-hold.patch`.
-* **Proof:** distortion of a sine just above the threshold: -38 → -119 dB in the trial. Closes 0.2 to 0.28 s later, so listen to it.
-
-### T8 Reverbs: denser, less metallic ❓ M
-* **Why:** single echoes ring; Mod Verb and Deep Sea do not move although their names say so.
-* **How:** `sources/audio/effects/reverb/reverb_fdn_internal.h`: allpass diffusion before the network, slowly moving taps for those two.
-  Costs 2,000 to 4,000 instructions a block. The taps are whole samples now; moving ones need interpolation, only in those two.
-* **Proof:** ringing -1.5 to -3.8 dB in the trial; the other eight reverbs must keep their emubench hash.
-
-### T9 Rotary Speaker at the level of the others ❓ S
-* **Why:** switching it on makes the preset about 10 dB louder.
-* **How:** `sources/audio/effects/modulation/rotary.c:243` adds both inputs; use half the sum and check the output gain. Old presets get quieter.
-* **Proof:** `render.py`, level on and off within 1 dB.
 
 ### T11 Multi-Tap Echo: is its first echo right? ❓ S
 * **Why:** the first echo comes at a quarter of Time.
 * **How:** first find out whether Valeton's firmware does the same (their manual, a recording). Only then touch
   `sources/audio/effects/delay/m_echo2.c`.
 
-### T12 Cabinets equally loud ❓ S
-* **Why:** changing the cabinet changes the volume, so louder seems better.
-* **How:** measure all 40 with one signal, put a gain per cabinet beside the names (`effect_catalog.c`) and apply it when the response is
-  loaded (`sources/audio/effects/cab/`). Changes every preset, so perhaps a Global switch.
-* **Proof:** loudness of a pink-noise render within 1 dB over all cabinets.
+### T55 The user's own cabinets as loud as the built-in ones ❓ S
+* **Why:** the 40 factory cabinets are equally loud since 0.17.0, an imported WAV is only normalised to its peak.
+* **How:** `src/gp100mods/cab/convert.py` scales to `PEAK`; compute the K-weighted loudness behind a guitar-like spectrum instead (the method:
+  `cabinet.c`, `factory_trims`) and scale to the factory median, never above the peak. Cabinets already on the pedal stay as they are.
+* **Proof:** a factory record exported and imported again gets the loudness of its trimmed self within 1 dB.
+
+### T56 Pre Delay of the reverbs is a real pre-delay ❓ S
+* **Why:** it adds a second copy 50 to 150 ms later instead of moving the reverb away from the note; one expects the second.
+* **How:** `sources/audio/effects/reverb/room_reverb.c`, `process_chunk()`: only the delayed copy, from 0 ms on. The delayed copy alone is quieter: check the
+  level. Changes every preset with a reverb.
+* **Proof:** the render of an impulse starts at the knob's time; loudness of a riff within 0.5 dB.
 
 ### T13 More effects L
 * **Why:** say which ones you miss.
@@ -110,13 +96,6 @@ there.
 * **How:** `sources/ui/screens/effect_picker.c`: a group "Favorites" first, marked with a held button and stored in the settings; jump by first letter
   with Q2. The app's favorites could be sent over.
 
-### T40 Footswitches act when pressed, not when released ❓ 🎧 M
-* **Why:** an effect switches only when the foot lifts, so every press comes late by as long as the foot stays down. Nothing else in the
-  pedal's controls costs that much time.
-* **How:** `sources/ui/screens/play_screen.c:563` and `sources/board/input/control_input.c`: act on the press; a hold or both switches
-  together (tuner, looper) must then undo it. Only for effects and tap tempo at first: a preset change is hard to undo.
-* **Proof:** host tests for press, hold and both together; then the owner's feet.
-
 ### T41 A press does not wait for a picture that is being sent M
 * **Why:** a full picture blocks the main loop for up to 33 ms; a press in that time is heard later.
 * **How:** `sources/ui/render/display_framebuffer.c`, `sources/display/display_transport.c`, `sources/app/application.c`: send one strip per pass of the main loop and look
@@ -177,9 +156,10 @@ there.
 
 ### T45 Everything on the pedal also from the computer ❓ L
 * **Why:** the owner wants to do on the computer all that the pedal can do.
-* **Done:** presets and effects (Effects page), outputs and Global EQ, tuner, the Global menu's switches (Pedal settings page, protocol 13).
-* **How:** what is left: looper (record, play, undo, volume), drums (pattern, volume, tempo; Valeton's own commands for these volumes and the
-  tempo are in `sources/protocol/midi/sysex/vendor_sysex_performance.c`, look there first), tap tempo as a button, expression pedal calibration, order of
+* **Done:** presets and effects (Effects page), outputs and Global EQ, tuner, the Global menu's switches (Pedal settings page, protocol 13), drums
+  (`app/beat_bar.py`).
+* **How:** what is left: looper (record, play, undo, volume; Valeton's own command for the
+  volume is in `sources/protocol/midi/sysex/vendor_sysex_performance.c`), "drums at the preset's tempo" off and on from the app, tap tempo as a button, expression pedal calibration, order of
   the presets (T27), language, factory reset. New commands go into `vendor_sysex_og_edit.c` like `SET_SETTING` ❓.
 * **Proof:** a C host test per command, `tests/fake_og.py`, then on the pedal: change it here, see it there.
 
@@ -197,13 +177,8 @@ there.
 * **How:** read the file in Python, quantise to 16ths and triplets, choose places on the neck by the least movement, write alphaTex and load that.
 * **Proof:** a song exported from Guitar Pro as .gp and as .mid gives the same pitches and times in `tabs.section`.
 
-### T49 The marking with a real guitar 🎧 S
-* **Why:** it was tested with computed strings and with the tab player's own sound, never with a person playing.
-* **How:** play `pent1`, `chords_145` and a song, recording dry on one side; keep the takes (`Take.since`) and tune the limits in `music/score.py` on them.
-  First find out: palm mutes, vibrato, heavy distortion, 8-string low notes.
-
-### T50 Free playing with a metronome or a chord loop S
-* **Why:** to improvise over a scale without being marked.
+### T50 Free playing over a chord loop S
+* **Why:** to improvise over a scale without being marked. A metronome and drums for free playing are there since 0.17.0, above the effects.
 * **How:** an entry on the Practice page: scale on the neck, chords from `triads_in` strummed by `synth`, `Session(marking=False)`.
 
 ### T51 Your own Songsterr tabs without the detour ❓ M
@@ -218,7 +193,6 @@ there.
 * **Why:** the frequency display shows what stands out and compares with a held curve; it does not know how a Korn or a blues guitar should look.
 * **How:** `music/spectrum.py`, `app/spectrum_card.py`: a list of targets drawn like the held curve, or "Hold" from a sound file. First find out: openly
   licensed recordings of guitars alone; whole mixes, as measured for `band.js`, have bass and drums in them and would mislead.
-* **Also:** check on the pedal with a guitar that +6 dB on an EQ knob shows as +6 dB, and whether the hints say what the ears say.
 
 ## Project
 
@@ -246,3 +220,4 @@ there.
 | Different sound on jacks and headphones at the same moment | the pedal has one converter for all outputs |
 | Two NAM captures in one preset | more than the whole processor, and not enough fast memory |
 | Link-time optimization, denormals off, NAM at `-O3` | the output changes, nothing is gained, or there is no room (audit of 2026-12-21) |
+| Footswitches that act when pressed, not when released (was T40) | a press and the beginning of a hold are the same for 500 ms, and holding changes between presets and effects: the effect would switch and switch back every time (the owner, 2026-12-24) |

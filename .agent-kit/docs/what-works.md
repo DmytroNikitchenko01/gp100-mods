@@ -153,6 +153,40 @@ an attack. `t7.py` searches every lag of the full signal: the limit of the metho
 
 **Evidence:** 2026-12-22, -7: single notes -26 dB, power chords -7: the search ended below the chord's common period (1070 samples).
 
+### 1.14 Tune a gate or an envelope with a sweep over low strings
+
+**Use when:** you choose a detector window, a hold or a release. **Do:** compile the one C file as a shared library, call it from numpy with made-up strings,
+and count how often the gain turns round in a dying note, for every note from B0 up and for pure tones as well. One guitar note hides the fault:
+a window of 9 ms was clean on six strings and with overtones, and fluttered on a pure 37 to 55 Hz tone; 15 ms is clean everywhere.
+**Evidence:** `tests/audio/effects/dynamics/test_noise_gate.c`, `test_a_dying_note_closes_it_once`; the shorter window fails there.
+The same for a compressor: the THD of a steady 41 Hz tone shows whether the gain follows the wave (2.2 % before, 0.00 after; at 1 kHz both look clean).
+
+### 1.15 Find what is wrong with an amp or a drive: play it softly
+
+**Use when:** a clipping effect "sounds harsh" or a clean amp "is not clean".
+
+**Do:** measure distortion at -70 to -10 dBFS, not at one level. If it falls slower than 20 dB per 20 dB, the curve has a corner at zero (halves with different
+slopes, or `1 - exp(-|x|)`). For aliasing use a double stop on high notes and count the energy beside all legal partials. Shared cures: `audio/dsp/clip_stage.c`
+(high gain; `effects/amp/fine_clip_stage.c` where a second stage follows), `effects/amp/clean_stage_internal.h` (clean), `dsp/antialias_internal.h` (drives), and
+`effects/amp/precise_tone.c` when the residue is rumble below 250 Hz: a tone stack with poles at 5 to 30 Hz needs double. Interpolation or the mean of the curve alone gave 2 dB, both together 15 to 30.
+
+**Evidence:** 2026-12-24, 37 amps and 9 drives; `$GP100_DEPS/audit/sound17/*/REPORT.md`.
+
+### 1.16 Choose reverb line lengths by search, on numbers
+
+**Do:** compile only the reverb's two files with other profiles against the host library (0.3 s each), and score ringing, echo density, decay time and the wobble of a
+held note at Decay 30 to 90. A denser network rang *more* on short tails (Room at Decay 50: 13.8 -> 19.2 dB); 130 random sets of primes gave 15.5 at the old decay time.
+
+**Evidence:** `room_reverb.c`, `spring_reverb.c`, 2026-12-24; the measures are in `$GP100_DEPS/audit/sound17/space/lab.py`.
+
+### 1.17 Sweep all effects for faults before trusting that they were "looked at"
+
+**Do:** build a render, then `$GP100_DEPS/audit/sound17/tools18/sweep.py BUILD [FAMILIES]` (8 s for all): level against bypass, noise in silence, DC, tails that do not
+end, aliasing, dirt on quiet notes, dead or silent parts of every knob, peaks. `amps.py`, `mod.py` (LFO rate, delay time, feedback), `all.py` (drives) go deeper.
+Pitch effects, wahs and the ring modulator show "ALIAS": they make new tones on purpose. Then change the effect's line in `docs/effects-review.json`.
+
+**Evidence:** 2026-12-24: after five agents had been through the effects it still found the Supro's rumble, aliasing at high Gain in 14 clean amps, a dead fifth of the Grind.
+
 ## 2. The pedal
 
 ### 2.1 Back up the user's data before the first install
