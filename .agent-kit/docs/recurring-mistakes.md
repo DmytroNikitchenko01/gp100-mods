@@ -1,0 +1,614 @@
+# Recurring mistakes
+
+Mistakes an agent made here whose symptom pointed somewhere other than the cause. Each entry: **Looks like** (the symptom,
+with the exact error text in backticks: the Bash hook matches failing output against those strings), **Rule** (one
+imperative; its first sentence is what the hook prints), **Evidence** (a commit, `file:line`, a bench result). The
+counterpart for approaches that work is [what-works.md](what-works.md).
+
+The entries were written in the fork `DmytroNikitchenko01/gp100-mods`. Commits, branches and versions from 0.6.0 to 0.16.0 in the evidence are the
+fork's: `https://github.com/DmytroNikitchenko01/gp100-mods/commit/HASH`.
+A few (0b9c73f, 21dd2c8, 422451e, 987f85f, f41d0f0) were on work branches that are gone; their text is kept for the numbers.
+
+## 1. DSP and bit-exactness
+
+### 1.1 Hoisting a whole expression out of the sample loop changes the sound
+
+**Looks like:** emubench prints `output differs:` for the effects you sped up, although the hoisted value cannot change
+inside the block.
+
+**Rule:** Move only the libm results (`powf`, `sinf`, `tanf` ...) out of the per-sample loop and leave the arithmetic that
+uses them where it was. The core library is built with GCC's default `-ffp-contract=fast` (except the files
+`cmake/core.cmake` lists with `-ffp-contract=off`), so `a * b + c` may become one `vfma` in one place and two roundings in
+the other; the moved coefficient differs in the last bit.
+
+**Evidence:** f2bb08e (body: "Only the libm results move"); emubench on perf-safe-fixes: 130 of 130 identical.
+
+### 1.2 Global math flags change results
+
+**Looks like:** after `-fno-math-errno` (or any `-ffast-math` part) in the firmware's flags, emubench prints
+`output differs:` for Bellman 59N although no source changed.
+
+**Rule:** Leave the firmware's compiler flags alone for speed; speed up the effect's code instead and prove it with
+emubench. A flag changes every effect at once, and a single changed hash makes the whole change unmergeable as "safe".
+
+**Evidence:** emubench run during the perf-safe-fixes work (2026-12-21), reverted before 16aeb49. A non-math flag
+does it too: `-fno-tree-loop-distribute-patterns` on 23 amp files changed 6 hashes (GCC unrolled the loops over
+constant coefficients and contracted other FMAs); `$GP100_DEPS/audit/phase1/ampb.md` (build ampb-x1).
+
+### 1.3 A plain copy loop becomes a slow newlib call
+
+**Looks like:** an effect's run in `run.txt` (emubench) lists many `memmove:` or `memcpy:` calls you never wrote; a FIR
+history shift costs far more instructions than its length.
+
+**Rule:** For overlapping shifts use `audio/dsp/word_memmove.h`, and compile any file that implements a mem* function with
+`-fno-tree-loop-distribute-patterns`. GCC turns copy loops into `memmove` calls, and newlib-nano's `memmove` copies an
+overlapping range byte by byte when the destination is above the source; inside `memmove` itself the same rewrite recurses.
+
+**Evidence:** 16aeb49 (`board/memmove.c`, ITCM); `tools/emubench/emubench.py` `link()` builds it with that flag.
+newlib-nano's `memset` and `memcpy` are byte loops in flash as well (~4 instructions a byte): preset preparation
+8.84 M instructions, a NAM capture change 1.3 M in the audio ISR; word versions (cabnam audit 21dd2c8,
+`board/memset_memcpy.c`) are bit-exact on 130 of 130 and cut both by 70-88 % (`audit/phase1/system/system.md`).
+A struct copy or a `= {0}` of 40 bytes becomes such a call too: `arm-none-eabi-nm -u FILE.obj` shows it. A memcpy of our
+own must not declare its parameters `restrict`: GCC then broke copies to a lower, overlapping address (d05ec4e).
+
+### 1.4 The emulator stops on a double-precision instruction
+
+**Looks like:** `Invalid instruction (UC_ERR_INSN_INVALID)` from Unicorn at a `vcvt.f64`, `vmul.f64` or `vmov.f64`.
+
+**Rule:** Run the bench with the ARM `max` CPU model (`uc.ctl_set_cpu_model(UC_CPU_ARM_MAX)`), as `emubench/run.py` does.
+Unicorn's Cortex-M7 model has no double-precision FPU; the max core executes the same Thumb-2 and VFPv5 code.
+
+**Evidence:** `tools/emubench/run.py` (comment above `ctl_set_cpu_model`).
+
+### 1.5 A correlation search returns lags a few samples off the period
+
+**Looks like:** a pitch or time shifter's output has sidebands a few tens of Hz from the note (`spur` about -15 dB in
+`pitchlab.py`), although the search keeps "the best" lag.
+
+**Rule:** With a window shorter than the period, raw cross-correlation favours lags where the candidate is loudest.
+Divide each score by the root of both windows' energies (slide the candidate's energy), then place the peak between
+samples with a parabola through three scores.
+
+**Evidence:** Pitch on branch `pitch-shifter` (0b9c73f): +12 on a 220 Hz sine, lags 194-206 → 200.45, spur -15.7 → -86 dB.
+
+### 1.6 Speeding up one effect makes its siblings slower
+
+**Looks like:** emubench says one reverb got faster and the other nine of the family `+~1000` instructions a block,
+with identical output.
+
+**Rule:** When the family shares one process function, keep the new helper `noinline`: inlining it into the shared
+function raises register pressure for every user. Compare the whole family, not the effect you changed.
+
+**Evidence:** reverb audit 422451e (`shimmer` helper `noinline`), `$GP100_DEPS/audit/phase1/reverb.md`, lessons.
+
+### 1.7 A knob glide never arrives
+
+**Looks like:** an effect costs 5-25 % more at rest once its knobs glide; the sound is right.
+
+**Rule:** End a glide when `next == current`, not when it is within a fixed tolerance. `current += (target - current) * k`
+stalls in float32 about ulp/(2k) short of the target, so `current != target` stays true and the coefficients are redone
+in every block. A test must run the glide to its end and check that it stopped. Time a full 10 -> 90 % turn too: a kept per-sample
+speed limit left amp knobs 174 ms behind, and zip tests (sweeps of 0.5 s and more) never showed it (8a629f5: 64 ms).
+
+**Evidence:** `audio/dsp/knob_follow_internal.h` and `tests/audio/dsp/test_knob_follow.c` (branch drive-perf); Vin-Rack Tone
++24 % (branch delay); `$GP100_DEPS/audit/phase3/amp.md`, `delay.md`, `drive.md`: three authors hit it independently.
+
+### 1.8 A knob moved while the effect is off fades in after switching on
+
+**Looks like:** zipper numbers are better, all tests pass, and the first 150 ms after switching a block on (or loading a
+preset) sound wrong: too quiet, too dull, a pattern that starts late.
+
+**Rule:** While an effect is off, and in its reset, set every glided value to its target. For each new glide test: move
+the knob while off, wait, switch on, and compare with a run that had the knob there all along. Read the effect's
+own state, not only its output: a stopped LFO hides the glide.
+
+**Evidence:** Penesas VOL 1 -> 156 ms, Bass Dist Bass 2 -> 154 ms, Bias Trem 0 -> 456 ms, COMP4 -17 dB; LFOs started at
+0 Hz after a reset (19c0c0f, ba7f54f). Found only by an independent review (`$GP100_DEPS/audit/phase3/review-dsp.md`).
+
+### 1.9 Dropping a filter's history at the switch clicks
+
+**Looks like:** every fixed setting is bit-exact or differs by rounding, but there is a step when an upstream effect stops or
+a gain returns to 0.
+
+**Rule:** Leave a cheap route (skip an identity filter, run stereo as mono) only after the history it drops has decayed: keep
+the full route for some blocks more. Test the change of route, not only both routes.
+
+**Evidence:** EQ right channel -4.2 dBFS at a stereo-to-mono change (c41b918, `review-dsp.md` bug 1); Global EQ -14.5 dBFS at
+0 -> +6 -> 0 dB, fixed by draining first (7519677).
+
+### 1.10 emubench reports no difference although the sound changed
+
+**Looks like:** all hashes equal after a change that should be heard: a cabinet, a delay's feedback, the Shimmer's shifter.
+
+**Rule:** Check that the bench reaches the code. emubench runs 768 samples: no delay echo (the shortest is 882), no Shimmer
+grain (2048 and more), no cabinet, nothing from `board/` or `audio/engine/`. Use a long run (what-works §1.8).
+
+**Evidence:** `$GP100_DEPS/audit/phase3/delay/dlong.c` (1,400 blocks), `cabnam/cab_blocks.c`, `reverb.md` (6108fae: equal in
+emubench, 8 of 9 differ after 400 blocks).
+
+### 1.11 ITCM grows although the effect runs from SDRAM
+
+**Looks like:** `.ram_function` is larger after a change to an effect that is not in ITCM.
+
+**Rule:** After any new libm call compare `.ram_function` in the map file: the linker puts all of `libm.a` there, and
+`output_limiter.c` (Limitter and the global limiter). Without a release build: `cmake --build
+$GP100_DEPS/emu/builds/NAME/cmake-build --target gp100_stock_slot`.
+
+**Evidence:** `sincosf` +640 bytes (branch prefx); the merged audit build uses 128,544 of 131,072.
+
+## 2. Measuring performance
+
+### 2.1 Live CPU readings move by more than the change you measure
+
+**Looks like:** `diagnostics()["cpu_last"]` or the Editor's load graph differs by 2-3 units between two runs of the same
+build on delays, reverbs and modulation; an "improvement" disappears on the next run.
+
+**Rule:** Compare builds with hwbench (`warm_med`: median 0.1 % run to run) or emubench instructions, never by polling the
+live load. SDRAM-heavy effects depend on the D-cache state, and the poll samples whatever block it hits.
+
+**Evidence:** `$GP100_DEPS/hw/measure-*.json` (live, ±3 units) against `hw/bench/main.json` and `main-run1.json` (hwbench,
+two runs of one build: hashes 130/130 equal, `warm_med` median difference 0.11 %).
+
+### 2.2 Charges are a table, not a measurement
+
+**Looks like:** the Editor shows an effect "uses 9 %", yet a chain within the limit clicks or drops blocks; on 0.5.4
+8 algorithms measure above their charge with fixed knobs and 28 while knobs move.
+
+**Rule:** When you change what an effect costs, measure it with hwbench and change its charge in `cpu_cost()`
+(`storage/patch_chain.c`) and the catalog JSON in the same change. `glide_max` (knobs moving) is the case the charge must
+cover, not `warm_med`.
+
+**Evidence:** `$GP100_DEPS/hw/bench/main-vs-pr.md`; PR #8 text, section "Charges".
+
+### 2.3 A hand-copied firmware table drifts
+
+**Looks like:** the app charges a new effect the whole limit or refuses a preset the pedal plays; Python and C disagree on a
+limit (72 against 76).
+
+**Rule:** Read firmware facts (limits, charges, parameter ranges) from `src/gp100mods/data/opengp100_params.json`, which
+`tools/dump_effect_catalog.c` writes from the firmware, and regenerate it when the firmware changes.
+
+**Evidence:** 39d43fd; `tests/test_power_groups.py` checks the JSON against the app.
+
+### 2.4 The emulator's average hides one expensive block
+
+**Looks like:** emubench says an effect got cheaper, yet the pedal's `warm_max` or `glide_max` is twice its median.
+
+**Rule:** emubench's number is a 12-block average. When an effect does work every few blocks (a search, a table
+rebuild), count every block: `emubench.py NAME --worktree --blocks FAMILY:ALG [--glide]`, split the worst block with
+`profile.py`, and compare with the pedal's max columns. A block must never do that work twice: let voices take turns.
+
+**Evidence:** Pitch, first version: average -16 %, worst block 61k instructions = 6.4 units on the pedal (charge 3);
+0b9c73f: 24k.
+
+### 2.5 The pedal's max is far above the emulator's worst block
+
+**Looks like:** `glide_max` or `cold_max` on the pedal is 1.7-2x `warm_max`, while `--blocks --glide` in the emulator
+shows the same worst block as fixed knobs.
+
+**Rule:** That is cache misses, not instructions: `gp100_core` runs from SDRAM through the I-cache and keeps its state in
+SDRAM, so code that runs only every few blocks is cold when it runs. The emulator has no caches; only hwbench shows it.
+Fewer instructions help little there; less code and fewer touched lines on the rare path help. The glide phase follows
+the cold phase, so its first block may start partly cold (not verified).
+
+**Evidence:** Pitch 0b9c73f: emulator worst 24.4k (fixed knobs) vs 23.7k (glide); pedal warm max 3.18, glide max 5.33,
+cold max 6.92 units; its code is 5 KB against the old 1.3 KB.
+
+### 2.6 One install of the same image measures a few effects 3-10 % differently
+
+**Looks like:** hwbench says Knights OD or Flagman+ got 7-10 % cheaper (or dearer) between two builds, but their
+code did not change; `compare.py` lists them under changed algorithms although the hashes are equal.
+
+**Rule:** Before calling a change of a few % on a single algorithm real, compare two installs of the same image.
+Two runs without reflashing agree to 0.1 %, but after a reflash a few algorithms land elsewhere (cache set conflicts
+of the moment); trust sums over a family, or repeat the install.
+
+**Evidence:** `$GP100_DEPS/hw/bench/main.json` vs `base.json`, one image (sha aca94281): Knights OD 12.6 / 13.9,
+Flagman+ 24.2 / 26.0, Hammy 7.3 / 7.6; `base.json` vs `base-run2.json` (no reflash): Flagman+ 26.0 / 25.1, rest 0.1 %.
+
+### 2.7 A tool run from a second worktree finds no toolchain
+
+**Looks like:** `missing (set GP100_DEPS or the variable in tools/common.py)` from emubench, hwtest or render run with
+`GP100_REPO=<another worktree>`, or results that land in `<worktree>/../gp100-deps` instead of your deps.
+
+**Rule:** Set `GP100_DEPS` and `GP100_REPO` in the same command as the tool: without the first, common.py takes
+`GP100_REPO`'s parent folder; without the second, the tool silently builds the main checkout and overwrites `NAME.json`.
+The line `built worktree@<commit>` must name your branch's commit.
+
+**Evidence:** phase-1 audit agents (2026-12-21): a stray `~/projects/gp100-audit/gp100-deps/render/prefx-base`.
+
+### 2.8 A new charge breaks `test_patch_chain`
+
+**Looks like:** `test_shed_keeps_the_pedal_alive: Assertion` on `enabled_cost(slots) == 67u`, or another sum of charges
+failing in `test_patch_chain.c`.
+
+**Rule:** A test that pins today's charges fails on every charge change and conflicts between branches; take the sums from
+`gp100_patch_effect_cpu_cost` and set the limits from them. Change a charge with `.agent-kit/tools/charges.py`
+(patch_chain.c, presets.py and the catalog JSON at once).
+
+**Evidence:** phase-3 audit branches cab-nam 0464501, reverb 8212303, modulation f41d0f0: the same unpinned test text in each.
+
+### 2.9 `glide_max` of an unchanged effect jumps by 1.5-2 units
+
+**Looks like:** an effect whose code did not change shows `glide_max` 4.20 in one run and 2.40 in the others.
+
+**Rule:** Take the median of `glide_max` over five `--bench-only` runs, not the maximum. About one glide block in 700 takes
+some 30 us longer (up to 1.9 units), on any effect; the cause is not known. A maximum over runs only collects those blocks.
+
+**Evidence:** merged audit build, 8 runs: 90 such blocks in 1040 glide runs; charges summed over all effects 904 by maximum,
+866 by median (`$GP100_DEPS/hw/bench/full-all-2-r1..r8.json`).
+
+### 2.10 Late blocks although no block is over budget
+
+**Looks like:** `acceptance.py` prints FAIL with `late_tx_blocks` above 0 and `over_budget_blocks` 0, only while knobs move
+over USB.
+
+**Rule:** Find out what delays the audio interrupt before you touch the DSP or the charges. Here it was the USB interrupt
+(priority 2, audio has 3), whose code ran from flash: up to 113 us per message, and it counts in `cpu_peak` too. A debug
+build that notes the DMA position at interrupt entry and the last section with interrupts off names the culprit in one run.
+
+**Evidence:** USB code moved to ITCM (branch audit-all, "run the USB code from ITCM"): same chain, 60 s of knob moves, dozens
+of late blocks -> 0, peak 97.1 -> 83.9 %.
+
+If `audio_blocks` grows too slowly as well (3,640 instead of 4,146 in 6 s), the audio was silenced for flash writes: a settings
+change that is stored at every step. Mark it with `gp100_settings_writer_mark_dirty_at_rest`. 0.9.0, a knob turned: 33 -> 0 late.
+
+### 2.11 "application load image overlaps factory audio"
+
+**Looks like:** the linker error `application load image overlaps factory audio`.
+
+**Rule:** The image has outgrown its flash slot (it must end at 0x60133ddc). Look at compiler flags before you cut code:
+`-Os` for files that only dispatch or draw costs no speed. Check with emubench and the map file.
+
+**Evidence:** `effect_processor.c` 67 -> 19 KB with 130 of 130 outputs identical and +0.03 % instructions (088d1bc, branch
+code-size); screens and other non-audio code another 42 KB (3aa55af).
+
+### 2.12 A larger array in a patch or preset struct overflows the stack, and nothing says so
+
+**Looks like:** all host tests pass and the linker is content; on the pedal it would be random faults at a preset change.
+
+**Rule:** After a change to the size of `gp100_effect_patch_t`, a slot or a preset struct run
+`.agent-kit/tools/stackdepth.py <build>.elf` and compare it with `STACK_SIZE` in `linker/gp100_flexspi.ld`. Several copies of
+such a struct live on the stack during one preset change, and the stack has no guard: it grows into the data below it.
+
+**Evidence:** 32 effect slots instead of 8: the deepest path went from 13,248 to 18,600 bytes with a stack of 16,384. Found by
+the tool before the first install; the stack is 24 KB since 0.11.0, 9 KB of MIDI buffer moved to SDRAM for it.
+
+### 2.13 The bench copies the sources without one of their directories
+
+**Looks like:** emubench stops with `fx_builder.h: No such file or directory` (any header that is there in the worktree).
+
+**Rule:** Anchor rsync excludes at the root (`/build*/`). `build*/` matches at every depth and dropped `audio/effects/builder/` of the author's 0.5.5.
+
+**Evidence:** `.agent-kit/tools/common.py`, `stage_sources` (2026-12-23).
+
+## 3. The pedal: flashing, USB, MIDI
+
+### 3.1 A SysEx byte at 0x80 or above: no reply at all
+
+**Looks like:** `Pedal did not reply` (`TimeoutError`) for a new command while the old commands work; the firmware never
+sees the request.
+
+**Rule:** Keep every byte of a SysEx address and payload below 0x80 (pack wider values into 7-bit bytes). A byte such as
+0xF0 starts a new message on the USB MIDI stream, so the request is cut in two and dropped.
+
+**Evidence:** hwbench's commands moved from `0x4F4700F0/F1` to `0x4F470078/79` (`tools/hwbench/hwtest.py`, `BENCH_START`).
+
+### 3.2 Slow work in a MIDI handler stops the audio
+
+**Looks like:** clicks or a gap in the sound while a SysEx command runs; `late_tx_blocks` or `audio_errors` in
+`diagnostics()` go up after a command.
+
+**Rule:** In a SysEx handler only check the request and queue the job; run it from the main loop's service functions. Requests
+are handled with interrupts off (`DisableGlobalIRQ` around `gp100_midi_runtime_handle_message` in `app/application.c`).
+
+**Evidence:** `GP100_ApplicationServiceCaptureJob` (NAM capture loading); `tools/hwbench/firmware/hw_bench.c`
+(`gp100_hw_bench_service`).
+
+### 3.3 Stopping a script that is installing firmware
+
+**Looks like:** after you kill a background loop or its shell, an install still runs as an orphan, or the pedal is left on
+its update screen or in recovery.
+
+**Rule:** Never kill, time out or interrupt a process that may be installing; wait for it to finish. Before any `kill`,
+check `pgrep -af "hwtest|gp100mods pedal|stock_usb_update"`; the hook asks before a kill while one runs. Killing a parent
+shell does not stop the child that flashes.
+
+**Evidence:** 2026-12-21: SIGTERM to a measuring loop's bash left its install of main running (finished, no harm).
+
+The opposite trap: `nohup setsid COMMAND` can return at once with exit code 0 while the install goes on, and the checks after it then
+talk to a pedal in recovery (`Not editing: Pedal in recovery mode.`). Start the install without `setsid`; it has ended when
+`pgrep -f "gp100mods pedal"` finds nothing and the log says `device-record readback matched`. (2026-12-22, no harm done.)
+
+### 3.4 The pedal looks unknown right after it boots
+
+**Looks like:** `Pedal running OpenGP100, checking its version…` or a missing bench reply for a few seconds after an install.
+
+**Rule:** Retry discovery a few times (2 s apart) before deciding the build is wrong. The USB device comes back before the
+firmware answers live-edit commands.
+
+**Evidence:** `tools/hwbench/hwtest.py` `bench_alive()` (3 tries); `src/gp100mods/pedal/__init__.py:120`.
+
+### 3.5 Another program owns the MIDI port
+
+**Looks like:** `Could not open the pedal's MIDI port` or `Another part of this app is still using the pedal` from a script.
+
+**Rule:** Close the GP-100 app (and the official app) before a script talks to the pedal. One program at a time owns the
+pedal's MIDI port.
+
+**Evidence:** `src/gp100mods/pedal/portable.py:308` and `:322`.
+
+### 3.6 A fresh build has no drums and silent cabinets
+
+**Looks like:** the pedal boots and plays, but drums are silent and cabinets do nothing, after installing CMake's
+`OpenGP100-v*-stock-update.bin` directly.
+
+**Rule:** Install only files made by `update_file.compose` with the user's official V2.1 parts (the app, `opengp100-build`
+or `hwtest.py` do this). The repository leaves Valeton's samples and IRs out, and the build fills them with silence.
+
+**Evidence:** `firmware/opengp100/UPSTREAM.md` ("silent placeholders"); `tools/hwbench/hwtest.py` `build()`.
+
+### 3.7 `pedal.install` with a string path
+
+**Looks like:** `AttributeError: 'str' object has no attribute 'read_bytes'`
+
+**Rule:** Pass a `pathlib.Path` to `gp100mods.pedal.install`.
+
+**Evidence:** `src/gp100mods/pedal/__init__.py` (`install(path, log)` reads `path.read_bytes()`).
+
+### 3.8 The install "failed", but the pedal runs the new build
+
+**Looks like:** `TimeoutError: The pedal did not come back on USB (0022)` from `wait_for_device` during an hwtest install;
+the kernel log shows the recovery device (84ef:0022) for about 50 s, then the app (84ef:0021) again.
+
+**Rule:** Do not install again blindly. `lsusb` shows 84ef:0021 and the log ends with all packets sent: the recovery wrote the
+device record and rebooted before the updater read its last reply. Since 0.9.0 the installer knows this case
+(`pedal/official_transfer.py`, `program_recovery`); a tool from an older tree does not: check what the pedal runs
+(`hwtest.py probe --bench-only --only F:A` against emubench's hash, `edit diag`), then fix `hw/bench/installed.json` by hand.
+
+**Evidence:** 2026-12-21, build `pitch`: after the error the pedal gave the new Pitch hash; 2026-12-22, 0.9.0: `expect_ack(midi, 8`
+got ENODEV, the pedal was back as 0021 six seconds later with the new build.
+
+### 3.9 The install dies while the pedal re-enumerates: the pedal stays in recovery
+
+**Looks like:** `ValueError: invalid literal for int() with base 16: ''` from `linux_pedals` (`pedal/portable.py`)
+right after `Waiting for Valeton recovery`, or `OSError: [Errno 19] Pedal disconnected` from `vendor_reply(midi,
+ENTER_RECOVERY)`; `lsusb` shows 84ef:0022 (recovery), not 0021. The next install of another image then fails with
+`Resume with the same OpenGP100 update package.`
+
+**Rule:** Keep the pedal powered and run the same install again: the device record and the install plan were saved
+before the jump into recovery, and the updater resumes from 0022. The cause is a race, not the firmware: while the
+device enumerates, its sysfs `idProduct` exists but reads empty (skip entries whose ids do not parse); and the pedal
+can restart into recovery before its ENTER_RECOVERY reply is read (treat ENODEV there as "entering recovery").
+Resume with the image named in the plan, then install the other one.
+
+**Evidence:** 2026-12-21, build `hw-drive-x3`: first install crashed at 0.7 s; the rerun with the parse guarded
+(`try: int(...) except ValueError: continue`) went 0022 → record restored (49.7 s) → booted (58.0 s); build
+`hw-prefx-x3`: ENODEV at 0.1 s, resumed the same way. Both guards: `$GP100_DEPS/audit/tools/portable-race.patch`.
+
+### 3.10 The pedal's USB playback "runs dry", but the computer stopped sending
+
+**Looks like:** `usbloop.py` shows playback restarts and a delay that jumps, a few times a minute; recording has none, and
+the pedal received 5-10 packets less than it sent.
+
+**Rule:** Check `"realtime": 1` in the output first. Without real-time priority Linux runs the program late, its driver has
+nothing to send, and the gap looks like a bug in the pedal's buffer. Judge the firmware by the recording side, by the packet
+counters, or with `aplay`/`arecord` (large buffers). `usbfill.py` shows the fill block by block. With real-time priority and 128 x 2
+1-3 gaps still come in the first seconds; then the delay has grown to what the computer needs. A larger starting reserve does
+not avoid that (76 to 114 frames tried, 25 runs: the same end delay); 128 x 3 has no gap.
+
+**Evidence:** 2026-12-22, build `usb-1`: 2-4 restarts in 12 s without, 0-2 with real-time priority (RealtimeKit), 0 in 5 min
+of `aplay` under full load.
+
+### 3.13 A shorter buffer passes a 10 s trial and clicks later
+
+**Looks like:** `gp100mods.listen` runs without a gap for ten seconds with 64 frames in reserve, then has one gap, with `late_ms` 3.7.
+
+**Rule:** Linux hands over the pedal's packets about 3.3 ms late every few seconds, then all at once, also on an idle computer with
+real-time priority. A reserve below that clicks: judge one by runs of 45 s, not by the median delay of a short one.
+
+**Evidence:** 2026-12-23, time of every `snd_pcm_readi`: 5 of 62,000 took 3.0 to 3.6 ms. Reserve 64: 5 gaps in 66 s; 128: none in 69 s.
+
+### 3.11 The install succeeded, but the pedal stays dark and silent
+
+**Looks like:** `OpenGP100 booted and device-record readback matched`, the user data reads back right, yet the screen is off;
+`edit diag` says `'peripheral_errors': '0x400'` and `'app_audio_running': False`.
+
+**Rule:** After every install run `python -m gp100mods edit diag`: `peripheral_errors` must be `0x0` and `app_audio_running` True;
+USB and the user data work without either. `0x400` was one refused transfer to the panel while starting: the SPI driver returns
+before the last byte is out when an interrupt lets its queue run empty. Up to 0.7.0 that also kept the sound off.
+
+**Evidence:** 2026-12-22, seen by the user, not by the install script; `panelstress.py`: 892 of 999,099 transfers refused, 0 of
+1,000,005 since `GP100_DisplayWaitIdle` (`display/gp100_display.c`).
+
+### 3.12 The pedal stays dark and off USB after its user data was erased
+
+**Looks like:** the install log ends with `Erasing user data`, the screen goes off, and `lsusb` has no pedal until it is unplugged.
+
+**Rule:** Restart only through `GP100_ResetAfterUserRestore()` (`board/`): it puts the factory's split of the fast memory (FlexRAM,
+IOMUXC_GPR16/17) back first. After a bare `NVIC_SystemReset()` the factory's bootloader starts with ours and hangs. Look for new
+ones: `arm-none-eabi-objdump -d` of the .elf, every `AIRCR` write.
+
+**Evidence:** 2026-12-22, kernel log of the user's install of 0.9.0: off USB at 12:30:31, back at 12:31:38; a restart takes 6 s.
+Factory Reset in the pedal's menu took the same way (`app/main.c`, `GP100_ServiceFactoryReset`); fixed in 002a430. 0.10.0
+on the pedal, the same erase over USB: off at 13:27:45, back at 13:27:52. Factory Reset from the menu was not tried.
+
+### 3.14 The pedal stops answering MIDI, only on some computers or USB ports
+
+**Looks like:** `Pedal did not reply`, then `MidiOutWinMM::sendMessage: error sending sysex message` as soon as a playback stream opens; closing the
+port never returns, and then every program hangs in Windows' MIDI until the USB cable is unplugged. On Linux, on another port, all is well.
+
+**Rule:** Keep the isochronous IN endpoints on numbers that no other device uses (0x86, 0x87). NXP erratum ERR050101: an IN token to the
+same number of another device on the bus disarms any OUT endpoint of ours, unseen by software. Hubs, mice and keyboards use 0x81. An empty hub
+inside the computer is enough: look at the controller's whole tree, not at the plug.
+
+**Evidence:** 2026-12-23: 0.15.0 (feedback on 0x81) lost MIDI after 8 questions; with 0x86/0x87 `midiload.py both 180` answered 30,876 in 201 streams.
+
+## 4. App, tests, update files
+
+### 4.1 Qt does not start on Linux
+
+**Looks like:** `xcb-cursor0 or libxcb-cursor0 is needed to load the Qt xcb platform plugin`
+
+**Rule:** Ask the human to run `sudo apt install libxcb-cursor0`; for tests and screenshots without a display use
+`QT_QPA_PLATFORM=offscreen`.
+
+**Evidence:** first start of `python -m gp100mods.app` on Ubuntu 24.04 (X11), 2026-12-21.
+
+### 4.2 Ten C host tests fail without a real flash dump
+
+**Looks like:** `The following tests FAILED:` from `make host-check`, listing `effect_runtime`, `effect_chain`, `snap_tone`, `factory_preset_audio`,
+`vendor_sysex_user_amp`, `expression_calibration_record`, `preset_record`, `settings_record`, `genre_record` and
+`preset_normalize`, with `REFERENCE_FLASH` made by `synth_flash.py`.
+
+**Rule:** Compare the failing set with `main` built the same way; the same ten failing is a pass. They read regions
+of a real pedal's flash that the update file does not have. Compare names, not the count, over the whole ctest log: a
+`tail` of it hid an eleventh, `patch_chain (Subprocess aborted)`, listed above the ten.
+
+**Evidence:** `$GP100_DEPS/host-base` and `host-new`, `Testing/Temporary/LastTestsFailed.log`: the same ten on both;
+cab-nam 987f85f passed `tail -15` with `test_patch_chain.c:1700` failing (fixed in 0464501).
+
+### 4.3 The app installs the old firmware after a firmware change is merged
+
+**Looks like:** the sources and the Editor's CPU charges on `main` are new, but the pedal gets the old build from the app.
+
+**Rule:** The app installs `src/gp100mods/data/firmware/*.sec0`, which nothing rebuilds. After merging firmware changes, raise
+the version in `sources/VERSION`, `pyproject.toml` and `src/gp100mods/__init__.py`, run `opengp100-build --register-version`
+and delete the previous `.sec0` and its manifest entry (`tests/test_committed_bundle.py` allows one build).
+
+The same symptom from a second worktree: the venv's `gp100mods` is the main checkout, so a script without
+`PYTHONPATH=<worktree>/src` builds the file from the published version. Before an install, look for the version in the file:
+`grep -c 0.11.0 <file>`; after it, `hello()` must show the new protocol.
+
+**Evidence:** e4f40d8 had the audit's sources with the 0.5.4 build; fixed in 8e7d8e9 (0.6.0). 2026-12-22: 0.9.0 went onto the pedal
+instead of 0.11.0; `max_blocks: 8` gave it away.
+
+### 4.4 A Qt test dies in a line that does nothing wrong
+
+**Looks like:** `Fatal Python error: Segmentation fault` or `munmap_chunk(): invalid pointer`, in every run or in one of twenty.
+
+**Rule:** Do not trust the Python line, get the native stack (what-works §3.3). Tens of thousands of frames: a layout that
+recurses, because a widget chose its width by its own height; keep `ScrollBarAlwaysOn` where the content gets higher when it
+gets narrower. `runDeletionInMainThread`: a window was dropped, not deleted; close it and `deleteLater()`. A `QRunnable` that
+Python holds too is freed twice: give the pool a function (`app/workers.py`). `getOverride` in the main thread and `~QSettings` (or another Qt
+destructor) in a worker: the cycle collector ran there; keep `collect_garbage_here(app)`.
+
+**Evidence:** fb405f0 (92,255 frames, 6 of 6 runs); 5789b0a (3 of 24 runs, then 0); 6aeb8ad (3 of 3 forced runs, then 0); 2026-12-23: 4 of 19 runs, then 0 of 41.
+
+### 4.5 The Editor never connects in a script of your own
+
+**Looks like:** `Plug the GP-100 in by USB and switch it on.` for 12 s, although the pedal answers other programs.
+
+**Rule:** Wait with a `QEventLoop` and a `QTimer`, as `wait()` in `tests/test_gui.py` does. `QTest.qWait` keeps Python's lock, so
+the Editor's USB thread hardly runs.
+
+**Evidence:** the same page and pedal, 2026-12-22: no preset in 12 s with `qWait` (2 of 4 runs), connected with `QEventLoop`.
+
+### 4.6 A layout test passes on Linux and fails in the Windows check
+
+**Looks like:** `test_nothing_is_cut_off_in_a_small_window` or another test of widths fails only on `windows-latest`
+(`assert 738 <= 604`), and no screenshot shows anything cut off.
+
+**Rule:** Make the application in a test with `conftest.themed_app()`, never with a bare `QApplication([])`: without the app's theme
+and its bundled font the widths are those of the system's style, wider on Windows. Show the window before you measure it. `main` is
+only as good as its last `app` run on GitHub: look at both systems after a push (`gh run list`, reading only).
+
+**Evidence:** run 51035199526 (2026-12-22): 3 failures on Windows, 0 on Ubuntu. With the theme, two more tests failed on
+Linux too; one of them had found a real overlap (heel and toe knobs, 1 pixel).
+
+### 4.7 Every counter of a sound program is fine, but it plays noise
+
+**Looks like:** no gaps, a sensible delay and level, and `nan` or `inf` in a recording of what came out.
+
+**Rule:** Check the type at every buffer that goes to C: NumPy makes `float64` of an `int32` array times a `float32`, and ALSA reads
+the doubles as floats. Counters cannot see that: send a known signal through and compare (what-works §3.4).
+
+**Evidence:** first version of `src/gp100mods/listen.py`, 2026-12-22: 40 s "without a gap" of garbage; `Pcm.write` now converts.
+
+### 4.8 A test of a right-click menu hangs for ever
+
+**Looks like:** pytest stands still, and with `-o faulthandler_timeout=20` the stack ends in `menu.exec(...)`, although the test did
+`monkeypatch.setattr(QMenu, "exec"`.
+
+**Rule:** Do not patch methods of Qt classes: PySide calls the C++ one, and the real menu waits for a click. Put the filling of the menu
+in a method of its own, give it a `QMenu(page)` in the test and `trigger()` its action. A pytest behind `| tail` exits with 0 when
+it is killed: look for the line with `passed`.
+
+**Evidence:** `EditorPage._fill_preset_menu`, `_fill_footswitch_menu`; `preset_menu` in `tests/test_editor_gui.py` (ad5f7c2).
+
+### 4.9 `opengp100-build` says a compiler is missing, although it is given
+
+**Looks like:** `CMake was unable to find a build program corresponding to "Unix Makefiles"`, `CMAKE_C_COMPILER not set, after EnableLanguage`.
+
+**Rule:** Give `--workdir`, `--sdk`, `--usb` and `--toolchain` as absolute paths: CMake reads the relative toolchain file from another folder. And read the
+log for "Done:", because `build > log; tail log` exits with 0 after a failed build.
+
+On Windows CMake also wants the `.exe`, `is not a full path to an existing compiler tool`: put the toolchain's `bin` into `PATH` and leave `--toolchain` out.
+
+**Evidence:** 2026-12-22: the same call failed with `../gp100-deps/...` and passed with `$(realpath ../gp100-deps)/...`.
+
+### 4.10 A slot runs on an object of another class, or the app dies
+
+**Looks like:** `AttributeError: 'Mark' object has no attribute 'waiting'` in a method of `Quiz`, or a segmentation fault.
+
+**Rule:** An object whose methods are connected to a signal from another thread must be a `QObject`. For a plain Python object PySide keeps
+only its address: a signal still on its way after `disconnect` calls the method on whatever lies there now. Emit from a real thread in the test. If nobody holds the plain
+object, its slot is silently never called (`DelayText` in `app/volume.py`, the same day).
+
+**Evidence:** 2026-12-22, `app/practice_page.py`, found by the user; `test_a_note_that_arrives_after_the_quiz_hurts_nobody` crashes the old code.
+
+### 4.11 The start hangs, or the window flashes, while pages load
+
+**Looks like:** the start picture stays for ever in one run of several; or the window closes and opens again at the first visit of Tabs.
+
+**Rule:** Wait for a page with `QCoreApplication.processEvents()` and a short sleep, against a deadline of your own:
+`processEvents(WaitForMoreEvents, ms)` can sleep on without an event. Create the first `QWebEngineView` before the window is shown: Qt makes a shown
+window anew for it.
+
+**Evidence:** `app/main.py` `_wait_for`, `MainWindow.prepare` (2026-12-23): one run hung for 60 s before; 6 of 6 starts in 4.4-4.5 s after.
+
+### 4.12 Times of the sound are 16 ms apart on Windows
+
+**Looks like:** `test_listen.py` or a delay measurement jumps by 15.6 ms, only on Windows.
+
+**Rule:** Time sound with `time.perf_counter()`: `time.monotonic()` advances in steps of 15.6 ms there (Python 3.12). All parts that compare
+times must use the same clock (`listen.py`, `music/audio.py`, `app/session.py`, the pages).
+
+**Evidence:** 035b851 (0.16.0) moved `listen.py`, `music/audio.py` and `app/session.py` to `perf_counter()`.
+
+### 4.13 "No pedal found" in a script that borrows something from the tests
+
+**Looks like:** `No pedal found. Connect the powered GP-100 by USB.` although `edit diag` works a second later.
+
+**Rule:** Importing any test module runs `tests/conftest.py`, which replaces `portable._system` by an empty USB list. Put the real one back after the import.
+
+**Evidence:** 2026-12-23, a script that drove the real app and took `SONG` from `test_studio.py`.
+
+## 5. GitHub
+
+### 5.1 `gh` does not change a PR's text, or refuses a workflow file
+
+**Looks like:** `gh pr edit` ends with `Projects (classic) is being deprecated` and the PR text stays as it was; a push is refused with
+`refusing to allow an OAuth App to create or update workflow`.
+
+**Rule:** Change a PR's text with `gh api -X PATCH repos/OWNER/REPO/pulls/N -F body=@file`. A branch that carries workflow files needs a login with
+`gh auth refresh -h github.com -s workflow` (the human runs it).
+
+**Evidence:** PRs #10 to #21 (2026-12-23).
+
+## How to add an entry
+
+Add an entry, in the same session as the change, when you made a mistake whose symptom pointed somewhere other than its
+cause, or when a review, a test or the pedal caught one. Not for a one-off bug, a preference, or a lesson about another
+repository.
+
+1. Search first, by the exact error text and the tool's name:
+   `grep -n -i -e '<error text>' -e '<tool>' .agent-kit/docs/recurring-mistakes.md .agent-kit/docs/what-works.md`.
+   When the class is already there, sharpen that entry (evidence, a tighter rule); a second entry for one class is a defect.
+2. Put it at the end of its section with the next number (`### N.M Title`), or start a section.
+3. Under ten lines: **Looks like** with the exact error text in backticks (the hook uses a span with a space, or a long
+   name such as a test or file name; not single words, not commands), **Rule** whose first sentence stands alone,
+   **Evidence** someone can check.
+4. Fix or delete an entry that proved wrong, or whose cause is gone (the code that caused it was removed).
+5. Check that the hook finds it: `python3 .agent-kit/hooks/lessons.py match '<the error text>'`.
+6. Commit it as `Kit: ...`, apart from the change it came from.

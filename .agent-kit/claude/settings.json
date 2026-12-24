@@ -1,0 +1,22 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": "f=\"$CLAUDE_PROJECT_DIR/.agent-kit/hooks/guard.py\"; [ ! -f \"$f\" ] || python3 \"$f\" --pre", "timeout": 15}]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": "f=\"$CLAUDE_PROJECT_DIR/.agent-kit/hooks/guard.py\"; [ ! -f \"$f\" ] || python3 \"$f\" --post", "timeout": 15}]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": "f=\"$CLAUDE_PROJECT_DIR/.agent-kit/hooks/guard.py\"; [ ! -f \"$f\" ] || python3 \"$f\" --post", "timeout": 15}]
+      }
+    ]
+  }
+}
