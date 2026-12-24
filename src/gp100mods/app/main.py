@@ -28,6 +28,7 @@ from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
 from .volume import VolumePanel
 from .whats_new import WhatsNew, news_waiting
+from .sidebar_motion import Motion, Names, fade
 from .studio import TAB_FILES, Studio
 from .update_page import UpdatePage
 from .widgets import Card, app_settings, label
@@ -169,7 +170,7 @@ class MainWindow(QMainWindow):
         self.resize(start_size(self.screen().availableGeometry().size()))
         self.update_tag = ""
         self.set_collapsed(self.settings.value("sidebar/collapsed", False, type=bool))
-        QShortcut(QKeySequence("Ctrl+B"), self, activated=lambda: self.set_collapsed(not self.collapsed))
+        QShortcut(QKeySequence("Ctrl+B"), self, activated=self.toggle_sidebar)
         if (saved := self.settings.value("window/geometry")) is not None:
             self.restoreGeometry(saved)                         # size, place and maximized, as it was closed
         self._check_for_update()
@@ -185,18 +186,23 @@ class MainWindow(QMainWindow):
         brand = label("OpenGP100", wrap=False)
         brand.setObjectName("brand")
         brand.setIndent(12)
+        brand.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)      # it is cut while the bar closes, and does not hold it open
         row = QHBoxLayout()
         row.setSpacing(0)
         row.addWidget(brand, 1)
         self.collapse_btn = QPushButton()
         self.collapse_btn.setProperty("link", True)
         self.collapse_btn.setCursor(Qt.PointingHandCursor)
-        self.collapse_btn.clicked.connect(lambda: self.set_collapsed(not self.collapsed))
+        self.collapse_btn.setStyleSheet("text-align: center;")
+        self.collapse_btn.clicked.connect(self.toggle_sidebar)
         row.addWidget(self.collapse_btn)
         sv.addLayout(row)
         self.side_texts = [brand]                             # hidden while the bar is narrow
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
+        self.motion = Motion(self, self._place_sidebar, lambda: self._sidebar_texts(not self.collapsed))
+        self.names = Names(self, lambda: self.collapsed)
+        self.names.add(self.collapse_btn)
         self.nav_buttons, self.icons, self.side_buttons = [None] * PAGE_COUNT, [], []
 
         def add(page, text, icon):
@@ -206,11 +212,18 @@ class MainWindow(QMainWindow):
             b.setIconSize(QSize(20, 20))
             self.nav.addButton(b)
             sv.addWidget(b)
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            self.names.add(b)
             self.icons.append((b, icon))
             self.side_buttons.append((b, b.text()))
             if page is not None:
                 self.nav_buttons[page] = b
             return b
+
+        def keep_place(w):                                    # hidden, it leaves its room: the icons do not jump
+            policy = w.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            w.setSizePolicy(policy)
 
         def heading(text):
             sv.addSpacing(10)
@@ -218,6 +231,7 @@ class MainWindow(QMainWindow):
             h.setIndent(12)
             sv.addWidget(h)
             self.side_texts.append(h)
+            keep_place(h)
 
         heading(tr("PLAY"))
         add(EDITOR_PAGE, tr("Effects"), "edit")
@@ -251,26 +265,45 @@ class MainWindow(QMainWindow):
         self.version_btn.clicked.connect(self.show_whats_new)
         sv.addWidget(self.version_btn, 0, Qt.AlignLeft)
         self.side_texts.append(self.version_btn)
+        keep_place(self.version_btn)
         return side
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.volumes.set_tight(self.height() < LOW_WINDOW)
 
-    def set_collapsed(self, on):
+    def toggle_sidebar(self):
+        self.set_collapsed(not self.collapsed, slowly=True)
+
+    def set_collapsed(self, on, slowly=False):
         """The left bar as icons only (Ctrl+B or the arrow at its top); remembered."""
         self.collapsed = bool(on)
         self.settings.setValue("sidebar/collapsed", self.collapsed)
-        self.side.setFixedWidth(SIDEBAR_NARROW if on else SIDEBAR_WIDTH)
-        self.side.layout().setContentsMargins(8 if on else 12, 12, 8 if on else 12, 10)
-        for w in (*self.side_texts, self.volumes):
-            w.setVisible(not on)
+        if not on:                                            # what comes back has to be there while the bar opens
+            self._sidebar_texts(True)
         for b, text in self.side_buttons:
-            b.setText("" if on else text)
             b.setToolTip(text.replace("&&", "&") if on else "")
         self.collapse_btn.setText("»" if on else "«")
         self.collapse_btn.setToolTip(tr("Show the names (Ctrl+B)") if on else tr("Narrow this bar (Ctrl+B)"))
         self._show_update()
+        to = 0.0 if on else 1.0
+        self.motion.go(to, self.side) if slowly else self.motion.jump(to)
+
+    def _sidebar_texts(self, on):
+        for w in (*self.side_texts, self.volumes):
+            w.setVisible(on)
+        for b, text in self.side_buttons:
+            b.setText(text if on else "")
+
+    def _place_sidebar(self, openness: float):
+        """One step between icons only (0) and names (1). The icons stay where they are."""
+        def between(narrow, wide):
+            return round(narrow + (wide - narrow) * openness)
+        self.side.setFixedWidth(between(SIDEBAR_NARROW, SIDEBAR_WIDTH))
+        self.side.layout().setContentsMargins(between(8, 12), 12, between(8, 12), 10)
+        self.collapse_btn.setFixedWidth(between(SIDEBAR_NARROW - 16, 20))
+        for w in (*self.side_texts, self.volumes):
+            fade(w, openness)
 
     def _firmware_bar(self) -> QWidget:
         """Everything about the pedal's firmware is one entry of the menu; here its pages are chosen."""
