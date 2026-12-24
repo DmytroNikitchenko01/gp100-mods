@@ -58,6 +58,9 @@ int main(void)
         if (family == GP100_EFFECT_CABINET) continue;                 /* needs flash assets */
         size_t algorithms = gp100_effect_algorithm_count(family);
         for (size_t a = 0; a < algorithms && id < MAX_RESULTS; ++a) {
+#ifdef GP100_USER_FX_COUNT   /* the player's own effects: empty here, and they would shift the seeds of what follows */
+            if (family == GP100_EFFECT_MODULATION && a >= GP100_MODULATION_USER_FX) continue;
+#endif
             if (!gp100_effect_available(family, a) || gp100_effect_algorithm_is_user_slot(family, a)) continue;
             size_t bytes = gp100_effect_processor_state_size_for(family, a);
             volatile result_t *r = &g_results[id];
