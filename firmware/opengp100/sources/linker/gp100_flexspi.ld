@@ -1,7 +1,8 @@
 ENTRY(Reset_Handler)
 
 HEAP_SIZE  = DEFINED(__heap_size__)  ? __heap_size__  : 0x1000;
-STACK_SIZE = DEFINED(__stack_size__) ? __stack_size__ : 0x5000;
+STACK_SIZE = DEFINED(__stack_size__) ? __stack_size__ : 0x6000;   /* the deepest calls took 18.6 KB: a preset change with
+                                                                  * GP100_PATCH_MAX_BLOCKS slots, plus the interrupts */
 IMAGE_BASE = DEFINED(__stock_slot_build) ? 0x60081000 : 0x60000000;
 
 MEMORY
@@ -46,9 +47,18 @@ SECTIONS
         . = ALIGN(4);
     } > VECTORS
 
-    /* The SDK startup copies the latency-sensitive audio code into ITCM.
+    /* The app looks for these strings in the update file to see what the firmware can do (src/gp100mods/features.py), so they
+     * stay readable: ahead of the two compressed sections below. */
+    .markers :
+    {
+        KEEP(*(.rodata.gp100_*_marker))
+        . = ALIGN(4);
+    } > FLASH
+
+    /* The latency-sensitive audio code. It has no load image of its own: tools/pack_code.py compresses it together with
+     * .sdram_code behind .packed_code, and BOARD_LoadCode puts both in their place at every start.
      * Match these objects ahead of the archive and flash catchalls below. */
-    .ram_function : AT(__data_load_end__)
+    .ram_function :
     {
         . = ALIGN(32);
         __ram_function_start__ = .;
@@ -91,18 +101,16 @@ SECTIONS
         *(CodeQuickAccess .ramfunc .ramfunc*)
         . = ALIGN(32);
         __ram_function_end__ = .;
-    } > ITCM
+    } > ITCM AT> ITCM
 
-    /* Move the remaining reference code off the FlexSPI instruction path.
-     * The boot image still carries its load image in flash. */
-    .sdram_code : AT(__noncache_load__ + SIZEOF(.ncache.init))
+    /* Move the remaining reference code off the FlexSPI instruction path. In the flash it is compressed, see above. */
+    .sdram_code :
     {
         __sdram_code_start__ = .;
         *libgp100_core.a:*(.text .text.* .rodata .rodata.*)
         . = ALIGN(32);
         __sdram_code_end__ = .;
-    } > SDRAM
-    __sdram_code_load__ = LOADADDR(.sdram_code);
+    } > SDRAM AT> SDRAM
 
     .text :
     {
@@ -137,7 +145,7 @@ SECTIONS
 
     __data_load_end__ = __etext + SIZEOF(.data);
 
-    __noncache_load__ = __data_load_end__ + SIZEOF(.ram_function);
+    __noncache_load__ = __data_load_end__;
 
     /* BOARD_ConfigMPU maps OCRAM 0x20200000-0x2020FFFF as non-cacheable memory (DMA buffers). */
     .ncache.init : AT(__noncache_load__)
@@ -157,6 +165,18 @@ SECTIONS
         . = ALIGN(32);
         __noncachedata_end__ = .;
     } > OCRAM
+
+    /* gp100_packed_code_header_t (board/packed_code.h): the last bytes of the linked image. tools/pack_code.py fills in the two
+     * zeros and appends the stream. */
+    .packed_code ALIGN(__noncache_load__ + SIZEOF(.ncache.init), 4) : AT(ALIGN(__noncache_load__ + SIZEOF(.ncache.init), 4))
+    {
+        __packed_code__ = .;
+        LONG(0x4b50474f)
+        LONG(SIZEOF(.sdram_code))
+        LONG(SIZEOF(.ram_function))
+        LONG(0)
+        LONG(0)
+    } > FLASH
 
     /* BOARD_ConfigMPU makes OCRAM from 0x20210000 up cacheable (write-back, write-allocate): the NAM network
      * (audio/effects/nam/nam.c) reads and writes about 116 KB here in every audio block. Nothing the DMA
@@ -198,7 +218,7 @@ SECTIONS
         KEEP(*(.sdram_noinit .sdram_noinit*))
         . = ALIGN(32);
         __effect_state_start__ = .;
-        . += 0x00c00000; /* GP100_PATCH_DSP_POOL */
+        . += 0x00e00000; /* GP100_PATCH_DSP_POOL */
         __effect_state_end__ = .;
         __sdram_noinit_end__ = .;
     } > SDRAM
@@ -226,6 +246,8 @@ SECTIONS
     ASSERT(__sdram_noinit_end__ <= ORIGIN(SDRAM) + LENGTH(SDRAM), "SDRAM overflow")
     ASSERT(SIZEOF(.flash_config) == 0x200, "FCB must be exactly 512 bytes")
     ASSERT(SIZEOF(.isr_vector) <= LENGTH(VECTORS), "vector table overflow")
-    ASSERT(LOADADDR(.sdram_code) + SIZEOF(.sdram_code) <= ORIGIN(FLASH) + LENGTH(FLASH),
-           "application load image overlaps factory audio")
+    ASSERT(__sdram_code_end__ == __sdram_bss_start__ && SIZEOF(.ram_function) <= SIZEOF(.sdram_bss),
+           "BOARD_LoadCode unpacks the ITCM code into the start of .sdram_bss")
+    ASSERT(__ocram_cached_start__ + 0x2000 <= ORIGIN(OCRAM) + LENGTH(OCRAM), "no work memory for BOARD_LoadCode")
+    /* Whether the compressed code still ends before the factory audio is checked by tools/pack_code.py. */
 }

@@ -59,7 +59,7 @@ def catalog():
     algs = {}
     for fam in data["families"]:
         for a in fam["algorithms"]:
-            if a.get("available", True) and not a.get("user_slot", False):
+            if a.get("available", True) and not a.get("user_slot", False) and a["name"] != "(empty)":
                 algs[(fam["id"], a["index"])] = {"family": fam["id"], "index": a["index"], "name": a["name"],
                                                  "cost": int(a["cost"]), "params": a["params"],
                                                  "family_name": fam["name"]}

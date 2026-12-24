@@ -22,6 +22,15 @@ def test_newer_than():
     assert not uc.newer_than("nightly", "0.5.2")
 
 
+def test_the_packaged_app_asks_the_repository_that_built_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(uc, "__file__", str(tmp_path / "update_check.py"))
+    (tmp_path / "data").mkdir()
+    for text, expected in ((None, "JonSnow1337/gp100-mods"), ("someone/a-fork\n", "someone/a-fork"), ("no name", "JonSnow1337/gp100-mods")):
+        if text is not None:
+            (tmp_path / "data" / "repository").write_text(text)
+        assert uc._repository() == expected
+
+
 def test_quiet_on_errors(monkeypatch):
     monkeypatch.delenv("GP100_NO_UPDATE_CHECK", raising=False)
     def boom(*a, **k): raise OSError("offline")

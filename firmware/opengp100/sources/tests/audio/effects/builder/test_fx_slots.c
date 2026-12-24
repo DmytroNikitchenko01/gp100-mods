@@ -187,6 +187,7 @@ int main(void)
     slot.algorithm_index = (GP100_MODULATION_USER_FX + 3u);
     memset(flash[3], 0xff, GP100_FX_SLOT_BYTES);
     gp100_fx_slots_changed();
+    assert(gp100_effect_processor_prepare_slot(&processor, GP100_EFFECT_MODULATION, &slot));   /* the main loop does this */
     memcpy(out, in, sizeof(in));
     assert(gp100_effect_processor_process(&processor, GP100_EFFECT_MODULATION, &slot, out, 256u) == GP100_EFFECT_PROCESSOR_PROCESSED);
     assert(memcmp(in, out, sizeof(in)) == 0);

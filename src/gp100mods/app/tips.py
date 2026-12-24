@@ -9,6 +9,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QWidget
+from shiboken6 import isValid
 
 from .theme import C
 
@@ -72,6 +73,8 @@ class Tips(QObject):
                 (w.viewport() if isinstance(w, QAbstractItemView) else w).installEventFilter(self)
 
     def eventFilter(self, obj, e):
+        if not isValid(self.label):                           # the app is closing
+            return False
         kind = e.type()
         if kind == QEvent.ToolTip:
             return isinstance(obj, QWidget) and self._asked(obj, e)

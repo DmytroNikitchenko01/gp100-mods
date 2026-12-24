@@ -1,4 +1,5 @@
 """A riff that the computer plays through the effects, and presets made equally loud with it, against a pretended pedal with sound."""
+import sys
 import struct
 import threading
 import time
@@ -343,6 +344,7 @@ def card(tmp_path, monkeypatch):
     return status
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="ALSA and /proc, which only Linux has")
 def test_without_pipewire_the_pedal_is_played_directly(card, monkeypatch):
     audio, opened = through.audio, []
     assert audio.pedal_device() == audio.DIRECT and audio.output_problem() == ("", "")

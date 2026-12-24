@@ -720,7 +720,7 @@ static void test_performance_is_not_unsaved(void)
 static bool load_any(void *context, uint16_t index, gp100_preset_record_t *preset)
 {
     const patch_fixture_t *fixture = context;
-    if (index >= GP100_PRESETS_PER_BANK) {
+    if (index >= GP100_USER_PRESETS) {
         return false;
     }
     *preset = fixture->slots[index % 2u];
@@ -836,7 +836,7 @@ static void test_menu_navigation(void)
     assert(runtime->ui.unsaved_warning && runtime->ui.logical_preset == 0u);
     runtime->clock_ms = 3000u;
     turn(&fixture, GP100_ENCODER_PARA, false, 1u);
-    assert(!runtime->ui.unsaved_warning && runtime->ui.logical_preset == GP100_PRESETS_PER_BANK - 1u);
+    assert(!runtime->ui.unsaved_warning && runtime->ui.logical_preset == GP100_USER_PRESETS - 1u);
     turn(&fixture, GP100_ENCODER_PARA, true, 1u);
     assert(runtime->ui.logical_preset == 0u);
 
@@ -973,12 +973,12 @@ static void test_limits(void)
            GP100_PATCH_OK);
 
     empty_patch(&preset);
-    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
-    assert(gp100_patch_insert(&preset, 1u, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
-    for (size_t i = 2u; i < 8u; ++i) {
+    const size_t delays = GP100_PATCH_DSP_BYTES / gp100_patch_state_bytes(GP100_EFFECT_DELAY, 11u);
+    assert(delays >= 9u);
+    for (size_t i = 0; i < delays; ++i) {
         assert(gp100_patch_insert(&preset, i, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
     }
-    assert(gp100_patch_insert(&preset, 8u, GP100_EFFECT_DELAY, 11u) ==
+    assert(gp100_patch_insert(&preset, 2u, GP100_EFFECT_DELAY, 11u) ==
            GP100_PATCH_MEMORY_LIMIT);
 
     empty_patch(&preset);
@@ -2243,8 +2243,34 @@ static void test_shed_keeps_the_pedal_alive(void)
     }
 }
 
+/* The presets that use a user effect: also those of the upper bank (100 to 198). */
+static bool load_user_fx(void *context, uint16_t position, gp100_preset_record_t *preset)
+{
+    (void)context;
+    if (position == 3u) return false;
+    empty_patch(preset);
+    if (position == 2u || position == 98u || position == 99u || position == 197u) {
+        assert(gp100_patch_insert(preset, 0u, GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX + 4u) == GP100_PATCH_OK);
+    } else if (position == 5u) {
+        assert(gp100_patch_insert(preset, 0u, GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX + 5u) == GP100_PATCH_OK);
+    }
+    return true;
+}
+
+static void test_user_fx_usage(void)
+{
+    static const uint16_t expected[] = {2u, 98u, 99u, 197u};
+    uint16_t positions[8];
+
+    assert(gp100_patch_modulation_usage(load_user_fx, GP100_USER_PRESETS, GP100_MODULATION_USER_FX + 4u, positions, 8u) == 4u);
+    assert(memcmp(positions, expected, sizeof(expected)) == 0);
+    assert(gp100_patch_modulation_usage(load_user_fx, GP100_USER_PRESETS, GP100_MODULATION_USER_FX + 4u, positions, 3u) == 3u);
+    assert(gp100_patch_modulation_usage(load_user_fx, GP100_USER_PRESETS, GP100_MODULATION_USER_FX + 6u, positions, 8u) == 0u);
+}
+
 int main(void)
 {
+    test_user_fx_usage();
     test_front_panel();
     test_native_render();
     test_effect_picker_groups();

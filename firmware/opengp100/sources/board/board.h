@@ -71,6 +71,11 @@ void BOARD_ConfigMPU(void);
 void BOARD_InitBootClocks(void);
 void BOARD_InitBootPins(void);
 bool BOARD_TestSdram(void);
+/* Unpack the code of the SDRAM and the ITCM. Until it has returned true nothing of either may be called, memcpy and memset (ITCM)
+ * included, also not from an interrupt. False: the flash is damaged. */
+bool BOARD_LoadCode(void);
+/* Start Valeton's updater from flash, for when BOARD_LoadCode failed. */
+void BOARD_RecoverWithoutCode(void) __attribute__((noreturn));
 void BOARD_InitSdramSections(void);
 
 #endif

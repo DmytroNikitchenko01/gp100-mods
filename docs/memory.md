@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.18.0 | 293 | 25.8 | 6.9 | 77.2 | 59.4 | 578 |
 | 0.17.0 | 35.6 | 26.5 | 8.9 | 77.2 | 59.4 | 636 |
 | 0.16.0 | 71.9 | 29.1 | 8.9 | 77.2 | 59.4 | 670 |
 | 0.15.0 | 71.9 | 29.1 | 9.9 | 77.2 | 59.4 | 670 |
@@ -42,12 +43,14 @@ What the big steps were:
 * 0.16.0, DTCM: 1 KB for the USB controller's list of 8 endpoints instead of 4.
 * 0.17.0, flash for code: 36 KB for the new amps, drives, reverbs and gates: interpolated clipping stages, inlined where they are played. ITCM: 2.6 KB
   for the reverb, which works on four samples at once. Half of the room in the flash is gone; the next large change must save some first.
+* 0.18.0, flash for code: the code for the SDRAM and the ITCM lies compressed, 663 KB in 361. That gives back more than the Effect builder took
+  (its engine, 16 slots, his menus: about 35 KB). SDRAM: the builder's code.
 * Every other release: 1 to 5 KB of the flash for code.
 
 ## Where something new can go
 
-* **Code of an effect** needs the flash and the SDRAM, both once for all effects. The flash is the tight one. The audio function
-  of an amplifier is 3 to 4 KB.
+* **Code of an effect** needs the flash and the SDRAM, both once for all effects. The audio function of an amplifier is 3 to 4 KB. After
+  0.17.0 the code for the SDRAM and the ITCM is compressed in the flash (`tools/pack_code.py`) and takes 54 % of its size there.
 * **The state of an effect** (filters, delay lines) costs nothing until it is played: it comes out of the 14 MB pool, which belongs to the preset that
   plays. A delay takes 1.4 MB, half of all effects less than 50 KB. The pool holds nine delays and whatever else the power limit lets in.
 * **Code that runs in every block** and is slow from the SDRAM can move to the ITCM (`.ram_function`, `linker/gp100_flexspi.ld`).
@@ -55,46 +58,45 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.17.0)
+## What fills them (0.18.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 684 of 719 KB used, **35.6 KB free**.
-
-| KB | What | File |
-| ---: | --- | --- |
-| 521 | code that is copied to the SDRAM |  |
-| 102 | code that is copied to the ITCM |  |
-| 47.2 | code that runs from the flash |  |
-| 14.5 | everything smaller | |
-
-**ITCM**: code that runs in every audio block. 102 of 128 KB used, **26.5 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 426 of 719 KB used, **293 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
-| 18.7 | `effect_processor.c` |  |
+| 361 | code for the SDRAM (561 KB) and the ITCM (102 KB), compressed |  |
+| 50.5 | code that runs from the flash |  |
+| 14.7 | everything smaller | |
+
+**ITCM**: code that runs in every audio block. 102 of 128 KB used, **25.8 KB free**.
+
+| KB | What | File |
+| ---: | --- | --- |
+| 19.0 | `effect_processor.c` |  |
 | 11.3 | `nam_a2lite.c` |  |
 | 7.9 | `room_reverb.c` |  |
-| 6.6 | `audio_binding.c` |  |
+| 6.7 | `audio_binding.c` |  |
 | 4.1 | pow_log_data (C library) |  |
 | 3.4 | `usb_device_adapter.c` |  |
 | 3.3 | `usb_device_ehci.c` |  |
-| 2.8 | `memset_memcpy.c` |  |
+| 2.5 | memcpy, memset |  |
 | 2.4 | `usb_device_audio.c` |  |
-| 40.9 | everything smaller | |
+| 41.6 | everything smaller | |
 
-**DTCM**: data of the audio engine, stack. 119 of 128 KB used, **8.9 KB free**.
+**DTCM**: data of the audio engine, stack. 121 of 128 KB used, **6.9 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 24.0 | stack |  |
 | 19.1 | `s_firstCabinet`: the first cabinet of a chain | `audio_binding.c` |
 | 9.0 | `s_midiStream`: USB MIDI | `application.c` |
-| 8.0 | `s_stage`: NAM: a capture on its way into the flash | `vendor_sysex_og_edit.c` |
 | 7.3 | `s_weights`: NAM: the weights of the loaded capture | `nam.c` |
-| 4.5 | `s_runtime` | `application.c` |
+| 4.9 | `s_info` | `fx_slots.c` |
+| 4.4 | `s_runtime` | `application.c` |
 | 4.0 | `s_flashWorkspace`: a flash sector being rewritten | `application.c` |
 | 4.0 | heap |  |
 | 3.9 | `s_eventQueue` | `control_input.c` |
-| 35.3 | everything smaller | |
+| 40.5 | everything smaller | |
 
 **OCRAM cached**: NAM's network. 115 of 192 KB used, **77.2 KB free**.
 
@@ -111,20 +113,20 @@ What the big steps were:
 | 1.0 | `s_rxSaiWords` | `audio_transport.c` |
 | 1.1 | everything smaller | |
 
-**SDRAM**: everything else. 32,132 of 32,768 KB used, **636 KB free**.
+**SDRAM**: everything else. 32,190 of 32,768 KB used, **578 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 15,676 | `s_looperStorage`: the looper's recording | `application.c` |
 | 14,336 | effect state: pool for the effects of the current preset |  |
 | 912 | `s_image`: a backup or restore of the user data on its way | `user_data_transfer.c` |
-| 521 | code of the effects and the core: copied from the flash at the start; all effects, played or not |  |
+| 561 | code of the effects and the core: unpacked from the flash at the start; all effects, played or not |  |
 | 390 | `s_effectProcessors`: one processor for each of the 32 places of a chain | `audio_binding.c` |
 | 85.0 | `s_monoOverdubBackup`: the looper's undo while overdubbing | `application.c` |
 | 40.0 | `s_transferPixels`: a picture on its way to the panel | `display_transport.c` |
 | 40.0 | `s_renderPixels`: the picture being drawn | `display_transport.c` |
 | 40.0 | `s_packedPixels`: the picture the panel shows | `display_transport.c` |
-| 91.8 | everything smaller | |
+| 110 | everything smaller | |
 <!-- /newest -->
 
 ## The flash chip (8 MB)
@@ -142,7 +144,9 @@ From the sources; it changes only with `storage/flash_layout.h` and the stores. 
 | `0x2CC000` | 335 | **free**, inside the update file | |
 | `0x31FAEC` | 3,457 | **free**, outside the update file | |
 | `0x680000` | 161 | Valeton's 40 cabinets | update |
-| `0x6A8500` | 94 | **free** | |
+| `0x6A8500` | 3 | **free** | |
+| `0x6A9000` | 64 | user effects (effect builder), 16 of 4 KB | user data |
+| `0x6B9000` | 28 | **free** | |
 | `0x6C0000` | 44 | user amps (Snap Tone) | user data |
 | `0x6CB000` | 80 | NAM captures, 10 of 8 KB | user data |
 | `0x6DF000` | 4 | **free** | |

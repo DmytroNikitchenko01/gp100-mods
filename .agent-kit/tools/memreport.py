@@ -5,11 +5,13 @@
   python memreport.py 0.12.0 --write            # and put it into docs/memory.md: a row of the history, the lists of the newest
   python memreport.py wip --build DIR --vs 0.12.0   # any build with gp100_stock_slot.elf and .map in DIR; what changed
 
-Reads the .elf with the toolchain's objdump and nm, and the .map for the file a symbol comes from. Every number is the linker's,
+Reads the .elf with the toolchain's objdump and nm, the .map for the file a symbol comes from, and, since the code of the SDRAM and the
+ITCM is compressed in the flash (tools/pack_code.py), its size there from gp100_stock_slot_payload.bin. Every number is the build's,
 none is measured on the pedal. The limits come from linker/gp100_flexspi.ld; a change there needs a change in REGIONS."""
 import argparse
 import bisect
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +21,7 @@ from common import DEPS, REPO, TOOLCHAIN  # noqa: E402
 
 DOC = REPO / "docs/memory.md"
 CODE_START, CODE_END = 0x60080000, 0x60133DDC          # the slot of the main firmware up to Valeton's drum samples
+PAYLOAD_START = CODE_START + 0x20                      # gp100_stock_slot_payload.bin: the slot without its header
 # name, start, end, what it is for
 REGIONS = (
     ("ITCM", 0x00000000, 0x00020000, "code that runs in every audio block"),
@@ -36,7 +39,7 @@ MEANING = {
     "s_packedPixels": "the picture the panel shows", "s_sysexSession": "live edit", "s_firstCabinet": "the first cabinet of a chain",
     "s_weights": "NAM: the weights of the loaded capture", "stack": "", "heap": "", "s_bootAnimScratch": "the boot animation",
     "s_tunerPitch": "the tuner", "s_midiStream": "USB MIDI", "s_stage": "NAM: a capture on its way into the flash",
-    "code of the effects and the core": "copied from the flash at the start; all effects, played or not",
+    "code of the effects and the core": "unpacked from the flash at the start; all effects, played or not",
     "s_flashWorkspace": "a flash sector being rewritten",
 }
 
@@ -63,7 +66,16 @@ def measure(build: Path) -> dict:
         if not m[1].startswith((".debug", ".comment", ".ARM.attr")) and int(m[2], 16):
             sections[m[1]] = tuple(int(x, 16) for x in m.groups()[1:])                  # size, address, load address
     noload = (".ncache", ".ocram_cached", ".bss", ".sdram_bss", ".sdram_noinit", ".heap", ".stack")
-    code_end = max(load + size for name, (size, _, load) in sections.items() if name not in noload)
+    packed = 0
+    if ".packed_code" in sections:                      # its header is the last thing the linker places; the stream follows it
+        size, address, _ = sections[".packed_code"]
+        payload = (build / "gp100_stock_slot_payload.bin").read_bytes()
+        packed = size + struct.unpack_from("<I", payload, address - PAYLOAD_START + 12)[0]
+        if address - PAYLOAD_START + packed != len(payload):
+            sys.exit(f"{build}: gp100_stock_slot_payload.bin does not belong to the .elf")
+        code_end = address + packed
+    else:                                               # up to 0.17.0: copies of both, not compressed
+        code_end = max(load + size for name, (size, _, load) in sections.items() if name not in noload)
     free = {"Flash for code": CODE_END - code_end}
     total = {"Flash for code": CODE_END - CODE_START}
     parts = {name: [] for name in COLUMNS}
@@ -98,9 +110,14 @@ def measure(build: Path) -> dict:
     for key, name in ((".stack", "stack"), (".heap", "heap")):
         parts["DTCM"].append((sections[key][0], name, ""))
     parts["SDRAM"].append((sections[".sdram_code"][0], "code of the effects and the core", ""))
-    for key, label in ((".sdram_code", "code that is copied to the SDRAM"), (".ram_function", "code that is copied to the ITCM"),
-                       (".text", "code that runs from the flash")):
-        parts["Flash for code"].append((sections[key][0], label, ""))
+    ram = {key: sections[key][0] for key in (".sdram_code", ".ram_function")}
+    if packed:
+        parts["Flash for code"].append((packed, f"code for the SDRAM ({kb(ram['.sdram_code'])} KB) and the ITCM ({kb(ram['.ram_function'])} KB), "
+                                                "compressed", ""))
+    else:
+        parts["Flash for code"] += [(ram[".sdram_code"], "code that is copied to the SDRAM", ""),
+                                    (ram[".ram_function"], "code that is copied to the ITCM", "")]
+    parts["Flash for code"].append((sections[".text"][0], "code that runs from the flash", ""))
     return {"free": free, "total": total, "parts": {k: sorted(v, reverse=True) for k, v in parts.items()}}
 
 

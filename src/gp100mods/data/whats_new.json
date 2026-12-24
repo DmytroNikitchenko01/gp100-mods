@@ -1,5 +1,41 @@
 [
  {
+  "version": "0.18.0",
+  "date": "2026-12-24",
+  "app": [
+   {
+    "en": "Effect builder: wire blocks into an effect of your own, hear it on a riff and send it to the pedal. Now in Russian too",
+    "ru": "Конструктор эффектов: соедините блоки в свой эффект, послушайте его на риффе и отправьте в педаль. Теперь и на русском"
+   },
+   {
+    "en": "Effect names: real gear or the classic ones, chosen on Firmware → Build",
+    "ru": "Названия эффектов: как у приборов или прежние, выбор на странице «Прошивка → Сборка»"
+   },
+   {
+    "en": "Tab support is downloaded from the Tabs page when you want it, in the packaged app too",
+    "ru": "Поддержка табулатур скачивается на странице «Табы», когда она нужна, в том числе в готовой сборке"
+   },
+   {
+    "en": "A narrow sidebar with Ctrl+B, and the window opens as you closed it",
+    "ru": "Узкая боковая панель по Ctrl+B, а окно открывается таким, каким вы его закрыли"
+   }
+  ],
+  "firmware": [
+   {
+    "en": "16 slots for effects of your own. They stay when you update the firmware",
+    "ru": "16 слотов для своих эффектов. При обновлении прошивки они сохраняются"
+   },
+   {
+    "en": "The firmware takes 40 % less room in the pedal, so there is space for many new effects. Every effect that was there sounds the same",
+    "ru": "Прошивка занимает в педали на 40 % меньше места, и хватит на много новых эффектов. Все прежние эффекты звучат так же"
+   },
+   {
+    "en": "Holding EDIT opens the menu of the chain at once; tempo knobs speed up when you turn them fast; GLOBAL also closes its menu",
+    "ru": "Удержание EDIT сразу открывает меню цепочки; ручки темпа ускоряются при быстром вращении; GLOBAL теперь и закрывает своё меню"
+   }
+  ]
+ },
+ {
   "version": "0.17.0",
   "date": "2026-12-24",
   "app": [
@@ -390,6 +426,26 @@
    {
     "en": "Amps, drives and reverbs take about a third less power",
     "ru": "Усилители, драйвы и ревербераторы занимают примерно на треть меньше мощности"
+   }
+  ]
+ },
+ {
+  "version": "0.5.5",
+  "date": "2026-12-23",
+  "app": [
+   {
+    "en": "The effect builder: wire blocks into an effect of your own, hear it on a guitar riff and send it to the pedal",
+    "ru": "Конструктор эффектов: соедините блоки в свой эффект, послушайте его на гитарном риффе и отправьте в педаль"
+   }
+  ],
+  "firmware": [
+   {
+    "en": "16 slots for effects of your own",
+    "ru": "16 слотов для своих эффектов"
+   },
+   {
+    "en": "Up to 32 effects in a preset, as many as the power allows",
+    "ru": "До 32 эффектов в пресете: столько, сколько хватает мощности"
    }
   ]
  }

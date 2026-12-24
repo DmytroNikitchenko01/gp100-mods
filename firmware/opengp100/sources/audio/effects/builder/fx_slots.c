@@ -31,44 +31,51 @@ static void knob_steps(const gp100_fxb_recipe_t *recipe, float *step)
     }
 }
 
-static void refresh(void)
+static void read_slot(unsigned slot, gp100_fx_slot_info_t *info)
 {
     /* parse scratch; the main loop is the only caller */
     static gp100_fxb_recipe_t recipe __attribute__((section(".sdram_bss"), aligned(4)));
 
-    memset(s_info, 0, sizeof(s_info));
-    if (s_reader == NULL) return;
-    for (unsigned slot = 0u; slot < GP100_FX_SLOT_COUNT; ++slot) {
-        size_t size = 0u;
-        const uint8_t *flash = s_reader((uint8_t)slot, &size);
-        gp100_fx_slot_info_t *info = &s_info[slot];
-        size_t length;
-        gp100_fxb_status_t status;
+    size_t size = 0u;
+    const uint8_t *flash = s_reader != NULL ? s_reader((uint8_t)slot, &size) : NULL;
+    size_t length;
+    gp100_fxb_status_t status;
 
-        if (flash == NULL || size < 16u) continue;
-        if (memcmp(flash, "OGFX", 4u) != 0) continue;   /* erased (or foreign) = empty */
-        length = (size_t)flash[8] | (size_t)flash[9] << 8 | (size_t)flash[10] << 16 | (size_t)flash[11] << 24;
-        if (length < 16u || length > GP100_FXB_MAX_BLOB || length > size) {
-            info->state = GP100_FX_SLOT_BAD;
-            continue;
-        }
-        info->length = (uint16_t)length;
-        status = gp100_fxb_parse(flash, length, &recipe);
-        if (status == GP100_FXB_OK) {
-            info->state = GP100_FX_SLOT_OK;
-            info->cost = (uint8_t)gp100_fxb_recipe_cost(&recipe);
-            info->group = recipe.group;
-            info->control_count = recipe.control_count;
-            info->memory = (uint32_t)gp100_fxb_recipe_memory(&recipe);
-            memcpy(info->name, recipe.name, sizeof(info->name));
-            memcpy(info->short_name, recipe.short_name, sizeof(info->short_name));
-            memcpy(info->control, recipe.control, sizeof(info->control));
-            knob_steps(&recipe, info->step);
-        } else {
-            info->state = status == GP100_FXB_ERR_NEWER || status == GP100_FXB_ERR_FORMAT ? GP100_FX_SLOT_NEEDS_NEWER
-                                                                                            : GP100_FX_SLOT_BAD;
-            info->cost = 1u;
-        }
+    memset(info, 0, sizeof(*info));
+    if (flash == NULL || size < 16u) return;
+    if (memcmp(flash, "OGFX", 4u) != 0) return;   /* erased (or foreign) = empty */
+    length = (size_t)flash[8] | (size_t)flash[9] << 8 | (size_t)flash[10] << 16 | (size_t)flash[11] << 24;
+    if (length < 16u || length > GP100_FXB_MAX_BLOB || length > size) {
+        info->state = GP100_FX_SLOT_BAD;
+        return;
+    }
+    info->length = (uint16_t)length;
+    status = gp100_fxb_parse(flash, length, &recipe);
+    if (status == GP100_FXB_OK) {
+        info->state = GP100_FX_SLOT_OK;
+        info->cost = (uint8_t)gp100_fxb_recipe_cost(&recipe);
+        info->group = recipe.group;
+        info->control_count = recipe.control_count;
+        info->memory = (uint32_t)gp100_fxb_recipe_memory(&recipe);
+        memcpy(info->name, recipe.name, sizeof(info->name));
+        memcpy(info->short_name, recipe.short_name, sizeof(info->short_name));
+        memcpy(info->control, recipe.control, sizeof(info->control));
+        knob_steps(&recipe, info->step);
+    } else {
+        info->state = status == GP100_FXB_ERR_NEWER || status == GP100_FXB_ERR_FORMAT ? GP100_FX_SLOT_NEEDS_NEWER
+                                                                                        : GP100_FX_SLOT_BAD;
+        info->cost = 1u;
+    }
+}
+
+/* The audio interrupt reads s_info while a slot is stored, so only a slot that changed is written, and only when it is read. */
+static void refresh(void)
+{
+    static gp100_fx_slot_info_t fresh __attribute__((section(".sdram_bss"), aligned(4)));
+
+    for (unsigned slot = 0u; slot < GP100_FX_SLOT_COUNT; ++slot) {
+        read_slot(slot, &fresh);
+        if (memcmp(&s_info[slot], &fresh, sizeof(fresh)) != 0) memcpy(&s_info[slot], &fresh, sizeof(fresh));
     }
 }
 

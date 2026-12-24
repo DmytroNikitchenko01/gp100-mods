@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .compile import RecipeError, compile_recipe, parse_blob
+from .compile import RecipeError, Said, compile_recipe, parse_blob
 
 RATE = 44100
 HERE = Path(__file__).resolve().parent
@@ -102,7 +102,7 @@ class Engine:
     def __init__(self):
         lib = load_library()
         if lib is None:
-            raise RuntimeError("the audition engine is not available")
+            raise RuntimeError(Said("the audition engine is not available"))
         self.lib, self.h, self.lock = lib, lib.fxa_new(), threading.Lock()
         self.controls = []
 
@@ -129,7 +129,7 @@ class Engine:
         with self.lock:
             st = self.lib.fxa_load(self.h, bytes(blob), len(blob), ctypes.cast(arr, ctypes.c_void_p) if arr is not None else None)
         if st != 0:
-            raise RecipeError(f"the engine refused the recipe (status {st})")
+            raise RecipeError("the engine refused the recipe (status {n})", n=st)
         self.controls = rec["controls"]
         return self.controls
 
@@ -230,7 +230,7 @@ def load_wav(path) -> np.ndarray:
     Read by hand: Python's wave module refuses float files ("unknown format: 3")."""
     data = Path(path).read_bytes()
     if len(data) < 12 or data[:4] not in (b"RIFF", b"RF64") or data[8:12] != b"WAVE":
-        raise ValueError("That is not a WAV file.")
+        raise ValueError(Said("That is not a WAV file."))
     fmt = raw = None
     pos = 12
     while pos + 8 <= len(data):
@@ -242,7 +242,7 @@ def load_wav(path) -> np.ndarray:
             break
         pos += 8 + size + (size & 1)
     if fmt is None or raw is None or len(fmt) < 16:
-        raise ValueError("That WAV file is damaged (no format or no audio).")
+        raise ValueError(Said("That WAV file is damaged (no format or no audio)."))
     code, ch, rate, _, _, bits = struct.unpack_from("<HHIIHH", fmt)
     if code == 0xFFFE and len(fmt) >= 26:
         code = struct.unpack_from("<H", fmt, 24)[0]            # extensible: the real code is the GUID's first two bytes
@@ -250,7 +250,7 @@ def load_wav(path) -> np.ndarray:
     n = len(raw) // (width * ch) * ch if width and ch else 0
     raw = raw[:n * width]
     if n == 0 or rate < 1000:
-        raise ValueError("That WAV file has no audio or an unusual format.")
+        raise ValueError(Said("That WAV file has no audio or an unusual format."))
     if code == 1 and bits == 8:
         a = (np.frombuffer(raw, np.uint8).astype(np.float32) - 128) / 128
     elif code == 1 and bits == 16:
@@ -264,7 +264,8 @@ def load_wav(path) -> np.ndarray:
     elif code == 3 and bits in (32, 64):
         a = np.frombuffer(raw, "<f4" if bits == 32 else "<f8").astype(np.float32)
     else:
-        raise ValueError(f"This WAV format is not supported (format {code}, {bits} bit). Use 16/24/32-bit PCM or 32-bit float.")
+        raise ValueError(Said("This WAV format is not supported (format {code}, {bits} bit). Use 16/24/32-bit PCM or 32-bit float.",
+                              code=code, bits=bits))
     a = np.nan_to_num(a.reshape(-1, ch).mean(axis=1))
     if rate != RATE and len(a) > 1:
         t = np.arange(int(len(a) * RATE / rate)) * rate / RATE
@@ -395,7 +396,7 @@ class Player:
         try:
             import sounddevice as sd
         except Exception as e:
-            raise RuntimeError("install the optional 'sounddevice' package to hear the effect (pip install sounddevice)") from e
+            raise RuntimeError(Said("install the optional 'sounddevice' package to hear the effect (pip install sounddevice)")) from e
         self.stream = sd.OutputStream(samplerate=RATE, channels=2, dtype="float32", blocksize=self.block, device=self.device, callback=self._callback)
         self.stream.start()
 

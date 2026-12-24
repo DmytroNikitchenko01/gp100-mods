@@ -7,13 +7,17 @@ from __future__ import annotations
 
 import copy
 import json
-import unicodedata
 from pathlib import Path
 
-from .compile import (CONTROL, CONTROL_NAME_MAX, AUDIO, CURVES, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MEMORY_BUDGET, NO_BUFFER, RecipeError,
-                      block_by_name, cost_units, memory_bytes, normalise_points, ring_frames, table, validate)
+from .compile import (CONTROL, CONTROL_NAME_MAX, AUDIO, CURVES, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MEMORY_BUDGET, NO_BUFFER, RecipeError, Said,
+                      block_by_name, cost_units, effect_name, memory_bytes, normalise_points, plain_text, ring_frames, short_name, table, validate)
 
 IN, OUT = "in", "out"            # the effect's audio coming in / going out (buffer 0)
+# what the app calls the blocks
+TITLE = {"split": "Split", "mix": "Mix", "vca": "Gain (VCA)", "pan": "Pan", "lfo": "LFO", "curve": "Drawn curve", "env": "Envelope", "filter": "Filter",
+         "shaper": "Shaper", "delay": "Delay", "allpass": "Allpass", "diffuse": "Diffuser", "osc": "Oscillator", "ring": "Ring mod",
+         "sh": "Sample hold", "step": "Step seq", "slew": "Slew", "math": "Math", "comp": "Compressor", "gate": "Gate", "crush": "Crusher",
+         "multitap": "Multitap", "tank": "Reverb tank", "pitch": "Pitch shift", "stutter": "Stutter"}
 
 
 class GraphError(RecipeError):
@@ -22,13 +26,16 @@ class GraphError(RecipeError):
 
 def knob_name(text: str, taken=()) -> str:
     """A name the pedal can show: plain letters, at most 7, not one of `taken` (Crossover -> Crossov, then Crosso2)."""
-    plain = unicodedata.normalize("NFKD", str(text))
-    base = "".join(ch for ch in plain if 0x20 <= ord(ch) < 0x7F).strip()[:CONTROL_NAME_MAX].rstrip() or "Knob"
+    base = plain_text(text)[:CONTROL_NAME_MAX].rstrip() or "Knob"
     name, k = base, 1
     while name in taken:
         k += 1
         name = base[:CONTROL_NAME_MAX - len(str(k))].rstrip() + str(k)
     return name
+
+
+def block_said(type_name: str) -> Said:
+    return Said.named(type_name, TITLE.get(type_name, type_name))
 
 
 def _kind(port) -> int:
@@ -52,7 +59,7 @@ class Graph:
         for n in self.nodes:
             if n["id"] == nid:
                 return n
-        raise GraphError(f"no block {nid}")
+        raise GraphError("no block {n}", n=nid)
 
     def spec(self, nid) -> dict:
         return block_by_name(self.node(nid)["type"])
@@ -90,9 +97,9 @@ class Graph:
 
     def set_name(self, name: str):
         """Names the effect for good: undo and redo keep this name (used when it is saved under it)."""
-        if name != self.name:
-            self.name = name
-            self.short = "".join(ch for ch in name if ch.isascii() and ch.isprintable())[:6] or "MyFX"
+        if effect_name(name) != self.name:
+            self.name = effect_name(name)
+            self.short = short_name(self.name)
         for steps in (self._undo, self._redo):
             steps[:] = [(self.name, self.short, *s[2:]) for s in steps]
 
@@ -114,7 +121,7 @@ class Graph:
     def add_node(self, type_name: str, x: float = 0.0, y: float = 0.0, params=None) -> int:
         spec = block_by_name(type_name)
         if len(self.nodes) >= MAX_BLOCKS:
-            raise GraphError(f"at most {MAX_BLOCKS} blocks")
+            raise GraphError("at most {n} blocks", n=MAX_BLOCKS)
         self.checkpoint()
         nid = self._next
         self._next += 1
@@ -145,7 +152,7 @@ class Graph:
         n = self.node(nid)
         p = next((p for p in self.spec(nid)["params"] if p["name"] == name), None)
         if p is None:
-            raise GraphError(f"{n['type']} has no parameter {name!r}")
+            raise GraphError("{block} has no parameter {name}", block=block_said(n["type"]), name=repr(name))
         if checkpoint:
             self.checkpoint()
         n["params"][name] = min(p["max"], max(p["min"], float(value)))
@@ -154,7 +161,7 @@ class Graph:
         """The drawn curve of a block: [[x, y], [x, y, bend], ...], everything 0..1 (bend -1..1). None = a straight line."""
         n = self.node(nid)
         if not self.spec(nid).get("points"):
-            raise GraphError(f"{n['type']} has no curve to draw")
+            raise GraphError("{block} has no curve to draw", block=block_said(n["type"]))
         normalise_points(points, n["type"])                  # refuses what the pedal would refuse
         if checkpoint:
             self.checkpoint()
@@ -163,16 +170,16 @@ class Graph:
     def can_connect(self, src, sp, dst, dp):
         """(True, "") or (False, why). Used to light up the ports a cable can go to."""
         if src == dst:
-            return False, "a block cannot feed itself"
+            return False, Said("a block cannot feed itself")
         if src == OUT or dst == IN:
-            return False, "cables go from an output to an input"
+            return False, Said("cables go from an output to an input")
         outs, ins = dict(self.out_ports(src)), dict(self.in_ports(dst))
         if sp not in outs or dp not in ins:
-            return False, "no such port"
+            return False, Said("no such port")
         if _kind_name(outs[sp]) != _kind_name(ins[dp]):
-            return False, f"{_kind_name(outs[sp])} output into {_kind_name(ins[dp])} input"
+            return False, (Said("audio output into control input") if _kind_name(outs[sp]) == "audio" else Said("control output into audio input"))
         if self._reaches(dst, src):
-            return False, "that would make a loop"
+            return False, Said("that would make a loop")
         return True, ""
 
     def _reaches(self, a, b) -> bool:
@@ -205,7 +212,7 @@ class Graph:
     # ---- knobs and maps
     def add_control(self, name="Knob", unit="", lo=0.0, hi=99.0, default=50.0) -> int:
         if len(self.controls) >= MAX_CONTROLS:
-            raise GraphError(f"at most {MAX_CONTROLS} knobs")
+            raise GraphError("at most {n} knobs", n=MAX_CONTROLS)
         self.checkpoint()
         name = knob_name(name, [c["name"] for c in self.controls])
         self.controls.append({"name": name, "unit": unit, "min": float(lo), "max": float(hi), "default": float(default)})
@@ -232,11 +239,11 @@ class Graph:
         spec = self.spec(nid)
         target = next((p for p in spec["params"] if p["name"] == param), None)
         if target is None:
-            raise GraphError(f"{spec['name']} has no parameter {param!r}")
+            raise GraphError("{block} has no parameter {name}", block=block_said(spec["name"]), name=repr(param))
         if target.get("fixed"):
-            raise GraphError(f"{param} is a count or a setting that cannot change while playing: a knob cannot drive it")
+            raise GraphError("{param} is a count or a setting that cannot change while playing: a knob cannot drive it", param=Said(param))
         if sum(m["node"] != nid or m["param"] != param for m in self.maps) + 1 > MAX_MAPS:
-            raise GraphError(f"at most {MAX_MAPS} knob links")
+            raise GraphError("at most {n} knob links", n=MAX_MAPS)
         self.checkpoint()
         self.maps = [m for m in self.maps if not (m["node"] == nid and m["param"] == param)]
         self.maps.append({"control": control, "node": nid, "param": param, "curve": curve, "min": float(lo), "max": float(hi)})
@@ -253,18 +260,18 @@ class Graph:
     def problems(self) -> list:
         out = []
         for n in self.nodes:
-            label = f"{n['type']} {n['id'] + 1}"
             for i, p in self.in_ports(n["id"]):
                 if p.get("required") and self.cable_into(n["id"], i) is None:
-                    out.append(f"{label}: connect its input")
+                    out.append(Said("{block} {n}: connect its input", block=block_said(n["type"]), n=n["id"] + 1))
         if self.cable_into(OUT, 0) is None:
-            out.append("Out: connect something to the output")
+            out.append(Said("Out: connect something to the output"))
         if not self.nodes:
-            out.append("Add at least one block")
+            out.append(Said("Add at least one block"))
         if sum(bool(n.get("points")) for n in self.nodes) > MAX_CURVES:
-            out.append(f"At most {MAX_CURVES} drawn curves in one effect: remove one")
+            out.append(Said("At most {n} drawn curves in one effect: remove one", n=MAX_CURVES))
         if self.memory() > MEMORY_BUDGET:
-            out.append(f"The delays need {self.memory() // 1024} KB of memory, at most {MEMORY_BUDGET // 1024} KB: shorten a delay time")
+            out.append(Said("The delays need {used} KB of memory, at most {limit} KB: shorten a delay time", used=self.memory() // 1024,
+                            limit=MEMORY_BUDGET // 1024))
         return out
 
     # ------------------------------------------------------------ export
@@ -328,8 +335,8 @@ class Graph:
                 else:
                     b = next((j for j in range(1, MAX_BUFFERS) if j not in holder and kinds[j] in (0, k) and j not in outs), None)
                     if b is None:
-                        raise GraphError(f"too many signals at once (at most {MAX_BUFFERS - 1} cables alive at the same time besides the main audio): "
-                                         "merge some of them")
+                        raise GraphError("too many signals at once (at most {n} cables alive at the same time besides the main audio): "
+                                         "merge some of them", n=MAX_BUFFERS - 1)
                 kinds[b] = k
                 outs[i] = b
                 buf_of[sig] = b
@@ -398,9 +405,9 @@ class Graph:
     # ------------------------------------------------------------ import
     @classmethod
     def from_recipe(cls, doc: dict) -> "Graph":
-        validate(doc)                                        # refuses what the pedal would refuse
+        rec = validate(doc)                                  # refuses what the pedal would refuse
         g = cls()
-        g.name, g.short, g.group = doc["name"], doc.get("short", doc["name"][:6]), doc.get("group", "modulation")
+        g.name, g.short, g.group = rec["name"], rec["short"], doc.get("group", "modulation")
         g.controls = []
         for c in doc.get("controls", []):
             g.controls.append({"name": c["name"], "unit": c.get("unit", ""), "min": float(c.get("min", 0)),
@@ -446,6 +453,9 @@ class Graph:
         if "draft" in doc:                                   # an unfinished graph saved as it was
             g = cls()
             g._restore(doc["draft"])
+            if not g.name.isascii():
+                g.name = effect_name(g.name)
+            g.short = short_name(g.short)
             return g
         return cls.from_recipe(doc)
 

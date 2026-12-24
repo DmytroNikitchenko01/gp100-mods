@@ -1,6 +1,7 @@
 #include "board.h"
 
 #include "fsl_clock.h"
+#include "packed_code.h"
 #include "peripherals.h"
 #include "stock_recovery.h"
 #include "storage/flash_update.h"
@@ -10,6 +11,13 @@
 
 volatile gp100_board_state_t g_gp100_board_state;
 
+#if defined(GP100_STOCK_SLOT_BUILD)
+static bool StockRecoveryKnown(uint32_t loaderCrc, uint32_t recoveryCrc)
+{
+    return loaderCrc == UINT32_C(0xccc799ed) && recoveryCrc == UINT32_C(0xd3e19b6f);
+}
+#endif
+
 bool GP100_StockRecoveryAvailable(void)
 {
 #if defined(GP100_STOCK_SLOT_BUILD)
@@ -17,8 +25,8 @@ bool GP100_StockRecoveryAvailable(void)
     const uint8_t *recovery = (const uint8_t *)GP100_STOCK_RECOVERY_HEADER;
 
     /* The entry point is specific to the stock loader in the GP-100 dump. */
-    return gp100_crc32(loader, 0xacu) == UINT32_C(0xccc799ed) &&
-           gp100_crc32(recovery, 0x195a2u) == UINT32_C(0xd3e19b6f);
+    return StockRecoveryKnown(gp100_crc32(loader, GP100_STOCK_LOADER_CRC_SIZE),
+                              gp100_crc32(recovery, GP100_STOCK_RECOVERY_CRC_SIZE));
 #else
     return false;
 #endif
@@ -90,7 +98,9 @@ void GP100_ResetAfterUserRestore(void)
 
 extern uint8_t __sdram_code_start__[];
 extern uint8_t __sdram_code_end__[];
-extern const uint8_t __sdram_code_load__[];
+extern uint8_t __ram_function_start__[];
+extern uint8_t __ocram_cached_start__[];
+extern const gp100_packed_code_header_t __packed_code__;
 extern uint8_t __sdram_bss_start__[];
 extern uint8_t __sdram_bss_end__[];
 
@@ -287,18 +297,60 @@ bool BOARD_TestSdram(void)
     return ok;
 }
 
+bool BOARD_LoadCode(void)
+{
+    const gp100_packed_code_header_t *const header = &__packed_code__;
+    /* The ITCM code comes out behind the SDRAM code, in the variables that BOARD_InitSdramSections clears next. The work memory
+     * is NAM's, which nothing uses yet. */
+    uint8_t *const code = __sdram_code_start__;
+    const size_t sdramSize = (uintptr_t)__sdram_code_end__ - (uintptr_t)__sdram_code_start__;
+    const size_t capacity = (uintptr_t)__sdram_bss_end__ - (uintptr_t)__sdram_code_start__;
+    gp100_packed_code_work_t *const work = (gp100_packed_code_work_t *)(void *)__ocram_cached_start__;
+    bool ok = false;
+
+    for (uint32_t attempt = 0u; attempt < 2u && !ok; ++attempt)
+    {
+        /* The second time read the flash itself, not what the cache holds of it. */
+        SCB_CleanInvalidateDCache();
+        ok = header->sdram_size == sdramSize && gp100_packed_code_unpack(header, code, capacity, work);
+    }
+    if (!ok)
+    {
+        return false;
+    }
+    gp100_packed_code_copy((uint32_t *)(void *)__ram_function_start__, (const uint32_t *)(void *)(code + sdramSize), header->itcm_size);
+    SCB_CleanDCache_by_Addr((uint32_t *)(void *)code, (int32_t)sdramSize);
+    SCB_InvalidateICache();
+    __DSB();
+    __ISB();
+    return true;
+}
+
+void BOARD_RecoverWithoutCode(void)
+{
+#if defined(GP100_STOCK_SLOT_BUILD)
+    /* As GP100_StockRecoveryAvailable, with a CRC that runs from flash: gp100_crc32 is part of the code that is missing. */
+    uint32_t *const table = ((gp100_packed_code_work_t *)(void *)__ocram_cached_start__)->crc_table;
+
+    if (StockRecoveryKnown(
+            gp100_packed_code_crc32((const uint8_t *)(GP100_STOCK_BOOT_IMAGE & ~1u), GP100_STOCK_LOADER_CRC_SIZE, table),
+            gp100_packed_code_crc32((const uint8_t *)GP100_STOCK_RECOVERY_HEADER, GP100_STOCK_RECOVERY_CRC_SIZE, table)))
+    {
+        GP100_StockRecoveryEnter();
+    }
+#endif
+    /* An unknown bootloader: stop. Both footswitches and PARA at power-on start its recovery without this firmware. */
+    __disable_irq();
+    for (;;)
+    {
+        __NOP();
+    }
+}
+
 void BOARD_InitSdramSections(void)
 {
-    const size_t codeSize =
-        (uintptr_t)__sdram_code_end__ - (uintptr_t)__sdram_code_start__;
     uint8_t *cursor = __sdram_bss_start__;
 
-    if (codeSize != 0u)
-    {
-        memcpy(__sdram_code_start__, __sdram_code_load__, codeSize);
-        SCB_CleanDCache_by_Addr(__sdram_code_start__, (int32_t)codeSize);
-        SCB_InvalidateICache();
-    }
     while (cursor < __sdram_bss_end__)
     {
         *cursor++ = 0u;

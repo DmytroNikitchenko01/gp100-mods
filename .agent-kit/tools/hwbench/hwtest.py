@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common import DEPS, REPO, STOCK, check_deps, configure, git, sh, stage_sources  # noqa: E402
+from common import DEPS, REPO, STOCK, check_deps, configure, git, is_own_effect, sh, stage_sources  # noqa: E402
 
 sys.path.insert(0, str(REPO / "src"))
 OUT = DEPS / "hw" / "bench"
@@ -121,10 +121,10 @@ def catalog(a):
     rows, emu_id = [], 0
     for fam in sorted(params["families"], key=lambda f: f["id"]):
         for alg in sorted(fam["algorithms"], key=lambda x: x["index"]):
-            counted = fam["id"] != CABINET and alg["available"] and not alg["user_slot"]
+            counted = fam["id"] != CABINET and alg["available"] and not alg["user_slot"] and not is_own_effect(fam["id"], alg["index"])
             seed = 12345 + emu_id if counted else 12345
             emu_id += counted
-            if not alg["available"] or alg["user_slot"] or alg["name"] in ("NAM", ""):
+            if not alg["available"] or alg["user_slot"] or is_own_effect(fam["id"], alg["index"]) or alg["name"] in ("NAM", ""):
                 continue
             if fam["id"] == CABINET and alg["index"] > 0 and f"{CABINET}:{alg['index']}" not in (a.only or "").split(","):
                 continue                          # the same convolution for every cabinet; name one (4:2) to measure it

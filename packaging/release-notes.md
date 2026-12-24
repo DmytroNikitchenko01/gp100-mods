@@ -1,7 +1,17 @@
-GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.17.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.18.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
-This is a fork of [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods), whose last release was 0.5.4.
+One project in two repositories: [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods) and
+[DmytroNikitchenko01/gp100-mods](https://github.com/DmytroNikitchenko01/gp100-mods). This version has everything of both.
+
+## New in 0.18.0
+
+* **Build your own effects.** On the page **Effect builder** you wire blocks into an effect, hear it on a riff and send it to one of 16 slots on the
+  pedal, where it is an effect like any other. 28 examples to start from. By JonSnow1337; in Russian too since this version.
+* **Effect names:** real gear, or the classic ones, chosen when the firmware is built.
+* **Tabs in the packaged app:** their support is downloaded from the Tabs page when you want it.
+* **Room for new effects:** the firmware lies compressed in the pedal. 293 KB are free for code instead of 36.
+* The effects of 0.17.0 sound exactly the same.
 
 ## New in 0.17.0
 

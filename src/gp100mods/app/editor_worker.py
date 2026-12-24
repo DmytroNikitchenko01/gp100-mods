@@ -497,8 +497,8 @@ class EditorWorker(QObject):
     @Slot(int, bytes)
     def write_fx(self, slot, blob):
         def go():
-            self.fxStage.emit("Sending to the pedal...", 0, len(blob))
-            self.client.fx_slot_write(slot, blob, lambda sent, total: self.fxStage.emit("Sending to the pedal...", sent, total))
+            self.fxStage.emit(tr("Sending to the pedal..."), 0, len(blob))
+            self.client.fx_slot_write(slot, blob, lambda sent, total: self.fxStage.emit(tr("Sending to the pedal..."), sent, total))
             self.fxLoaded.emit(self.client.fx_recipes())
             self.fxWritten.emit(slot)
         self._run(go)

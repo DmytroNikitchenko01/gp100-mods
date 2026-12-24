@@ -5,9 +5,20 @@ import json
 import os
 import re
 import urllib.request
+from pathlib import Path
 
-API = "https://api.github.com/repos/JonSnow1337/gp100-mods/releases/latest"   # skips drafts and pre-releases
-RELEASES_URL = "https://github.com/JonSnow1337/gp100-mods/releases/latest"    # always redirects to the newest release
+def _repository() -> str:
+    """Where this app came from: the packaged app is told by the workflow that built it (data/repository), so the same source works in a fork."""
+    try:
+        name = (Path(__file__).resolve().parent / "data" / "repository").read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        name = ""
+    return name if re.fullmatch(r"[\w.-]+/[\w.-]+", name) else "JonSnow1337/gp100-mods"
+
+
+REPOSITORY = _repository()
+API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"   # skips drafts and pre-releases
+RELEASES_URL = f"https://github.com/{REPOSITORY}/releases/latest"    # always redirects to the newest release
 
 
 def _parse(tag: str):

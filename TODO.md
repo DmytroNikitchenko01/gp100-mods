@@ -59,6 +59,27 @@ there.
 * **How:** 19 KB more DTCM beside `first cabinet` in `sources/audio/engine/audio_binding.c`. Not free today (about 12 KB): after T14.
 * **Proof:** as for the first one: 13 cabinet runs bit-identical, `cpu_next_cabinet` = 4 in the catalog.
 
+### T57 A delay takes only the memory it can use S
+* **Why:** every delay gets 1.4 MB, four seconds of stereo sound, and the whole pool is 14 MB for nine of them. Slapback uses 0.3 s. Room for longer
+  effects of the player's own, or a longer looper.
+* **How:** `gp100_effect_processor_state_size_for()` in `audio/effects/effect_processor.c` returns the size of the union for every delay: give each
+  algorithm its own (Slapback: 13,230 samples). `gp100_patch_state_bytes()` follows by itself; `state_bytes` of `opengp100_catalog.json` and `_fits()` in
+  `src/gp100mods/presets.py` are by family. It frees SDRAM, of which 0.6 MB is left beside the pool.
+* **Proof:** emubench bit-identical, `test_patch_chain.c`, `memreport.py`.
+
+### T58 Turning a time knob in a user effect without clicks ❓ 🎧 S
+* **Why:** a delay time turned by 6 % makes a step of 0.31 beside a tone of 0.5 (DIFFUSE: 1.07), which is heard as a click.
+* **How:** let the read position of DELAY and DIFFUSE glide in `audio/effects/builder/fx_builder.c`, as the built-in delays do. It changes how stored
+  effects sound while a knob turns, so the author and the human decide.
+* **Proof:** the step between two samples while a knob turns, in `tests/test_audition.py`; the 28 examples bit-identical while nothing turns.
+
+### T59 Cleaner distortion and level in user effects ❓ 🎧 M
+* **Why:** the SHAPER block has no oversampling: at 30 dB of drive false tones lie 22 to 24 dB below a 1.3 kHz tone. The example `comp` with Level at
+  the end gives +24 dB, `fold_fuzz` is 10 dB louder than the dry guitar.
+* **How:** the mean of the curve over each step, as in the amps of 0.17.0 (cheaper than oversampling); a smaller Level range in the two examples. Both
+  change the sound of effects somebody may have stored. The cost in `fx_builder.c` and `compile.py` must stay the same number.
+* **Proof:** false tones by render, `profile.py` for the cost, the pedal's peak.
+
 ### T54 The app offers the short delay while other music plays ❓ S
 * **Why:** listening through the computer takes 9 ms, but 20 when a music player was already playing on the same headphones. A small settings file
   cures it (`docs/usb-audio.md`, *While other music plays*); a player should not have to write it by hand.
@@ -163,11 +184,6 @@ there.
   the presets (T27), language, factory reset. New commands go into `vendor_sysex_og_edit.c` like `SET_SETTING` ❓.
 * **Proof:** a C host test per command, `tests/fake_og.py`, then on the pedal: change it here, see it there.
 
-### T46 Tabs in the packaged app ❓ S
-* **Why:** the ready-made download cannot show tabs, because the web engine (about 170 MB) is not in it.
-* **How:** a second artifact in `.github/workflows/release.yml` with `PySide6-Addons` installed (PyInstaller collects QtWebEngine by its own hook), or a
-  download into the app's data folder. `tab_view.available()` decides at the start.
-
 ### T47 Practice on macOS ❓ M
 * **Why:** listening to the guitar, the metronome, marking, the pedal on the computer and the frequency display work on Linux and Windows only.
 * **How:** `Recorder` and `Player` in `src/gp100mods/music/audio.py` work with any `Pcm`: T35 brings it along.
@@ -196,16 +212,12 @@ there.
 
 ## Project
 
-### T37 Offer our work to the author M
-* **What:** everything we have, in pieces (the human's decision, 2026-12-23). Open in his repository: PRs #10 to #36. #10 to #27 stand alone. Drafts, because
-  they build on others: #28 screen, #29 crossfade, #30 USB clock, #31 tuner, #32 Global menu, #33 names, #34 198 presets, #35 CPU charges, #36 the app.
-  The branch of #36 (`up-app`) is all of them together on top of his 0.5.5.
-* **How:** one branch `up-*` each from `upstream/main`, without the agent kit (what-works §4.3). In his tree protocol 10 is his (effect slots, long
-  chains); ours are 11 outputs, 12 tuner, 13 Global menu, 14 the 198 presets. His 32-effect chains and effect builder stay as they are.
-* **His answer** (2026-12-24, #36): most of it goes into his next release, he changes himself what he does not like. The kit, without the rules of our fork, is PR #37.
-* **Left:** answer his reviews; rebase a draft when what it needs is merged; a build of `up-app` on the pedal (🎧 ❓ flashing), with user effects in a full
-  chain, whose charges nobody has measured together with ours.
-* **Proof:** host tests, pytest, a firmware build and emubench against his `main` per branch, and once with all of them merged.
+### T37 The author's repository and this fork stay one project M
+* **Why:** players of both get everything, and nobody has to choose.
+* **How:** merge `upstream/main` into our `main`, solve the conflicts, test, then one PR from our `main` to his, with the documents, plans and the agent kit
+  (the human's decision, 2026-12-24). After each release of either side. What a merge quietly takes back: recurring-mistakes §5.4.
+* **Left:** answer his reviews.
+* **Proof:** host tests, pytest, a firmware build, emubench against our last tag, and a round on the pedal.
 
 ### T38 Old branches and one sentence ❓ S
 * Delete `agent-kit` and `v0.9` on GitHub. In the text of release 0.9.0: "a cabinet takes 4 units" holds for the first cabinet only.

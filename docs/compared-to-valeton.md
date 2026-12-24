@@ -12,7 +12,7 @@ to come is in [TODO.md](../TODO.md).
 | --- | --- |
 | OpenGP100 | in the firmware of its author, Aleksey Khristolyubov |
 | 0.3 to 0.5.4 | added by [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods) |
-| 0.6.0 and later | added by this fork |
+| 0.6.0 and later | added by [DmytroNikitchenko01/gp100-mods](https://github.com/DmytroNikitchenko01/gp100-mods), where the line names nobody else |
 
 **What the numbers compare.** Valeton's firmware cannot be measured from inside: it has no load display and no access to its audio
 blocks. So:
@@ -32,6 +32,7 @@ blocks. So:
 | Presets of your own | 99 | 198 |
 | Effect names | made up ("Penesas", "UK 50JP") | the gear they are modelled on ("Klon Centaur") |
 | Your own amps | none | 10 NAM captures |
+| Your own effects | none | 16, wired from blocks in the app |
 | Output settings | one set | two: jacks and headphones, with left/right balance |
 | Tuner | chromatic | 12 tunings with their strings; on the computer too |
 | Looper and drums | separate | start, stop and keep time together |
@@ -201,6 +202,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | The pedal's sound on the computer (Linux) | about 12 ms on the computer's side (9 in 0.14.0, but browsers could break up), 6 to 10 with Shortest delay, was 15 (20, was 23, while other music plays); a busy moment no longer makes it longer for good | 0.14.0 |
 | Buffers of the sound on the computer | drawn as they are, chosen by the app or by hand | 0.15.0 |
 | Remember my playing | the last 5 minutes you played, pauses left out, can be saved as WAV files afterwards; with one USB side on Dry the dry guitar too. Linux and Windows | 0.17.0 |
+| Effect builder | blocks wired into an effect of your own: 28 examples, a riff to hear it on, one click into a slot of the pedal; by JonSnow1337 | 0.18.0 |
 | A riff that repeats while you turn knobs | play it once, the computer plays it through the pedal's effects again and again, as loud as you played it. Needs firmware 0.17.0: a switch that puts the computer in place of the guitar, for ten seconds at a time, so the guitar always comes back. Tested on a pretended pedal, not yet on a real one | 0.17.0 |
 | Presets equally loud | choose presets with Ctrl or Shift, right click, *Equal loudness*: the same riff plays through each one as it is saved, its loudness is measured like in broadcasting (BS.1770) and the preset's level follows. You see the numbers before anything is saved. Not yet tried on a real pedal | 0.17.0 |
 | Bends and vibrato | the pitch of the string as a line, how many cents a bend is off, how fast, wide and even a vibrato is. On made-up strings: bends within 0.3 cents, the width of a vibrato within 2 % in half of the cases, 19 % at worst. Not yet tried by a player | 0.17.0 |
@@ -219,6 +221,8 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | "Failed", although the pedal already ran the new firmware | it looks first | 0.9.0 |
 | The app sometimes crashed in the background (3 of 24 test runs) | 0 of 24 | 0.8.0 |
 | A video as boot animation never worked, a big GIF took 1.7 GB of memory | works, 38 MB | 0.8.0 |
+| A user effect replaced while it plays could write over the memory of the next one | the old one plays on until the chain has its memory anew | 0.18.0 |
+| Damaged code in the flash ran | a check at every start; if it is wrong the pedal goes into the update mode | 0.18.0 |
 
 Every release runs about 230 tests of the C code and 950 of the app. Ten of the C tests need Valeton's data and do not run here.
 

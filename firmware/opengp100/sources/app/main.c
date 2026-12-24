@@ -136,6 +136,11 @@ int main(void)
     BOARD_InitBootPins();
     if (BOARD_TestSdram())
     {
+        if (!BOARD_LoadCode())
+        {
+            g_gp100_board_state.fault = 6u;
+            BOARD_RecoverWithoutCode();
+        }
         BOARD_InitSdramSections();
         GP100_InitPeripherals();
     }

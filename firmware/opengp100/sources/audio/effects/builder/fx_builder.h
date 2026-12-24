@@ -41,7 +41,7 @@ extern "C" {
 #define GP100_FXB_SHORT_MAX 6u
 #define GP100_FXB_CONTROL_NAME_MAX 7u
 /* Memory a recipe may use for its delay rings (DELAY, DIFFUSE, MULTITAP): every ring is sized from its own longest time, rounded
- * up to a power of two of stereo frames (8 bytes each). The DSP pool (3 MB) keeps ~1.4 MB free in the worst chain. */
+ * up to a power of two of stereo frames (8 bytes each). The DSP pool is GP100_PATCH_DSP_POOL (12 MB). */
 #define GP100_FXB_MEMORY_BUDGET (512u * 1024u)
 #define GP100_FXB_RING_MIN_FRAMES 256u
 #define GP100_FXB_RING_MAX_FRAMES (GP100_FXB_MEMORY_BUDGET / 8u)
@@ -368,6 +368,8 @@ typedef struct gp100_fx_builder {
     uint8_t table_of[GP100_FXB_MAX_BLOCKS];
     uint32_t ring_frames[GP100_FXB_MAX_BLOCKS];   /* per block, 0 = none */
     float bpm;             /* the pedal's tempo (sync); GP100_FXB_DEFAULT_BPM until set */
+    uint8_t *memory;       /* the rings, as given to reset */
+    uint16_t muted;        /* chunks of silence left after the recipe blew up */
     bool configured;
     uint32_t generation;   /* set by the owner: which version of the user slots this was built from */
 } gp100_fx_builder_t;
@@ -379,9 +381,12 @@ bool gp100_fx_builder_reset(gp100_fx_builder_t *builder, const gp100_fxb_recipe_
 /* Parse + reset. Returns the parse status; a refused recipe leaves the builder unconfigured (process returns false). */
 gp100_fxb_status_t gp100_fx_builder_reset_blob(gp100_fx_builder_t *builder, const uint8_t *blob, size_t length,
                                                const float *controls, void *memory, size_t memory_bytes);
+/* Forgets what the blocks hold (echoes, tails, filters), as after a reset, without reading the recipe again. */
+void gp100_fx_builder_restart(gp100_fx_builder_t *builder);
 /* The tempo the synced parameters (sync 1..12) follow; takes effect on the next process call and survives reset. */
 void gp100_fx_builder_set_tempo(gp100_fx_builder_t *builder, float bpm);
-/* Off = audio untouched (instant, like the other effects). */
+/* Off = audio untouched (instant, like the other effects). A recipe whose output runs away (NaN, or above 1e6) is silent for
+ * 50 chunks and starts again. */
 bool gp100_fx_builder_process(gp100_fx_builder_t *builder, const float *controls,
                               float *interleaved_stereo, size_t frame_count, bool enabled);
 

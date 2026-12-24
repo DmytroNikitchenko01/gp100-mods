@@ -1,5 +1,8 @@
 # For developers
 
+[AGENTS.md](../AGENTS.md) is the map of the source, with the commands, the facts about the hardware and the rules; `.agent-kit/` has the
+benches (effects in an emulator and on the pedal) and what was learned so far. [TODO.md](../TODO.md) has the open ideas.
+
 ## Running from source
 
 Python 3.10+: `pip install -e ".[app]"`, then `python -m gp100mods.app`.
@@ -16,7 +19,7 @@ build and everything else is from your official file.
   from your official file when you generate (hash-checked, see `firmware/opengp100/valeton_fills.json`).
 * `src/gp100mods/data/drums/`: the new drum sounds (CrocellKit, CC BY 4.0). See [drums](drums.md).
 
-More: [effect names](effect-names.md), [NAM](nam.md), [cab IRs](user-irs.md), [new effects](new-effects.md), [effect builder](effect-builder.md), [pedal UI](pedal-ui.md), [playing through a computer](usb-audio.md), [drums](drums.md), [architecture](architecture.md), [boot chain](boot-chain.md), [animation format](boot-animation-format.md),
+More: [compared to Valeton's firmware](compared-to-valeton.md), [the effects one by one](effects-review.md), [memory](memory.md), [effect names](effect-names.md), [NAM](nam.md), [cab IRs](user-irs.md), [new effects](new-effects.md), [effect builder](effect-builder.md), [pedal UI](pedal-ui.md), [playing through a computer](usb-audio.md), [drums](drums.md), [architecture](architecture.md), [boot chain](boot-chain.md), [animation format](boot-animation-format.md),
 [OpenGP100 port](opengp100-port.md), [recovery](recovery.md), [legal](legal.md).
 
 ## Building the firmware
