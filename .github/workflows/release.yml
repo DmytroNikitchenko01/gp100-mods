@@ -19,7 +19,7 @@ jobs:
         with: { python-version: "3.12" }
       - name: Qt system libraries (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libportaudio2
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libportaudio2 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2
       - run: pip install -e ".[app,dev,audition]" ziglang
       - name: Tests
         run: pytest -q -n 0
@@ -33,6 +33,11 @@ jobs:
           extra="--add-data src/gp100mods/fxbuilder/blocks.json${sep}gp100mods/fxbuilder --add-data src/gp100mods/fxbuilder/native/*gp100fxb.*${sep}gp100mods/fxbuilder/native --collect-all sounddevice"
           # Windows: the PortAudio DLL comes in the _sounddevice_data package.
           if [ "$RUNNER_OS" = "Windows" ]; then extra="$extra --collect-all _sounddevice_data"; fi
+          # Windows: Qt's web engine (tabs, downloaded later by the app) reads icudtl.dat, which is not in that download.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            icu=$(python -c "import pathlib, PySide6; print((pathlib.Path(PySide6.__file__).parent / 'resources/icudtl.dat').as_posix())")
+            extra="$extra --add-data $icu;PySide6/resources"
+          fi
           # Linux: PortAudio is a system library; ship it inside the app so users install nothing.
           if [ "$RUNNER_OS" = "Linux" ]; then extra="$extra --add-binary $(ldconfig -p | awk '/libportaudio\.so\.2 /{print $NF; exit}'):."; fi
           pyinstaller --noconfirm --windowed --name GP100FirmwareBuilder --icon packaging/gp100.ico --collect-all imageio_ffmpeg \
@@ -47,6 +52,13 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then exe=dist/GP100FirmwareBuilder/GP100FirmwareBuilder.exe
           else exe=dist/GP100FirmwareBuilder/GP100FirmwareBuilder; fi
           GP100_REQUIRE_AUDITION=1 QT_QPA_PLATFORM=offscreen "$exe" --selftest
+      - name: Smoke test tab support (the real download, in a copy of the app)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then exe=GP100FirmwareBuilder.exe; else exe=GP100FirmwareBuilder; fi
+          rm -rf dist/tabs-check && cp -r dist/GP100FirmwareBuilder dist/tabs-check
+          GP100_SELFTEST_TABS=1 QT_QPA_PLATFORM=offscreen "dist/tabs-check/$exe" --selftest
+          rm -rf dist/tabs-check
       - name: Zip
         shell: bash
         run: |
@@ -71,6 +83,15 @@ jobs:
           body: |
             Standalone GP-100 Firmware Builder for Windows and Linux. Unzip and run. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
+            **New in 0.6**, mostly by [DmytroNikitchenko](https://github.com/DmytroNikitchenko):
+            * Effects are named after real gear, or keep the classic names (your choice when you build the firmware)
+            * 198 presets; separate headphone and jack settings; new tuner; screen themes
+            * Less processing power per effect, less aliasing, no clicks when switching effects, less USB audio delay
+            * The app: undo, A/B compare, preset files, a practice room with tabs, Russian
+
+            **Updating from 0.5.5:** install the new firmware, your presets and own effects stay. P101 to P198 are new and use the
+            space of Valeton's factory presets. A backup made with 0.6 cannot be read by 0.5.5.
+
             **macOS:** there is no download. You can build the app from source (see the README); it is untested, and reports
             and fixes are welcome.
 
@@ -82,7 +103,7 @@ jobs:
             **Disclaimer:** unofficial, not affiliated with Valeton, provided as is without warranty. Flashing can leave
             the pedal unusable, and a firmware update with the official GP-100 app can erase the presets on it.
             **OpenGP100:** it replaces Valeton's firmware, and the official GP-100 app stops working with the pedal. It will
-            only show "Device Connected" and can't edit your effect patches: use this app's **Editor** tab instead. The
+            only show "Device Connected" and can't edit your effect patches: use this app's **Effects** page instead. The
             official app works again only when the pedal is in recovery mode, and then only to install a firmware update (for
             example to go back to Valeton's firmware).
 

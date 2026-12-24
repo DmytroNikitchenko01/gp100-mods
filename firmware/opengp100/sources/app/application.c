@@ -5,6 +5,7 @@
 #include "assets/ui/iq_boot_logo.h"
 #include "ui/boot_animation.h"
 #include "app/feature_flags.h"
+#include "audio/effects/effect_catalog.h"
 #include "app/starter_preset.h"
 #include "app/factory_presets.h"
 #include "audio/engine/audio_binding.h"
@@ -1411,6 +1412,7 @@ bool GP100_ApplicationInitializeDisplay(void)
     }
     GP100_DisplayTransportGetFramebuffer(&s_framebuffer);
     GP100_DisplayTransportGetHooks(&s_displayHooks);
+    gp100_effect_names_set_classic(gp100_feature_enabled(GP100_FEATURE_CLASSIC_NAMES));
     (void)gp100_ui_theme_load(gp100_feature_theme(), GP100_FEATURE_FLAGS_BYTES - GP100_FEATURE_THEME_OFFSET);
     /* GP100_UI_ASSET_REPLACEMENT: default font providers for the panel. */
     s_font = gp100_development_font_5x7();

@@ -213,11 +213,11 @@ def test_unsaved_preset_changes_say_where_to_save_them(qapp, fake, page, package
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(tmp_path / "x.ogpbackup"), "")))
     page.backup()
     assert wait_for(lambda: not page.busy, qapp)
-    assert "Open the Editor tab and click Save or Discard" in boxes.texts[-1]
+    assert "Open the Effects page and click Save or Discard" in boxes.texts[-1]
     boxes.click = "Yes"
     page._backup_path = lambda: str(tmp_path / "y.ogpbackup")
     install(page, qapp, package)
-    assert "Open the Editor tab and click Save or Discard" in boxes.texts[-1] and not fake.flashed
+    assert "Open the Effects page and click Save or Discard" in boxes.texts[-1] and not fake.flashed
 
 
 def test_a_file_name_without_an_ending_asks_before_it_replaces_a_file(qapp, page, boxes, tmp_path, monkeypatch):

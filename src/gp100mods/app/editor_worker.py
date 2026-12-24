@@ -43,9 +43,9 @@ def real_connector():
         raise Unavailable(tr("More than one GP-100 is connected. Leave only one plugged in."))
     d = devices[0]
     if d.is_recovery:
-        raise Unavailable(tr("The pedal is in recovery mode. Install firmware on the Update pedal tab, or restart the pedal."))
+        raise Unavailable(tr("The pedal is in recovery mode. Install firmware on Firmware → Update pedal, or restart the pedal."))
     if d.is_stock or not d.is_opengp100:
-        raise Unavailable(tr("The pedal runs Valeton's firmware. Live editing needs OpenGP100: install it on the Update pedal tab."))
+        raise Unavailable(tr("The pedal runs Valeton's firmware. Live editing needs OpenGP100: install it on Firmware → Update pedal."))
     midi = u.Midi(d)
     try:
         midi.__enter__()
@@ -91,6 +91,7 @@ class EditorWorker(QObject):
     outputLoaded = Signal(object, int)    # Client.output() after a question or a change with this number; None = it did not work
     tunerLoaded = Signal(object, int)     # Client.tuner() after a question or a change with this number; None = it did not work
     tuningsLoaded = Signal(object)        # Client.tunings()
+    settingsLoaded = Signal(object, str)  # Client.settings() after a question or a change (None = it did not work), and what the pedal refused
     failed = Signal(str)
 
     def __init__(self, connector=real_connector):
@@ -200,7 +201,7 @@ class EditorWorker(QObject):
         if hello is None:
             self._drop()
             self.searching.emit(tr("The pedal does not answer yet. If this stays, it needs OpenGP100 0.3.4 or newer "
-                                   "(Update pedal tab)."))
+                                   "(Firmware → Update pedal)."))
             return
         if hello["protocol"] > protocol.PROTOCOL_VERSION:
             self._drop(); self.unavailable.emit(tr("This pedal's editing protocol is newer than this app. Update the app.")); return
@@ -449,6 +450,26 @@ class EditorWorker(QObject):
     @Slot(object)
     def set_dsp_limits(self, limits):
         self._run(lambda: self.client.set_dsp_limits(*limits))
+
+    @Slot(object)
+    def set_settings(self, values):
+        """Change settings of the Global menu ({name in protocol.SETTINGS: value}, {} = only read), then tell what the pedal has."""
+        if self.client is None:
+            return
+        refused, now = "", None
+        try:
+            try:
+                for name, value in values.items():
+                    self.client.set_setting(name, value)
+            except protocol.PedalError as e:
+                refused = tr("The pedal said: {error}.", error=e)
+            now = self.client.settings()
+        except protocol.PedalError:                            # an old firmware that cannot tell them
+            pass
+        except (TimeoutError, OSError, RuntimeError) as e:
+            self._lost(e)
+            return
+        self.settingsLoaded.emit(now, refused)
 
     # -- the output settings: the window numbers its questions, so it can tell which answer is older than its last change
     def _answer(self, signal, number, change, read):

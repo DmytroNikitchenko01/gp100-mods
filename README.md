@@ -19,7 +19,7 @@ presets live. Valeton's bootloader and footswitch+PARA recovery stay untouched.
 </p>
 
 <p>
-  <img src="docs/img/app-effect-builder.png" width="100%" alt="The app's Effect builder tab: the block list, a reverb effect wired from blocks, its pedal knobs, and the processing power and memory it uses">
+  <img src="docs/img/app-effect-builder.png" width="100%" alt="The app's Effect builder page: the block list, a reverb effect wired from blocks, its pedal knobs, and the processing power and memory it uses">
 </p>
 
 ### OpenGP100 on the pedal
@@ -47,7 +47,7 @@ the original firmware it has the following:
 * **NAM amp captures.** Load your own `.nam` captures from the app and play them before a cabinet. See [NAM](docs/nam.md).
 * **A free signal chain.** Any effect in any position (even the same one twice), as many as the pedal's power allows, any preset in any slot.
 * **Nine new effects** (Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah, Rotary Speaker, Psyche delay) and a global output limiter, grouped under **OG100**. See [new effects](docs/new-effects.md).
-* **Real names.** Every effect is called after the device it is modelled on: "Klon Centaur" instead of "Penesas". See [effect names](docs/effect-names.md).
+* **Real names.** Every effect is called after the device it is modelled on: "Klon Centaur" instead of "Penesas", or keep the classic names (chosen when you build). See [effect names](docs/effect-names.md).
 * **Effect builder.** Build your own effects from small blocks in the app, hear them right away, and send them to 16 user slots on the pedal. See [effect builder](docs/effect-builder.md).
 * **Preset reordering** and separate left/right output routing.
 * **USB updates and backups** from this app. You need Valeton firmware V2.1 installed first; get it from Valeton's site.
@@ -60,8 +60,8 @@ the original firmware it has the following:
 * **A sound card with a short delay** for playing through an amp program. See [playing through a computer](docs/usb-audio.md).
 
 **Trade-off:** while OpenGP100 is installed, the official GP-100 app only shows "Device Connected" and can't edit patches.
-Use this app's **Effects** page instead. To use the official app again, restore Valeton's firmware from the **Update pedal**
-tab, or flash another firmware in **recovery mode** ([docs/recovery.md](docs/recovery.md)).
+Use this app's **Effects** page instead. To use the official app again, restore Valeton's firmware on **Firmware > Update pedal**,
+or flash another firmware in **recovery mode** ([docs/recovery.md](docs/recovery.md)).
 
 This app can convert your Valeton `.prst` presets and install them with OpenGP100.
 
@@ -79,7 +79,7 @@ The app is also a practice room; the pedal is its sound card. Everything follows
 * **Fretboard** and **Scales & chords:** notes, intervals, positions, CAGED, grips, and what you are playing right now.
 * **My progress:** how often, how well, and what goes wrong most.
 
-Listening works on Linux and Windows. Tabs need one more part, about 170 MB: the page offers to install it, or `pip install -e ".[app,tabs]"`. The app hears
+Listening works on Linux and Windows. Tabs need one more part, about 170 MB: click **Download tab support** on the Tabs page, then start the app again. The app hears
 best with **Pedal settings > Dry on the left, effects on the right**.
 
 ## Using the app
@@ -96,7 +96,7 @@ from source or [build it yourself](#building-the-app-on-macos). macOS is unteste
 1. On first run, give it your copy of Valeton's official **GP-100 Firmware V2.1**. It checks
    the SHA-256, refuses anything else and keeps a local copy. Nothing is uploaded.
 2. On the **Firmware > Build** page, pick your options (finer MASTER volume steps, live preview, new drum sounds, left-footswitch tap tempo) and
-   the colors of the pedal's screen, add `.prst` presets and choose a boot animation.
+   the effect names and the colors of the pedal's screen, add `.prst` presets and choose a boot animation.
 3. Click **Generate firmware**, then install the file (below).
 
 ## Updating the pedal
@@ -123,8 +123,8 @@ from source or [build it yourself](#building-the-app-on-macos). macOS is unteste
 
 ## Editing presets
 
-Connect the pedal by USB and open the **Effects** page. The pedal must run the OpenGP100 that comes with this app (install it on the
-**Update pedal** tab; the app and its firmware share one version number). Valeton's update file is not needed.
+Connect the pedal by USB and open the **Effects** page. The pedal must run the OpenGP100 that comes with this app (install it on
+**Firmware > Update pedal**; the app and its firmware share one version number). Valeton's update file is not needed.
 
 * Pick a preset from the list, then change its name, level and tempo.
 * **Find a preset** above the list filters it by name or number; a right click on the list hides the empty slots.
@@ -167,7 +167,7 @@ Needs your official V2.1 file, an Arm GNU toolchain (10.3), CMake and git. Paths
 ```sh
 pip install -e .
 python -m gp100mods opengp100-build --stock-fw GP-100-Firmware-V2.1.bin --fetch-deps \
-    --out opengp100-update.bin --register-version 0.5.0 --register-notes "what changed"   # the number in sources/VERSION
+    --out opengp100-update.bin --register-version 0.6.0 --register-notes "what changed"   # the number in sources/VERSION
 ```
 
 On Windows put the toolchain's `bin` folder into `PATH` (CMake does not find it by `--toolchain` with a full path) and set

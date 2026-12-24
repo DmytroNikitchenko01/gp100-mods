@@ -2,6 +2,7 @@
 # Needs: Python 3.10, 3.11 or 3.12 for Windows (python.org; python-rtmidi has no ready-made package for newer ones),
 # and the bundled firmware in src\gp100mods\data\firmware\ (see README).
 # NOTE: written without being able to run it on Windows - if a step fails, the commands are plain pip / PyInstaller calls.
+param([switch]$SkipTests)       # -SkipTests: quicker trial builds
 $ErrorActionPreference = "Stop"
 $supported = "3.10", "3.11", "3.12"
 $ask = "import sys; print('%d.%d' % sys.version_info[:2])"
@@ -39,9 +40,11 @@ $py = ".\$venv\Scripts\python.exe"
 # The effect builder's audition engine (the pedal's own effect code as a small DLL, built with zig: no C compiler needed) and the sound output library.
 & $py -m gp100mods.fxbuilder.audition build --zig
 $env:QT_QPA_PLATFORM = "offscreen"
-& $py -m pytest -q
+if ($SkipTests) { Write-Host "Tests skipped" } else { & $py -m pytest -q }
+# Qt's web engine (tabs, downloaded later by the app) reads this file. On Windows it is in Essentials, not in the download.
+$icu = & $py -c "import pathlib, PySide6; print(pathlib.Path(PySide6.__file__).parent / 'resources' / 'icudtl.dat')"
 & $py -m PyInstaller --noconfirm --windowed --name GP100FirmwareBuilder --icon packaging\gp100.ico `
-    --collect-all imageio_ffmpeg --collect-all sounddevice --collect-all _sounddevice_data --add-data "src\gp100mods\fxbuilder\blocks.json;gp100mods\fxbuilder" --add-data "src\gp100mods\fxbuilder\native\gp100fxb.dll;gp100mods\fxbuilder\native" --add-data "src\gp100mods\data;gp100mods\data" --paths src `
+    --collect-all imageio_ffmpeg --add-data "$icu;PySide6\resources" --collect-all sounddevice --collect-all _sounddevice_data --add-data "src\gp100mods\fxbuilder\blocks.json;gp100mods\fxbuilder" --add-data "src\gp100mods\fxbuilder\native\gp100fxb.dll;gp100mods\fxbuilder\native" --add-data "src\gp100mods\data;gp100mods\data" --paths src `
     --paths firmware\opengp100\sources\tools --hidden-import stock_usb_update --exclude-module tkinter `
     --add-data "firmware\opengp100\sources\tools\*.py;opengp100\tools" `
     --add-data "firmware\opengp100\sources\storage\flash_layout.h;opengp100\storage" packaging\entry.py

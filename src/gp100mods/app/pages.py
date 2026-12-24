@@ -19,6 +19,7 @@ from gp100mods.stock import about_text, boot_gif, master_volume, wah_in_mod
 from .widgets import (Card, NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSlider, PreviewScreen, ask_save_path, centred, form_row, label)
 from .look import FoldCard, ToggleRow, help_button
 from .screen_theme_card import ScreenThemeCard
+from .learn_widgets import Segments
 from .workers import Job
 
 MEDIA_FILTER = (tr("Animations, videos and images") + " (*.gif *.apng *.webp *.png *.jpg *.jpeg *.bmp "
@@ -30,7 +31,7 @@ INSTALL_HELP = (tr("1. Click Generate and save the file.\n"
                    "3. Use its firmware update and pick the saved file. Every firmware update erases your presets - back them up first.\n\n")
                 + RECOVERY_HELP)
 OPENGP100_HELP = (tr("1. Click Generate and save the file.\n"
-                     "2. Connect the GP-100 by USB and open the Update pedal tab.\n"
+                     "2. Connect the GP-100 by USB and open Firmware → Update pedal.\n"
                      "3. Click Install on pedal. Presets and settings on an OpenGP100 pedal are kept.\n\n"
                      "Coming from Valeton's firmware? Export your presets in the official GP-100 app first.\n"
                      "Running OpenGP100 0.3.2 or older? It cannot enter recovery by itself: do it by hand (below) before you click "
@@ -520,7 +521,7 @@ class BasePage(QWidget):
 # --------------------------------------------------------------------------------------------- mode 1: OpenGP100
 class OpenGP100Page(BasePage):
     install_help = OPENGP100_HELP
-    erase_note = tr("To install it, use the Update pedal tab.")
+    erase_note = tr("To install it, use Firmware → Update pedal.")
     generated = Signal(str)               # the path of a finished firmware file
     installRequested = Signal(str)
 
@@ -553,10 +554,10 @@ class OpenGP100Page(BasePage):
         self.left_hold_tap = ToggleRow(tr("Hold left footswitch for tap tempo"), tr("Off: holding it switches Patch/Stomp mode."),
                                        tr("Off, holding either footswitch switches between Patch and Stomp mode. On, holding the left "
                                           "footswitch starts tap tempo instead, like the stock firmware; hold again to leave it."))
-        self.global_bpm = ToggleRow(tr("Global BPM"), tr("One BPM for all patches. Change it on the pedal: Global > Global BPM."),
+        self.global_bpm = ToggleRow(tr("Global BPM"), tr("One BPM for all patches. Change it in Pedal settings or on the pedal: Global > Global BPM."),
                                     tr("On: every patch plays one shared BPM. Off: each patch keeps its own BPM. This only sets the "
                                        "start on a new install or after a factory reset; an updated pedal keeps its setting. You can "
-                                       "change it any time on the pedal: Global > Global BPM."))
+                                       "change it any time in Pedal settings (Tempo) or on the pedal: Global > Global BPM."))
         self.saved_options = {}                             # settings key -> (switch row, default)
         self.reset_btn = QPushButton(tr("Reset to defaults"))
         self.reset_btn.setProperty("link", True)
@@ -569,6 +570,16 @@ class OpenGP100Page(BasePage):
         self.fine_master_note, self.live_preview_note, self.new_drums_note = self.fine_master, self.live_preview, self.new_drums
 
         self.theme_card = ScreenThemeCard(settings)
+        self.names_card = Card(tr("Effect names"))
+        self.names_card.body.addWidget(label(tr("On the pedal's screen and in the app. To change them later, generate and install the "
+                                                "firmware again."), role="small"))
+        self.effect_names = Segments((("gear", tr("Real gear")), ("classic", tr("Classic"))),
+                                     self.settings.value("options/effect_names", "gear", str))
+        self.effect_names.changed.connect(lambda v_: self.settings.setValue("options/effect_names", v_))
+        self.names_card.body.addWidget(self.effect_names)
+        self.names_card.body.addWidget(label(tr("Real gear: Ibanez TS-808, Marshall JCM800. Classic: Green OD, UK 800, as before 0.6."),
+                                             role="small"))
+        self.left.addWidget(self.names_card)
         self.left.addWidget(self.theme_card)
 
         self.presets_card = Card(tr("Presets"))
@@ -644,6 +655,7 @@ class OpenGP100Page(BasePage):
             self.options_card.body.addWidget(row)
             self.feature_boxes[ft.id] = row
         self.options_card.setVisible(bool(fw.features) or has_fine or has_preview or has_left_hold or has_global_bpm)
+        self.names_card.setVisible(features.supports_classic_names(fw.load()))
         self.theme_card.setVisible(features.supports_screen_theme(fw.load()))
         self.presets_card.setVisible(features.supports_presets(fw.load()))
         self.refresh()
@@ -751,6 +763,9 @@ class OpenGP100Page(BasePage):
                 flags = (flags | features.LEFT_HOLD_TAP_TEMPO) if self.left_hold_tap.isChecked() else (flags & ~features.LEFT_HOLD_TAP_TEMPO)
             if features.supports_global_bpm_default(sec0):        # the flag turns Global BPM OFF; it is on unless unticked
                 flags = (flags & ~features.PATCH_BPM_DEFAULT) if self.global_bpm.isChecked() else (flags | features.PATCH_BPM_DEFAULT)
+            if features.supports_classic_names(sec0):
+                classic = self.effect_names.value() == "classic"
+                flags = (flags | features.CLASSIC_NAMES) if classic else (flags & ~features.CLASSIC_NAMES)
         kit = drums.load_kit() if self.new_drums.isEnabled() and self.new_drums.isChecked() else None
         return update_file.compose(sec0, self.get_parts(), self.media.animation, self.selected_patches(),
                                    flags=flags, fills=fw.fills, presets=recs, drums=kit,
@@ -771,7 +786,7 @@ class OpenGP100Page(BasePage):
         except Exception as e:                            # noqa: BLE001
             QMessageBox.critical(self, tr("Could not generate the firmware"), str(e))
             return
-        self.settings.setValue("last_package", dst)       # the Update pedal tab starts with it next time
+        self.settings.setValue("last_package", dst)       # the Update pedal page starts with it next time
         self.generated.emit(str(dst))                     # and shows it now, whatever it had before
         self.done_message(dst)
 

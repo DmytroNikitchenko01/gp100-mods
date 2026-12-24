@@ -11,7 +11,6 @@ from PySide6.QtCore import QObject, Signal
 from gp100mods.editor import model, protocol
 
 from .editor_worker import NotReady, real_connector
-from .pedal_link import dry_side
 from .widgets import app_settings
 
 BORROWED = "practice/borrowed_side"           # in the app's settings while a side is dry only for us: a crash must not leave it so
@@ -26,6 +25,14 @@ def give_back(client):
         if name in protocol.SETTINGS:
             client.set_setting(name, protocol.EFFECT)
         app_settings().remove(BORROWED)
+
+
+def dry_side(settings: dict) -> int | None:
+    """Which recorded channel is the guitar without effects: 0 left, 1 right, None = neither."""
+    for side, name in enumerate(("usb_left", "usb_right")):
+        if settings.get(name) == protocol.DRY:
+            return side
+    return None
 
 
 def pitch_shift(patch) -> int:

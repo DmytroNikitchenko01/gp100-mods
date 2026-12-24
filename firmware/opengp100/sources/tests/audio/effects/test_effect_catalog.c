@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <assert.h>
 #include <string.h>
 
 static uint32_t read_u32(const uint8_t bytes[4])
@@ -719,6 +720,23 @@ static int test_sdram_tables(const char *path)
     return 0;
 }
 
+/* The "Classic" build choice: the names until 0.5.5 and no short names; new effects keep their own. */
+static void test_classic_names(void)
+{
+    assert(strcmp(gp100_effect_algorithm_name(GP100_EFFECT_DISTORTION, 6u), "Ibanez TS-808") == 0);
+    gp100_effect_names_set_classic(true);
+    assert(strcmp(gp100_effect_algorithm_name(GP100_EFFECT_DISTORTION, 6u), "Green OD") == 0);
+    assert(gp100_effect_algorithm_short_name(GP100_EFFECT_DISTORTION, 6u) == NULL);
+    for (unsigned family = 0u; family < GP100_EFFECT_FAMILY_COUNT; ++family) {
+        for (size_t i = 0u; i < gp100_effect_algorithm_count((gp100_effect_family_t)family); ++i) {
+            const char *name = gp100_effect_algorithm_name((gp100_effect_family_t)family, i);
+            assert(name == NULL || strlen(name) <= 23u);
+        }
+    }
+    gp100_effect_names_set_classic(false);
+    assert(strcmp(gp100_effect_algorithm_short_name(GP100_EFFECT_DISTORTION, 6u), "TS808") == 0);
+}
+
 int main(int argc, char **argv)
 {
     int result = test_family_inventory();
@@ -761,5 +779,6 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s [SDRAM_IMAGE]\n", argv[0]);
         return 2;
     }
+    test_classic_names();
     return 0;
 }

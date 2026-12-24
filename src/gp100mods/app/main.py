@@ -9,12 +9,12 @@ import tempfile
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QLibraryInfo, QRect, QSize, QThreadPool, QTimer, QTranslator, Qt, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QLibraryInfo, QRect, QSize, QThreadPool, QTimer, QTranslator, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QSplashScreen,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from gp100mods import __version__, pedal, update_check, update_file, valeton
+from gp100mods import __version__, pedal, update_check, update_file, valeton, web_engine
 from gp100mods.bootanim.encode import IMAGE_EXT, VIDEO_EXT
 from gp100mods.bundle import load_manifest
 from gp100mods.i18n import language, tr
@@ -147,7 +147,7 @@ class MainWindow(QMainWindow):
         self.firmware_btn.clicked.connect(lambda: self.show_page(self.firmware_page))
         theme.changed.signal.connect(self._draw_icons)
         self._draw_icons()
-        self.show_page(self.settings.value("page", EDITOR_PAGE, int))
+        self.show_page(self.settings.value("page", 0, int))        # the first time: Build, the pedal has no OpenGP100 yet
         self._refresh_valeton()
         theme.keyboard_focus(self)
         content.setFocus()                                  # else the first button would show the keyboard's border at the start
@@ -296,7 +296,10 @@ class MainWindow(QMainWindow):
         elif page == PROGRESS_PAGE:
             from .progress_page import ProgressPage as Page
         elif page == PEDAL_PAGE:
-            from .pedal_page import PedalPage as Page
+            from .pedal_page import PedalPage
+
+            def Page(studio):
+                return PedalPage(studio, self.editor_page)
         elif page == FX_PAGE:
             from .fx_page import FxPage
 
@@ -494,6 +497,13 @@ class MainWindow(QMainWindow):
         self.stock.media.cancel()
         super().closeEvent(e)
 
+    def close_tabs(self):
+        """The web engine crashes the program at its end if its page is still there."""
+        player = getattr(self.made.get(TABS_PAGE), "player", None)
+        if player is not None:
+            player.view.close_page()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
     def _may_lose_edits(self) -> bool:
         """Ask about preset changes that are not saved. "Save" closes the window later, once the pedal has said that it saved them."""
         page = self.editor_page
@@ -516,6 +526,9 @@ def run(argv=None):
     selftest = "--selftest" in argv
     _ARGV = [a for a in argv if a != "--selftest"]        # Qt keeps pointers into argv: it must outlive the app
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)     # the Tabs page's web engine needs it before the application exists
+    tabs_check = selftest and bool(os.environ.get("GP100_SELFTEST_TABS"))
+    if tabs_check and web_engine.packaged():           # the real download, as the button on the Tabs page does it (in a copy of the app)
+        web_engine.install()
     tab_view.prepare()
     scaled = not selftest and scale.before()
     app = QApplication(_ARGV)
@@ -554,6 +567,9 @@ def run(argv=None):
             import rtmidi                              # noqa: F401
         for fw in w.firmwares:                         # every bundled firmware must be present and match its checksum
             fw.load()
+        if sys.platform == "win32" and web_engine.packaged() and not (web_engine.folder() / "PySide6/resources/icudtl.dat").is_file():
+            print("icudtl.dat MISSING: the app would crash with downloaded tab support")
+            return 5
         print(f"selftest ok: {len(w.firmwares)} bundled firmware(s): " + ", ".join(f.id for f in w.firmwares))
         if not w.firmwares and os.environ.get("GP100_REQUIRE_FIRMWARE"):
             return 3
@@ -561,11 +577,21 @@ def run(argv=None):
         print(f"audition: engine {'ok' if audition.available() else 'MISSING'}, sound output {'ok' if audition.audio_output_available() else 'MISSING'}")
         if os.environ.get("GP100_REQUIRE_AUDITION") and not (audition.available() and audition.audio_output_available()):
             return 4                                   # the packaging builds must ship the effect builder's audition
+        if tabs_check:                                 # the engine must start and load the instruments
+            w.prepare()
+            player = w.made[TABS_PAGE].player if tab_view.available() else None
+            if player:
+                w._wait_for(lambda: player.view.sounds, 90)
+            if not (player and player.view.sounds):
+                print(f"tab support FAILED: {tab_view.PROBLEM or 'the instruments did not load'}")
+                return 6
+            print("tab support ok")
         QTimer.singleShot(300, app.quit)
     code = app.exec()
     # Tear down in Qt's order: window (and its movies/timers) first, the QApplication last.
     QThreadPool.globalInstance().waitForDone()
     w.close()
+    w.close_tabs()
     w.deleteLater()
     app.processEvents()
     del w

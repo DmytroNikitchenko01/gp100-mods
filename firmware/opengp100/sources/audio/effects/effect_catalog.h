@@ -44,7 +44,11 @@ const char *gp100_effect_algorithm_name(
     gp100_effect_family_t family,
     size_t algorithm_index);
 
-/* Up to 5 characters, for the chain; NULL like the name. */
+/* Which names gp100_effect_algorithm_name gives: the gear's (default) or the ones until 0.5.5. Set once at the start. */
+void gp100_effect_names_set_classic(bool classic);
+bool gp100_effect_names_classic(void);
+
+/* Up to 5 characters, for the chain; NULL like the name, and for a classic name. */
 const char *gp100_effect_algorithm_short_name(
     gp100_effect_family_t family,
     size_t algorithm_index);

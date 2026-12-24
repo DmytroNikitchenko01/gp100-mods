@@ -634,7 +634,7 @@ int main(void)
     /* HELLO + STATUS */
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE);
-    assert(len == 10u && reply[7] == 0u && reply[0] == 0u && reply[1] == GP100_OG_EDIT_PROTOCOL_VERSION &&
+    assert(len == 11u && reply[10] == 0u && reply[7] == 0u && reply[0] == 0u && reply[1] == GP100_OG_EDIT_PROTOCOL_VERSION &&
            reply[2] == GP100_PATCH_MAX_BLOCKS && reply[4] == GP100_OG_EDIT_CHUNK_COUNT);
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_STATUS, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE);
@@ -954,7 +954,12 @@ int main(void)
                    GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_PARAMETER && !res.settings_changed);
         }
         assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
-               GP100_SYSEX_LIVE_RESPONSE && len == 10u && memcmp(reply + 7, full, 3u) == 0);
+               GP100_SYSEX_LIVE_RESPONSE && len == 11u && memcmp(reply + 7, full, 3u) == 0);
+        /* The last byte: which effect names the pedal shows. */
+        gp100_effect_names_set_classic(true);
+        assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[10] == 1u);
+        gp100_effect_names_set_classic(false);
         assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_DSP_LIMIT, automatic, 3u, reply, &len, &res) ==
                GP100_SYSEX_LIVE_RESPONSE && res.settings_changed);
         assert(gp100_patch_cpu_budget_usb_audio() == 30u);

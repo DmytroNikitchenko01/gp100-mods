@@ -106,7 +106,7 @@ def dump(transport, names, pedal: str = "", progress=lambda text, fraction: None
     try:
         read_chunk(transport, REGIONS[0].address)                       # every OpenGP100 that has the command reads flash
     except TimeoutError as error:
-        raise ValueError("The pedal did not answer the memory read. Update the pedal's firmware (Update pedal tab).") from error
+        raise ValueError("The pedal did not answer the memory read. Update the pedal's firmware (Firmware → Update pedal).") from error
     total = sum(r.size for r in regions)
     done_before = 0
     files, meta = {}, []

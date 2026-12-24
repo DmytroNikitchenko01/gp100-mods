@@ -228,7 +228,7 @@ class _System:
 
 _port_lock = threading.Lock()
 _holder = None                     # the thread that keeps the port over several Midi sessions (hold_port)
-PORT_IN_USE = tr("Another part of this app is still using the pedal (for example the Editor tab). Switch to another tab for a moment, "
+PORT_IN_USE = tr("Another part of this app is still using the pedal (for example the Effects page). Switch to another page for a moment, "
                  "then try again.")
 
 

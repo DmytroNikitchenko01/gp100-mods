@@ -1221,7 +1221,7 @@ class FxPage(QWidget):
 
     def _open_send(self, blob, name, cost, slot=None):
         if self.editor is None or not getattr(self.editor, "connected_ok", False) or self.protocol < FX_PROTOCOL:
-            QMessageBox.information(self, "Send to the pedal", "Connect the pedal first (Editor tab; it needs the newest OpenGP100 firmware).")
+            QMessageBox.information(self, "Send to the pedal", "Connect the pedal first (Effects page; it needs the newest OpenGP100 firmware).")
             return
         if cost > self.limit():
             self._say("This effect needs more DSP than the pedal has: remove a block.", bad=True)

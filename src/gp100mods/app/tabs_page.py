@@ -11,9 +11,10 @@ from urllib.parse import urlencode
 
 from PySide6.QtCore import QObject, QStandardPaths, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QActionGroup, QDesktopServices, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QApplication, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMenu, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QApplication, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMenu, QMessageBox, QProgressBar, QPushButton,
                                QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
+from gp100mods import web_engine
 from gp100mods.i18n import tr
 from gp100mods.music import score, tabs
 from gp100mods.music.theory import note_name
@@ -27,7 +28,6 @@ from .studio import TAB_FILES, read_json, report_entry, write_json
 from .widgets import Card, NoWheelComboBox, NoWheelSlider, app_settings, label
 from .workers import Job
 
-PACKAGE = "PySide6-Addons"
 SIGNS = {score.MISSED: "×", score.WRONG: "×", score.UNSURE: "?"}
 BIGGEST_FILE = 30 * 2 ** 20
 BIGGEST_SOUND = 200 * 2 ** 20
@@ -239,14 +239,23 @@ class SongLibrary(QWidget):
         self.need.set_warn(True)
         self.need.body.addWidget(label(tr("Drawing and playing tabs needs a web engine. It is a separate part because of its size: about 170 MB to download.")))
         row = QHBoxLayout()
-        self.install_btn = button(tr("Download and install"), self._install, primary=True)
+        there = web_engine.packaged() and web_engine.installed()           # downloaded, but it did not start
+        self.install_btn = button(tr("Try again") if there else tr("Download tab support"), self._retry if there else self._install, primary=True)
         row.addWidget(self.install_btn)
-        self.install_text = label("", role="small")
+        self.cancel_btn = button(tr("Cancel"), self._cancel)
+        self.cancel_btn.hide()
+        row.addWidget(self.cancel_btn)
+        self.install_text = label(tab_view.PROBLEM, role="small")
         row.addWidget(self.install_text, 1)
         self.need.body.addLayout(row)
-        if getattr(sys, "frozen", False):                           # a packaged app has no pip
-            self.install_btn.hide()
-            self.install_text.setText(tr("The packaged app does not include it yet. Run the app from its source code to use tabs (see the README)."))
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(8)
+        self.bar.hide()
+        self.need.body.addWidget(self.bar)
+        self.job = None
+        QApplication.instance().aboutToQuit.connect(self._cancel)          # the app must not wait for the download
         self.need.setVisible(not tab_view.available())
         v.addWidget(self.need)
         self.inside = QWidget()
@@ -301,20 +310,41 @@ class SongLibrary(QWidget):
             self.refresh()
 
     def _install(self):
-        import PySide6
-
-        def run(_progress):
+        def with_pip(_progress):
             import subprocess
-            done = subprocess.run([sys.executable, "-m", "pip", "install", f"{PACKAGE}=={PySide6.__version__}"], capture_output=True, text=True)
+            done = subprocess.run([sys.executable, "-m", "pip", "install", f"{web_engine.PACKAGE}=={web_engine.qt_version()}"],
+                                  capture_output=True, text=True)
             if done.returncode:
                 raise RuntimeError((done.stderr.strip().splitlines() or ["pip"])[-1])
 
-        self.install_btn.setEnabled(False)
+        packaged = web_engine.packaged()
+        self.install_btn.hide()
+        self.cancel_btn.setVisible(packaged)
+        self.bar.setRange(0, 1000 if packaged else 0)                      # pip does not tell how far it is
+        self.bar.setValue(0)
+        self.bar.show()
         self.install_text.setText(tr("Downloading. This takes a few minutes…"))
-        job = Job(0, run, self)
-        job.signals.done.connect(lambda *_: self.install_text.setText(tr("Installed. Close the app and open it again.")))
-        job.signals.failed.connect(lambda _i, text: (self.install_btn.setEnabled(True), self.install_text.setText(tr("It did not work: {reason}", reason=text))))
-        job.start()
+        self.job = Job(0, web_engine.install if packaged else with_pip, self)
+        self.job.signals.progress.connect(lambda _i, text, part: (self.install_text.setText(text), self.bar.setValue(int(part * 1000))))
+        self.job.signals.done.connect(lambda *_: self._ended(tr("Installed. Close the app and open it again."), again=False))
+        self.job.signals.failed.connect(lambda _i, text: self._ended(tr("It did not work: {reason}", reason=text)))
+        self.job.start()
+
+    def _retry(self):
+        web_engine.started()
+        self._ended(tr("Close the app and open it again."), again=False)
+
+    def _cancel(self):
+        if self.job is not None:
+            self.job.cancel()
+            self._ended(tr("Cancelled."))
+
+    def _ended(self, text, again=True):
+        self.job = None
+        self.bar.hide()
+        self.cancel_btn.hide()
+        self.install_btn.setVisible(again)
+        self.install_text.setText(text)
 
 
 class SongRow(QFrame):

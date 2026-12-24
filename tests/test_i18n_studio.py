@@ -8,8 +8,8 @@ from gp100mods import i18n
 from gp100mods.music import exercises, fretboard, theory
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "gp100mods"
-PAGES = ("main", "studio", "session", "pedal_link", "learn_widgets", "neck", "fretboard_page", "theory_page", "practice_page", "progress_page",
-         "pedal_page", "app_settings_page", "tabs_page", "tab_view", "volume", "song_parts", "spectrum_card", "whats_new")
+PAGES = ("main", "studio", "session", "learn_widgets", "neck", "fretboard_page", "theory_page", "practice_page", "progress_page",
+         "pedal_page", "app_settings_page", "tabs_page", "tab_view", "../web_engine", "memory_page", "volume", "song_parts", "spectrum_card", "whats_new")
 
 
 def used() -> dict:

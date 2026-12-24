@@ -1,5 +1,5 @@
-"""Settings > Pedal memory: save a copy of the pedal's memory (pedal/memory_dump.py) to a .zip. Read only. Runs on the Editor's
-connection (EditorPage.dump_memory), so it works from any tab while the Settings window keeps the Editor connected."""
+"""Save a copy of the pedal's memory (pedal/memory_dump.py) to a .zip: a part of the Pedal settings page. Read only. Runs on the Editor's
+connection (EditorPage.dump_memory)."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -7,15 +7,18 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
+from gp100mods.i18n import tr
 from gp100mods.pedal import memory_dump
 
 from .widgets import app_settings
 
-CHOICES = (("Flash only", "8 MB: firmware, sounds, presets, settings, user effects.", memory_dump.FLASH_ONLY),
-           ("Flash and RAM", "Also the working memory (40 MB in all). Slower.", memory_dump.EVERYTHING))
+CHOICES = ((tr("Flash only"), tr("8 MB: firmware, sounds, presets, settings, user effects."), memory_dump.FLASH_ONLY),
+           (tr("Flash and RAM"), tr("Also the working memory (40 MB in all). Slower."), memory_dump.EVERYTHING))
 
 
 class MemoryPage(QWidget):
+    READING = tr("Reading… The pedal keeps playing. Keep it connected and stay on this page.")
+
     def __init__(self, editor):
         super().__init__()
         self.editor = editor
@@ -41,11 +44,11 @@ class MemoryPage(QWidget):
             v.addWidget(d)
             body.addWidget(card)
         row = QHBoxLayout()
-        self.save_btn = QPushButton("Save memory dump\u2026")
+        self.save_btn = QPushButton(tr("Save memory dump…"))
         self.save_btn.setProperty("primary", True)
         self.save_btn.clicked.connect(self.save)
         row.addWidget(self.save_btn)
-        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn = QPushButton(tr("Cancel"))
         self.cancel_btn.clicked.connect(self.cancel)
         self.cancel_btn.hide()
         row.addWidget(self.cancel_btn)
@@ -57,7 +60,7 @@ class MemoryPage(QWidget):
         self.bar.setFixedHeight(8)
         self.bar.hide()
         body.addWidget(self.bar)
-        self.note = QLabel("The file is a .zip with one .bin per memory area.")
+        self.note = QLabel(tr("The file is a .zip with one .bin per memory area."))
         self.note.setProperty("role", "small")
         self.note.setWordWrap(True)
         body.addWidget(self.note)
@@ -83,7 +86,7 @@ class MemoryPage(QWidget):
     def save(self):
         s = app_settings()
         start = Path(s.value("memory_dump_dir", str(Path.home()), type=str)) / f"OpenGP100-memory-{datetime.now():%Y-%m-%d}.zip"
-        p, _ = QFileDialog.getSaveFileName(self, "Save memory dump", str(start), "Memory dump (*.zip)")
+        p, _ = QFileDialog.getSaveFileName(self, tr("Save memory dump"), str(start), tr("Memory dump (*.zip)"))
         if not p:
             return
         s.setValue("memory_dump_dir", str(Path(p).parent))
@@ -91,7 +94,7 @@ class MemoryPage(QWidget):
         self.running = True
         self.bar.setValue(0)
         self.bar.show()
-        self.note.setText("Reading\u2026 The pedal keeps playing; keep it connected.")
+        self.note.setText(self.READING)
         self._buttons()
         self.editor.dump_memory(self.names())
 
@@ -99,10 +102,10 @@ class MemoryPage(QWidget):
         if self.running:
             self.editor.cancel_dump()
 
-    def _progress(self, text, fraction):
+    def _progress(self, _text, fraction):
         if self.running:
             self.bar.setValue(int(fraction * 1000))
-            self.note.setText(f"{text}\u2026 The pedal keeps playing; keep it connected.")
+            self.note.setText(f"{self.READING} {fraction:.0%}")
 
     def _finished(self, data: bytes, error: str):
         if not self.running:
@@ -114,10 +117,10 @@ class MemoryPage(QWidget):
                 self.path.write_bytes(data)
             except OSError as e:
                 self.bar.hide()
-                self.note.setText(f"Could not save the file: {e}")
+                self.note.setText(tr("Could not save the file: {error}", error=e))
                 return
             self.bar.setValue(1000)
-            self.note.setText(f"Saved {self.path.name}")
+            self.note.setText(tr("Saved {name}", name=self.path.name))
         else:
             self.bar.hide()
-            self.note.setText(error or "Cancelled.")
+            self.note.setText(error or tr("Cancelled."))

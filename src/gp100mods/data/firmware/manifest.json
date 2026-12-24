@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.5.5",
+      "id": "opengp100-0.6.0",
       "label": "OpenGP100",
-      "version": "0.5.5",
-      "file": "opengp100-0.5.5.sec0",
-      "sha256": "b95384f70a41482562ae3d8eef0ca872bc0145b994013985a8f9e651715c1751",
-      "notes": "Effect builder: 16 slots for effects you make in the app. Up to 32 effects in a preset. Hold EDIT for the chain menu. Easier Save, Looper and Global menus. Lower CPU use, and the Pitch effect stays in tune.",
+      "version": "0.6.0",
+      "file": "opengp100-0.6.0.sec0",
+      "sha256": "f281e85f8f7db0e73f93c95334787dd8bef3c1959f60416500f41a94c1767394",
+      "notes": "198 presets. Effects named after real gear, or classic names. Less CPU and aliasing, no clicks when switching effects. Separate headphone settings, new tuner, screen themes. Less USB audio delay.",
       "features": [],
       "fills": [
         {

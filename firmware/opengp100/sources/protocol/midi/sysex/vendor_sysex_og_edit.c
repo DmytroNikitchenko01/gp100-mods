@@ -537,7 +537,8 @@ gp100_og_edit_result_t gp100_og_edit_handle(
             if (gp100_patch_limits_valid(limits)) {
                 memcpy(out + 7, limits, GP100_SETTINGS_DSP_BYTES);
             }
-            return reply(address, out, 7u + GP100_SETTINGS_DSP_BYTES, response, capacity, length)
+            out[7u + GP100_SETTINGS_DSP_BYTES] = gp100_effect_names_classic() ? 1u : 0u;   /* the app shows the same names */
+            return reply(address, out, 8u + GP100_SETTINGS_DSP_BYTES, response, capacity, length)
                 ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
         }
         if (address == GP100_OG_EDIT_STATUS && raw_length == 0u) {

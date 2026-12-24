@@ -101,6 +101,7 @@ class Catalog:
         self._by_index, self._by_id = {}, {}
         self._group_names = {}           # (family, index) -> the groups it is in, squeezed: "amp"
         self.cab_names = {}              # user cab slot (1-20) -> name stored on the pedal; see label()
+        self.classic = False             # the pedal shows the names until 0.5.5: so does label()
         for f in data["families"]:
             first_user = None
             for a in f["algorithms"]:
@@ -154,7 +155,16 @@ class Catalog:
         """What to show for an effect: a user cab slot shows the name of the impulse response stored in it."""
         if effect.family == 4 and effect.name.startswith("User "):
             return self.cab_names.get(int(effect.name[5:])) or effect.name
-        return effect.name
+        return effect.old_name if self.classic and effect.old_name else effect.name
+
+    def short_label(self, effect) -> str:
+        """Up to five characters, like the card in the pedal's chain."""
+        if not (self.classic and effect.old_name):
+            return effect.short
+        name = effect.old_name
+        if len(name) > 5 and (name[-1].isdigit() or name[-2].isdigit()):
+            return name[:3] + name[-2:]
+        return name[:5]
 
     def about(self, effect) -> str:
         """One or two sentences: what the effect is modelled on, and its name until 0.5.5."""
@@ -163,7 +173,9 @@ class Catalog:
             text.append(tr("Modelled on: {gear}, as far as Valeton's description tells.", gear=effect.gear))
         elif effect.gear:
             text.append(tr("Modelled on: {gear}.", gear=effect.gear))
-        if effect.old_name:
+        if effect.old_name and self.classic:
+            text.append(tr("Its other name: {name}.", name=effect.name))
+        elif effect.old_name:
             own = (effect.family, effect.index) in {(e.family, e.index) for e in self.og_effects()}
             text.append(tr("Its old name: {name}.", name=effect.old_name) if own else tr("Valeton calls it: {name}.", name=effect.old_name))
         return " ".join(text)
@@ -195,6 +207,8 @@ class Catalog:
         place = {title: i for i, title in enumerate(self.CHAIN_ORDER)}
         shelves = [(titles.get(name, name), [self._by_index[m] for m in members if m in self._by_index])
                    for name, members in self.groups if name != "User"]
+        if self.classic:                                      # the pedal sorts its list by the names it shows
+            shelves = [(title, sorted(effects, key=lambda e: self.label(e).lower())) for title, effects in shelves]
         return sorted(shelves, key=lambda shelf: place.get(shelf[0], len(place))) + [(self.USER_FX, self.user_fx_effects())]
 
     def by_id(self, family: int, algorithm_id: int) -> Effect | None:

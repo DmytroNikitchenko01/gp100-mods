@@ -105,7 +105,13 @@ def window(tmp_path, monkeypatch):
     w.close()
 
 
-def test_sidebar_settings_connects_from_another_tab_and_saves_a_flash_dump(window, tmp_path, monkeypatch):
+def _pedal_settings(w):
+    from gp100mods.app.main import PEDAL_PAGE
+    w.show_page(PEDAL_PAGE)
+    return w.made[PEDAL_PAGE]
+
+
+def test_the_pedal_settings_page_connects_and_saves_a_flash_dump(window, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QFileDialog
     qapp, w, fake = window
     fake._memory_setup()
@@ -113,20 +119,17 @@ def test_sidebar_settings_connects_from_another_tab_and_saves_a_flash_dump(windo
     out = tmp_path / "dump.zip"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(out), ""))
     assert not w.editor_page.connected_ok
-    w.editor_page.gear.click()
-    dlg = w.editor_page._settings
-    assert dlg is not None and dlg.isVisible()
-    assert _wait(qapp, lambda: w.editor_page.connected_ok)           # the window asked for the pedal
-    assert dlg.settings_ok and dlg.picker.isEnabled() and dlg.memory.save_btn.isEnabled()
-    dlg.pages.setCurrentRow(2)
-    dlg.memory.save_btn.click()
-    assert _wait(qapp, lambda: not dlg.memory.running, 30000)
-    assert dlg.memory.note.text() == "Saved dump.zip"
+    page = _pedal_settings(w)
+    assert _wait(qapp, lambda: w.editor_page.connected_ok)           # the page asked for the pedal
+    assert page.usb.picker.isEnabled() and page.memory.save_btn.isEnabled()
+    page.memory.save_btn.click()
+    assert _wait(qapp, lambda: not page.memory.running, 30000)
+    assert page.memory.note.text() == "Saved dump.zip"
     files = M.open_dump(out)
     assert files["flash"] == bytes(fake.memory[0x60000000])
     assert files["dump.json"]["pedal"] == "OpenGP100 (editing protocol 9)"
-    dlg.reject()
-    assert _wait(qapp, lambda: not w.editor_page.connected_ok)       # closed on another tab: the port is given back
+    w.show_page(0)
+    assert _wait(qapp, lambda: not w.editor_page.connected_ok)       # another tab: the port is given back
 
 
 def test_cancel_and_close_while_dumping(window, tmp_path, monkeypatch):
@@ -144,22 +147,21 @@ def test_cancel_and_close_while_dumping(window, tmp_path, monkeypatch):
                 go_on.wait(20)
         return real(address, cls, payload, reply)
     fake.raw_exchange = stops_midway
-    w.editor_page.gear.click()
-    dlg = w.editor_page._settings
+    page = _pedal_settings(w)
     assert _wait(qapp, lambda: w.editor_page.connected_ok)
-    dlg.memory.choices[1][0].setChecked(True)                         # Flash and RAM: long enough to cancel
-    dlg.memory.save_btn.click()
-    assert _wait(qapp, lambda: dlg.memory.bar.value() > 0)
-    dlg.memory.cancel_btn.click()
+    page.memory.choices[1][0].setChecked(True)                         # Flash and RAM: long enough to cancel
+    page.memory.save_btn.click()
+    assert _wait(qapp, lambda: page.memory.bar.value() > 0)
+    page.memory.cancel_btn.click()
     go_on.set()
-    assert _wait(qapp, lambda: not dlg.memory.running, 30000)
-    assert dlg.memory.note.text() == "Cancelled." and not out.exists()
+    assert _wait(qapp, lambda: not page.memory.running, 30000)
+    assert page.memory.note.text() == "Cancelled." and not out.exists()
     assert not w.editor_page.dumping
     reads.clear()
     go_on.clear()
-    dlg.memory.save_btn.click()                                       # again, and close the window meanwhile
-    assert _wait(qapp, lambda: dlg.memory.bar.value() > 0)
-    dlg.reject()
+    page.memory.save_btn.click()                                       # again, and leave the page meanwhile
+    assert _wait(qapp, lambda: page.memory.bar.value() > 0)
+    w.show_page(0)
     go_on.set()
     assert _wait(qapp, lambda: not w.editor_page.dumping, 30000)
     assert not out.exists()
@@ -169,8 +171,7 @@ def test_dump_error_shows_on_the_page_not_in_the_editor(window, tmp_path, monkey
     from PySide6.QtWidgets import QFileDialog
     qapp, w, fake = window
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(tmp_path / "d.zip"), ""))
-    w.editor_page.gear.click()
-    dlg = w.editor_page._settings
+    page = _pedal_settings(w)
     assert _wait(qapp, lambda: w.editor_page.connected_ok)
     real = fake.raw_exchange
 
@@ -178,22 +179,20 @@ def test_dump_error_shows_on_the_page_not_in_the_editor(window, tmp_path, monkey
         r = real(address, cls, payload, reply)
         return r[:1] + b"\x00" * 8 + r[9:] if address == M.MEMORY_READ else r
     fake.raw_exchange = liar
-    dlg.memory.save_btn.click()
-    assert _wait(qapp, lambda: not dlg.memory.running, 30000)
-    assert "another address" in dlg.memory.note.text()
+    page.memory.save_btn.click()
+    assert _wait(qapp, lambda: not page.memory.running, 30000)
+    assert "another address" in page.memory.note.text()
     assert "another address" not in w.editor_page.message.text()
-    dlg.reject()
+    w.show_page(0)
 
 
-def test_settings_on_a_fresh_install_replace_the_first_run_card(window):
+def test_the_page_on_a_fresh_install_replaces_the_first_run_card(window):
     from gp100mods.app.widgets import app_settings
     qapp, w, fake = window
     app_settings().remove("editor/usb_mode_asked")                    # a fresh install
-    w.editor_page.gear.click()
-    dlg = w.editor_page._settings
-    assert _wait(qapp, lambda: w.editor_page.connected_ok and dlg.settings_ok)
-    assert not hasattr(w.editor_page, "_first_run")                    # no card on top of the Settings window
-    dlg.picker.buttons["auto"].setChecked(True)
-    dlg.accept()
+    page = _pedal_settings(w)
+    assert _wait(qapp, lambda: w.editor_page.connected_ok and page.usb.picker.isEnabled())
+    assert not hasattr(w.editor_page, "_first_run")                    # no card on top of the page
+    page.usb.picker.buttons["auto"].click()
     assert _wait(qapp, lambda: fake.saved_limits is not None and fake.saved_limits[2] is False)
     assert app_settings().value("editor/usb_mode_asked", False, type=bool)

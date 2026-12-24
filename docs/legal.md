@@ -16,7 +16,7 @@ The bundled firmware (committed to this repository) stores the last two blank; `
 the result matches a hard-coded hash. Valeton's bootloader and updater are never shipped.
 
 **OpenGP100** is the work of Aleksey Khristolyubov (Reddit: Natural-Mechanic7484) (thank you), included in `firmware/opengp100/sources/` with his written permission
-(see `firmware/opengp100/UPSTREAM.md`; his cabinet/drum WAVs and pattern table are left out). The app's Update pedal tab runs his
+(see `firmware/opengp100/UPSTREAM.md`; his cabinet/drum WAVs and pattern table are left out). The app's Update pedal page runs his
 USB updater (`sources/tools/`), which the packaged app includes.
 
 **Committed:** the current compiled OpenGP100 build, `src/gp100mods/data/firmware/*.sec0` (only one version is kept), so the

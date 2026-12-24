@@ -7,7 +7,7 @@ from fake_og import FakeOg, make_record  # noqa: E402
 from gp100mods.app import dry_guitar  # noqa: E402
 from gp100mods.app.dry_guitar import BORROWED, DryGuitar, pitch_shift  # noqa: E402
 from gp100mods.app.editor_worker import NotReady  # noqa: E402
-from gp100mods.app.pedal_link import PedalLink  # noqa: E402
+from gp100mods.app.editor_worker import EditorWorker  # noqa: E402
 from gp100mods.app.session import Plan, Session  # noqa: E402
 from gp100mods.app.widgets import app_settings  # noqa: E402
 from gp100mods.editor import model, protocol as P  # noqa: E402
@@ -81,12 +81,10 @@ def test_after_a_crash_the_next_connection_gives_the_side_back(studio):         
     fake = pedal()
     fake.settings["usb_left"] = P.DRY
     app_settings().setValue(BORROWED, "usb_left")
-    link, seen = PedalLink(fake.connector), []
-    link.loaded.connect(lambda values, can: seen.append(values))
-    link.open()
-    wait(lambda: seen)
-    link.close()
-    assert seen[0]["usb_left"] == P.EFFECT and not app_settings().contains(BORROWED)
+    worker, seen = EditorWorker(fake.connector), []
+    worker.connected.connect(seen.append)
+    worker.connect_pedal()
+    assert seen[0]["settings"]["usb_left"] == P.EFFECT and not app_settings().contains(BORROWED)
 
 
 def test_a_song_behind_a_pitch_shifter_is_marked_in_the_songs_notes(studio, card):                  # noqa: F811

@@ -28,7 +28,7 @@ it still works on its own; if it is played over USB audio, the pedal switches of
 switches them back on when USB audio stops. The preset itself is never changed. The Editor dims those effects, and the pedal's screen
 shows "USB -1" (and says so for a moment when it happens).
 
-The gear button in the Editor (and a card the first time you connect) lets you choose what the pedal does while your computer plays sound through it:
+The **Pedal settings** page (and a card the first time you connect) lets you choose what the pedal does while your computer plays sound through it:
 **Full power** (default: nothing is switched off and the pedal works as your computer's sound card; a heavy preset can crackle, and then Auto is the fix) or **Auto** (effects that no longer fit switch off while USB audio plays, then come back).
 Use **Advanced** to set the normal limit and the USB audio limit. Full power uses the normal limit for both and keeps the USB limit for Auto.
 Starting with OpenGP100 0.5.1, the pedal remembers the mode and both limits across power cycles, even without the Editor.

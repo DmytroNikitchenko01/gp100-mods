@@ -500,6 +500,88 @@ static const family_descriptor_t families[] = {
      ARRAY_COUNT(reverb_algorithms)}
 };
 
+/* The names until 0.5.5 (Valeton's for Valeton's effects): the app can build a firmware that shows these instead. They have no
+ * short names: the chain then makes its labels from the name, as it did then. */
+static const char *const classic_pre_fx_names[] = {
+    "COMP", "COMP4", "Boost", "14 Boost", "AC Sim", "T-Wah", "A-WAH",
+    "V-Wah", "C-Wah", "OCTA", "Pitch", "P-Bend", "Hammy", "Saturate",
+    "Step Filter", "Ring Mod", [GP100_PRE_FX_LIMITTER] = "Limitter",
+    [GP100_PRE_FX_OCTB] = "OCTB", [GP100_PRE_FX_BALLS] = "Balls",
+    [GP100_PRE_FX_ENVELOPE] = "Envelope",
+    [GP100_PRE_FX_STUDIO_COMP] = "Studio Comp",
+    [GP100_PRE_FX_NAM] = "NAM",
+    [GP100_PRE_FX_C_WAH2] = "C-Wah2"
+};
+static const char *const classic_distortion_names[] = {
+    "Penesas", "Scream OD", "Tube Clipper", "TaiChi OD", "Plustortion",
+    "Chief", "Green OD", "Yellow OD", "Super OD", "Blues OD", "Lazaro",
+    "Red Haze", "Darktale", "Flex OD", "SM Dist", "La Charger",
+    "Bass Dist", "Boost", "14 Boost", [GP100_DISTORTION_MUFF] = "Muff"
+};
+static const char *const classic_amplifier_names[] = {
+    "Tweedy", "Bellman 59N", "Dark Twin", "L-Star CL", "Foxy 30N",
+    "BogSV CL", "J-120 CL", "Match CL", "Z38 CL", "Knights CL",
+    "Bad-KT CL", "UK 45", "UK 50JP", "UK 800", "Flagman", "Z38 OD",
+    "BogSV OD", "Bellman 59B", "Foxy 30TB", "SUPDual OD", "Match OD",
+    "Solo100 OD", "L-Star OD", "Bad-KT OD", "Mess2C+ 1", "Mess2C+ 2",
+    "Knights OD", "Dizz VH", "Eagle 120", "EV 51", "Solo100 LD",
+    "Mess4 LD", "Mess DualV", "Power LD", "Flagman+", "Juice R100",
+    "Mess DualM", "Bog BlueV", "Bog RedM", "UK 900", "Classic Bass",
+    "Bass Pre", "Mini Bass", "Foxy Bass", "Mess Bass", "AC Pre",
+    NULL, NULL, NULL, NULL, NULL
+};
+static const char *const classic_noise_reduction_names[] = {"Gate 1", "Gate 2"};
+static const char *const classic_cabinet_names[] = {
+    "TWD 2x12", "DarkTW 2x12", "L-Star 2x12", "2Rick 2x12", "J-120 2x12",
+    "UK-GN 2x12", "Free 2x12", "UK-75 4x12", "UK-GN 4x12", "UK-LD 4x12",
+    "UK-DK 4x12", "UK-MD 4x12", "Pogner 4x12", "Dizz 4x12", "Eagle 4x12",
+    "EV51 4x12", "Solo 4x12", "US 4x12", "Mess-D 4x12", "U-ban 4x12",
+    "Juice 4x12", "H-Way 4x12", "BogSV 1x12", "Dark 1x12", "Regular 1x12",
+    "Bad-KT 1x12", "Foxy 1x12", "Studio 1x12", "SUP 1x6", "TWD 1x8",
+    "TWD-P 1x10", "Bellman 4x10", "MessBass 2x10", "Max 4x10", "Ameg 4x10",
+    "Ameg 8x10", "D", "OM", "Jumbo", "GA",
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+};
+static const char *const classic_equalizer_names[] = {"EQ 1", "EQ 2", "Mess EQ"};
+static const char *const classic_modulation_names[] = {
+    "A-Chorus", "G-Chorus", "B-Chorus", "Detune", "Flanger", "Vibrato",
+    "Phaser", "Vibe", "Opto Trem", "Sine Trem", "Triangle Trem", "Bias Trem",
+    "Rotary",
+    "User FX 1", "User FX 2", "User FX 3", "User FX 4", "User FX 5", "User FX 6", "User FX 7", "User FX 8",
+    "User FX 9", "User FX 10", "User FX 11", "User FX 12", "User FX 13", "User FX 14", "User FX 15", "User FX 16"
+};
+static const char *const classic_delay_names[] = {
+    "Sweet", "P-Echo", "M-Echo", "T-Echo", "999 Echo", "Rev Echo",
+    "Slapbk", "Vin-Rack", "Swp Echo", "Ping Pong", "M-Echo2", "Dual Echo", "Psyche"
+};
+static const char *const classic_reverb_names[] = {
+    "Room", "Hall", "Church", "Plate", "Spring", "N-Star", "Deep Sea",
+    "Mod Verb", "Clear Sky", "Shimmer"
+};
+
+typedef struct { const char *const *names; size_t count; } classic_names_t;
+static const classic_names_t classic_families[] = {
+    {classic_pre_fx_names, ARRAY_COUNT(classic_pre_fx_names)},
+    {classic_distortion_names, ARRAY_COUNT(classic_distortion_names)},
+    {classic_amplifier_names, ARRAY_COUNT(classic_amplifier_names)},
+    {classic_noise_reduction_names, ARRAY_COUNT(classic_noise_reduction_names)},
+    {classic_cabinet_names, ARRAY_COUNT(classic_cabinet_names)},
+    {classic_equalizer_names, ARRAY_COUNT(classic_equalizer_names)},
+    {classic_modulation_names, ARRAY_COUNT(classic_modulation_names)},
+    {classic_delay_names, ARRAY_COUNT(classic_delay_names)},
+    {classic_reverb_names, ARRAY_COUNT(classic_reverb_names)},
+};
+static bool s_classic_names;
+
+void gp100_effect_names_set_classic(bool classic) { s_classic_names = classic; }
+bool gp100_effect_names_classic(void) { return s_classic_names; }
+
+static const char *classic_name(gp100_effect_family_t family, size_t index)
+{
+    return s_classic_names && index < classic_families[family].count ? classic_families[family].names[index] : NULL;
+}
+
 static const family_descriptor_t *family_descriptor(
     gp100_effect_family_t family)
 {
@@ -569,7 +651,8 @@ const char *gp100_effect_algorithm_name(
     if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &slot)) {
         return gp100_fx_slot_display_name(slot);
     }
-    return descriptor->algorithm_names[algorithm_index].name;
+    const char *classic = classic_name(family, algorithm_index);
+    return classic != NULL ? classic : descriptor->algorithm_names[algorithm_index].name;
 }
 
 const char *gp100_effect_algorithm_short_name(
@@ -583,6 +666,9 @@ const char *gp100_effect_algorithm_short_name(
     }
     if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, NULL)) {
         return NULL; /* the card shows the stored effect's own name */
+    }
+    if (classic_name(family, algorithm_index) != NULL) {
+        return NULL;
     }
     return descriptor->algorithm_names[algorithm_index].short_name;
 }

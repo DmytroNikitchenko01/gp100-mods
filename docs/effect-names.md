@@ -2,6 +2,7 @@
 
 Valeton gave its effects made-up names and says in its manuals what they are modelled on. The pedal and the app use the
 real names. Only the names changed: the sound, the knobs and your presets are the same, and the app's search still finds the old names.
+If you prefer the old names, choose **Effect names: Classic** on **Firmware > Build**.
 
 * **Old name:** Valeton's name, or for the [new effects](new-effects.md) the one until 0.5.5.
 * **Modelled on:** as Valeton's manuals for the

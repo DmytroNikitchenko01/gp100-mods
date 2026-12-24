@@ -1,7 +1,7 @@
 [
  {
-  "version": "0.5.6",
-  "date": "",
+  "version": "0.6.0",
+  "date": "2026-12-24",
   "app": [
    {
     "en": "198 presets: the list, Save as, backups and preset files know the new slots P100 to P198",
@@ -90,6 +90,18 @@
    {
     "en": "This window: what is new in every version",
     "ru": "Это окно: что нового в каждой версии"
+   },
+   {
+    "en": "Effect names: real gear or the classic ones, chosen on Firmware → Build",
+    "ru": "Названия эффектов: как у приборов или прежние, выбор на странице «Прошивка → Сборка»"
+   },
+   {
+    "en": "Tab support is downloaded from the Tabs page when you want it",
+    "ru": "Поддержка табулатур скачивается на странице «Табы», когда она нужна"
+   },
+   {
+    "en": "Pedal settings are on a page of their own",
+    "ru": "Настройки педали вынесены на отдельную страницу"
    }
   ],
   "firmware": [
@@ -130,8 +142,8 @@
     "ru": "Больше мощности для эффектов при работе звука по USB"
    },
    {
-    "en": "Effects have the names of the gear they are modelled on",
-    "ru": "Эффекты называются как железо, с которого они сделаны"
+    "en": "Effects have the names of the gear they are modelled on, or keep the classic names",
+    "ru": "Эффекты названы по приборам, которые они моделируют, или сохраняют прежние названия"
    },
    {
     "en": "A new tuner with 12 tunings, screen themes",

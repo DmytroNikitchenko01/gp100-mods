@@ -137,6 +137,8 @@ class Client:
         self._hello = {"protocol": version, "max_blocks": blocks, "chunk_bytes": chunk, "chunks": chunks, "record_bytes": size}
         if version >= SAVED_LIMITS_PROTOCOL and len(r) >= 9 and r[6]:
             self._hello["saved_limits"] = (r[6], r[7], bool(r[8]))
+        if len(r) >= 10:                               # which effect names the pedal shows (a choice made when it was built)
+            self._hello["classic_names"] = bool(r[9])
         return self._hello
 
     def status(self) -> dict:
