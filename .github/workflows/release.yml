@@ -92,7 +92,7 @@ jobs:
             **Updating from 0.5.5:** install the new firmware, your presets and own effects stay. P101 to P198 are new and use the
             space of Valeton's factory presets. A backup made with 0.6 cannot be read by 0.5.5.
 
-            **macOS:** there is no download. You can build the app from source (see the README); it is untested, and reports
+            **macOS:** there is no download. You can build the app from source (see docs/developers.md); it is untested, and reports
             and fixes are welcome.
 
             **Tested with:** official firmware V2.1 as the base and GP-100 app 1.5.0, on Windows and WSL (Linux). On one pedal

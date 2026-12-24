@@ -23,7 +23,9 @@ from conftest import themed_app                                        # noqa: E
 from fake_og import FakeOg, make_record                                # noqa: E402
 from gp100mods.app import main                                         # noqa: E402
 from gp100mods.app.editor_page import EditorPage                       # noqa: E402
+from gp100mods import fxbuilder as fx                                   # noqa: E402
 from gp100mods.editor import model                                     # noqa: E402
+from gp100mods.fxbuilder.graph import Graph                             # noqa: E402
 
 NAMES = ("Blues Lead", "Glass Clean", "Edge Break", "Big Fuzz", "Slap Twang", "Blue Hour", "Wide Chorus", "Solo Boost",
          "Dotted 8th", "Shimmer Pad", "Funk Wah", "Tight Metal", "Warm Jazz", "Surf Spring", "Octave Riff", "Ambient")      # at most 12 characters
@@ -97,7 +99,13 @@ def run(out: Path):
     editor._fill_presets()
     editor._select(1)
     picture("editor", main.EDITOR_PAGE, 4)
-    picture("scales", main.THEORY_PAGE)
+    window.show_page(main.FX_PAGE)
+    wait(seconds=2)
+    builder = window.made[main.FX_PAGE]
+    builder.load_graph(Graph.load(fx.recipes_dir() / "ducking_verb.ogfx"))
+    wait(seconds=1)
+    builder.view.fit()
+    picture("effect-builder", main.FX_PAGE)
     file = Path(HOME.name) / "Evening Etude.musicxml"
     song(file)
     window.show_page(main.TABS_PAGE)
