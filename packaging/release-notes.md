@@ -6,13 +6,16 @@ One project in two repositories: [JonSnow1337/gp100-mods](https://github.com/Jon
 
 ## New in 0.18.0
 
-* **Build your own effects.** In the **Effect builder** (Effects → add an effect → *Make your own effect…*) you wire blocks into an effect, hear it on a riff and send it to one of 16 slots on the
-  pedal, where it is an effect like any other. 28 examples to start from. By JonSnow1337; in Russian too since this version.
+* **Build your own effects.** In the **Effect builder** (Effects → add an effect → *Make your own effect…*) you wire blocks into an effect, hear it on
+  a riff and send it to one of 16 slots on the pedal, where it is an effect like any other. 28 examples to start from. By JonSnow1337; in Russian too
+  since this version.
 * **Effect names:** real gear, or the classic ones, chosen when the firmware is built.
 * **Tabs in the packaged app:** their support is downloaded from the Tabs page when you want it.
 * **Room for new effects:** the firmware lies compressed in the pedal, and effects share their code. 323 KB are free for code instead of 36.
 * **The pedal's screen** shows values with a decimal point: Rate in Hz, the Ratio of Studio Comp and values of your own effects were blank.
-* The effects of 0.17.0 sound exactly the same.
+* **The left bar** folds up smoothly (Ctrl+B) and tells the names of its icons at once; its sound block has real buttons, and the pedal's volume is
+  called Master or Phones as on the pedal's screen.
+* The effects of 0.17.0 sound exactly the same. For the new firmware's part install it with **Update pedal**.
 
 ## New in 0.17.0
 
@@ -138,9 +141,9 @@ Give the app Valeton's V2.1 file, choose your options on the **OpenGP100** tab, 
 **Update pedal** tab. Back up your presets there first. The pedal's screen stays dark for about a minute during an install: don't unplug it.
 Read [docs/recovery.md](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/recovery.md) before flashing.
 
-**Tested:** installed on one pedal and played for an afternoon with the app from source on Ubuntu 24.04: amps, drives, reverbs, delays, gates,
-compressors, Riff, Equal loudness, bends and vibrato, the metronome, MASTER. The load of every effect was measured on the pedal. The Windows and Linux
-packages pass the automatic tests but were not used with a pedal.
+**Tested:** installed on one pedal with the app from source on Linux. Load and output of all 130 built-in effects were measured on the pedal, and all
+28 example effects were sent to it and played by a script. The sound itself is the one of 0.17.0, which was played for an afternoon. The Windows and
+Linux packages pass the automatic tests but were not used with a pedal.
 **Not tested:** this version on Windows with a pedal, macOS (no download; build it from source, see the README), other pedals.
 
 **Disclaimer:** unofficial, not affiliated with Valeton, provided as is without warranty. Flashing can leave the pedal unusable, and a
