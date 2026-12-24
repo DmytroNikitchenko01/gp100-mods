@@ -64,8 +64,21 @@ there.
   effects of the player's own, or a longer looper.
 * **How:** `gp100_effect_processor_state_size_for()` in `audio/effects/effect_processor.c` returns the size of the union for every delay: give each
   algorithm its own (Slapback: 13,230 samples). `gp100_patch_state_bytes()` follows by itself; `state_bytes` of `opengp100_catalog.json` and `_fits()` in
-  `src/gp100mods/presets.py` are by family. It frees SDRAM only, not the flash for code, which is what is short.
+  `src/gp100mods/presets.py` are by family. It frees SDRAM, of which 0.6 MB is left beside the pool.
 * **Proof:** emubench bit-identical, `test_patch_chain.c`, `memreport.py`.
+
+### T58 Turning a time knob in a user effect without clicks ❓ 🎧 S
+* **Why:** a delay time turned by 6 % makes a step of 0.31 beside a tone of 0.5 (DIFFUSE: 1.07), which is heard as a click.
+* **How:** let the read position of DELAY and DIFFUSE glide in `audio/effects/builder/fx_builder.c`, as the built-in delays do. It changes how stored
+  effects sound while a knob turns, so the author and the human decide.
+* **Proof:** the step between two samples while a knob turns, in `tests/test_audition.py`; the 28 examples bit-identical while nothing turns.
+
+### T59 Cleaner distortion and level in user effects ❓ 🎧 M
+* **Why:** the SHAPER block has no oversampling: at 30 dB of drive false tones lie 22 to 24 dB below a 1.3 kHz tone. The example `comp` with Level at
+  the end gives +24 dB, `fold_fuzz` is 10 dB louder than the dry guitar.
+* **How:** the mean of the curve over each step, as in the amps of 0.17.0 (cheaper than oversampling); a smaller Level range in the two examples. Both
+  change the sound of effects somebody may have stored. The cost in `fx_builder.c` and `compile.py` must stay the same number.
+* **Proof:** false tones by render, `profile.py` for the cost, the pedal's peak.
 
 ### T54 The app offers the short delay while other music plays ❓ S
 * **Why:** listening through the computer takes 9 ms, but 20 when a music player was already playing on the same headphones. A small settings file
@@ -170,11 +183,6 @@ there.
   volume is in `sources/protocol/midi/sysex/vendor_sysex_performance.c`), "drums at the preset's tempo" off and on from the app, tap tempo as a button, expression pedal calibration, order of
   the presets (T27), language, factory reset. New commands go into `vendor_sysex_og_edit.c` like `SET_SETTING` ❓.
 * **Proof:** a C host test per command, `tests/fake_og.py`, then on the pedal: change it here, see it there.
-
-### T46 Tabs in the packaged app ❓ S
-* **Why:** the ready-made download cannot show tabs, because the web engine (about 170 MB) is not in it.
-* **How:** a second artifact in `.github/workflows/release.yml` with `PySide6-Addons` installed (PyInstaller collects QtWebEngine by its own hook), or a
-  download into the app's data folder. `tab_view.available()` decides at the start.
 
 ### T47 Practice on macOS ❓ M
 * **Why:** listening to the guitar, the metronome, marking, the pedal on the computer and the frequency display work on Linux and Windows only.

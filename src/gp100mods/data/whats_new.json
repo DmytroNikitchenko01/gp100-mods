@@ -1,7 +1,7 @@
 [
  {
   "version": "0.18.0",
-  "date": "",
+  "date": "2026-12-24",
   "app": [
    {
     "en": "Effect builder: wire blocks into an effect of your own, hear it on a riff and send it to the pedal. Now in Russian too",
@@ -24,6 +24,10 @@
    {
     "en": "16 slots for effects of your own. They stay when you update the firmware",
     "ru": "16 слотов для своих эффектов. При обновлении прошивки они сохраняются"
+   },
+   {
+    "en": "The firmware takes 40 % less room in the pedal, so there is space for many new effects. Every effect that was there sounds the same",
+    "ru": "Прошивка занимает в педали на 40 % меньше места, и хватит на много новых эффектов. Все прежние эффекты звучат так же"
    },
    {
     "en": "Holding EDIT opens the menu of the chain at once; tempo knobs speed up when you turn them fast; GLOBAL also closes its menu",
