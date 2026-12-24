@@ -99,6 +99,7 @@ typedef struct gp100_fxb_block_info {
     uint16_t fixed_mask;   /* bit n: parameter n is a count; a pedal knob may not drive it */
     uint8_t points;        /* the block can carry a drawn curve */
     struct { float min, max, def; } param[GP100_FXB_BLOCK_PARAMS];
+    uint16_t choice_mask;  /* bit n: parameter n picks from a list (off/on, a shape): whole numbers only */
 } gp100_fxb_block_info_t;
 extern const gp100_fxb_block_info_t GP100_FXB_BLOCK_INFO[GP100_FXB_TYPE_COUNT];
 

@@ -18,6 +18,7 @@ typedef struct gp100_parameter_rule {
     float minimum;
     float maximum;
     float default_value;
+    float step;           /* one click of the knob; 0 = from the range (gp100_edit_parameter_delta) */
 } gp100_parameter_rule_t;
 
 typedef struct gp100_effect_catalog {

@@ -286,8 +286,8 @@ static gp100_edit_result_t move_chain_effect(
 float gp100_edit_parameter_delta(const gp100_parameter_rule_t *rule,
                              uint8_t acceleration)
 {
-    float step = rule->minimum > 0.0f && rule->minimum < 1.0f
-        ? 0.1f : 1.0f;
+    float step = rule->step > 0.0f ? rule->step
+        : rule->minimum > 0.0f && rule->minimum < 1.0f ? 0.1f : 1.0f;
     unsigned step_count = (unsigned)((rule->maximum - rule->minimum) / step);
     unsigned scale_shift = step_count >= 1001u ? 6u
                          : step_count >= 81u ? 1u : 0u;
@@ -386,7 +386,7 @@ gp100_edit_result_t gp100_edit_controller_adjust(
 
             {
                 gp100_parameter_rule_t rule = {
-                    0u, slot->minimum, slot->maximum, 0.0f
+                    0u, slot->minimum, slot->maximum, 0.0f, slot->step
                 };
                 delta = gp100_edit_parameter_delta(&rule, acceleration);
             }
@@ -589,6 +589,7 @@ bool gp100_edit_screen_fill_parameter(
     slot->raw_value = stored[storage_slot];
     slot->minimum = rule.minimum;
     slot->maximum = rule.maximum;
+    slot->step = rule.step;
     slot->parameter_index = parameter_index;
     slot->present = true;
     return true;

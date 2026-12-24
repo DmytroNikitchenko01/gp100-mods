@@ -2,6 +2,7 @@
 
 #include "audio/effects/effect_catalog.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -9,6 +10,26 @@ static gp100_fx_slot_reader_t s_reader;
 static uint32_t s_generation;
 static gp100_fx_slot_info_t s_info[GP100_FX_SLOT_COUNT];
 static const gp100_fx_slot_info_t s_empty;
+
+/* One click of each knob, from its range. A knob that directly drives a list (off/on, a shape) keeps whole steps. The app's
+ * Editor has the same rule (editor/model.py, knob_step). */
+static void knob_steps(const gp100_fxb_recipe_t *recipe, float *step)
+{
+    for (unsigned k = 0u; k < recipe->control_count; ++k) {
+        const gp100_fxb_control_t *control = &recipe->control[k];
+        const float span = control->max - control->min;
+        const bool whole = floorf(control->min) == control->min && floorf(control->max) == control->max;
+
+        step[k] = span <= 2.0f ? 0.01f : span <= 20.0f && !whole ? 0.1f : 1.0f;
+        for (unsigned m = 0u; m < recipe->map_count; ++m) {
+            const gp100_fxb_map_t *map = &recipe->map[m];
+            if (map->control == k && map->curve == GP100_FXB_DIRECT &&
+                (GP100_FXB_BLOCK_INFO[recipe->block[map->block].type].choice_mask >> map->param & 1u) != 0u) {
+                step[k] = 1.0f;
+            }
+        }
+    }
+}
 
 static void refresh(void)
 {
@@ -42,6 +63,7 @@ static void refresh(void)
             memcpy(info->name, recipe.name, sizeof(info->name));
             memcpy(info->short_name, recipe.short_name, sizeof(info->short_name));
             memcpy(info->control, recipe.control, sizeof(info->control));
+            knob_steps(&recipe, info->step);
         } else {
             info->state = status == GP100_FXB_ERR_NEWER || status == GP100_FXB_ERR_FORMAT ? GP100_FX_SLOT_NEEDS_NEWER
                                                                                             : GP100_FX_SLOT_BAD;
@@ -126,6 +148,13 @@ bool gp100_fx_slot_parameter_range(unsigned slot, size_t index, float *minimum, 
     return true;
 }
 
+float gp100_fx_slot_parameter_step(unsigned slot, size_t index)
+{
+    const gp100_fx_slot_info_t *info = gp100_fx_slot_info(slot);
+
+    return info->state == GP100_FX_SLOT_OK && index < info->control_count ? info->step[index] : 1.0f;
+}
+
 int gp100_fx_slot_format_value(unsigned slot, size_t index, float value, char *output, size_t output_size)
 {
     static const char *const units[] = {"", "Hz", "ms", "%", "dB", "x"};
@@ -133,12 +162,15 @@ int gp100_fx_slot_format_value(unsigned slot, size_t index, float value, char *o
     char text[24];
     const bool ok = info->state == GP100_FX_SLOT_OK && index < info->control_count;
     const gp100_fxb_control_t *control = ok ? &info->control[index] : NULL;
+    const float step = gp100_fx_slot_parameter_step(slot, index);
     const float span = ok ? control->max - control->min : 99.0f;
 
     if (index >= gp100_fx_slot_parameter_count(slot) || (output == NULL && output_size != 0u)) return -1;
     if (!ok) {
         (void)snprintf(text, sizeof(text), "-");
-    } else if (span <= 20.0f) {
+    } else if (step < 0.05f) {
+        (void)snprintf(text, sizeof(text), "%.2f%s", (double)value, units[control->unit]);
+    } else if (span <= 20.0f && !(step == 1.0f && span <= 2.0f)) {
         (void)snprintf(text, sizeof(text), "%.1f%s", (double)value, units[control->unit]);
     } else {
         (void)snprintf(text, sizeof(text), "%ld%s", (long)(value < 0.0f ? value - 0.5f : value + 0.5f), units[control->unit]);

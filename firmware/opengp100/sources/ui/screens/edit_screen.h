@@ -39,6 +39,7 @@ typedef struct gp100_edit_parameter_slot {
     float raw_value;
     float minimum;
     float maximum;
+    float step;
     size_t parameter_index;
     bool present;
 } gp100_edit_parameter_slot_t;

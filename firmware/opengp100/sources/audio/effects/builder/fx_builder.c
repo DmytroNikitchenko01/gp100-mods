@@ -1173,9 +1173,13 @@ static void run_tank(gp100_fxb_tank_state_t *t, const float *param, const float 
     const float size_step = (size_target - t->size) / (float)frames;
     const float decay = param[1];
     const float damp = 1.0f - 0.95f * param[2];
-    const float hp = param[3] > 0.0f ? clampf(FXB_TWO_PI * param[3] / FXB_SAMPLE_RATE, 0.0f, 0.5f) : 0.0f;
+    /* With shimmer on, at least 5 Hz: without a low cut DC and rumble pile up through the shifter until the line clamp. */
+    const float lowcut = param[5] > 0.0f ? fmaxf(param[3], 5.0f) : param[3];
+    const float hp = lowcut > 0.0f ? clampf(FXB_TWO_PI * lowcut / FXB_SAMPLE_RATE, 0.0f, 0.5f) : 0.0f;
     const float mod_frames = param[4] * 0.001f * FXB_SAMPLE_RATE;
-    const float shimmer = param[5] * 0.35f;
+    /* Near unison the shimmer is not shifted away from itself, only added feedback: keep the loop gain below 1. It adds
+     * at most sqrt(2) x shimmer to the decay. */
+    const float shimmer = fabsf(param[6]) < 1.0f ? fminf(param[5] * 0.35f, 0.7f * (1.0f - decay)) : param[5] * 0.35f;
     const float ratio = powf(2.0f, param[6] / 12.0f);
     const float phase_step = (1.0f - ratio) / 2048.0f;                    /* the pitch shifter reads a 2048-sample window */
     const float level_step = (param[7] - t->level) / (float)frames;

@@ -36,6 +36,7 @@ typedef struct gp100_fx_slot_info {
     char name[GP100_FXB_NAME_MAX + 1u];
     char short_name[GP100_FXB_SHORT_MAX + 1u];
     gp100_fxb_control_t control[GP100_FXB_MAX_CONTROLS];
+    float step[GP100_FXB_MAX_CONTROLS];   /* one click of each knob */
 } gp100_fx_slot_info_t;
 
 /* Returns the slot's flash (GP100_FX_SLOT_BYTES long) or NULL. */
@@ -58,6 +59,8 @@ const char *gp100_fx_slot_parameter_name(unsigned slot, size_t index);
 /* min/max/default of knob `index` in its own unit. */
 bool gp100_fx_slot_parameter_range(unsigned slot, size_t index, float *minimum, float *maximum, float *def);
 /* "4.0Hz", "50", ... like the other effects. Returns the text length, or -1. */
+/* One click of a knob: 1, or finer for a small range (0..1: 0.01). */
+float gp100_fx_slot_parameter_step(unsigned slot, size_t index);
 int gp100_fx_slot_format_value(unsigned slot, size_t index, float value, char *output, size_t output_size);
 
 /* Algorithm helpers: modulation index <-> slot. */

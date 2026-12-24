@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
+from gp100mods.fxbuilder.compile import block_by_name
 from gp100mods.i18n import tr
 
 USER_FX_FIRST, USER_FX_COUNT, MODULATION_FAMILY = 13, 16, 6     # user effects (effect builder): Modulation algorithms 13..28
@@ -47,6 +48,7 @@ class Param:
     sync_slot: int | None = None     # a Sync switch in this slot turns the parameter into the note values below
     sync_choices: tuple = ()
     sync_default: float = 0.0
+    fixed_step: float = 0.0          # user effect knobs: knob_step()
 
     def synced(self) -> "Param":
         """This parameter while its Sync switch is on: a list of note values."""
@@ -55,12 +57,14 @@ class Param:
 
     @property
     def step(self) -> float:
+        if self.fixed_step:
+            return self.fixed_step
         whole = float(self.min).is_integer() and float(self.max).is_integer()
         return 1.0 if whole or (self.max - self.min) >= 20 else 0.1
 
     @property
     def decimals(self) -> int:
-        return 0 if self.step >= 1 else 1
+        return 0 if self.step >= 1 else 1 if self.step >= 0.1 else 2
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,19 @@ class Effect:
     gear: str = ""       # the device it is modelled on, in full
     described: bool = False     # that device is not named in Valeton's manual, only described
     old_name: str = ""   # what it was called until 0.5.5: Valeton's name for Valeton's effects
+
+
+def knob_step(recipe: dict, index: int) -> float:
+    """One click of a user effect's knob, as on the pedal (fx_slots.c, knob_steps)."""
+    c = recipe["controls"][index]
+    for m in recipe.get("maps", ()):
+        if m["control"] == index and m["curve"] == "direct":
+            block = block_by_name(recipe["blocks"][m["block"]]["type"])
+            if any(p["name"] == m["param"] and p["unit"][:1].isdigit() for p in block["params"]):
+                return 1.0          # the knob picks from a list (off/on, a shape)
+    span = c["max"] - c["min"]
+    whole = float(c["min"]).is_integer() and float(c["max"]).is_integer()
+    return 0.01 if span <= 2 else 0.1 if span <= 20 and not whole else 1.0
 
 
 def _param(p: dict) -> Param:
@@ -134,7 +151,8 @@ class Catalog:
             elif "controls" not in rec:
                 params, name = (Param(0, 0, "-", 0, 99, 0),), rec.get("name") or "(bad FX)"
             else:
-                params = tuple(Param(k, k, c["name"], c["min"], c["max"], c["default"]) for k, c in enumerate(rec["controls"]))
+                params = tuple(Param(k, k, c["name"], c["min"], c["max"], c["default"], fixed_step=knob_step(rec, k))
+                               for k, c in enumerate(rec["controls"]))
                 name = rec["name"]
             cost = old.cost
             if rec is not None and "controls" in rec:

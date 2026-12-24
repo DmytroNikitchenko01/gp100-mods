@@ -6,6 +6,7 @@
 #include "storage/fx_slot_store.h"
 #include "storage/patch_chain.h"
 #include "storage/preset_record.h"
+#include "ui/screens/edit_screen.h"
 #include "ui/screens/effect_picker.h"
 
 #include <assert.h>
@@ -72,6 +73,30 @@ static void test_reset_plans_keep_slots(void)
     }
 }
 
+/* A knob with a range of 0..0.9 was only on or off: its click was a whole 1. */
+static void test_small_range_knob(void)
+{
+    static uint8_t blob[GP100_FXB_MAX_BLOB];
+    const size_t n = GP100_FXB_BLOB_HARM_TREM_SIZE;
+    const float range[3] = {0.0f, 0.9f, 0.45f};
+    gp100_parameter_rule_t rule;
+    float stored[GP100_PARAMETERS_PER_FAMILY] = {0};
+    char text[24];
+    size_t at = 0u;
+
+    memcpy(blob, GP100_FXB_BLOB_HARM_TREM, n);
+    while (at + 5u < n && memcmp(blob + at, "Depth", 5u) != 0) ++at;
+    assert(at + 18u < n);
+    memcpy(blob + at + 6u, range, sizeof(range));    /* after the name and the unit byte: min, max, default */
+    reseal(blob, n);
+    put(0u, blob, n);
+    assert(gp100_fx_slot_info(0u)->state == GP100_FX_SLOT_OK);
+    assert(gp100_effect_parameter_rule(GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX, 1u, stored, &rule));
+    assert(rule.maximum == 0.9f && rule.step == 0.01f);
+    assert(gp100_edit_parameter_delta(&rule, 1u) == 0.01f);
+    assert(gp100_fx_slot_format_value(0u, 1u, 0.45f, text, sizeof(text)) > 0 && strncmp(text, "0.45", 4u) == 0);
+}
+
 int main(void)
 {
     test_reset_plans_keep_slots();
@@ -89,6 +114,9 @@ int main(void)
     assert(gp100_fx_slot_info(99u)->state == GP100_FX_SLOT_EMPTY);
     memset(flash, 0xff, sizeof(flash));
     gp100_fx_slots_set_reader(reader);
+    test_small_range_knob();
+    memset(flash, 0xff, sizeof(flash));
+    gp100_fx_slots_changed();
     assert(picker_user_count(NULL) == 0u);
     assert(strcmp(gp100_effect_algorithm_name(GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX), "(empty)") == 0);
     assert(gp100_effect_parameter_count(GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX) == 1u);

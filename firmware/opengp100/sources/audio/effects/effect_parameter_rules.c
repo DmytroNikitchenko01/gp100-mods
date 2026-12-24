@@ -434,9 +434,11 @@ bool gp100_effect_parameter_rule(
             family, algorithm_index, parameter_index, &storage_slot)) {
         return false;
     }
+    rule->step = 0.0f;   /* only a user effect's knob brings its own */
 
     if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &user_slot)) {
         rule->storage_slot = storage_slot;
+        rule->step = gp100_fx_slot_parameter_step(user_slot, parameter_index);
         return gp100_fx_slot_parameter_range(user_slot, parameter_index, &rule->minimum, &rule->maximum,
                                              &rule->default_value);
     }

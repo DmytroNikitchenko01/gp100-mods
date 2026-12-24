@@ -34,14 +34,15 @@ def block_table() -> str:
         names = [p["name"] for p in b["params"]]
         cost_per = b.get("cost_per")
         fixed = sum(1 << i for i, p in enumerate(b["params"]) if p.get("fixed"))
-        out.append("    [%d] = {%d, %d, %d, {%d, %d}, {%d, %d}, {%d, %d}, {%d, %d}, %d, %d, %d, %d, 0x%x, %d, {%s}},  /* %s */" % (
+        choice = sum(1 << i for i, p in enumerate(b["params"]) if p["unit"][:1].isdigit())   # "0 off, 1 on"
+        out.append("    [%d] = {%d, %d, %d, {%d, %d}, {%d, %d}, {%d, %d}, {%d, %d}, %d, %d, %d, %d, 0x%x, %d, {%s}, 0x%x},  /* %s */" % (
             b["type"], b["type"], b["version"], b["cost"],
             kind(b["in"][0]), kind(b["in"][1]),
             int(bool(b["in"][0] and b["in"][0].get("required"))), int(bool(b["in"][1] and b["in"][1].get("required"))),
             kind(b["out"][0]), kind(b["out"][1]),
             int(bool(b["out"][0] and b["out"][0].get("required"))), int(bool(b["out"][1] and b["out"][1].get("required"))),
             len(b["params"]), rings.get(b.get("ring"), 0),
-            names.index(cost_per["param"]) if cost_per else 255, cost_per["tenths"] if cost_per else 0, fixed, int(bool(b.get("points"))), params, b["name"]))
+            names.index(cost_per["param"]) if cost_per else 255, cost_per["tenths"] if cost_per else 0, fixed, int(bool(b.get("points"))), params, choice, b["name"]))
     out.append("};\n")
     return "\n".join(out)
 

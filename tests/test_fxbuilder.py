@@ -441,3 +441,29 @@ def test_graph_keeps_the_drawing_through_undo_save_and_reopen(tmp_path):
     assert g.node(nid)["points"] == GALLOP
     with pytest.raises(GraphError, match="no curve"):
         g.set_points(next(n["id"] for n in g.nodes if n["type"] == "filter"), GALLOP)
+
+
+def test_knob_steps_follow_the_range():
+    """A 0..0.9 knob must not be on/off only; a knob on an off/on parameter must stay off/on."""
+    from gp100mods.editor.model import knob_step
+    doc = fx.load_ogfx(fx.recipes_dir() / "long_trail.ogfx")
+    assert knob_step(doc, 3) == 1.0                     # Freeze 0..1
+    assert knob_step(doc, 0) == 1.0                     # Decay 0..99
+    for lo, hi, step in ((0, 0.9, 0.01), (0, 1, 0.01), (0.5, 12, 0.1), (-12, 12, 1.0), (1, 4, 1.0)):
+        doc["controls"][0].update(min=lo, max=hi, default=lo)
+        assert knob_step(doc, 0) == step, (lo, hi)
+
+
+@pytest.mark.parametrize("pitch", [12, 0])
+def test_tank_shimmer_fades_even_without_a_low_cut(pitch):
+    """It ran away: DC and rumble piled up with lowcut 0, and at pitch 0 the shimmer was plain extra feedback."""
+    np = pytest.importorskip("numpy")
+    from gp100mods.fxbuilder import audition
+    if not audition.available():
+        pytest.skip("no audition engine here")
+    doc = {"format": 1, "name": "t", "short": "t", "group": "reverb", "controls": [], "maps": [], "blocks": [
+        {"type": "tank", "in": [0, None], "out": [0], "params": {"size": 2, "decay": 0.993, "lowcut": 0, "shimmer": 1, "pitch": pitch}}]}
+    burst = np.zeros(44100 * 90, dtype=np.float32)
+    burst[:8820] = np.random.default_rng(1).uniform(-0.3, 0.3, 8820)
+    y = audition.render(doc, burst)
+    assert np.abs(y[-44100:]).max() < 0.01 * np.abs(y[:44100]).max()
