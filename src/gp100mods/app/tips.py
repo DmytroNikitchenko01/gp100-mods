@@ -65,7 +65,10 @@ class Tips(QObject):
         if w is None or w is self.under:
             return
         self.under = w
-        self.watch(w.window())
+        try:
+            self.watch(w.window())
+        except RuntimeError:                                  # it was deleted meanwhile: look again when the mouse moves
+            self.under = None
 
     def watch(self, window: QWidget):
         for w in window.findChildren(QWidget):                # a second time does no harm

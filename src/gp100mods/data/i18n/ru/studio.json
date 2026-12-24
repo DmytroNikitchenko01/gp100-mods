@@ -600,7 +600,7 @@
  "Saved {name}": "Сохранено: {name}",
  "Could not save the file: {error}": "Не удалось сохранить файл: {error}",
  "Show it in the menu on the left": "Показывать в меню слева",
- "Effects of your own, wired from blocks: for those who like to tinker. Without the entry it opens from “Make your own effect…” in the window that adds an effect.": "Свои эффекты, собранные из блоков: для тех, кто любит поковыряться. Без пункта в меню он открывается по ссылке «Собрать свой эффект…» в окне добавления эффекта.",
+ "Effects of your own, wired from blocks. It also opens from “Make your own effect…” in the window that adds an effect.": "Свои эффекты, собранные из блоков. Открывается и по ссылке «Собрать свой эффект…» в окне добавления эффекта.",
  "SOUND": "ЗВУК",
  "Master": "Мастер",
  "Phones": "Наушники",

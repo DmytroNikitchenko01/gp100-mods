@@ -44,8 +44,8 @@
     "ru": "«Запоминать игру»: последние 5 минут игры можно сохранить в звуковой файл уже после того, как сыграли (Linux, Windows)"
    },
    {
-    "en": "The Effect builder is in Russian too, and opens from the window that adds an effect. App settings puts it back into the menu",
-    "ru": "Конструктор эффектов теперь и на русском и открывается из окна добавления эффекта. Вернуть его в меню можно в настройках приложения"
+    "en": "The Effect builder is in Russian too, and also opens from the window that adds an effect",
+    "ru": "Конструктор эффектов теперь и на русском и открывается также из окна добавления эффекта"
    },
    {
     "en": "A narrow sidebar with Ctrl+B that glides open and closed, with the names beside its icons at once; and the window opens as you closed it",

@@ -92,3 +92,18 @@ def test_nothing_listens_to_every_event_of_the_application():
     from pathlib import Path
     source = Path(tips.__file__).read_text()
     assert "app.installEventFilter" not in source and "instance().installEventFilter" not in source
+
+
+def test_a_widget_deleted_under_the_mouse_is_no_error(shown, monkeypatch):
+    """Seen on Windows while a backup ran: the label under the mouse was gone when the tips asked for its window."""
+    from shiboken6 import delete
+    w, t = shown
+    gone = QLabel("Backing up", w)
+    delete(gone)
+    monkeypatch.setattr(QApplication, "widgetAt", lambda *_: gone)
+    t.last = None
+    t.look()
+    monkeypatch.setattr(QApplication, "widgetAt", lambda *_: w.button)
+    t.last = None
+    t.look()                                                  # and it goes on watching
+    assert t.under is w.button
