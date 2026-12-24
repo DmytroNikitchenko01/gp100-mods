@@ -141,6 +141,10 @@ bool gp100_detune_process(gp100_detune_t *detune,
                                size_t frame_count,
                                bool enabled)
 {
+    float wet_end;
+    float dry_end;
+    float wet_delta;
+    float dry_delta;
     size_t frame;
 
     if (detune == NULL || !detune->configured ||
@@ -155,10 +159,14 @@ bool gp100_detune_process(gp100_detune_t *detune,
     }
     detune->target_wet = (float)wet * 0.01f;
     detune->target_dry = (float)dry * 0.01f;
-    detune->current_wet = move_toward(detune->current_wet,
-                                      detune->target_wet);
-    detune->current_dry = move_toward(detune->current_dry,
-                                      detune->target_dry);
+    if (frame_count == 0u) {
+        return true;
+    }
+    /* The levels move in a line through the block, not in a step at its start. */
+    wet_end = move_toward(detune->current_wet, detune->target_wet);
+    dry_end = move_toward(detune->current_dry, detune->target_dry);
+    wet_delta = (wet_end - detune->current_wet) / (float)frame_count;
+    dry_delta = (dry_end - detune->current_dry) / (float)frame_count;
 
     for (frame = 0u; frame < frame_count; ++frame) {
         float input_left;
@@ -169,6 +177,8 @@ bool gp100_detune_process(gp100_detune_t *detune,
         if (!enabled) {
             continue;
         }
+        detune->current_wet += wet_delta;
+        detune->current_dry += dry_delta;
         input_left = interleaved_stereo[frame * 2u];
         input_right = interleaved_stereo[frame * 2u + 1u];
         process_shifted(detune, input_left, input_right,
@@ -180,5 +190,7 @@ bool gp100_detune_process(gp100_detune_t *detune,
             shifted_right * detune->current_wet * 0.7f +
             input_right * detune->current_dry;
     }
+    detune->current_wet = wet_end;
+    detune->current_dry = dry_end;
     return true;
 }

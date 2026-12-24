@@ -88,5 +88,31 @@ int main(void)
             return 91;
         }
     }
+    /* FdBk 99 on the comb's own frequency: loud, not 100 times. Each channel plays its own input. */
+    {
+        float peak = 0.0f;
+        size_t frame;
+
+        if (!gp100_flanger_reset(&flanger, 0u, 0.5f, 99u, 50u, false)) {
+            return 92;
+        }
+        for (frame = 0u; frame < 44100u; ++frame) {
+            float audio[2];
+
+            audio[0] = 0.1f * sinf((float)frame * (0.01f + (float)frame *
+                                                   1.0e-6f));
+            audio[1] = 0.0f;
+            if (!gp100_flanger_process(&flanger, 0u, 0.5f, 99u, 50u, false,
+                                       500u, audio, 1u, true) ||
+                audio[1] != 0.0f) {
+                return 93;
+            }
+            peak = fmaxf(peak, fabsf(audio[0]));
+        }
+        if (!(peak < 1.6f)) {
+            fprintf(stderr, "Flanger peak %g at FdBk 99\n", peak);
+            return 94;
+        }
+    }
     return 0;
 }

@@ -1,5 +1,6 @@
 #include "lstar_od_amplifier.h"
 
+
 #include <math.h>
 #include <string.h>
 
@@ -53,13 +54,6 @@ static const uint16_t bass_curve[100] = {
     2247, 2417, 2536, 2724, 2854, 3060, 3203, 3427, 3663, 3828, 4085, 4264,
     4543, 4738, 5041, 5252, 5580, 5808, 6163, 6535, 6792, 7193, 7470, 7902,
     8200, 8663, 8983, 9481};
-
-static const float decimator_fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 
 static float curve(const uint16_t values[100], uint8_t control)
 {
@@ -147,36 +141,13 @@ static lstar_od_coefficients_t master_presence(float master, float presence)
         2u};
 }
 
-static float shaped(float input, float drive)
-{
-    return copysignf((1.f - expf(-drive * fabsf(input))) * .1f, input);
-}
-
 static float nonlinear_stage(gp100_lstar_od_amplifier_t *amplifier,
                              float input, float envelope)
 {
-    float point[4];
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
     float drive = envelope * 17.f + 5.f;
-    float scale = 1.f / (drive * 3.f + 1.f);
-    float output = 0.f;
-    size_t i;
-    if (scale < .04f)
-        scale = .04f;
-    point[0] = amplifier->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + step * 2.f;
-    point[3] = point[0] + step * 3.f;
-    for (i = 0u; i < 4u; ++i)
-    {
-        point[i] = shaped(point[i], drive) * scale;
-    }
-    const float *const h =
-        gp100_fir40_push_four(&amplifier->fir_history, point);
-    for (i = 0u; i < 40u; ++i)
-        output += h[i] * decimator_fir[i];
-    amplifier->previous_nonlinear_input = input;
-    return output;
+    float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .04f);
+    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
+           .1f * normalization;
 }
 
 static bool valid(uint8_t gain, uint8_t presence, uint8_t master, uint8_t bass,

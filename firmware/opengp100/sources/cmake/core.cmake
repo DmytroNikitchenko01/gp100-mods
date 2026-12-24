@@ -12,6 +12,7 @@ add_library(gp100_core STATIC
     audio/engine/audio_output.c
     audio/effects/dynamics/output_limiter.c
     audio/dsp/audio_pcm.c
+    audio/dsp/clip_stage.c
     audio/engine/audio_route.c
     audio/engine/audio_transition.c
     audio/effects/modulation/b_chorus.c
@@ -97,6 +98,9 @@ add_library(gp100_core STATIC
     audio/effects/amp/ev51_amplifier.c
     audio/effects/amp/solo100_ld_amplifier.c
     audio/effects/amp/mess4_ld_amplifier.c
+    audio/effects/amp/fine_clip_stage.c
+    audio/effects/amp/precise_tone.c
+    audio/effects/amp/smooth_tube.c
     audio/effects/amp/mess_dualv_amplifier.c
     audio/effects/amp/power_ld_amplifier.c
     audio/effects/amp/flagman_plus_amplifier.c

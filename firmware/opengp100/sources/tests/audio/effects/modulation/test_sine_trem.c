@@ -38,8 +38,9 @@ int main(void)
         }
         previous = audio[0];
     }
-    if (!motion_observed || fabsf(audio[0] - audio[1]) > 0.000001f) {
-        fprintf(stderr, "Sine Trem mono-motion test failed\n");
+    /* One gain for both channels, each keeps its own signal. */
+    if (!motion_observed || fabsf(audio[0] * -3.75f - audio[1]) > 0.00001f) {
+        fprintf(stderr, "Sine Trem motion test failed\n");
         return 3;
     }
 

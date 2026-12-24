@@ -2,14 +2,15 @@
 #include "reverb_fdn_internal.h"
 
 static const gp100_reverb_fdn_profile_t spring_profile = {
-    {2048.0f, 2187.0f, 3125.0f, 2401.0f},
+    {2027u, 2239u, 2549u, 2633u},
     0.9f, 0.0f,
     0.0f, 0.0f,
     0.21371379494667053f, 0.21371379494667053f,
     0.31344690918922424f,
     1.0f,
     0.015f, 1.0f,
-    false, true, true, false, false, false, false
+    false, true, true, false, false, false, false,
+    {733u, 829u, 1087u, 907u}, 12.0f, 0.7f, 0.0f
 };
 
 /* The Tone knob's range is 0..100 (V2.1's rule, effect_parameter_rules.c); the shared FDN takes 0..99, so 100

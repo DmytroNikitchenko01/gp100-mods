@@ -46,5 +46,38 @@ int main(void)
                                     audio, 1u, true)) {
         return 4;
     }
+    /* Every repeat is darker than the one before: at 6 kHz it falls faster. */
+    {
+        float level[2][2];
+        size_t tone;
+
+        for (tone = 0u; tone < 2u; ++tone) {
+            const float step = tone == 0u ? 0.0712f : 0.8548f;
+            size_t echo;
+
+            gp100_slapback_reset(&state, 99u, 60.0f, 80u, true);
+            for (echo = 0u; echo < 2u; ++echo) {
+                level[tone][echo] = 0.0f;
+            }
+            for (frame = 0u; frame < 8000u; ++frame) {
+                audio[0] = frame < 1500u ? 0.1f * sinf((float)frame * step)
+                                         : 0.0f;
+                audio[1] = 0.0f;
+                gp100_slapback_process(&state, 99u, 60.0f, 80u, true,
+                                       audio, 1u, true);
+                for (echo = 0u; echo < 2u; ++echo) {
+                    const size_t start = 2646u * (echo + 1u);
+
+                    if (frame > start + 500u && frame < start + 1300u) {
+                        level[tone][echo] =
+                            fmaxf(level[tone][echo], fabsf(audio[0]));
+                    }
+                }
+            }
+        }
+        if (!(level[1][1] / level[1][0] < 0.7f * level[0][1] / level[0][0])) {
+            return 5;
+        }
+    }
     return 0;
 }

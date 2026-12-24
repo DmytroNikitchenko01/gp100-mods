@@ -3,7 +3,6 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <string.h>
 
 static int close_enough(float actual, float expected, float tolerance)
 {
@@ -64,23 +63,35 @@ static int test_boost_mapping_and_impulse(void)
 static int test_boost_bypass_and_live_update(void)
 {
     gp100_boost_t booster;
-    gp100_boost_t saved;
     float audio[2] = {0.25f, -0.5f};
+    size_t i;
 
     if (!gp100_boost_reset(&booster, 0u, false)) {
         return 1;
     }
-    saved = booster;
+    /* off: the audio stays, and a Gain moved now is in place when it comes on */
     if (!gp100_boost_process(
             &booster, 99u, true, audio, 1u, false) ||
-        memcmp(&booster, &saved, sizeof(booster)) != 0 ||
         audio[0] != 0.25f || audio[1] != -0.5f ||
-        !gp100_boost_process(
-            &booster, 99u, true, audio, 1u, true) ||
         booster.gain != 99u || !booster.bright ||
-        !close_enough(booster.drive, 0.1166815f, 0.0000001f) ||
-        audio[0] != audio[1]) {
+        !close_enough(booster.drive, 0.1166815f, 0.0000001f)) {
         return 2;
+    }
+    /* on: a new Gain glides, and arrives */
+    if (!gp100_boost_process(
+            &booster, 0u, true, audio, 1u, true) ||
+        booster.drive <= 0.1166815f || booster.drive >= 0.5f ||
+        audio[0] != audio[1]) {
+        return 3;
+    }
+    for (i = 0u; i < 1000u; ++i) {
+        if (!gp100_boost_process(
+                &booster, 0u, true, audio, 1u, true)) {
+            return 4;
+        }
+    }
+    if (booster.drive != booster.drive_target) {
+        return 5;
     }
     return 0;
 }

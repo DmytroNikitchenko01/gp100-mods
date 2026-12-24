@@ -12,13 +12,6 @@ typedef struct bellman59b_coefficients
     size_t order;
 } bellman59b_coefficients_t;
 
-static const float reconstruction_fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
-
 static float quantized_power(uint8_t raw, float offset, float divisor,
                              float exponent)
 {
@@ -145,14 +138,21 @@ static bellman59b_coefficients_t tone_coefficients(float bass, float middle,
         3u};
 }
 
+/* presence_curve(50), the default */
+#define PRESENCE_CENTRE .3514f
+
 static float presence_scale(float presence)
 {
-    return powf(10.0f, presence * 22.7f / 40.0f);
+    return powf(10.0f, (presence - PRESENCE_CENTRE) * 22.7f / 40.0f);
 }
 
 static bellman59b_coefficients_t presence_coefficients(float scale)
 {
-    const float angle = 2.66116405f;
+    /* 8,678 Hz, as in the Normal channel (bellman59n_amplifier.c). The stock
+     * code has 18,678 Hz here, where the knob could not be heard. The default
+     * leaves the sound as it was; below it the knob darkens, above it
+     * brightens. */
+    const float angle = 1.23640549f;
     float q = sinf(angle) / 1.2f;
     float shared = -2.0f * cosf(angle);
     return (bellman59b_coefficients_t){
@@ -166,33 +166,8 @@ static float nonlinear_stage(gp100_bellman59b_amplifier_t *amplifier,
 {
     float drive = envelope * 2.0f + 1.4f;
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), .1f);
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float point[4];
-    float output = 0.0f;
-    const float *h =
-        &amplifier->fir_history.data[amplifier->fir_history.position];
-    size_t i;
-    point[0] = amplifier->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + step * 2.0f;
-    point[3] = point[0] + step * 3.f;
-    /* The sum runs before this sample's values are stored: it reads the
-     * previous newest four twice and not the oldest four, as the shifted
-     * history did. */
-    for (i = 0u; i < 4u; ++i)
-        output += h[i] * reconstruction_fir[i];
-    for (; i < 40u; ++i)
-        output += h[i - 4u] * reconstruction_fir[i];
-    for (i = 0u; i < 4u; ++i)
-    {
-        float sample = point[i];
-        point[i] =
-            copysignf(.15f * (1.0f - expf(-drive * fabsf(sample))), sample) *
-            normalization;
-    }
-    gp100_fir40_push_four(&amplifier->fir_history, point);
-    amplifier->previous_nonlinear_input = input;
-    return output;
+    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
+           .15f * normalization;
 }
 
 static bool controls_valid(uint8_t volume, uint8_t presence, uint8_t output,
@@ -213,8 +188,9 @@ bool gp100_bellman59b_amplifier_reset(
     memset(amplifier, 0, sizeof(*amplifier));
     amplifier->volume = amplifier->volume_target = volume_curve(volume);
     amplifier->presence = presence_curve(presence);
+    amplifier->presence_scale = presence_scale(amplifier->presence);
     amplifier->output = amplifier->output_target = (float)output * .01f;
-    amplifier->bass = bass_curve(bass);
+    amplifier->bass = amplifier->bass_target = bass_curve(bass);
     amplifier->middle = amplifier->middle_target = (float)middle * .01f;
     amplifier->treble = amplifier->treble_target = (float)treble * .01f;
     amplifier->configured = true;
@@ -233,9 +209,7 @@ bool gp100_bellman59b_amplifier_process(
         {{8.51430607f, 3.82515931f, .0000794f, 0.f},
          {1.f, .382216811f, .0000703f, 0.f},
          2u}};
-    float requested_presence;
-    float requested_bass;
-    float requested_presence_scale;
+    float presence_target;
     static const bellman59b_coefficients_t envelope = {
         {GP100_ENVELOPE_10_MS_B0, 0.f, 0.f},
         {1.f, GP100_ENVELOPE_10_MS_A1, GP100_ENVELOPE_10_MS_A2},
@@ -250,22 +224,23 @@ bool gp100_bellman59b_amplifier_process(
     amplifier->output_target = (float)output * .01f;
     amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = (float)treble * .01f;
-    requested_presence = presence_curve(presence);
-    requested_bass = bass_curve(bass);
-    /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
-    requested_presence_scale = presence_scale(requested_presence);
+    amplifier->bass_target = bass_curve(bass);
+    amplifier->presence = presence_curve(presence);
+    /* The powf of PRESENCE runs once per block, the glide on its result. */
+    presence_target = presence_scale(amplifier->presence);
     for (frame = 0u; frame < frames; ++frame)
     {
         float signal;
         float level;
         amplifier->volume = glide(amplifier->volume, amplifier->volume_target);
         amplifier->output = glide(amplifier->output, amplifier->output_target);
+        amplifier->presence_scale =
+            glide(amplifier->presence_scale, presence_target);
+        amplifier->bass = glide(amplifier->bass, amplifier->bass_target);
         amplifier->middle = glide(amplifier->middle, amplifier->middle_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
             continue;
-        amplifier->presence = requested_presence;
-        amplifier->bass = requested_bass;
         signal = audio[frame * 2u] * 1.1f;
         {
             /* The table is read through a pointer GCC cannot see through: with
@@ -286,7 +261,8 @@ bool gp100_bellman59b_amplifier_process(
         level = filter(&amplifier->envelope_filter, envelope, fabsf(signal));
         signal = nonlinear_stage(amplifier, signal, level);
         signal = filter(&amplifier->presence_filter,
-                        presence_coefficients(requested_presence_scale), signal);
+                        presence_coefficients(amplifier->presence_scale),
+                        signal);
         signal *= 61.376f * amplifier->output;
         audio[frame * 2u] = signal;
         audio[frame * 2u + 1u] = signal;

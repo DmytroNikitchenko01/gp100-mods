@@ -32,6 +32,27 @@ void gp100_audio_mix_output(
     }
 }
 
+/* The gains below move one step per block. A step at the block's start is a jump that a pedal swell turns into a
+ * 689 Hz buzz, so a moving gain goes there in a straight line and reaches the new value on the last frame. */
+static __attribute__((noinline)) void apply_gain(float *interleaved_stereo, size_t frame_count,
+                                                 float before, float after)
+{
+    size_t frame;
+
+    if (before == after) {
+        for (frame = 0u; frame < frame_count * 2u; ++frame) {
+            interleaved_stereo[frame] *= after;
+        }
+        return;
+    }
+    const float step = (after - before) / (float)frame_count;
+    for (frame = 0u; frame < frame_count; ++frame) {
+        const float gain = before + step * (float)(frame + 1u);
+        interleaved_stereo[frame * 2u] *= gain;
+        interleaved_stereo[frame * 2u + 1u] *= gain;
+    }
+}
+
 void gp100_audio_output_level_reset(
     gp100_audio_output_level_t *level)
 {
@@ -59,8 +80,7 @@ bool gp100_audio_output_level_apply(
     size_t frame_count)
 {
     float target;
-    float scale;
-    size_t sample;
+    float before;
 
     if (level == NULL ||
         (frame_count != 0u && interleaved_stereo == NULL) ||
@@ -73,6 +93,7 @@ bool gp100_audio_output_level_apply(
         return false;
     }
     target = (float)level->target_percent;
+    before = level->current_percent / (float)GP100_AUDIO_OUTPUT_MAX_PERCENT;
     if (level->current_percent != target) {
         if (level->current_percent <= target) {
             level->current_percent += 1.0f;
@@ -80,11 +101,8 @@ bool gp100_audio_output_level_apply(
             level->current_percent -= 1.0f;
         }
     }
-    scale = level->current_percent /
-            (float)GP100_AUDIO_OUTPUT_MAX_PERCENT;
-    for (sample = 0u; sample < frame_count * 2u; ++sample) {
-        interleaved_stereo[sample] *= scale;
-    }
+    apply_gain(interleaved_stereo, frame_count, before,
+               level->current_percent / (float)GP100_AUDIO_OUTPUT_MAX_PERCENT);
     return true;
 }
 
@@ -122,14 +140,13 @@ static bool apply_integer_gain(gp100_audio_volume_pedal_t *level,
                                size_t frame_count,
                                float divisor)
 {
+    const unsigned before = level != NULL ? level->current_gain : 0u;
+
     if (!step_integer_gain(level, interleaved_stereo, frame_count)) {
         return false;
     }
-    const float scale = (float)level->current_gain / divisor;
-    size_t sample;
-    for (sample = 0u; sample < frame_count * 2u; ++sample) {
-        interleaved_stereo[sample] *= scale;
-    }
+    apply_gain(interleaved_stereo, frame_count, (float)before / divisor,
+               (float)level->current_gain / divisor);
     return true;
 }
 
@@ -149,9 +166,12 @@ bool gp100_audio_volume_pedal_apply_pcm(
     float *interleaved_stereo,
     size_t frame_count)
 {
+    const unsigned before = pedal != NULL ? pedal->current_gain : 0u;
+
     if (!step_integer_gain(pedal, interleaved_stereo, frame_count)) {
         return false;
     }
+    const bool moving = pedal->current_gain != before;
     for (size_t sample = 0u; sample < frame_count * 2u; ++sample) {
         const float scaled = interleaved_stereo[sample] * 0x1p23f;
         int32_t pcm;
@@ -164,6 +184,10 @@ bool gp100_audio_volume_pedal_apply_pcm(
         } else {
             pcm = (int32_t)scaled;
         }
+        if (moving) {
+            interleaved_stereo[sample] = (float)pcm * 0x1p-23f;
+            continue; /* finite and in range now; the ramp follows */
+        }
         if (pcm > GP100_PCM_GAIN_SAFE_MAX || pcm < -GP100_PCM_GAIN_SAFE_MAX) {
             /* pcm * 255 would overflow 32 bits: the stock MUL wrapped these hot
              * samples into noise (hard picks into a hot chain). Scale in float. */
@@ -174,6 +198,10 @@ bool gp100_audio_volume_pedal_apply_pcm(
             interleaved_stereo[sample] =
                 (float)((pcm * (int32_t)pedal->current_gain) / 255) * 0x1p-23f;
         }
+    }
+    if (moving) {
+        apply_gain(interleaved_stereo, frame_count, (float)before / 255.0f,
+                   (float)pedal->current_gain / 255.0f);
     }
     return true;
 }
@@ -209,6 +237,12 @@ void gp100_audio_master_fine_reset(gp100_audio_master_fine_t *level)
     }
 }
 
+static float master_fine_scale(uint32_t gain)
+{
+    /* 255/256 = the stock level at MASTER 100, so the loudest setting is unchanged. */
+    return ((float)gain / (float)GP100_AUDIO_MASTER_FINE_MAX) * (255.0f / 256.0f);
+}
+
 bool gp100_audio_master_fine_apply(
     gp100_audio_master_fine_t *level,
     float *interleaved_stereo,
@@ -216,8 +250,7 @@ bool gp100_audio_master_fine_apply(
 {
     uint32_t target;
     uint32_t current;
-    float scale;
-    size_t sample;
+    float before;
 
     if (level == NULL ||
         (frame_count != 0u && interleaved_stereo == NULL) ||
@@ -227,6 +260,7 @@ bool gp100_audio_master_fine_apply(
     }
     target = gp100_audio_master_fine_gain(level->target_percent);
     current = level->current_gain;
+    before = master_fine_scale(current);
     if (current + GP100_AUDIO_MASTER_FINE_STEP <= target) {
         current += GP100_AUDIO_MASTER_FINE_STEP;
     } else if (current >= target + GP100_AUDIO_MASTER_FINE_STEP) {
@@ -235,11 +269,7 @@ bool gp100_audio_master_fine_apply(
         current = target;
     }
     level->current_gain = (uint16_t)current;
-    /* 255/256 = the stock level at MASTER 100, so the loudest setting is unchanged. */
-    scale = ((float)current / (float)GP100_AUDIO_MASTER_FINE_MAX) * (255.0f / 256.0f);
-    for (sample = 0u; sample < frame_count * 2u; ++sample) {
-        interleaved_stereo[sample] *= scale;
-    }
+    apply_gain(interleaved_stereo, frame_count, before, master_fine_scale(current));
     return true;
 }
 

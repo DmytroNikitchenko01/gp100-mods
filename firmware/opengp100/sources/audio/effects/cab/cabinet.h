@@ -33,6 +33,8 @@ typedef struct gp100_cabinet {
     gp100_complex_t
         input_spectra[GP100_CABINET_SPECTRUM_COUNT];
     float level;
+    float output_scale;
+    bool level_set;  /* false after a reset: the next call takes its level at once */
     bool configured;
     bool running;   /* was enabled in the previous block */
 } gp100_cabinet_t;
@@ -42,6 +44,12 @@ bool gp100_cabinet_flash_offset(size_t cabinet_index,
                                      uint32_t *flash_offset);
 
 void gp100_cabinet_reset(gp100_cabinet_t *cabinet);
+
+/* What makes factory cabinet 0..39 as loud as the others; 0 dB for the user's own. */
+float gp100_cabinet_trim_db(size_t cabinet_index);
+
+/* Call it after gp100_cabinet_load_record(), which sets 0 dB. */
+void gp100_cabinet_set_trim(gp100_cabinet_t *cabinet, float trim_db);
 
 /*
  * Decodes the 16-byte name, 16 reserved bytes, and 1,024 signed Q23 taps.
@@ -54,9 +62,10 @@ bool gp100_cabinet_load_record(gp100_cabinet_t *cabinet,
 /*
  * Processes interleaved stereo in place. The left input drives a mono FIR and
  * its result is copied to both channels. frame_count must be a multiple of 64.
- * The level slews toward level_parameter once per call; while it moves, the
+ * The first call after a reset (a preset load) starts at level_parameter; after
+ * that the level slews toward it once per call. While it moves, the
  * output ramps linearly across the call from the previous call's level to the
- * new one. A bypassed call updates level but does not alter audio. The first bypassed
+ * new one. A bypassed call takes the level at once but does not alter audio. The first bypassed
  * call after an enabled one clears the convolution history, so switching on
  * again starts from silence.
  */

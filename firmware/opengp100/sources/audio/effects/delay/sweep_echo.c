@@ -228,8 +228,9 @@ bool gp100_sweep_echo_process(gp100_sweep_echo_t *echo,
                 SWEEP_ECHO_CONTROL_GLIDE;
     feedback_delta = (echo->target_feedback - echo->current_feedback) *
                      SWEEP_ECHO_CONTROL_GLIDE;
-    time_delta = (echo->target_delay_samples - echo->current_delay_samples) *
-                 SWEEP_ECHO_CONTROL_GLIDE;
+    time_delta = gp100_delay_glide(&echo->current_delay_samples,
+                                   echo->target_delay_samples,
+                                   SWEEP_ECHO_CONTROL_GLIDE, frames);
     depth_delta = (echo->target_depth - echo->current_depth) *
                   SWEEP_ECHO_CONTROL_GLIDE;
     sweep_delta = (echo->target_sweep_step - echo->current_sweep_step) *

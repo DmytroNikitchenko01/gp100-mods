@@ -17,7 +17,7 @@ int main(void)
     if (!gp100_juice_r100_amplifier_process(
             &amplifier,99,99,99,99,99,audio,1,false)
         || audio[0] != .000001f || audio[1] != -.5f
-        || amplifier.gain <= gain || amplifier.bass != bass) return 2;
+        || amplifier.gain <= gain || amplifier.bass <= bass) return 2;
     for (i = 0; i < 4096; ++i) {
         audio[0] = sinf(6.2831855f * (float)i / 83.f) * .001f;
         if (!gp100_juice_r100_amplifier_process(

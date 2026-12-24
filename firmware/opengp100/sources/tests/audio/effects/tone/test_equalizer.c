@@ -182,11 +182,11 @@ static int test_mess_eq_factory_curves(void)
     gp100_equalizer_t equalizer;
     const float parameters[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     static const float frequencies[5] = {
-        31.0f, 370.0f, 688.5f, 1605.0f, 6025.0f
+        88.0f, 370.0f, 688.5f, 1605.0f, 6025.0f
     };
     static const float gains[5] = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
     static const float two_q[5] = {
-        0.432f, 1.424f, 1.209f, 0.884f, 1.605f
+        1.424f, 1.424f, 1.209f, 0.884f, 1.605f
     };
     size_t band;
 

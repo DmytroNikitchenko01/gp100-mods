@@ -43,26 +43,15 @@ static float filter(gp100_la_charger_filter_t *state,
     return output;
 }
 
-static float rational_shape(float input)
-{
-    float magnitude = fabsf(input);
-    float square = magnitude * magnitude;
-    float cube = square * magnitude;
-    float output = (cube * 2.084f + square * 5.705f + magnitude * 5.959f) /
-                   (cube + square * 4.923f - magnitude * 2.031f + 9.76f);
-
-    return copysignf(output, input);
-}
+/* The factory's rational curve, within 0.35 dB. */
+static const gp100_smooth_term_t curve[3] = {
+    {-0.5342f, 2.41838f, 0.0f}, {2.3544f, 0.8132726f, 0.0f}, {0.2502f, 0.02051093f, 0.0f}};
 
 static float nonlinear_stage(gp100_la_charger_t *effect, float input)
 {
-    float step = (input - effect->previous_clip_input) * 0.25f;
-    float shaped[4];
-    size_t i;
-    for (i = 0u; i < 4u; ++i)
-        shaped[i] = rational_shape(effect->previous_clip_input +
-                                   step * (float)(i + 1u));
-    effect->previous_clip_input = input;
+    float points[5], shaped[4];
+    gp100_upsample_four(&effect->upsampler, input, points);
+    gp100_smooth_curve_four(&effect->upsampler, points, curve, 3u, shaped);
     return gp100_decimate_four_ring(&effect->oversample_history, shaped);
 }
 

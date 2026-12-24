@@ -7,6 +7,8 @@
 #include <string.h>
 
 #define M_ECHO2_CONTROL_GLIDE 0x1.db8cdap-13f
+/* Peak gain of the loop's low pass at any Tone. */
+#define M_ECHO2_LOOP_PEAK 1.0284f
 #define M_ECHO2_MOD_PHASE_STEP 0x1.757dep-12f
 
 static bool parameters_valid(uint8_t mix,
@@ -172,7 +174,8 @@ bool gp100_m_echo2_reset(gp100_m_echo2_t *echo,
     memset(echo, 0, offsetof(gp100_m_echo2_t, tap_line));
     echo->target_mix = echo->current_mix = (float)mix * 0.01f;
     echo->target_feedback = echo->current_feedback =
-        (float)feedback * 0.01f;
+        gp100_delay_stable_feedback((float)feedback * 0.01f,
+                                    M_ECHO2_LOOP_PEAK);
     /* In Sync the tempo is not known here: the first block sets the time. */
     echo->current_delay_samples = tempo_sync ? 0.0f :
         gp100_effect_delay_samples((uint32_t)time, tempo_sync, 1u);
@@ -210,7 +213,8 @@ bool gp100_m_echo2_process(gp100_m_echo2_t *echo,
         return false;
     }
     echo->target_mix = (float)mix * 0.01f;
-    echo->target_feedback = (float)feedback * 0.01f;
+    echo->target_feedback = gp100_delay_stable_feedback((float)feedback * 0.01f,
+                                    M_ECHO2_LOOP_PEAK);
     echo->target_delay_samples =
         gp100_effect_delay_samples((uint32_t)time, tempo_sync, tempo_period_ms);
     if (echo->tone != (float)tone * 0.01f) {
@@ -228,13 +232,14 @@ bool gp100_m_echo2_process(gp100_m_echo2_t *echo,
                 M_ECHO2_CONTROL_GLIDE;
     feedback_delta = (echo->target_feedback - echo->current_feedback) *
                      M_ECHO2_CONTROL_GLIDE;
-    time_delta = (echo->target_delay_samples - echo->current_delay_samples) *
-                 M_ECHO2_CONTROL_GLIDE;
+    time_delta = gp100_delay_glide(&echo->current_delay_samples,
+                                   echo->target_delay_samples,
+                                   M_ECHO2_CONTROL_GLIDE, frames);
 
     for (frame = 0u; frame < frames; ++frame) {
-        float dry = audio[frame * 2u];
+        const float left = audio[frame * 2u];
+        const float right = audio[frame * 2u + 1u];
         float wet;
-        float output;
 
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
@@ -255,10 +260,11 @@ bool gp100_m_echo2_process(gp100_m_echo2_t *echo,
             continue;
         }
         echo->rings_active = true;
-        wet = process_graph(echo, enabled ? dry * 0.5f : 0.0f);
-        output = mix_sample(dry, wet, echo->current_mix, enabled, trail);
-        audio[frame * 2u] = output;
-        audio[frame * 2u + 1u] = output;
+        wet = process_graph(echo, enabled ? (left + right) * 0.25f : 0.0f);
+        audio[frame * 2u] =
+            mix_sample(left, wet, echo->current_mix, enabled, trail);
+        audio[frame * 2u + 1u] =
+            mix_sample(right, wet, echo->current_mix, enabled, trail);
     }
     return true;
 }

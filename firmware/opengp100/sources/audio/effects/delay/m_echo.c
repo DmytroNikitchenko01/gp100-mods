@@ -9,6 +9,10 @@
 
 #define M_ECHO_CONTROL_GLIDE 0x1.db8cdap-13f
 #define M_ECHO_MOD_RATE 4.27427572e-5f
+/* Peak gain of the loop's low pass and high pass, at 1.1 kHz. */
+#define M_ECHO_LOOP_PEAK 1.0483f
+/* The first echo plays as FdBk 50 always played it; it used to follow FdBk and was silent at 0. */
+#define M_ECHO_WET_GAIN 0.5f
 
 static bool parameters_valid(uint8_t mix, float time, uint8_t feedback,
                              bool sync, uint16_t tempo_ms)
@@ -51,16 +55,16 @@ static float modulation_delay(gp100_m_echo_t *echo,
     return (input + delayed) * 0.5f;
 }
 
-static float main_delay(gp100_m_echo_t *echo, size_t channel,
-                        float input)
+static inline __attribute__((always_inline)) float main_delay(
+    gp100_m_echo_t *echo, size_t channel, float input)
 {
     gp100_m_echo_biquad_t *filter = &echo->delay_filter[channel];
     float delayed;
     float filtered;
-    float feedback;
+    float echoed;
 
     gp100_delay_write(echo->delay_line[channel], GP100_M_ECHO_SAMPLES,
-                           &echo->delay_write[channel], &echo->delay_full[channel], input);
+                           &echo->delay_write[channel], &echo->delay_full[channel], gp100_tape_saturate(input));
     delayed = gp100_delay_read_linear_valid(
         echo->delay_line[channel], GP100_M_ECHO_SAMPLES,
         echo->delay_write[channel], echo->current_delay_samples, echo->delay_full[channel]);
@@ -73,12 +77,12 @@ static float main_delay(gp100_m_echo_t *echo, size_t channel,
     filter->x[0] = delayed;
     filter->y[1] = filter->y[0];
     filter->y[0] = filtered;
-    feedback = filtered * echo->current_feedback * 0x1.fc60dcp-1f +
-               echo->high_pass_x[channel] * -0x1.fc60dcp-1f -
-               echo->high_pass_y[channel] * -0x1.f8c1b8p-1f;
-    echo->high_pass_x[channel] = filtered * echo->current_feedback;
-    echo->high_pass_y[channel] = feedback;
-    return feedback;
+    echoed = filtered * 0x1.fc60dcp-1f +
+             echo->high_pass_x[channel] * -0x1.fc60dcp-1f -
+             echo->high_pass_y[channel] * -0x1.f8c1b8p-1f;
+    echo->high_pass_x[channel] = filtered;
+    echo->high_pass_y[channel] = echoed;
+    return echoed;
 }
 
 static float mix_sample(float dry, float wet, float mix, bool enabled)
@@ -100,7 +104,7 @@ bool gp100_m_echo_reset(gp100_m_echo_t *echo,
     memset(echo, 0, offsetof(gp100_m_echo_t, delay_line));
     echo->target_mix = echo->current_mix = (float)mix * 0.01f;
     echo->target_feedback = echo->current_feedback =
-        (float)feedback * 0.01f;
+        gp100_delay_stable_feedback((float)feedback * 0.01f, M_ECHO_LOOP_PEAK);
     echo->tempo_sync = tempo_sync;
     echo->trail = trail;
     echo->configured = true;
@@ -124,7 +128,7 @@ bool gp100_m_echo_process(gp100_m_echo_t *echo,
         return false;
     }
     echo->target_mix = (float)mix * 0.01f;
-    echo->target_feedback = (float)feedback * 0.01f;
+    echo->target_feedback = gp100_delay_stable_feedback((float)feedback * 0.01f, M_ECHO_LOOP_PEAK);
     echo->target_delay_samples = gp100_effect_delay_samples((uint32_t)time, tempo_sync,
                                                tempo_period_ms);
     /* In Sync too the time glides to a new tempo or division, like a Time
@@ -137,8 +141,9 @@ bool gp100_m_echo_process(gp100_m_echo_t *echo,
     mix_delta = (echo->target_mix - echo->current_mix) * M_ECHO_CONTROL_GLIDE;
     feedback_delta = (echo->target_feedback - echo->current_feedback) *
                      M_ECHO_CONTROL_GLIDE;
-    time_delta = (echo->target_delay_samples - echo->current_delay_samples) *
-                 M_ECHO_CONTROL_GLIDE;
+    time_delta = gp100_delay_glide(&echo->current_delay_samples,
+                                   echo->target_delay_samples,
+                                   M_ECHO_CONTROL_GLIDE, frames);
 
     for (frame = 0u; frame < frames; ++frame) {
         float input[2] = {audio[frame * 2u], audio[frame * 2u + 1u]};
@@ -162,13 +167,15 @@ bool gp100_m_echo_process(gp100_m_echo_t *echo,
         echo->rings_active = true;
         const float tap = enabled ? modulation_tap(echo) : 0.0f;
         for (channel = 0u; channel < 2u; ++channel) {
-            float write_value = echo->last_wet[channel];
+            float write_value = echo->last_wet[channel] *
+                                echo->current_feedback;
             if (enabled) {
                 write_value += modulation_delay(echo, channel, input[channel], tap);
             }
             echo->last_wet[channel] = main_delay(echo, channel, write_value);
             audio[frame * 2u + channel] =
-                mix_sample(input[channel], echo->last_wet[channel],
+                mix_sample(input[channel],
+                           echo->last_wet[channel] * M_ECHO_WET_GAIN,
                            echo->current_mix, enabled);
         }
     }

@@ -43,13 +43,6 @@ static const uint16_t bass_curve[100] = {
     6025, 6197, 6461, 6642, 6918, 7107, 7397, 7694, 7896, 8207, 8418, 8742,
     8962, 9299, 9529, 9881};
 
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
-
 static float curve(const uint16_t *table, uint8_t value)
 {
     return (float)table[value] * .0001f;
@@ -190,42 +183,7 @@ static coefficients_t presence(presence_terms_t terms)
                             2};
 }
 
-static float shape(float input)
-{
-    float magnitude = fabsf(input);
-    float p;
-    float drive = input <= 0.f ? 2.8f : 3.f;
-    unsigned i;
-
-    if (magnitude >= .8f)
-        return copysignf(.8f, input);
-    p = 1.f - magnitude * drive / 1024.f;
-    for (i = 0; i < 10; ++i)
-        p *= p;
-    return copysignf((1.f - p) * .8f, input);
-}
-
-static float nonlinear_stage(gp100_flagman_plus_amplifier_t *amplifier,
-                             float input)
-{
-    float phase[4];
-    float delta = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float output = 0.f;
-    size_t i;
-
-    phase[0] = amplifier->previous_nonlinear_input;
-    phase[1] = phase[0] + delta;
-    phase[2] = phase[0] + 2.f * delta;
-    phase[3] = phase[0] + delta * 3.f;
-    for (i = 0; i < 4; ++i)
-        phase[i] = shape(phase[i]);
-    const float *const h =
-        gp100_fir40_push_four(&amplifier->fir_history, phase);
-    for (i = 0; i < 40; ++i)
-        output += h[i] * fir[i];
-    amplifier->previous_nonlinear_input = input;
-    return output;
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(2.9f, .8f, .03f);
 
 static bool valid(uint8_t gain, uint8_t presence_value, uint8_t master,
                   uint8_t bass, uint8_t middle, uint8_t treble)
@@ -324,7 +282,7 @@ bool gp100_flagman_plus_amplifier_process(
                     filter_unit(&amplifier->input_filter[i], table[i], sample);
         }
         sample = filter(&amplifier->anti_alias_filter, anti_alias, sample);
-        sample = nonlinear_stage(amplifier, sample * amplifier->gain);
+        sample = gp100_clip_stage_process(&amplifier->clip_stage, &clip_curve, sample * amplifier->gain);
         sample = filter(&amplifier->tone_filter,
                         tone(amplifier->master, amplifier->bass,
                              amplifier->middle, amplifier->treble),

@@ -111,7 +111,7 @@ static float process_path(gp100_vibe_t *vibe,
 }
 
 static void process_sample(gp100_vibe_t *vibe,
-                           float input,
+                           const float input[2],
                            float *left,
                            float *right)
 {
@@ -122,8 +122,8 @@ static void process_sample(gp100_vibe_t *vibe,
     };
 
     vibe->lfo_phase += gp100_lfo_increment(vibe->current_rate_step);
-    *left = process_path(vibe, 0u, input, sweep[0]);
-    *right = process_path(vibe, 1u, input, sweep[1]);
+    *left = process_path(vibe, 0u, input[0], sweep[0]);
+    *right = process_path(vibe, 1u, input[1], sweep[1]);
 }
 
 bool gp100_vibe_reset(gp100_vibe_t *vibe,
@@ -190,7 +190,7 @@ bool gp100_vibe_process(gp100_vibe_t *vibe,
         }
         vibe->current_depth += depth_delta;
         vibe->current_rate_step += rate_delta;
-        process_sample(vibe, interleaved_stereo[frame * 2u], &left, &right);
+        process_sample(vibe, &interleaved_stereo[frame * 2u], &left, &right);
         interleaved_stereo[frame * 2u] = left;
         interleaved_stereo[frame * 2u + 1u] = right;
     }

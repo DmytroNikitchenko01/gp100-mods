@@ -903,6 +903,7 @@ bool GP100_ApplicationInitialize(void)
     gp100_nam_set_cycle_counter(GP100_ApplicationReadCycles);
     gp100_og_edit_set_diagnostics_reader(GP100_ApplicationReadDiagnostics);
     gp100_og_edit_set_usb_audio_handler(GP100_ApplicationSetUsbAudioAllowed);
+    gp100_og_edit_set_input_handler(GP100_AudioBindingSetComputerInput);
     gp100_og_edit_set_capture_reader(GP100_CaptureSlotReader);
     gp100_nam_set_user_capture_reader(GP100_CaptureSlotReader);
     s_settingsWriter = (gp100_settings_writer_t){0};

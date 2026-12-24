@@ -16,7 +16,6 @@
 static gp100_button_scanner_t s_buttonScanner;
 static gp100_encoder_scanner_t s_encoderScanner;
 static gp100_event_queue_t s_eventQueue;
-static volatile uint32_t s_encoderTick;
 static volatile uint32_t s_buttonTick;
 static volatile uint32_t s_droppedEvents;
 static volatile uint8_t s_buttonDivider;
@@ -45,7 +44,6 @@ void GP100_ControlInputInit(void)
 
     s_running = false;
     s_initialized = false;
-    s_encoderTick = 0u;
     s_buttonTick = 0u;
     s_droppedEvents = 0u;
     s_buttonDivider = 0u;
@@ -92,7 +90,6 @@ bool GP100_ControlInputStart(void)
     gp100_button_scanner_reset(&s_buttonScanner);
     gp100_encoder_scanner_reset(&s_encoderScanner);
     gp100_event_queue_reset(&s_eventQueue);
-    s_encoderTick = 0u;
     s_buttonTick = 0u;
     s_droppedEvents = 0u;
     s_buttonDivider = 0u;
@@ -169,9 +166,8 @@ void TMR2_IRQHandler(void)
     g_gp100_board_state.gpio1_snapshot = gpio1;
     g_gp100_board_state.gpio3_snapshot = gpio3;
 
-    ++s_encoderTick;
     (void)gp100_scan_encoders(&s_encoderScanner, gpio1, gpio3,
-                                    s_encoderTick, GP100_ControlEmit,
+                                    GP100_ControlEmit,
                                     &s_eventQueue);
     if (++s_buttonDivider >= GP100_CONTROL_BUTTON_DIVIDER)
     {

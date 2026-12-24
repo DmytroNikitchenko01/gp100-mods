@@ -12,14 +12,6 @@ typedef struct bellman_coefficients
     size_t order;
 } bellman_coefficients_t;
 
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f,  0.0015f,  0.0032f,  0.0048f,  0.0053f,
-    0.0034f,  -0.0016f, -0.0092f, -0.0175f, -0.0233f, -0.0227f, -0.0123f,
-    0.0097f,  0.0421f,  0.0807f,  0.1193f,  0.1504f,  0.1678f,  0.1678f,
-    0.1504f,  0.1193f,  0.0807f,  0.0421f,  0.0097f,  -0.0123f, -0.0227f,
-    -0.0233f, -0.0175f, -0.0092f, -0.0016f, 0.0034f,  0.0053f,  0.0048f,
-    0.0032f,  0.0015f,  0.0001f,  -0.0007f, -0.0011f};
-
 static float quantized_power(uint8_t value, float offset, float divisor,
                              float exponent)
 {
@@ -95,10 +87,14 @@ static bellman_coefficients_t tone_coefficients(float bass, float middle,
         3u};
 }
 
-static bellman_coefficients_t presence_coefficients(float presence)
+static float presence_scale(float presence)
+{
+    return powf(10.0f, presence * 22.7f / 40.0f);
+}
+
+static bellman_coefficients_t presence_coefficients(float scale)
 {
     const float frequency = 1.23640549f;
-    float scale = powf(10.0f, presence * 22.7f / 40.0f);
     float k = sinf(frequency) / 1.2f;
     float shared = -2.0f * cosf(frequency);
     return (bellman_coefficients_t){
@@ -124,23 +120,8 @@ static float nonlinear_stage(gp100_bellman59n_amplifier_t *amplifier,
 {
     float drive = envelope * 2.0f + 1.4f;
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), 0.1f);
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float output = 0.0f;
-    float shaped[4];
-    const float *h;
-    size_t i;
-    for (i = 0u; i < 4u; ++i)
-    {
-        float point = amplifier->previous_nonlinear_input + step * (float)i;
-        shaped[i] =
-            copysignf(0.15f * (1.0f - expf(-drive * fabsf(point))), point) *
-            normalization;
-    }
-    amplifier->previous_nonlinear_input = input;
-    h = gp100_fir40_push_four(&amplifier->fir_history, shaped);
-    for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * h[i];
-    return output;
+    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
+           0.15f * normalization;
 }
 
 bool gp100_bellman59n_amplifier_reset(
@@ -154,8 +135,9 @@ bool gp100_bellman59n_amplifier_reset(
     memset(amplifier, 0, sizeof(*amplifier));
     amplifier->gain = amplifier->gain_target = gain_curve(gain);
     amplifier->presence = presence_curve(presence);
+    amplifier->presence_scale = presence_scale(amplifier->presence);
     amplifier->volume = amplifier->volume_target = (float)volume * .01f;
-    amplifier->bass = bass_curve(bass);
+    amplifier->bass = amplifier->bass_target = bass_curve(bass);
     amplifier->middle = amplifier->middle_target = (float)middle * .01f;
     amplifier->treble = amplifier->treble_target = (float)treble * .01f;
     amplifier->configured = true;
@@ -179,7 +161,8 @@ bool gp100_bellman59n_amplifier_process(
         {1.f, GP100_ENVELOPE_10_MS_A1, GP100_ENVELOPE_10_MS_A2},
         2u};
     size_t n;
-    float presence_value, bass_value;
+    float presence_target;
+    float presence_key;
     bellman_coefficients_t presence_c;
     if (amplifier == NULL || !amplifier->configured || gain > 99u ||
         presence > 99u || volume > 99u || bass > 99u || middle > 99u ||
@@ -190,23 +173,32 @@ bool gp100_bellman59n_amplifier_process(
     amplifier->volume_target = (float)volume * .01f;
     amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = (float)treble * .01f;
-    /* The knob curves and the presence filter depend only on this block's knob values: compute their powf once per
-     * block instead of every sample. Same values, so the same output. */
-    presence_value = presence_curve(presence);
-    bass_value = bass_curve(bass);
-    presence_c = presence_coefficients(presence_value);
+    amplifier->bass_target = bass_curve(bass);
+    amplifier->presence = presence_curve(presence);
+    /* The presence filter takes a powf of the knob: once per block, and the
+     * glide runs on the result. Its coefficients are redone only while it
+     * moves. */
+    presence_target = presence_scale(amplifier->presence);
+    presence_key = amplifier->presence_scale;
+    presence_c = presence_coefficients(presence_key);
     for (n = 0u; n < frames; ++n)
     {
         bellman_coefficients_t gain_c, tone_c;
         float signal, level;
         amplifier->gain = glide(amplifier->gain, amplifier->gain_target);
         amplifier->volume = glide(amplifier->volume, amplifier->volume_target);
+        amplifier->presence_scale =
+            glide(amplifier->presence_scale, presence_target);
+        amplifier->bass = glide(amplifier->bass, amplifier->bass_target);
         amplifier->middle = glide(amplifier->middle, amplifier->middle_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
             continue;
-        amplifier->presence = presence_value;
-        amplifier->bass = bass_value;
+        if (amplifier->presence_scale != presence_key)
+        {
+            presence_key = amplifier->presence_scale;
+            presence_c = presence_coefficients(presence_key);
+        }
         gain_c = (bellman_coefficients_t){
             {amplifier->gain * .9994334f, amplifier->gain * -.9994334f, 0.f},
             {1.f, -.9988669f, 0.f},

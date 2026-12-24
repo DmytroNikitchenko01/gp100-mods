@@ -9,7 +9,7 @@ int main(void)
     float audio[2] = {0.125f, -0.25f};
     size_t index;
     if (!gp100_plustortion_reset(&effect, 50u, 50u) ||
-        effect.volume != 0.0f ||
+        effect.volume != 0.5f || /* a preset starts at its volume */
         !gp100_plustortion_process(&effect, 99u, 99u, audio, 1u, false) ||
         audio[0] != 0.125f || audio[1] != -0.25f ||
         fabsf(effect.volume - 0.99f) > 1e-6f || /* off: VOL sits at its target */
@@ -26,7 +26,7 @@ int main(void)
             return 2;
         }
     }
-    if (effect.volume < 0.2047f || effect.volume > 0.2049f ||
+    if (fabsf(effect.volume - 0.7f) > 1e-6f ||
         gp100_plustortion_reset(NULL, 0u, 0u) ||
         gp100_plustortion_reset(&effect, 100u, 0u) ||
         gp100_plustortion_process(&effect, 0u, 0u, NULL, 1u, true))

@@ -11,6 +11,7 @@
 
 #include "play_screen.h"
 
+#include <math.h>
 #include <string.h>
 
 enum {
@@ -283,18 +284,30 @@ static gp100_edit_result_t move_chain_effect(
     return GP100_EDIT_RESULT_PRESET_CHANGED;
 }
 
-float gp100_edit_parameter_delta(const gp100_parameter_rule_t *rule,
-                             uint8_t acceleration)
+/* The step at a value of a wide range (milliseconds, hertz): a few per cent of the value, in round numbers. */
+static float wide_step(float value)
 {
-    float step = rule->minimum > 0.0f && rule->minimum < 1.0f
-        ? 0.1f : 1.0f;
-    unsigned step_count = (unsigned)((rule->maximum - rule->minimum) / step);
-    unsigned scale_shift = step_count >= 1001u ? 6u
-                         : step_count >= 81u ? 1u : 0u;
-    unsigned effective = acceleration == 0u ? 1u
-                       : acceleration > 8u ? 5u : acceleration;
+    return value < 100.0f ? 1.0f : value < 500.0f ? 5.0f : value < 1000.0f ? 10.0f : value < 5000.0f ? 50.0f : 250.0f;
+}
 
-    return step * (float)(1u + ((effective - 1u) << scale_shift));
+float gp100_knob_turn(float value, float minimum, float maximum, float step, bool increase)
+{
+    if ((maximum - minimum) / step < GP100_KNOB_WIDE_STEPS) {
+        value += increase ? step : -step;
+    } else if (increase) {
+        const float wide = wide_step(value);
+        value = (floorf(value / wide + 0.0001f) + 1.0f) * wide;
+    } else {
+        const float wide = wide_step(value - 0.5f);     /* 100 goes down to 99, not to 95 */
+        value = (ceilf(value / wide - 0.0001f) - 1.0f) * wide;
+    }
+    return value < minimum ? minimum : value > maximum ? maximum : value;
+}
+
+float gp100_edit_turn_parameter(const gp100_parameter_rule_t *rule, float value, bool increase)
+{
+    return gp100_knob_turn(value, rule->minimum, rule->maximum,
+                           rule->minimum > 0.0f && rule->minimum < 1.0f ? 0.1f : 1.0f, increase);
 }
 
 gp100_edit_result_t gp100_edit_controller_adjust(
@@ -302,8 +315,7 @@ gp100_edit_result_t gp100_edit_controller_adjust(
     gp100_preset_record_t *preset,
     gp100_footswitch_mode_t footswitch_mode,
     size_t control,
-    bool increase,
-    uint8_t acceleration)
+    bool increase)
 {
     gp100_edit_screen_snapshot_t snapshot;
     const gp100_edit_parameter_slot_t *slot;
@@ -382,20 +394,11 @@ gp100_edit_result_t gp100_edit_controller_adjust(
         }
         case GP100_EDIT_SLOT_PARAMETER: {
             float value = slot->raw_value;
-            float delta;
+            const gp100_parameter_rule_t rule = {
+                0u, slot->minimum, slot->maximum, 0.0f
+            };
 
-            {
-                gp100_parameter_rule_t rule = {
-                    0u, slot->minimum, slot->maximum, 0.0f
-                };
-                delta = gp100_edit_parameter_delta(&rule, acceleration);
-            }
-            value += increase ? delta : -delta;
-            if (value < slot->minimum) {
-                value = slot->minimum;
-            } else if (value > slot->maximum) {
-                value = slot->maximum;
-            }
+            value = gp100_edit_turn_parameter(&rule, value, increase);
             if (value == slot->raw_value) {
                 return GP100_EDIT_RESULT_UNCHANGED;
             }
@@ -459,8 +462,7 @@ gp100_edit_event_result_t gp100_edit_controller_handle_event(
         } else if (decoded.control < GP100_ENCODER_PARA) {
             result = gp100_edit_controller_adjust(
                 controller, preset, footswitch_mode, decoded.control,
-                decoded.action == GP100_BUTTON_PRESS,
-                decoded.amount);
+                decoded.action == GP100_BUTTON_PRESS);
         } else {
             return GP100_EDIT_EVENT_INVALID;
         }

@@ -1,4 +1,5 @@
 #include "bad_kt_cl_amplifier.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -16,13 +17,6 @@ static const uint16_t gain_curve[100] = {
     5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
     7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
     9295, 9527, 9683, 9920};
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
-
 static float glide(float c, float t)
 {
     /* 1/1024 of the distance per sample (23 ms); lands when a step no
@@ -56,34 +50,6 @@ static bad_kt_coefficients_t gain_coefficients(float g)
                                    q * -2.f + g * 2.f - .0009522019f,
                                    q - g * 1.007559f + .07007064f};
 }
-static float shape(float x)
-{
-    float m = fabsf(x), p;
-    unsigned i;
-    if (m >= 2.f)
-        return copysignf(2.f, x);
-    p = 1.f - m * 4.f / 1024.f;
-    for (i = 0; i < 10u; ++i)
-        p *= p;
-    return copysignf((1.f - p) * 2.f, x);
-}
-static float power_stage(gp100_bad_kt_cl_amplifier_t *a, float x)
-{
-    float p[4], d = (x - a->previous_nonlinear_input) / 4.0f, y = 0.f;
-    size_t i;
-    p[0] = a->previous_nonlinear_input;
-    p[1] = p[0] + d;
-    p[2] = p[0] + 2.f * d;
-    p[3] = p[0] + d * 3.f;
-    for (i = 0; i < 4u; ++i)
-        p[i] = shape(p[i]);
-    const float *const h = gp100_fir40_push_four(&a->fir_history, p);
-    for (i = 0; i < 40u; ++i)
-        y += h[i] * fir[i];
-    a->previous_nonlinear_input = x;
-    return y;
-}
-
 bool gp100_bad_kt_cl_amplifier_reset(gp100_bad_kt_cl_amplifier_t *a,
                                           uint8_t gain, uint8_t presence,
                                           uint8_t master)
@@ -134,7 +100,7 @@ bool gp100_bad_kt_cl_amplifier_process(gp100_bad_kt_cl_amplifier_t *a,
         x = filter(&a->gain_filter, gain_coefficients(a->gain), x);
         for (i = 2u; i < 5u; ++i)
             x = filter(&a->voicing[i], v[i], x);
-        x = power_stage(a, x * .1f);
+        x = gp100_clean_stage(&a->power_stage, x * .1f, 4.f) * 2.f;
         if (!(a->presence == presence_key))
         {
             presence_key = a->presence;

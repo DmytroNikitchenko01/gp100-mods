@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "audio/dsp/decimation8_internal.h"
+#include "clean_stage_internal.h"
 
 typedef struct gp100_match_cl_filter
 {
@@ -20,14 +21,16 @@ typedef struct gp100_match_cl_amplifier
     gp100_match_cl_filter_t middle_filter;
     gp100_match_cl_filter_t tone_filter;
     gp100_match_cl_filter_t presence_filter;
-    float interpolation_history[4];
+    float interpolation_history[4];  /* Matchless CL */
+    gp100_upsample_four_t upsampler; /* Matchless OD */
+    float last_rise[3];              /* Matchless OD: roots at the last point, less 1 */
     gp100_fir40_ring_t reconstruction_history;
     float gain, gain_target;
     float master, master_target;
-    float presence;
-    float bass;
-    float middle;
-    float treble;
+    float presence, presence_target;
+    float bass, bass_target;
+    float middle, middle_target;
+    float treble, treble_target;
     bool configured;
 } gp100_match_cl_amplifier_t;
 

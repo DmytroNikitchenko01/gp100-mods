@@ -90,7 +90,6 @@ typedef struct gp100_encoder_state {
 
 typedef struct gp100_encoder_scanner {
     gp100_encoder_state_t encoders[GP100_ENCODER_COUNT];
-    uint32_t last_step_tick;
 } gp100_encoder_scanner_t;
 
 void gp100_button_scanner_reset(gp100_button_scanner_t *scanner);
@@ -112,7 +111,6 @@ size_t gp100_scan_buttons(gp100_button_scanner_t *scanner,
 size_t gp100_scan_encoders(gp100_encoder_scanner_t *scanner,
                                 uint32_t gpio1,
                                 uint32_t gpio3,
-                                uint32_t encoder_tick,
                                 gp100_control_emit_t emit,
                                 void *context);
 

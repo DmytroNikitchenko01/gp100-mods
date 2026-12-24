@@ -84,5 +84,40 @@ int main(void)
             return 91;
         }
     }
+    /* Turning Tone does not thump: the mean over one cycle of a 441 Hz sine stays near zero. */
+    {
+        float block[128];
+        float cycle[100] = {0.0f};
+        float sum = 0.0f;
+        float worst = 0.0f;
+        size_t number;
+
+        if (!gp100_a_chorus_reset(&chorus, 0u, 0.1f, 0u, false)) {
+            return 80;
+        }
+        for (number = 0u; number < 400u; ++number) {
+            for (frame = 0u; frame < 64u; ++frame) {
+                block[frame * 2u] = block[frame * 2u + 1u] =
+                    0.3f * sinf(6.2831853f * 441.0f * (float)((number * 64u + frame) % 100u) / 44100.0f);
+            }
+            if (!gp100_a_chorus_process(&chorus, 0u, 0.1f, number / 45u % 2u == 0u ? 0u : 99u,
+                                             false, 500u, block, 64u, true)) {
+                return 81;
+            }
+            for (frame = 0u; frame < 64u; ++frame) {
+                float *const oldest = &cycle[(number * 64u + frame) % 100u];
+
+                sum += block[frame * 2u] - *oldest;
+                *oldest = block[frame * 2u];
+                if (number > 30u) {
+                    worst = fmaxf(worst, fabsf(sum) / 100.0f);
+                }
+            }
+        }
+        if (worst > 0.005f) {
+            fprintf(stderr, "Tone: a thump of %g\n", (double)worst);
+            return 82;
+        }
+    }
     return 0;
 }

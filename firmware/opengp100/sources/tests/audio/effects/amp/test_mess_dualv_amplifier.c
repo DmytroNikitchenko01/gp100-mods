@@ -15,7 +15,7 @@ int main(void)
     if (!gp100_mess_dualv_amplifier_process(
             &amplifier, 99, 99, 99, 99, 99, 99, audio, 1, false) ||
         audio[0] != .00001f || audio[1] != -.5f ||
-        amplifier.gain <= initial || amplifier.bass != bass ||
+        amplifier.gain <= initial || amplifier.bass <= bass ||
         amplifier.presence != presence) return 2;
     for (i = 0; i < 4096; ++i) {
         audio[0] = sinf(6.2831855f * (float)i / 47.f) * .000001f;

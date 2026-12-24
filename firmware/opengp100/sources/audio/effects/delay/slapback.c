@@ -19,7 +19,8 @@ static float delay_samples(float time)
     if (samples < 882.0f) {
         return 882.0f;
     }
-    return samples > 13230.0f ? 13230.0f : samples;
+    /* Whole samples: the interpolation would dull every repeat. */
+    return samples > 13230.0f ? 13230.0f : floorf(samples + 0.5f);
 }
 
 static float delay_sample(gp100_slapback_t *echo, size_t channel,
@@ -36,7 +37,7 @@ static float delay_sample(gp100_slapback_t *echo, size_t channel,
                GP100_SLAPBACK_PRE_SAMPLES;
     input = echo->pre_delay[channel][pre_read];
     gp100_delay_write(echo->delay_line[channel], GP100_SLAPBACK_SAMPLES,
-                           &echo->write_index[channel], &echo->delay_full[channel], input);
+                           &echo->write_index[channel], &echo->delay_full[channel], gp100_tape_saturate(input));
     return gp100_delay_read_linear_valid(
         echo->delay_line[channel], GP100_SLAPBACK_SAMPLES,
         echo->write_index[channel], echo->current_delay_samples, echo->delay_full[channel]);
@@ -109,8 +110,9 @@ bool gp100_slapback_process(gp100_slapback_t *echo,
     mix_delta = (echo->target_mix - echo->current_mix) * SLAPBACK_GLIDE;
     feedback_delta = (echo->target_feedback - echo->current_feedback) *
                      SLAPBACK_GLIDE;
-    time_delta = (echo->target_delay_samples - echo->current_delay_samples) *
-                 SLAPBACK_GLIDE;
+    time_delta = gp100_delay_glide(&echo->current_delay_samples,
+                                   echo->target_delay_samples,
+                                   SLAPBACK_GLIDE, frames);
 
     if (frames != 0u && !enabled && !trail && echo->rings_active) {
         memset(echo->delay_full, 0, sizeof(echo->delay_full));
@@ -139,9 +141,10 @@ bool gp100_slapback_process(gp100_slapback_t *echo,
             if (enabled) {
                 write_value += input[channel];
             }
-            echo->last_wet[channel] = delay_sample(echo, channel,
-                                                   write_value);
-            wet = color(&echo->color[channel], echo->last_wet[channel]);
+            /* The colour is in the loop: every repeat is darker. */
+            wet = color(&echo->color[channel],
+                        delay_sample(echo, channel, write_value));
+            echo->last_wet[channel] = wet;
             audio[frame * 2u + channel] =
                 mix_sample(input[channel], wet, echo->current_mix,
                            enabled, trail);

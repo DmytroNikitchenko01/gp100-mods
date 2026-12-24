@@ -5,6 +5,8 @@
 #include "audio/effects/nam/nam.h"
 #include "audio/effects/pitch/octb.h"
 
+#include <math.h>
+
 /*
  * V2.1 has 639 logical parameters but only 29 constant range/default triples.
  * Each family table below stores a compact rule code in algorithm/parameter
@@ -354,7 +356,9 @@ float gp100_effect_delay_samples(uint32_t time,
     if (samples < 882.0f) {
         return 882.0f;
     }
-    return samples > 176400.0f ? 176400.0f : samples;
+    /* Whole samples (0.01 ms off at most): between two samples the interpolation is a low pass, and each repeat of a
+     * digital delay went through it again: Time 505 sounded duller than 500. */
+    return samples > 176400.0f ? 176400.0f : floorf(samples + 0.5f);
 }
 
 static int tempo_sync_selector_slot(gp100_effect_family_t family,

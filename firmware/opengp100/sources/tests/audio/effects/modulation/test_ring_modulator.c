@@ -12,7 +12,7 @@ int main(void)
 {
     gp100_ring_modulator_t modulator;
     gp100_ring_modulator_t fresh;
-    float audio[2] = {1.0f, -1.0f};
+    float audio[2] = {1.5f, 0.5f};     /* both sides count: their mean is 1 */
     float saved_phase;
 
     if (!gp100_ring_modulator_reset(&modulator, 50u, 50u, 0, 50u) ||

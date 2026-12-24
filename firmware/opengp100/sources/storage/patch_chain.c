@@ -535,24 +535,24 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
     }
 #endif
     static const uint8_t pre_fx[] = {
-        4, 5, 5, 2, 5, 4, 3, 2, 2, 4, 5, 3,
-        9, 5, 3, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 4,
+        3, 3, 5, 2, 4, 4, 3, 2, 2, 5, 5, 3,
+        9, 5, 3, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 3,
         [GP100_PRE_FX_BALLS] = 6, [GP100_PRE_FX_ENVELOPE] = 3,
         [GP100_PRE_FX_STUDIO_COMP] = 3,
-        [GP100_PRE_FX_NAM] = 37, [GP100_PRE_FX_C_WAH2] = 3,
+        [GP100_PRE_FX_NAM] = 37, [GP100_PRE_FX_C_WAH2] = 2,
     };
     static const uint8_t distortion[] = {
-        19, 8, 5, 7, 7, 10, 8, 7, 8, 8, 11, 2,
-        10, 7, 9, 6, 10, 5, 2, [GP100_DISTORTION_MUFF] = 15,
+        12, 10, 7, 9, 10, 11, 10, 9, 10, 10, 12, 7,
+        13, 9, 13, 8, 13, 5, 2, [GP100_DISTORTION_MUFF] = 15,
     };
     static const uint8_t amplifier[] = {
-        9, 10, 9, 10, 13, 10, 5, 7, 8, 11, 7, 12,
-        16, 10, 11, 11, 12, 11, 15, 10, 7, 11, 10, 12,
-        8, 9, 9, 8, 9, 10, 8, 8, 11, 11, 10, 7,
-        11, 10, 9, 7, 4, 3, 9, 3, 11, 4,
+        6, 8, 8, 8, 9, 8, 5, 10, 10, 11, 7, 12,
+        16, 11, 12, 10, 10, 9, 11, 13, 9, 12, 8, 12,
+        10, 10, 11, 10, 8, 11, 9, 8, 12, 10, 11, 9,
+        13, 10, 10, 9, 6, 3, 8, 3, 12, 4,
     };
     static const uint8_t noise_reduction[] = {
-        1, 2,
+        2, 2,
     };
     static const uint8_t cabinet[] = {
         4,
@@ -564,7 +564,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         4, 4, 3, 3, 3, 4, 2, 3, 1, 2, 2, 2, 5,
     };
     static const uint8_t delay[] = {
-        7, 3, 5, 3, 4, 4, 3, 5, 5, 4, 5, 3, 16,
+        7, 3, 5, 4, 4, 4, 4, 5, 5, 4, 5, 3, 16,
     };
     static const uint8_t reverb[] = {
         4, 4, 4, 4, 4, 4, 4, 4, 4, 5,

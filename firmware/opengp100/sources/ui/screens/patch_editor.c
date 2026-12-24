@@ -253,7 +253,7 @@ static gp100_edit_event_result_t clear_preset(gp100_patch_editor_t *editor,
 
 static gp100_edit_event_result_t adjust_block(
     gp100_patch_editor_t *editor, gp100_preset_record_t *preset,
-    gp100_patch_block_t *block, size_t knob, bool forward, uint8_t amount)
+    gp100_patch_block_t *block, size_t knob, bool forward)
 {
     const size_t item = GP100_EDIT_PARAMETER_SLOTS * editor->page + knob;
     if (item == 0u) {
@@ -268,14 +268,7 @@ static gp100_edit_event_result_t adjust_block(
                                          block->parameters, &rule)) {
             return GP100_EDIT_EVENT_UNHANDLED;
         }
-        const float increment = gp100_edit_parameter_delta(&rule, amount);
-        float value = block->parameters[rule.storage_slot] +
-                      (forward ? increment : -increment);
-        if (value < rule.minimum) {
-            value = rule.minimum;
-        } else if (value > rule.maximum) {
-            value = rule.maximum;
-        }
+        const float value = gp100_edit_turn_parameter(&rule, block->parameters[rule.storage_slot], forward);
         if (value == block->parameters[rule.storage_slot]) {
             return GP100_EDIT_EVENT_UNHANDLED;
         }
@@ -416,8 +409,7 @@ static gp100_edit_event_result_t edit_expression(
             return GP100_EDIT_EVENT_INVALID;
         }
         float *value = event->control == GP100_ENCODER_QUICK_2 ? &draft->heel : &draft->toe;
-        const float delta = gp100_edit_parameter_delta(&rule, event->amount);
-        *value = fminf(fmaxf(*value + (forward ? delta : -delta), rule.minimum), rule.maximum);
+        *value = gp100_edit_turn_parameter(&rule, *value, forward);
     }
     return GP100_EDIT_EVENT_NAVIGATED;
 }
@@ -531,7 +523,7 @@ gp100_edit_event_result_t gp100_patch_editor_handle(
             return construct_adjust(editor, preset, &block, decoded.control, forward);
         }
         return gp100_effect_available(block.family, block.algorithm)
-            ? adjust_block(editor, preset, &block, decoded.control, forward, decoded.amount)
+            ? adjust_block(editor, preset, &block, decoded.control, forward)
             : GP100_EDIT_EVENT_UNHANDLED;
     }
     if (decoded.kind != GP100_UI_CONTROL_BUTTON) {

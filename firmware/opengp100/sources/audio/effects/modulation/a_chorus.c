@@ -86,18 +86,6 @@ static float depth_value(uint8_t depth)
     return 0.25f + (float)depth * A_CHORUS_CONTROL_SCALE * 0.6f;
 }
 
-static a_chorus_iir2_coefficients_t tone_coefficients(float tone)
-{
-    a_chorus_iir2_coefficients_t coefficients;
-
-    coefficients.b[0] = tone * 0.8888539f + 0.028126698f;
-    coefficients.b[1] = 0.0020984341f - tone * 1.7777078f;
-    coefficients.b[2] = tone * 0.8888539f - 0.026028262f;
-    coefficients.a[0] = -1.8472564f;
-    coefficients.a[1] = 0.8514533f;
-    return coefficients;
-}
-
 static float iir2(gp100_a_chorus_iir2_t *state,
                   const a_chorus_iir2_coefficients_t *coefficients,
                   float input)
@@ -107,6 +95,22 @@ static float iir2(gp100_a_chorus_iir2_t *state,
                    state->x[1] * coefficients->b[2] -
                    state->y[0] * coefficients->a[0] -
                    state->y[1] * coefficients->a[1];
+
+    state->x[1] = state->x[0];
+    state->x[0] = input;
+    state->y[1] = state->y[0];
+    state->y[0] = output;
+    return output;
+}
+
+/* Tone only scales the second difference of the input, so it can move with every sample. */
+static float tone_filter(gp100_a_chorus_iir2_t *state, float tone, float input)
+{
+    float output = input * 0.028126698f + state->x[0] * 0.0020984341f -
+                   state->x[1] * 0.026028262f +
+                   (input - 2.0f * state->x[0] + state->x[1]) *
+                       (tone * 0.8888539f) +
+                   state->y[0] * 1.8472564f - state->y[1] * 0.8514533f;
 
     state->x[1] = state->x[0];
     state->x[0] = input;
@@ -189,7 +193,6 @@ static float delay_read(const gp100_a_chorus_t *chorus, float delay_samples)
 }
 
 static void process_sample(gp100_a_chorus_t *chorus,
-                           const a_chorus_iir2_coefficients_t *tone,
                            float input,
                            float *left,
                            float *right)
@@ -204,7 +207,7 @@ static void process_sample(gp100_a_chorus_t *chorus,
     float wet_right;
 
     filtered = iir2(&chorus->input_filter, &input_coefficients, input);
-    filtered = iir2(&chorus->tone_filter, tone, filtered);
+    filtered = tone_filter(&chorus->tone_filter, chorus->current_tone, filtered);
     filtered = iir2(&chorus->pre_delay_filter,
                     &pre_delay_coefficients, filtered);
     center = iir2(&chorus->center_filter, &center_coefficients, filtered);
@@ -246,7 +249,8 @@ bool gp100_a_chorus_reset(gp100_a_chorus_t *chorus,
     memset(chorus, 0, sizeof(*chorus));
     chorus->target_depth = depth_value(depth);
     chorus->current_depth = chorus->target_depth;
-    chorus->tone = (float)tone * A_CHORUS_CONTROL_SCALE;
+    chorus->target_tone = (float)tone * A_CHORUS_CONTROL_SCALE;
+    chorus->current_tone = chorus->target_tone;
     chorus->rate_selector = (uint8_t)rate;
     chorus->tempo_sync = tempo_sync;
     chorus->configured = true;
@@ -265,7 +269,7 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
 {
     float depth_delta;
     float rate_delta;
-    a_chorus_iir2_coefficients_t tone_filter;
+    float tone_delta;
     size_t frame;
 
     if (chorus == NULL || !chorus->configured ||
@@ -276,7 +280,7 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
     }
     chorus->target_depth = depth_value(depth);
     chorus->target_rate_step = rate_step(rate, tempo_sync, tempo_period_ms);
-    chorus->tone = (float)tone * A_CHORUS_CONTROL_SCALE;
+    chorus->target_tone = (float)tone * A_CHORUS_CONTROL_SCALE;
     chorus->rate_selector = (uint8_t)rate;
     chorus->tempo_sync = tempo_sync;
     if (chorus->current_rate_step == 0.0f) {
@@ -287,14 +291,20 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
         /* Off: a knob moved now is in place when the block comes back on. */
         chorus->current_depth = chorus->target_depth;
         chorus->current_rate_step = chorus->target_rate_step;
+        chorus->current_tone = chorus->target_tone;
     }
     depth_delta = (chorus->target_depth - chorus->current_depth) *
                   A_CHORUS_CONTROL_GLIDE;
     rate_delta = (chorus->target_rate_step - chorus->current_rate_step) *
                  A_CHORUS_CONTROL_GLIDE;
-    tone_filter = tone_coefficients(chorus->tone);
+    tone_delta = (chorus->target_tone - chorus->current_tone) *
+                 A_CHORUS_CONTROL_GLIDE;
 
     for (frame = 0u; frame < frame_count; ++frame) {
+        const float in_left = interleaved_stereo[frame * 2u];
+        const float in_right = interleaved_stereo[frame * 2u + 1u];
+        /* The pedal is mono: it gets the mid, and the side passes beside it, so a stereo sound stays stereo. */
+        const float side = (in_left - in_right) * 0.5f;
         float left;
         float right;
 
@@ -303,10 +313,11 @@ bool gp100_a_chorus_process(gp100_a_chorus_t *chorus,
         }
         chorus->current_depth += depth_delta;
         chorus->current_rate_step += rate_delta;
-        process_sample(chorus, &tone_filter, interleaved_stereo[frame * 2u],
+        chorus->current_tone += tone_delta;
+        process_sample(chorus, (in_left + in_right) * 0.5f,
                        &left, &right);
-        interleaved_stereo[frame * 2u] = left;
-        interleaved_stereo[frame * 2u + 1u] = right;
+        interleaved_stereo[frame * 2u] = left + side;
+        interleaved_stereo[frame * 2u + 1u] = right - side;
     }
     return true;
 }

@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/clip_stage.h"
 
 typedef struct gp100_bog_bluev_filter
 {
@@ -22,8 +22,7 @@ typedef struct gp100_bog_bluev_amplifier
     gp100_bog_bluev_filter_t anti_alias_filter;
     gp100_bog_bluev_filter_t tone_filter;
     gp100_bog_bluev_filter_t presence_filter;
-    gp100_fir40_ring_t fir_history;
-    float previous_nonlinear_input;
+    gp100_clip_stage_t clip_stage;
     float gain, gain_target;
     float presence, presence_target;
     float master, master_target;

@@ -112,27 +112,13 @@ static dark_twin_coefficients_t bright_coefficients(float gain)
         1u};
 }
 
-static float shaped_sample(float input, float drive)
-{
-    return copysignf(.15f * (1.f - expf(-drive * fabsf(input))), input);
-}
-
 static float nonlinear_stage(gp100_dark_twin_amplifier_t *amplifier,
                              float input, float envelope)
 {
     float drive = envelope * 3.5f + .5f;
     float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .13f);
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float points[4] = {
-        amplifier->previous_nonlinear_input,
-        amplifier->previous_nonlinear_input + step,
-        amplifier->previous_nonlinear_input + step * 2.f,
-        amplifier->previous_nonlinear_input + step * 3.f};
-
-    for (size_t i = 0u; i < 4u; ++i)
-        points[i] = shaped_sample(points[i], drive) * normalization;
-    amplifier->previous_nonlinear_input = input;
-    return gp100_decimate_four_ring(&amplifier->fir_history, points);
+    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
+           .15f * normalization;
 }
 
 bool gp100_dark_twin_amplifier_reset(
@@ -221,7 +207,8 @@ bool gp100_dark_twin_amplifier_process(
         signal = filter(&amplifier->voicing_filter[1], voicing[1], signal);
         level = filter(&amplifier->envelope_filter, envelope_coefficients,
                        fabsf(signal));
-        signal = nonlinear_stage(amplifier, signal, level);
+        amplifier->sag = gp100_power_sag(amplifier->sag, level);
+        signal = nonlinear_stage(amplifier, signal, amplifier->sag);
         signal *= 55.0f;
         signal *= amplifier->volume;
         signal *= 0x1.71758ep-4f;

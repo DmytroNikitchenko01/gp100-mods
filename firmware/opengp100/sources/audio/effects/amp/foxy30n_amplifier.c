@@ -12,13 +12,6 @@ typedef struct foxy30n_coefficients
     size_t order;
 } foxy30n_coefficients_t;
 
-static const float reconstruction_fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
-
 static float control_curve(uint8_t value, float exponent)
 {
     float index = floorf((float)value * 2.55f) - 2.f;
@@ -120,38 +113,13 @@ static foxy30n_coefficients_t output_shelf_coefficients(float scale)
                                     2u};
 }
 
-static float shaped_sample(float input, float drive)
-{
-    return copysignf(.1f * (1.f - expf(-drive * fabsf(input))), input);
-}
-
 static float nonlinear_stage(gp100_foxy30n_amplifier_t *amplifier,
                              float input, float envelope)
 {
     float drive = envelope * 1.5f + .3f;
     float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .17f);
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float point[4];
-    float output = 0.f;
-    const float *h =
-        &amplifier->fir_history.data[amplifier->fir_history.position];
-    size_t i;
-    point[0] = amplifier->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + step * 2.f;
-    point[3] = point[0] + step * 3.f;
-    /* The sum runs before this sample's values are stored: it reads the
-     * previous newest four twice and not the oldest four, as the shifted
-     * history did. */
-    for (i = 0u; i < 4u; ++i)
-        output += reconstruction_fir[i] * h[i];
-    for (; i < 40u; ++i)
-        output += reconstruction_fir[i] * h[i - 4u];
-    for (i = 0u; i < 4u; ++i)
-        point[i] = shaped_sample(point[i], drive) * normalization;
-    gp100_fir40_push_four(&amplifier->fir_history, point);
-    amplifier->previous_nonlinear_input = input;
-    return output;
+    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
+           .1f * normalization;
 }
 
 bool gp100_foxy30n_amplifier_reset(
@@ -228,7 +196,8 @@ bool gp100_foxy30n_amplifier_process(
         signal = filter(&amplifier->cut_filter,
                         cut_filter_coefficients(cut_scale), signal);
         level = filter(&amplifier->envelope_filter, envelope, fabsf(signal));
-        signal = nonlinear_stage(amplifier, signal, level);
+        amplifier->sag = gp100_power_sag(amplifier->sag, level);
+        signal = nonlinear_stage(amplifier, signal, amplifier->sag);
         signal = filter(&amplifier->output_shelf,
                         output_shelf_coefficients(shelf_scale), signal);
         signal *= 30.492f;

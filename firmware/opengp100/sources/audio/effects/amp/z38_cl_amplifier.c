@@ -1,5 +1,7 @@
 #include "z38_cl_amplifier.h"
 
+#include "clean_knee_internal.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -114,20 +116,16 @@ static z38_coefficients_t tone_coefficients(float bass, float middle,
 static float nonlinear(float input)
 {
     float magnitude = fabsf(input);
-    float power;
-    unsigned i;
     /* The stock code clips to 1.275 from |x| = 1.275 on, where the curve
-     * is only at 0.786: a jump of 38 % of the limit. From there a straight
-     * line reaches the limit at 1.425 instead. */
+     * is only at 0.786 (0.873 with the clean knee): a jump of a third. From
+     * there a straight line reaches the limit at 1.425 instead. */
     if (magnitude >= 1.275f)
         return copysignf(magnitude >= 1.425f
                              ? 1.275f
-                             : .78649902f + (magnitude - 1.275f) * 3.2566736f,
+                             : 0.87255659f + (magnitude - 1.275f) * 2.6829561f,
                          input);
-    power = 1.f - magnitude * .7521f / 1024.f;
-    for (i = 0u; i < 10u; ++i)
-        power *= power;
-    return copysignf((1.f - power) * 1.275f, input);
+    return copysignf(gp100_clean_power_curve(magnitude * .7521f) * 1.275f,
+                     input);
 }
 
 static float power_stage(gp100_z38_cl_amplifier_t *amplifier, float input)

@@ -2,6 +2,7 @@
 
 #include "audio/effects/dynamics/output_limiter.h"
 #include "audio/engine/audio_output.h"
+#include "edit_screen.h"
 #include "gp100_version.h"
 #include "guide_screen.h"
 #include "ui/render/knob_ui.h"
@@ -461,21 +462,13 @@ bool gp100_global_adjust_equalizer(
     gp100_settings_record_t *settings,
     size_t page_index,
     size_t control,
-    bool increase,
-    uint8_t acceleration)
+    bool increase)
 {
     gp100_sysex_global_state_t equalizer;
     gp100_global_eq_parameter_rule_t rule;
     size_t parameter;
     size_t first;
-    float minimum;
-    float maximum;
-    float step;
     float value;
-    float delta;
-    unsigned scale_shift;
-    unsigned effective_acceleration;
-    unsigned step_count;
 
     if (settings == NULL || page_index >= 5u ||
         control >= GP100_GLOBAL_CONTROL_SLOTS ||
@@ -491,28 +484,8 @@ bool gp100_global_adjust_equalizer(
             (gp100_global_eq_parameter_t)parameter, &rule)) {
         return false;
     }
-    minimum = rule.minimum;
-    maximum = rule.maximum;
-    step = rule.step;
     memcpy(&value, &equalizer.parameters[parameter], sizeof(value));
-    step_count = (unsigned)((maximum - minimum) / step);
-    scale_shift = step_count >= 1001u ? 6u : step_count >= 81u ? 1u : 0u;
-    effective_acceleration = acceleration == 0u ? 1u
-                             : acceleration > 8u ? 5u
-                             : (unsigned)acceleration;
-    delta = step * (float)(
-        1u + ((effective_acceleration - 1u) << scale_shift));
-    if (increase) {
-        value += delta;
-        if (value > maximum) {
-            value = maximum;
-        }
-    } else {
-        value -= delta;
-        if (value < minimum) {
-            value = minimum;
-        }
-    }
+    value = gp100_knob_turn(value, rule.minimum, rule.maximum, rule.step, increase);
     memcpy(&equalizer.parameters[parameter], &value, sizeof(value));
     if (!gp100_settings_set_global_eq(settings, &equalizer)) {
         return false;
@@ -902,8 +875,7 @@ gp100_global_event_result_t gp100_global_controller_handle_event(
         if (controller->menu_item == GP100_GLOBAL_EQ) {
             adjusted = gp100_global_adjust_equalizer(
                 settings, controller->page_index, decoded.control,
-                decoded.action == GP100_BUTTON_PRESS,
-                decoded.amount);
+                decoded.action == GP100_BUTTON_PRESS);
         } else {
             adjusted = gp100_global_adjust_panel_setting(
                 settings, controller->menu_item, controller->page_index,

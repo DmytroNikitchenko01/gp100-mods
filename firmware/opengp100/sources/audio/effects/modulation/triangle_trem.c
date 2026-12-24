@@ -101,10 +101,8 @@ bool gp100_triangle_trem_process(gp100_triangle_trem_t *tremolo,
                   TRIANGLE_TREM_CONTROL_GLIDE;
 
     for (frame = 0u; frame < frame_count; ++frame) {
-        float input;
         float lfo;
-        float modulated;
-        float output;
+        float gain;
 
         if (!enabled) {
             continue;
@@ -112,7 +110,6 @@ bool gp100_triangle_trem_process(gp100_triangle_trem_t *tremolo,
         tremolo->current_depth += depth_delta;
         tremolo->current_rate_step += rate_delta;
         tremolo->current_level += level_delta;
-        input = interleaved_stereo[frame * 2u];
         lfo = gp100_lfo_triangle(tremolo->lfo_phase);
         if (lfo > 0.5f) {
             lfo = 0.5f;
@@ -128,14 +125,11 @@ bool gp100_triangle_trem_process(gp100_triangle_trem_t *tremolo,
             lfo = -TRIANGLE_TREM_LIMIT;
         }
         lfo *= 1.0f / TRIANGLE_TREM_LIMIT;
-        modulated = ((1.0f - tremolo->current_depth) * input +
-                     input * (lfo + 1.0f) * 0.5f *
-                         tremolo->current_depth) * tremolo->current_level;
-        /* The old output biquad (b = -a but for one coefficient) was -1
-         * within 1.4e-5 at every frequency. */
-        output = modulated * -2.0f;
-        interleaved_stereo[frame * 2u] = output;
-        interleaved_stereo[frame * 2u + 1u] = output;
+        gain = ((1.0f - tremolo->current_depth) +
+                (lfo + 1.0f) * 0.5f * tremolo->current_depth) *
+               tremolo->current_level * 2.0f;
+        interleaved_stereo[frame * 2u] *= gain;
+        interleaved_stereo[frame * 2u + 1u] *= gain;
     }
     return true;
 }

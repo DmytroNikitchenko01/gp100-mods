@@ -9,6 +9,9 @@
 #define G_CHORUS_SAMPLE_RATE 44100.0f
 #define G_CHORUS_CONTROL_GLIDE 0x1.db8cdap-13f
 
+/* A riff at the defaults about as loud as bypass: it was 3.1 dB louder. Dry and wet keep their balance. */
+#define G_CHORUS_LEVEL 0.75f
+
 typedef struct g_chorus_iir3_coefficients {
     float b[4];
     float a[3];
@@ -158,19 +161,19 @@ static float delay_sample(gp100_g_chorus_t *chorus,
     return older * fraction + newer * (1.0f - fraction);
 }
 
-static void move_depth(gp100_g_chorus_t *chorus)
+/* Where Depth is after this block: a step for the whole block at its start would tear the delayed signal. */
+static float next_depth(const gp100_g_chorus_t *chorus)
 {
-    if (chorus->current_depth < chorus->target_depth) {
-        chorus->current_depth += 0.001f;
-        if (chorus->current_depth > chorus->target_depth) {
-            chorus->current_depth = chorus->target_depth;
-        }
-    } else if (chorus->current_depth > chorus->target_depth) {
-        chorus->current_depth -= 0.001f;
-        if (chorus->current_depth < chorus->target_depth) {
-            chorus->current_depth = chorus->target_depth;
-        }
-    }
+    const float distance = chorus->target_depth - chorus->current_depth;
+
+    return fabsf(distance) <= 0.001f
+        ? chorus->target_depth
+        : chorus->current_depth + copysignf(0.001f, distance);
+}
+
+static float depth_filter_inverse(float depth)
+{
+    return 1.0f / (depth + 2.605526f);
 }
 
 static void process_sample(gp100_g_chorus_t *chorus,
@@ -241,6 +244,9 @@ bool gp100_g_chorus_process(gp100_g_chorus_t *chorus,
     float rate_delta;
     float tone_delta;
     float inverse_a0;
+    float inverse_step = 0.0f;
+    float depth_end;
+    float depth_delta = 0.0f;
     size_t frame;
 
     if (chorus == NULL || !chorus->configured ||
@@ -264,26 +270,40 @@ bool gp100_g_chorus_process(gp100_g_chorus_t *chorus,
         chorus->current_rate_step = chorus->target_rate_step;
         chorus->current_tone = chorus->target_tone;
     }
-    move_depth(chorus);
-    inverse_a0 = 1.0f / (chorus->current_depth + 2.605526f);
+    depth_end = next_depth(chorus);
+    inverse_a0 = depth_filter_inverse(chorus->current_depth);
+    if (depth_end != chorus->current_depth && frame_count != 0u) {
+        depth_delta = (depth_end - chorus->current_depth) / (float)frame_count;
+        inverse_step = (depth_filter_inverse(depth_end) - inverse_a0) /
+                       (float)frame_count;
+    }
     rate_delta = (chorus->target_rate_step - chorus->current_rate_step) *
                  G_CHORUS_CONTROL_GLIDE;
     tone_delta = (chorus->target_tone - chorus->current_tone) *
                  G_CHORUS_CONTROL_GLIDE;
 
     for (frame = 0u; frame < frame_count; ++frame) {
+        const float in_left = interleaved_stereo[frame * 2u];
+        const float in_right = interleaved_stereo[frame * 2u + 1u];
+        /* The pedal is mono: it gets the mid, and the side passes beside it, so a stereo sound stays stereo. */
+        const float side = (in_left - in_right) * 0.5f;
         float left;
         float right;
 
         if (!enabled) {
             continue;
         }
+        chorus->current_depth += depth_delta;
+        inverse_a0 += inverse_step;
         chorus->current_rate_step += rate_delta;
         chorus->current_tone += tone_delta;
-        process_sample(chorus, inverse_a0, interleaved_stereo[frame * 2u],
+        process_sample(chorus, inverse_a0, (in_left + in_right) * 0.5f,
                        &left, &right);
-        interleaved_stereo[frame * 2u] = left;
-        interleaved_stereo[frame * 2u + 1u] = right;
+        interleaved_stereo[frame * 2u] = (left + side) * G_CHORUS_LEVEL;
+        interleaved_stereo[frame * 2u + 1u] = (right - side) * G_CHORUS_LEVEL;
+    }
+    if (frame_count != 0u) {
+        chorus->current_depth = depth_end;
     }
     return true;
 }

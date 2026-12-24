@@ -152,10 +152,10 @@ bool gp100_dual_echo_process(gp100_dual_echo_t *echo,
         feedback_delta[channel] =
             (echo->target_feedback[channel] -
              echo->current_feedback[channel]) * DUAL_ECHO_CONTROL_GLIDE;
-        time_delta[channel] =
-            (echo->target_delay_samples[channel] -
-             echo->current_delay_samples[channel]) /
-            DUAL_ECHO_TIME_GLIDE_DIVISOR;
+        time_delta[channel] = gp100_delay_glide(
+            &echo->current_delay_samples[channel],
+            echo->target_delay_samples[channel],
+            1.0f / DUAL_ECHO_TIME_GLIDE_DIVISOR, frames);
     }
 
     if (frames != 0u && !enabled && !trail && echo->rings_active) {

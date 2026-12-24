@@ -56,17 +56,6 @@ static const float factory_tone[100] = {
     0.956100f, 0.964100f, 0.976000f, 0.984000f, 0.996000f
 };
 
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f,
-    0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
-    -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f,
-    0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
-    0.1678f, 0.1504f, 0.1193f, 0.0807f, 0.0421f,
-    0.0097f, -0.0123f, -0.0227f, -0.0233f, -0.0175f,
-    -0.0092f, -0.0016f, 0.0034f, 0.0053f, 0.0048f,
-    0.0032f, 0.0015f, 0.0001f, -0.0007f, -0.0011f
-};
-
 static float filter(gp100_flex_overdrive_filter_t *state,
                     flex_coefficients_t c, float input)
 {
@@ -85,70 +74,25 @@ static float model_blend(float gain)
            reciprocal * 0.71538f - reciprocal * reciprocal * 0.002069f;
 }
 
-static void fitted_models(float input, float *model_a, float *model_b)
-{
-    float magnitude = fabsf(input);
-    float t, r;
-    if (input < -10.0f) {
-        t = magnitude * 0.05f;
-        r = magnitude / (magnitude + 20.0f);
-        *model_a = -0.93159f - t * 0.019057f + t * t * 0.00069736f -
-                   r * 0.44222f + r * r * 0.13554f;
-        *model_b = -1.2265f - t * 0.023848f + t * t * 0.0007149f -
-                   r * 0.46049f + r * r * 0.14868f;
-    } else if (input < -0.8f) {
-        t = magnitude * 0.1f;
-        r = magnitude / (magnitude * 3.0f + 1.0f);
-        *model_a = 1.1116f - t * 0.20523f + t * t * 0.068381f -
-                   r * 10.9477f + r * r * 14.2768f;
-        *model_b = 5.3947f - t * 0.41938f + t * t * 0.16498f -
-                   r * 42.1935f + r * r * 68.223f;
-    } else if (input < 0.0f) {
-        *model_a = -0.5812f * input * input * input -
-                   0.3721f * input * input + 0.9304f * input;
-        *model_b = -0.0869f * input * input * input -
-                   0.0746f * input * input + 0.9825f * input;
-    } else if (input < 0.4f) {
-        *model_a = -2.3592f * input * input * input +
-                   0.5737f * input * input + 0.9577f * input;
-        *model_b = -0.6352f * input * input * input +
-                   0.2686f * input * input + 0.9699f * input;
-    } else if (input < 8.0f) {
-        t = magnitude * 0.1f;
-        r = magnitude / (magnitude + 0.1f);
-        *model_a = -0.71018f + t * 0.14449f - t * t * 0.067693f +
-                   r * 1.7467f - r * r * 0.57407f;
-        *model_b = -3.5658f + t * 0.16876f - t * t * 0.08061f +
-                   r * 8.0192f - r * r * 3.8539f;
-    } else {
-        t = magnitude * 0.05f;
-        r = magnitude / (magnitude + 2.0f);
-        *model_a = 1.0441f + t * 0.012023f - t * t * 0.00051962f -
-                   r * 1.5038f + r * r * 1.0668f;
-        *model_b = 1.1889f + t * 0.014235f - t * t * 0.00051829f -
-                   r * 1.4948f + r * r * 1.0644f;
-    }
-}
-
+/* The two fitted curves between which Gain blends, one for each half of the wave, as one asymmetric smooth curve (within 0.6 dB):
+ * only the weights differ. `rest` is what the offsets alone give, so silence stays silence. */
 static float nonlinear_stage(gp100_flex_overdrive_t *effect,
                              float input, float blend)
 {
-    float step = (input - effect->previous_clip_input) * 0.25f;
-    float shaped[4];
-    float output = 0.0f;
+    static const float weight_a[4] = {0.0977f, 0.2285f, 0.1712f, 0.3939f};
+    static const float weight_b[4] = {0.1618f, 0.1194f, 0.2096f, 0.6490f};
+    static const float slope[4] = {4.349717f, 2.753304f, 0.05344193f, 1.36407f};
+    static const float offset[4] = {0.9512832f, -0.3292952f, -0.06897215f, -0.8083481f};
+    const float rest = -0.2635338f + (-0.3482398f - -0.2635338f) * blend;
+    gp100_smooth_term_t terms[4];
+    float points[5], shaped[4];
     size_t i;
-    for (i = 0u; i < 4u; ++i) {
-        float model_a, model_b;
-        fitted_models(effect->previous_clip_input + step * (float)(i + 1u),
-                      &model_a, &model_b);
-        shaped[i] = model_a * (1.0f - blend) + model_b * blend;
-    }
-    const float *window = gp100_fir40_push_four(&effect->oversample_history, shaped);
-    #pragma GCC unroll 40
-    for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * window[i];
-    effect->previous_clip_input = input;
-    return output;
+    for (i = 0u; i < 4u; ++i)
+        terms[i] = (gp100_smooth_term_t){weight_a[i] + (weight_b[i] - weight_a[i]) * blend, slope[i], offset[i]};
+    gp100_upsample_four(&effect->upsampler, input, points);
+    gp100_smooth_curve_four(&effect->upsampler, points, terms, 4u, shaped);
+    for (i = 0u; i < 4u; ++i) shaped[i] += rest;
+    return gp100_decimate_four_ring(&effect->oversample_history, shaped);
 }
 
 static float glide(float current, float target)
@@ -262,6 +206,7 @@ bool gp100_flex_overdrive_process(gp100_flex_overdrive_t *effect,
                 wet = filter(&effect->mode_filter[1], mode_two_a, wet);
                 wet = filter(&effect->mode_filter[2], mode_two_b, wet) * 0.8f;
             }
+            dry = gp100_dry_delay(&effect->dry_delay, dry, GP100_CLIP_PATH_DELAY);
             output = (dry * 4.0f * (1.0f - effect->blend) +
                       wet * effect->blend) * 0.8f * effect->volume;
             /* The fitted clipper is asymmetric: its DC (-18 dB re the note) passes the tone and mode filters. */

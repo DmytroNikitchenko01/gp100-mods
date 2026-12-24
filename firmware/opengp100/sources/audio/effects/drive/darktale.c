@@ -87,37 +87,28 @@ static darktale_coefficients_t gain_coefficients(float gain)
         x * 0.0447584f - x2 - 0.0004886991f};
 }
 
-static void interpolate(float previous, float input, float samples[4])
-{
-    float step = (input - previous) * 0.25f;
-    size_t i;
-    for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)(i + 1u);
-}
-
 static float hard_clip_stage(gp100_darktale_t *effect, float input)
 {
-    float samples[4];
-    size_t i;
-    interpolate(effect->previous_stage_input[0], input, samples);
-    for (i = 0u; i < 4u; ++i)
-        samples[i] = fmaxf(-9.0f, fminf(9.0f, samples[i]));
-    effect->previous_stage_input[0] = input;
+    float points[5], samples[4];
+    gp100_upsample_four(&effect->upsampler[0], input, points);
+    gp100_hard_clip_four(points, 9.0f, samples);
     return gp100_decimate_four_ring(&effect->oversample_history[0], samples);
 }
 
+/* The op-amp's slew rate, 0.2 V/us at 176.4 kHz. The output carries over from one input sample to the next: the factory
+ * started every group of four at zero, so anything above 1.13 V came out as a 44.1 kHz staircase. */
 static float slew_stage(gp100_darktale_t *effect, float input)
 {
     const float limit = 1.1337868f;
-    float samples[4];
+    float points[5], samples[4];
+    float output = effect->slew;
     size_t i;
-    interpolate(effect->previous_stage_input[1], input, samples);
-    samples[0] = fmaxf(-limit, fminf(limit, samples[0]));
-    for (i = 1u; i < 4u; ++i) {
-        float delta = samples[i] - samples[i - 1u];
-        samples[i] = samples[i - 1u] +
-                     fmaxf(-limit, fminf(limit, delta));
+    gp100_upsample_four(&effect->upsampler[1], input, points);
+    for (i = 0u; i < 4u; ++i) {
+        output += fmaxf(-limit, fminf(limit, points[i + 1u] - output));
+        samples[i] = output;
     }
-    effect->previous_stage_input[1] = input;
+    effect->slew = output;
     return gp100_decimate_four_ring(&effect->oversample_history[1], samples);
 }
 
@@ -134,11 +125,10 @@ static float rational_shape(float input)
 
 static float rational_stage(gp100_darktale_t *effect, float input)
 {
-    float samples[4];
+    float points[5], samples[4];
     size_t i;
-    interpolate(effect->previous_stage_input[2], input, samples);
-    for (i = 0u; i < 4u; ++i) samples[i] = rational_shape(samples[i]);
-    effect->previous_stage_input[2] = input;
+    gp100_upsample_four(&effect->upsampler[2], input, points);
+    for (i = 0u; i < 4u; ++i) samples[i] = rational_shape(points[i + 1u]);
     return gp100_decimate_four_ring(&effect->oversample_history[2], samples);
 }
 
@@ -214,7 +204,8 @@ bool gp100_darktale_process(gp100_darktale_t *effect,
             output = filter(&effect->reconstruction_filter,
                             reconstruction, output);
             output = filter(&effect->tone_filter, tone_filter, output);
-            output *= volume_now * 1.5f;
+            /* 1.5 in the factory; the repaired slew stage is 2 dB louder on a riff at the default knobs. */
+            output *= volume_now * 1.18f;
             audio[n * 2u] = output;
             audio[n * 2u + 1u] = output;
         }

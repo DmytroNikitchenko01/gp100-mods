@@ -1,5 +1,6 @@
 #include "knights_cl_amplifier.h"
 
+
 #include <math.h>
 #include <string.h>
 
@@ -30,13 +31,6 @@ static const uint16_t middle_curve[100] = {
     5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
     7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
     9295, 9527, 9683, 9920};
-
-static const float reconstruction_fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 
 static float curve(const uint16_t table[100], uint8_t value)
 {
@@ -133,35 +127,36 @@ static knights_coefficients_t tone_coefficients(float bass, float middle,
         3u};
 }
 
-static float nonlinear(float input)
+/* The two halves only clip at different heights, 3 and 2.8. Both leave zero
+ * with the slope 9 (the stock code has 9 and 8.4, a kink that put a 2nd
+ * harmonic at -39 dB under every note, however soft). The curve is that of
+ * clean_stage_internal.h: 9 x / root, root = sqrt(1 + (9 x / limit)^2). */
+static float half_root(float input)
 {
-    float magnitude = fabsf(input), power, scale;
-    unsigned i;
-    scale = input >= 0.f ? 3.f : 2.8f;
-    if (magnitude >= scale)
-        return copysignf(scale, input);
-    power = 1.f - magnitude * 3.f / 1024.f;
-    for (i = 0u; i < 10u; ++i)
-        power *= power;
-    return copysignf((1.f - power) * scale, input);
+    const float u = input * (input < 0.f ? 9.f / 2.8f : 9.f / 3.f);
+    return sqrtf(1.f + u * u);
 }
 
-static float power_stage(gp100_knights_cl_amplifier_t *a, float input)
+static float power_stage(gp100_knights_stage_t *stage, float input)
 {
-    float point[4], step = (input - a->previous_nonlinear_input) / 4.0f,
-                    output = 0.f;
+    float points[5], samples[4], root;
     size_t i;
-    point[0] = a->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + step * 2.f;
-    point[3] = point[0] + step * 3.f;
+    gp100_upsample_four_lines(&stage->upsampler, input, points);
+    root = half_root(points[0]);
     for (i = 0u; i < 4u; ++i)
-        point[i] = nonlinear(point[i]);
-    const float *const h = gp100_fir40_push_four(&a->fir_history, point);
-    for (i = 0u; i < 40u; ++i)
-        output += h[i] * reconstruction_fir[i];
-    a->previous_nonlinear_input = input;
-    return output;
+    {
+        /* The mean of the curve along the line from a to b. A line through
+         * zero has a part in each half; |b - a| is then at least the larger
+         * of the two, so nothing is lost in the quotient. */
+        const float a = points[i], b = points[i + 1u];
+        const float next = half_root(b);
+        samples[i] = (a < 0.f) == (b < 0.f)
+                         ? 9.f * (a + b) / (root + next)
+                         : 9.f * (b * b / (1.f + next) - a * a / (1.f + root)) /
+                               (b - a);
+        root = next;
+    }
+    return gp100_decimate_four_ring(&stage->history, samples);
 }
 
 bool gp100_knights_cl_amplifier_reset(gp100_knights_cl_amplifier_t *a,
@@ -228,7 +223,7 @@ bool gp100_knights_cl_amplifier_process(
                 signal = filter(&a->voicing[i], table[i], signal);
         }
         signal = filter(&a->gain_filter, gain_coefficients(a->gain), signal);
-        signal = power_stage(a, signal);
+        signal = power_stage(&a->power_stage, signal);
         signal =
             filter(&a->tone_filter,
                    tone_coefficients(a->bass, a->middle, a->treble), signal);

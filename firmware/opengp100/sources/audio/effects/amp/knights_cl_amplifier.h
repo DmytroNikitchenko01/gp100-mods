@@ -5,20 +5,26 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "clean_stage_internal.h"
 
 typedef struct gp100_knights_cl_filter
 {
     float x[3], y[3];
 } gp100_knights_cl_filter_t;
 
+/* All zero (memset) is a stage at rest. */
+typedef struct gp100_knights_stage
+{
+    gp100_upsample_four_t upsampler;
+    gp100_fir40_ring_t history;
+} gp100_knights_stage_t;
+
 typedef struct gp100_knights_cl_amplifier
 {
     gp100_knights_cl_filter_t voicing[3];
     gp100_knights_cl_filter_t gain_filter;
     gp100_knights_cl_filter_t tone_filter;
-    gp100_fir40_ring_t fir_history;
-    float previous_nonlinear_input;
+    gp100_knights_stage_t power_stage;
     float gain, gain_target;
     float volume, volume_target;
     float bass, bass_target;

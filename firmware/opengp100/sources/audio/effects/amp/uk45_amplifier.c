@@ -1,4 +1,6 @@
 #include "uk45_amplifier.h"
+
+
 #include <math.h>
 #include <string.h>
 typedef struct uk45_coefficients
@@ -26,12 +28,6 @@ static const uint16_t presence_curve[100] = {
     5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
     7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
     9295, 9527, 9683, 9920};
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 static float curve(const uint16_t *t, uint8_t v)
 {
     return (float)t[v] * .0001f;
@@ -105,33 +101,10 @@ static uk45_coefficients_t tone(float b, float m, float t)
              .01953884f},
         3};
 }
-static float shape(float x, float drive, float limit)
+/* PRES as the filter's scale, 10^(dB / 40), up to +14 dB. */
+static float presence_scale(float presence)
 {
-    float p, m = fabsf(x);
-    unsigned i;
-    if (m >= limit)
-        return copysignf(limit, x);
-    p = 1.f - m * drive / 1024.f;
-    for (i = 0; i < 10; i++)
-        p *= p;
-    return copysignf((1.f - p) * limit, x);
-}
-static float stage(gp100_uk45_amplifier_t *a, size_t k, float x,
-                   float drive, float limit)
-{
-    float p[4], d = (x - a->previous_nonlinear_input[k]) / 4.0f, y = 0;
-    size_t i;
-    p[0] = a->previous_nonlinear_input[k];
-    p[1] = p[0] + d;
-    p[2] = p[0] + 2 * d;
-    p[3] = p[0] + d * 3.f;
-    for (i = 0; i < 4; i++)
-        p[i] = shape(p[i], drive, limit);
-    const float *const h = gp100_fir40_push_four(&a->fir_history[k], p);
-    for (i = 0; i < 40; i++)
-        y += h[i] * fir[i];
-    a->previous_nonlinear_input[k] = x;
-    return y;
+    return powf(10.f, presence * 14.f / 40.f);
 }
 bool gp100_uk45_amplifier_reset(gp100_uk45_amplifier_t *a, uint8_t v,
                                      uint8_t p, uint8_t o, uint8_t b, uint8_t m,
@@ -140,11 +113,12 @@ bool gp100_uk45_amplifier_reset(gp100_uk45_amplifier_t *a, uint8_t v,
     if (!a || v > 99 || p > 99 || o > 99 || b > 99 || m > 99 || t > 99)
         return false;
     memset(a, 0, sizeof(*a));
-    a->volume = curve(volume_bass_curve, v);
+    a->volume = a->volume_target = curve(volume_bass_curve, v);
     a->presence = curve(presence_curve, p);
+    a->presence_scale = presence_scale(a->presence);
     a->output = a->output_target = o * .01f;
-    a->bass = curve(volume_bass_curve, b);
-    a->middle = m * .01f;
+    a->bass = a->bass_target = curve(volume_bass_curve, b);
+    a->middle = a->middle_target = m * .01f;
     a->treble = a->treble_target = t * .01f;
     a->configured = true;
     return true;
@@ -166,23 +140,27 @@ bool gp100_uk45_amplifier_process(gp100_uk45_amplifier_t *a,
          {1, .878455997f, .0216278005f, 0},
          2}};
     size_t n, i;
-    float presence_scale;
+    float presence_target;
     if (!a || !a->configured || v > 99 || p > 99 || o > 99 || b > 99 ||
         m > 99 || t > 99 || (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
-    a->volume = curve(volume_bass_curve, v);
+    a->volume_target = curve(volume_bass_curve, v);
     a->presence = curve(presence_curve, p);
     a->output_target = o * .01f;
-    a->bass = curve(volume_bass_curve, b);
-    a->middle = m * .01f;
+    a->bass_target = curve(volume_bass_curve, b);
+    a->middle_target = m * .01f;
     a->treble_target = t * .01f;
-    /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
-    presence_scale = powf(10.f, a->presence * 22.7f / 40.f);
+    /* The powf of PRESENCE runs once per block, the glide on its result. */
+    presence_target = presence_scale(a->presence);
     for (n = 0; n < frames; n++)
     {
         float x, angle, k, c, q, scale;
         a->output = glide(a->output, a->output_target);
         a->treble = glide(a->treble, a->treble_target);
+        a->volume = glide(a->volume, a->volume_target);
+        a->presence_scale = glide(a->presence_scale, presence_target);
+        a->bass = glide(a->bass, a->bass_target);
+        a->middle = glide(a->middle, a->middle_target);
         if (!enabled)
             continue;
         x = audio[n * 2];
@@ -210,11 +188,13 @@ bool gp100_uk45_amplifier_process(gp100_uk45_amplifier_t *a,
                                   {k / 1.414f + 1, -2 * c, 1 - k / 1.414f, 0},
                                   2},
             x);
-        x = stage(a, 0, x * .13f, .2f, 40.f) * .1f;
+        x = gp100_clean_stage(&a->power_stage[0], x * .13f, .2f) * 4.f;
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
-        x = stage(a, 1, x, 7.f, 1.5f);
-        angle = 2.66116405f;
-        scale = presence_scale;
+        x = gp100_clean_stage(&a->power_stage[1], x, 7.f) * 1.5f;
+        /* 8,678 Hz, as in the Bassman this amplifier copies. The stock code
+         * has 18,678 Hz (and 22.7 dB): only the skirt of the bell was heard. */
+        angle = 1.23640549f;
+        scale = a->presence_scale;
         q = sinf(angle) / .3f;
         x = filter(&a->presence_filter,
                    (uk45_coefficients_t){

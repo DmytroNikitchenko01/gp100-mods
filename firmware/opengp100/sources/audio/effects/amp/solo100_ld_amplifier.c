@@ -43,13 +43,6 @@ static const uint16_t bass_curve[100] = {
     6025, 6197, 6461, 6642, 6918, 7107, 7397, 7694, 7896, 8207, 8418, 8742,
     8962, 9299, 9529, 9881};
 
-static const float decimator_fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
-
 static float curve(const uint16_t values[100], uint8_t control)
 {
     return (float)values[control] / 10000.0f;
@@ -168,18 +161,7 @@ static solo100_ld_coefficients_t presence_coefficients(presence_gains_t gains)
         2u};
 }
 
-static float nonlinear(float input)
-{
-    float magnitude = fabsf(input);
-    float power;
-    unsigned i;
-    if (magnitude >= 1.5f)
-        return copysignf(1.5f, input);
-    power = 1.f - magnitude * 2.5f / 1024.f;
-    for (i = 0u; i < 10u; ++i)
-        power *= power;
-    return copysignf((1.f - power) * 1.5f, input);
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(2.5f, 1.5f, 0.f);
 
 static solo100_ld_coefficients_t gain_coefficients(float gain)
 {
@@ -193,31 +175,6 @@ static solo100_ld_coefficients_t gain_coefficients(float gain)
          squared * 2.952329f - gain * 2.964665f + .03529078f,
          squared * -.9761644f + gain * .9884739f - .03416563f},
         3u};
-}
-
-static float nonlinear_stage(gp100_solo100_ld_amplifier_t *amplifier,
-                             float input)
-{
-    float point[4];
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float output = 0.f;
-    size_t i;
-    point[0] = amplifier->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + step * 2.f;
-    point[3] = point[0] + step * 3.f;
-    for (i = 0u; i < 4u; ++i)
-    {
-        point[i] = nonlinear(point[i]);
-    }
-    const float *const h =
-        gp100_fir40_push_four(&amplifier->fir_history, point);
-    for (i = 0u; i < 40u; ++i)
-    {
-        output += h[i] * decimator_fir[i];
-    }
-    amplifier->previous_nonlinear_input = input;
-    return output;
 }
 
 bool gp100_solo100_ld_amplifier_reset(
@@ -277,18 +234,18 @@ bool gp100_solo100_ld_amplifier_process(
         float signal;
         amplifier->gain = glide(amplifier->gain, amplifier->gain_target);
         amplifier->master = glide(amplifier->master, amplifier->master_target);
+        amplifier->bass = glide(amplifier->bass, amplifier->bass_target);
         amplifier->middle = glide(amplifier->middle, amplifier->middle_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
             continue;
         amplifier->presence = amplifier->presence_target;
-        amplifier->bass = amplifier->bass_target;
         signal = filter(&amplifier->input_filter[0], input[0], audio[n * 2u]);
         signal = filter(&amplifier->input_filter[1], input[1], signal);
         signal = filter(&amplifier->gain_filter,
                         gain_coefficients(amplifier->gain), signal);
         signal = filter(&amplifier->anti_alias_filter, anti_alias, signal);
-        signal = nonlinear_stage(amplifier, signal);
+        signal = gp100_clip_stage_process(&amplifier->clip_stage, &clip_curve, signal);
         signal = filter(&amplifier->tone_filter,
                         tone_coefficients(amplifier->bass, amplifier->middle,
                                           amplifier->treble),

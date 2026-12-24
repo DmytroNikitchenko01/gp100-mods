@@ -267,7 +267,9 @@ bool gp100_vibrato_process(gp100_vibrato_t *vibrato,
         }
         vibrato->current_depth += depth_delta;
         vibrato->current_rate_step += rate_delta;
-        process_sample(vibrato, interleaved_stereo[frame * 2u],
+        process_sample(vibrato,
+                       (interleaved_stereo[frame * 2u] +
+                        interleaved_stereo[frame * 2u + 1u]) * 0.5f,
                        &left, &right);
         interleaved_stereo[frame * 2u] = left;
         interleaved_stereo[frame * 2u + 1u] = right;

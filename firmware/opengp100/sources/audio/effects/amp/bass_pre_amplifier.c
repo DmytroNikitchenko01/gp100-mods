@@ -41,6 +41,13 @@ static float glide(float c, float t)
     next = c + distance * (1.f / 1024.f);
     return next == c ? t : next;
 }
+/* The glide of a whole block in one step, for coefficients that are computed once per block. */
+static float glide_block(float current, float target, size_t frames)
+{
+    float next = current + (target - current) * fminf((float)frames * (1.f / 1024.f), 1.f);
+    return next == current || fabsf(target - next) < 1e-6f ? target : next;
+}
+
 static float filter(gp100_bass_pre_filter_t *s, coefficients_t c, float x)
 {
     float y = c.b[0] * x;
@@ -64,22 +71,21 @@ static float filter(gp100_bass_pre_filter_t *s, coefficients_t c, float x)
     s->y[0] = y;
     return y;
 }
-static coefficients_t tone(float b, float m, float t)
+static gp100_precise_tone_t tone(double b, double m, double t)
 {
-    return (coefficients_t){
-        {b * .004269454f + m * .0002243567f + t * .001419534f +
-             b * .1581859f * m + b * t,
-         -b * .00339205f - m * .0001728065f - t * .001417346f -
-             b * .4381859f * m - b * 3.f * t,
-         b * .4018141f * m - m * .0002243567f - t * .001419534f -
-             b * .004269454f + b * 3.f * t,
-         b * .00339205f + m * .0001728065f + t * .001417346f -
-             b * .1218141f * m - b * t},
-        {b * 1.185675f + m * .0002243567f + b * .1581859f * m + .001677046f,
-         -b * 3.184798f - m * .0001728065f - b * .4381859f * m - .001159437f,
-         b * 2.814325f - m * .0002243567f + b * .4018141f * m - .001676252f,
-         m * .0001728065f - b * .8152021f - b * .1218141f * m + .001160231f},
-        3};
+    return gp100_precise_tone_unit((gp100_precise_tone_t){
+        {b * .004269454 + m * .0002243567 + t * .001419534 +
+             b * .1581859 * m + b * t,
+         -b * .00339205 - m * .0001728065 - t * .001417346 -
+             b * .4381859 * m - b * 3. * t,
+         b * .4018141 * m - m * .0002243567 - t * .001419534 -
+             b * .004269454 + b * 3. * t,
+         b * .00339205 + m * .0001728065 + t * .001417346 -
+             b * .1218141 * m - b * t},
+        {b * 1.185675 + m * .0002243567 + b * .1581859 * m + .001677046,
+         -b * 3.184798 - m * .0001728065 - b * .4381859 * m - .001159437,
+         b * 2.814325 - m * .0002243567 + b * .4018141 * m - .001676252,
+         m * .0001728065 - b * .8152021 - b * .1218141 * m + .001160231}});
 }
 /* Samples over which the Bright switch fades: one block. */
 #define BRIGHT_FADE 64u
@@ -129,6 +135,7 @@ bool gp100_bass_pre_amplifier_process(gp100_bass_pre_amplifier_t *a,
         {{7.311999798f, .0004087f, .0069188001f, 0},
          {1, -.0000573f, .0010827f, 0},
          2}};
+    gp100_precise_tone_t block_tone;
     size_t n;
     if (!a || !a->configured || !valid(v, b, m, t) || (frames && !x) ||
         frames > SIZE_MAX / 2)
@@ -150,21 +157,20 @@ bool gp100_bass_pre_amplifier_process(gp100_bass_pre_amplifier_t *a,
             memset(bright ? a->bright_on : a->bright_off, 0,
                    sizeof(a->bright_on));
     }
+    a->bass = glide_block(a->bass, a->bass_target, frames);
+    a->middle = glide_block(a->middle, a->middle_target, frames);
+    a->treble = glide_block(a->treble, a->treble_target, frames);
+    block_tone = tone(a->bass, a->middle, a->treble);
     for (n = 0; n < frames; n++)
     {
         float y;
-        coefficients_t tc;
         a->volume = glide(a->volume, a->volume_target);
-        a->bass = glide(a->bass, a->bass_target);
-        a->middle = glide(a->middle, a->middle_target);
-        a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
-        tc = tone(a->bass, a->middle, a->treble);
         y = x[n * 2];
         y = filter(&a->input[0], in[0], y);
         y = filter(&a->input[1], in[1], y);
-        y = filter(&a->tone, tc, y);
+        y = gp100_precise_tone_process(&a->tone, &block_tone, 3u, y);
         if (a->bright_fade)
         {
             float with = filter(&a->bright_on[0], on[0], y);

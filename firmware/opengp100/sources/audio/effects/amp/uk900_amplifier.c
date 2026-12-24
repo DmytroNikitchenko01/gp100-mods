@@ -43,35 +43,16 @@ static const uint16_t presence_curve[100] = {
     155,   147,   135,  127,  116,  108,  96,   84,   76,   64,   56,   44,
     36,    24,    16,   4};
 
-static const float half_fir[20] = {
-    -.0000417f, -.0005088f, -.0011711f, -.0021369f, -.0034084f,
-    -.0048301f, -.006067f,  -.0066209f, -.0058887f, -.0032559f,
-    .0017899f,  .0095427f,  .0199836f,  .0327264f,  .0470175f,
-    .0617957f,  .0758057f,  .0877509f,  .0964619f,  .1010551f};
-
-static const float interpolation_phases[8][5] = {
-    {-.0000417f, -.0058887f, .0758057f, .0617957f, -.0066209f},
-    {-.0005088f, -.0032559f, .0877509f, .0470175f, -.006067f},
-    {-.0011711f, .0017899f, .0964619f, .0327264f, -.0048301f},
-    {-.0021369f, .0095427f, .1010551f, .0199836f, -.0034084f},
-    {-.0034084f, .0199836f, .1010551f, .0095427f, -.0021369f},
-    {-.0048301f, .0327264f, .0964619f, .0017899f, -.0011711f},
-    {-.006067f, .0470175f, .0877509f, -.0032559f, -.0005088f},
-    {-.0066209f, .0617957f, .0758057f, -.0058887f, -.0000417f}};
-
 static float curve(const uint16_t *table, uint8_t value)
 {
     return (float)table[value] * .0001f;
 }
 
-static float glide_block(float current, float target, size_t frame_count)
+/* The glide of a whole block in one step, for coefficients that are computed once per block. */
+static float glide_block(float current, float target, size_t frames)
 {
-    float step = (float)frame_count * .0001f;
-    if (current < target)
-        return fminf(current + step, target);
-    if (current > target)
-        return fmaxf(current - step, target);
-    return target;
+    float next = current + (target - current) * fminf((float)frames * (1.f / 1024.f), 1.f);
+    return next == current || fabsf(target - next) < 1e-6f ? target : next;
 }
 
 static float filter(gp100_uk900_filter_t *state,
@@ -99,54 +80,53 @@ static float filter(gp100_uk900_filter_t *state,
     return output;
 }
 
-static coefficients_t tone(float bass, float middle, float treble)
+static gp100_precise_tone_t tone(double bass, double middle, double treble)
 {
-    float bm = bass * middle;
-    float bt = bass * treble;
-    float mt = middle * treble;
-    float m2 = middle * middle;
-    float t2 = treble * treble;
-    float bt2 = bass * t2;
-    float mt2 = middle * t2;
-    float m2t = m2 * treble;
-    float m2t2 = m2 * t2;
-    float bmt = bm * treble;
-    float bmt2 = bm * t2;
+    double bm = bass * middle;
+    double bt = bass * treble;
+    double mt = middle * treble;
+    double m2 = middle * middle;
+    double t2 = treble * treble;
+    double bt2 = bass * t2;
+    double mt2 = middle * t2;
+    double m2t = m2 * treble;
+    double m2t2 = m2 * t2;
+    double bmt = bm * treble;
+    double bmt2 = bm * t2;
 
-    return (coefficients_t){
-        {treble * .000557462128f - middle * .0215350569f - bass +
-             bm * .451506872f + bt * .536659279f + mt * .0118065041f +
-             m2 * .00993315118f - .00102240526f,
-         bass * 2.89431890f + middle * .0632918065f - treble * .000548823750f -
-             bm * 1.27438443f - bt * 1.60997784f - mt * .0354195124f -
-             m2 * .0280364575f + .000932033127f,
-         bm * 1.19424825f - middle * .0618975724f - treble * .000557462128f -
-             bass * 2.79239224f + bt * 1.60997784f + mt * .0354195124f +
-             m2 * .0262734615f + .00102240526f,
-         bass * .898073339f + middle * .0201408228f + treble * .000548823750f -
-             bm * .371370690f - bt * .536659279f - mt * .0118065041f -
-             m2 * .00817015518f - .000932033127f},
-        {bm * .924174183f - middle * .0467213378f - treble * .000412106483f -
-             bass * 2.16695511f - bt * .402954370f - mt * .00868521718f +
-             bt2 * .422593359f + mt2 * .00912444193f + m2t * .00384158915f +
-             m2 * .0203318320f + t2 * .000433551700f - m2t2 * .00368429917f +
-             bmt * .174617689f - bmt2 * .167468144f - .00221746300f,
-         bass * 5.95438443f + middle * .130251871f + treble * .000503180388f -
-             bm * 2.56984327f + bt * 1.29137747f + mt * .0281930758f -
-             bt2 * 1.25993408f - mt2 * .0275459378f - m2t * .0123154772f -
-             m2 * .0565365520f - t2 * .000429508205f + m2t2 * .0110528975f -
-             bmt * .559794420f + bmt2 * .502404432f + .00168903166f,
-         treble * .000412993226f - middle * .120143921f - bass * 5.41783341f +
-             bm * 2.36733606f - bt * 1.37220796f - mt * .0303683540f +
-             bt2 * 1.25208808f + mt2 * .0277185497f + m2t * .0131061870f +
-             m2 * .0520813934f - t2 * .000433551700f - m2t2 * .0110528975f +
-             bmt * .595735773f - bmt2 * .502404432f + .00221269877f,
-         bass * 1.63039602f + middle * .0366133872f - treble * .000502293644f -
-             bm * .721666972f + bt * .483784854f + mt * .0108604954f -
-             bt2 * .414747360f - mt2 * .00929705391f - m2t * .00463229893f -
-             m2 * .0158766734f + t2 * .000429508205f + m2t2 * .00368429917f -
-             bmt * .210559042f + bmt2 * .167468144f - .00169379589f},
-        3};
+    return gp100_precise_tone_unit((gp100_precise_tone_t){
+        {treble * .000557462128 - middle * .0215350569 - bass +
+             bm * .451506872 + bt * .536659279 + mt * .0118065041 +
+             m2 * .00993315118 - .00102240526,
+         bass * 2.89431890 + middle * .0632918065 - treble * .000548823750 -
+             bm * 1.27438443 - bt * 1.60997784 - mt * .0354195124 -
+             m2 * .0280364575 + .000932033127,
+         bm * 1.19424825 - middle * .0618975724 - treble * .000557462128 -
+             bass * 2.79239224 + bt * 1.60997784 + mt * .0354195124 +
+             m2 * .0262734615 + .00102240526,
+         bass * .898073339 + middle * .0201408228 + treble * .000548823750 -
+             bm * .371370690 - bt * .536659279 - mt * .0118065041 -
+             m2 * .00817015518 - .000932033127},
+        {bm * .924174183 - middle * .0467213378 - treble * .000412106483 -
+             bass * 2.16695511 - bt * .402954370 - mt * .00868521718 +
+             bt2 * .422593359 + mt2 * .00912444193 + m2t * .00384158915 +
+             m2 * .0203318320 + t2 * .000433551700 - m2t2 * .00368429917 +
+             bmt * .174617689 - bmt2 * .167468144 - .00221746300,
+         bass * 5.95438443 + middle * .130251871 + treble * .000503180388 -
+             bm * 2.56984327 + bt * 1.29137747 + mt * .0281930758 -
+             bt2 * 1.25993408 - mt2 * .0275459378 - m2t * .0123154772 -
+             m2 * .0565365520 - t2 * .000429508205 + m2t2 * .0110528975 -
+             bmt * .559794420 + bmt2 * .502404432 + .00168903166,
+         treble * .000412993226 - middle * .120143921 - bass * 5.41783341 +
+             bm * 2.36733606 - bt * 1.37220796 - mt * .0303683540 +
+             bt2 * 1.25208808 + mt2 * .0277185497 + m2t * .0131061870 +
+             m2 * .0520813934 - t2 * .000433551700 - m2t2 * .0110528975 +
+             bmt * .595735773 - bmt2 * .502404432 + .00221269877,
+         bass * 1.63039602 + middle * .0366133872 - treble * .000502293644 -
+             bm * .721666972 + bt * .483784854 + mt * .0108604954 -
+             bt2 * .414747360 - mt2 * .00929705391 - m2t * .00463229893 -
+             m2 * .0158766734 + t2 * .000429508205 + m2t2 * .00368429917 -
+             bmt * .210559042 + bmt2 * .167468144 - .00169379589}});
 }
 
 static coefficients_t presence(float value)
@@ -158,42 +138,6 @@ static coefficients_t presence(float value)
                              2.020227753f - value * 1.998741030f,
                              value * .9987410298f - 1.005408007f, 0.f},
                             2};
-}
-
-static float saturate(float input)
-{
-    float magnitude = fabsf(input);
-    return copysignf(magnitude * .9403f / (magnitude + .1677f), input);
-}
-
-static float nonlinear_stage(gp100_uk900_amplifier_t *amplifier,
-                             float input)
-{
-    float phase[8];
-    float output = 0.f;
-    const float *h;
-    size_t i;
-    size_t j;
-
-    amplifier->input_history[4] = amplifier->input_history[3];
-    amplifier->input_history[3] = amplifier->input_history[2];
-    amplifier->input_history[2] = amplifier->input_history[1];
-    amplifier->input_history[1] = amplifier->input_history[0];
-    amplifier->input_history[0] = input;
-    for (i = 0; i < 8; ++i)
-    {
-        phase[i] = 0.f;
-        for (j = 0; j < 5; ++j)
-            phase[i] +=
-                amplifier->input_history[j] * interpolation_phases[i][j];
-        phase[i] *= 8.f;
-    }
-    for (i = 0; i < 8; ++i)
-        phase[i] = saturate(phase[i]);
-    h = gp100_fir40_push_eight(&amplifier->nonlinear_history, phase);
-    for (i = 0; i < 20; ++i)
-        output += (h[i] + h[39 - i]) * half_fir[i];
-    return output;
 }
 
 static bool valid(uint8_t gain, uint8_t presence_value, uint8_t master,
@@ -246,12 +190,13 @@ bool gp100_uk900_amplifier_process(gp100_uk900_amplifier_t *amplifier,
         {4.933197021f, -1.513663173f, -3.381581306f, 0.f},
         {1.f, -1.513663173f, .5516155362f, 0.f},
         2};
-    static const coefficients_t reconstruction = {
-        {0x1.6a3998p-1f, -0x1.01c5d6p+1f, 0x1.e85314p+0f, -0x1.33c866p-1f},
-        {1.0f, -0x1.635030p+1f, 0x1.470158p+1f, -0x1.8ec40cp-1f},
-        3};
-    coefficients_t tone_coefficients;
+    /* One of its poles is a 5 Hz one, like those of the tone stack: in float it rumbled 58 dB under the note. */
+    static const gp100_precise_tone_t reconstruction = {
+        {0x1.6a3998p-1, -0x1.01c5d6p+1, 0x1.e85314p+0, -0x1.33c866p-1, 0.},
+        {1., -0x1.635030p+1, 0x1.470158p+1, -0x1.8ec40cp-1, 0.}};
+    gp100_precise_tone_t tone_coefficients;
     coefficients_t presence_coefficients;
+    float drive, level, drive_step = 0.f, level_step = 0.f;
     size_t frame;
 
     if (!amplifier || !amplifier->configured ||
@@ -260,17 +205,24 @@ bool gp100_uk900_amplifier_process(gp100_uk900_amplifier_t *amplifier,
         return false;
 
     set_targets(amplifier, gain, presence_value, master, bass, middle, treble);
-    amplifier->gain =
-        glide_block(amplifier->gain, amplifier->gain_target, frames);
-    amplifier->master =
-        glide_block(amplifier->master, amplifier->master_target, frames);
+    drive = amplifier->gain;
+    level = amplifier->master;
+    amplifier->gain = glide_block(drive, amplifier->gain_target, frames);
+    amplifier->master = glide_block(level, amplifier->master_target, frames);
+    if (frames)
+    {
+        /* Straight lines from block to block for the two that set the level. */
+        drive_step = (amplifier->gain - drive) / (float)frames;
+        level_step = (amplifier->master - level) / (float)frames;
+    }
     amplifier->bass =
         glide_block(amplifier->bass, amplifier->bass_target, frames);
     amplifier->middle =
         glide_block(amplifier->middle, amplifier->middle_target, frames);
     amplifier->treble =
         glide_block(amplifier->treble, amplifier->treble_target, frames);
-    amplifier->presence = amplifier->presence_target;
+    amplifier->presence =
+        glide_block(amplifier->presence, amplifier->presence_target, frames);
     tone_coefficients =
         tone(amplifier->bass, amplifier->middle, amplifier->treble);
     presence_coefficients = presence(amplifier->presence);
@@ -280,14 +232,16 @@ bool gp100_uk900_amplifier_process(gp100_uk900_amplifier_t *amplifier,
         float sample;
         if (!enabled)
             continue;
-        sample = audio[frame * 2] * 26.f * amplifier->gain * amplifier->gain;
+        drive += drive_step;
+        level += level_step;
+        sample = audio[frame * 2] * 26.f * drive * drive;
         sample = filter(&amplifier->input_filter, input, sample);
-        sample = nonlinear_stage(amplifier, sample);
-        sample = filter(&amplifier->reconstruction_filter, reconstruction, sample);
-        sample = filter(&amplifier->tone_filter, tone_coefficients, sample);
+        sample = gp100_smooth_tube_process(&amplifier->tube, 1.f / .1677f, .9403f, .064f, .03f, sample);
+        sample = gp100_precise_tone_process(&amplifier->reconstruction_filter, &reconstruction, 3u, sample);
+        sample = gp100_precise_tone_process(&amplifier->tone_filter, &tone_coefficients, 3u, sample);
         sample =
             filter(&amplifier->presence_filter, presence_coefficients, sample);
-        sample *= 8.f * amplifier->master;
+        sample *= 8.f * level;
         audio[frame * 2] = sample;
         audio[frame * 2 + 1] = sample;
     }

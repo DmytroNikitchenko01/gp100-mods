@@ -36,6 +36,25 @@ static float filter(gp100_lazaro_filter_t *state,
     return output;
 }
 
+/* The factory's Tone and Sustain tables have 64 entries, but it indexed them with the knob's 0..99 instead of 0..255:
+ * both knobs stopped at entry 24 of 63, a third of the pot. Tone never came near the scoop and the bright end, and full
+ * Sustain was half of it. Up to the defaults (50 and 40) the knobs stay as they were; above them they reach the pot's end.
+ * tone_coefficients at 62 is the tone network with the pot fully up (nodal analysis: within 1 dB from 1 to 10 kHz). */
+static float tone_index(uint8_t tone)
+{
+    return tone <= 50u ? (float)tone * 0.25f : 12.5f + (float)(tone - 50u) * (49.5f / 49.0f);
+}
+
+static float sustain_gain(uint8_t gain)
+{
+    const float position = (float)gain * 0.25f;
+    const unsigned index = gain >> 2;
+    float value = reachable_gain[index];
+    if (index < 24u) value += (reachable_gain[index + 1u] - value) * (position - (float)index);
+    /* Above 40 another 12 dB on top of the table, 0.2 dB a step. */
+    return gain <= 40u ? value : value * powf(4.0f, (float)(gain - 40u) / 59.0f);
+}
+
 static float blend_amount(uint8_t raw)
 {
     float gain = (float)raw * 0.01f;
@@ -47,13 +66,11 @@ static float blend_amount(uint8_t raw)
 static float clipped_sample(gp100_lazaro_t *effect, float input,
                             unsigned stage, float blend)
 {
-    float step = (input - effect->previous_clip_input[stage]) * 0.25f;
-    float samples[4];
+    float points[5], samples[4];
     size_t i;
+    gp100_upsample_four(&effect->upsampler[stage], input, points);
     for (i = 0u; i < 4u; ++i)
-        samples[i] = lazaro_blended_nonlinearity(
-            effect->previous_clip_input[stage] + step * (float)(i + 1u), blend);
-    effect->previous_clip_input[stage] = input;
+        samples[i] = lazaro_blended_nonlinearity(points[i + 1u], blend);
     return gp100_decimate_four_ring(&effect->oversample_history[stage], samples);
 }
 
@@ -72,10 +89,10 @@ bool gp100_lazaro_reset(gp100_lazaro_t *effect,
     if (effect == NULL || gain > 99u || tone > 99u || volume > 99u)
         return false;
     memset(effect, 0, sizeof(*effect));
-    effect->volume_target = (float)volume * 0.01f;
-    effect->drive = reachable_gain[gain >> 2];
+    effect->volume = effect->volume_target = (float)volume * 0.01f;
+    effect->drive = sustain_gain(gain);
     effect->blend = blend_amount(gain);
-    effect->tone_index = (float)(tone >> 2);
+    effect->tone_index = tone_index(tone);
     effect->configured = true;
     return true;
 }
@@ -91,9 +108,9 @@ bool gp100_lazaro_process(gp100_lazaro_t *effect,
     if (effect == NULL || !effect->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
-    drive_target = reachable_gain[gain >> 2];
+    drive_target = sustain_gain(gain);
     blend_target = blend_amount(gain);
-    tone_target = (float)(tone >> 2);
+    tone_target = tone_index(tone);
     tone_filter = tone_coefficients(effect->tone_index);
     gain_filter = (lazaro_coefficients_t){
         effect->drive, -effect->drive, 0.0f, -0.999777257f, 0.0f};
@@ -114,7 +131,6 @@ bool gp100_lazaro_process(gp100_lazaro_t *effect,
     blend = effect->blend;
     for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
         const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
-        /* Sustain and Tone step in fours (25 table entries each): follow the entries instead of jumping. */
         if (effect->drive != drive_target || effect->blend != blend_target) {
             effect->drive = gp100_knob_follow(effect->drive, drive_target);
             effect->blend = gp100_knob_follow(effect->blend, blend_target);

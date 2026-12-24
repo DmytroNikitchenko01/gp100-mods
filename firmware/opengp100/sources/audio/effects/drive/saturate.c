@@ -126,11 +126,11 @@ static float shape_sample(float input, float gain)
 static float oversampled_shape(gp100_saturate_t *saturate, float input)
 {
     float shaped[4];
-    float step = (input - saturate->previous_oversample_input) / 3.0f;
+    float step = (input - saturate->previous_oversample_input) * 0.25f;
     size_t index;
 
     for (index = 0u; index < 4u; ++index) {
-        float sample = saturate->previous_oversample_input + step * (float)index;
+        float sample = saturate->previous_oversample_input + step * (float)(index + 1u);
         shaped[index] = shape_sample(sample, saturate->gain);
     }
     saturate->previous_oversample_input = input;
@@ -191,6 +191,7 @@ bool gp100_saturate_process(gp100_saturate_t *saturate,
     high_cut_coefficients = make_high_cut(saturate->high_cut_target);
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
+        float dry;
         float processed;
         float output_sample;
 
@@ -212,7 +213,13 @@ bool gp100_saturate_process(gp100_saturate_t *saturate,
                                   reconstruction_coefficients, processed);
         processed = filter_sample(&saturate->high_cut_filter,
                                   high_cut_coefficients, processed);
-        output_sample = ((1.0f - saturate->mix) * input +
+        /* The dry part waits for the wet one; mixed at once the two cancelled each other at 4 kHz. */
+        dry = saturate->dry[saturate->dry_position];
+        saturate->dry[saturate->dry_position] = input;
+        if (++saturate->dry_position == GP100_SATURATE_DRY_DELAY) {
+            saturate->dry_position = 0u;
+        }
+        output_sample = ((1.0f - saturate->mix) * dry +
                          saturate->mix * processed) *
                         saturate->output_level * 2.0f;
         interleaved_stereo[frame * 2u] = output_sample;

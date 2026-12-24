@@ -26,12 +26,6 @@ static const uint16_t bass_curve[100] = {
     3749, 3939, 4069, 4269, 4406, 4617, 4761, 4983, 5212, 5368, 5609, 5773,
     6025, 6197, 6461, 6642, 6918, 7107, 7397, 7694, 7896, 8207, 8418, 8742,
     8962, 9299, 9529, 9881};
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 static float curve(const uint16_t *t, uint8_t v)
 {
     return (float)t[v] * .0001f;
@@ -133,35 +127,9 @@ static coefficients_t presence(presence_gains_t gains)
                             {1, (p0 * r1 + p1 * r0) / d, p1 * r1 / d, 0},
                             2};
 }
-static float shape(float x, float negative_drive, float positive_drive,
-                   float limit)
-{
-    float p, m = fabsf(x), drive = x < 0 ? negative_drive : positive_drive;
-    unsigned i;
-    if (m >= limit)
-        return copysignf(limit, x);
-    p = 1 - m * drive / 1024.f;
-    for (i = 0; i < 10; i++)
-        p *= p;
-    return copysignf((1 - p) * limit, x);
-}
-static float stage(gp100_mess_dualv_amplifier_t *a, size_t k, float x,
-                   float nd, float pd, float limit)
-{
-    float p[4], d = (x - a->previous_nonlinear_input[k]) / 4.0f, y = 0;
-    size_t i;
-    p[0] = a->previous_nonlinear_input[k];
-    p[1] = p[0] + d;
-    p[2] = p[0] + 2 * d;
-    p[3] = p[0] + d * 3.f;
-    for (i = 0; i < 4; i++)
-        p[i] = shape(p[i], nd, pd, limit);
-    const float *const h = gp100_fir40_push_four(&a->fir_history[k], p);
-    for (i = 0; i < 40; i++)
-        y += h[i] * fir[i];
-    a->previous_nonlinear_input[k] = x;
-    return y;
-}
+static const gp100_clip_curve_t first_curve = GP100_CLIP_CURVE(1.f, 25.f, 0.f);
+static const gp100_clip_curve_t second_curve = GP100_CLIP_CURVE(1.5f, 3.f, -.25f);
+
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
                   uint8_t t)
 {
@@ -220,19 +188,22 @@ bool gp100_mess_dualv_amplifier_process(
         float x;
         a->gain = glide(a->gain, a->gain_target);
         a->master = glide(a->master, a->master_target);
+        a->bass = glide(a->bass, a->bass_target);
         a->middle = glide(a->middle, a->middle_target);
         a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
         a->presence = a->presence_target;
-        a->bass = a->bass_target;
         x = filter(&a->input_filter, in, audio[n * 2]);
         x = filter(&a->gain_filter, gain_voicing(a->gain), x * a->gain);
         x = filter(&a->anti_alias_filter, aa, x);
-        x = stage(a, 0, x, 1.f, 1.f, 25.f) * .1f;
+        x = gp100_clip_stage_process(&a->clip_stage[0], &first_curve, x) * .1f;
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
             .8f * a->master;
-        x = stage(a, 1, x, 2.f, 1.f, 3.f);
+        x = gp100_clip_stage_process(&a->clip_stage[1], &second_curve, x);
+        /* No tone stack after the last stage to block what an uneven curve leaves at 0 Hz. */
+        x -= a->direct_current;
+        a->direct_current += x * (1.f / 877.f);
         x = filter(&a->presence_filter, block_presence, x);
         x *= .35f * .0794f * 9.f * .8f;
         audio[n * 2] = x;

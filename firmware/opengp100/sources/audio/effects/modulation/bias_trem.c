@@ -35,10 +35,10 @@ static float rate_step(float rate,
     return rate / BIAS_TREM_SAMPLE_RATE;
 }
 
-/* Bias 0..99 clips the LFO at 1..0.2575 and scales it back to +-1. */
-static float inverse_limit(uint8_t bias)
+/* Bias 0..99 sets how hard the tremolo chops: the edges take 12..3 ms, from -1 to 1. */
+static float edge_step(uint8_t bias)
 {
-    return 1.0f / ((1.0f - (float)bias * 0.01f) * 0.75f + 0.25f);
+    return 2.0f / ((12.0f - (float)bias * (9.0f / 99.0f)) * 44.1f);
 }
 
 bool gp100_bias_trem_reset(gp100_bias_trem_t *tremolo,
@@ -57,8 +57,8 @@ bool gp100_bias_trem_reset(gp100_bias_trem_t *tremolo,
     tremolo->current_depth = tremolo->target_depth;
     tremolo->target_level = (float)level * 0.01f;
     tremolo->current_level = tremolo->target_level;
-    tremolo->target_inverse_limit = inverse_limit(bias);
-    tremolo->current_inverse_limit = tremolo->target_inverse_limit;
+    tremolo->target_edge_step = edge_step(bias);
+    tremolo->current_edge_step = tremolo->target_edge_step;
     tremolo->rate_selector = (uint8_t)rate;
     tremolo->tempo_sync = tempo_sync;
     tremolo->configured = true;
@@ -79,7 +79,7 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
     float depth_delta;
     float rate_delta;
     float level_delta;
-    float limit_delta;
+    float edge_delta;
     size_t frame;
 
     if (tremolo == NULL || !tremolo->configured ||
@@ -92,7 +92,7 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
     tremolo->target_depth = (float)depth * 0.01f;
     tremolo->target_rate_step = rate_step(rate, tempo_sync, tempo_period_ms);
     tremolo->target_level = (float)level * 0.01f;
-    tremolo->target_inverse_limit = inverse_limit(bias);
+    tremolo->target_edge_step = edge_step(bias);
     tremolo->rate_selector = (uint8_t)rate;
     tremolo->tempo_sync = tempo_sync;
     if (tremolo->current_rate_step == 0.0f) {
@@ -104,7 +104,7 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
         tremolo->current_depth = tremolo->target_depth;
         tremolo->current_rate_step = tremolo->target_rate_step;
         tremolo->current_level = tremolo->target_level;
-        tremolo->current_inverse_limit = tremolo->target_inverse_limit;
+        tremolo->current_edge_step = tremolo->target_edge_step;
     }
     depth_delta = (tremolo->target_depth - tremolo->current_depth) *
                   BIAS_TREM_CONTROL_GLIDE;
@@ -112,14 +112,12 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
                  BIAS_TREM_CONTROL_GLIDE;
     level_delta = (tremolo->target_level - tremolo->current_level) *
                   BIAS_TREM_CONTROL_GLIDE;
-    limit_delta = (tremolo->target_inverse_limit -
-                   tremolo->current_inverse_limit) * BIAS_TREM_CONTROL_GLIDE;
+    edge_delta = (tremolo->target_edge_step -
+                   tremolo->current_edge_step) * BIAS_TREM_CONTROL_GLIDE;
 
     for (frame = 0u; frame < frame_count; ++frame) {
-        float input;
         float lfo;
-        float modulated;
-        float output;
+        float gain;
 
         if (!enabled) {
             continue;
@@ -127,34 +125,23 @@ bool gp100_bias_trem_process(gp100_bias_trem_t *tremolo,
         tremolo->current_depth += depth_delta;
         tremolo->current_rate_step += rate_delta;
         tremolo->current_level += level_delta;
-        tremolo->current_inverse_limit += limit_delta;
-        input = interleaved_stereo[frame * 2u];
-        /* a square wave: the sign of sin(2 pi phase) */
-        lfo = (int32_t)tremolo->lfo_phase > 0 ? 1.0f : -1.0f;
-        tremolo->square_sum +=
-            lfo - tremolo->square_history[tremolo->square_index];
-        tremolo->square_history[tremolo->square_index] = lfo;
-        tremolo->square_index++;
-        if (tremolo->square_index == 50u) {
-            tremolo->square_index = 0u;
+        tremolo->current_edge_step += edge_delta;
+        /* A square wave whose edges are half a cosine's shape, not steps, which clicked. */
+        tremolo->edge += (int32_t)tremolo->lfo_phase > 0
+            ? tremolo->current_edge_step : -tremolo->current_edge_step;
+        if (tremolo->edge > 1.0f) {
+            tremolo->edge = 1.0f;
+        } else if (tremolo->edge < -1.0f) {
+            tremolo->edge = -1.0f;
         }
-        /* clip at +-limit and scale back to +-1 */
-        lfo = tremolo->square_sum * 0.02f * tremolo->current_inverse_limit;
+        lfo = tremolo->edge * (1.5f - 0.5f * tremolo->edge * tremolo->edge);
         tremolo->lfo_phase +=
             gp100_lfo_increment(tremolo->current_rate_step);
-        if (lfo > 1.0f) {
-            lfo = 1.0f;
-        } else if (lfo < -1.0f) {
-            lfo = -1.0f;
-        }
-        modulated = ((1.0f - tremolo->current_depth) * input +
-                     input * (lfo + 1.0f) * 0.5f *
-                         tremolo->current_depth) * tremolo->current_level;
-        /* The old output biquad (b = -a but for one coefficient) was -1
-         * within 1.4e-5 at every frequency. */
-        output = modulated * -2.0f;
-        interleaved_stereo[frame * 2u] = output;
-        interleaved_stereo[frame * 2u + 1u] = output;
+        gain = ((1.0f - tremolo->current_depth) +
+                (lfo + 1.0f) * 0.5f * tremolo->current_depth) *
+               tremolo->current_level * 2.0f;
+        interleaved_stereo[frame * 2u] *= gain;
+        interleaved_stereo[frame * 2u + 1u] *= gain;
     }
     return true;
 }

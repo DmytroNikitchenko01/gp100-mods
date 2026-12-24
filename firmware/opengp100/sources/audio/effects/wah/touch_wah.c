@@ -6,6 +6,8 @@
 
 #define TOUCH_WAH_ENVELOPE_STEP 0x1.db8b7p-13f
 #define TOUCH_WAH_SAMPLE_RATE 44100.0f
+#define TOUCH_WAH_RIPPLE_SMOOTHING 0.00452488f      /* 5 ms, twice */
+#define TOUCH_WAH_KNOB_SMOOTHING 0.00452488f        /* 5 ms */
 
 static void set_parameters(gp100_touch_wah_t *wah,
                            uint8_t sense,
@@ -15,10 +17,18 @@ static void set_parameters(gp100_touch_wah_t *wah,
                            uint8_t mode)
 {
     wah->sense = (float)sense * 0.01f;
-    wah->range = (float)range * 0.01f;
-    wah->resonance = (float)resonance * 0.01f;
-    wah->mix = (float)mix * 0.01f;
+    wah->target_range = (float)range * 0.01f;
+    wah->target_resonance = (float)resonance * 0.01f;
+    wah->target_mix = (float)mix * 0.01f;
     wah->mode = mode;
+}
+
+/* Range, Q and Mix are in place at once: after a reset, and moved while the wah is off. */
+static void settle_knobs(gp100_touch_wah_t *wah)
+{
+    wah->range = wah->target_range;
+    wah->resonance = wah->target_resonance;
+    wah->mix = wah->target_mix;
 }
 
 static float move_envelope(float current, float target)
@@ -62,6 +72,7 @@ bool gp100_touch_wah_reset(gp100_touch_wah_t *wah,
     }
     memset(wah, 0, sizeof(*wah));
     set_parameters(wah, sense, range, resonance, mix, mode);
+    settle_knobs(wah);
     wah->configured = true;
     return true;
 }
@@ -85,6 +96,10 @@ bool gp100_touch_wah_process(gp100_touch_wah_t *wah,
         return false;
     }
     set_parameters(wah, sense, range, resonance, mix, mode);
+    if (!enabled) {
+        settle_knobs(wah);
+        return true;
+    }
 
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
@@ -101,14 +116,19 @@ bool gp100_touch_wah_process(gp100_touch_wah_t *wah,
         float wet;
         float output;
 
-        if (!enabled) {
-            continue;
-        }
-        input = interleaved_stereo[frame * 2u];
+        wah->range += TOUCH_WAH_KNOB_SMOOTHING * (wah->target_range - wah->range);
+        wah->resonance += TOUCH_WAH_KNOB_SMOOTHING * (wah->target_resonance - wah->resonance);
+        wah->mix += TOUCH_WAH_KNOB_SMOOTHING * (wah->target_mix - wah->mix);
+
+        input = (interleaved_stereo[frame * 2u] + interleaved_stereo[frame * 2u + 1u]) * 0.5f;
         target = fabsf(input) * (wah->mode == 1u ? 160.0f : 80.0f) *
                  wah->sense;
         wah->envelope = move_envelope(wah->envelope, target);
-        clamped = wah->envelope > 1.0f ? 1.0f : wah->envelope;
+        /* The envelope climbs and falls with every half wave of the string. Without this the filter moved with it, and
+         * a low string got false tones of up to 5 % of the wet sound. */
+        wah->smooth_envelope[0] += TOUCH_WAH_RIPPLE_SMOOTHING * (wah->envelope - wah->smooth_envelope[0]);
+        wah->smooth_envelope[1] += TOUCH_WAH_RIPPLE_SMOOTHING * (wah->smooth_envelope[0] - wah->smooth_envelope[1]);
+        clamped = wah->smooth_envelope[1] > 1.0f ? 1.0f : wah->smooth_envelope[1];
         position = clamped < 0.5f ? clamped * 0.2f
                                   : clamped * 1.8f - 0.8f;
         wah->envelope_position = position;

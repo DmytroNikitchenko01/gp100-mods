@@ -77,9 +77,33 @@ static void test_release(void)
     for (size_t i = 0u; i < sizeof(samples) / sizeof(samples[0]) / 2u; i += 64u) {
         gp100_output_limiter_process(&state, &config, &samples[2u * i], 64u);
     }
-    const float recovered_db = 20.0f * log10f(samples[2u * 5210] / samples[2u * 800]);
+    /* 0.1 s at 15 dB/s, once the hold after the last peak is over */
+    const float recovered_db = 20.0f * log10f(samples[2u * 5810] / samples[2u * 1400]);
     assert(fabsf(recovered_db - 1.5f) < 0.01f);
     assert(fabsf(samples[2u * 19199] - 0.25f) < 1e-6f);
+}
+
+/* A steady low note: the gain stays where it is between two half waves, so nothing but the note comes out. */
+static void test_low_note_stays_clean(void)
+{
+    gp100_output_limiter_t state = {0};
+    gp100_output_limiter_config_t config = {0};
+    float samples[64u * 2u];
+    float low = 1.0f;
+    float high = 0.0f;
+    gp100_output_limiter_configure(&config, true, -20, 0, 120, 1.0f);
+    for (size_t block = 0u; block < 1400u; ++block) {
+        for (size_t i = 0u; i < 64u; ++i) {
+            samples[2u * i] = samples[2u * i + 1u] =
+                0.5f * sinf(6.2831853f * 41.2f * (float)((block * 64u + i) % 441000u) / 44100.0f);
+        }
+        gp100_output_limiter_process(&state, &config, samples, 64u);
+        if (block >= 700u) {
+            low = fminf(low, state.gain);
+            high = fmaxf(high, state.gain);
+        }
+    }
+    assert(high / low < 1.002f);
 }
 
 static void test_live_settings(void)
@@ -177,6 +201,7 @@ int main(void)
     test_makeup_and_latency(12, 0, powf(10.0f, -12.0f / 20.0f));
     test_stereo_lookahead();
     test_release();
+    test_low_note_stays_clean();
     test_live_settings();
     test_live_toggle();
     test_switch_off_after_threshold_drop();

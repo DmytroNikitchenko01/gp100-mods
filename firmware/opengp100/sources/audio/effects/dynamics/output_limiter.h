@@ -8,6 +8,7 @@
 #define GP100_LIMITER_SAMPLE_RATE 44100u
 #define GP100_LIMITER_LOOKAHEAD_FRAMES 88u /* 2 ms at 44.1 kHz */
 #define GP100_LIMITER_WINDOW_FRAMES (GP100_LIMITER_LOOKAHEAD_FRAMES + 1u)
+#define GP100_LIMITER_HOLD_FRAMES 600u     /* 13.6 ms: half a period of 37 Hz, below a bass's low E */
 #define GP100_LIMITER_GLIDE_FRAMES 882u    /* 20 ms: a new threshold and ceiling glide there */
 #define GP100_LIMITER_MIN_THRESHOLD_DB (-60)
 #define GP100_LIMITER_MAX_THRESHOLD_DB 12
@@ -40,6 +41,7 @@ typedef struct gp100_output_limiter {
     gp100_output_limiter_peak_t peaks[GP100_LIMITER_WINDOW_FRAMES + 1u];
     double gain_sum;
     float gain;
+    unsigned hold_frames;       /* left before the gain may rise again */
     float threshold;            /* the threshold and ceiling in use: they glide to the config's in a straight */
     float ceiling;              /* line over GP100_LIMITER_GLIDE_FRAMES, and makeup is their ratio */
     float makeup;

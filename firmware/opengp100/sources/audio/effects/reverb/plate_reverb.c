@@ -2,14 +2,15 @@
 #include "reverb_fdn_internal.h"
 
 static const gp100_reverb_fdn_profile_t plate_profile = {
-    {2048.0f, 2401.0f, 3125.0f, 3481.0f},
+    {2048u, 2401u, 3125u, 3481u},
     0.55f, 0.4f,
     0.0f, 0.0f,
     0.1727f, 0.0f,
     1.111311674118042f,
     0.9f,
     0.015f, 1.0f,
-    true, false, false, false, false, false, false
+    true, false, false, false, false, false, false,
+    {1277u, 1511u, 1931u, 2129u}, 8.0f, 0.7f, 0.7f
 };
 
 /* The Decay knob's range is 0..100 (V2.1's rule, effect_parameter_rules.c); the shared FDN takes 0..99, so 100

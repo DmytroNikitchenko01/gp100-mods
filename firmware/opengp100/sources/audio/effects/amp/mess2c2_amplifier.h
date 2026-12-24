@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/clip_stage.h"
 
 typedef struct gp100_mess2c2_filter
 {
@@ -19,8 +19,8 @@ typedef struct gp100_mess2c2_amplifier
     gp100_mess2c2_filter_t tone_filter;
     gp100_mess2c2_filter_t gain_filter;
     gp100_mess2c2_filter_t presence_filter;
-    gp100_fir40_ring_t fir_history;
-    float previous_nonlinear_input;
+    gp100_clip_stage_t clip_stage;
+    float direct_current; /* follows the mean of the clipped signal (8 Hz) and is taken off it */
     float gain, gain_target;
     float presence;
     float master, master_target;

@@ -84,28 +84,20 @@ static float biquad(gp100_taichi_biquad_state_t *state,
     return output;
 }
 
-static float asymmetric_shape(float input)
-{
-    if (input <= 0.0f)
-        return -(1.0f - expf(input * 0.8f)) * 1.6f;
-    return 1.0f - expf(-input);
-}
-
 static float oversampled_clip(gp100_taichi_overdrive_t *effect,
                               float input)
 {
-    float step = (input - effect->previous_clip_input) * 0.25f;
-    float shaped[4];
+    float points[5], shaped[4];
     float output = 0.0f;
     size_t index;
-    for (index = 0u; index < 4u; ++index)
-        shaped[index] = asymmetric_shape(effect->previous_clip_input +
-                                         step * (float)(index + 1u));
+    gp100_upsample_four(&effect->upsampler, input, points);
+    /* Both halves leave zero with the slope 1.13 (the factory: 1 and 1.28): a corner there
+     * distorts the softest note as much as a loud one. */
+    gp100_exp_clip_four(&effect->upsampler, points, 1.13f, 1.0f, 1.13f / 1.6f, 1.6f, shaped);
     const float *window = gp100_fir40_push_four(&effect->oversample_history, shaped);
     #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)
         output += reconstruction_fir[index] * window[index];
-    effect->previous_clip_input = input;
     return output;
 }
 
@@ -177,7 +169,8 @@ bool gp100_taichi_overdrive_process(
             float output;
             input = audio[frame * 2u];
             output = biquad(&effect->input_filter, input_filter, input);
-            output = oversampled_clip(effect, output) + input * 1.5f;
+            output = oversampled_clip(effect, output) +
+                     gp100_dry_delay(&effect->dry_delay, input, GP100_CLIP_PATH_DELAY) * 1.5f;
             output = output_filter(effect, output);
             output *= effect->volume * 0.21f;
             /* The asymmetric clipper leaves DC (-18 dB re the note) that nothing after it removes. */

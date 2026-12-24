@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/antialias_internal.h"
 #include "audio/dsp/decimation_internal.h"
 
 typedef struct gp100_sm_distortion_filter {
@@ -19,7 +20,7 @@ typedef struct gp100_sm_distortion {
     gp100_sm_distortion_filter_t post_second_clip_filter;
     gp100_sm_distortion_filter_t tone_filter;
     gp100_fir40_ring_t oversample_history[3];
-    float previous_stage_input[3];
+    gp100_upsample_four_t upsampler[3];
     float volume, volume_target;
     float gain, tone;
     bool configured;

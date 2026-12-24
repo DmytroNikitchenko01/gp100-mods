@@ -1,8 +1,11 @@
 #include "audio/effects/reverb/room_reverb.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <string.h>
 
 static gp100_room_reverb_t state;
+static gp100_room_reverb_t single;
 
 int main(void)
 {
@@ -80,6 +83,44 @@ int main(void)
         !gp100_room_reverb_reset(&state, 20u, 50u, 2u, false) ||
         !(state.decay > 0.0304f)) {
         return 7;
+    }
+    /* The passes work on groups of samples, and the lines move in a straight line through a block: the same sound as
+     * sample by sample, also where a ring ends inside a block, and for a block that is no multiple of a group. */
+    {
+        float block[128];
+        float worst = 0.0f;
+        size_t at = 0u;
+
+        if (!gp100_room_reverb_reset(&state, 50u, 30u, 80u, true) ||
+            !gp100_room_reverb_reset(&single, 50u, 30u, 80u, true)) {
+            return 8;
+        }
+        while (at < 16000u) {
+            const size_t frames = at / 64u % 5u == 4u ? 37u : 64u;
+            float expected[128];
+
+            for (frame = 0u; frame < frames; ++frame) {
+                block[frame * 2u] = 0.5f * sinf(6.2831853f * (float)((at + frame) % 441u) * 10.0f / 441.0f);
+                block[frame * 2u + 1u] = 0.0f;
+            }
+            memcpy(expected, block, sizeof(block));
+            for (frame = 0u; frame < frames; ++frame) {
+                if (!gp100_room_reverb_process(&single, 50u, 30u, 80u, true, &expected[frame * 2u], 1u, true)) {
+                    return 9;
+                }
+            }
+            if (!gp100_room_reverb_process(&state, 50u, 30u, 80u, true, block, frames, true)) {
+                return 9;
+            }
+            for (frame = 0u; frame < frames * 2u; ++frame) {
+                worst = fmaxf(worst, fabsf(block[frame] - expected[frame]));
+            }
+            at += frames;
+        }
+        if (!(worst < 0.00005f)) {
+            fprintf(stderr, "Room: blocks and single samples differ by %g\n", (double)worst);
+            return 10;
+        }
     }
     return 0;
 }

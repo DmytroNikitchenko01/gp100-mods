@@ -26,14 +26,6 @@ static const float factory_gain_tone[100] = {
     0.7357f, 0.7523f, 0.7778f, 0.8037f, 0.8213f, 0.8481f, 0.8663f, 0.8940f,
     0.9127f, 0.9413f, 0.9606f, 0.9900f};
 
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f,  0.0015f,  0.0032f,  0.0048f,  0.0053f,
-    0.0034f,  -0.0016f, -0.0092f, -0.0175f, -0.0233f, -0.0227f, -0.0123f,
-    0.0097f,  0.0421f,  0.0807f,  0.1193f,  0.1504f,  0.1678f,  0.1678f,
-    0.1504f,  0.1193f,  0.0807f,  0.0421f,  0.0097f,  -0.0123f, -0.0227f,
-    -0.0233f, -0.0175f, -0.0092f, -0.0016f, 0.0034f,  0.0053f,  0.0048f,
-    0.0032f,  0.0015f,  0.0001f,  -0.0007f, -0.0011f};
-
 static float filter(gp100_tweedy_filter_t *state, tweedy_coefficients_t c,
                     float input)
 {
@@ -71,33 +63,13 @@ static float glide(float current, float target)
     return next == current ? target : next;
 }
 
-static float shaped_sample(float input, float drive, float amplitude)
-{
-    float magnitude = 1.0f - expf(-drive * fabsf(input));
-    return copysignf(amplitude * magnitude, input);
-}
-
 static float nonlinear_stage(gp100_tweedy_amplifier_t *amplifier,
                              float input, float envelope)
 {
     float drive = envelope * 6.0f + 5.0f;
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), 0.04f);
-    float amplitude = 0.25f - amplifier->gain * 0.1f;
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float samples[4];
-    float output = 0.0f;
-    const float *h;
-    size_t i;
-    for (i = 0u; i < 4u; ++i)
-    {
-        float point = amplifier->previous_nonlinear_input + step * (float)i;
-        samples[i] = shaped_sample(point, drive, amplitude) * normalization;
-    }
-    amplifier->previous_nonlinear_input = input;
-    h = gp100_fir40_push_four(&amplifier->fir_history, samples);
-    for (i = 0u; i < 40u; ++i)
-        output += reconstruction_fir[i] * h[i];
-    return output;
+    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
+           (0.25f - amplifier->gain * 0.1f) * normalization;
 }
 
 bool gp100_tweedy_amplifier_reset(gp100_tweedy_amplifier_t *amplifier,

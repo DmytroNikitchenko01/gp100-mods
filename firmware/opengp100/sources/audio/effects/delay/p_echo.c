@@ -112,8 +112,9 @@ bool gp100_p_echo_process(gp100_p_echo_t *echo,
                 P_ECHO_CONTROL_GLIDE;
     feedback_delta = (echo->target_feedback - echo->current_feedback) *
                      P_ECHO_CONTROL_GLIDE;
-    time_delta = (echo->target_delay_samples - echo->current_delay_samples) *
-                 P_ECHO_CONTROL_GLIDE;
+    time_delta = gp100_delay_glide(&echo->current_delay_samples,
+                                   echo->target_delay_samples,
+                                   P_ECHO_CONTROL_GLIDE, frame_count);
 
     for (frame = 0u; frame < frame_count; ++frame) {
         float input[2];

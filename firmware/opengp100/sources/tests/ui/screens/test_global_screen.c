@@ -304,18 +304,18 @@ int main(void)
         return 6;
     }
     if (!gp100_global_adjust_equalizer(
-            &settings, 0u, 1u, false, 2u) ||
+            &settings, 0u, 1u, false) ||
         !gp100_global_screen_snapshot_from_settings(
             &snapshot, &settings, GP100_GLOBAL_EQ, 0u, NULL) ||
-        strcmp(snapshot.controls[1].value, "OFF") != 0 ||
+        strcmp(snapshot.controls[1].value, "79Hz") != 0 ||
         !gp100_global_adjust_equalizer(
-            &settings, 1u, 1u, true, 2u) ||
+            &settings, 1u, 1u, true) ||
         !gp100_global_screen_snapshot_from_settings(
             &snapshot, &settings, GP100_GLOBAL_EQ, 1u, NULL) ||
-        strcmp(snapshot.controls[1].value, "1.0") != 0 ||
+        strcmp(snapshot.controls[1].value, "0.8") != 0 ||
         !gp100_settings_validate(&settings) ||
         gp100_global_adjust_equalizer(
-            &settings, 5u, 0u, true, 1u)) {
+            &settings, 5u, 0u, true)) {
         return 6;
     }
     if (!gp100_global_screen_snapshot_from_settings(

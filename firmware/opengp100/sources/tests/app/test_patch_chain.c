@@ -822,18 +822,27 @@ static void test_limits(void)
            GP100_PATCH_DSP_BYTES);
 
     empty_patch(&preset);
-    const unsigned amp = gp100_patch_effect_cpu_cost(GP100_EFFECT_AMPLIFIER, 4u);
-    const size_t amps = gp100_patch_cpu_budget() / amp;             /* as many as the limit takes */
-    const unsigned left = gp100_patch_cpu_budget() - (unsigned)amps * amp;
-    assert(amps + 1u < GP100_PATCH_MAX_BLOCKS &&
-           gp100_patch_effect_cpu_cost(GP100_EFFECT_PRE_FX, 9u) <= left &&
-           gp100_patch_effect_cpu_cost(GP100_EFFECT_PRE_FX, 5u) <= left &&
-           gp100_patch_effect_cpu_cost(GP100_EFFECT_DISTORTION, 0u) > left);
+    /* Any amplifier that fills the limit so that the octaver and the wah still fit and the distortion does not: the charges are
+     * measured anew with every release, so none is named here. */
+    const unsigned octave = gp100_patch_effect_cpu_cost(GP100_EFFECT_PRE_FX, 9u);
+    const unsigned touch = gp100_patch_effect_cpu_cost(GP100_EFFECT_PRE_FX, 5u);
+    const unsigned drive = gp100_patch_effect_cpu_cost(GP100_EFFECT_DISTORTION, 0u);
+    size_t filler = 0u;
+    size_t amps = 0u;
+    for (; filler < 46u; ++filler) {
+        const unsigned amp = gp100_patch_effect_cpu_cost(GP100_EFFECT_AMPLIFIER, filler);
+        const unsigned left = gp100_patch_cpu_budget() % amp;
+        amps = gp100_patch_cpu_budget() / amp;
+        if (amps + 1u < GP100_PATCH_MAX_BLOCKS && octave <= left && touch <= left && drive > left) {
+            break;
+        }
+    }
+    assert(filler < 46u);
     for (size_t i = 0; i < amps; ++i) {
-        assert(gp100_patch_insert(&preset, i, GP100_EFFECT_AMPLIFIER, 4u) ==
+        assert(gp100_patch_insert(&preset, i, GP100_EFFECT_AMPLIFIER, filler) ==
                GP100_PATCH_OK);
     }
-    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_AMPLIFIER, 4u) ==
+    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_AMPLIFIER, filler) ==
            GP100_PATCH_CPU_LIMIT);
     assert(gp100_patch_insert(&preset, amps, GP100_EFFECT_PRE_FX, 9u) ==
            GP100_PATCH_OK);
@@ -1930,13 +1939,13 @@ static void test_experimental_limits(void)
     assert(gp100_patch_insert(&preset, 1u, GP100_EFFECT_CABINET, 0u) == GP100_PATCH_OK);
     const unsigned two = gp100_patch_effect_cpu_cost(GP100_EFFECT_AMPLIFIER, 0u) +
                          gp100_patch_effect_cpu_cost(GP100_EFFECT_CABINET, 0u);
-    assert(two > 10u);
-    assert(gp100_patch_set_budgets(two - 1u, 10u));
+    assert(two > 9u);
+    assert(gp100_patch_set_budgets(two - 1u, 8u));
     assert(gp100_patch_cpu_budget() == two - 1u && gp100_patch_chain_cpu(&preset) == two);
     assert(!gp100_patch_validate(&preset) && gp100_patch_validate_stored(&preset));                 /* over the new limit */
-    assert(gp100_patch_set_budgets(two + 1u, 10u) && gp100_patch_validate(&preset));
+    assert(gp100_patch_set_budgets(two + 1u, 8u) && gp100_patch_validate(&preset));
     gp100_patch_set_usb_audio(true);
-    assert(gp100_patch_cpu_budget() == 10u);
+    assert(gp100_patch_cpu_budget() == 8u);
     gp100_patch_set_usb_audio(false);
     assert(gp100_patch_set_budgets(standalone, usb));
 }
@@ -2015,9 +2024,10 @@ static void test_shed_keeps_the_pedal_alive(void)
     set_slot(&slots[4], GP100_EFFECT_CABINET, 0u, true);
     set_slot(&slots[5], GP100_EFFECT_EQUALIZER, 0u, true);
     set_slot(&slots[6], GP100_EFFECT_MODULATION, 0u, true);
-    assert(enabled_cost(slots) <= standalone && enabled_cost(slots) > usb);
+    const unsigned too_low = enabled_cost(slots) - 1u;
+    assert(too_low < standalone);
     assert(gp100_patch_shed_slots(slots, standalone) == 0u);
-    assert(gp100_patch_shed_slots(slots, usb) > 0u && enabled_cost(slots) <= usb);
+    assert(gp100_patch_shed_slots(slots, too_low) > 0u && enabled_cost(slots) <= too_low);
 
     /* Property: for any mix of blocks and on/off states, the result fits, only "enabled" changes, and a block that
      * was off never comes on. */

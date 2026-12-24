@@ -14,6 +14,12 @@ static float control_curve(uint8_t raw)
     return floorf(((float)(index - 2u) / 251.0f) * 10000.0f) * 0.0001f;
 }
 
+/* Fuzz 0 and 1 were silent; the pedal still passes the guitar there. */
+static float fuzz_curve(uint8_t raw)
+{
+    return fmaxf(control_curve(raw), 0.008f);
+}
+
 static float glide(float current, float target)
 {
     if (current < target) return fminf(current + 0.005f, target);
@@ -31,31 +37,28 @@ static float filter(gp100_red_haze_filter_t *state,
     return output;
 }
 
-static float moving_average(float history[4], float input)
+/* The two averages over 45 us that follow the clipper are part of the factory's tone (-2.6 dB at 5 kHz). It ran them and the
+ * clipper at 88.2 kHz; at 176.4 with the exact mean the high notes lose their hash. */
+static float moving_average(float history[8], unsigned position, float input)
 {
-    float output;
-    history[3] = history[2];
-    history[2] = history[1];
-    history[1] = history[0];
-    history[0] = input;
-    output = history[0] + history[1] + history[2] + history[3];
-    return output * 0.25f;
+    history[position] = input;
+    return (((history[0] + history[1]) + (history[2] + history[3])) +
+            ((history[4] + history[5]) + (history[6] + history[7]))) * 0.125f;
 }
 
 static float fuzzy_stage(gp100_red_haze_t *effect, float input)
 {
-    float midpoint = (effect->previous_preclip + input) * 0.5f;
-    float phase[2] = {effect->previous_preclip, midpoint};
-    float selected = 0.0f;
+    float points[5], samples[4];
     size_t i;
-    for (i = 0u; i < 2u; ++i) {
-        float clipped = fmaxf(-1.0f, fminf(1.0f, phase[i]));
-        float first = moving_average(effect->moving_average[0], clipped);
-        float second = moving_average(effect->moving_average[1], first);
-        if (i == 0u) selected = second;
+    gp100_upsample_four(&effect->upsampler, input, points);
+    gp100_hard_clip_four(points, 1.0f, samples);
+    for (i = 0u; i < 4u; ++i) {
+        const unsigned position = effect->average_position;
+        const float first = moving_average(effect->average_history[0], position, samples[i]);
+        samples[i] = moving_average(effect->average_history[1], position, first);
+        effect->average_position = (position + 1u) & 7u;
     }
-    effect->previous_preclip = input;
-    return selected;
+    return gp100_decimate_four_ring(&effect->oversample_history, samples);
 }
 
 bool gp100_red_haze_reset(gp100_red_haze_t *effect,
@@ -63,7 +66,7 @@ bool gp100_red_haze_reset(gp100_red_haze_t *effect,
 {
     if (effect == NULL || gain > 99u || volume > 99u) return false;
     memset(effect, 0, sizeof(*effect));
-    effect->gain = effect->gain_target = control_curve(gain);
+    effect->gain = effect->gain_target = fuzz_curve(gain);
     effect->volume = effect->volume_target = control_curve(volume);
     effect->configured = true;
     return true;
@@ -83,7 +86,7 @@ bool gp100_red_haze_process(gp100_red_haze_t *effect,
     size_t n;
     if (effect == NULL || !effect->configured || gain > 99u || volume > 99u ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u) return false;
-    effect->gain_target = control_curve(gain);
+    effect->gain_target = fuzz_curve(gain);
     effect->volume_target = control_curve(volume);
     effect->gain = glide(effect->gain, effect->gain_target);
     effect->volume = glide(effect->volume, effect->volume_target);

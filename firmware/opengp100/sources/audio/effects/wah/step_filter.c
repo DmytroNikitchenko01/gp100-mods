@@ -7,6 +7,10 @@
 
 #define STEP_FILTER_SAMPLE_RATE 44100.0f
 #define STEP_FILTER_TWO_PI 6.2831855f
+#define STEP_FILTER_GLIDE_FRAMES 128u   /* 2.9 ms from one step to the next: a leap in one sample clicks */
+
+/* The peak of the band pass. A riff at the defaults is as loud as bypass: with the factory's 7.0795 it was 4.9 dB louder. */
+#define STEP_FILTER_GAIN 4.03f
 
 static bool parameters_valid(uint8_t step_1,
                              uint8_t step_2,
@@ -66,8 +70,8 @@ static float input_high_pass(gp100_step_filter_t *filter, float input)
                   -2.0f * cosine, 1.0f - sine / 1.414f);
 }
 
-/* The sine and cosine of the band pass's angle at a step position. The position only changes from one step to the
- * next, so the sample loop computes them only then. */
+/* The sine and cosine of the band pass's angle at a step position. The sample loop computes them once per step, and
+ * position, sine and cosine go to the new values in a straight line. */
 static void band_pass_terms(float position, float *sine, float *cosine)
 {
     float cutoff_hz = position * 1680.0f + 420.0f;
@@ -84,11 +88,31 @@ static float dynamic_band_pass(gp100_step_filter_t *filter,
 {
     float alpha;
 
-    filter->cutoff_hz = position * 1680.0f + 420.0f;
     alpha = sine / ((2.0f + (1.0f - position) * 4.0f) * 2.0f);
     return biquad(&filter->band_pass, input,
-                  alpha * 7.0795f, 0.0f, -alpha * 7.0795f,
+                  alpha * STEP_FILTER_GAIN, 0.0f, -alpha * STEP_FILTER_GAIN,
                   alpha + 1.0f, -2.0f * cosine, 1.0f - alpha);
+}
+
+static void aim_at(gp100_step_filter_t *filter, float step)
+{
+    const float per_frame = 1.0f / (float)STEP_FILTER_GLIDE_FRAMES;
+
+    filter->selected_step = step;
+    filter->cutoff_hz = step * 1680.0f + 420.0f;
+    band_pass_terms(step, &filter->target_sine, &filter->target_cosine);
+    filter->position_step = (step - filter->position) * per_frame;
+    filter->sine_step = (filter->target_sine - filter->sine) * per_frame;
+    filter->cosine_step = (filter->target_cosine - filter->cosine) * per_frame;
+    filter->glide_left = STEP_FILTER_GLIDE_FRAMES;
+}
+
+static void arrive(gp100_step_filter_t *filter)
+{
+    filter->position = filter->selected_step;
+    filter->sine = filter->target_sine;
+    filter->cosine = filter->target_cosine;
+    filter->glide_left = 0u;
 }
 
 static float cycle_increment(float rate,
@@ -119,7 +143,8 @@ bool gp100_step_filter_reset(gp100_step_filter_t *filter,
     }
     memset(filter, 0, sizeof(*filter));
     set_parameters(filter, step_1, step_2, step_3, step_4, tempo_sync);
-    filter->selected_step = filter->steps[0];
+    aim_at(filter, filter->steps[0]);
+    arrive(filter);
     filter->configured = true;
     return true;
 }
@@ -138,9 +163,6 @@ bool gp100_step_filter_process(gp100_step_filter_t *filter,
 {
     float cycle_increment_delta;
     size_t frame;
-    float step_key = NAN;
-    float step_sine = 0.0f;
-    float step_cosine = 1.0f;
 
     if (filter == NULL || !filter->configured || !parameters_valid(
             step_1, step_2, step_3, step_4, rate, tempo_sync) ||
@@ -161,7 +183,8 @@ bool gp100_step_filter_process(gp100_step_filter_t *filter,
         (filter->target_cycle_increment - filter->current_cycle_increment) *
         0.00022676f;
     for (frame = 0u; frame < frame_count; ++frame) {
-        float position;
+        float phase;
+        float step;
         float output;
 
         if (!enabled) {
@@ -169,21 +192,29 @@ bool gp100_step_filter_process(gp100_step_filter_t *filter,
         }
         filter->current_cycle_increment += cycle_increment_delta;
         /* The pattern position is a phase in cycles (0..1): a new Rate changes how fast it moves, not where it is. */
-        position = filter->phase;
-        filter->selected_step = filter->steps[(unsigned)(position > 0.25f) +
-                                              (unsigned)(position > 0.5f) +
-                                              (unsigned)(position > 0.75f)];
+        phase = filter->phase;
+        step = filter->steps[(unsigned)(phase > 0.25f) +
+                             (unsigned)(phase > 0.5f) +
+                             (unsigned)(phase > 0.75f)];
         filter->phase += filter->current_cycle_increment;
         if (filter->phase >= 1.0f) {
             filter->phase -= 1.0f;
         }
-        output = input_high_pass(filter, interleaved_stereo[frame * 2u]);
-        if (!(filter->selected_step == step_key)) {
-            step_key = filter->selected_step;
-            band_pass_terms(step_key, &step_sine, &step_cosine);
+        output = input_high_pass(filter, (interleaved_stereo[frame * 2u] +
+                                          interleaved_stereo[frame * 2u + 1u]) * 0.5f);
+        if (step != filter->selected_step) {
+            aim_at(filter, step);
         }
-        output = dynamic_band_pass(filter, output, filter->selected_step,
-                                   step_sine, step_cosine);
+        if (filter->glide_left > 1u) {
+            filter->position += filter->position_step;
+            filter->sine += filter->sine_step;
+            filter->cosine += filter->cosine_step;
+            --filter->glide_left;
+        } else if (filter->glide_left == 1u) {
+            arrive(filter);
+        }
+        output = dynamic_band_pass(filter, output, filter->position,
+                                   filter->sine, filter->cosine);
         interleaved_stereo[frame * 2u] = output;
         interleaved_stereo[frame * 2u + 1u] = output;
     }

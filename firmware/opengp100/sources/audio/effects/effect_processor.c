@@ -1815,6 +1815,7 @@ static gp100_effect_processor_result_t process_slot(
                 ++processor->processing_errors;
                 return GP100_EFFECT_PROCESSOR_ERROR;
             }
+            gp100_cabinet_set_trim(processor->cabinet, gp100_cabinet_trim_db(slot->algorithm_index));
             processor->cabinet_algorithm = slot->algorithm_index;
             processor->cabinet_loaded = true;
             if (from_flash) {

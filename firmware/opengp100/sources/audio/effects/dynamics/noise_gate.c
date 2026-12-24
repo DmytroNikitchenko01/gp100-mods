@@ -8,6 +8,15 @@
 #define GP100_GATE_DB_SPAN -100.0f
 #define GP100_GATE_DECAY_E_FOLDS -2.1972f
 
+#define GP100_GATE_CLOSE_AT 0.5f           /* of the threshold: -6 dB. A note that wavers around it does not make the gate flutter */
+#define GP100_GATE_PIECE_FRAMES 64u        /* 1.45 ms */
+#define GP100_GATE_LOW_COEFFICIENT 0.012741f  /* 1 - exp(-2 pi 90 / 44100): below 90 Hz is mostly hum. Twice: 50 Hz -12.6 dB, 60 Hz -10 */
+#define GP100_GATE_HIGH_COEFFICIENT 0.509519f /* 1 - exp(-2 pi 5000 / 44100): above it is mostly hiss */
+/* The gain falls this many times as fast (in dB) as the string does. */
+#define GP100_GATE_FOLLOW 2.0f
+#define GP100_GATE_FASTEST -0.0100f        /* of ln(gain) per sample: 60 dB in 16 ms, slow enough not to click */
+#define GP100_GATE_SHUT 0.00003f           /* -90 dB: closed */
+
 #define GP100_GATE_1_INCLUDED ((GP100_PROFILE_NOISE_REDUCTION & 1u) != 0u)
 #define GP100_GATE_2_INCLUDED ((GP100_PROFILE_NOISE_REDUCTION & 2u) != 0u)
 
@@ -61,11 +70,13 @@ static bool configure(gp100_noise_gate_t *gate,
     if (GP100_GATE_1_INCLUDED && gate->type == GP100_NOISE_GATE_1) {
         gate->attack_parameter = 0.0f;
         gate->release_parameter = 0.0f;
-        gate->attack_seconds = 0.003f;
-        gate->release_seconds = 0.1f;
-        /* The shipped Gate 1 stores these rounded constants directly. */
-        gate->attack_coefficient = 0.9835000038146973f;
-        gate->release_coefficient = 0.9994999766349792f;
+        /* Without knobs for them: fast enough for the pick, and slow for what dies away (a muted string closes it faster). */
+        if (!gate->configured) {
+            gate->attack_seconds = 0.001f;
+            gate->release_seconds = 0.15f;
+            gate->attack_coefficient = smoothing_coefficient(gate->attack_seconds);
+            gate->release_coefficient = smoothing_coefficient(gate->release_seconds);
+        }
     } else if (gate_two) {
         if (!gate->configured || gate->attack_parameter != parameters[1]) {
             gate->attack_parameter = parameters[1];
@@ -89,6 +100,8 @@ bool gp100_noise_gate_reset(
     gp100_noise_gate_type_t type,
     const float *parameters)
 {
+    size_t piece;
+
     if (gate == NULL || !gate_type_is_available(type)) {
         return false;
     }
@@ -103,9 +116,50 @@ bool gp100_noise_gate_reset(
     gate->attack_coefficient = 0.0f;
     gate->release_coefficient = 0.0f;
     gate->gain = 0.0f;
-    gate->hold_counter = 0.0f;
+    for (piece = 0u; piece < GP100_NOISE_GATE_PIECES; ++piece) {
+        gate->peak[piece] = 0.0f;
+    }
+    gate->piece_peak = 0.0f;
+    gate->low_1 = gate->low_2 = gate->high = 0.0f;
+    gate->closing = 1.0f;
+    gate->piece_frames = 0u;
+    gate->open = false;
     gate->configured = false;
     return configure(gate, parameters);
+}
+
+/* A piece of the detector is complete: does the gate close, and how fast? */
+static void finish_piece(gp100_noise_gate_t *gate)
+{
+    float before = 0.0f;
+    float now = gate->piece_peak;
+    float speed;
+    size_t piece;
+
+    /* The highest peak of the last pieces, and of those that end one piece earlier. */
+    for (piece = 0u; piece < GP100_NOISE_GATE_PIECES - 1u; ++piece) {
+        before = fmaxf(before, gate->peak[piece]);
+        gate->peak[piece] = gate->peak[piece + 1u];
+        now = fmaxf(now, gate->peak[piece]);
+    }
+    before = fmaxf(before, gate->peak[GP100_NOISE_GATE_PIECES - 1u]);
+    gate->peak[GP100_NOISE_GATE_PIECES - 1u] = gate->piece_peak;
+    gate->piece_peak = 0.0f;
+    gate->piece_frames = 0u;
+
+    if (gate->open) {
+        if (now >= gate->threshold_linear * GP100_GATE_CLOSE_AT) {
+            return;
+        }
+        gate->open = false;
+        gate->closing = gate->release_coefficient;
+    }
+    if (gate->gain == 0.0f || now >= before) {
+        return;
+    }
+    /* As fast as the string stops. It keeps the highest speed: when only the noise is left, that does not fall any more. */
+    speed = GP100_GATE_FOLLOW / (float)GP100_GATE_PIECE_FRAMES * logf(fmaxf(now, 1.0e-9f) / before);
+    gate->closing = fminf(gate->closing, expf(fmaxf(speed, GP100_GATE_FASTEST)));
 }
 
 bool gp100_noise_gate_process(
@@ -116,7 +170,7 @@ bool gp100_noise_gate_process(
     size_t frame_count,
     bool enabled)
 {
-    size_t frame;
+    size_t frame = 0u;
 
     if (gate == NULL || parameters == NULL || !gate->configured ||
         !gate_type_is_available(gate->type) ||
@@ -132,43 +186,53 @@ bool gp100_noise_gate_process(
         return false;
     }
 
-    /* Gain, hold and coefficients in locals: the stores to the audio buffer
-     * may alias the gate's fields, so through the pointer they were reloaded
-     * and stored every sample. Same arithmetic. */
     const float threshold = gate->threshold_linear;
     const float attack = gate->attack_coefficient;
-    const float release = gate->release_coefficient;
-    float gain = gate->gain;
-    float hold = gate->hold_counter;
 
-    for (frame = 0u; frame < frame_count; ++frame) {
-        size_t sample = frame * 2u;
-        float input = interleaved_stereo[sample];
-        float detector = detector_interleaved[sample + 1u];
-        float target;
+    while (frame < frame_count) {
+        size_t end = frame + (GP100_GATE_PIECE_FRAMES - gate->piece_frames);
+        /* In locals: the stores to the audio buffer may alias the gate's fields. */
+        float low_1 = gate->low_1;
+        float low_2 = gate->low_2;
+        float high = gate->high;
+        float gain = gate->gain;
+        float peak = gate->piece_peak;
+        bool open = gate->open;
+        const float closing = gate->closing;
 
-        if (detector < 0.0f) {
-            detector = -detector;
+        if (end > frame_count) {
+            end = frame_count;
         }
-        target = detector < threshold ? 0.0f : 1.0f;
+        gate->piece_frames = (uint16_t)(gate->piece_frames + (end - frame));
+        for (; frame < end; ++frame) {
+            const size_t sample = frame * 2u;
+            float x = detector_interleaved[sample + 1u];
 
-        if (target > gain) {
-            gain = attack * gain + (1.0f - attack) * target;
-            hold = 0.0f;
-        } else if (hold <= 0.0f) {
-            /* Both shipped gates retain the current gain for one sample. */
-            hold += 1.0f;
-        } else if (target <= gain) {
-            gain = release * gain + (1.0f - release) * target;
+            low_1 += GP100_GATE_LOW_COEFFICIENT * (x - low_1);
+            x -= low_1;
+            low_2 += GP100_GATE_LOW_COEFFICIENT * (x - low_2);
+            x -= low_2;
+            high += GP100_GATE_HIGH_COEFFICIENT * (x - high);
+            x = fabsf(high);
+            if (x > peak) {
+                peak = x;
+            }
+            if (x >= threshold) {
+                open = true;
+            }
+            gain = open ? 1.0f - attack * (1.0f - gain) : gain * closing;
+            interleaved_stereo[sample] *= gain;
+            interleaved_stereo[sample + 1u] *= gain;
         }
-
-        /* The same gain on both channels. After a stereo effect the right
-         * channel keeps its own signal; on the dual-mono route before it
-         * (L == R) this is the factory's copy of the gated left channel. */
-        interleaved_stereo[sample] = input * gain;
-        interleaved_stereo[sample + 1u] *= gain;
+        gate->low_1 = low_1;
+        gate->low_2 = low_2;
+        gate->high = high;
+        gate->gain = !open && gain < GP100_GATE_SHUT ? 0.0f : gain;
+        gate->piece_peak = peak;
+        gate->open = open;
+        if (gate->piece_frames >= GP100_GATE_PIECE_FRAMES) {
+            finish_piece(gate);
+        }
     }
-    gate->gain = gain;
-    gate->hold_counter = hold;
     return true;
 }

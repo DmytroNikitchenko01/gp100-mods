@@ -21,9 +21,10 @@ extern "C" {
 
 /* 12: up to GP100_PATCH_MAX_BLOCKS effects (HELLO tells how many), stored as chain version 2 from the ninth on
  * (storage/patch_chain.c) */
+/* 15: SET_INPUT */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 14u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 15u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 10: 0 jacks, 1 phones)] */
@@ -65,6 +66,9 @@ extern "C" {
 #define GP100_OG_EDIT_READ_SETTINGS UINT32_C(0x4f470058)
 /* write, raw [number, value i16 le]: [OK, i16 le that was stored]: the value is limited to its range */
 #define GP100_OG_EDIT_SET_SETTING UINT32_C(0x4f470059)
+/* write, raw [0 guitar, 1 computer] (protocol 15): what the computer plays runs through the effects in place of the guitar. 1 lasts
+ * ten seconds (GP100_COMPUTER_INPUT_SECONDS) and must be sent again before they are over. Never stored. */
+#define GP100_OG_EDIT_SET_INPUT UINT32_C(0x4f47005a)
 #define GP100_OG_EDIT_SAVE UINT32_C(0x4f470060)         /* write, no payload: save current preset in place */
 /* write, raw [slot, name 12 bytes NUL padded]: store a COPY of the edit buffer under that name in another slot; the edit
  * buffer, its name and its unsaved mark are left as they are (protocol 5) */
@@ -200,6 +204,8 @@ void gp100_og_edit_set_diagnostics_reader(gp100_og_edit_diagnostics_reader_t rea
 /* Called with true/false when the PC app allows or refuses USB audio streams (SET_USB_AUDIO); set by the application. */
 typedef void (*gp100_og_edit_usb_audio_handler_t)(bool allowed);
 void gp100_og_edit_set_usb_audio_handler(gp100_og_edit_usb_audio_handler_t handler);
+/* The same for SET_INPUT: true = the computer plays instead of the guitar. */
+void gp100_og_edit_set_input_handler(gp100_og_edit_usb_audio_handler_t handler);
 
 /* Handles every command that needs only the edit buffer. `preset` is edited
  * in place (pass a copy); `effect` tells the caller what else to do. */

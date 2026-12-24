@@ -31,13 +31,6 @@ static const uint16_t shaping_curve[100] = {
     6025, 6197, 6461, 6642, 6918, 7107, 7397, 7694, 7896, 8207, 8418, 8742,
     8962, 9299, 9529, 9881};
 
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
-
 static float curve(const uint16_t *table, uint8_t value)
 {
     return (float)table[value] * .0001f;
@@ -183,35 +176,7 @@ static coefficients_t presence(presence_gains_t gains)
                             2};
 }
 
-static float shape(float input)
-{
-    float magnitude = fabsf(input), p, drive = input <= 0.f ? 6.f : 4.f;
-    unsigned i;
-    if (magnitude >= 1.5f)
-        return copysignf(1.5f, input);
-    p = 1.f - magnitude * drive / 1024.f;
-    for (i = 0; i < 10; ++i)
-        p *= p;
-    return copysignf((1.f - p) * 1.5f, input);
-}
-
-static float nonlinear_stage(gp100_bog_bluev_amplifier_t *a, float input)
-{
-    float point[4], step = (input - a->previous_nonlinear_input) / 4.0f,
-                    output = 0.f;
-    size_t i;
-    point[0] = a->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + 2.f * step;
-    point[3] = point[0] + step * 3.f;
-    for (i = 0; i < 4; ++i)
-        point[i] = shape(point[i]);
-    const float *const h = gp100_fir40_push_four(&a->fir_history, point);
-    for (i = 0; i < 40; ++i)
-        output += h[i] * fir[i];
-    a->previous_nonlinear_input = input;
-    return output;
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(5.f, 1.5f, -.2f);
 
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
                   uint8_t t)
@@ -301,7 +266,7 @@ bool gp100_bog_bluev_amplifier_process(gp100_bog_bluev_amplifier_t *a,
         x = filter(&a->fixed_filter, fixed_first, x);
         x = filter(&a->voicing_filter, voicing, x);
         x = filter(&a->anti_alias_filter, anti_alias(), x);
-        x = nonlinear_stage(a, x);
+        x = gp100_clip_stage_process(&a->clip_stage, &clip_curve, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x *= a->master;
         x = filter(&a->presence_filter, block_presence, x);

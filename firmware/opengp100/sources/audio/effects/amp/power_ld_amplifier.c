@@ -46,20 +46,6 @@ static const uint16_t presence_curve[100] = {
     9719, 9732, 9740, 9752, 9760, 9772, 9780, 9792, 9804, 9812, 9824, 9832,
     9844, 9852, 9864, 9872, 9884, 9892, 9904, 9916, 9924, 9936, 9944, 9956,
     9964, 9976, 9984, 9996};
-static const float half_fir[20] = {
-    -.0013103f, -.0014933f, -.0017981f, -.0021462f, -.0023752f,
-    -.0022494f, -.0014837f, .0002208f,  .0031343f,  .0074528f,
-    .0132593f,  .0204929f,  .0289355f,  .0382153f,  .0478301f,
-    .0571879f,  .0656602f,  .0726431f,  .0776181f,  .0802058f};
-static const float phases[8][5] = {
-    {-.0013103f, .0031343f, .0656602f, .0571879f, .0002208f},
-    {-.0014933f, .0074528f, .0726431f, .0478301f, -.0014837f},
-    {-.0017981f, .0132593f, .0776181f, .0382153f, -.0022494f},
-    {-.0021462f, .0204929f, .0802058f, .0289355f, -.0023752f},
-    {-.0023752f, .0289355f, .0802058f, .0204929f, -.0021462f},
-    {-.0022494f, .0382153f, .0776181f, .0132593f, -.0017981f},
-    {-.0014837f, .0478301f, .0726431f, .0074528f, -.0014933f},
-    {.0002208f, .0571879f, .0656602f, .0031343f, -.0013103f}};
 static float curve(const uint16_t *t, uint8_t v)
 {
     return (float)t[v] * .0001f;
@@ -75,6 +61,13 @@ static float glide(float c, float t)
     next = c + distance * (1.f / 1024.f);
     return next == c ? t : next;
 }
+/* The glide of a whole block in one step, for coefficients that are computed once per block. */
+static float glide_block(float current, float target, size_t frames)
+{
+    float next = current + (target - current) * fminf((float)frames * (1.f / 1024.f), 1.f);
+    return next == current || fabsf(target - next) < 1e-6f ? target : next;
+}
+
 /* filter() for the tables whose a[0] are 1.f and whose order is 2: no
  * division (x / 1.f == x) and the two-entry shift. */
 static float filter_unit(gp100_power_ld_filter_t *s, coefficients_t c, float x)
@@ -111,41 +104,40 @@ static float filter(gp100_power_ld_filter_t *s, coefficients_t c, float x)
     s->y[0] = y;
     return y;
 }
-static coefficients_t tone(float b, float m, float t)
+static gp100_precise_tone_t tone(double b, double m, double t)
 {
-    float bm = b * m, bt = b * t, t2 = t * t, mt = m * t, bt2 = b * t2,
+    double bm = b * m, bt = b * t, t2 = t * t, mt = m * t, bt2 = b * t2,
           m2 = m * m, mt2 = m * t2, m2t = m2 * t, m2t2 = m2 * t2, bmt = bm * t,
           bmt2 = bm * t2;
-    return (coefficients_t){
-        {b * .01472269f + m * .01078763f + t * .02075923f + bm * .5339114f +
-             bt - mt * .02f - m2 * .01067823f + .0002944538f,
-         mt * .06f - m * .03099541f - t * .06075394f - bm * 1.544975f -
-             bt * 3.f - b * .01326013f + m2 * .0308995f - .0002652027f,
-         m * .02965493f - b * .01472269f + t * .05924077f + bm * 1.488216f +
-             bt * 3.f - mt * .06f - m2 * .02976433f - .0002944538f,
-         b * .01326013f - m * .009447145f - t * .01924606f - bm * .4771525f -
-             bt + mt * .02f + m2 * .009543049f + .0002652027f},
-        {b * 1.081657f - m * .009887389f + t * .008319645f + bm * .5658874f +
-             bt * .4008864f - mt * .00512811f - bt2 * .3772258f +
-             mt2 * .004248772f - m2t * .002784255f - m2 * .01131775f -
-             t2 * .007827812f + m2t2 * .003175611f + bmt * .1392127f -
-             bmt2 * .1587806f + .02244228f,
-         m * .02848598f - b * 3.080037f - t * .02319508f - bm * 1.636633f -
-             bt * 1.146625f + mt * .01490133f + bt2 * 1.123494f -
-             mt2 * .01282292f + m2t * .007941448f + m2 * .03273265f +
-             t2 * .02275121f - m2t2 * .009526834f - bmt * .3970724f +
-             bmt2 * .4763417f - .06230444f,
-         b * 2.918344f - m * .027282f + t * .02153136f + bm * 1.575643f +
-             bt * 1.091651f - mt * .01440825f - bt2 * 1.115312f +
-             mt2 * .01289953f - m2t * .007530131f - m2 * .03151287f -
-             t2 * .02202293f + m2t2 * .009526834f + bmt * .3765065f -
-             bmt2 * .4763417f + .05755844f,
-         m * .008683408f - b * .9199618f - t * .006655412f - bm * .5048981f -
-             bt * .3459122f + mt * .004635036f + bt2 * .3690429f -
-             mt2 * .004325378f + m2t * .002372938f + m2 * .01009796f +
-             t2 * .007099535f - m2t2 * .003175611f - bmt * .1186469f +
-             bmt2 * .1587806f - .01769485f},
-        3};
+    return gp100_precise_tone_unit((gp100_precise_tone_t){
+        {b * .01472269 + m * .01078763 + t * .02075923 + bm * .5339114 +
+             bt - mt * .02 - m2 * .01067823 + .0002944538,
+         mt * .06 - m * .03099541 - t * .06075394 - bm * 1.544975 -
+             bt * 3. - b * .01326013 + m2 * .0308995 - .0002652027,
+         m * .02965493 - b * .01472269 + t * .05924077 + bm * 1.488216 +
+             bt * 3. - mt * .06 - m2 * .02976433 - .0002944538,
+         b * .01326013 - m * .009447145 - t * .01924606 - bm * .4771525 -
+             bt + mt * .02 + m2 * .009543049 + .0002652027},
+        {b * 1.081657 - m * .009887389 + t * .008319645 + bm * .5658874 +
+             bt * .4008864 - mt * .00512811 - bt2 * .3772258 +
+             mt2 * .004248772 - m2t * .002784255 - m2 * .01131775 -
+             t2 * .007827812 + m2t2 * .003175611 + bmt * .1392127 -
+             bmt2 * .1587806 + .02244228,
+         m * .02848598 - b * 3.080037 - t * .02319508 - bm * 1.636633 -
+             bt * 1.146625 + mt * .01490133 + bt2 * 1.123494 -
+             mt2 * .01282292 + m2t * .007941448 + m2 * .03273265 +
+             t2 * .02275121 - m2t2 * .009526834 - bmt * .3970724 +
+             bmt2 * .4763417 - .06230444,
+         b * 2.918344 - m * .027282 + t * .02153136 + bm * 1.575643 +
+             bt * 1.091651 - mt * .01440825 - bt2 * 1.115312 +
+             mt2 * .01289953 - m2t * .007530131 - m2 * .03151287 -
+             t2 * .02202293 + m2t2 * .009526834 + bmt * .3765065 -
+             bmt2 * .4763417 + .05755844,
+         m * .008683408 - b * .9199618 - t * .006655412 - bm * .5048981 -
+             bt * .3459122 + mt * .004635036 + bt2 * .3690429 -
+             mt2 * .004325378 + m2t * .002372938 + m2 * .01009796 +
+             t2 * .007099535 - m2t2 * .003175611 - bmt * .1186469 +
+             bmt2 * .1587806 - .01769485}});
 }
 static coefficients_t presence(float p)
 {
@@ -154,35 +146,6 @@ static coefficients_t presence(float p)
          1.027547f - p * .9993705f, 0},
         {p - 1.01483f, 2.020228f - p * 1.998741f, p * .998741f - 1.005408f, 0},
         2};
-}
-static float saturate(float x)
-{
-    float m = fabsf(x), y = m * .8417f / (m + .09062f);
-    return copysignf(y, x);
-}
-static float nonlinear_stage(gp100_power_ld_amplifier_t *a, float x)
-{
-    float up[8], y = 0;
-    const float *h;
-    size_t i, j;
-    a->input_history[4] = a->input_history[3];
-    a->input_history[3] = a->input_history[2];
-    a->input_history[2] = a->input_history[1];
-    a->input_history[1] = a->input_history[0];
-    a->input_history[0] = x;
-    for (i = 0; i < 8; i++)
-    {
-        up[i] = 0;
-        for (j = 0; j < 5; j++)
-            up[i] += a->input_history[j] * phases[i][j];
-        up[i] *= 8.f;
-    }
-    for (i = 0; i < 8; i++)
-        up[i] = saturate(up[i]);
-    h = gp100_fir40_push_eight(&a->nonlinear_history, up);
-    for (i = 0; i < 40; i++)
-        y += h[i] * half_fir[i < 20 ? i : 39 - i];
-    return y;
 }
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
                   uint8_t t)
@@ -232,24 +195,38 @@ bool gp100_power_ld_amplifier_process(gp100_power_ld_amplifier_t *a,
         {{.9642000198f, .3036135137f, .004289200064f, 0},
          {1, -.08632659912f, .0006717999931f, 0},
          2}};
+    gp100_precise_tone_t block_tone;
+    gp100_precise_tone_t tone_ramp;
+    bool tone_moves;
     size_t n, i;
     coefficients_t block_presence;
     if (!a || !a->configured || !valid(g, p, o, b, m, t) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     targets(a, g, p, o, b, m, t);
-    block_presence = presence(a->presence_target);
+    a->presence = glide_block(a->presence, a->presence_target, frames);
+    block_presence = presence(a->presence);
+    block_tone = tone(a->bass, a->middle, a->treble);
+    tone_moves = frames && (a->bass != a->bass_target || a->middle != a->middle_target ||
+                            a->treble != a->treble_target);
+    if (tone_moves)
+    {
+        gp100_precise_tone_t next;
+        a->bass = glide_block(a->bass, a->bass_target, frames);
+        a->middle = glide_block(a->middle, a->middle_target, frames);
+        a->treble = glide_block(a->treble, a->treble_target, frames);
+        next = tone(a->bass, a->middle, a->treble);
+        tone_ramp = gp100_precise_tone_ramp(&block_tone, &next, frames);
+    }
     for (n = 0; n < frames; n++)
     {
         float x;
         a->gain = glide(a->gain, a->gain_target);
         a->master = glide(a->master, a->master_target);
-        a->middle = glide(a->middle, a->middle_target);
-        a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
-        a->presence = a->presence_target;
-        a->bass = a->bass_target;
+        if (tone_moves)
+            gp100_precise_tone_add(&block_tone, &tone_ramp);
         x = audio[n * 2] * 70.f * a->gain * 4.f;
         {
             /* The table is read through a pointer GCC cannot see through: with
@@ -260,8 +237,8 @@ bool gp100_power_ld_amplifier_process(gp100_power_ld_amplifier_t *a,
             for (i = 0; i < 3; i++)
                 x = filter_unit(&a->input_filter[i], table[i], x);
         }
-        x = nonlinear_stage(a, x);
-        x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
+        x = gp100_smooth_tube_process(&a->tube, 1.f / .09062f, .8417f, .151f, .11f, x);
+        x = gp100_precise_tone_process(&a->tone_filter, &block_tone, 3u, x);
         x = filter(&a->presence_filter, block_presence, x);
         x *= a->master * 2.5f * .1175f * 4.f * 1.6f;
         audio[n * 2] = x;

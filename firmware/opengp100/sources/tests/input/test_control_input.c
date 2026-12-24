@@ -178,67 +178,66 @@ static uint32_t encoder0_gpio3(uint8_t sample)
 
 static void confirm_encoder_sample(gp100_encoder_scanner_t *scanner,
                                    struct event_log *log,
-                                   uint8_t sample,
-                                   uint32_t tick)
+                                   uint8_t sample)
 {
     unsigned int index;
     for (index = 0u; index < 3u; ++index) {
         gp100_scan_encoders(scanner, 0u, encoder0_gpio3(sample),
-                                 tick, append_event, log);
+                                 append_event, log);
     }
 }
 
-static int test_encoder_direction_and_acceleration(void)
+static int test_encoder_direction(void)
 {
     gp100_encoder_scanner_t scanner;
     struct event_log log = {0};
 
     gp100_encoder_scanner_reset(&scanner);
-    confirm_encoder_sample(&scanner, &log, 2u, 100u);
-    confirm_encoder_sample(&scanner, &log, 3u, 100u);
+    confirm_encoder_sample(&scanner, &log, 2u);
+    confirm_encoder_sample(&scanner, &log, 3u);
     if (log.count != 1u || log.events[0].value != 0u ||
-        log.events[0].code != 0x2001000cu) {
+        log.events[0].code != 0x20010001u) {
         return 1;
     }
 
-    confirm_encoder_sample(&scanner, &log, 2u, 300u);
-    confirm_encoder_sample(&scanner, &log, 0u, 300u);
-    if (log.count != 2u || log.events[1].code != 0x20000008u) {
+    confirm_encoder_sample(&scanner, &log, 2u);
+    confirm_encoder_sample(&scanner, &log, 0u);
+    if (log.count != 2u || log.events[1].code != 0x20000001u) {
         return 2;
     }
     return 0;
 }
 
 static void confirm_encoders(gp100_encoder_scanner_t *scanner,
-                             struct event_log *log, uint32_t tick,
+                             struct event_log *log,
                              uint8_t quick_1, uint8_t para)
 {
     const uint32_t gpio1 = ((uint32_t)(para & 1u) << 26) | (para >> 1);
 
     for (unsigned int scan = 0u; scan < 3u; ++scan) {
         gp100_scan_encoders(scanner, gpio1, encoder0_gpio3(quick_1),
-                                 tick, append_event, log);
+                                 append_event, log);
     }
 }
 
-static int test_shared_acceleration(void)
+static int test_fast_turns_are_single_steps(void)
 {
     gp100_encoder_scanner_t scanner;
     struct event_log log = {0};
 
     gp100_encoder_scanner_reset(&scanner);
-    confirm_encoders(&scanner, &log, 1100u, 2u, 0u);
-    confirm_encoders(&scanner, &log, 1105u, 3u, 0u);
-    confirm_encoders(&scanner, &log, 1140u, 3u, 2u);
-    confirm_encoders(&scanner, &log, 1145u, 3u, 3u);
-    confirm_encoders(&scanner, &log, 2300u, 2u, 3u);
-    confirm_encoders(&scanner, &log, 2305u, 0u, 3u);
-    confirm_encoders(&scanner, &log, 2340u, 2u, 3u);
-    confirm_encoders(&scanner, &log, 2345u, 3u, 3u);
+    confirm_encoders(&scanner, &log, 2u, 0u);
+    confirm_encoders(&scanner, &log, 3u, 0u);
+    confirm_encoders(&scanner, &log, 3u, 2u);
+    confirm_encoders(&scanner, &log, 3u, 3u);
+    confirm_encoders(&scanner, &log, 2u, 3u);
+    confirm_encoders(&scanner, &log, 0u, 3u);
+    confirm_encoders(&scanner, &log, 2u, 3u);
+    confirm_encoders(&scanner, &log, 3u, 3u);
     if (log.count != 4u || log.events[0].code != 0x20010001u ||
-        log.events[1].code != 0x2301000cu ||
+        log.events[1].code != 0x23010001u ||
         log.events[2].code != 0x20000001u ||
-        log.events[3].code != 0x2001000cu) {
+        log.events[3].code != 0x20010001u) {
         return 1;
     }
     return 0;
@@ -261,7 +260,7 @@ int main(void)
         fprintf(stderr, "double-press test failed: %d\n", result);
         return 30 + result;
     }
-    result = test_encoder_direction_and_acceleration();
+    result = test_encoder_direction();
     if (result != 0) {
         fprintf(stderr, "encoder test failed: %d\n", result);
         return 40 + result;
@@ -276,9 +275,9 @@ int main(void)
         fprintf(stderr, "held footswitch chord test failed: %d\n", result);
         return 60 + result;
     }
-    result = test_shared_acceleration();
+    result = test_fast_turns_are_single_steps();
     if (result != 0) {
-        fprintf(stderr, "shared encoder acceleration test failed: %d\n", result);
+        fprintf(stderr, "fast encoder turn test failed: %d\n", result);
         return 70 + result;
     }
     result = test_double_press_expiry();

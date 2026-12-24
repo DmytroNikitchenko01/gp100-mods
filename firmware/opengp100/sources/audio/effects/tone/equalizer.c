@@ -10,8 +10,8 @@
 #define GP100_EQ_BAND_GLIDE 0.0922f  /* band amplitude, T = 15 ms */
 #define GP100_EQ_LEVEL_GLIDE 0.0356f /* output level, T = 40 ms */
 /* After the last stereo block the right channel keeps its own histories for
- * 0.74 s: what still rings in it dies away first. The slowest band (Mess EQ
- * 31 Hz at -15 dB, time constant 56 ms) falls 100 dB in 28,300 frames. */
+ * 0.74 s: what still rings in it dies away first. The slowest band (EQ 2,
+ * 50 Hz at -12 dB) needs a fraction of that for 100 dB. */
 #define GP100_EQ_RIGHT_HOLD_FRAMES 32768u
 
 #define GP100_EQ_1_INCLUDED ((GP100_PROFILE_EQUALIZER & 1u) != 0u)
@@ -109,9 +109,12 @@ static void configure_mess_band(gp100_equalizer_t *equalizer,
 
     switch (band_index) {
     case 0u:
-        frequency_hz = 31.0f;
-        gain_db = normalized * 30.0f - 15.0f;
-        two_q = 0.432f;
+        /* The real Mark's lowest slider ("80") sits at 88 Hz by its schematic. Valeton had 31 Hz, two octaves wide each way:
+         * mostly rumble below the lowest string. The other bands agree with the schematic (372, 723, 1576 Hz), not with the
+         * labels, as in the amp. */
+        frequency_hz = 88.0f;
+        gain_db = normalized * 24.0f - 12.0f;
+        two_q = 1.424f;
         break;
     case 1u:
         frequency_hz = 370.0f;

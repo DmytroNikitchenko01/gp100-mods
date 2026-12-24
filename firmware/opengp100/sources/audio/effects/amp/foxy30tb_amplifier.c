@@ -12,13 +12,6 @@ typedef struct foxy30tb_coefficients
     size_t order;
 } foxy30tb_coefficients_t;
 
-static const float reconstruction_fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
-
 static float control_curve(uint8_t raw, float exponent)
 {
     float index = floorf((float)raw * 2.55f) - 2.0f;
@@ -165,33 +158,8 @@ static float nonlinear_stage(gp100_foxy30tb_amplifier_t *amplifier,
 {
     float drive = envelope * 5.0f + 6.0f;
     float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), .1f);
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float point[4];
-    float output = 0.0f;
-    const float *h =
-        &amplifier->fir_history.data[amplifier->fir_history.position];
-    size_t i;
-    point[0] = amplifier->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + step * 2.0f;
-    point[3] = point[0] + step * 3.f;
-    /* The sum runs before this sample's values are stored: it reads the
-     * previous newest four twice and not the oldest four, as the shifted
-     * history did. */
-    for (i = 0u; i < 4u; ++i)
-        output += reconstruction_fir[i] * h[i];
-    for (; i < 40u; ++i)
-        output += reconstruction_fir[i] * h[i - 4u];
-    for (i = 0u; i < 4u; ++i)
-    {
-        float sample = point[i];
-        point[i] =
-            copysignf(.1f * (1.0f - expf(-drive * fabsf(sample))), sample) *
-            normalization;
-    }
-    gp100_fir40_push_four(&amplifier->fir_history, point);
-    amplifier->previous_nonlinear_input = input;
-    return output;
+    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
+           .1f * normalization;
 }
 
 static bool controls_valid(uint8_t volume, uint8_t cut, uint8_t master,

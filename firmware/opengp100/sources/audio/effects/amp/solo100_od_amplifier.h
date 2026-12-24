@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/clip_stage.h"
 
 typedef struct gp100_solo100_od_filter
 {
@@ -20,14 +20,14 @@ typedef struct gp100_solo100_od_amplifier
     gp100_solo100_od_filter_t anti_alias_filter;
     gp100_solo100_od_filter_t tone_filter;
     gp100_solo100_od_filter_t presence_filter;
-    gp100_fir40_ring_t fir_history;
-    float previous_nonlinear_input;
+    gp100_clip_stage_t clip_stage;
     float gain;
     float gain_target;
     float presence;
     float master;
     float master_target;
     float bass;
+    float bass_target;
     float middle;
     float middle_target;
     float treble;

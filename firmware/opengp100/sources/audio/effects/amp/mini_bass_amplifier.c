@@ -1,4 +1,6 @@
 #include "mini_bass_amplifier.h"
+
+#include "audio/dsp/power_curve_internal.h"
 #include <math.h>
 #include <string.h>
 typedef struct coefficients
@@ -23,6 +25,13 @@ static float glide(float c, float t)
     next = c + distance * (1.f / 1024.f);
     return next == c ? t : next;
 }
+/* The glide of a whole block in one step, for coefficients that are computed once per block. */
+static float glide_block(float current, float target, size_t frames)
+{
+    float next = current + (target - current) * fminf((float)frames * (1.f / 1024.f), 1.f);
+    return next == current || fabsf(target - next) < 1e-6f ? target : next;
+}
+
 static float filter(gp100_mini_bass_filter_t *s, coefficients_t c, float x)
 {
     float y = c.b[0] * x;
@@ -41,50 +50,47 @@ static float filter(gp100_mini_bass_filter_t *s, coefficients_t c, float x)
     s->y[0] = y;
     return y;
 }
-static coefficients_t tone(float b, float t)
+static gp100_precise_tone_t tone(double b, double t)
 {
-    const float b2 = b * b, t2 = t * t, bt = b * t;
+    const double b2 = b * b, t2 = t * t, bt = b * t;
 
-    /* The fourth-order tone section is sensitive to rounding. Keep the
-     * factory coefficients and the order of its single-precision operations. */
-    return (coefficients_t){
-        {b2 * 0.6744701862f * t2 - b2 * 0.989997983f * t - b2 * 0.005994991865f
-             - b * 0.6813899875f * t2 + bt + b * 0.006055563223f
-             - t2 * 0.0007354724221f + t * 0.001090748003f + 6.604810096e-06f,
-         b2 * -2.631768942f * t2 + b2 * 3.784213066f * t + b2 * 0.01087842975f
-             + b * 2.644859076f * t2 - b * 3.80262208f * t
-             - b * 0.01086828019f + t2 * 0.001454454032f - t * 0.002049078001f
-             + 8.526806141e-07f,
-         b2 * 3.8484869f * t2 - b2 * 5.420369148f * t + b2 * 0.001060195034f
-             - b * 3.847737074f * t2 + b * 5.41885519f * t
-             - b * 0.001170643955f + t2 * 1.649041042e-05f
-             - t * 0.0001306275954f - 1.234493993e-05f,
-         b2 * -2.499546051f * t2 + b2 * 3.44809103f * t - b2 * 0.01087842975f
-             + b * 2.486455917f * t2 - b * 3.429682016f * t
-             + b * 0.01086936984f - t2 * 0.001454454032f + t * 0.002049078001f
-             - 8.286900766e-07f,
-         b2 * 0.6083586216f * t2 - b2 * 0.8219370246f * t + b2 * 0.004934796132f
-             - b * 0.6021884084f * t2 + b * 0.8134486079f * t
-             - b * 0.004883829039f + t2 * 0.0007189820171f
-             - t * 0.0009601201164f + 5.764125035e-06f},
-        {b2 * 7.99706316f * t2 - b2 * 8.431119919f * t - b2 * 0.3485597074f
-             - b * 8.074666023f * t2 + b * 8.512934685f * t
-             + b * 0.3519422114f - t2 * 0.009094790556f + t * 0.009588428773f
-             + 0.0003944328055f,
-         b2 * -31.14772987f * t2 + b2 * 31.9702301f * t + b2 * 1.208724022f
-             + b * 31.30238914f * t2 - b * 32.12485123f * t - b * 1.214020014f
-             + t2 * 0.01718411036f - t * 0.01712954044f - 0.0005801385269f,
-         b2 * 45.46638107f * t2 - b2 * 45.42105865f * t - b2 * 1.562782049f
-             - b * 45.46583176f * t2 + b * 45.41212082f * t + b * 1.561439991f
-             + t2 * 0.001005470986f - t * 0.001938172965f - 0.0001772360993f,
-         b2 * -29.47780991f * t2 + b2 * 28.65530968f * t + b2 * 0.8922603726f
-             + b * 29.32315063f * t2 - b * 28.50069046f * t
-             - b * 0.8869634867f - t2 * 0.01718411036f + t * 0.01712954044f
-             + 0.0005816012854f,
-         b2 * 7.162097931f * t2 - b2 * 6.773361206f * t - b2 * 0.1896511018f
-             - b * 7.085044861f * t2 + b * 6.700489998f * t + b * 0.187610805f
-             + t2 * 0.008089319803f - t * 0.007650255226f - 0.000215733904f},
-        4};
+    return gp100_precise_tone_unit((gp100_precise_tone_t){
+        {b2 * 0.6744701862 * t2 - b2 * 0.989997983 * t - b2 * 0.005994991865
+             - b * 0.6813899875 * t2 + bt + b * 0.006055563223
+             - t2 * 0.0007354724221 + t * 0.001090748003 + 6.604810096e-06,
+         b2 * -2.631768942 * t2 + b2 * 3.784213066 * t + b2 * 0.01087842975
+             + b * 2.644859076 * t2 - b * 3.80262208 * t
+             - b * 0.01086828019 + t2 * 0.001454454032 - t * 0.002049078001
+             + 8.526806141e-07,
+         b2 * 3.8484869 * t2 - b2 * 5.420369148 * t + b2 * 0.001060195034
+             - b * 3.847737074 * t2 + b * 5.41885519 * t
+             - b * 0.001170643955 + t2 * 1.649041042e-05
+             - t * 0.0001306275954 - 1.234493993e-05,
+         b2 * -2.499546051 * t2 + b2 * 3.44809103 * t - b2 * 0.01087842975
+             + b * 2.486455917 * t2 - b * 3.429682016 * t
+             + b * 0.01086936984 - t2 * 0.001454454032 + t * 0.002049078001
+             - 8.286900766e-07,
+         b2 * 0.6083586216 * t2 - b2 * 0.8219370246 * t + b2 * 0.004934796132
+             - b * 0.6021884084 * t2 + b * 0.8134486079 * t
+             - b * 0.004883829039 + t2 * 0.0007189820171
+             - t * 0.0009601201164 + 5.764125035e-06},
+        {b2 * 7.99706316 * t2 - b2 * 8.431119919 * t - b2 * 0.3485597074
+             - b * 8.074666023 * t2 + b * 8.512934685 * t
+             + b * 0.3519422114 - t2 * 0.009094790556 + t * 0.009588428773
+             + 0.0003944328055,
+         b2 * -31.14772987 * t2 + b2 * 31.9702301 * t + b2 * 1.208724022
+             + b * 31.30238914 * t2 - b * 32.12485123 * t - b * 1.214020014
+             + t2 * 0.01718411036 - t * 0.01712954044 - 0.0005801385269,
+         b2 * 45.46638107 * t2 - b2 * 45.42105865 * t - b2 * 1.562782049
+             - b * 45.46583176 * t2 + b * 45.41212082 * t + b * 1.561439991
+             + t2 * 0.001005470986 - t * 0.001938172965 - 0.0001772360993,
+         b2 * -29.47780991 * t2 + b2 * 28.65530968 * t + b2 * 0.8922603726
+             + b * 29.32315063 * t2 - b * 28.50069046 * t
+             - b * 0.8869634867 - t2 * 0.01718411036 + t * 0.01712954044
+             + 0.0005816012854,
+         b2 * 7.162097931 * t2 - b2 * 6.773361206 * t - b2 * 0.1896511018
+             - b * 7.085044861 * t2 + b * 6.700489998 * t + b * 0.187610805
+             + t2 * 0.008089319803 - t * 0.007650255226 - 0.000215733904}});
 }
 static coefficients_t volume_filter(float v)
 {
@@ -102,13 +108,7 @@ static float saturate(float x)
     if (m >= 40.f)
         y = 40.f;
     else
-    {
-        float p = 1.f - m * .000390625f;
-        int i;
-        for (i = 0; i < 10; i++)
-            p *= p;
-        y = (1.f - p) * 40.f;
-    }
+        y = gp100_power_curve(m * .4f) * 40.f;
     return copysignf(y, x);
 }
 static float nonlinear(gp100_mini_bass_amplifier_t *a, float x)
@@ -149,6 +149,7 @@ bool gp100_mini_bass_amplifier_process(gp100_mini_bass_amplifier_t *a,
         {15.34284592f, 14.39490891f, 1.956452489f, 0, 0},
         {1, .7974165082f, .02852440067f, 0, 0},
         2};
+    gp100_precise_tone_t block_tone;
     size_t n;
     if (!a || !a->configured || !valid(v, b, t) || (frames && !x) ||
         frames > SIZE_MAX / 2)
@@ -156,16 +157,17 @@ bool gp100_mini_bass_amplifier_process(gp100_mini_bass_amplifier_t *a,
     a->volume_target = v * .01f;
     a->bass_target = b * .01f;
     a->treble_target = t * .01f;
+    a->bass = glide_block(a->bass, a->bass_target, frames);
+    a->treble = glide_block(a->treble, a->treble_target, frames);
+    block_tone = tone(a->bass, a->treble);
     for (n = 0; n < frames; n++)
     {
         float y;
         a->volume = glide(a->volume, a->volume_target);
-        a->bass = glide(a->bass, a->bass_target);
-        a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
         y = filter(&a->input, in, x[n * 2]);
-        y = filter(&a->tone, tone(a->bass, a->treble), y);
+        y = gp100_precise_tone_process(&a->tone, &block_tone, 4u, y);
         y = filter(&a->volume_filter, volume_filter(a->volume), y);
         y = nonlinear(a, y * .5f) * .1047f * .7f * .8f;
         x[n * 2] = y;

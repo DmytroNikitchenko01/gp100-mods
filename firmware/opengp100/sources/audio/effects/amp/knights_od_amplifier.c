@@ -31,12 +31,6 @@ static const uint16_t gain_middle_curve[100] = {
     7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
     9295, 9527, 9683, 9920};
 
-static const float reconstruction_fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 
 static float curve(const uint16_t table[100], uint8_t value)
 {
@@ -137,35 +131,7 @@ static knights_coefficients_t tone_coefficients(float bass, float middle,
         3u};
 }
 
-static float nonlinear(float input)
-{
-    float magnitude = fabsf(input), power;
-    unsigned i;
-    if (magnitude >= 1.f)
-        return copysignf(1.f, input);
-    power = 1.f - magnitude * 4.f / 1024.f;
-    for (i = 0u; i < 10u; ++i)
-        power *= power;
-    return copysignf(1.f - power, input);
-}
-
-static float power_stage(gp100_knights_od_amplifier_t *a, float input)
-{
-    float point[4], step = (input - a->previous_nonlinear_input) / 4.0f,
-                    output = 0.f;
-    size_t i;
-    point[0] = a->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + step * 2.f;
-    point[3] = point[0] + step * 3.f;
-    for (i = 0u; i < 4u; ++i)
-        point[i] = nonlinear(point[i]);
-    const float *const h = gp100_fir40_push_four(&a->fir_history, point);
-    for (i = 0u; i < 40u; ++i)
-        output += h[i] * reconstruction_fir[i];
-    a->previous_nonlinear_input = input;
-    return output;
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(4.f, 1.f, 0.f);
 
 bool gp100_knights_od_amplifier_reset(gp100_knights_od_amplifier_t *a,
                                            uint8_t gain, uint8_t bass,
@@ -237,7 +203,7 @@ bool gp100_knights_od_amplifier_process(
         }
         signal = filter(&a->preamp_filter, preamp, signal * 5.f * a->gain);
         signal = filter(&a->anti_alias_filter, anti_alias, signal);
-        signal = power_stage(a, signal);
+        signal = gp100_clip_stage_process(&a->clip_stage, &clip_curve, signal);
         signal =
             filter(&a->tone_filter,
                    tone_coefficients(a->bass, a->middle, a->treble), signal);

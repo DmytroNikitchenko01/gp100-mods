@@ -57,5 +57,70 @@ int main(void)
                                        audio, 1u, true)) {
         return 5;
     }
+    /* Dense from 100 ms on: in a smooth tail 32 % of the samples lie above the rms, in single echoes far fewer. */
+    {
+        static float tail[1764];
+        float power = 0.0f;
+        size_t above = 0u;
+        size_t frame;
+
+        if (!gp100_hall_reverb_reset(&state, 50u, 0u, 50u, true)) {
+            return 20;
+        }
+        for (frame = 0u; frame < 5292u; ++frame) {
+            float audio[2] = {0.0f, 0.0f};
+
+            if (frame == 0u) {
+                audio[0] = 0.5f;
+                audio[1] = 0.5f;
+            }
+            if (!gp100_hall_reverb_process(&state, 50u, 0u, 50u, true, audio, 1u,
+                                           true)) {
+                return 21;
+            }
+            if (frame >= 3528u) {
+                tail[frame - 3528u] = audio[0];
+                power += audio[0] * audio[0];
+            }
+        }
+        power = sqrtf(power / 1764.0f);
+        for (frame = 0u; frame < 1764u; ++frame) {
+            above += fabsf(tail[frame]) > power;
+        }
+        if (above < 1764u * 16u / 100u) {
+            return 22;
+        }
+    }
+    /* Decay 99 with a loud input stays bounded and dies away. */
+    {
+        float loudest = 0.0f;
+        float last = 0.0f;
+        size_t block;
+
+        if (!gp100_hall_reverb_reset(&state, 99u, 99u, 99u, true)) {
+            return 23;
+        }
+        for (block = 0u; block < 20000u; ++block) {
+            float audio[128];
+            size_t sample;
+
+            last = 0.0f;
+            for (sample = 0u; sample < 128u; ++sample) {
+                audio[sample] = block < 2000u
+                    ? sinf((float)(block * 64u + sample / 2u) * 0.05f) : 0.0f;
+            }
+            if (!gp100_hall_reverb_process(&state, 99u, 99u, 99u, true, audio,
+                                           64u, true)) {
+                return 24;
+            }
+            for (sample = 0u; sample < 128u; ++sample) {
+                last = fmaxf(last, fabsf(audio[sample]));
+            }
+            loudest = fmaxf(loudest, last);
+        }
+        if (!(loudest < 8.0f) || !(last < loudest * 0.05f)) {
+            return 25;
+        }
+    }
     return 0;
 }

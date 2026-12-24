@@ -19,6 +19,8 @@ typedef struct gp100_t_echo_biquad {
 typedef struct gp100_t_echo {
     gp100_t_echo_biquad_t color[2][2];
     float raw_delay[2];
+    float loop_high[2];
+    float loop_low[2];
     float target_mix;
     float current_mix;
     float target_feedback;

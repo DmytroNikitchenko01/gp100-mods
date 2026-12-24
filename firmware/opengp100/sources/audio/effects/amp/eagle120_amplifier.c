@@ -17,12 +17,6 @@ static const uint16_t gain_curve[100] = {
     5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
     7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
     9295, 9527, 9683, 9920};
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 static float curve(const uint16_t *t, uint8_t v)
 {
     return (float)t[v] * .0001f;
@@ -38,6 +32,13 @@ static float glide(float c, float t)
     next = c + distance * (1.f / 1024.f);
     return next == c ? t : next;
 }
+/* The glide of a whole block in one step, for coefficients that are computed once per block. */
+static float glide_block(float current, float target, size_t frames)
+{
+    float next = current + (target - current) * fminf((float)frames * (1.f / 1024.f), 1.f);
+    return next == current || fabsf(target - next) < 1e-6f ? target : next;
+}
+
 static float filter(gp100_eagle120_filter_t *s, coefficients_t c, float x)
 {
     float y = c.b[0] * x;
@@ -69,39 +70,38 @@ static coefficients_t gain_voicing(float g)
          q * .1057066f - g * .1061443f + .001511003f},
         3};
 }
-static coefficients_t tone(float b, float m, float t)
+static gp100_precise_tone_t tone(double b, double m, double t)
 {
-    float t2 = t * t, m2 = m * m;
-    return (coefficients_t){
-        {b * .01506004f + m * .01105262f + t * .02075923f + b * .5470032f * m +
-             b * t - m * .02f * t - m2 * .01094006f + .0003012008f,
-         m * .06f * t - m * .03125409f - t * .06075394f - b * 1.558067f * m -
-             b * 3.f * t - b * .01292279f + m2 * .03116134f - .0002584557f,
-         m * .02938993f - b * .01506004f + t * .05924077f + b * 1.475125f * m +
-             b * 3.f * t - m * .06f * t - m2 * .02950249f - .0003012008f,
-         b * .01292279f - m * .009188467f - t * .01924606f - b * .4640607f * m -
-             b * t + m * .02f * t + m2 * .009281213f + .0002584557f},
-        {b * 1.119877f - m * .006468749f + t * .05735517f + b * .7674272f * m +
-             b * 2.763697f * t - m * .03523414f * t - b * 2.527413f * t2 +
-             m * .02846678f * t2 - m2 * .0193091f * t - m2 * .01534854f -
-             t2 * .05244634f + m2 * .0212766f * t2 + b * .9654549f * m * t -
-             b * 1.06383f * m * t2 + .02323004f,
-         m * .01827124f - b * 3.116217f - t * .1568696f - b * 2.178293f * m -
-             b * 7.758459f * t + m * .1007305f * t + b * 7.527413f * t2 -
-             m * .08591358f * t2 + m2 * .05386229f * t + m2 * .04356586f +
-             t2 * .1524331f - m2 * .06382979f * t2 - b * 2.693114f * m * t +
-             b * 3.191489f * m * t2 - .06300451f,
-         b * 2.880133f - m * .0170887f + t * .1426474f + b * 2.0547f * m +
-             b * 7.236303f * t - m * .09565948f * t - b * 7.472587f * t2 +
-             m * .08642684f * t2 - m2 * .04979729f * t - m2 * .04109401f -
-             t2 * .1475537f + m2 * .06382979f * t2 + b * 2.489864f * m * t -
-             b * 3.191489f * m * t2 + .05677118f,
-         m * .005286202f - b * .8837728f - t * .04312783f - b * .6438347f * m -
-             b * 2.241541f * t + m * .03016315f * t + b * 2.472587f * t2 -
-             m * .02898003f * t2 + m2 * .01524409f * t + m2 * .01287669f +
-             t2 * .04756689f - m2 * .0212766f * t2 - b * .7622047f * m * t +
-             b * 1.06383f * m * t2 - .01699426f},
-        3};
+    double t2 = t * t, m2 = m * m;
+    return gp100_precise_tone_unit((gp100_precise_tone_t){
+        {b * .01506004 + m * .01105262 + t * .02075923 + b * .5470032 * m +
+             b * t - m * .02 * t - m2 * .01094006 + .0003012008,
+         m * .06 * t - m * .03125409 - t * .06075394 - b * 1.558067 * m -
+             b * 3. * t - b * .01292279 + m2 * .03116134 - .0002584557,
+         m * .02938993 - b * .01506004 + t * .05924077 + b * 1.475125 * m +
+             b * 3. * t - m * .06 * t - m2 * .02950249 - .0003012008,
+         b * .01292279 - m * .009188467 - t * .01924606 - b * .4640607 * m -
+             b * t + m * .02 * t + m2 * .009281213 + .0002584557},
+        {b * 1.119877 - m * .006468749 + t * .05735517 + b * .7674272 * m +
+             b * 2.763697 * t - m * .03523414 * t - b * 2.527413 * t2 +
+             m * .02846678 * t2 - m2 * .0193091 * t - m2 * .01534854 -
+             t2 * .05244634 + m2 * .0212766 * t2 + b * .9654549 * m * t -
+             b * 1.06383 * m * t2 + .02323004,
+         m * .01827124 - b * 3.116217 - t * .1568696 - b * 2.178293 * m -
+             b * 7.758459 * t + m * .1007305 * t + b * 7.527413 * t2 -
+             m * .08591358 * t2 + m2 * .05386229 * t + m2 * .04356586 +
+             t2 * .1524331 - m2 * .06382979 * t2 - b * 2.693114 * m * t +
+             b * 3.191489 * m * t2 - .06300451,
+         b * 2.880133 - m * .0170887 + t * .1426474 + b * 2.0547 * m +
+             b * 7.236303 * t - m * .09565948 * t - b * 7.472587 * t2 +
+             m * .08642684 * t2 - m2 * .04979729 * t - m2 * .04109401 -
+             t2 * .1475537 + m2 * .06382979 * t2 + b * 2.489864 * m * t -
+             b * 3.191489 * m * t2 + .05677118,
+         m * .005286202 - b * .8837728 - t * .04312783 - b * .6438347 * m -
+             b * 2.241541 * t + m * .03016315 * t + b * 2.472587 * t2 -
+             m * .02898003 * t2 + m2 * .01524409 * t + m2 * .01287669 +
+             t2 * .04756689 - m2 * .0212766 * t2 - b * .7622047 * m * t +
+             b * 1.06383 * m * t2 - .01699426}});
 }
 /* The powf of the presence filter, apart from its coefficients so that the sample loop can compute it once per
  * block (PRESENCE does not glide). */
@@ -131,33 +131,8 @@ static coefficients_t presence(float g)
         {1, (p0 * r1 + p1 * r0) / d, p1 * r1 / d, 0},
         2};
 }
-static float shape(float x)
-{
-    float m = fabsf(x), p, drive = x < 0 ? 2.8f : 3.f;
-    unsigned i;
-    if (m >= 1.f)
-        return copysignf(1.f, x);
-    p = 1 - m * drive / 1024.f;
-    for (i = 0; i < 10; i++)
-        p *= p;
-    return copysignf(1 - p, x);
-}
-static float stage(gp100_eagle120_amplifier_t *a, float x)
-{
-    float p[4], d = (x - a->previous_nonlinear_input) / 4.0f, y = 0;
-    size_t i;
-    p[0] = a->previous_nonlinear_input;
-    p[1] = p[0] + d;
-    p[2] = p[0] + 2 * d;
-    p[3] = p[0] + d * 3.f;
-    for (i = 0; i < 4; i++)
-        p[i] = shape(p[i]);
-    const float *const h = gp100_fir40_push_four(&a->fir_history, p);
-    for (i = 0; i < 40; i++)
-        y += h[i] * fir[i];
-    a->previous_nonlinear_input = x;
-    return y;
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(2.9f, 1.f, .03f);
+
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
                   uint8_t t)
 {
@@ -204,6 +179,9 @@ bool gp100_eagle120_amplifier_process(gp100_eagle120_amplifier_t *a,
         {.03138384071f, .06276768142f, .03138384071f, 0},
         {1.246609321f, -1.874464637f, .7533906795f, 0},
         2};
+    gp100_precise_tone_t block_tone;
+    gp100_precise_tone_t tone_ramp;
+    bool tone_moves;
     size_t n;
     coefficients_t block_presence;
     float presence_g;
@@ -213,22 +191,33 @@ bool gp100_eagle120_amplifier_process(gp100_eagle120_amplifier_t *a,
     targets(a, g, p, o, b, m, t);
     presence_g = presence_gain(a->presence_target);
     block_presence = presence(presence_g);
+    block_tone = tone(a->bass, a->middle, a->treble);
+    tone_moves = frames && (a->bass != a->bass_target || a->middle != a->middle_target ||
+                            a->treble != a->treble_target);
+    if (tone_moves)
+    {
+        gp100_precise_tone_t next;
+        a->bass = glide_block(a->bass, a->bass_target, frames);
+        a->middle = glide_block(a->middle, a->middle_target, frames);
+        a->treble = glide_block(a->treble, a->treble_target, frames);
+        next = tone(a->bass, a->middle, a->treble);
+        tone_ramp = gp100_precise_tone_ramp(&block_tone, &next, frames);
+    }
     for (n = 0; n < frames; n++)
     {
         float x;
         a->gain = glide(a->gain, a->gain_target);
         a->master = glide(a->master, a->master_target);
-        a->middle = glide(a->middle, a->middle_target);
-        a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
-        a->bass = a->bass_target;
+        if (tone_moves)
+            gp100_precise_tone_add(&block_tone, &tone_ramp);
         a->presence = a->presence_target;
         x = filter(&a->input_filter, in, audio[n * 2]);
         x = filter(&a->gain_filter, gain_voicing(a->gain), x);
         x = filter(&a->anti_alias_filter, aa, x) * .5f * a->gain;
-        x = stage(a, x);
-        x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
+        x = gp100_fine_clip_stage_process(&a->clip_stage, &clip_curve, x);
+        x = gp100_precise_tone_process(&a->tone_filter, &block_tone, 3u, x) *
             4.f * a->master;
         x = filter(&a->presence_filter, block_presence, x);
         x *= .65f * .7499f * 2.5f * .5f;

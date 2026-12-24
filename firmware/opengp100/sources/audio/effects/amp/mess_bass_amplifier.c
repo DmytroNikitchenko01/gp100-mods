@@ -83,6 +83,25 @@ static float filter(gp100_mess_bass_filter_t *s, coefficients_t c, float x)
     s->y[0] = y;
     return y;
 }
+/* The tone stack in double: its poles lie so close to zero frequency that the
+ * rounding of a float came back as a rumble below 60 Hz, 38 dB under the
+ * note. */
+static float filter_tone(gp100_mess_bass_tone_filter_t *s, coefficients_t c,
+                         float x)
+{
+    double y = (double)c.b[0] * x + (double)c.b[1] * s->x[0] +
+               (double)c.b[2] * s->x[1] + (double)c.b[3] * s->x[2] -
+               (double)c.a[1] * s->y[0] - (double)c.a[2] * s->y[1] -
+               (double)c.a[3] * s->y[2];
+    y /= (double)c.a[0];
+    s->x[2] = s->x[1];
+    s->x[1] = s->x[0];
+    s->x[0] = x;
+    s->y[2] = s->y[1];
+    s->y[1] = s->y[0];
+    s->y[0] = y;
+    return (float)y;
+}
 static coefficients_t tone(float b, float m, float t)
 {
     return (coefficients_t){
@@ -197,7 +216,7 @@ bool gp100_mess_bass_amplifier_process(gp100_mess_bass_amplifier_t *a,
         y = filter(&a->volume_filter, volume_filter(a->volume), y);
         y = filter(&a->fixed_filter, fixed, y);
         y = nonlinear(a, y * .1f);
-        y = filter(&a->tone, tone(a->bass, a->middle, a->treble), y);
+        y = filter_tone(&a->tone, tone(a->bass, a->middle, a->treble), y);
         y *= .4f * a->master;
         {
             /* The table is read through a pointer GCC cannot see through: with

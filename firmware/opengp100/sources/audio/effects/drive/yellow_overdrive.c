@@ -40,23 +40,22 @@ static float biquad(gp100_yellow_filter_t *state,
 static float clipped_sample(gp100_yellow_overdrive_t *effect,
                             float input)
 {
-    float samples[4];
-    float step = (input - effect->previous_clip_input) * 0.25f;
+    float points[5], samples[4];
     float positive = 1.4f - effect->gain * 0.3f;
     float negative = 0.65f - effect->gain * 0.15f;
     float output = 0.0f;
     size_t index;
-    for (index = 0u; index < 4u; ++index) {
-        float x = effect->previous_clip_input + step * (float)(index + 1u);
-        float y = x <= 0.0f ? -(1.0f - expf(x * 2.0f)) * negative
-                            : (1.0f - expf(-x)) * positive;
-        samples[index] = y * 0.995f + x * 0.004999995f;
-    }
+    gp100_upsample_four(&effect->upsampler, input, points);
+    /* Both halves leave zero with the slope 1.35 (the factory: 1.4 and 1.3): a corner there
+     * distorts the softest note as much as a loud one. */
+    gp100_exp_clip_four(&effect->upsampler, points, 1.35f / 1.4f, positive, 1.35f / 0.65f, negative, samples);
+    for (index = 0u; index < 4u; ++index)
+        samples[index] = samples[index] * 0.995f +
+                         (points[index] + points[index + 1u]) * (0.5f * 0.004999995f);
     const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
     #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)
         output += reconstruction_fir[index] * window[index];
-    effect->previous_clip_input = input;
     return output;
 }
 
@@ -103,7 +102,8 @@ bool gp100_yellow_overdrive_process(
             0.0f, -0.9023599f, 0.0f
         };
         output = biquad(&effect->gain_filter, drive, conditioned) * 3.0f;
-        output = clipped_sample(effect, output) + conditioned;
+        output = clipped_sample(effect, output) +
+                 gp100_dry_delay(&effect->dry_delay, conditioned, GP100_CLIP_PATH_DELAY);
         output = biquad(&effect->output_filter[0], output_c, output);
         level = (yellow_coefficients_t){
             effect->volume * 0.6797478f,

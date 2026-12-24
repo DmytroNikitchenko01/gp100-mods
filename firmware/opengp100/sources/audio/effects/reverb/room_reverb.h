@@ -9,9 +9,14 @@
 extern "C" {
 #endif
 
-#define GP100_ROOM_PREDELAY_SAMPLES 9000u
-#define GP100_ROOM_FDN_LINE_SAMPLES 4100u
+/* The longest pre-delay is 100 ms + 50 ms x (1 + 0.1 of modulation) = 6836 samples. */
+#define GP100_ROOM_PREDELAY_SAMPLES 6848u
 #define GP100_SHIMMER_PITCH_SAMPLES 4096u
+/* All other delay memory, one ring after another: four lines, an all-pass in each, the input diffusers, and at the end the
+ * Shimmer's buffer. */
+#define GP100_ROOM_RING_SAMPLES 22648u
+#define GP100_REVERB_LINES 4u
+#define GP100_REVERB_DIFFUSERS 4u
 
 typedef struct gp100_room_biquad_state {
     float x1;
@@ -30,10 +35,11 @@ typedef struct gp100_room_biquad_coefficients {
 
 typedef struct gp100_room_reverb {
     float predelay[GP100_ROOM_PREDELAY_SAMPLES];
-    float fdn_line[4][GP100_ROOM_FDN_LINE_SAMPLES];
+    float ring[GP100_ROOM_RING_SAMPLES];
     gp100_room_biquad_state_t diffusion_filter[4];
     gp100_room_biquad_state_t output_filter[2];
     float feedback_state[4];
+    float injection_low;
     float target_mix;
     float current_mix;
     float target_predelay;
@@ -43,7 +49,6 @@ typedef struct gp100_room_reverb {
     float lo_end;
     float hi_end;
     /* Shimmer: one two-grain pitch shifter on the mid of both channels (the FDN input is mono). */
-    float pitch_buffer[GP100_SHIMMER_PITCH_SAMPLES];
     uint16_t pitch_window[258];
     float pitch_previous_input;
     float pitch_previous_output;
@@ -51,7 +56,10 @@ typedef struct gp100_room_reverb {
     size_t pitch_write;
     float lfo_phase;
     size_t predelay_write;
-    size_t fdn_write[4];
+    size_t fdn_write[GP100_REVERB_LINES];
+    size_t line_diffuser_write[GP100_REVERB_LINES];
+    size_t input_diffuser_write[GP100_REVERB_DIFFUSERS];
+    uint32_t line_lfo_phase;
     bool trail;
     bool bypass_cleared;
     bool history_written;
@@ -64,6 +72,9 @@ typedef struct gp100_room_reverb {
     int8_t coefficient_hi_end;
     gp100_room_biquad_coefficients_t output_coefficients;
     gp100_room_biquad_coefficients_t diffusion_coefficients;
+    float line_gain[GP100_REVERB_LINES];
+    float line_gain_decay;
+    float injection_gain;
     /* Switched off without trails, the delay memory is cleared a few KB per block; clear_offset: bytes done. */
     bool clear_pending;
     size_t clear_offset;

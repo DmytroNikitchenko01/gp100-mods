@@ -104,11 +104,13 @@ static float delay_read(const gp100_b_chorus_t *chorus, float delay_samples)
 }
 
 static void process_sample(gp100_b_chorus_t *chorus,
-                           float input,
+                           const float dry[2],
                            float *left,
                            float *right)
 {
-    float filtered = input_filter(&chorus->input_filter, input);
+    /* One line for the mid of both channels; the dry signal stays stereo. */
+    float filtered = input_filter(&chorus->input_filter,
+                                  (dry[0] + dry[1]) * 0.5f);
     float delay_input = iir3(&chorus->pre_delay_filter,
                              &chorus_coefficients, filtered);
     float triangle = gp100_lfo_triangle(chorus->lfo_phase);
@@ -126,7 +128,7 @@ static void process_sample(gp100_b_chorus_t *chorus,
 
         wet = iir3(&chorus->output_filter[channel],
                    &chorus_coefficients, wet);
-        output[channel] = input + wet * chorus->current_tone;
+        output[channel] = dry[channel] + wet * chorus->current_tone;
     }
     *left = output[0];
     *right = output[1];
@@ -206,7 +208,8 @@ bool gp100_b_chorus_process(gp100_b_chorus_t *chorus,
         chorus->current_depth += depth_delta;
         chorus->current_rate_step += rate_delta;
         chorus->current_tone += tone_delta;
-        process_sample(chorus, interleaved_stereo[frame * 2u], &left, &right);
+        process_sample(chorus, &interleaved_stereo[frame * 2u],
+                       &left, &right);
         interleaved_stereo[frame * 2u] = left;
         interleaved_stereo[frame * 2u + 1u] = right;
     }

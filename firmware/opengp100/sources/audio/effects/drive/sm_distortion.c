@@ -30,13 +30,6 @@ static float filter(gp100_sm_distortion_filter_t *state,
     return output;
 }
 
-static void interpolate(float previous, float input, float samples[4])
-{
-    float step = (input - previous) * 0.25f;
-    size_t i;
-    for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)(i + 1u);
-}
-
 static float reconstruct(gp100_fir40_ring_t *ring, const float samples[4])
 {
     float output = 0.0f;
@@ -50,12 +43,9 @@ static float reconstruct(gp100_fir40_ring_t *ring, const float samples[4])
 static float hard_clip_stage(gp100_sm_distortion_t *effect,
                              unsigned stage, float input, float limit)
 {
-    float samples[4];
-    size_t i;
-    interpolate(effect->previous_stage_input[stage], input, samples);
-    for (i = 0u; i < 4u; ++i)
-        samples[i] = fmaxf(-limit, fminf(limit, samples[i]));
-    effect->previous_stage_input[stage] = input;
+    float points[5], samples[4];
+    gp100_upsample_four(&effect->upsampler[stage], input, points);
+    gp100_hard_clip_four(points, limit, samples);
     return reconstruct(&effect->oversample_history[stage], samples);
 }
 
@@ -76,11 +66,10 @@ static float final_shape(float input)
 
 static float shaped_stage(gp100_sm_distortion_t *effect, float input)
 {
-    float samples[4];
+    float points[5], samples[4];
     size_t i;
-    interpolate(effect->previous_stage_input[2], input, samples);
-    for (i = 0u; i < 4u; ++i) samples[i] = final_shape(samples[i]);
-    effect->previous_stage_input[2] = input;
+    gp100_upsample_four(&effect->upsampler[2], input, points);
+    for (i = 0u; i < 4u; ++i) samples[i] = final_shape(points[i + 1u]);
     return reconstruct(&effect->oversample_history[2], samples);
 }
 

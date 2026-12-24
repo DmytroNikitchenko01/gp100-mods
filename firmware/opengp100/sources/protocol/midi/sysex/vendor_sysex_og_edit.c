@@ -46,6 +46,7 @@ static gp100_og_edit_result_t done(uint32_t address, gp100_og_edit_status_t stat
 
 static gp100_og_edit_diagnostics_reader_t s_diagnostics_reader;
 static gp100_og_edit_usb_audio_handler_t s_usb_audio_handler;
+static gp100_og_edit_usb_audio_handler_t s_input_handler;
 static gp100_og_edit_capture_reader_t s_capture_reader;
 
 void gp100_og_edit_set_capture_reader(gp100_og_edit_capture_reader_t reader)
@@ -167,6 +168,11 @@ static gp100_og_edit_result_t handle_capture(
         return done(address, GP100_OG_EDIT_OK, response, capacity, length);
     }
     return GP100_OG_EDIT_UNHANDLED;
+}
+
+void gp100_og_edit_set_input_handler(gp100_og_edit_usb_audio_handler_t handler)
+{
+    s_input_handler = handler;
 }
 
 void gp100_og_edit_set_usb_audio_handler(gp100_og_edit_usb_audio_handler_t handler)
@@ -449,6 +455,13 @@ gp100_og_edit_result_t gp100_og_edit_handle(
             return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
         }
         s_usb_audio_handler(raw[0] == 1u);
+        return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+    }
+    if (address == GP100_OG_EDIT_SET_INPUT) {
+        if (raw_length != 1u || raw[0] > 1u || s_input_handler == NULL) {
+            return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+        }
+        s_input_handler(raw[0] == 1u);
         return done(address, GP100_OG_EDIT_OK, response, capacity, length);
     }
     if (address == GP100_OG_EDIT_SET_DSP_LIMIT) {

@@ -5,8 +5,8 @@
 
 typedef struct coefficients
 {
-    float b[5];
-    float a[5];
+    double b[5];
+    double a[5];
     size_t order;
 } coefficients_t;
 
@@ -60,144 +60,168 @@ static float glide(float current, float target)
     return next == current ? target : next;
 }
 
-static float filter(gp100_classic_bass_filter_t *state,
-                    coefficients_t coefficients, float input)
+/* The same glide for the tone knobs, whose filters are redone every eighth
+ * sample while a knob moves. */
+static float glide_eight(float current, float target)
 {
-    float output = coefficients.b[0] * input;
+    float next = current + (target - current) * (8.f / 1024.f);
+    return fabsf(target - current) < 1e-5f || next == current ? target : next;
+}
+
+/* In double: the poles of the tone stages lie so close to zero frequency that
+ * a turned knob made the rounding of a float audible as a rustle. The order is
+ * an argument, a constant in every call, so that the loops unroll. */
+static inline __attribute__((always_inline)) float filter(
+    gp100_classic_bass_filter_t *state,
+    const coefficients_t *coefficients, size_t order, float input)
+{
+    double output = coefficients->b[0] * (double)input;
     size_t i;
-    for (i = 0; i < coefficients.order; ++i)
-        output += coefficients.b[i + 1] * state->x[i];
-    for (i = 0; i < coefficients.order; ++i)
-        output -= coefficients.a[i + 1] * state->y[i];
-    output /= coefficients.a[0];
-    if (coefficients.order > 3u)
+    for (i = 0; i < order; ++i)
+        output += coefficients->b[i + 1] * state->x[i];
+    for (i = 0; i < order; ++i)
+        output -= coefficients->a[i + 1] * state->y[i];
+    if (order > 3u)
     {
         state->x[3] = state->x[2];
         state->y[3] = state->y[2];
     }
-    if (coefficients.order > 2u)
+    if (order > 2u)
     {
         state->x[2] = state->x[1];
         state->y[2] = state->y[1];
     }
-    if (coefficients.order > 1u)
+    if (order > 1u)
     {
         state->x[1] = state->x[0];
         state->y[1] = state->y[0];
     }
     state->x[0] = input;
     state->y[0] = output;
-    return output;
+    return (float)output;
 }
 
-static coefficients_t bass_treble(float bass, float treble)
+/* a[0] = 1, so that filter() need not divide: a double division is slow. */
+static coefficients_t normalized(coefficients_t coefficients)
 {
-    float b2 = bass * bass;
-    float t2 = treble * treble;
-    float b2t = b2 * treble;
-    float b2t2 = b2 * t2;
-    float bt2 = bass * t2;
-    float bt = bass * treble;
+    const double scale = 1. / coefficients.a[0];
+    size_t i;
+    for (i = 0; i < 5u; ++i)
+    {
+        coefficients.b[i] *= scale;
+        coefficients.a[i] *= scale;
+    }
+    return coefficients;
+}
+
+static coefficients_t bass_treble(double bass, double treble)
+{
+    double b2 = bass * bass;
+    double t2 = treble * treble;
+    double b2t = b2 * treble;
+    double b2t2 = b2 * t2;
+    double bt2 = bass * t2;
+    double bt = bass * treble;
     return (coefficients_t){
-        {b2t2 * .3576554f - b2t * .9901497f - b2 * .02409363f -
-             bt2 * .3613248f + bt + bass * .02433339f - t2 * .0003900035f +
-             treble * .001103502f + .00002684688f,
-         -b2t2 * 1.395564f + b2t * 3.700135f + b2 * .04146739f +
-             bt2 * 1.402506f - bt * 3.717679f - bass * .04141089f +
-             t2 * .0007712624f - treble * .001957108f + .000006487288f,
-         b2t2 * 2.04076f - b2t * 5.175523f + b2 * .00629268f - bt2 * 2.040363f +
-             bt * 5.173539f - bass * .006711057f + t2 * .000008744472f -
-             treble * .0002460999f - .0000471047f,
-         -b2t2 * 1.32545f + b2t * 3.211241f - b2 * .04146739f +
-             bt2 * 1.318508f - bt * 3.193696f + bass * .04142014f -
-             t2 * .0007712624f + treble * .001957108f - .000006283743f,
-         b2t2 * .322598f - b2t * .7457028f + b2 * .01780095f - bt2 * .3193261f +
-             bt * .7378357f - bass * .01761308f + t2 * .000381259f -
-             treble * .0008574026f + .00002046137f},
-        {b2t2 * 3.93421f - b2t * 4.788359f - b2 * .8198744f - bt2 * 3.972387f +
-             bt * 4.834825f + bass * .8278304f - t2 * .004488776f +
-             treble * .005463326f + .0009300925f,
-         -b2t2 * 15.35121f + b2t * 16.97578f + b2 * 2.613023f +
-             bt2 * 15.42756f - bt * 17.05214f - bass * 2.623247f +
-             t2 * .008483887f - treble * .008376708f - .00110217f,
-         b2t2 * 22.44836f - b2t * 22.36464f - b2 * 3.073154f - bt2 * 22.44836f +
-             bt * 22.34806f + bass * 3.068397f + t2 * .0004936652f -
-             treble * .002335586f - .0005811207f,
-         -b2t2 * 14.57994f + b2t * 12.95537f + b2 * 1.577338f +
-             bt2 * 14.50359f - bt * 12.87902f - bass * 1.567114f -
-             t2 * .008483887f + treble * .008376708f + .001113661f,
-         b2t2 * 3.548578f - b2t * 2.778153f - b2 * .2973329f - bt2 * 3.510401f +
-             bt * 2.748264f + bass * .2941341f + t2 * .003995111f -
-             treble * .00312774f - .0003374807f},
+        {b2t2 * .3576554 - b2t * .9901497 - b2 * .02409363 -
+             bt2 * .3613248 + bt + bass * .02433339 - t2 * .0003900035 +
+             treble * .001103502 + .00002684688,
+         -b2t2 * 1.395564 + b2t * 3.700135 + b2 * .04146739 +
+             bt2 * 1.402506 - bt * 3.717679 - bass * .04141089 +
+             t2 * .0007712624 - treble * .001957108 + .000006487288,
+         b2t2 * 2.04076 - b2t * 5.175523 + b2 * .00629268 - bt2 * 2.040363 +
+             bt * 5.173539 - bass * .006711057 + t2 * .000008744472 -
+             treble * .0002460999 - .0000471047,
+         -b2t2 * 1.32545 + b2t * 3.211241 - b2 * .04146739 +
+             bt2 * 1.318508 - bt * 3.193696 + bass * .04142014 -
+             t2 * .0007712624 + treble * .001957108 - .000006283743,
+         b2t2 * .322598 - b2t * .7457028 + b2 * .01780095 - bt2 * .3193261 +
+             bt * .7378357 - bass * .01761308 + t2 * .000381259 -
+             treble * .0008574026 + .00002046137},
+        {b2t2 * 3.93421 - b2t * 4.788359 - b2 * .8198744 - bt2 * 3.972387 +
+             bt * 4.834825 + bass * .8278304 - t2 * .004488776 +
+             treble * .005463326 + .0009300925,
+         -b2t2 * 15.35121 + b2t * 16.97578 + b2 * 2.613023 +
+             bt2 * 15.42756 - bt * 17.05214 - bass * 2.623247 +
+             t2 * .008483887 - treble * .008376708 - .00110217,
+         b2t2 * 22.44836 - b2t * 22.36464 - b2 * 3.073154 - bt2 * 22.44836 +
+             bt * 22.34806 + bass * 3.068397 + t2 * .0004936652 -
+             treble * .002335586 - .0005811207,
+         -b2t2 * 14.57994 + b2t * 12.95537 + b2 * 1.577338 +
+             bt2 * 14.50359 - bt * 12.87902 - bass * 1.567114 -
+             t2 * .008483887 + treble * .008376708 + .001113661,
+         b2t2 * 3.548578 - b2t * 2.778153 - b2 * .2973329 - bt2 * 3.510401 +
+             bt * 2.748264 + bass * .2941341 + t2 * .003995111 -
+             treble * .00312774 - .0003374807},
         4};
 }
 
-static coefficients_t treble_stage(float treble)
+static coefficients_t treble_stage(double treble)
 {
-    float t2 = treble * treble;
-    float p = t2 * .9986679f - treble * 1.797602f;
-    float n = -t2 * .9986679f + treble * 1.797602f;
+    double t2 = treble * treble;
+    double p = t2 * .9986679 - treble * 1.797602;
+    double n = -t2 * .9986679 + treble * 1.797602;
     return (coefficients_t){
-        {p - 2.077986f, n + 5.148375f, n - 4.968615f, p + 1.898225f, 0.f},
-        {t2 + treble - 4.080757f,
-         -t2 * .9973358f - treble * .9973358f + 7.144371f,
-         -t2 - treble - 2.967052f,
-         t2 * .9973358f + treble * .9973358f - .09897823f, 0.f},
+        {p - 2.077986, n + 5.148375, n - 4.968615, p + 1.898225, 0.},
+        {t2 + treble - 4.080757,
+         -t2 * .9973358 - treble * .9973358 + 7.144371,
+         -t2 - treble - 2.967052,
+         t2 * .9973358 + treble * .9973358 - .09897823, 0.},
         3};
 }
 
-static coefficients_t middle_stage(float middle, uint8_t range)
+static coefficients_t middle_stage(double middle, uint8_t range)
 {
-    float m2 = middle * middle;
-    float p;
-    float n;
+    double m2 = middle * middle;
+    double p;
+    double n;
     if (range == 0)
     {
-        p = m2 * .9986679f - middle * 1.567909f;
-        n = -m2 * .9986679f + middle * 1.567909f;
+        p = m2 * .9986679 - middle * 1.567909;
+        n = -m2 * .9986679 + middle * 1.567909;
         return (coefficients_t){
-            {p - 7.535523f, n + 22.5064f, n - 22.41253f, p + 7.441649f, 0.f},
-            {m2 - middle * .53f - 8.015575f,
-             -m2 * .9973358f + middle * .528588f + 22.98507f,
-             middle * .53f - m2 - 21.93249f,
-             m2 * .9973358f - middle * .528588f + 6.962975f, 0.f},
+            {p - 7.535523, n + 22.5064, n - 22.41253, p + 7.441649, 0.},
+            {m2 - middle * .53 - 8.015575,
+             -m2 * .9973358 + middle * .528588 + 22.98507,
+             middle * .53 - m2 - 21.93249,
+             m2 * .9973358 - middle * .528588 + 6.962975, 0.},
             3};
     }
     if (range <= 2)
     {
-        p = m2 * .9986679f - middle * 1.587882f;
-        n = -m2 * .9986679f + middle * 1.587882f;
+        p = m2 * .9986679 - middle * 1.587882;
+        n = -m2 * .9986679 + middle * 1.587882;
         if (range == 1)
             return (coefficients_t){
-                {p - 7.549914f, n + 22.50799f, n - 22.39814f, p + 7.44006f,
-                 0.f},
-                {m2 - middle * .49f - 8.069984f,
-                 -m2 * .9973358f + middle * .4886946f + 23.02652f,
-                 middle * .49f - m2 - 21.87811f,
-                 m2 * .9973358f - middle * .4886946f + 6.921495f, 0.f},
+                {p - 7.549914, n + 22.50799, n - 22.39814, p + 7.44006,
+                 0.},
+                {m2 - middle * .49 - 8.069984,
+                 -m2 * .9973358 + middle * .4886946 + 23.02652,
+                 middle * .49 - m2 - 21.87811,
+                 m2 * .9973358 - middle * .4886946 + 6.921495, 0.},
                 3};
         return (coefficients_t){
-            {p - 7.568272f, n + 22.48963f, n - 22.37978f, p + 7.458419f, 0.f},
-            {m2 - middle * .49f - 8.088367f,
-             -m2 * .9973358f + middle * .4886946f + 23.00808f,
-             middle * .49f - m2 - 21.85983f,
-             m2 * .9973358f - middle * .4886946f + 6.939829f, 0.f},
+            {p - 7.568272, n + 22.48963, n - 22.37978, p + 7.458419, 0.},
+            {m2 - middle * .49 - 8.088367,
+             -m2 * .9973358 + middle * .4886946 + 23.00808,
+             middle * .49 - m2 - 21.85983,
+             m2 * .9973358 - middle * .4886946 + 6.939829, 0.},
             3};
     }
-    p = m2 * .9986679f - middle * 1.797602f;
-    n = -m2 * .9986679f + middle * 1.797602f;
+    p = m2 * .9986679 - middle * 1.797602;
+    n = -m2 * .9986679 + middle * 1.797602;
     if (range == 3)
         return (coefficients_t){
-            {p - 5.445598f, n + 15.87396f, n - 15.6942f, p + 5.265838f, 0.f},
-            {m2 - 6.452862f, 16.87795f - m2 * .9973358f, -m2 - 14.68732f,
-             m2 * .9973358f + 4.261478f, 0.f},
+            {p - 5.445598, n + 15.87396, n - 15.6942, p + 5.265838, 0.},
+            {m2 - 6.452862, 16.87795 - m2 * .9973358, -m2 - 14.68732,
+             m2 * .9973358 + 4.261478, 0.},
             3};
     return (coefficients_t){
-        {p - 1.927015f, n + 5.299346f, n - 5.119585f, p + 1.747255f, 0.f},
-        {m2 + middle - 3.929586f,
-         -m2 * .9973358f - middle * .9973358f + 7.295945f,
-         -m2 - middle - 3.117418f,
-         m2 * .9973358f + middle * .9973358f - .2497471f, 0.f},
+        {p - 1.927015, n + 5.299346, n - 5.119585, p + 1.747255, 0.},
+        {m2 + middle - 3.929586,
+         -m2 * .9973358 - middle * .9973358 + 7.295945,
+         -m2 - middle - 3.117418,
+         m2 * .9973358 + middle * .9973358 - .2497471, 0.},
         3};
 }
 
@@ -212,15 +236,15 @@ bool gp100_classic_bass_amplifier_reset(
     gp100_classic_bass_amplifier_t *amplifier, uint8_t gain, uint8_t bass,
     uint8_t middle, uint8_t middle_range, uint8_t treble, uint8_t master)
 {
-    (void)bass;
-    (void)middle;
-    (void)middle_range;
-    (void)treble;
     if (!amplifier || !valid(gain, bass, middle, middle_range, treble, master))
         return false;
     memset(amplifier, 0, sizeof(*amplifier));
     amplifier->gain = amplifier->gain_target = curve(linear_curve, gain);
     amplifier->master = amplifier->master_target = curve(linear_curve, master);
+    amplifier->bass = curve(linear_curve, bass);
+    amplifier->treble = curve(linear_curve, treble);
+    amplifier->treble_voice = curve(treble_curve, treble);
+    amplifier->middle = curve(middle_curve, middle);
     amplifier->configured = true;
     return true;
 }
@@ -241,15 +265,29 @@ bool gp100_classic_bass_amplifier_process(
     coefficients_t ts;
     coefficients_t ms;
     size_t frame;
+    const float bass_target = bass <= 99 ? curve(linear_curve, bass) : 0.f;
+    const float treble_target =
+        treble <= 99 ? curve(linear_curve, treble) : 0.f;
+    const float treble_voice_target =
+        treble <= 99 ? curve(treble_curve, treble) : 0.f;
+    const float middle_target =
+        middle <= 99 ? curve(middle_curve, middle) : 0.f;
     if (!amplifier || !amplifier->configured ||
         !valid(gain, bass, middle, middle_range, treble, master) ||
         (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
     amplifier->gain_target = curve(linear_curve, gain);
     amplifier->master_target = curve(linear_curve, master);
-    bt = bass_treble(curve(linear_curve, bass), curve(linear_curve, treble));
-    ts = treble_stage(curve(treble_curve, treble));
-    ms = middle_stage(curve(middle_curve, middle), middle_range);
+    if (!enabled)
+    {
+        amplifier->bass = bass_target;
+        amplifier->treble = treble_target;
+        amplifier->treble_voice = treble_voice_target;
+        amplifier->middle = middle_target;
+    }
+    bt = normalized(bass_treble(amplifier->bass, amplifier->treble));
+    ts = normalized(treble_stage(amplifier->treble_voice));
+    ms = normalized(middle_stage(amplifier->middle, middle_range));
     for (frame = 0; frame < frames; ++frame)
     {
         float sample;
@@ -257,12 +295,29 @@ bool gp100_classic_bass_amplifier_process(
         amplifier->master = glide(amplifier->master, amplifier->master_target);
         if (!enabled)
             continue;
+        if (frame % 8u == 0u &&
+            (amplifier->bass != bass_target ||
+             amplifier->treble != treble_target ||
+             amplifier->treble_voice != treble_voice_target ||
+             amplifier->middle != middle_target))
+        {
+            amplifier->bass = glide_eight(amplifier->bass, bass_target);
+            amplifier->treble =
+                glide_eight(amplifier->treble, treble_target);
+            amplifier->treble_voice =
+                glide_eight(amplifier->treble_voice, treble_voice_target);
+            amplifier->middle =
+                glide_eight(amplifier->middle, middle_target);
+            bt = normalized(bass_treble(amplifier->bass, amplifier->treble));
+            ts = normalized(treble_stage(amplifier->treble_voice));
+            ms = normalized(middle_stage(amplifier->middle, middle_range));
+        }
         sample = audio[frame * 2] * 70.f * amplifier->gain;
-        sample = filter(&amplifier->input_filter[0], input[0], sample);
-        sample = filter(&amplifier->input_filter[1], input[1], sample);
-        sample = filter(&amplifier->bass_treble_filter, bt, sample);
-        sample = filter(&amplifier->treble_filter, ts, sample);
-        sample = filter(&amplifier->middle_filter, ms, sample);
+        sample = filter(&amplifier->input_filter[0], &input[0], 2, sample);
+        sample = filter(&amplifier->input_filter[1], &input[1], 2, sample);
+        sample = filter(&amplifier->bass_treble_filter, &bt, 4, sample);
+        sample = filter(&amplifier->treble_filter, &ts, 3, sample);
+        sample = filter(&amplifier->middle_filter, &ms, 3, sample);
         sample *= amplifier->master * .3f * .35f * 3.f;
         audio[frame * 2] = sample;
         audio[frame * 2 + 1] = sample;

@@ -72,29 +72,29 @@ static blues_coefficients_t tone_coefficients(float t)
         1.0f, -1.397934f, 0.4566494f, 0.0f};
 }
 
-static float rational_shape(float x)
+/* The first stage's soft clipper: x * 0.5 / sqrt(1 + (x * 0.5 / 1.15)^2), as the mean along the line from one point to
+ * the next (exact: the antiderivative's difference, written without cancellation). The factory's fit had half this slope
+ * at zero (0.26 against 0.52 at x = 1): quiet notes came out 6 dB lower and with crossover distortion, -36 dB at
+ * -35 dBFS. From x = 1 up this curve is within 1.2 dB of it. */
+static void soft_clip_four(const float points[5], float samples[4])
 {
-    const float magnitude = fabsf(x);
-    const float square = magnitude * magnitude;
-    const float cube = square * magnitude;
-    const float output = (cube * 1.493f + square * 38.78f + magnitude * 13.61f) /
-                         (cube + square * 36.04f + magnitude * 14.69f + 52.01f);
-
-    return copysignf(output, x);
+    const float slope = 0.5f, scale = (0.5f / 1.15f) * (0.5f / 1.15f);
+    float root = sqrtf(1.0f + points[0] * points[0] * scale);
+    size_t i;
+    for (i = 0u; i < 4u; ++i) {
+        const float next = sqrtf(1.0f + points[i + 1u] * points[i + 1u] * scale);
+        samples[i] = slope * (points[i] + points[i + 1u]) / (root + next);
+        root = next;
+    }
 }
 
 static float clip_stage(gp100_blues_overdrive_t *e, float input,
                         unsigned stage)
 {
-    float step = (input - e->previous_clip_input[stage]) * 0.25f;
-    float samples[4];
-    size_t i;
-    for (i = 0u; i < 4u; ++i) {
-        float x = e->previous_clip_input[stage] + step * (float)(i + 1u);
-        samples[i] = stage == 0u ? rational_shape(x)
-                                 : fmaxf(-4.0f, fminf(4.0f, x));
-    }
-    e->previous_clip_input[stage] = input;
+    float points[5], samples[4];
+    gp100_upsample_four(&e->upsampler[stage], input, points);
+    if (stage == 0u) soft_clip_four(points, samples);
+    else gp100_hard_clip_four(points, 4.0f, samples);
     return gp100_decimate_four_ring(&e->oversample_history[stage], samples);
 }
 

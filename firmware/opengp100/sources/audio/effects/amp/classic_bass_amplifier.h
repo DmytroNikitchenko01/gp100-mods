@@ -7,8 +7,8 @@
 
 typedef struct gp100_classic_bass_filter
 {
-    float x[4];
-    float y[4];
+    double x[4];
+    double y[4];
 } gp100_classic_bass_filter_t;
 
 typedef struct gp100_classic_bass_amplifier
@@ -17,6 +17,7 @@ typedef struct gp100_classic_bass_amplifier
     gp100_classic_bass_filter_t bass_treble_filter;
     gp100_classic_bass_filter_t treble_filter;
     gp100_classic_bass_filter_t middle_filter;
+    float bass, treble, treble_voice, middle;
     float gain, gain_target;
     float master, master_target;
     bool configured;

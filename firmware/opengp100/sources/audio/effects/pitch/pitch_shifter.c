@@ -691,6 +691,36 @@ bool gp100_pitch_shifter_process(gp100_pitch_shifter_t *shifter,
     return true;
 }
 
+void gp100_pitch_shifter_voices(gp100_pitch_shifter_t *shifter,
+                                const float *interleaved_stereo,
+                                float *high,
+                                float *low,
+                                size_t frame_count)
+{
+    const float high_ratio = pitch_ratios[(int)shifter->high_pitch + 24];
+    const float low_ratio = pitch_ratios[(int)shifter->low_pitch + 24];
+
+    plan_jumps(shifter, high_ratio, low_ratio, frame_count);
+    while (frame_count != 0u) {
+        size_t run = frame_count < RUN_FRAMES ? frame_count : RUN_FRAMES;
+        uint32_t first = shifter->written;
+
+        write_history(shifter, interleaved_stereo, run);
+        if (attack_in(shifter, first, run) && low_ratio < 1.0f && shifter->low.delay > ATTACK_DELAY + (float)LAG_MIN) {
+            if (shifter->low.fade_left != 0u && shifter->low.fade_cos > 0.0f) {
+                shifter->low.delay = shifter->low.fade_delay;
+            }
+            splice(&shifter->low, ATTACK_DELAY, ATTACK_FADE);
+        }
+        run_voice(shifter, &shifter->high, first, 1.0f - high_ratio, high, run);
+        run_voice(shifter, &shifter->low, first, 1.0f - low_ratio, low, run);
+        interleaved_stereo += run * 2u;
+        high += run;
+        low += run;
+        frame_count -= run;
+    }
+}
+
 /* run_voice for a pointer whose speed changes by `step_delta` every sample (a bend). */
 static void run_voice_ramp(const gp100_pitch_shifter_t *shifter, gp100_pitch_voice_t *voice, uint32_t newest,
                            float step, float step_delta, float *out, size_t frame_count)

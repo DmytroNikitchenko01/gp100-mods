@@ -173,8 +173,17 @@ static match_cl_coefficients_t presence_coefficients(float presence)
         2u};
 }
 
-static float nonlinear_stage(gp100_match_cl_amplifier_t *amplifier,
-                             float input)
+/* u / (1 + u), the stock curve, with u^2 / (1 + u)^4 on top: see
+ * clean_knee_internal.h, a soft note keeps no corner at zero. */
+static float clean_curve(float magnitude)
+{
+    const float rest = .08215f / (magnitude + .08215f);
+    const float bend = magnitude * (1.f / .08215f) * rest;
+    const float knee = bend * rest;
+    return bend + knee * knee;
+}
+
+static float clean_stage(gp100_match_cl_amplifier_t *amplifier, float input)
 {
     float sample[5] = {input, amplifier->interpolation_history[0],
                        amplifier->interpolation_history[1],
@@ -190,7 +199,7 @@ static float nonlinear_stage(gp100_match_cl_amplifier_t *amplifier,
         for (j = 0u; j < 5u; ++j)
             phase[i] += sample[j] * interpolation[i][j];
         phase[i] *= 8.f;
-        phase[i] = phase[i] * .1677f / (fabsf(phase[i]) + .08215f);
+        phase[i] = copysignf(.1677f * clean_curve(fabsf(phase[i])), phase[i]);
     }
     for (i = 3u; i > 0u; --i)
         amplifier->interpolation_history[i] =
@@ -217,11 +226,14 @@ bool gp100_match_family_reset(gp100_match_cl_amplifier_t *amplifier,
         return false;
     memset(amplifier, 0, sizeof(*amplifier));
     amplifier->gain = amplifier->gain_target = gain_value;
-    amplifier->presence = control(MATCH_CL_PRESENCE, presence);
+    amplifier->presence = amplifier->presence_target =
+        control(MATCH_CL_PRESENCE, presence);
     amplifier->master = amplifier->master_target = (float)master * .01f;
-    amplifier->bass = control(MATCH_CL_BASS, bass);
-    amplifier->middle = control(MATCH_CL_MIDDLE, middle);
-    amplifier->treble = control(MATCH_CL_TREBLE, treble);
+    amplifier->bass = amplifier->bass_target = control(MATCH_CL_BASS, bass);
+    amplifier->middle = amplifier->middle_target =
+        control(MATCH_CL_MIDDLE, middle);
+    amplifier->treble = amplifier->treble_target =
+        control(MATCH_CL_TREBLE, treble);
     amplifier->configured = true;
     return true;
 }
@@ -231,7 +243,8 @@ bool gp100_match_family_process(gp100_match_cl_amplifier_t *amplifier,
                                      uint8_t master, uint8_t bass,
                                      uint8_t middle, uint8_t treble,
                                      float input_drive_scale,
-                                     float output_scale, float *audio,
+                                     float output_scale, bool clean_knee,
+                                     float *audio,
                                      size_t frames, bool enabled)
 {
     const match_cl_coefficients_t input_coefficients = {
@@ -245,15 +258,20 @@ bool gp100_match_family_process(gp100_match_cl_amplifier_t *amplifier,
         return false;
     amplifier->gain_target = gain_target;
     amplifier->master_target = (float)master * .01f;
-    amplifier->presence = control(MATCH_CL_PRESENCE, presence);
-    amplifier->bass = control(MATCH_CL_BASS, bass);
-    amplifier->middle = control(MATCH_CL_MIDDLE, middle);
-    amplifier->treble = control(MATCH_CL_TREBLE, treble);
+    amplifier->presence_target = control(MATCH_CL_PRESENCE, presence);
+    amplifier->bass_target = control(MATCH_CL_BASS, bass);
+    amplifier->middle_target = control(MATCH_CL_MIDDLE, middle);
+    amplifier->treble_target = control(MATCH_CL_TREBLE, treble);
     for (n = 0u; n < frames; ++n)
     {
         float signal;
         amplifier->gain = glide(amplifier->gain, amplifier->gain_target);
         amplifier->master = glide(amplifier->master, amplifier->master_target);
+        amplifier->presence =
+            glide(amplifier->presence, amplifier->presence_target);
+        amplifier->bass = glide(amplifier->bass, amplifier->bass_target);
+        amplifier->middle = glide(amplifier->middle, amplifier->middle_target);
+        amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
             continue;
         signal = audio[n * 2u] * input_drive_scale * amplifier->gain *
@@ -263,7 +281,8 @@ bool gp100_match_family_process(gp100_match_cl_amplifier_t *amplifier,
                         bass_coefficients(amplifier->bass), signal);
         signal = filter(&amplifier->middle_filter,
                         middle_coefficients(amplifier->middle), signal);
-        signal = nonlinear_stage(amplifier, signal);
+        signal = clean_knee ? clean_stage(amplifier, signal)
+                            : gp100_match_od_stage(amplifier, signal);
         signal = filter(&amplifier->tone_filter,
                         tone_coefficients(amplifier->master, amplifier->treble),
                         signal);
@@ -296,6 +315,6 @@ bool gp100_match_cl_amplifier_process(
         return false;
     return gp100_match_family_process(
         amplifier, gp100_match_family_gain_control(gain), presence, master,
-        bass, middle, treble, 40.0f, 30.0f * .9441f * 1.06f, audio, frames,
-        enabled);
+        bass, middle, treble, 40.0f, 30.0f * .9441f * 1.06f, true, audio,
+        frames, enabled);
 }

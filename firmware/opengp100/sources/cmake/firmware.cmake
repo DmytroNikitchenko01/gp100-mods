@@ -44,7 +44,7 @@ if(GP100_AUTOSTART_AUDIO)
     # The 64-frame audio callback must still meet its deadline in debug builds.
     set_source_files_properties(audio/engine/audio_binding.c audio/transport/audio_transport.c
         PROPERTIES COMPILE_OPTIONS -O3)
-    target_compile_options(gp100_core PRIVATE -O3)
+    target_compile_options(gp100_core PRIVATE -O3 -fno-math-errno)
 endif()
 
 # -O3 is for the code that computes sound. This one file only hands blocks to the effects, but GCC inlines its

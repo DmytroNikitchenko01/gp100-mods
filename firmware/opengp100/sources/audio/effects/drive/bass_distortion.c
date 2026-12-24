@@ -58,16 +58,9 @@ static const float factory_mix_tone[100] = {
     0.9561f, 0.9641f, 0.9760f, 0.9840f, 0.9960f
 };
 
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f,
-    0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
-    -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f,
-    0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
-    0.1678f, 0.1504f, 0.1193f, 0.0807f, 0.0421f,
-    0.0097f, -0.0123f, -0.0227f, -0.0233f, -0.0175f,
-    -0.0092f, -0.0016f, 0.0034f, 0.0053f, 0.0048f,
-    0.0032f, 0.0015f, 0.0001f, -0.0007f, -0.0011f
-};
+/* The second stage: the factory's rational curve, within 0.5 dB. */
+static const gp100_smooth_term_t curve[3] = {
+    {0.3649f, 2.942042f, 0.0f}, {-1.2588f, 1.642845f, 0.0f}, {3.1137f, 0.6738544f, 0.0f}};
 
 static float filter(gp100_bass_distortion_filter_t *state,
                     bass_distortion_coefficients_t c, float input)
@@ -138,54 +131,22 @@ static bass_distortion_coefficients_t tone_coefficients(float bass,
         4u};
 }
 
-static float reconstruct(gp100_fir40_ring_t *ring, const float samples[4])
-{
-    float output = 0.0f;
-    size_t i;
-    const float *history = gp100_fir40_push_four(ring, samples);
-    #pragma GCC unroll 40
-    for (i = 0u; i < 40u; ++i) output += history[i] * reconstruction_fir[i];
-    return output;
-}
-
-static void interpolate(float previous, float input, float samples[4])
-{
-    float step = (input - previous) * 0.25f;
-    size_t i;
-    for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)(i + 1u);
-}
-
 static float hard_clip_stage(gp100_bass_distortion_t *effect,
                              float input)
 {
-    float samples[4];
-    size_t i;
-    interpolate(effect->previous_stage_input[0], input, samples);
-    for (i = 0u; i < 4u; ++i)
-        samples[i] = fmaxf(-4.0f, fminf(4.0f, samples[i]));
-    effect->previous_stage_input[0] = input;
-    return reconstruct(&effect->oversample_history[0], samples);
+    float points[5], samples[4];
+    gp100_upsample_four(&effect->upsampler[0], input, points);
+    gp100_hard_clip_four(points, 4.0f, samples);
+    return gp100_decimate_four_ring(&effect->oversample_history[0], samples);
 }
 
-static float rational_shape(float input)
+static float smooth_clip_stage(gp100_bass_distortion_t *effect,
+                               float input)
 {
-    float magnitude = fabsf(input);
-    float square = magnitude * magnitude;
-    float cube = square * magnitude;
-    float numerator = cube * 2.314f - square * 3.254f + magnitude * 4.637f;
-    float denominator = cube - square * 0.2719f - magnitude * 1.218f + 4.167f;
-    return copysignf(numerator / denominator, input);
-}
-
-static float rational_stage(gp100_bass_distortion_t *effect,
-                            float input)
-{
-    float samples[4];
-    size_t i;
-    interpolate(effect->previous_stage_input[1], input, samples);
-    for (i = 0u; i < 4u; ++i) samples[i] = rational_shape(samples[i]);
-    effect->previous_stage_input[1] = input;
-    return reconstruct(&effect->oversample_history[1], samples);
+    float points[5], samples[4];
+    gp100_upsample_four(&effect->upsampler[1], input, points);
+    gp100_smooth_curve_four(&effect->upsampler[1], points, curve, 3u, samples);
+    return gp100_decimate_four_ring(&effect->oversample_history[1], samples);
 }
 
 /* Bass: a full turn in 28 ms (Treble keeps its 0.0001 a sample, 227 ms). */
@@ -266,8 +227,11 @@ bool gp100_bass_distortion_process(
         wet = filter(&effect->input_filter[1], wet_c, audio[n * 2u]);
         wet = hard_clip_stage(effect, wet);
         wet = filter(&effect->post_clip_filter, post_clip, wet);
-        wet = rational_stage(effect, wet);
+        wet = smooth_clip_stage(effect, wet);
         wet = filter(&effect->reconstruction_filter, reconstruction, wet);
+        /* In step with the two clipping stages: early, the clean path combed with the distorted one. */
+        dry = gp100_dry_delay(&effect->dry_delay[0], dry, GP100_CLIP_PATH_DELAY);
+        dry = gp100_dry_delay(&effect->dry_delay[1], dry, GP100_CLIP_PATH_DELAY);
         output = dry * (1.0f - effect->blend) + wet * effect->blend;
         output = filter(&effect->tone_filter, tone_c, output);
         output *= 1.5f * effect->volume;

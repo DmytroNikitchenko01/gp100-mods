@@ -48,12 +48,28 @@ static float gain_curve(uint8_t raw)
     return floorf(powf(active, 2.5f) * 10000.0f + 0.5f) * 0.0001f;
 }
 
+/* Tone: the pedal's pot has an S taper. With a linear one the knob does next to nothing from 25 to 75 (0.8 dB at 3 kHz)
+ * and everything in the last tenth. The middle keeps its sound, the ends spread out: 0..0.99 as before. */
+static float tone_taper(uint8_t raw)
+{
+    const float turn = (float)raw * (2.0f / 99.0f) - 1.0f;
+    const float left = 1.0f - fabsf(turn);
+    return 0.495f + copysignf(0.495f * (1.0f - left * left), turn);
+}
+
+/* a0 divided out where the coefficients are made: two divisions a sample less. */
+static scream_coefficients_t normalized(scream_coefficients_t c)
+{
+    const float scale = 1.0f / c.a0;
+    return (scream_coefficients_t){c.b0 * scale, c.b1 * scale, c.b2 * scale, 1.0f, c.a1 * scale, c.a2 * scale};
+}
+
 static float filter_sample(gp100_scream_filter_t *state,
                            scream_coefficients_t c,
                            float input)
 {
-    float output = (input * c.b0 + state->x1 * c.b1 + state->x2 * c.b2 -
-                    state->y1 * c.a1 - state->y2 * c.a2) / c.a0;
+    float output = input * c.b0 + state->x1 * c.b1 + state->x2 * c.b2 -
+                    state->y1 * c.a1 - state->y2 * c.a2;
     state->x2 = state->x1;
     state->x1 = input;
     state->y2 = state->y1;
@@ -109,23 +125,20 @@ static scream_coefficients_t final_low_pass(void)
 static float clipped_sample(gp100_scream_overdrive_t *effect,
                             float input)
 {
-    float samples[4];
-    float step = (input - effect->previous_clip_input) * 0.25f;
+    float points[5], samples[4];
     float drive = effect->gain * 0.5f + 2.5f;
     float level = 0.42f - effect->gain * 0.13f;
     float output = 0.0f;
     size_t index;
-    for (index = 0u; index < 4u; ++index) {
-        float x = effect->previous_clip_input + step * (float)(index + 1u);
-        float shaped = (1.0f - expf(-fabsf(x) * drive)) * level;
-        if (x < 0.0f) shaped = -shaped;
-        samples[index] = shaped * 0.988f + x * 0.012000024f;
-    }
+    gp100_upsample_four(&effect->upsampler, input, points);
+    gp100_exp_clip_four(&effect->upsampler, points, drive, level, drive, level, samples);
+    for (index = 0u; index < 4u; ++index)
+        samples[index] = samples[index] * 0.988f +
+                         (points[index] + points[index + 1u]) * (0.5f * 0.012000024f);
     const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
     #pragma GCC unroll 40
     for (index = 0u; index < 40u; ++index)
         output += reconstruction_fir[index] * window[index];
-    effect->previous_clip_input = input;
     return output;
 }
 
@@ -136,7 +149,7 @@ bool gp100_scream_overdrive_reset(gp100_scream_overdrive_t *effect,
     if (effect == NULL || !parameters_valid(gain, tone, volume)) return false;
     memset(effect, 0, sizeof(*effect));
     effect->gain = gain_curve(gain);
-    effect->tone = (float)tone * 0.01f;
+    effect->tone = tone_taper(tone);
     effect->volume = (float)volume * 0.01f;
     effect->volume_target = effect->volume;
     effect->fat = fat;
@@ -152,13 +165,13 @@ bool gp100_scream_overdrive_process(
 {
     scream_coefficients_t gain_filter;
     scream_coefficients_t tone_filter;
-    scream_coefficients_t low_pass = final_low_pass();
+    scream_coefficients_t low_pass = normalized(final_low_pass());
     size_t frame, start;
     if (effect == NULL || !effect->configured ||
         !parameters_valid(gain, tone, volume) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u) return false;
     const float gain_target = gain_curve(gain);
-    const float tone_target = (float)tone * 0.01f;
+    const float tone_target = tone_taper(tone);
     effect->volume_target = (float)volume * 0.01f;
     effect->fat = fat;
     effect->air = air;
@@ -175,23 +188,24 @@ bool gp100_scream_overdrive_process(
         effect->tone = tone_target;
         return true;
     }
-    gain_filter = gain_coefficients(effect->gain, fat);
-    tone_filter = tone_coefficients(effect->tone);
+    gain_filter = normalized(gain_coefficients(effect->gain, fat));
+    tone_filter = normalized(tone_coefficients(effect->tone));
     for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
         const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
         if (effect->gain != gain_target) {
             effect->gain = gp100_knob_follow(effect->gain, gain_target);
-            gain_filter = gain_coefficients(effect->gain, fat);
+            gain_filter = normalized(gain_coefficients(effect->gain, fat));
         }
         if (effect->tone != tone_target) {
             effect->tone = gp100_knob_follow(effect->tone, tone_target);
-            tone_filter = tone_coefficients(effect->tone);
+            tone_filter = normalized(tone_coefficients(effect->tone));
         }
         for (frame = start; frame < end; ++frame) {
             float input, output;
             input = audio[frame * 2u];
             output = filter_sample(&effect->gain_filter, gain_filter, input);
-            output = clipped_sample(effect, output) + input * 0.5f;
+            output = clipped_sample(effect, output) +
+                     gp100_dry_delay(&effect->dry_delay, input, GP100_CLIP_PATH_DELAY) * 0.5f;
             output = filter_sample(&effect->tone_filter, tone_filter, output);
             if (air) output = filter_sample(&effect->air_filter, air_coefficients, output);
             output *= 1.65f * effect->volume;

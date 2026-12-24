@@ -26,12 +26,6 @@ static const uint16_t bass_curve[100] = {
     3749, 3939, 4069, 4269, 4406, 4617, 4761, 4983, 5212, 5368, 5609, 5773,
     6025, 6197, 6461, 6642, 6918, 7107, 7397, 7694, 7896, 8207, 8418, 8742,
     8962, 9299, 9529, 9881};
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 static float curve(const uint16_t *t, uint8_t v)
 {
     return (float)t[v] * .0001f;
@@ -47,6 +41,13 @@ static float glide(float c, float t)
     next = c + distance * (1.f / 1024.f);
     return next == c ? t : next;
 }
+/* The glide of a whole block in one step, for coefficients that are computed once per block. */
+static float glide_block(float current, float target, size_t frames)
+{
+    float next = current + (target - current) * fminf((float)frames * (1.f / 1024.f), 1.f);
+    return next == current || fabsf(target - next) < 1e-6f ? target : next;
+}
+
 static float filter(gp100_mess_dualm_filter_t *s, coefficients_t c,
                     float x)
 {
@@ -84,27 +85,26 @@ static coefficients_t gain_voicing(float g)
          q * .1057066f - g * .1061443f + .001511003f},
         3};
 }
-static coefficients_t tone(float b, float m, float t)
+static gp100_precise_tone_t tone(double b, double m, double t)
 {
-    float m2 = m * m, bm = b * m, bt = b * t, mt = m * t;
-    return (coefficients_t){
-        {b * .01742849f + m * .01703656f + t * .02614062f + bm * .6685962f +
-             bt - mt * .025f - m2 * .01671491f + .0004357122f,
-         mt * .075f - m * .04859208f - t * .07612695f - bm * 1.932426f -
-             bt * 3.f - b * .01576493f + m2 * .04831065f - .0003941233f,
-         m * .04615493f - b * .01742849f + t * .07385938f + bm * 1.859063f +
-             bt * 3.f - mt * .075f - m2 * .04647658f - .0004357122f,
-         b * .01576493f - m * .01459941f - t * .02387305f - bm * .5952336f -
-             bt + mt * .025f + m2 * .01488084f + .0003941233f},
-        {b * 1.084122f - m * .009630778f + bm * .6685962f - m2 * .01671491f +
-             .02831974f,
-         m * .02807525f - b * 3.082458f - bm * 1.932426f + m2 * .04831065f -
-             .07811142f,
-         b * 2.915878f - m * .02717773f + bm * 1.859063f - m2 * .04647658f +
-             .07168208f,
-         m * .008733256f - b * .9175417f - bm * .5952336f + m2 * .01488084f -
-             .02188675f},
-        3};
+    double m2 = m * m, bm = b * m, bt = b * t, mt = m * t;
+    return gp100_precise_tone_unit((gp100_precise_tone_t){
+        {b * .01742849 + m * .01703656 + t * .02614062 + bm * .6685962 +
+             bt - mt * .025 - m2 * .01671491 + .0004357122,
+         mt * .075 - m * .04859208 - t * .07612695 - bm * 1.932426 -
+             bt * 3. - b * .01576493 + m2 * .04831065 - .0003941233,
+         m * .04615493 - b * .01742849 + t * .07385938 + bm * 1.859063 +
+             bt * 3. - mt * .075 - m2 * .04647658 - .0004357122,
+         b * .01576493 - m * .01459941 - t * .02387305 - bm * .5952336 -
+             bt + mt * .025 + m2 * .01488084 + .0003941233},
+        {b * 1.084122 - m * .009630778 + bm * .6685962 - m2 * .01671491 +
+             .02831974,
+         m * .02807525 - b * 3.082458 - bm * 1.932426 + m2 * .04831065 -
+             .07811142,
+         b * 2.915878 - m * .02717773 + bm * 1.859063 - m2 * .04647658 +
+             .07168208,
+         m * .008733256 - b * .9175417 - bm * .5952336 + m2 * .01488084 -
+             .02188675}});
 }
 /* The powf of the presence filter, apart from its coefficients so that the sample loop can compute them once per
  * block (PRESENCE does not glide). */
@@ -133,35 +133,9 @@ static coefficients_t presence(presence_gains_t gains)
                             {1, (p0 * r1 + p1 * r0) / d, p1 * r1 / d, 0},
                             2};
 }
-static float shape(float x, float negative_drive, float positive_drive,
-                   float limit)
-{
-    float p, m = fabsf(x), drive = x < 0 ? negative_drive : positive_drive;
-    unsigned i;
-    if (m >= limit)
-        return copysignf(limit, x);
-    p = 1 - m * drive / 1024.f;
-    for (i = 0; i < 10; i++)
-        p *= p;
-    return copysignf((1 - p) * limit, x);
-}
-static float stage(gp100_mess_dualm_amplifier_t *a, size_t k, float x,
-                   float nd, float pd, float limit)
-{
-    float p[4], d = (x - a->previous_nonlinear_input[k]) / 4.0f, y = 0;
-    size_t i;
-    p[0] = a->previous_nonlinear_input[k];
-    p[1] = p[0] + d;
-    p[2] = p[0] + 2 * d;
-    p[3] = p[0] + d * 3.f;
-    for (i = 0; i < 4; i++)
-        p[i] = shape(p[i], nd, pd, limit);
-    const float *const h = gp100_fir40_push_four(&a->fir_history[k], p);
-    for (i = 0; i < 40; i++)
-        y += h[i] * fir[i];
-    a->previous_nonlinear_input[k] = x;
-    return y;
-}
+static const gp100_clip_curve_t first_curve = GP100_CLIP_CURVE(1.5f, 20.f, 0.f);
+static const gp100_clip_curve_t second_curve = GP100_CLIP_CURVE(4.f, 3.f, 0.f);
+
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
                   uint8_t t)
 {
@@ -206,6 +180,9 @@ bool gp100_mess_dualm_amplifier_process(
         {.03138384071f, .06276768143f, .03138384071f, 0},
         {1.246609321f, -1.874464637f, .7533906794f, 0},
         2};
+    gp100_precise_tone_t block_tone;
+    gp100_precise_tone_t tone_ramp;
+    bool tone_moves;
     size_t n;
     coefficients_t block_presence;
     presence_gains_t gains;
@@ -215,24 +192,35 @@ bool gp100_mess_dualm_amplifier_process(
     targets(a, g, p, o, b, m, t);
     gains = presence_gains(a->presence_target);
     block_presence = presence(gains);
+    block_tone = tone(a->bass, a->middle, a->treble);
+    tone_moves = frames && (a->bass != a->bass_target || a->middle != a->middle_target ||
+                            a->treble != a->treble_target);
+    if (tone_moves)
+    {
+        gp100_precise_tone_t next;
+        a->bass = glide_block(a->bass, a->bass_target, frames);
+        a->middle = glide_block(a->middle, a->middle_target, frames);
+        a->treble = glide_block(a->treble, a->treble_target, frames);
+        next = tone(a->bass, a->middle, a->treble);
+        tone_ramp = gp100_precise_tone_ramp(&block_tone, &next, frames);
+    }
     for (n = 0; n < frames; n++)
     {
         float x;
         a->gain = glide(a->gain, a->gain_target);
         a->master = glide(a->master, a->master_target);
-        a->middle = glide(a->middle, a->middle_target);
-        a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
+        if (tone_moves)
+            gp100_precise_tone_add(&block_tone, &tone_ramp);
         a->presence = a->presence_target;
-        a->bass = a->bass_target;
         x = filter(&a->input_filter, in, audio[n * 2]);
         x = filter(&a->gain_filter, gain_voicing(a->gain), x * a->gain);
         x = filter(&a->anti_alias_filter, aa, x);
-        x = stage(a, 0, x, 1.5f, 1.5f, 20.f) * .1f;
-        x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
+        x = gp100_fine_clip_stage_process(&a->clip_stage[0], &first_curve, x) * .1f;
+        x = gp100_precise_tone_process(&a->tone_filter, &block_tone, 3u, x) *
             .8f * a->master;
-        x = stage(a, 1, x, 4.f, 4.f, 3.f);
+        x = gp100_fine_clip_stage_process(&a->clip_stage[1], &second_curve, x);
         x = filter(&a->presence_filter, block_presence, x);
         x *= .21f * .0832f * 4.f;
         audio[n * 2] = x;

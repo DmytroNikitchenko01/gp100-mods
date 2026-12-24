@@ -211,8 +211,9 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
                 VIN_RACK_CONTROL_GLIDE;
     feedback_delta = (echo->target_feedback - echo->current_feedback) *
                      VIN_RACK_CONTROL_GLIDE;
-    time_delta = (echo->target_delay_samples - echo->current_delay_samples) *
-                 VIN_RACK_CONTROL_GLIDE;
+    time_delta = gp100_delay_glide(&echo->current_delay_samples,
+                                   echo->target_delay_samples,
+                                   VIN_RACK_CONTROL_GLIDE, frames);
     tone_delta = (echo->target_tone - echo->current_tone) *
                  VIN_RACK_CONTROL_GLIDE;
 

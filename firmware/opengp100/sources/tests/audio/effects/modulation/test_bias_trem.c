@@ -38,8 +38,9 @@ int main(void)
         }
         previous = audio[0];
     }
-    if (!motion_observed || fabsf(audio[0] - audio[1]) > 0.000001f) {
-        fprintf(stderr, "Bias Trem mono-motion test failed\n");
+    /* One gain for both channels, each keeps its own signal. */
+    if (!motion_observed || fabsf(audio[0] * -3.75f - audio[1]) > 0.00001f) {
+        fprintf(stderr, "Bias Trem motion test failed\n");
         return 3;
     }
 
@@ -77,11 +78,28 @@ int main(void)
             tremolo.current_depth != tremolo.target_depth ||
             tremolo.current_rate_step != tremolo.target_rate_step ||
             tremolo.current_level != tremolo.target_level ||
-            tremolo.current_inverse_limit != tremolo.target_inverse_limit ||
+            tremolo.current_edge_step != tremolo.target_edge_step ||
             off[0] != 0.25f || off[1] != -0.5f) {
             fprintf(stderr, "Bias Trem: a knob moved while off is not in place\n");
             return 91;
         }
+    }
+    /* The square wave does not click: no step above 2 % of its height even at the sharpest Bias. */
+    if (!gp100_bias_trem_reset(&tremolo, 99u, 4.0f, 50u, false, 99u)) {
+        return 92;
+    }
+    previous = -1.0f;
+    for (frame = 0u; frame < 44100u; ++frame) {
+        audio[0] = 1.0f;
+        audio[1] = 1.0f;
+        gp100_bias_trem_process(&tremolo, 99u, 4.0f, 50u, false, 99u, 500u,
+                                audio, 1u, true);
+        if (previous >= 0.0f && fabsf(audio[0] - previous) > 0.02f) {
+            fprintf(stderr, "Bias Trem steps by %g\n",
+                    audio[0] - previous);
+            return 93;
+        }
+        previous = audio[0];
     }
     return 0;
 }

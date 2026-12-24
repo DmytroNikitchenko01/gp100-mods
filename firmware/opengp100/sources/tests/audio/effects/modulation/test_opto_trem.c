@@ -8,7 +8,8 @@ int main(void)
     gp100_opto_trem_t tremolo;
     float audio[2] = {0.25f, -0.5f};
     size_t frame;
-    int stereo_observed = 0;
+    float loudest = 0.0f;
+    float softest = 1.0f;
 
     if (!gp100_opto_trem_reset(&tremolo, 50u, 0.5f, false) ||
         tremolo.current_depth != 0.5f ||
@@ -22,8 +23,8 @@ int main(void)
         return 1;
     }
 
-    for (frame = 0u; frame < 8192u; ++frame) {
-        audio[0] = sinf((float)frame * 0.021f) * 0.2f;
+    for (frame = 0u; frame < 32768u; ++frame) {
+        audio[0] = 0.5f;
         audio[1] = -0.75f;
         if (!gp100_opto_trem_process(&tremolo, 80u, 3.0f, false,
                                           500u, audio, 1u, true) ||
@@ -31,12 +32,16 @@ int main(void)
             fprintf(stderr, "Opto Trem stability test failed\n");
             return 2;
         }
-        if (fabsf(audio[0] - audio[1]) > 0.000001f) {
-            stereo_observed = 1;
+        /* Both sides pulse together: it is a tremolo, not a pan, and pulses in mono too. */
+        if (fabsf(audio[0] * 1.5f + audio[1]) > 0.000001f) {
+            fprintf(stderr, "Opto Trem: left and right do not pulse together\n");
+            return 3;
         }
+        loudest = fmaxf(loudest, audio[0] - audio[1]);
+        softest = fminf(softest, audio[0] - audio[1]);
     }
-    if (!stereo_observed) {
-        fprintf(stderr, "Opto Trem stereo-motion test failed\n");
+    if (loudest < softest * 2.0f) {
+        fprintf(stderr, "Opto Trem: no pulse in the sum of both sides\n");
         return 3;
     }
 

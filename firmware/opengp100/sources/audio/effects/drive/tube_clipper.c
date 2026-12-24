@@ -134,23 +134,15 @@ static float gain_stage(gp100_tube_clipper_t *effect, float input)
     return output * 0.06f;
 }
 
-static float tube_shape(float input)
-{
-    const float magnitude = fabsf(input);
-    const float output = magnitude * 0.5934f / (magnitude + 0.2021f);
-
-    return copysignf(output, input);
-}
+/* The factory's 0.5934 |x| / (|x| + 0.2021), within 0.15 dB. */
+static const gp100_smooth_term_t curve[3] = {
+    {0.0491f, 25.31646f, 0.0f}, {0.3534f, 4.226543f, 0.0f}, {0.1855f, 0.5941771f, 0.0f}};
 
 static float oversampled_clip(gp100_tube_clipper_t *effect, float input)
 {
-    float step = (input - effect->previous_clip_input) * 0.25f;
-    float shaped[4];
-    size_t index;
-    for (index = 0u; index < 4u; ++index)
-        shaped[index] = tube_shape(effect->previous_clip_input +
-                                   step * (float)(index + 1u));
-    effect->previous_clip_input = input;
+    float points[5], shaped[4];
+    gp100_upsample_four(&effect->upsampler, input, points);
+    gp100_smooth_curve_four(&effect->upsampler, points, curve, 3u, shaped);
     return gp100_decimate_four_ring(&effect->oversample_history, shaped);
 }
 

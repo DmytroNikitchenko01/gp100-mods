@@ -96,6 +96,7 @@ extern uint8_t __effect_state_end__[];
 static gp100_tuner_pitch_t *volatile s_tunerPitch;    /* the open tuner's; NULL: closed */
 static bool s_effectLayoutDirty;
 static bool s_gateActive;
+static volatile uint32_t s_computerInputBlocks;      /* for so many blocks the computer plays instead of the guitar */
 /* Gates switched off that still fade out (bit = slot): their detector is fed until the fade has ended. */
 static uint32_t s_gateLeaving;
 static uint16_t s_effectTempoBpm;
@@ -657,6 +658,12 @@ void GP100_AudioBindingSetTuner(gp100_tuner_pitch_t *pitch)
     s_tunerPitch = pitch;
 }
 
+void GP100_AudioBindingSetComputerInput(bool on)
+{
+    s_computerInputBlocks = on
+        ? GP100_COMPUTER_INPUT_SECONDS * GP100_AUDIO_SAMPLE_RATE_HZ / GP100_AUDIO_BLOCK_FRAMES : 0u;
+}
+
 static bool GP100_AudioBindingDesiredMode(
     const gp100_firmware_runtime_t *runtime,
     gp100_audio_mode_t *mode)
@@ -771,6 +778,19 @@ static void GP100_AudioBindingProcess(
     else
     {
         ++s_status.usb_playback_blocks;
+    }
+    const uint32_t computerInput = s_computerInputBlocks;
+    if (computerInput != 0u)
+    {
+        s_computerInputBlocks = computerInput - 1u;
+        for (frame = 0u; frame < GP100_AUDIO_BLOCK_FRAMES; ++frame)
+        {
+            const float played = (float)s_usbPlaybackPcm[2u * frame] / GP100_PCM24_SCALE;
+            s_interleaved[2u * frame] = played;
+            s_interleaved[2u * frame + 1u] = played;
+            s_usbPlaybackPcm[2u * frame] = 0;
+            s_usbPlaybackPcm[2u * frame + 1u] = 0;
+        }
     }
     if (preLooper)
     {

@@ -116,6 +116,7 @@ void gp100_output_limiter_process(gp100_output_limiter_t *limiter,
         }
         limiter->gain_sum = GP100_LIMITER_WINDOW_FRAMES;
         limiter->gain = 1.0f;
+        limiter->hold_frames = 0u;
         limiter->threshold = limiter->threshold_target = config->threshold;
         limiter->ceiling = limiter->ceiling_target = config->ceiling;
         limiter->makeup = config->makeup;
@@ -158,8 +159,19 @@ void gp100_output_limiter_process(gp100_output_limiter_t *limiter,
         }
         const float required_gain = peak > threshold
             ? threshold / peak : 1.0f;
-        const float released_gain = limiter->gain * config->release_multiplier;
-        limiter->gain = required_gain < released_gain ? required_gain : released_gain;
+        /* After a peak the gain waits for the next half wave before it rises. Rising in between, it followed the
+         * wave itself: a low note came out with odd harmonics, the more the faster the release. */
+        if (required_gain <= limiter->gain) {
+            limiter->gain = required_gain;
+            limiter->hold_frames = GP100_LIMITER_HOLD_FRAMES;
+        } else if (required_gain < 1.0f && required_gain <= limiter->gain * 1.001f) {
+            limiter->hold_frames = GP100_LIMITER_HOLD_FRAMES; /* as high a peak, sampled beside its top */
+        } else if (limiter->hold_frames != 0u) {
+            --limiter->hold_frames;
+        } else {
+            const float released_gain = limiter->gain * config->release_multiplier;
+            limiter->gain = required_gain < released_gain ? required_gain : released_gain;
+        }
 
         /* Every gain in this moving average saw the delayed frame in its
          * peak window. Averaging gives a smooth attack without overshoot. */

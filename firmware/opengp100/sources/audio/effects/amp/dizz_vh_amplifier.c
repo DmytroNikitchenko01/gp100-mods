@@ -27,12 +27,6 @@ static const uint16_t bass_curve[100] = {
     4415, 4601, 4727, 4920, 5051, 5251, 5388, 5596, 5810, 5955, 6176, 6326,
     6556, 6712, 6949, 7110, 7357, 7523, 7778, 8037, 8213, 8481, 8663, 8940,
     9127, 9413, 9606, 9900};
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 static float curve(const uint16_t *t, uint8_t v)
 {
     return (float)t[v] * .0001f;
@@ -142,33 +136,8 @@ static coefficients_t presence(presence_gains_t gains)
                             {1, (p0 * r1 + p1 * r0) / d, p1 * r1 / d, 0},
                             2};
 }
-static float shape(float x)
-{
-    float m = fabsf(x), p;
-    unsigned i;
-    if (m >= 1.f)
-        return copysignf(1.f, x);
-    p = 1 - m * 4.f / 1024.f;
-    for (i = 0; i < 10; i++)
-        p *= p;
-    return copysignf(1 - p, x);
-}
-static float stage(gp100_dizz_vh_amplifier_t *a, float x)
-{
-    float p[4], d = (x - a->previous_nonlinear_input) / 4.0f, y = 0;
-    size_t i;
-    p[0] = a->previous_nonlinear_input;
-    p[1] = p[0] + d;
-    p[2] = p[0] + 2 * d;
-    p[3] = p[0] + d * 3.f;
-    for (i = 0; i < 4; i++)
-        p[i] = shape(p[i]);
-    const float *const h = gp100_fir40_push_four(&a->fir_history, p);
-    for (i = 0; i < 40; i++)
-        y += h[i] * fir[i];
-    a->previous_nonlinear_input = x;
-    return y;
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(4.f, 1.f, 0.f);
+
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
                   uint8_t t)
 {
@@ -238,7 +207,7 @@ bool gp100_dizz_vh_amplifier_process(gp100_dizz_vh_amplifier_t *a,
         x = filter(&a->input_filter, in, audio[n * 2]);
         x = filter(&a->gain_filter, gain_voicing(a->gain), x);
         x = filter(&a->anti_alias_filter, aa, x);
-        x = stage(a, x);
+        x = gp100_clip_stage_process(&a->clip_stage, &clip_curve, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
             a->master;
         x = filter(&a->presence_filter, block_presence, x);

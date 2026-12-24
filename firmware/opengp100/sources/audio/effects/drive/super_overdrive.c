@@ -37,10 +37,18 @@ static float curve(uint8_t raw, float power)
     return floorf(powf(x,power)*10000.0f)*0.0001f;
 }
 
+/* a0 divided out where the coefficients are made, not at every sample. */
+static super_coefficients_t normalized(super_coefficients_t c)
+{
+    const float scale=1.0f/c.a0;
+    return (super_coefficients_t){c.b0*scale,c.b1*scale,c.b2*scale,c.b3*scale,
+        1.0f,c.a1*scale,c.a2*scale,c.a3*scale};
+}
+
 static float biquad(gp100_super_filter_t *s, super_coefficients_t c,
                     float x)
 {
-    float y=(x*c.b0+s->x1*c.b1+s->x2*c.b2-s->y1*c.a1-s->y2*c.a2)/c.a0;
+    float y=x*c.b0+s->x1*c.b1+s->x2*c.b2-s->y1*c.a1-s->y2*c.a2;
     s->x2=s->x1; s->x1=x; s->y2=s->y1; s->y1=y; return y;
 }
 
@@ -67,23 +75,25 @@ static super_coefficients_t tone_c(float tone)
 static float third_order(gp100_super_filter_t *s,
                          super_coefficients_t c,float x)
 {
-    float y=(x*c.b0+s->x1*c.b1+s->x2*c.b2+s->x3*c.b3-
-             s->y1*c.a1-s->y2*c.a2-s->y3*c.a3)/c.a0;
+    float y=x*c.b0+s->x1*c.b1+s->x2*c.b2+s->x3*c.b3-
+            s->y1*c.a1-s->y2*c.a2-s->y3*c.a3;
     s->x3=s->x2;s->x2=s->x1;s->x1=x;
     s->y3=s->y2;s->y2=s->y1;s->y1=y;return y;
 }
 
 static float clip(gp100_super_overdrive_t *e,float input)
 {
-    float step=(input-e->previous_clip_input)*0.25f,s[4],out=0.0f;
+    float points[5],s[4],out=0.0f;
     float pos=1.4f-e->gain*0.3f,neg=0.65f-e->gain*0.15f; size_t i;
-    for(i=0;i<4u;++i){float x=e->previous_clip_input+step*(float)(i+1u);
-        float y=x<=0?-(1-expf(x*2))*neg:(1-expf(-x))*pos;
-        s[i]=y*0.995f+x*0.004999995f;}
+    gp100_upsample_four(&e->upsampler,input,points);
+    /* Both halves leave zero with the slope 1.35 (the factory: 1.4 and 1.3): a corner there
+     * distorts the softest note as much as a loud one. */
+    gp100_exp_clip_four(&e->upsampler, points,1.35f/1.4f,pos,1.35f/0.65f,neg,s);
+    for(i=0;i<4u;++i)s[i]=s[i]*0.995f+(points[i]+points[i+1u])*(0.5f*0.004999995f);
     const float *w=gp100_fir40_push_four(&e->oversample_history,s);
     #pragma GCC unroll 40
     for(i=0;i<40u;++i)out+=reconstruction_fir[i]*w[i];
-    e->previous_clip_input=input;return out;
+    return out;
 }
 
 bool gp100_super_overdrive_reset(gp100_super_overdrive_t *e,
@@ -109,15 +119,15 @@ bool gp100_super_overdrive_process(gp100_super_overdrive_t *e,
     /* Off: the knobs sit at their targets, so switching on does not glide them in. */
     if(!on){e->gain=gain_value;e->tone=tone_value;gp100_dc_blocker_rescale(&e->dc_blocker,volume_before,e->volume);return true;}
     if(!frames)return true;
-    super_coefficients_t dc=drive_c(e->gain),tc=tone_c(e->tone);
+    super_coefficients_t dc=drive_c(e->gain),tc=normalized(tone_c(e->tone));
     for(start=0;start<frames;start+=GP100_KNOB_STRIDE){
         const size_t end=frames-start>GP100_KNOB_STRIDE?start+GP100_KNOB_STRIDE:frames;
         if(e->gain!=gain_value){e->gain=gp100_knob_follow(e->gain,gain_value);dc=drive_c(e->gain);}
-        if(e->tone!=tone_value){e->tone=gp100_knob_follow(e->tone,tone_value);tc=tone_c(e->tone);}
+        if(e->tone!=tone_value){e->tone=gp100_knob_follow(e->tone,tone_value);tc=normalized(tone_c(e->tone));}
         for(n=start;n<end;++n){float conditioned,out;
             conditioned=biquad(&e->input_filter,input_c,audio[n*2u]);
             out=biquad(&e->gain_filter,dc,conditioned)*3.0f;
-            out=clip(e,out)+conditioned;
+            out=clip(e,out)+gp100_dry_delay(&e->dry_delay,conditioned,GP100_CLIP_PATH_DELAY);
             out=third_order(&e->tone_filter,tc,out)*0.8f*e->volume;
             for(i=0;i<4u;++i)out=biquad(&e->output_filter[i],output_c[i],out);
             /* The asymmetric clipper leaves DC (-21 dB re the note) that the output filters pass. */

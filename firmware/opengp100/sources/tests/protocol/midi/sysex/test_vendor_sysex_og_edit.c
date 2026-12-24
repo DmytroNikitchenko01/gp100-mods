@@ -55,6 +55,8 @@ static gp100_sysex_live_status_t send(
 
 static bool g_usb_allowed;
 static void fake_usb_audio(bool allowed) { g_usb_allowed = allowed; }
+static bool g_computer_plays;
+static void fake_input(bool computer) { g_computer_plays = computer; }
 
 static uint32_t f2u(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 
@@ -817,6 +819,17 @@ int main(void)
         assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_USB_AUDIO, NULL, 0u, reply, &len, &res) ==
                GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
         gp100_og_edit_set_usb_audio_handler(NULL);
+        /* the computer instead of the guitar (protocol 15): the same rules, and refused without a handler */
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_INPUT, &on, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+        gp100_og_edit_set_input_handler(fake_input);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_INPUT, &on, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK && g_computer_plays && g_usb_allowed);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_INPUT, &bad, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST && g_computer_plays);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_INPUT, &off, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK && !g_computer_plays);
+        gp100_og_edit_set_input_handler(NULL);
     }
     /* DSP limits for experiments (protocol 8) */
     {
