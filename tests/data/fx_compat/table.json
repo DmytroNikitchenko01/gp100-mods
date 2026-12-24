@@ -1427,7 +1427,7 @@
      "name": "decay",
      "unit": "",
      "min": 0,
-     "max": 0.97,
+     "max": 0.993,
      "default": 0.7,
      "fixed": false
     },
