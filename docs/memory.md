@@ -46,8 +46,8 @@ What the big steps were:
 
 ## Where something new can go
 
-* **Code of an effect** needs the flash and the SDRAM, both once for all effects. The flash is the tight one. The audio function
-  of an amplifier is 3 to 4 KB.
+* **Code of an effect** needs the flash and the SDRAM, both once for all effects. The audio function of an amplifier is 3 to 4 KB. After
+  0.17.0 the code for the SDRAM and the ITCM is compressed in the flash (`tools/pack_code.py`) and takes 54 % of its size there.
 * **The state of an effect** (filters, delay lines) costs nothing until it is played: it comes out of the 14 MB pool, which belongs to the preset that
   plays. A delay takes 1.4 MB, half of all effects less than 50 KB. The pool holds nine delays and whatever else the power limit lets in.
 * **Code that runs in every block** and is slow from the SDRAM can move to the ITCM (`.ram_function`, `linker/gp100_flexspi.ld`).
