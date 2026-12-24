@@ -17,7 +17,7 @@ STATES = {"new": "**written anew**", "fixed": "fixed", "fine": "checked, fine", 
 def effects():
     for family in json.loads(CATALOGUE.read_text(encoding="utf-8"))["families"]:
         for e in family["algorithms"]:
-            if e["available"] and not e["user_slot"] and e["name"].strip():
+            if e["available"] and not e["user_slot"] and e["name"].strip() and e["name"] != "(empty)":
                 yield family, e, f"{family['id']}:{e['index']}"
 
 

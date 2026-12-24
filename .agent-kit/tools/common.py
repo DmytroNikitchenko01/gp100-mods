@@ -21,6 +21,11 @@ REPO = Path(os.environ.get("GP100_REPO") or KIT.parent).resolve()
 DEPS = Path(os.environ.get("GP100_DEPS") or REPO.parent / "gp100-deps").resolve()
 
 
+def is_own_effect(family: int, index: int) -> bool:
+    """A slot for an effect of the player's own (effect builder): Modulation from 13 on. No bench runs it."""
+    return family == 6 and index >= 13
+
+
 def _first(env: str, *candidates: Path) -> Path:
     if os.environ.get(env):
         return Path(os.environ[env])
