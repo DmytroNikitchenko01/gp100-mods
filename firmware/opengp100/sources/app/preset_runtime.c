@@ -18,7 +18,7 @@ bool gp100_preset_runtime_recall(
     gp100_preset_record_t next_preset;
     gp100_ui_runtime_t next_ui;
     gp100_effect_chain_t next_chain;
-    gp100_effect_runtime_t next_effects;
+    static gp100_effect_runtime_t next_effects;   /* 2 KB: kept off the stack; main loop only */
     gp100_audio_output_level_t next_output;
     gp100_preset_recall_result_t next_result;
 
@@ -42,8 +42,10 @@ bool gp100_preset_runtime_recall(
         {
             /* A new preset ends any picker/preview of the old one; the feature switch stays. */
             const bool live_preview = next_ui.patch_editor.live_preview;
+            const bool from_looper = next_ui.patch_editor.from_looper;
             next_ui.patch_editor = (gp100_patch_editor_t){0};
             next_ui.patch_editor.live_preview = live_preview;
+            next_ui.patch_editor.from_looper = from_looper;
         }
     } else {
         next_result.repairs = gp100_preset_normalize(&next_preset, catalog);

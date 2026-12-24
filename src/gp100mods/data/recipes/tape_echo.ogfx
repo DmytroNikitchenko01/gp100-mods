@@ -1,0 +1,168 @@
+{
+ "format": 1,
+ "name": "Tape Echo",
+ "short": "Tape",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Time",
+   "min": 60,
+   "max": 700,
+   "default": 360,
+   "unit": "ms"
+  },
+  {
+   "name": "Repeats",
+   "min": 0,
+   "max": 99,
+   "default": 50
+  },
+  {
+   "name": "Wow",
+   "min": 0,
+   "max": 99,
+   "default": 35
+  },
+  {
+   "name": "Age",
+   "min": 0,
+   "max": 99,
+   "default": 50
+  },
+  {
+   "name": "Mix",
+   "min": 0,
+   "max": 99,
+   "default": 45
+  }
+ ],
+ "blocks": [
+  {
+   "type": "shaper",
+   "in": [
+    0
+   ],
+   "out": [
+    1
+   ],
+   "params": {
+    "drive": 6,
+    "level": 0.7
+   },
+   "ui": {
+    "x": 60,
+    "y": 20
+   }
+  },
+  {
+   "type": "lfo",
+   "in": [],
+   "out": [
+    2
+   ],
+   "params": {
+    "rate": 0.7
+   },
+   "ui": {
+    "x": 60,
+    "y": 170
+   }
+  },
+  {
+   "type": "delay",
+   "in": [
+    1,
+    2
+   ],
+   "out": [
+    1
+   ],
+   "params": {
+    "time": 360,
+    "feedback": 0.45,
+    "mod": 2,
+    "damp": 0.5,
+    "lowcut": 120
+   },
+   "ui": {
+    "x": 290,
+    "y": 20
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0
+   ],
+   "params": {
+    "gain_b": 0.6
+   },
+   "ui": {
+    "x": 520,
+    "y": 20
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": "Time",
+   "block": 2,
+   "param": "time",
+   "curve": "direct"
+  },
+  {
+   "control": "Repeats",
+   "block": 2,
+   "param": "feedback",
+   "curve": "linear",
+   "min": 0,
+   "max": 0.9
+  },
+  {
+   "control": "Wow",
+   "block": 2,
+   "param": "mod",
+   "curve": "linear",
+   "min": 0,
+   "max": 6
+  },
+  {
+   "control": "Age",
+   "block": 2,
+   "param": "damp",
+   "curve": "linear",
+   "min": 0.1,
+   "max": 0.85
+  },
+  {
+   "control": "Age",
+   "block": 0,
+   "param": "drive",
+   "curve": "linear",
+   "min": 0,
+   "max": 14
+  },
+  {
+   "control": "Mix",
+   "block": 3,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0,
+   "max": 1.4
+  }
+ ],
+ "ui": {
+  "in": [
+   -180,
+   100
+  ],
+  "out": [
+   750,
+   100
+  ]
+ }
+}

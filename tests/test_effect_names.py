@@ -48,7 +48,7 @@ def shown(d):
 
 # ------------------------------------------------------------------------------------------------ the names
 def test_the_old_names_are_those_in_the_firmware_source():
-    """`{"Klon Centaur", "Klon"}, /* Penesas */`: the comment is the name before 0.11.0, and effect_origins.json has the same."""
+    """`{"Klon Centaur", "Klon"}, /* Penesas */`: the comment is the name until 0.5.5, and effect_origins.json has the same."""
     source = (ROOT / "firmware/opengp100/sources/audio/effects/effect_catalog.c").read_text()
     in_source = {(new.replace('\\"', '"'), old.strip()) for new, old in
                  re.findall(r'\{"((?:[^"\\]|\\.)*)", "[^"]*"\},? */\* (.*?) \*/', source)}
@@ -121,8 +121,8 @@ def test_groups_follow_a_usual_chain(qapp, cat):
     d = AddEffectDialog(cat)
     names = [d.groups.item(i).data(Qt.UserRole) for i in range(d.groups.count())]
     assert names == [ALL, "Favorites", "Dynamics", "Wah", "Pitch", "Drive", "Amp", "Cabinet", "Tone", "Modulation", "Delay", "Reverb",
-                     "OpenGP100"]
-    assert {t for t, _ in cat.shelves()} == set(cat.CHAIN_ORDER)      # a new group of the pedal needs its place
+                     "OpenGP100", cat.USER_FX]
+    assert {t for t, _ in cat.shelves()} == {*cat.CHAIN_ORDER, cat.USER_FX}      # a new group of the pedal needs its place
 
 
 def test_order(qapp, cat):

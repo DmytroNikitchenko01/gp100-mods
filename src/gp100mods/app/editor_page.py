@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication,
 
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, key
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
 from . import effect_icons
@@ -31,11 +31,12 @@ from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainSc
 from .editor_worker import NO_PEDAL, EditorWorker, real_connector
 from .power import PowerCard
 from .preset_marks import Nameless, PresetMarks, clean_tag
-from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog, SettingsDialog
+from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog
 from .widgets import PEDAL_TEXT_HINT, Card, app_settings, ask_save_path, label, pedal_name_box
 
 STAR = "★"
 STEP_MS = 400                  # a knob that rests this long has made its step for Undo
+PEDAL_SETTINGS = "pedal settings"        # who wants the connection: pedal_page.py
 SEND_INTERVAL_MS = 25          # knob changes are merged and sent at most this often
 STATE_MS = 1000                # how often the pedal's on/off states are read back
 POWER_MS = 1000                # how often the measured load is asked for (one point of the load graph)
@@ -91,8 +92,17 @@ class EditorPage(QWidget):
     _addCapture = Signal(int, str, str)
     _deleteCapture = Signal(int)
     _loadCabs = Signal()
+    _loadFx = Signal()
+    _writeFx = Signal(int, bytes)
+    _deleteFx = Signal(int)
+    _usageFx = Signal(int)
     _addCab = Signal(int, str, str)
     _renameCab = Signal(int, str)
+    _dumpMemory = Signal(object, str)
+    _setSettings = Signal(object)
+    pedalState = Signal(bool, str)          # connected or not, and why not ("" = still looking): for the pages in _wanted_by
+    dumpProgress = Signal(str, float)       # memory dump (Pedal settings page): what is read, 0..1
+    dumpFinished = Signal(bytes, str)       # the .zip, or b"" and why not ("" = cancelled)
     _loadOutput = Signal(int)
     _setOutput = Signal(int, int, object)
     _selectOutput = Signal(int, int)
@@ -109,8 +119,8 @@ class EditorPage(QWidget):
     OUTPUT_TIP = tr("Volume, balance, cabinet and Global EQ of the output jacks and of headphones: two sets, one plays")
     TUNER_TIP = tr("Tune with the pedal's own tuner, on this screen")
     RIFF_TIP = tr("Play a riff once: the computer repeats it through the effects while you turn the knobs")
-    TOO_OLD = tr("Needs the newest OpenGP100 firmware (Update pedal tab)")
-    UPDATE_TAB = tr("Update pedal tab")     # a message with these words gets the button that opens it (in every language)
+    TOO_OLD = tr("Needs the newest OpenGP100 firmware (Firmware → Update pedal)")
+    UPDATE_TAB = tr("Firmware → Update pedal")     # a message with these words gets the button that opens it (in every language)
 
     def __init__(self, connector=real_connector):
         super().__init__()
@@ -129,6 +139,9 @@ class EditorPage(QWidget):
         self.max_blocks = model.FIXED_BLOCKS        # how many effects a preset of this pedal can hold
         self.trying = False                 # a connect attempt is running in the worker thread
         self.blocked = False                # the Update pedal page is writing to the pedal
+        self._wanted_by = set()             # others that need the pedal while they are shown (the effect builder, the Pedal settings page)
+        self.dumping = False                # a memory dump holds the connection: no polls meanwhile
+        self._dump_error = ""
         self.fields_edited = set()          # of "name", "level", "tempo": typed by the user and not sent yet
         self.removing = {}                  # block id -> its name, for the effects the pedal has been asked to remove
         self.history = History()            # the states of this preset, for Undo and Redo
@@ -175,16 +188,19 @@ class EditorPage(QWidget):
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
                           (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
                           (self._addCapture, self.worker.add_capture), (self._deleteCapture, self.worker.delete_capture),
+                          (self._loadFx, self.worker.load_fx), (self._writeFx, self.worker.write_fx), (self._deleteFx, self.worker.delete_fx),
+                          (self._usageFx, self.worker.usage_fx), (self._dumpMemory, self.worker.dump_memory),
                           (self._loadCabs, self.worker.load_cabs), (self._addCab, self.worker.add_cab), (self._renameCab, self.worker.rename_cab),
                           (self._loadOutput, self.worker.load_output), (self._setOutput, self.worker.set_output), (self._setMaster, self.worker.set_master),
                           (self._selectOutput, self.worker.select_output), (self._tuner, self.worker.tuner),
                           (self._loadTunings, self.worker.load_tunings), (self._measurePresets, self.worker.measure_presets),
-                          (self._writeLevels, self.worker.write_levels)):
+                          (self._writeLevels, self.worker.write_levels), (self._setSettings, self.worker.set_settings)):
             sig.connect(slot)
         w = self.worker
         w.connected.connect(self._on_connected)
         w.capturesLoaded.connect(self.captures_changed)
         w.cabsLoaded.connect(self.cabs_changed)
+        w.fxLoaded.connect(self.fx_changed)
         w.diagnosticsLoaded.connect(self._on_diagnostics)
         w.stateLoaded.connect(self._on_state_poll)
         w.outputLoaded.connect(self._output_loaded)
@@ -204,6 +220,8 @@ class EditorPage(QWidget):
         w.synced.connect(self._synced)
         w.patchApplied.connect(self._applied_patch)
         w.failed.connect(self._on_failed)
+        w.dumpStage.connect(self.dumpProgress)
+        w.dumpDone.connect(self._on_dump_done)
         w.saved.connect(self._on_saved)                      # methods, not lambdas: a lambda would run in the worker's thread
         w.savedAs.connect(self._on_saved_as)
         w.presetDeleted.connect(self._on_preset_deleted)
@@ -227,7 +245,7 @@ class EditorPage(QWidget):
         self.step_timer.timeout.connect(self._note_when_quiet)
         self.power_timer = QTimer(self)                      # the pedal's measured load, read every second while connected
         self.power_timer.setInterval(POWER_MS)
-        self.power_timer.timeout.connect(self._loadDiagnostics)
+        self.power_timer.timeout.connect(self._poll_power)
         self.sync_timer = QTimer(self)                       # shows the pedal's values once the knob in use is let go
         self.sync_timer.setSingleShot(True)
         self.sync_timer.setInterval(350)
@@ -311,13 +329,6 @@ class EditorPage(QWidget):
         self.live = QLabel("")
         self.live.setObjectName("pill")
         head.addWidget(self.live)
-        self.gear = QPushButton("⚙")                       # settings (for now: USB audio)
-        self.gear.setObjectName("gear")
-        self.gear.setFixedSize(38, 36)
-        self.gear.setToolTip(tr("Settings"))
-        self.gear.setVisible(False)                         # until the pedal says it can (protocol 7)
-        self.gear.clicked.connect(self._open_settings)
-        head.addWidget(self.gear)
         self.connect_btn = QPushButton(tr("Try now"))
         self.connect_btn.clicked.connect(self._try_now)
         head.addWidget(self.connect_btn)
@@ -549,6 +560,7 @@ class EditorPage(QWidget):
         outer.addWidget(self.online, 1)
 
         self.footer = QWidget()
+        self.footer.setStyleSheet("QPushButton { padding-left: 10px; padding-right: 10px; }")   # all fit at the minimum width
         foot = QHBoxLayout(self.footer)
         foot.setContentsMargins(0, 0, 0, 0)
         foot.setSpacing(10)
@@ -590,20 +602,39 @@ class EditorPage(QWidget):
     # ---------------------------------------------------------------- connection
     def showEvent(self, e):
         super().showEvent(e)
-        if not self.connected_ok:
+        if self.connected_ok:
+            self.state_timer.start()
+        else:
             self._say(self.UPDATING if self.blocked else self.LOOKING)
             QTimer.singleShot(150, self._try_connect)       # let the window paint first
             self.retry_timer.start(RETRY_MS)
 
+    def want_connection(self, who, on: bool):
+        """Another page (the effect builder) needs the pedal while it is shown: stay connected, or connect, for it."""
+        (self._wanted_by.add if on else self._wanted_by.discard)(who)
+        if on:
+            if not self.connected_ok:
+                self.retry_timer.start(RETRY_MS)
+                QTimer.singleShot(150, self._try_connect)
+            else:
+                self.power_timer.start()
+        elif not self._wanted_by and not self.isVisible():
+            self.retry_timer.stop()
+            self.power_timer.stop()
+            self.state_timer.stop()
+            self._disconnect.emit()
+
     def hideEvent(self, e):
         super().hideEvent(e)
-        self.retry_timer.stop()
+        self.state_timer.stop()              # no polling of the preset while nobody looks at it
         self.beat.leave()
-        self.power_timer.stop()
-        self.state_timer.stop()
         self.riff.stop()
         self._finish_edits()                 # what was typed or turned a moment ago is still waiting to be sent
         self._leave_compare()
+        if self._wanted_by:                  # another page keeps the connection
+            return
+        self.retry_timer.stop()
+        self.power_timer.stop()
         self._disconnect.emit()              # always: a connect that is still running would otherwise keep the port after we hide
                                              # (the worker handles this after any running connect, in order)
 
@@ -618,12 +649,15 @@ class EditorPage(QWidget):
             self._leave_compare()
             self._disconnect.emit()
             self._say(self.UPDATING)
-        elif self.isVisible() and not self.connected_ok:
+        elif self._needed() and not self.connected_ok:
             self._say(self.LOOKING)
             self._try_connect()
 
+    def _needed(self) -> bool:
+        return self.isVisible() or bool(self._wanted_by)
+
     def _try_connect(self):
-        if self.connected_ok or self.trying or self.blocked or not self.isVisible():
+        if self.connected_ok or self.trying or self.blocked or not self._needed():
             return
         self.trying = True
         self._connect.emit()
@@ -642,13 +676,15 @@ class EditorPage(QWidget):
         if self.retry_timer.interval() == SLOW_RETRY_MS:
             self.retry_timer.setInterval(RETRY_MS)          # the problem is solved, the pedal is on its way
         self._say(text or self.LOOKING)
+        self.pedalState.emit(False, text)
 
     def _on_unavailable(self, text):
         self.trying = False
         if self.blocked:
             return
         self._say(text, bad=True)
-        if self.isVisible():                                # the user has to do something first: look again, but not so often
+        self.pedalState.emit(False, text)
+        if self._needed():                                  # the user has to do something first: look again, but not so often
             self.retry_timer.start(SLOW_RETRY_MS)
 
     def eventFilter(self, watched, e):
@@ -741,10 +777,12 @@ class EditorPage(QWidget):
         self.fields_row.setVisible(named)
         if not ok:
             self.state_label.setText("")
+            self.dumping = False                             # a lost connection ends a dump (the worker reports it too)
+            self.pedalState.emit(False, self.UPDATING if self.blocked else "")
 
     def _on_connected(self, hello):
         self.trying = False
-        if self.blocked or not self.isVisible():             # hidden while connecting: give the port back at once
+        if self.blocked or not self._needed():               # hidden while connecting: give the port back at once
             self._disconnect.emit()
             return
         self.protocol, self.max_blocks = hello["protocol"], hello["max_blocks"]
@@ -760,7 +798,6 @@ class EditorPage(QWidget):
         self.tuner_btn.setToolTip(self.TUNER_TIP if self.protocol >= TUNER_PROTOCOL else self.TOO_OLD)
         self.riff_btn.setEnabled(self.protocol >= INPUT_PROTOCOL)
         self.riff_btn.setToolTip(self.RIFF_TIP if self.protocol >= INPUT_PROTOCOL else self.TOO_OLD)
-        self.gear.setVisible(self.protocol >= USB_AUDIO_PROTOCOL)
         self._pedal_config = hello.get("saved_limits")
         moved = bool(self._pedal_config) and self._pedal_config[1] == USB_LIMIT_BEFORE_0_8
         if moved:
@@ -770,11 +807,14 @@ class EditorPage(QWidget):
         ask = (self.protocol >= USB_AUDIO_PROTOCOL and not self._pedal_config
                and not app_settings().value("editor/usb_mode_asked", False, type=bool))
         self._apply_usb_config(send=not self._pedal_config or moved, temporary=ask)
-        if ask:
+        if ask and PEDAL_SETTINGS not in self._wanted_by:    # that page shows the same choice: no card on top of it
             self._ask_usb_mode()
         self.capture_names = None
+        self.cat.classic = hello.get("classic_names", False)      # the same effect names as the pedal's screen
         self.cat.cab_names = {}
         self._loadCabs.emit()
+        if self.protocol >= FX_SLOT_PROTOCOL:
+            self._loadFx.emit()
         self._loadDiagnostics.emit()
         self.power_timer.start()
         self.state_timer.start()
@@ -782,9 +822,10 @@ class EditorPage(QWidget):
             self._loadCaptures.emit()
 
         self._say("")
+        self.pedalState.emit(True, "")
 
-    # ---- the USB audio mode and the two DSP limits (settings window).
-    def _saved_limits(self):
+    # ---- the USB audio mode and the two DSP limits (Pedal settings page).
+    def saved_limits(self):
         """(standalone, usb) in pedal units; never above the recommended standalone limit, and the USB one never above the other."""
         if self._pedal_config:
             return self._pedal_config[:2]
@@ -795,7 +836,7 @@ class EditorPage(QWidget):
         return standalone, min(standalone, self.default_limits[1] if usb == USB_LIMIT_BEFORE_0_8 else usb)
 
     def usb_mode(self) -> str:
-        """How the pedal behaves while the computer plays audio through it: auto / fullpower (settings window)."""
+        """How the pedal behaves while the computer plays audio through it: auto / fullpower (Pedal settings page)."""
         if self._pedal_config:
             return FULLPOWER if self._pedal_config[2] else AUTO
         st = app_settings()
@@ -807,7 +848,7 @@ class EditorPage(QWidget):
         self.power.set_mode(mode)
         if self.protocol < LIMITS_PROTOCOL:
             return
-        standalone, usb = self._saved_limits()
+        standalone, usb = self.saved_limits()
         active = (standalone, standalone if mode == FULLPOWER else usb)
         if send:
             if self.protocol >= SAVED_LIMITS_PROTOCOL and not temporary:
@@ -833,18 +874,43 @@ class EditorPage(QWidget):
         self._first_run = dlg
         dlg.open()
 
-    def _open_settings(self):
-        dlg = SettingsDialog(self.usb_mode(), self._saved_limits(), self.default_limits, self)
-        dlg.accepted.connect(lambda: self._set_settings(dlg.mode(), *dlg.limits()))
-        self._settings = dlg
-        dlg.open()
+    def change_usb_audio(self, mode, standalone, usb):
+        """The player chose this on the Pedal settings page: no first-run card later."""
+        app_settings().setValue("editor/usb_mode_asked", True)
+        self._set_settings(mode, standalone, usb)
+
+    def change_settings(self, values):
+        """Settings of the pedal's Global menu; the worker answers with `settingsLoaded`. {} only reads them."""
+        self._setSettings.emit(dict(values))
+
+    # ---------------------------------------------------------------- memory dump (Pedal settings page)
+    def dump_memory(self, names):
+        if not self.connected_ok or self.dumping:
+            self.dumpFinished.emit(b"", tr("The pedal is not connected."))
+            return
+        self.dumping, self._dump_error = True, ""
+        self.worker.cancel_dump = False
+        self._dumpMemory.emit(list(names), f"OpenGP100 (editing protocol {self.protocol})")
+
+    def cancel_dump(self):
+        if self.dumping:
+            self.worker.cancel_dump = True                   # read by the worker between two memory reads
+
+    def _on_dump_done(self, data):
+        self.dumping = False
+        error, self._dump_error = self._dump_error, ""
+        self.dumpFinished.emit(bytes(data), error)
+
+    def _poll_power(self):
+        if not self.dumping:
+            self._loadDiagnostics.emit()
 
     def _set_usb_mode(self, mode):
-        self._set_settings(mode, *self._saved_limits())
+        self._set_settings(mode, *self.saved_limits())
 
     def _set_settings(self, mode, standalone, usb):
         s = app_settings()
-        changed = (mode, standalone, usb) != (self.usb_mode(), *self._saved_limits())
+        changed = (mode, standalone, usb) != (self.usb_mode(), *self.saved_limits())
         s.setValue("editor/usb_mode", mode)
         s.setValue("editor/limit_standalone", standalone)
         s.setValue("editor/limit_usb", usb)
@@ -862,7 +928,7 @@ class EditorPage(QWidget):
         if self.blocked:
             return
         self._say(why or self.LOOKING, bad=bool(why))
-        if self.isVisible():                 # lost the pedal (unplugged?): the timer looks for it again
+        if self._needed():                   # lost the pedal (unplugged?): the timer looks for it again
             self.retry_timer.start(RETRY_MS)
             if not why:                      # the user left this tab and is already back
                 self._try_connect()
@@ -877,10 +943,10 @@ class EditorPage(QWidget):
         self.pending_exp = None
 
     OLD_NOTE = tr("This pedal runs OpenGP100 0.3.4: you can change knobs, but adding, moving and removing effects and the "
-                  "expression pedal need 0.3.5 or newer. Install the newest firmware on the Update pedal tab.")
+                  "expression pedal need 0.3.5 or newer. Install the newest firmware on Firmware → Update pedal.")
     OLD_NOTE_2 = tr("This pedal's firmware can edit knobs and effects, but renaming a preset and changing its level and tempo need "
-                    "0.3.6 or newer. Install the newest firmware on the Update pedal tab.")
-    OLD_NOTE_3 = tr("Footswitches are shown only. Changing them needs OpenGP100 0.3.8 or newer: install it on the Update pedal tab.")
+                    "0.3.6 or newer. Install the newest firmware on Firmware → Update pedal.")
+    OLD_NOTE_3 = tr("Footswitches are shown only. Changing them needs OpenGP100 0.3.8 or newer: install it on Firmware → Update pedal.")
     FOOTSWITCH_PROTOCOL = 4          # the first protocol that can change a footswitch
 
     def _say(self, text, bad=False):
@@ -956,6 +1022,13 @@ class EditorPage(QWidget):
             QMessageBox.information(self, tr("Not possible now"), tr("Connect the pedal first.") if not self.connected_ok else button.toolTip())
         return True
 
+    def fx_changed(self, slots):
+        """The pedal's user effects were read: they get their own names and knobs."""
+        self.cat.set_user_fx(slots)
+        if self.patch and any(b.effect and b.effect.family == 6 and b.effect.index >= model.USER_FX_FIRST for b in self.patch.blocks):
+            self._rebuild()
+            self._show_block()
+
     def cabs_changed(self, slots):
         """The pedal's user cab slots were read: "User 01".. show the stored names."""
         names = {i: s["name"] for i, s in enumerate(slots, 1) if s}
@@ -965,7 +1038,7 @@ class EditorPage(QWidget):
             self._show_block()
 
     def _poll_state(self):
-        if self.connected_ok and not self.pending and not self.pending_exp:
+        if self.connected_ok and not self.pending and not self.pending_exp and not self.dumping:
             if self.poll_sent and time.monotonic() - self.poll_sent < 5.0:
                 return                                       # the last one is still queued (the worker is busy, e.g. a capture upload)
             self.poll_sent = time.monotonic()
@@ -1130,6 +1203,9 @@ class EditorPage(QWidget):
         self._fill_presets()
 
     def _on_failed(self, message):
+        if self.dumping:
+            self._dump_error = message                       # shown on the Pedal settings page
+            return
         self.after_save = None
         self._say(message, bad=True)
         self._restore_selection()
@@ -1279,6 +1355,7 @@ class EditorPage(QWidget):
         elif self.patch and self.patch.blocks:
             selected_id = self.patch.blocks[self.selected].id
         same_preset = self.position == status["position"]
+        before = [b.id for b in self.patch.blocks] if self.patch and same_preset else []
         self.position, self.modified = status["position"], status["modified"]
         try:
             now = model.parse_record(record, self.cat)
@@ -1304,6 +1381,12 @@ class EditorPage(QWidget):
         if self.patch:
             # Positions shift on move/remove. Only a successful insert selects a new block.
             fallback = min(self.selected, max(0, len(self.patch.blocks) - 1))
+            if len(before) > model.FIXED_BLOCKS >= len(self.patch.blocks):
+                # A long chain that became a short one has new block ids (0, 1, 2 ... in order): go by position.
+                self.marks.clear()
+                if selected_id not in self.removing:
+                    fallback = min(fallback, max(0, self.selected - sum(b in self.removing for b in before[:self.selected])))
+                selected_id = None
             self.selected = (inserted if inserted is not None and 0 <= inserted < len(self.patch.blocks)
                              else next((i for i, b in enumerate(self.patch.blocks) if b.id == selected_id), fallback))
         self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
@@ -1408,11 +1491,11 @@ class EditorPage(QWidget):
 
     def _show_count(self, count):
         full = count >= self.max_blocks
-        if self.max_blocks <= model.FIXED_BLOCKS:            # firmware up to 0.10: eight places, however much power is left
+        if self.max_blocks <= model.FIXED_BLOCKS:            # firmware up to 0.5.4: eight places, however much power is left
             self.chain_count.setText(tr("{n} of {limit} effects. Remove one to add another.", n=count, limit=self.max_blocks) if full
                                      else tr("{n} of {limit} effects", n=count, limit=self.max_blocks))
             self.chain_count.setToolTip(tr("With the firmware on this pedal a preset holds up to {limit} effects, also when the "
-                                           "pedal has power left. Newer firmware (Update pedal tab) takes as many as the power allows.",
+                                           "pedal has power left. Newer firmware (Firmware → Update pedal) takes as many as the power allows.",
                                            limit=self.max_blocks))
         else:
             self.chain_count.setText(trn(count, "{n} effect. A preset cannot hold more.", "{n} effects. A preset cannot hold more.") if full
@@ -1434,7 +1517,7 @@ class EditorPage(QWidget):
         self.fields_row.setVisible(self.patch is not None)
         self.fields_row.setEnabled(self.connected_ok and self.protocol >= 3)
         if self.protocol and self.protocol < 3:
-            self.name_edit.setToolTip(tr("Renaming needs pedal firmware 0.3.6 or newer (Update pedal tab)"))
+            self.name_edit.setToolTip(tr("Renaming needs pedal firmware 0.3.6 or newer (Firmware → Update pedal)"))
         if self.patch is None:
             return
         if self.name_slot != self.position or not (self.name_edit.hasFocus() or "name" in self.fields_edited):
@@ -1963,7 +2046,7 @@ class EditorPage(QWidget):
     # ---------------------------------------------------------------- chain editing
     def _need_chain(self) -> bool:
         if self.protocol < 2:
-            self._say(tr("This pedal's firmware (0.3.4) can only change knobs. Update it to 0.3.6 or newer on the Update pedal tab "
+            self._say(tr("This pedal's firmware (0.3.4) can only change knobs. Update it to 0.3.6 or newer on Firmware → Update pedal "
                          "to add, move and remove effects."), bad=True)
             return False
         return True

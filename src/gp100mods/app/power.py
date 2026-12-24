@@ -16,7 +16,7 @@ from .theme import C, family_color
 MEASURED_HELP = tr("This is how hard the pedal is really working. It is not the same as the box on the left, "
                    "so the numbers can be different.")
 USB_ON_HELP = tr("Your computer is playing sound through the pedal, so the pedal has less room for effects. The effects marked "
-                 "USB: off come back when the sound stops. You can change this with the gear button.")
+                 "USB: off come back when the sound stops. You can change this on the Pedal settings page.")
 USB_HELP = tr("While your computer plays audio through the pedal (USB audio), the pedal has less room for effects. "
               "A preset above the USB line still works when the pedal is used on its own. If it is played over USB audio, "
               "the pedal switches off some effects (shown as USB -1 on its screen) so the sound stays clean. "
@@ -279,7 +279,7 @@ class PowerCard(QFrame):
     def set_chain(self, blocks, cat):
         """`blocks`: the patch's blocks (Block objects)."""
         costs = cat.block_costs([b.effect for b in blocks])
-        segments = [((cat.label(b.effect), b.effect.short) if b.effect else ("?",), c, family_color(b.family)) for b, c in zip(blocks, costs)]
+        segments = [((cat.label(b.effect), cat.short_label(b.effect)) if b.effect else ("?",), c, family_color(b.family)) for b, c in zip(blocks, costs)]
         cost = sum(costs)
         percent = cat.percent(cost)
         self.percent_used = percent                    # shown by the bar ("this preset: NN%")

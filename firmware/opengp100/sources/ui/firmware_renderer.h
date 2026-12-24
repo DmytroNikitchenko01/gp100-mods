@@ -32,7 +32,6 @@ typedef struct gp100_firmware_renderer {
     gp100_edit_screen_theme_t edit;
     gp100_global_screen_theme_t global;
     gp100_expression_settings_theme_t expression;
-    gp100_language_screen_theme_t language;
     gp100_factory_reset_theme_t factory_reset;
     gp100_save_screen_theme_t save;
     gp100_hardware_test_theme_t hardware_test;

@@ -19,22 +19,20 @@
 extern "C" {
 #endif
 
-/* 12: up to GP100_PATCH_MAX_BLOCKS effects (HELLO tells how many), stored as chain version 2 from the ninth on
- * (storage/patch_chain.c) */
 /* 15: SET_INPUT */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
 #define GP100_OG_EDIT_PROTOCOL_VERSION 15u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
-/* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 10: 0 jacks, 1 phones)] */
+/* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
 #define GP100_OG_EDIT_STATUS UINT32_C(0x4f470001)
 /* read, raw [] or [1] = also restart the peak values: [OK, then the bytes the firmware's diagnostics reader
  * writes (gp100_og_edit_set_diagnostics_reader; layout in app/application.c)]. BAD_REQUEST when there is none. */
 #define GP100_OG_EDIT_DIAGNOSTICS UINT32_C(0x4f470002)
 #define GP100_OG_EDIT_READ_PATCH UINT32_C(0x4f470010)   /* read, raw [chunk] */
 #define GP100_OG_EDIT_READ_NAMES UINT32_C(0x4f470012)   /* read, raw [start, count] */
-#define GP100_OG_EDIT_SET_PARAM UINT32_C(0x4f470020)    /* write, raw [block id, index, f32 le]: [OK, f32 le that was stored] */
+#define GP100_OG_EDIT_SET_PARAM UINT32_C(0x4f470020)    /* write, raw [block id, index, f32 le] */
 #define GP100_OG_EDIT_SET_ENABLED UINT32_C(0x4f470021)  /* write, raw [block id, on] */
 /* write, raw [block id, switches]: 0 none, bit 0 footswitch -, bit 1 footswitch +, or GP100_PATCH_FOOTSWITCH_EXP (4)
  * for the expression pedal's toe switch, allowed only for the block the expression pedal is linked to */
@@ -52,7 +50,7 @@ extern "C" {
 /* Protocol 8: [standalone, USB] changes RAM only. Protocol 9: [standalone, Auto USB, Full power]
  * persists all three. HELLO appends those three bytes, or zeros if unconfigured. */
 #define GP100_OG_EDIT_SET_DSP_LIMIT UINT32_C(0x4f470051)
-/* The two sets of output settings (protocol 10): 0 = the output jacks, 1 = headphones. One plays, both can be read and
+/* The two sets of output settings (protocol 11): 0 = the output jacks, 1 = headphones. One plays, both can be read and
  * changed. The value numbers are those of gp100_settings_get_output_values. Changes are heard at once and saved. */
 /* read, raw [] = the set that plays, or [set]: [OK, set that plays, 1 = the phones' set exists, set, values f32 le] */
 #define GP100_OG_EDIT_READ_OUTPUT UINT32_C(0x4f470052)
@@ -91,7 +89,30 @@ extern "C" {
 #define GP100_OG_EDIT_CAPTURE_DELETE UINT32_C(0x4f470074)
 #define GP100_OG_EDIT_CAPTURE_PIECE 64u
 
-/* The tuner (protocol 11): the computer opens the pedal's own tuner and shows what it hears. */
+/* User effect slots (protocol 10): effect-builder recipes (audio/effects/builder/fx_builder.h, blob "Format v1") in
+ * GP100_FX_SLOT_COUNT flash slots (storage/fx_slot_store.h); slot numbers are 0-based, the effect shows as modulation
+ * algorithm id 0x4f470100 + slot. Same style as the NAM capture store: staged transfer, commit and delete are done by
+ * the main loop after the reply, so the client reads FXSLOT_LIST to see the result. */
+/* read, raw [slot]: [OK, slot, state (0 empty, 1 ok, 2 needs newer firmware, 3 damaged), length u16 le, cost,
+ * control count, name 13 bytes NUL padded, recipe engine version this firmware runs (GP100_FXB_ENGINE_VERSION)] */
+#define GP100_OG_EDIT_FXSLOT_LIST UINT32_C(0x4f470078)
+/* read, raw [slot, offset u16 le]: [OK, slot, state, length u16 le, up to GP100_OG_EDIT_FXSLOT_PIECE bytes of the blob] */
+#define GP100_OG_EDIT_FXSLOT_READ UINT32_C(0x4f470079)
+/* write, raw [slot, length u16 le]: start a new transfer (forgets an unfinished one) */
+#define GP100_OG_EDIT_FXSLOT_BEGIN UINT32_C(0x4f47007a)
+/* write, raw [offset u16 le, up to GP100_OG_EDIT_FXSLOT_PIECE bytes]: offset must not leave a gap */
+#define GP100_OG_EDIT_FXSLOT_DATA UINT32_C(0x4f47007b)
+/* write, raw [slot]: check the whole blob (gp100_fxb_parse) and store it in the slot. BAD_PARAMETER if it does not parse. */
+#define GP100_OG_EDIT_FXSLOT_COMMIT UINT32_C(0x4f47007c)
+/* write, raw [slot]: erase the slot */
+#define GP100_OG_EDIT_FXSLOT_DELETE UINT32_C(0x4f47007d)
+/* read, raw [slot]: [OK, count, positions...] the stored presets (0-based positions, at most 40) that use the slot's effect;
+ * the app warns before it overwrites a slot that presets use. BAD_REQUEST when the application cannot tell. */
+#define GP100_OG_EDIT_FXSLOT_USAGE UINT32_C(0x4f47007e)
+#define GP100_OG_EDIT_FXSLOT_PIECE 64u
+#define GP100_OG_EDIT_FXSLOT_USAGE_MAX 40u
+
+/* The tuner (protocol 12): the computer opens the pedal's own tuner and shows what it hears. */
 /* read, no payload: [OK, open, a note sounds, note, target note, target string, chosen string or 0xff = the nearest, tuning,
  * output mode, tuned strings (bits), reference Hz u16 le, cents from the note f32 le, cents from the target f32 le].
  * Notes: 0 = E0, 53 = A4. The rest is only meaningful while the tuner is open. */
@@ -191,6 +212,13 @@ typedef struct gp100_og_edit_capture_job {
     size_t size;
 } gp100_og_edit_capture_job_t;
 bool gp100_og_edit_take_capture_job(gp100_og_edit_capture_job_t *job);
+
+/* Which stored presets use user effect slot `slot`: fills positions (at most capacity), returns the count; set by the application. */
+typedef size_t (*gp100_og_edit_fx_usage_reader_t)(uint8_t slot, uint16_t *positions, size_t capacity);
+void gp100_og_edit_set_fx_usage_reader(gp100_og_edit_fx_usage_reader_t reader);
+
+/* The same for the user effect slots: data points at a whole slot (GP100_FX_SLOT_BYTES, the unused part 0xff). */
+bool gp100_og_edit_take_fx_slot_job(gp100_og_edit_capture_job_t *job);
 
 /* Reports a stored capture (NULL data = empty slot); set by the application. */
 typedef const uint8_t *(*gp100_og_edit_capture_reader_t)(uint8_t slot, size_t *size);

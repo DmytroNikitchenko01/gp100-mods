@@ -30,6 +30,8 @@
 
 #define GP100_FEATURE_PATCH_BPM_DEFAULT  (1u << 4)   /* a new install starts with Global BPM off (each patch its own BPM); without it Global BPM starts on */
 
+#define GP100_FEATURE_CLASSIC_NAMES      (1u << 5)   /* effects are shown with the names they had until 0.5.5 */
+
 /* Parse a block. Returns the flags, or 0 if the block is missing or invalid. */
 uint32_t gp100_feature_flags_parse(const uint8_t *block, size_t bytes);
 

@@ -1,16 +1,18 @@
-"""The pedal's Global menu, on the computer. Every change goes to the pedal at once and is kept there."""
+"""What is set once and stays on the pedal: its Global menu, USB audio with the effect limits, and a copy of its memory. Every change goes to
+the pedal at once and is kept there. Uses the Editor's connection, which the page keeps while it is shown."""
 from __future__ import annotations
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QRadioButton, QVBoxLayout, QWidget
 
-from gp100mods.editor.protocol import DRY, EFFECT, SETTINGS
+from gp100mods.editor.protocol import DRY, EFFECT, SETTINGS, SETTINGS_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr
 
-from .editor_worker import real_connector
+from .editor_page import PEDAL_SETTINGS
 from .learn_widgets import Segments, button, heading, scrolled
 from .look import Dot, ToggleRow
-from .pedal_link import PedalLink
+from .memory_page import MemoryPage
+from .settings_dialog import UsbAudioCard
 from .theme import C
 from .widgets import Card, NoWheelSlider, label
 
@@ -55,13 +57,12 @@ class SliderRow(QWidget):
 
 
 class PedalPage(QWidget):
-    def __init__(self, studio, connector=None):
+    def __init__(self, studio, editor):
         super().__init__()
-        self.studio, self.values, self.can_change, self.waiting = studio, {}, False, {}
-        self.link = PedalLink(connector or real_connector, self)
-        self.link.loaded.connect(self._loaded)
-        self.link.failed.connect(self._failed)
-        self.rows = {}
+        self.studio, self.editor = studio, editor
+        self.values, self.connected, self.waiting = {}, False, {}
+        self.asked = False                               # the pedal has not answered the last change yet: what follows is collected
+        self.rows, self.menu = {}, []                    # menu: the cards of the Global menu
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(14)
@@ -77,7 +78,6 @@ class PedalPage(QWidget):
         self.old.hide()
         outer.addWidget(self.old)
         inner = QWidget()
-        self.inner = inner
         v = QVBoxLayout(inner)
         v.setContentsMargins(0, 0, 6, 0)
         v.setSpacing(14)
@@ -98,12 +98,20 @@ class PedalPage(QWidget):
             card.body.addWidget(text)
         self._slider(card, "usb_record_db", tr("Recording level"), "dB")
         self._slider(card, "usb_monitor_db", tr("Computer sound in the pedal"), "dB", tr("How loud the computer plays in the pedal's outputs"))
-        v.addWidget(card)
+        self._menu_card(v, card)
+
+        self.usb = UsbAudioCard(editor.default_limits)
+        self.usb.changed.connect(lambda: self.editor.change_usb_audio(self.usb.mode(), *self.usb.limits()))
+        self.usb_old = label(tr("This pedal's firmware does not have these settings. Update it on Firmware → Update pedal."))
+        self.usb_old.setStyleSheet(f"color:{C['warn']}")
+        self.usb_old.hide()
+        self.usb.body.insertWidget(0, self.usb_old)
+        v.addWidget(self.usb)
 
         card = Card(tr("Playing"))
         self._slider(card, "input_db", tr("Input level"), "dB", tr("For the loudness of your pickups"))
         self._choice(card, "stomp", tr("Footswitches"), ((0, tr("Change presets")), (1, tr("Switch effects"))))
-        v.addWidget(card)
+        self._menu_card(v, card)
 
         card = Card(tr("Tempo"))
         self._choice(card, "global_tempo", tr("Tempo comes from"), ((0, tr("The preset")), (1, tr("One tempo for all"))))
@@ -111,29 +119,43 @@ class PedalPage(QWidget):
         self._toggle(card, "tap_pre", tr("Tap tempo sets effects before the amp"))
         self._toggle(card, "tap_mod", tr("Tap tempo sets modulation"))
         self._toggle(card, "tap_delay", tr("Tap tempo sets delay"))
-        v.addWidget(card)
+        self._menu_card(v, card)
 
         card = Card(tr("Output limiter"))
         self._toggle(card, "limiter", tr("Limiter"), tr("Keeps sudden peaks away from the outputs"))
         self._slider(card, "limiter_threshold", tr("Threshold"), "dB")
         self._slider(card, "limiter_ceiling", tr("Ceiling"), "dB")
         self._slider(card, "limiter_release", tr("Release"), "dB/s")
-        v.addWidget(card)
+        self._menu_card(v, card)
 
         card = Card(tr("Editing on the pedal"))
-        self._toggle(card, "quick_remove", tr("Hold to remove an effect"), tr("Instead of choosing Remove in the menu"))
         self._toggle(card, "no_unsaved_warning", tr("No warning about unsaved changes"))
-        v.addWidget(card)
+        self._menu_card(v, card)
         v.addWidget(label(tr("Outputs, the phones/jacks switch and the global EQ are on the Effects page, behind the output button."), role="small"))
+        card = Card(tr("Pedal memory"))
+        card.body.addWidget(label(tr("Save a copy of the pedal's memory to a file, for example to send with a bug report. It only reads: nothing on "
+                                     "the pedal changes."), role="small"))
+        self.memory = MemoryPage(editor)
+        card.body.addWidget(self.memory)
+        v.addWidget(card)
         v.addStretch(1)
         outer.addWidget(scrolled(inner), 1)
         self.sender = QTimer(self)                       # a slider sends while it moves, but not every single step
         self.sender.setSingleShot(True)
         self.sender.setInterval(60)
         self.sender.timeout.connect(self._flush)
-        self._failed("")
+        editor.pedalState.connect(self._pedal_state)
+        editor.worker.settingsLoaded.connect(self._loaded)
+        editor.worker.failed.connect(self._refused)
+        editor.dumpProgress.connect(self._enable)
+        editor.dumpFinished.connect(self._enable)
+        self._pedal_state(False, "")
 
     # ---- rows
+    def _menu_card(self, layout, card):
+        self.menu.append(card)
+        layout.addWidget(card)
+
     def _add(self, card, name, widget):
         assert name in SETTINGS
         self.rows[name] = widget
@@ -168,17 +190,55 @@ class PedalPage(QWidget):
             self.sender.start()
 
     def _flush(self):
-        values, self.waiting = self.waiting, {}
-        self.link.set(**values)
+        if self.waiting and not self.asked:
+            values, self.waiting = self.waiting, {}
+            self.asked = True
+            self.editor.change_settings(values)
 
-    def _loaded(self, values, can_change):
-        self.values, self.can_change = values, can_change
+    def _pedal_state(self, connected, why):
+        """The Editor found the pedal, or lost it."""
+        self.connected, self.asked = connected, False
+        self.waiting = {}
+        if not connected:
+            self.values = {}
+        self.usb.forget()
+        self.memory.set_connected(connected)
+        self.dot.set_color(C["ok" if connected else "muted"])
+        self.state.setText(tr("Connected") if connected else why or tr("Looking for the pedal…"))
+        self.old.setVisible(connected and self.editor.protocol < SETTINGS_PROTOCOL)
+        self.usb_old.setVisible(connected and self.editor.protocol < USB_AUDIO_PROTOCOL)
+        if connected and self.isVisible():
+            self.usb.show_values(self.editor.usb_mode(), self.editor.saved_limits())
+            self.asked = True
+            self.editor.change_settings({})
+        self._enable()
+
+    def _enable(self, *_):
+        """Each part needs a firmware that has it; while the memory is read, everything else waits."""
+        free = self.connected and not self.editor.dumping
+        for card in self.menu:
+            card.setEnabled(free and bool(self.values) and self.editor.protocol >= SETTINGS_PROTOCOL)
+        for w in (self.usb.picker, self.usb.advanced):
+            w.setEnabled(free and self.editor.protocol >= USB_AUDIO_PROTOCOL)
+
+    def _refused(self, text):
+        if self.connected and self.isVisible() and not self.editor.dumping:
+            self.state.setText(text)
+
+    def _loaded(self, values, refused):
+        self.asked = False
+        if self.connected:
+            self.state.setText(refused or tr("Connected"))
+        if values is not None:
+            self._show(values)
+        self._enable()
+        if self.waiting and not self.sender.isActive():
+            self.sender.start()
+
+    def _show(self, values):
+        self.values = values
         if self.studio.computer is not None:
             self.studio.computer.set_recording(values)
-        self.dot.set_color(C["ok"])
-        self.state.setText(tr("Connected"))
-        self.old.setVisible(not can_change)
-        self.inner.setEnabled(can_change)
         shown = {**values, **self.waiting}                 # what is on its way must not jump back
         sides = shown.get("usb_left"), shown.get("usb_right")
         for id_, b in self.recording.items():
@@ -199,22 +259,24 @@ class PedalPage(QWidget):
         if "global_bpm" in shown:
             self.rows["global_bpm"].setEnabled(bool(shown.get("global_tempo")))
 
-    def _failed(self, text):
-        self.dot.set_color(C["muted"])
-        self.state.setText(text or tr("Looking for the pedal…"))
-        self.inner.setEnabled(False)
-
     def _update(self):
         from .main import UPDATE_PAGE
         self.studio.window.show_page(UPDATE_PAGE)
 
     def showEvent(self, e):
-        self.link.open()
         super().showEvent(e)
+        if not e.spontaneous():                          # spontaneous: only the window was minimized or came back
+            self.editor.want_connection(PEDAL_SETTINGS, True)
+            self._pedal_state(self.editor.connected_ok, self.editor.UPDATING if self.editor.blocked else "")
 
     def hideEvent(self, e):
-        if self.waiting:
-            self.sender.stop()
-            self._flush()
-        self.link.close()
         super().hideEvent(e)
+        if e.spontaneous():
+            return
+        self.memory.cancel()
+        self.sender.stop()
+        self.usb.flush()
+        if self.waiting and self.connected:              # what was changed last still reaches the pedal, before the Editor lets it go
+            self.asked = False
+            self._flush()
+        self.editor.want_connection(PEDAL_SETTINGS, False)

@@ -226,19 +226,33 @@ def test_streak():
 
 
 # ---- the pedal's settings
-def pedal_page(studio, protocol):
+@pytest.fixture
+def pedal_page(studio):
+    from gp100mods.app.editor_page import EditorPage
     from gp100mods.app.pedal_page import PedalPage
-    fake = FakeOg()
-    fake.protocol = protocol
-    page = PedalPage(studio, fake.connector)
-    page.show()
-    wait(lambda: page.values)
-    return page, fake
+    from gp100mods.app.widgets import app_settings
+    app_settings().setValue("editor/usb_mode_asked", True)
+    open_ = []
+
+    def make(protocol, limits=(76, 65, True)):
+        fake = FakeOg()
+        fake.protocol, fake.saved_limits = protocol, limits
+        editor = EditorPage(connector=fake.connector)
+        page = PedalPage(studio, editor)
+        open_.append((page, editor))
+        page.show()
+        wait(lambda: page.connected and not page.asked)
+        return page, fake
+    yield make
+    for page, editor in open_:
+        page.hide()
+        editor.cat.cpu_budget, editor.cat.cpu_budget_usb = editor.default_limits
+        editor.shutdown()
 
 
-def test_recording_is_switched_to_dry_from_the_app(studio):
-    page, fake = pedal_page(studio, 13)
-    assert page.inner.isEnabled() and page.old.isHidden() and page.recording["effects"].isChecked()
+def test_recording_is_switched_to_dry_from_the_app(pedal_page):
+    page, fake = pedal_page(13)
+    assert all(card.isEnabled() for card in page.menu) and page.old.isHidden() and page.recording["effects"].isChecked()
     page.recording["dry"].click()
     wait(lambda: page.values.get("usb_left") == 0 and page.values.get("usb_right") == 0)
     page.recording["practice"].click()
@@ -246,13 +260,69 @@ def test_recording_is_switched_to_dry_from_the_app(studio):
     page.rows["input_db"].slider.setValue(-7)
     page.rows["limiter"].toggle.click()
     page.hide()                                                    # what was changed last still reaches the pedal
-    assert fake.settings["input_db"] == -7 and fake.settings["limiter"] == 1 and page.link.thread is None
+    wait(lambda: not page.editor.connected_ok)                     # and then the port is free
+    assert fake.settings["input_db"] == -7 and fake.settings["limiter"] == 1
 
 
-def test_older_firmware_is_shown_but_not_changed(studio):
-    page, fake = pedal_page(studio, 12)
-    assert not page.inner.isEnabled() and not page.old.isHidden() and "limiter" not in page.values
+def test_older_firmware_is_shown_but_not_changed(pedal_page):
+    """Only the Global menu: its USB audio choice and the memory copy came with earlier firmware than that."""
+    page, fake = pedal_page(12)
+    assert not any(card.isEnabled() for card in page.menu) and not page.old.isHidden() and "limiter" not in page.values
+    assert page.usb.picker.isEnabled() and page.usb_old.isHidden() and page.memory.save_btn.isEnabled()
+
+
+def test_firmware_without_usb_audio_settings(pedal_page):
+    page, fake = pedal_page(5, None)
+    assert not page.usb.picker.isEnabled() and not page.usb.advanced.isEnabled() and not page.usb_old.isHidden()
+    assert page.memory.save_btn.isEnabled()                        # the memory copy works with any connected pedal
+
+
+def test_usb_audio_and_limits_are_changed_at_once(pedal_page):
+    page, fake = pedal_page(13, (61, 30, False))
+    assert page.usb.mode() == "auto" and page.usb.limits() == (61, 30) and page.usb.advanced.isHidden()
+    page.usb.picker.buttons["fullpower"].click()
+    wait(lambda: fake.saved_limits == (61, 30, True))
+    page.usb.more.click()
+    assert not page.usb.advanced.isHidden()
+    page.usb.normal.reset.click()
+    page.usb.usb.slider.setValue(40)
+    wait(lambda: fake.saved_limits == (76, 30, True))
+    page.usb.usb.slider.setValue(50)
+    page.hide()                                                    # before the slider has rested
+    wait(lambda: not page.editor.connected_ok)
+    assert fake.saved_limits == (76, 38, True)
+
+
+def test_opening_the_page_changes_nothing_on_the_pedal(pedal_page):
+    from gp100mods.editor.protocol import SET_DSP_LIMIT, SET_SETTING
+    page, fake = pedal_page(13, (61, 30, False))
     page.hide()
+    wait(lambda: not page.editor.connected_ok)
+    assert not [a for a, _, _ in fake.calls if a in (SET_DSP_LIMIT, SET_SETTING)]
+
+
+def test_a_minimized_window_keeps_the_page_connected(pedal_page):
+    from PySide6.QtGui import QHideEvent
+    from PySide6.QtWidgets import QApplication
+    from gp100mods.app.pedal_page import PEDAL_SETTINGS
+
+    class FromTheSystem(QHideEvent):
+        def spontaneous(self):
+            return True
+    page, fake = pedal_page(13)
+    page.hideEvent(FromTheSystem())
+    QApplication.processEvents()
+    assert page.editor.connected_ok and PEDAL_SETTINGS in page.editor._wanted_by
+
+
+def test_the_page_follows_a_lost_and_found_pedal(pedal_page):
+    page, fake = pedal_page(13)
+    page.editor._disconnect.emit()
+    wait(lambda: not page.connected)
+    assert not page.usb.picker.isEnabled() and not any(c.isEnabled() for c in page.menu) and not page.memory.save_btn.isEnabled()
+    fake.settings["input_db"] = -5                                  # changed on the pedal meanwhile
+    wait(lambda: page.connected and page.values.get("input_db") == -5)
+    assert page.rows["input_db"].slider.value() == -5 and page.usb.picker.isEnabled()
 
 
 # ---- tabs

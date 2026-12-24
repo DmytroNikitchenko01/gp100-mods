@@ -2,6 +2,7 @@
 
 #include "effect_catalog.h"
 #include "audio/dsp/audio_pcm.h"
+#include "audio/effects/builder/fx_slots.h"
 #include "gp100_effect_profile.h"
 
 #include <string.h>
@@ -98,6 +99,43 @@ _Static_assert(sizeof(gp100_c_wah2_t) <= sizeof(gp100_pitch_shifter_t),
                "C-Wah2 must fit in the space the other Pre FX take");
 _Static_assert(sizeof(gp100_rotary_t) <= sizeof(gp100_flanger_t),
                "Rotary must fit in the space the other modulations take");
+/* Effect builder state (the user slots) is bigger than the modulation union, so it lives in a pool state
+ * of gp100_effect_processor_state_size_for(): [builder][delay memory]. */
+#define FXB_MEMORY_OFFSET ((sizeof(gp100_fx_builder_t) + 31u) & ~(size_t)31u)
+
+static gp100_fx_builder_t *fx_builder_state(gp100_effect_processor_t *processor)
+{
+    return (gp100_fx_builder_t *)(void *)processor->modulation;
+}
+
+static bool is_builder_algorithm(size_t algorithm_index)
+{
+    return gp100_fx_slot_for_algorithm(algorithm_index, NULL);
+}
+
+/* A recipe that is empty, too new or damaged is not an error: the effect passes the audio through. */
+static bool reset_fx_builder(gp100_effect_processor_t *processor, size_t algorithm_index, const float *parameter)
+{
+    gp100_fx_builder_t *builder = fx_builder_state(processor);
+    unsigned slot;
+
+    if (gp100_fx_slot_for_algorithm(algorithm_index, &slot)) {
+        size_t length = 0u;
+        const uint8_t *blob = gp100_fx_slot_blob(slot, &length);
+        const gp100_fx_slot_info_t *info = gp100_fx_slot_info(slot);
+
+        memset(builder, 0, sizeof(*builder));
+        builder->generation = gp100_fx_slots_generation();
+        if (blob != NULL && info->state == GP100_FX_SLOT_OK) {
+            const uint32_t generation = builder->generation;
+            (void)gp100_fx_builder_reset_blob(builder, blob, length, parameter,
+                                              (uint8_t *)(void *)builder + FXB_MEMORY_OFFSET, info->memory);
+            builder->generation = generation;
+        }
+        return true;
+    }
+    return false;
+}
 
 /* Rotary: parameter[0] Speed (Slow/Fast), then Mix, Balance, Distance, Spread, H-Slow, H-Fast, D-Slow, D-Fast,
  * Accel, all 0..99. Floats are used as they are so an expression pedal moves them smoothly. */
@@ -1384,7 +1422,8 @@ static bool reset_modulation(gp100_effect_processor_t *processor,
         return true;
     }
     default:
-        return false;
+        return is_builder_algorithm(slot->algorithm_index) &&
+               reset_fx_builder(processor, slot->algorithm_index, parameter);
     }
 }
 
@@ -1465,7 +1504,10 @@ static bool process_modulation(gp100_effect_processor_t *processor,
         return true;
     }
     default:
-        return false;
+        if (!is_builder_algorithm(slot->algorithm_index)) return false;
+        if (!fx_builder_state(processor)->configured) return true;   /* empty / refused slot: audio untouched */
+        if (period != 0u) gp100_fx_builder_set_tempo(fx_builder_state(processor), 60000.0f / (float)period);
+        return gp100_fx_builder_process(fx_builder_state(processor), parameter, samples, frame_count, enabled);
     }
 }
 
@@ -1500,6 +1542,14 @@ size_t gp100_effect_processor_state_size_for(gp100_effect_family_t family, size_
     if (family == GP100_EFFECT_PRE_FX && algorithm_index == GP100_PRE_FX_NAM &&
         sizeof(gp100_nam_t) > family_size) {
         return sizeof(gp100_nam_t);
+    }
+    if (family == GP100_EFFECT_MODULATION) {
+        unsigned slot;
+        size_t need = 0u;
+        if (gp100_fx_slot_for_algorithm(algorithm_index, &slot)) {
+            need = FXB_MEMORY_OFFSET + gp100_fx_slot_info(slot)->memory;
+        }
+        if (need > family_size) return need;
     }
     return family_size;
 }
@@ -1848,6 +1898,10 @@ static gp100_effect_processor_result_t process_slot(
     } else if (GP100_PROFILE_MODULATION && family == GP100_EFFECT_MODULATION) {
         reset_required = preset_recalled || !processor->modulation_loaded ||
             processor->modulation_algorithm != slot->algorithm_index;
+        if (!reset_required && gp100_fx_slot_for_algorithm(slot->algorithm_index, NULL)) {
+            /* the recipe in the slot was replaced: rebuild */
+            reset_required = fx_builder_state(processor)->generation != gp100_fx_slots_generation();
+        }
         if (reset_required && !reset_modulation(processor, slot, parameter)) {
             processor->modulation_loaded = false;
             ++processor->processing_errors;

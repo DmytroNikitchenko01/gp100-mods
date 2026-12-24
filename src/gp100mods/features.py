@@ -22,6 +22,9 @@ LEFT_HOLD_TAP_TEMPO = 1 << 3                    # holding the left footswitch in
 PATCH_BPM_DEFAULT = 1 << 4                      # a new install starts with Global BPM off; without it Global BPM starts on (application.c)
 
 
+CLASSIC_NAMES = 1 << 5                   # effects have the names they had until 0.5.5 (pedal and Editor)
+
+
 def build_block(flags: int, theme: bytes = b"\xff" * (BLOCK_BYTES - THEME_OFFSET)) -> bytes:
     if len(theme) != BLOCK_BYTES - THEME_OFFSET:
         raise ValueError("a screen theme has 48 bytes")
@@ -79,3 +82,8 @@ def supports_global_bpm_default(section0: bytes) -> bool:
 def supports_screen_theme(section0: bytes) -> bool:
     """True if this OpenGP100 build takes a screen theme from the update file (ui/ui_palette.c carries this marker string)."""
     return b"GP100-SCREEN-THEME-1" in section0[:REL]
+
+
+def supports_classic_names(section0: bytes) -> bool:
+    """True if this OpenGP100 build can show the old effect names (app/feature_flags.c carries this marker string)."""
+    return b"GP100-CLASSIC-NAMES-1" in section0[:REL]

@@ -280,8 +280,11 @@ gp100_drum_event_result_t gp100_drum_handle_event(
         gp100_settings_get_i16(settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &from_patch) &&
         (from_patch == 1 || drum_global_tempo(settings))) {
         const uint16_t previous = gp100_preset_tempo_bpm(preset);
-        const uint16_t adjusted = clamp_step(previous, 40u, 250u,
-                                             decoded.action == GP100_BUTTON_PRESS);
+        uint16_t adjusted = previous;
+        unsigned steps = decoded.amount > 1u ? decoded.amount : 1u;
+        do {
+            adjusted = clamp_step(adjusted, 40u, 250u, decoded.action == GP100_BUTTON_PRESS);
+        } while (--steps != 0u);
         if (adjusted == previous) {
             return GP100_DRUM_EVENT_UNHANDLED;
         }
@@ -292,12 +295,19 @@ gp100_drum_event_result_t gp100_drum_handle_event(
         return GP100_DRUM_EVENT_PRESET_CHANGED;
     }
     if (decoded.kind == GP100_UI_CONTROL_ENCODER) {
-        if (decoded.control > GP100_ENCODER_PARA ||
-            !gp100_drum_adjust_setting(
-                settings, (gp100_drum_control_t)decoded.control,
-                decoded.action == GP100_BUTTON_PRESS)) {
+        if (decoded.control > GP100_ENCODER_PARA) {
             return GP100_DRUM_EVENT_INVALID;
         }
+        /* Tempo speeds up with a fast turn, like on Play. */
+        unsigned steps = decoded.control == (uint8_t)GP100_DRUM_CONTROL_TEMPO && decoded.amount > 1u
+                             ? decoded.amount : 1u;
+        do {
+            if (!gp100_drum_adjust_setting(
+                    settings, (gp100_drum_control_t)decoded.control,
+                    decoded.action == GP100_BUTTON_PRESS)) {
+                return GP100_DRUM_EVENT_INVALID;
+            }
+        } while (--steps != 0u);
         return GP100_DRUM_EVENT_SETTINGS_CHANGED;
     }
     if (decoded.kind != GP100_UI_CONTROL_BUTTON ||

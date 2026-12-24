@@ -19,7 +19,6 @@ static const char *const menu_names[GP100_GLOBAL_MENU_ITEMS] = {
     "Footswitch Mode",
     "Global EQ",
     "Output Limiter",
-    "Language",
     "Presets",
     "Factory Reset",
     "Editing",
@@ -99,8 +98,10 @@ unsigned gp100_global_controller_factory_page(
         if (controller->menu_item == GP100_GLOBAL_ABOUT) {
             return 9u;
         }
+        /* The stock pages had Language between the limiter and Presets. */
         return (unsigned)controller->menu_item +
-               (controller->menu_item < GP100_GLOBAL_OUTPUT_LIMITER ? 1u : 0u) -
+               (controller->menu_item < GP100_GLOBAL_OUTPUT_LIMITER ? 1u : 0u) +
+               (controller->menu_item > GP100_GLOBAL_OUTPUT_LIMITER ? 1u : 0u) -
                (controller->menu_item > GP100_GLOBAL_PRESETS ? 1u : 0u);
     case GP100_GLOBAL_VIEW_EXPRESSION:
         if ((unsigned)controller->expression_item >=
@@ -108,8 +109,6 @@ unsigned gp100_global_controller_factory_page(
             return 0u;
         }
         return (unsigned)controller->expression_item + 12u;
-    case GP100_GLOBAL_VIEW_LANGUAGE:
-        return 14u;
     case GP100_GLOBAL_VIEW_FACTORY_RESET:
         return 15u;
     case GP100_GLOBAL_VIEW_EXPRESSION_CALIBRATION:
@@ -129,9 +128,10 @@ void gp100_global_controller_open_guide(
     if (controller == NULL) {
         return;
     }
+    const gp100_global_menu_item_t remembered = controller->menu_item;
     gp100_global_controller_init(controller);
     controller->view = GP100_GLOBAL_VIEW_GUIDE;
-    controller->menu_item = GP100_GLOBAL_GUIDE;
+    controller->menu_item = remembered;   /* help from another screen does not move the menu */
     controller->guide_page = gp100_guide_page_for_mode(context, picker_open);
     controller->guide_return = context;
 }
@@ -148,12 +148,8 @@ gp100_global_navigation_result_t gp100_global_controller_move(
         if (item >= GP100_GLOBAL_MENU_ITEMS) {
             return GP100_GLOBAL_NAVIGATION_INVALID;
         }
-        if ((forward && item + 1u >= GP100_GLOBAL_MENU_ITEMS) ||
-            (!forward && item == 0u)) {
-            return GP100_GLOBAL_NAVIGATION_UNCHANGED;
-        }
         controller->menu_item = (gp100_global_menu_item_t)(
-            forward ? item + 1u : item - 1u);
+            (item + (forward ? 1u : GP100_GLOBAL_MENU_ITEMS - 1u)) % GP100_GLOBAL_MENU_ITEMS);
         controller->page_index = 0u;
         return GP100_GLOBAL_NAVIGATION_UPDATED;
     }
@@ -205,10 +201,6 @@ gp100_global_navigation_result_t gp100_global_controller_activate(
             return GP100_GLOBAL_NAVIGATION_UPDATED;
         case GP100_GLOBAL_EQ:
             controller->page_index = (controller->page_index + 1u) % 5u;
-            return GP100_GLOBAL_NAVIGATION_UPDATED;
-        case GP100_GLOBAL_LANGUAGE:
-            controller->view = GP100_GLOBAL_VIEW_LANGUAGE;
-            memset(&controller->language, 0, sizeof(controller->language));
             return GP100_GLOBAL_NAVIGATION_UPDATED;
         case GP100_GLOBAL_PRESETS:
             controller->view = GP100_GLOBAL_VIEW_PRESET_REORDER;
@@ -264,10 +256,6 @@ gp100_global_navigation_result_t gp100_global_controller_exit(
         controller->menu_item = GP100_GLOBAL_EXPRESSION_SETTING;
         controller->page_index = 0u;
         return GP100_GLOBAL_NAVIGATION_UPDATED;
-    case GP100_GLOBAL_VIEW_LANGUAGE:
-        controller->view = GP100_GLOBAL_VIEW_MENU;
-        controller->menu_item = GP100_GLOBAL_LANGUAGE;
-        return GP100_GLOBAL_NAVIGATION_UPDATED;
     case GP100_GLOBAL_VIEW_PRESET_REORDER:
         if (controller->reorder.moving) {
             controller->reorder.cursor = controller->reorder.from;
@@ -287,7 +275,9 @@ gp100_global_navigation_result_t gp100_global_controller_exit(
         return GP100_GLOBAL_NAVIGATION_UPDATED;
     case GP100_GLOBAL_VIEW_GUIDE:
         controller->view = GP100_GLOBAL_VIEW_MENU;
-        controller->menu_item = GP100_GLOBAL_GUIDE;
+        if (controller->guide_return == (gp100_ui_mode_t)0) {
+            controller->menu_item = GP100_GLOBAL_GUIDE;
+        }
         controller->page_index = 0u;
         controller->guide_return_pending = controller->guide_return != (gp100_ui_mode_t)0;
         return GP100_GLOBAL_NAVIGATION_UPDATED;
@@ -440,14 +430,12 @@ bool gp100_global_adjust_panel_setting(
             settings, GP100_SETTINGS_FOOTSWITCH_MODE, increase);
         break;
     case GP100_GLOBAL_EDITING:
-        if (page_index != 0u || (control != 1u && control != 2u)) {
+        if (page_index != 0u || control != 1u) {
             return false;
         }
-        /* Quick 2: Hold EDIT removes. Quick 3: unsaved-changes warning (stored inverted so
-         * that 0, the value of every existing record, means the warning is on). */
-        adjusted = control == 1u
-            ? set_boolean_setting(settings, GP100_SETTINGS_QUICK_REMOVE, increase)
-            : set_boolean_setting(settings, GP100_SETTINGS_UNSAVED_WARNING_OFF, !increase);
+        /* Quick 2: unsaved-changes warning (stored inverted so that 0, the value of every
+         * existing record, means the warning is on). */
+        adjusted = set_boolean_setting(settings, GP100_SETTINGS_UNSAVED_WARNING_OFF, !increase);
         break;
     default:
         return false;
@@ -532,62 +520,6 @@ static gp100_global_event_result_t navigation_event_result(
     default:
         return GP100_GLOBAL_EVENT_INVALID;
     }
-}
-
-static bool initialize_language_controller(
-    gp100_global_controller_t *controller,
-    const gp100_settings_record_t *settings)
-{
-    gp100_language_catalog_t catalog;
-    int16_t current;
-
-    if (controller->language.catalog.count != 0u) return true;
-    if (!gp100_settings_get_i16(
-            settings, GP100_SETTINGS_LANGUAGE_INDEX, &current) ||
-        current < 0 || current > UINT8_MAX) {
-        current = 0;
-    }
-    gp100_language_catalog_from_mask(0u, &catalog);
-    return gp100_language_screen_init(
-        &controller->language, &catalog, (uint8_t)current);
-}
-
-static gp100_global_event_result_t handle_language_event(
-    gp100_global_controller_t *controller,
-    gp100_settings_record_t *settings,
-    const gp100_ui_control_event_t *decoded,
-    gp100_ui_mode_t *next_mode)
-{
-    int step;
-
-    if (!initialize_language_controller(controller, settings)) {
-        return GP100_GLOBAL_EVENT_INVALID;
-    }
-    if (decoded->kind == GP100_UI_CONTROL_ENCODER &&
-        decoded->control == GP100_ENCODER_PARA &&
-        !controller->language.committed) {
-        step = decoded->amount == 0u ? 1 : (int)decoded->amount;
-        if (decoded->action != GP100_BUTTON_PRESS) step = -step;
-        return gp100_language_screen_move(
-                   &controller->language, step)
-            ? GP100_GLOBAL_EVENT_NAVIGATED
-            : GP100_GLOBAL_EVENT_INVALID;
-    }
-    if (decoded->kind != GP100_UI_CONTROL_BUTTON ||
-        decoded->action != GP100_BUTTON_RELEASE ||
-        (decoded->control != GP100_BUTTON_PARA &&
-         decoded->control != GP100_BUTTON_EXIT)) {
-        return GP100_GLOBAL_EVENT_UNHANDLED;
-    }
-    if (decoded->control == GP100_BUTTON_PARA &&
-        !controller->language.committed) {
-        return gp100_language_screen_commit(
-                   &controller->language, settings, NULL)
-            ? GP100_GLOBAL_EVENT_SETTINGS_CHANGED
-            : GP100_GLOBAL_EVENT_INVALID;
-    }
-    return navigation_event_result(
-        gp100_global_controller_exit(controller), next_mode);
 }
 
 static gp100_global_event_result_t handle_factory_reset_event(
@@ -792,6 +724,23 @@ gp100_global_event_result_t gp100_global_controller_handle_event(
         !gp100_decode_ui_control_event(event, &decoded)) {
         return GP100_GLOBAL_EVENT_INVALID;
     }
+    /* GLOBAL closes the menu. Only a press that started here counts: the release that opened the menu (or ends the
+     * hold that opened the guide) must not close it again. */
+    if (decoded.kind == GP100_UI_CONTROL_BUTTON && decoded.control == GP100_BUTTON_GLOBAL &&
+        !(controller->view == GP100_GLOBAL_VIEW_FACTORY_RESET &&
+          (controller->factory_reset.phase == GP100_FACTORY_RESET_REQUESTED ||
+           controller->factory_reset.phase == GP100_FACTORY_RESET_PROGRESS))) {
+        if (decoded.action == GP100_BUTTON_PRESS || decoded.action == GP100_BUTTON_DOUBLE_PRESS) {
+            controller->global_pressed = true;
+        } else if (decoded.action == GP100_BUTTON_RELEASE && controller->global_pressed) {
+            controller->global_pressed = false;
+            controller->guide_return_pending = controller->view == GP100_GLOBAL_VIEW_GUIDE &&
+                                               controller->guide_return != (gp100_ui_mode_t)0;
+            *next_mode = GP100_UI_MODE_PLAY;
+            return GP100_GLOBAL_EVENT_MODE_CHANGED;
+        }
+        return GP100_GLOBAL_EVENT_UNHANDLED;
+    }
     if (controller->view == GP100_GLOBAL_VIEW_PRESET_REORDER) {
         return handle_preset_reorder_event(controller, &decoded);
     }
@@ -814,11 +763,6 @@ gp100_global_event_result_t gp100_global_controller_handle_event(
             *next_mode = GP100_UI_MODE_PLAY;
             return GP100_GLOBAL_EVENT_MODE_CHANGED;
         }
-        if (decoded.control == GP100_BUTTON_GLOBAL &&
-            decoded.action == GP100_BUTTON_RELEASE) {
-            *next_mode = GP100_UI_MODE_GLOBAL;
-            return GP100_GLOBAL_EVENT_MODE_CHANGED;
-        }
         if (decoded.control == GP100_BUTTON_DRUM) {
             if (decoded.action == GP100_BUTTON_RELEASE) {
                 return GP100_GLOBAL_EVENT_DRUM_TOGGLE_REQUESTED;
@@ -838,10 +782,6 @@ gp100_global_event_result_t gp100_global_controller_handle_event(
             *next_mode = GP100_UI_MODE_SAVE;
             return GP100_GLOBAL_EVENT_MODE_CHANGED;
         }
-    }
-    if (controller->view == GP100_GLOBAL_VIEW_LANGUAGE) {
-        return handle_language_event(
-            controller, settings, &decoded, next_mode);
     }
     if (controller->view == GP100_GLOBAL_VIEW_FACTORY_RESET) {
         return handle_factory_reset_event(controller, &decoded, next_mode);
@@ -877,10 +817,16 @@ gp100_global_event_result_t gp100_global_controller_handle_event(
                 settings, controller->page_index, decoded.control,
                 decoded.action == GP100_BUTTON_PRESS);
         } else {
-            adjusted = gp100_global_adjust_panel_setting(
-                settings, controller->menu_item, controller->page_index,
-                decoded.control,
-                decoded.action == GP100_BUTTON_PRESS);
+            /* The BPM knob speeds up with a fast turn, like on Play. */
+            unsigned steps = controller->menu_item == GP100_GLOBAL_TEMPO_SOURCE &&
+                             decoded.control == GP100_ENCODER_QUICK_2 && decoded.amount > 1u
+                                 ? decoded.amount : 1u;
+            do {
+                adjusted = gp100_global_adjust_panel_setting(
+                    settings, controller->menu_item, controller->page_index,
+                    decoded.control,
+                    decoded.action == GP100_BUTTON_PRESS);
+            } while (adjusted && --steps != 0u);
         }
         return adjusted ? GP100_GLOBAL_EVENT_SETTINGS_CHANGED
                         : GP100_GLOBAL_EVENT_INVALID;
@@ -1357,9 +1303,6 @@ bool gp100_global_screen_snapshot_from_settings(
     case GP100_GLOBAL_OUTPUT_LIMITER:
         if (!fill_limiter(&next, settings)) return false;
         break;
-    case GP100_GLOBAL_LANGUAGE:
-        (void)copy_text(next.detail, sizeof(next.detail), "Enter Setting");
-        break;
     case GP100_GLOBAL_PRESETS:
         (void)copy_text(next.detail, sizeof(next.detail), "Reorder");
         break;
@@ -1367,12 +1310,8 @@ bool gp100_global_screen_snapshot_from_settings(
         (void)copy_text(next.detail, sizeof(next.detail), "Enter Setting");
         break;
     case GP100_GLOBAL_EDITING:
-        if (!read_setting(settings, GP100_SETTINGS_QUICK_REMOVE, &value) ||
-            !set_control(&next.controls[1], "Remove",
-                         value == 1 ? "Hold" : "Menu",
-                         (float)value, 0.0f, 1.0f)) return false;
         if (!read_setting(settings, GP100_SETTINGS_UNSAVED_WARNING_OFF, &value) ||
-            !set_control(&next.controls[2], "Unsaved",
+            !set_control(&next.controls[1], "Unsaved",
                          value == 1 ? "NO WARN" : "WARN",
                          value == 1 ? 0.0f : 1.0f, 0.0f, 1.0f)) return false;
         break;

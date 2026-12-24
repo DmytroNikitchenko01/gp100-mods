@@ -1,0 +1,119 @@
+{
+ "format": 1,
+ "name": "Long Echo",
+ "short": "LngEch",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Time",
+   "unit": "ms",
+   "min": 100.0,
+   "max": 1400.0,
+   "default": 700.0
+  },
+  {
+   "name": "Feedbk",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 40.0
+  },
+  {
+   "name": "Damp",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 40.0
+  },
+  {
+   "name": "Mix",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 40.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "delay",
+   "in": [
+    0,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "time": 700,
+    "feedback": 0.4,
+    "mod": 0,
+    "level": 1,
+    "damp": 0.4,
+    "sync": 0
+   },
+   "ui": {
+    "x": 20,
+    "y": 90
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "gain_a": 1,
+    "gain_b": 1
+   },
+   "ui": {
+    "x": 270,
+    "y": 120
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "time",
+   "curve": "direct"
+  },
+  {
+   "control": 1,
+   "block": 0,
+   "param": "feedback",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 0.9
+  },
+  {
+   "control": 2,
+   "block": 0,
+   "param": "damp",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.0
+  },
+  {
+   "control": 3,
+   "block": 1,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.5
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   520.0,
+   120.0
+  ]
+ }
+}

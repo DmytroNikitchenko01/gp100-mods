@@ -307,7 +307,8 @@ float gp100_knob_turn(float value, float minimum, float maximum, float step, boo
 float gp100_edit_turn_parameter(const gp100_parameter_rule_t *rule, float value, bool increase)
 {
     return gp100_knob_turn(value, rule->minimum, rule->maximum,
-                           rule->minimum > 0.0f && rule->minimum < 1.0f ? 0.1f : 1.0f, increase);
+                           rule->step > 0.0f ? rule->step : rule->minimum > 0.0f && rule->minimum < 1.0f ? 0.1f : 1.0f,
+                           increase);
 }
 
 gp100_edit_result_t gp100_edit_controller_adjust(
@@ -395,7 +396,7 @@ gp100_edit_result_t gp100_edit_controller_adjust(
         case GP100_EDIT_SLOT_PARAMETER: {
             float value = slot->raw_value;
             const gp100_parameter_rule_t rule = {
-                0u, slot->minimum, slot->maximum, 0.0f
+                0u, slot->minimum, slot->maximum, 0.0f, slot->step
             };
 
             value = gp100_edit_turn_parameter(&rule, value, increase);
@@ -591,6 +592,7 @@ bool gp100_edit_screen_fill_parameter(
     slot->raw_value = stored[storage_slot];
     slot->minimum = rule.minimum;
     slot->maximum = rule.maximum;
+    slot->step = rule.step;
     slot->parameter_index = parameter_index;
     slot->present = true;
     return true;
@@ -1065,7 +1067,7 @@ static bool render_chain(gp100_display_canvas_t *canvas,
     }
     if (window != 0u) {
         (void)gp100_display_fill_triangle(
-            canvas, 1, 28, 8, 24, 8, 32, theme->foreground_rgb565);
+            canvas, 1, 32, 8, 28, 8, 36, theme->foreground_rgb565);
     }
     const size_t reachable = snapshot->native_chain
         ? snapshot->occupied_count + (snapshot->manage_signal_chain ? 1u : 0u)
@@ -1073,7 +1075,7 @@ static bool render_chain(gp100_display_canvas_t *canvas,
     if (first + GP100_EDIT_VISIBLE_EFFECTS < capacity &&
         first + GP100_EDIT_VISIBLE_EFFECTS < reachable) {
         (void)gp100_display_fill_triangle(
-            canvas, 159, 28, 152, 24, 152, 32, theme->foreground_rgb565);
+            canvas, 159, 32, 152, 28, 152, 36, theme->foreground_rgb565);
     }
     return true;
 }
@@ -1123,24 +1125,20 @@ static bool render_parameter_panel(
             accent_color(snapshot, theme));
     }
     if (snapshot->menu_items != NULL) {
+        /* Four entries do not fit above the hint line as a list: two columns, read down then right. */
+        const bool columns = snapshot->menu_count > 3u;
         for (size_t item = 0; item < snapshot->menu_count; ++item) {
-            const bool compact = snapshot->menu_count > 3u;      /* four entries: 8 px rows */
-            const int32_t spacing = compact ? 8 : 10;
-            const int32_t y = (compact ? 88 : 89) + (int32_t)item * spacing;
+            const int32_t x = columns && item >= 2u ? 84 : columns ? 1 : 3;
+            const int32_t y = columns ? 92 + (int32_t)(item % 2u) * 13 : 89 + (int32_t)item * 10;
             const bool selected = item == snapshot->menu_selected;
             const uint16_t color = selected ? theme->selected_rgb565
                                             : theme->foreground_rgb565;
             if (selected) {
-                (void)gp100_display_fill_rect(
-                    canvas, 3, compact ? y : y - 1, 154u, compact ? 8u : 9u, theme->value_rgb565);
-                if (!draw_text(canvas, theme->small_font, 6, y, ">",
-                               GP100_TEXT_ALIGN_LEFT, color, theme->value_rgb565)) {
-                    return false;
-                }
+                (void)gp100_display_fill_rect(canvas, x, y - 1, columns ? (item >= 2u ? 75u : 81u) : 154u, 10u, theme->value_rgb565);
             }
-            if (!draw_text(canvas, theme->small_font, 18, y,
+            if (!draw_text(canvas, theme->small_font, x + (columns ? 2 : 15), y,
                            snapshot->menu_items[item], GP100_TEXT_ALIGN_LEFT,
-                           color, theme->panel_rgb565)) {
+                           color, selected ? theme->value_rgb565 : theme->panel_rgb565)) {
                 return false;
             }
         }
@@ -1249,8 +1247,10 @@ bool gp100_edit_screen_render(
     if (canvas == NULL || snapshot == NULL || theme == NULL ||
         canvas->width < GP100_UI_LOGICAL_WIDTH ||
         canvas->height < GP100_UI_LOGICAL_HEIGHT ||
-        snapshot->chain_capacity > GP100_PATCH_MAX_BLOCKS ||
-        snapshot->selected_position >= (snapshot->native_chain ? snapshot->chain_capacity : GP100_EDIT_CHAIN_SIZE) ||
+        (!snapshot->native_chain && snapshot->selected_position >= GP100_EDIT_CHAIN_SIZE) ||
+        (snapshot->native_chain &&
+         (snapshot->chain_capacity > GP100_EDIT_NATIVE_SIZE ||
+          snapshot->selected_position >= snapshot->chain_capacity)) ||
         snapshot->selected_family >= GP100_EFFECT_FAMILY_COUNT ||
         snapshot->page_count == 0u ||
         snapshot->page_index >= snapshot->page_count ||

@@ -42,6 +42,10 @@ class FakeOg:
         self.drums = {"on": False, "style": 11, "tempo": 120, "volume": 50, "from_preset": 1}
         self.captures = [None] * 10          # slot -> capture file bytes
         self._stage = None                   # (slot, length, bytearray)
+        self.fx_engine = 1                   # the recipe engine the fake firmware runs
+        self.fx_slots = [None] * 16          # slot -> recipe blob (protocol 10)
+        self._fx_stage = None
+        self.fx_usage = {}                   # slot -> positions of presets that use it
 
     def _chain(self):
         """The working copy's effects with their catalog entries."""
@@ -51,8 +55,13 @@ class FakeOg:
         return blocks
 
     def _store(self, blocks):
-        """Like the pedal: the ids stay, and from the ninth effect on the chain is packed until it is saved."""
-        model.write_chain(self.record, blocks, self.record[14] == model.CHAIN_PACKED or len(blocks) > model.FIXED_BLOCKS)
+        """Like the pedal: up to 8 effects in their fixed places, more of them packed; 7 = they do not fit."""
+        try:
+            ids = model.write_chain(self.record, blocks)
+        except ValueError:
+            return bytes([7])
+        if self.record[model.EXP_START] == model.EXP_TAG:
+            self.record[model.EXP_START + 1] = ids[self.record[model.EXP_START + 1]]
         self.modified = True
         return bytes([0])
 
@@ -60,15 +69,6 @@ class FakeOg:
     def _defaults(effect):
         defaults = {p.slot: float(p.default) for p in effect.params}
         return [defaults.get(slot, 0.0) for slot in range(15)]
-
-    @staticmethod
-    def _flash(record):
-        """What the pedal stores: a chain that has become short enough goes back to version 1 (gp100_patch_compact)."""
-        record = bytearray(record)
-        ids = model.write_chain(record, model.read_chain(record))
-        if record[model.EXP_START] == model.EXP_TAG:
-            record[model.EXP_START + 1] = ids[record[model.EXP_START + 1]]
-        return bytes(record)
 
     @property
     def max_blocks(self):
@@ -106,18 +106,92 @@ class FakeOg:
             return bytes([0])
         return bytes([1])
 
+    def _fx_slot(self, address, raw):
+        """User effect slot commands of protocol 10 (vendor_sysex_og_edit.c)."""
+        from gp100mods import fxbuilder as fx
+        def info(slot):
+            blob = self.fx_slots[slot]
+            if blob is None:
+                return bytes([0, slot, 0]) + bytes(2) + bytes([0, 0]) + bytes(13) + bytes([self.fx_engine])
+            try:
+                rec = fx.parse_blob(blob)
+                state, cost, name, ctl = 1, fx.cost_units(rec), rec["name"], len(rec["controls"])
+            except fx.RecipeError as e:
+                state, cost, name, ctl = (2 if "newer" in str(e) else 3), 1, "", 0
+            return bytes([0, slot, state]) + struct.pack("<H", len(blob)) + bytes([cost, ctl]) + name.encode().ljust(13, b"\0") + bytes([self.fx_engine])
+        if address == P.FXSLOT_LIST:
+            return bytes([1]) if len(raw) != 1 or raw[0] >= 16 else info(raw[0])
+        if address == P.FXSLOT_READ:
+            if len(raw) != 3 or raw[0] >= 16:
+                return bytes([1])
+            blob, off = self.fx_slots[raw[0]], struct.unpack("<H", raw[1:])[0]
+            head = info(raw[0])[:6]
+            return head + (blob[off:off + P.FXSLOT_PIECE] if blob else b"")
+        if address == P.FXSLOT_BEGIN:
+            if len(raw) != 3 or raw[0] >= 16 or not 16 <= struct.unpack("<H", raw[1:])[0] <= 4096:
+                return bytes([1])
+            self._fx_stage = (raw[0], struct.unpack("<H", raw[1:])[0], bytearray())
+            return bytes([0])
+        if address == P.FXSLOT_DATA:
+            if self._fx_stage is None or len(raw) < 3 or struct.unpack("<H", raw[:2])[0] > len(self._fx_stage[2]):
+                return bytes([1])
+            off = struct.unpack("<H", raw[:2])[0]
+            self._fx_stage[2][off:off + len(raw) - 2] = raw[2:]
+            return bytes([0]) if len(self._fx_stage[2]) <= self._fx_stage[1] else bytes([1])
+        if address == P.FXSLOT_COMMIT:
+            if self._fx_stage is None or raw != bytes([self._fx_stage[0]]) or len(self._fx_stage[2]) != self._fx_stage[1]:
+                return bytes([1])
+            try:
+                fx.parse_blob(bytes(self._fx_stage[2]))
+            except fx.RecipeError:
+                return bytes([4])
+            self.fx_slots[raw[0]] = bytes(self._fx_stage[2])
+            return bytes([0])
+        if address == P.FXSLOT_USAGE:
+            return bytes([1]) if len(raw) != 1 or raw[0] >= 16 else bytes([0, len(self.fx_usage.get(raw[0], []))] + self.fx_usage.get(raw[0], []))
+        if address == P.FXSLOT_DELETE:
+            if len(raw) != 1 or raw[0] >= 16:
+                return bytes([1])
+            self.fx_slots[raw[0]] = None
+            return bytes([0])
+        return bytes([1])
+
     # -- Valeton's user cab commands (vendor_sysex_cabinet.c): raw payloads, replies are raw too
     def _cab_setup(self):
         if not hasattr(self, "cab_records"):
             self.cab_records = [b"\xff" * P.CAB_RECORD for _ in range(P.CAB_SLOTS)]
             self.cab_stage, self.cab_next, self.cab_slot, self.cab_rejects = bytearray(), 0, 0, []
 
+    # -- memory dump (MEMORY_READ in app/user_data_transfer.c): like the sim, flash and SDRAM only, no TCM/OCRAM
+    def _memory_setup(self):
+        if not hasattr(self, "memory"):
+            flash = bytearray(b"\xff" * 0x800000)
+            flash[0x80000:0x80010] = bytes(range(16))                     # some data in a block
+            flash[0x6a9000:0x6a9004] = b"OGFX"                            # an effect slot
+            self.memory = {0x60000000: flash, 0x80000000: bytearray(0x2000000)}
+
+    def _memory_read(self, payload):
+        n = bytes(payload)
+        if len(n) != 8 or any(b > 15 for b in n):
+            return b"\x00"
+        address = int.from_bytes(bytes(n[i] << 4 | n[i + 1] for i in range(0, 8, 2)), "little")
+        for base, mem in self.memory.items():
+            if base <= address and address + 128 <= base + len(mem) and address % 128 == 0:
+                at = address - base
+                if address % 4096 == 0 and len(set(mem[at:at + 4096])) == 1:
+                    return b"\x05" + n + bytes([mem[at] >> 4, mem[at] & 15])
+                return b"\x01" + n + b"".join(bytes([b >> 4, b & 15]) for b in mem[at:at + 128])
+        return b"\x00"
+
     def raw_exchange(self, address, cls, payload, reply=True):
         import zlib
         self._cab_setup()
+        self._memory_setup()
         self.calls.append((address, cls, bytes(payload)))
         if any(b > 0x7F for b in payload):
             raise AssertionError("a SysEx payload byte above 0x7F")
+        if address == 0x12002106 and cls == 0x12:
+            return self._memory_read(payload)
         if address == P.SETTINGS_SNAPSHOT and cls == P.READ:
             data = bytearray(128)
             for name, (_, _, at) in P.SETTINGS.items():
@@ -173,7 +247,7 @@ class FakeOg:
             self.drums["on"] = value < 64
 
     def _output(self, address, raw):
-        """The two sets of output settings of protocol 10 (settings_record.c)."""
+        """The two sets of output settings of protocol 11 (settings_record.c)."""
         if self.protocol < P.OUTPUTS_PROTOCOL or len(raw) > 0 and raw[0] > 1:
             return bytes([1])
         copy = [0, 0] + self.outputs[P.JACKS][2:]                  # what the headphones start with
@@ -196,7 +270,7 @@ class FakeOg:
         return bytes([0]) + struct.pack("<f", self.outputs[which][index])
 
     def _tuner(self, address, raw):
-        """The tuner of protocol 11 (vendor_sysex_og_edit.c). A test plays a string by changing `self.tuner`."""
+        """The tuner of protocol 12 (vendor_sysex_og_edit.c). A test plays a string by changing `self.tuner`."""
         t = self.tuner
         if self.protocol < P.TUNER_PROTOCOL:
             return bytes([1])
@@ -242,6 +316,8 @@ class FakeOg:
             return self._output(address, bytes(raw))
         if P.CAPTURE_LIST <= address <= P.CAPTURE_DELETE:
             return self._capture(address, raw)
+        if P.FXSLOT_LIST <= address <= P.FXSLOT_USAGE and self.protocol >= P.FX_SLOT_PROTOCOL:
+            return self._fx_slot(address, raw)
         if P.READ_TUNER <= address <= P.READ_TUNING:
             return self._tuner(address, bytes(raw))
         if address == P.HELLO:
@@ -277,8 +353,7 @@ class FakeOg:
             if changed:                                      # a Sync switch restarts what it re-purposes
                 for p in block.synced_by(param):
                     block.values[p.slot] = block.view(p).default
-            self._store(blocks)
-            return bytes([0]) + struct.pack("<f", v)
+            return self._store(blocks) + struct.pack("<f", v)
         if address == P.SET_ENABLED:
             blocks = self._chain()
             block = next((b for b in blocks if b.id == raw[0]), None)
@@ -373,7 +448,7 @@ class FakeOg:
             self.modified = True
             return bytes([0])
         if address == P.SAVE:
-            self.stored[self.position] = self._flash(self.record)
+            self.stored[self.position] = bytes(self.record)
             self.modified = False
             return bytes([0])
         if address == P.SAVE_AS:
@@ -383,7 +458,7 @@ class FakeOg:
                 return bytes([1])
             copy = bytearray(self.record)
             copy[2:14] = name
-            self.stored[raw[0]] = self._flash(copy)   # the working copy and its unsaved mark are left alone
+            self.stored[raw[0]] = bytes(copy)   # the working copy and its unsaved mark are left alone
             return bytes([0])
         if address == P.SET_USB_AUDIO:
             if self.protocol < P.USB_AUDIO_PROTOCOL or len(raw) != 1 or raw[0] > 1:
@@ -424,3 +499,11 @@ class FakeOg:
 
     def connector(self):
         return P.Client(self), lambda: None
+
+
+CURRENT = None
+
+
+def connect_current():
+    """GP100_EDITOR_CONNECTOR="fake_og:connect_current": a whole app window talks to fake_og.CURRENT."""
+    return CURRENT.connector()

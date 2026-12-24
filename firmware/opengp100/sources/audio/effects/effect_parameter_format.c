@@ -1,5 +1,7 @@
 #include "effect_catalog.h"
 
+#include "audio/effects/builder/fx_slots.h"
+
 #include "audio/effects/dynamics/studio_comp.h"
 #include "audio/effects/nam/nam.h"
 #include "gp100_effect_profile.h"
@@ -156,6 +158,12 @@ int gp100_effect_format_parameter_value(
         return -1;
     }
 
+    {
+        unsigned user_slot;
+        if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &user_slot)) {
+            return gp100_fx_slot_format_value(user_slot, parameter_index, value, output, output_size);
+        }
+    }
 #if GP100_PROFILE_PRE_FX & (UINT64_C(1) << GP100_PRE_FX_NAM)
     if (family == GP100_EFFECT_PRE_FX && algorithm_index == GP100_PRE_FX_NAM) {
         return format_nam(parameter_index, value, output, output_size);

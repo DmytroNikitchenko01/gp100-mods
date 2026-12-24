@@ -272,7 +272,7 @@ def test_a_lost_pedal_is_explained_and_found_again(page, qapp):                 
 
 def test_the_reason_is_in_the_middle_and_leads_to_the_update_page(qapp, monkeypatch):               # noqa: F811
     monkeypatch.setattr(editor_page, "SLOW_RETRY_MS", 200)
-    pedal, state, went = Pedal(), ["The pedal runs Valeton's firmware. Live editing needs OpenGP100: install it on the Update pedal tab."], []
+    pedal, state, went = Pedal(), ["The pedal runs Valeton's firmware. Live editing needs OpenGP100: install it on Firmware → Update pedal."], []
 
     def connector():
         if state:
@@ -518,18 +518,3 @@ def test_the_first_time_question_comes_back_until_it_is_answered(qapp):         
     finally:
         p.shutdown()
         p.close()
-
-
-def test_settings_can_be_cancelled(qapp):                                                           # noqa: F811
-    from PySide6.QtWidgets import QPushButton
-    from gp100mods.app.settings_dialog import SettingsDialog
-    d = SettingsDialog("auto")
-    buttons = {b.text(): b for b in d.findChildren(QPushButton)}
-    assert {"Save", "Cancel"} <= set(buttons) and "Done" not in buttons
-    results = []
-    d.finished.connect(results.append)
-    d.show()
-    buttons["Cancel"].click()
-    d.show()
-    buttons["Save"].click()
-    assert results == [0, 1]

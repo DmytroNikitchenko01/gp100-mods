@@ -10,7 +10,7 @@ on the output chosen in the system's sound settings, together with everything el
 below are those of Linux; [Windows](#windows) has its own. Both recording sides must be
 **Effect** (Global > USB Audio, the default); with one side **Dry** the app plays the other one in both ears. The volume there and in the system's mixer change only the computer's side.
 
-The window shows the delay the computer adds: about 12 ms on the PC we tried (9 in 0.14.0, when the system buffer was 64 and Chrome broke up now and then; 15 before),
+The window shows the delay the computer adds: about 12 ms on the PC we tried,
 6 to 10 with **Shortest delay**, depending on the system's own smallest buffer, which a busy
 computer can make crackle. If another program (a music player) was already playing on the same output it is about 20 ms: the system opened
 the headphones with a larger buffer then. After a gap in the sound it keeps a little more in reserve, and gives that back when the computer is calm
@@ -26,7 +26,7 @@ The window shows them as a bar, every part as long as the time it takes: the pie
 
 Below the bar every part says what it is, how long it is now and what a smaller or larger one does.
 
-* **Automatic:** the app asks for 128 (0.14.0: 64) and keeps 128 in reserve, more after a gap, and goes back by itself. If the system or another program wants
+* **Automatic:** the app asks for 128 and keeps 128 in reserve, more after a gap, and goes back by itself. If the system or another program wants
   a smaller system buffer, that one holds.
 * **Shortest delay:** 32 and 48.
 * **By hand:** what you choose stays, also after gaps. The system buffer then holds for all programs while the guitar plays here, and goes back
@@ -79,7 +79,7 @@ reserve, so that it does not happen again. macOS was not measured.
 
 ## Windows
 
-**Use the firmware that comes with 0.16.0 or newer.** With an older one the pedal could stop answering the app the moment the computer played
+**Use a firmware newer than 0.5.5.** With an older one the pedal could stop answering the app the moment the computer played
 something to it, until the USB cable was unplugged; Windows' own MIDI service then hung for every program. The cause is a fault of the pedal's processor (NXP's
 erratum ERR050101): while the pedal took sound, a request to a USB hub, mouse or keyboard on the same controller could switch off its MIDI input. The
 sound now uses endpoint numbers that such devices do not have.

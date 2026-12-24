@@ -1,0 +1,180 @@
+{
+ "format": 1,
+ "name": "Smear",
+ "short": "Smear",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Size",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 50.0
+  },
+  {
+   "name": "Gain",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 60.0
+  },
+  {
+   "name": "Mix",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 70.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "diffuse",
+   "in": [
+    0,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "time": 11,
+    "gain": 0.6
+   },
+   "ui": {
+    "x": 20,
+    "y": 90
+   }
+  },
+  {
+   "type": "diffuse",
+   "in": [
+    1,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "time": 23,
+    "gain": 0.6
+   },
+   "ui": {
+    "x": 230,
+    "y": 90
+   }
+  },
+  {
+   "type": "diffuse",
+   "in": [
+    1,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "time": 41,
+    "gain": 0.6
+   },
+   "ui": {
+    "x": 440,
+    "y": 90
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "gain_a": 1,
+    "gain_b": 1
+   },
+   "ui": {
+    "x": 650,
+    "y": 120
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "time",
+   "curve": "linear",
+   "min": 3.3,
+   "max": 18.7
+  },
+  {
+   "control": 1,
+   "block": 0,
+   "param": "gain",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 0.85
+  },
+  {
+   "control": 0,
+   "block": 1,
+   "param": "time",
+   "curve": "linear",
+   "min": 6.8999999999999995,
+   "max": 39.1
+  },
+  {
+   "control": 1,
+   "block": 1,
+   "param": "gain",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 0.85
+  },
+  {
+   "control": 0,
+   "block": 2,
+   "param": "time",
+   "curve": "linear",
+   "min": 12.299999999999999,
+   "max": 69.7
+  },
+  {
+   "control": 1,
+   "block": 2,
+   "param": "gain",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 0.85
+  },
+  {
+   "control": 2,
+   "block": 3,
+   "param": "gain_a",
+   "curve": "linear",
+   "min": 1.0,
+   "max": 0.3
+  },
+  {
+   "control": 2,
+   "block": 3,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.0
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   860.0,
+   120.0
+  ]
+ }
+}

@@ -11,8 +11,8 @@
 extern "C" {
 #endif
 
-#define GP100_TOTAL_EFFECT_ALGORITHMS 195u
-#define GP100_TOTAL_EFFECT_PARAMETERS 687u
+#define GP100_TOTAL_EFFECT_ALGORITHMS 211u
+#define GP100_TOTAL_EFFECT_PARAMETERS 847u
 /* Most parameters one algorithm has (Psyche: 10). */
 #define GP100_EFFECT_MAX_PARAMETERS 10u
 #define GP100_PRE_FX_LIMITTER 16u
@@ -25,6 +25,9 @@ extern "C" {
 #define GP100_DISTORTION_MUFF 19u
 #define GP100_DELAY_PSYCHE 12u
 #define GP100_MODULATION_ROTARY 12u
+/* Modulation algorithms 13..28 are the user effect slots (effect builder recipes in flash): audio/effects/builder/fx_slots.h */
+#define GP100_MODULATION_USER_FX 13u
+#define GP100_USER_FX_COUNT 16u
 
 const char *gp100_effect_family_name(
     gp100_effect_family_t family);
@@ -41,7 +44,11 @@ const char *gp100_effect_algorithm_name(
     gp100_effect_family_t family,
     size_t algorithm_index);
 
-/* Up to 5 characters, for the chain; NULL like the name. */
+/* Which names gp100_effect_algorithm_name gives: the gear's (default) or the ones until 0.5.5. Set once at the start. */
+void gp100_effect_names_set_classic(bool classic);
+bool gp100_effect_names_classic(void);
+
+/* Up to 5 characters, for the chain; NULL like the name, and for a classic name. */
 const char *gp100_effect_algorithm_short_name(
     gp100_effect_family_t family,
     size_t algorithm_index);

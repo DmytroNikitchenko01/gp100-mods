@@ -39,6 +39,7 @@ typedef struct gp100_patch_editor {
     /* Live preview. The picker works on the real preset (so the effect is audible) and keeps the
      * preset from before it opened in `backup`; EXIT puts it back, PARA keeps the chosen effect. */
     bool live_preview;            /* set by the application from the feature flag */
+    bool from_looper;             /* opened by "Edit tone": EXIT goes back to the Looper */
     bool preview_pending;         /* the highlighted effect is not applied yet (debounce) */
     bool preview_applied;         /* the preset currently differs from `backup` because of the preview */
     bool preview_muted;           /* Quick 3 in the effect list switched the preview off for this picker */
@@ -61,6 +62,9 @@ bool gp100_patch_editor_hint_swap(gp100_patch_editor_t *editor, gp100_ui_mode_t 
 /* Name of the editor state shown on the mode chip, and its accent color. */
 const char *gp100_patch_editor_mode_label(const gp100_patch_editor_t *editor, gp100_ui_mode_t mode);
 uint16_t gp100_patch_editor_accent(const gp100_patch_editor_t *editor, gp100_ui_mode_t mode);
+
+/* The Signal Chain menu for the selected effect, opened by holding EDIT. */
+void gp100_patch_editor_open_menu(gp100_patch_editor_t *editor);
 
 gp100_edit_event_result_t gp100_patch_editor_handle(
     gp100_patch_editor_t *editor, gp100_ui_mode_t mode,

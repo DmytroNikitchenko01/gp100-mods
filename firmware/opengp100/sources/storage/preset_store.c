@@ -65,6 +65,7 @@ bool gp100_preset_store_load(const gp100_preset_regions_t *regions,
         memcpy(record->bytes, group + (slot % GP100_PRESET_STORE_GROUP_SIZE) * GP100_PRESET_RECORD_SIZE,
                sizeof(record->bytes));
     }
+    (void)gp100_patch_import(record);
     return gp100_patch_validate_stored(record);
 }
 
@@ -83,8 +84,6 @@ bool gp100_preset_store_save(const gp100_preset_regions_t *regions,
         !gp100_patch_validate_stored(record)) {
         return false;
     }
-    gp100_preset_record_t stored = *record;
-    gp100_patch_compact(&stored);
     const bool in_first = slot < GP100_PRESET_STORE_SLOTS;
     const uint8_t *region = in_first ? regions->first : regions->second;
     const size_t group_index = slot % GP100_PRESET_STORE_SLOTS / GP100_PRESET_STORE_GROUP_SIZE;
@@ -100,12 +99,12 @@ bool gp100_preset_store_save(const gp100_preset_regions_t *regions,
             copy_legacy(regions, (uint16_t)(start + i), workspace + i * GP100_PRESET_RECORD_SIZE);
         }
     } else {
-        if (memcmp(current + record_offset, stored.bytes, sizeof(stored)) == 0) {
+        if (memcmp(current + record_offset, record->bytes, sizeof(*record)) == 0) {
             return true;
         }
         memcpy(workspace, current, GROUP_PAYLOAD_BYTES);
     }
-    memcpy(workspace + record_offset, stored.bytes, sizeof(stored));
+    memcpy(workspace + record_offset, record->bytes, sizeof(*record));
 
     const size_t target_offset = group_offset +
         (current == first ? GP100_FLASH_SECTOR_SIZE : 0u);

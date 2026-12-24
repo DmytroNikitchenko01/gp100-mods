@@ -62,7 +62,7 @@ static bool snapshot_is_valid(
     }
     if (snapshot->native) {
         for (size_t i = 0; i < GP100_PLAY_STOMP_SWITCH_COUNT; ++i) {
-            if (snapshot->stomp_count[i] > GP100_PLAY_STOMP_ICONS) {
+            if (snapshot->stomp_count[i] > GP100_PATCH_MAX_BLOCKS) {
                 return false;
             }
             for (size_t j = 0; j < snapshot->stomp_count[i]; ++j) {
@@ -140,7 +140,7 @@ bool gp100_play_screen_snapshot_from_records(
             const bool available = gp100_effect_available(block.family, block.algorithm);
             next.unavailable_effects |= !available;
             for (size_t sw = 0; sw < GP100_PLAY_STOMP_SWITCH_COUNT; ++sw) {
-                if ((block.footswitches & (1u << sw)) != 0u && next.stomp_count[sw] < GP100_PLAY_STOMP_ICONS) {
+                if ((block.footswitches & (1u << sw)) != 0u) {
                     const uint8_t pos = next.stomp_count[sw]++;
                     next.stomp_effects[sw][pos] = (gp100_play_effect_t){
                         .family = block.family, .algorithm = block.algorithm,
@@ -804,11 +804,15 @@ static bool draw_stomp_effects(
         const int height = (width * (int)GP100_EFFECT_ART_HEIGHT +
                             (int)GP100_EFFECT_ART_WIDTH / 2) /
                            (int)GP100_EFFECT_ART_WIDTH;
+        /* Two rows of four; a longer list shows seven and how many more there are. */
+        const int shown = count > 2 * kMaxColumns ? 2 * kMaxColumns - 1 : count;
         const int y = kMiddleY + (kMiddleHeight - rows * height - (rows - 1) * 2) / 2;
-        for (int first = 0; first < count; first += kMaxColumns) {
-            const int remaining = count - first;
+        for (int first = 0; first < shown; first += kMaxColumns) {
+            const int remaining = shown - first;
             const int in_row = remaining < kMaxColumns ? remaining : kMaxColumns;
-            const int row_width = in_row * width + in_row - 1;
+            /* A cut list keeps the last row in the columns above, so the count has its place. */
+            const int places = shown < count ? kMaxColumns : in_row;
+            const int row_width = places * width + places - 1;
             const int32_t x = frame_x + (kFrameWidth - row_width) / 2;
             for (int column = 0; column < in_row; ++column) {
                 const gp100_play_effect_t *pedal =
@@ -831,6 +835,23 @@ static bool draw_stomp_effects(
                         canvas, pedal_x + width - 2, pedal_y + height - 2,
                         2u, 2u, theme->accent_rgb565);
                 }
+            }
+        }
+        if (shown < count) {
+            char more[4] = {'+', '0', '\0', '\0'};
+            const int hidden = count - shown;
+            if (hidden >= 10) {
+                more[1] = (char)('0' + hidden / 10);
+                more[2] = (char)('0' + hidden % 10);
+            } else {
+                more[1] = (char)('0' + hidden);
+            }
+            /* The last row holds three pedals: the text takes the fourth place. */
+            const int32_t x = frame_x + (kFrameWidth - (kMaxColumns * width + kMaxColumns - 1)) / 2 +
+                              (kMaxColumns - 1) * (width + 1);
+            if (!draw_text(canvas, theme->small_font, x + width / 2, y + height + 2 + (height - 8) / 2,
+                           more, GP100_TEXT_ALIGN_CENTER, theme->foreground_rgb565, theme->middle_rgb565)) {
+                return false;
             }
         }
         if (count != 0) {
@@ -990,8 +1011,8 @@ static bool draw_overlay(gp100_display_canvas_t *canvas, const gp100_play_screen
 
 /* Shown after PARA was turned with unsaved edits. A tall box over the middle and the knobs (the knobs are drawn first,
  * the box is drawn last) so it can also say where the warning is turned off. */
-static bool draw_unsaved_warning(gp100_display_canvas_t *canvas,
-                                 const gp100_play_screen_theme_t *theme)
+bool gp100_play_screen_draw_unsaved_warning(gp100_display_canvas_t *canvas,
+                                            const gp100_play_screen_theme_t *theme)
 {
     enum { kTop = 32, kHeight = 76, kTitleY = kTop + 5, kLineY = kTop + 20, kLineStep = 12, kHintY = kTop + 50 };
     draw_framed_box(canvas, theme, GP100_UI_DANGER, kTop, kHeight);
@@ -1181,9 +1202,11 @@ bool gp100_play_screen_render(
         char saved[GP100_PRESET_CODE_SIZE];
         char playing[] = "Playing P000";
         memcpy(playing + 8, patch_code, sizeof(patch_code));
+        const bool copy = snapshot->save_destination != snapshot->logical_preset;
         if (!gp100_play_screen_patch_code(snapshot->save_destination, saved) ||
             !draw_overlay(canvas, theme, snapshot->save_failed ? GP100_UI_DANGER : theme->accent_rgb565,
-                          snapshot->save_failed ? "SAVE FAILED" : "SAVED TO", saved, playing)) return false;
+                          snapshot->save_failed ? "SAVE FAILED" : copy ? "SAVED TO" : "SAVED", saved,
+                          copy ? playing : "")) return false;
     }
     if (snapshot->lock_notice) {
         if (!draw_lock_notice(canvas, theme)) {
@@ -1208,5 +1231,5 @@ bool gp100_play_screen_render(
         return false;
     }
     /* The unsaved-changes box covers the controls, so it is drawn after them (never together with the lock notice). */
-    return snapshot->lock_notice || snapshot->usb_notice || snapshot->tap_mode || !snapshot->unsaved_warning || draw_unsaved_warning(canvas, theme);
+    return snapshot->lock_notice || snapshot->usb_notice || snapshot->tap_mode || !snapshot->unsaved_warning || gp100_play_screen_draw_unsaved_warning(canvas, theme);
 }

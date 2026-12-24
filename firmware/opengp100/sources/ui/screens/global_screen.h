@@ -4,7 +4,6 @@
 #include "ui/render/display_text.h"
 #include "expression_settings.h"
 #include "factory_reset_screen.h"
-#include "language_screen.h"
 #include "preset_reorder_screen.h"
 #include "storage/settings_record.h"
 #include "ui/ui_geometry.h"
@@ -19,7 +18,7 @@
 extern "C" {
 #endif
 
-#define GP100_GLOBAL_MENU_ITEMS 14u
+#define GP100_GLOBAL_MENU_ITEMS 13u
 #define GP100_GLOBAL_VISIBLE_ITEMS 3u
 #define GP100_GLOBAL_CONTROL_SLOTS 3u
 
@@ -32,7 +31,6 @@ typedef enum gp100_global_menu_item {
     GP100_GLOBAL_FOOTSWITCH_MODE,
     GP100_GLOBAL_EQ,
     GP100_GLOBAL_OUTPUT_LIMITER,
-    GP100_GLOBAL_LANGUAGE,
     GP100_GLOBAL_PRESETS,
     GP100_GLOBAL_FACTORY_RESET,
     GP100_GLOBAL_EDITING,
@@ -43,7 +41,6 @@ typedef enum gp100_global_menu_item {
 typedef enum gp100_global_view {
     GP100_GLOBAL_VIEW_MENU = 0,
     GP100_GLOBAL_VIEW_EXPRESSION,
-    GP100_GLOBAL_VIEW_LANGUAGE,
     GP100_GLOBAL_VIEW_FACTORY_RESET,
     GP100_GLOBAL_VIEW_EXPRESSION_CALIBRATION,
     GP100_GLOBAL_VIEW_GUIDE,
@@ -75,7 +72,6 @@ typedef struct gp100_global_controller {
     gp100_global_menu_item_t menu_item;
     gp100_expression_menu_item_t expression_item;
     size_t page_index;
-    gp100_language_screen_state_t language;
     gp100_factory_reset_state_t factory_reset;
     gp100_expression_calibration_t expression_calibration;
     uint16_t calibration_raw;
@@ -83,6 +79,7 @@ typedef struct gp100_global_controller {
     size_t guide_page;
     gp100_ui_mode_t guide_return;      /* mode to go back to when the guide was opened by holding GLOBAL (0 = none) */
     bool guide_return_pending;         /* set by EXIT in that case; the UI runtime performs the mode change */
+    bool global_pressed;               /* GLOBAL went down on this screen: its release closes the menu */
     gp100_preset_reorder_t reorder;
 } gp100_global_controller_t;
 
@@ -126,7 +123,7 @@ void gp100_global_controller_init(
     gp100_global_controller_t *controller);
 
 /*
- * Factory page identifier: menu 1..9, EXP items 10..13, Language 14,
+ * Factory page identifier: menu 1..9, EXP items 10..13,
  * Factory Reset 15, and EXP calibration 16.
  */
 unsigned gp100_global_controller_factory_page(

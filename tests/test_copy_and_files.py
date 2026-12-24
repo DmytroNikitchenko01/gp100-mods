@@ -235,7 +235,7 @@ def test_a_file_names_the_players_own_captures_and_cabinets():
 def test_a_preset_of_valetons_editor_plays_at_once(page, qapp, monkeypatch, tmp_path):                        # noqa: F811
     from test_presets import make_prst
     monkeypatch.setattr(QInputDialog, "getItem", lambda *a: (a[3][-1], True))
-    page.fake.protocol = page.protocol = 11
+    page.fake.protocol = page.protocol = 9
     page.max_blocks = 32
     page._open_preset(path=str(make_prst(tmp_path / "bank.prst", 3)))
     assert wait_for(lambda: "plays now" in page.message.text(), qapp)

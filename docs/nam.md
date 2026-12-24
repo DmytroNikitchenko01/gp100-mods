@@ -23,7 +23,7 @@ The block listens to the left input and plays the result on both outputs (like t
 
 ## Load your own captures
 
-1. Connect the pedal (it must run this firmware), open the app's **Editor** tab and press **Captures...** at the bottom.
+1. Connect the pedal (it must run this firmware), open the app's **Effects** page and press **Captures...** at the bottom.
 2. **Add .nam file...**, pick a capture, name it (up to 24 letters) and wait: the app converts it (a few seconds) and sends it.
    Pick a slot first to choose where it goes; an occupied slot asks before it is replaced. **Remove** empties a slot.
 3. In a preset, the NAM effect's **Capture** control now lists your captures by name (slots 1 to 10).
@@ -44,8 +44,8 @@ preset's NAM block silent (it passes the audio through) until you pick another.
   more than the whole processing budget. The pedal refuses a second NAM block.
 * **Safety net:** if NAM is running and the audio uses all of its time for six blocks in a row, NAM switches itself off (the
   audio passes through) until you change the chain or switch the block off and on.
-* The Editor's **Pedal power** strip shows how busy the pedal really is while you play.
-* **Tone:** captures are trained at 48 kHz and the pedal runs at 44.1 kHz. Since 0.12.0 the pedal converts the audio to 48.1 kHz for the
+* The **Pedal power** bar on the Effects page shows how busy the pedal really is while you play.
+* **Tone:** captures are trained at 48 kHz and the pedal runs at 44.1 kHz. The pedal converts the audio to 48.1 kHz for the
   network and back, so a capture sounds as it was made (before, everything in it sat about 8 % too low). It adds 0.58 ms of delay, is
   flat within 0.1 dB up to 16 kHz and rolls off above 18 kHz. Captures already on the pedal need no new conversion; presets with NAM sound a
   little different and take 2 of the 76 units more; one that was full before may need a lighter effect.

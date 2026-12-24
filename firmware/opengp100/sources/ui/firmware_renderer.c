@@ -48,8 +48,6 @@ bool gp100_firmware_renderer_init_with_fonts(
             &renderer->global, large_font, regular_font, small_font) ||
         !gp100_expression_settings_default_theme(
             &renderer->expression, regular_font, small_font) ||
-        !gp100_language_screen_default_theme(
-            &renderer->language, regular_font, small_font) ||
         !gp100_factory_reset_default_theme(
             &renderer->factory_reset, regular_font, small_font) ||
         !gp100_save_screen_default_theme(
@@ -178,7 +176,9 @@ static bool render_looper(
                                              gp100_looper_drums_in(&runtime->settings));
     gp100_preset_name(&runtime->preset, preset_name);
     return gp100_looper_screen_render(
-        canvas, &snapshot, &renderer->looper);
+               canvas, &snapshot, &renderer->looper) &&
+           (!(runtime->ui.unsaved_warning && runtime->preset_modified) ||
+            gp100_play_screen_draw_unsaved_warning(canvas, &renderer->play));
 }
 
 static bool render_edit(
@@ -235,28 +235,6 @@ static bool render_global(
                    global->expression_item) &&
                gp100_expression_settings_render(
                    canvas, &snapshot, &renderer->expression);
-    }
-    case GP100_GLOBAL_VIEW_LANGUAGE: {
-        gp100_language_screen_state_t language = global->language;
-
-        if (language.catalog.count == 0u) {
-            gp100_language_catalog_t catalog;
-            int16_t current;
-
-            if (!gp100_settings_get_i16(
-                    &runtime->settings,
-                    GP100_SETTINGS_LANGUAGE_INDEX, &current) ||
-                current < 0 || current > UINT8_MAX) {
-                current = 0;
-            }
-            gp100_language_catalog_from_mask(0u, &catalog);
-            if (!gp100_language_screen_init(
-                    &language, &catalog, (uint8_t)current)) {
-                return false;
-            }
-        }
-        return gp100_language_screen_render(
-            canvas, &language, &renderer->language);
     }
     case GP100_GLOBAL_VIEW_FACTORY_RESET:
         return gp100_factory_reset_render(

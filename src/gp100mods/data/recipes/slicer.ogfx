@@ -1,0 +1,119 @@
+{
+ "format": 1,
+ "name": "Slicer",
+ "short": "Slicer",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Depth",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 90.0
+  },
+  {
+   "name": "Glide",
+   "unit": "ms",
+   "min": 0.0,
+   "max": 50.0,
+   "default": 5.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "step",
+   "in": [
+    null,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "rate": 4,
+    "sync": 7,
+    "length": 8,
+    "glide": 5,
+    "s1": 0,
+    "s2": 1,
+    "s3": 0,
+    "s4": 0,
+    "s5": 1,
+    "s6": 0,
+    "s7": 1,
+    "s8": 0
+   },
+   "ui": {
+    "x": 20,
+    "y": 10
+   }
+  },
+  {
+   "type": "math",
+   "in": [
+    1,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "op": 0,
+    "scale_a": 0.9,
+    "scale_b": 1,
+    "offset": 0
+   },
+   "ui": {
+    "x": 250,
+    "y": 10
+   }
+  },
+  {
+   "type": "vca",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "gain": 1
+   },
+   "ui": {
+    "x": 480,
+    "y": 120
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 1,
+   "param": "scale_a",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.0
+  },
+  {
+   "control": 1,
+   "block": 0,
+   "param": "glide",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 50.0
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   720.0,
+   120.0
+  ]
+ }
+}

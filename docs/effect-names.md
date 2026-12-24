@@ -1,9 +1,10 @@
 # Effect names
 
-Valeton gave its effects made-up names and says in its manuals what they are modelled on. Since 0.11.0 the pedal and the app use the
+Valeton gave its effects made-up names and says in its manuals what they are modelled on. The pedal and the app use the
 real names. Only the names changed: the sound, the knobs and your presets are the same, and the app's search still finds the old names.
+If you prefer the old names, choose **Effect names: Classic** on **Firmware > Build**.
 
-* **Old name:** Valeton's name, or for the [new effects](new-effects.md) the one until 0.10.0.
+* **Old name:** Valeton's name, or for the [new effects](new-effects.md) the one until 0.5.5.
 * **Modelled on:** as Valeton's manuals for the
   [GP-100 (V1.7)](https://res.valeton.net/enclosure/sources/qQHGqeIopahEoECT/GP-100_Online%C2%A0Manual_EN_Firmware%20V1.7_210726.pdf),
   the [GP-100 (V2.0)](https://www.valeton.net/wpfd_file/gp-100_online-manual_en_firmware-v2-0-pdf/) and the

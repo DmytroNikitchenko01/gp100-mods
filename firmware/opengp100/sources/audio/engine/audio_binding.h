@@ -65,9 +65,6 @@ bool GP100_AudioBindingRecallPreset(
 /* Load a queued patch from the foreground once the audio fade completes. */
 bool GP100_AudioBindingService(void);
 
-/* The callback feeds the guitar, before the input level, to an open tuner; NULL when it is closed. */
-void GP100_AudioBindingSetTuner(gp100_tuner_pitch_t *pitch);
-
 /* What the computer plays runs through the effects in place of the guitar (its left side; it is not mixed to the outputs then).
  * It lasts GP100_COMPUTER_INPUT_SECONDS and has to be asked for again: a program that crashed never leaves the guitar silent. */
 #define GP100_COMPUTER_INPUT_SECONDS 10u
@@ -91,5 +88,8 @@ void GP100_AudioBindingSetEffectOps(
 bool GP100_AudioBindingStart(void);
 void GP100_AudioBindingStop(void);
 void GP100_AudioBindingGetStatus(gp100_audio_binding_status_t *status);
+
+/* The callback feeds the guitar, before the input level, to an open tuner; NULL when it is closed. */
+void GP100_AudioBindingSetTuner(gp100_tuner_pitch_t *pitch);
 
 #endif

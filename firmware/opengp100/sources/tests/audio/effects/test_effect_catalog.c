@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <assert.h>
 #include <string.h>
 
 static uint32_t read_u32(const uint8_t bytes[4])
@@ -22,7 +23,7 @@ static uint16_t read_u16(const uint8_t bytes[2])
 static int test_family_inventory(void)
 {
     static const size_t expected_counts[GP100_EFFECT_FAMILY_COUNT] = {
-        23u, 20u, 51u, 2u, 60u, 3u, 13u, 13u, 10u
+        23u, 20u, 51u, 2u, 60u, 3u, 29u, 13u, 10u
     };
     size_t family_index;
     size_t total = 0u;
@@ -107,8 +108,9 @@ static int test_family_inventory(void)
         }
     }
     return total == GP100_TOTAL_EFFECT_ALGORITHMS &&
-           total_parameters == GP100_TOTAL_EFFECT_PARAMETERS &&
-           built_in_names == 170u && user_slots == 25u &&
+           /* the 16 empty user effect slots show one dummy knob each, not the 10 the tables reserve */
+           total_parameters == GP100_TOTAL_EFFECT_PARAMETERS - 16u * 9u &&
+           built_in_names == 170u + 16u && user_slots == 25u &&
            unnamed_parameters == 25u ? 0 : 3;
 }
 
@@ -267,7 +269,7 @@ static int test_parameter_rules(void)
             }
         }
     }
-    if (total != GP100_TOTAL_EFFECT_PARAMETERS) {
+    if (total != GP100_TOTAL_EFFECT_PARAMETERS - 16u * 9u) {   /* empty user effect slots: one dummy knob each */
         return 2;
     }
 
@@ -718,6 +720,23 @@ static int test_sdram_tables(const char *path)
     return 0;
 }
 
+/* The "Classic" build choice: the names until 0.5.5 and no short names; new effects keep their own. */
+static void test_classic_names(void)
+{
+    assert(strcmp(gp100_effect_algorithm_name(GP100_EFFECT_DISTORTION, 6u), "Ibanez TS-808") == 0);
+    gp100_effect_names_set_classic(true);
+    assert(strcmp(gp100_effect_algorithm_name(GP100_EFFECT_DISTORTION, 6u), "Green OD") == 0);
+    assert(gp100_effect_algorithm_short_name(GP100_EFFECT_DISTORTION, 6u) == NULL);
+    for (unsigned family = 0u; family < GP100_EFFECT_FAMILY_COUNT; ++family) {
+        for (size_t i = 0u; i < gp100_effect_algorithm_count((gp100_effect_family_t)family); ++i) {
+            const char *name = gp100_effect_algorithm_name((gp100_effect_family_t)family, i);
+            assert(name == NULL || strlen(name) <= 23u);
+        }
+    }
+    gp100_effect_names_set_classic(false);
+    assert(strcmp(gp100_effect_algorithm_short_name(GP100_EFFECT_DISTORTION, 6u), "TS808") == 0);
+}
+
 int main(int argc, char **argv)
 {
     int result = test_family_inventory();
@@ -760,5 +779,6 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s [SDRAM_IMAGE]\n", argv[0]);
         return 2;
     }
+    test_classic_names();
     return 0;
 }

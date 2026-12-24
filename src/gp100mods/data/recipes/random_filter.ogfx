@@ -1,0 +1,120 @@
+{
+ "format": 1,
+ "name": "Random Filt",
+ "short": "RndFlt",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Rate",
+   "unit": "Hz",
+   "min": 0.5,
+   "max": 20.0,
+   "default": 4.0
+  },
+  {
+   "name": "Depth",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 70.0
+  },
+  {
+   "name": "Cutoff",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 40.0
+  },
+  {
+   "name": "Reso",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 40.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "sh",
+   "in": [
+    null,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "rate": 4,
+    "sync": 0,
+    "glide": 30,
+    "depth": 1
+   },
+   "ui": {
+    "x": 20,
+    "y": 10
+   }
+  },
+  {
+   "type": "filter",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "mode": 0,
+    "freq": 300,
+    "q": 4,
+    "gain": 0,
+    "mod": 3
+   },
+   "ui": {
+    "x": 250,
+    "y": 90
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "rate",
+   "curve": "direct"
+  },
+  {
+   "control": 1,
+   "block": 1,
+   "param": "mod",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 4.0
+  },
+  {
+   "control": 2,
+   "block": 1,
+   "param": "freq",
+   "curve": "exp",
+   "min": 80.0,
+   "max": 1500.0
+  },
+  {
+   "control": 3,
+   "block": 1,
+   "param": "q",
+   "curve": "linear",
+   "min": 0.7,
+   "max": 10.0
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   500.0,
+   120.0
+  ]
+ }
+}

@@ -474,7 +474,7 @@ bool gp100_firmware_runtime_handle_event(
         *result = next_result;
         return true;
     }
-    /* Unsaved-changes warning (Play mode only, PARA only; the footswitches never warn so a
+    /* Unsaved-changes warning (Play and Looper, PARA only; the footswitches never warn so a
      * preset change on stage is always instant). First PARA turn with unsaved edits shows the
      * warning, the next one goes on and discards them. Turns within the guard time of the warning
      * are part of the same spin and are swallowed. Any other input dismisses the warning. */
@@ -488,7 +488,10 @@ bool gp100_firmware_runtime_handle_event(
             int16_t warning_off = 0;
             (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_UNSAVED_WARNING_OFF,
                                          &warning_off);
-            if (runtime->ui.mode == GP100_UI_MODE_PLAY && runtime->preset_modified && para_turn &&
+            /* In the Looper's menu PARA moves the row, not the preset. */
+            const bool para_changes_preset = runtime->ui.mode == GP100_UI_MODE_PLAY ||
+                (runtime->ui.mode == GP100_UI_MODE_LOOPER && !runtime->ui.loop_drums_menu.open);
+            if (para_changes_preset && runtime->preset_modified && para_turn &&
                 warning_off != 1) {
                 if (!warning_was_shown) {
                     runtime->ui.unsaved_warning = true;

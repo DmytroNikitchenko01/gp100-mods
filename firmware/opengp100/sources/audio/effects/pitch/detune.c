@@ -137,7 +137,7 @@ bool gp100_detune_process(gp100_detune_t *detune,
                                int8_t cents,
                                uint8_t wet,
                                uint8_t dry,
-                               float *restrict interleaved_stereo,
+                               float *interleaved_stereo,
                                size_t frame_count,
                                bool enabled)
 {

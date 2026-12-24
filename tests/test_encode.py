@@ -42,7 +42,7 @@ def test_noisy_long_animation_is_reduced_to_fit(tmp_path):
     random.seed(3)
     frames = []
     for _ in range(80):
-        im = Image.frombytes("RGB", (160, 128), bytes(random.randrange(256) for _ in range(160 * 128 * 3)))
+        im = Image.frombytes("RGB", (160, 128), random.randbytes(160 * 128 * 3))
         frames.append(im)
     g = tmp_path / "n.gif"
     frames[0].save(g, save_all=True, append_images=frames[1:], duration=100, loop=0)

@@ -1,5 +1,7 @@
 #include "effect_catalog.h"
 
+#include "audio/effects/builder/fx_slots.h"
+
 #include "audio/effects/dynamics/output_limiter.h"
 #include "audio/effects/dynamics/studio_comp.h"
 #include "audio/effects/nam/nam.h"
@@ -216,7 +218,24 @@ static const uint8_t modulation_rule_codes[] = {
     1, 6, 1, 4, /* algorithm 9 */
     1, 6, 1, 4, /* algorithm 10 */
     1, 6, 1, 4, 1, /* algorithm 11 */
-    4, 14, 1, 1, 1, 17, 1, 1, 48, 1 /* algorithm 12: Rotary */
+    4, 14, 1, 1, 1, 17, 1, 1, 48, 1, /* algorithm 12: Rotary */
+    /* algorithms 13..28: user effect slots; ranges come from the recipe (fx_slots) */
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1
 };
 
 static const uint8_t delay_rule_codes[] = {
@@ -264,13 +283,13 @@ _Static_assert(ARRAY_COUNT(cabinet_rule_codes) == 60u,
                "cabinet rule table must be complete");
 _Static_assert(ARRAY_COUNT(equalizer_rule_codes) == 17u,
                "equalizer rule table must be complete");
-_Static_assert(ARRAY_COUNT(modulation_rule_codes) == 54u,
+_Static_assert(ARRAY_COUNT(modulation_rule_codes) == 214u,
                "modulation rule table must be complete");
 _Static_assert(ARRAY_COUNT(delay_rule_codes) == 79u,
                "delay rule table must be complete");
 _Static_assert(ARRAY_COUNT(reverb_rule_codes) == 41u,
                "reverb rule table must be complete");
-_Static_assert(87u + 64u + 281u + 4u + 60u + 17u + 54u + 79u + 41u ==
+_Static_assert(87u + 64u + 281u + 4u + 60u + 17u + 214u + 79u + 41u ==
                    GP100_TOTAL_EFFECT_PARAMETERS,
                "all logical parameters must have a rule");
 
@@ -411,6 +430,7 @@ bool gp100_effect_parameter_rule(
     uint8_t rule_code;
     uint8_t storage_slot;
     int sync_selector_slot;
+    unsigned user_slot;
 
     if (rule == NULL || algorithm_index >= algorithm_count ||
         parameter_index >= parameter_count ||
@@ -418,7 +438,14 @@ bool gp100_effect_parameter_rule(
             family, algorithm_index, parameter_index, &storage_slot)) {
         return false;
     }
+    rule->step = 0.0f;   /* only a user effect's knob brings its own */
 
+    if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &user_slot)) {
+        rule->storage_slot = storage_slot;
+        rule->step = gp100_fx_slot_parameter_step(user_slot, parameter_index);
+        return gp100_fx_slot_parameter_range(user_slot, parameter_index, &rule->minimum, &rule->maximum,
+                                             &rule->default_value);
+    }
     const size_t offset = gp100_effect_parameter_offset(family, algorithm_index) + parameter_index;
     rule_code = family_rule_codes[(size_t)family][offset];
     rule->storage_slot = storage_slot;

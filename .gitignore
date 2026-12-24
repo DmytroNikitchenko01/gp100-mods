@@ -19,3 +19,8 @@ dist/
 
 # release notes are kept locally, not in the repo
 docs/release-notes*.md
+
+# built audition library (python -m gp100mods.fxbuilder.audition build)
+src/gp100mods/fxbuilder/native/*.so
+src/gp100mods/fxbuilder/native/*.dll
+src/gp100mods/fxbuilder/native/*.dylib

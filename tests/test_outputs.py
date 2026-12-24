@@ -20,7 +20,7 @@ def values(fake, which):
 
 def test_protocol_reads_changes_and_selects_a_set():
     fake = FakeOg()
-    fake.protocol = 10
+    fake.protocol = 11
     client = P.Client(fake)
     assert client.status()["output"] == P.JACKS
     fake.outputs[P.JACKS][P.OUT_NO_CAB_LEFT] = 1
@@ -45,7 +45,7 @@ def test_protocol_of_an_older_pedal():
 
 @pytest.fixture
 def window(qapp):                                                                                   # noqa: F811
-    fake = Pedal(protocol=10)
+    fake = Pedal(protocol=11)
     fake.saved_limits = (76, 65, True)
     fake.outputs[P.JACKS][P.OUT_NO_CAB_LEFT] = 1
     page = EditorPage(connector=fake.connector)

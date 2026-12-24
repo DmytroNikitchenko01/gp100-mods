@@ -40,13 +40,6 @@ static size_t step(size_t value, size_t count, bool forward)
     return value == 0u ? count - 1u : value - 1u;
 }
 
-static bool quick_remove_enabled(const gp100_settings_record_t *settings)
-{
-    int16_t value;
-    return settings != NULL &&
-           gp100_settings_get_i16(settings, GP100_SETTINGS_QUICK_REMOVE, &value) && value == 1;
-}
-
 /* ---- effect picker: one list across all groups ---------------------------------------------- */
 
 static bool move_picker_group(gp100_patch_editor_t *editor, bool forward)
@@ -414,6 +407,14 @@ static gp100_edit_event_result_t edit_expression(
     return GP100_EDIT_EVENT_NAVIGATED;
 }
 
+void gp100_patch_editor_open_menu(gp100_patch_editor_t *editor)
+{
+    editor->edit_held = true;           /* the release that follows belongs to this hold */
+    editor->result = GP100_PATCH_OK;
+    editor->action = GP100_PATCH_ACTION_INSERT;
+    editor->picker = GP100_PATCH_PICK_ACTION;
+}
+
 gp100_edit_event_result_t gp100_patch_editor_handle(
     gp100_patch_editor_t *editor, gp100_ui_mode_t mode,
     gp100_preset_record_t *preset, const gp100_settings_record_t *settings,
@@ -448,10 +449,7 @@ gp100_edit_event_result_t gp100_patch_editor_handle(
             editor->restore_clean = true;
             return GP100_EDIT_EVENT_PRESET_CHANGED;
         }
-        /* Ignore the release of the hold that removed the block. */
-        if (decoded.kind != GP100_UI_CONTROL_BUTTON ||
-            (decoded.action != GP100_BUTTON_PRESS &&
-             !(decoded.control == GP100_BUTTON_EDIT && editor->edit_held))) {
+        if (decoded.kind != GP100_UI_CONTROL_BUTTON || decoded.action != GP100_BUTTON_PRESS) {
             editor->undo_available = false;
         }
     }
@@ -537,11 +535,22 @@ gp100_edit_event_result_t gp100_patch_editor_handle(
         return GP100_EDIT_EVENT_MODE_CHANGED;
     }
     if (decoded.control == GP100_BUTTON_EDIT && decoded.action == GP100_BUTTON_HOLD &&
-        construct && selected && editor->picker == GP100_PATCH_PICK_NONE &&
-        quick_remove_enabled(settings)) {
-        editor->edit_held = true;
-        editor->result = GP100_PATCH_OK;
-        return remove_selected(editor, preset);
+        (editor->picker == GP100_PATCH_PICK_NONE || editor->picker == GP100_PATCH_PICK_EFFECT)) {
+        /* From the effect list the hold drops the pick, like EXIT. */
+        const bool changed = editor->picker == GP100_PATCH_PICK_EFFECT &&
+                             gp100_patch_editor_cancel(editor, preset);
+        const gp100_edit_event_result_t result =
+            changed ? GP100_EDIT_EVENT_PRESET_CHANGED : GP100_EDIT_EVENT_NAVIGATED;
+        editor->edit_held = true;               /* the release that follows belongs to this hold */
+        if (!gp100_patch_block_at(preset, editor->position, &block)) {
+            return result;
+        }
+        if (construct) {
+            gp100_patch_editor_open_menu(editor);
+        } else {
+            *next_mode = GP100_UI_MODE_CONSTRUCT;    /* the menu opens there (gp100_ui_runtime) */
+        }
+        return result;
     }
     if (decoded.action != GP100_BUTTON_RELEASE) {
         return GP100_EDIT_EVENT_UNHANDLED;
@@ -667,7 +676,7 @@ uint16_t gp100_patch_editor_accent(const gp100_patch_editor_t *editor, gp100_ui_
 static const char *limit_message(gp100_patch_result_t result)
 {
     switch (result) {
-    case GP100_PATCH_FULL: return "No room in this preset";
+    case GP100_PATCH_FULL: return "Preset is full";
     case GP100_PATCH_CPU_LIMIT: return "DSP budget reached";
     case GP100_PATCH_MEMORY_LIMIT: return "Memory budget reached";
     case GP100_PATCH_INVALID: return "Effect unavailable";
@@ -880,6 +889,7 @@ bool gp100_patch_editor_render(
                 screen.hint = "[HOLD PARA] signal chain";
             } else {
                 screen.hint = screen.page_count > 1u ? "[PARA] page  [EDIT] effect"
+                                                     : editor->from_looper ? "[EDIT] effect  [EXIT] loop"
                                                      : "[EDIT] effect  [EXIT] play";
             }
         }

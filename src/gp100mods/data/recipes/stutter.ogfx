@@ -1,0 +1,62 @@
+{
+ "format": 1,
+ "name": "Stutter",
+ "short": "Stutt",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Hold",
+   "min": 0,
+   "max": 1,
+   "default": 0
+  },
+  {
+   "name": "Reverse",
+   "min": 0,
+   "max": 1,
+   "default": 0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "stutter",
+   "in": [
+    0
+   ],
+   "out": [
+    0
+   ],
+   "params": {
+    "sync": 7
+   },
+   "ui": {
+    "x": 60,
+    "y": 20
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": "Hold",
+   "block": 0,
+   "param": "hold",
+   "curve": "direct"
+  },
+  {
+   "control": "Reverse",
+   "block": 0,
+   "param": "reverse",
+   "curve": "direct"
+  }
+ ],
+ "ui": {
+  "in": [
+   -180,
+   100
+  ],
+  "out": [
+   290,
+   100
+  ]
+ }
+}

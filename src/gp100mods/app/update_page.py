@@ -27,11 +27,11 @@ ERROR_NUMBER = re.compile(r"^\[Errno \d+\] ")
 BACKUP_FILTER = tr("OpenGP100 user-data backup") + " (*.ogpbackup)"
 MANUAL_RECOVERY = tr("Unplug the power adapter (keep USB connected), then hold BOTH footswitches and the PARA knob while you "
                      "plug the power back in.")
-UNSAVED = tr("The pedal has preset changes that are not saved. Open the Editor tab and click Save or Discard, then try again.")
+UNSAVED = tr("The pedal has preset changes that are not saved. Open the Effects page and click Save or Discard, then try again.")
 # Errors from the updater that say it in words that do not fit this app: (text in the error, what to say instead)
 REPLACED = (
     ("Save or discard preset edits", UNSAVED),
-    ("Save or discard edits", tr("The pedal is busy, or it has preset changes that are not saved. Open the Editor tab and click Save or "
+    ("Save or discard edits", tr("The pedal is busy, or it has preset changes that are not saved. Open the Effects page and click Save or "
                                  "Discard, then try again.")),
     ("Pedal disconnected", tr("The pedal was disconnected. Check the USB cable and the power, then try again. A pedal in recovery mode "
                               "keeps waiting for the install.")),
@@ -95,6 +95,7 @@ class UpdatePage(QWidget):
         lv = QVBoxLayout(column)
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(14)
+        wrap.addStretch(1)
         wrap.addWidget(column, 100)
         wrap.addStretch(1)
         scroll = self.scroll = QScrollArea()
@@ -132,7 +133,7 @@ class UpdatePage(QWidget):
         self.step_file = Step(2, tr("Choose a firmware file"))
         row = QHBoxLayout()
         self.package = QLineEdit()
-        self.package.setPlaceholderText(tr("Made on the OpenGP100 tab (.bin, 0.3.3 or newer)"))
+        self.package.setPlaceholderText(tr("Made on Firmware → Build (.bin, 0.3.3 or newer)"))
         self.package.textChanged.connect(self._update_buttons)
         self.browse_btn = QPushButton(tr("Choose file…"))
         self.browse_btn.clicked.connect(self.pick_package)
@@ -187,13 +188,13 @@ class UpdatePage(QWidget):
         self.valeton_btn.clicked.connect(self.restore_valeton)
         row.addWidget(self.valeton_btn)
         c.body.addLayout(row)
-        self.valeton_note = label(tr("Needs the official Valeton file: add it on the OpenGP100 tab."), role="small")
+        self.valeton_note = label(tr("Needs the official Valeton file: add it on Firmware → Build."), role="small")
         c.body.addWidget(self.valeton_note)
         lv.addWidget(c)
 
         lv.addWidget(FoldCard(tr("If something goes wrong"),
                               tr("Keep the pedal powered and run the same action again; an interrupted transfer starts over. "
-                                 "{how} Recovery mode accepts a new firmware file, from this tab or from the "
+                                 "{how} Recovery mode accepts a new firmware file, from this page or from the "
                                  "official GP-100 app.", how=MANUAL_RECOVERY)))
         lv.addStretch(1)
 
@@ -248,7 +249,7 @@ class UpdatePage(QWidget):
         self.status.setText(tr("No pedal found") if self.state == pedal.NONE else self.state_text)
         self.status_note.setText({
             pedal.NONE: tr("Connect the GP-100 by USB and switch it on. This page notices it by itself."),
-            pedal.OPENGP100: tr("Everything on this tab is available."),
+            pedal.OPENGP100: tr("Everything on this page is available."),
             pedal.OPENGP100_OLD: tr("To install, put the pedal in recovery mode by hand (step 2). Backup, restore and going back to "
                                     "Valeton need 0.3.3 or newer on the pedal."),
             pedal.OPENGP100_NO_RECOVERY: tr("Back up and restore work. Install the newest firmware once with the pedal in recovery "

@@ -1,14 +1,14 @@
-"""The Editor's settings window (gear button) and the first-time setup card. "USB audio" chooses how the pedal behaves while the
-computer plays sound through it; "Advanced" sets the two effect limits. Protocol 9 pedals remember both settings."""
+"""How the pedal behaves while the computer plays sound through it, and the two effect limits: a card of the Pedal settings page, and the
+first-time setup card. Protocol 9 pedals remember both settings."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton, QRadioButton, QSlider,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
 from gp100mods.i18n import tr
 
 from .theme import C
+from .widgets import Card, NoWheelSlider, label
 
 AUTO, FULLPOWER = "auto", "fullpower"
 DEFAULT_MODE = FULLPOWER
@@ -57,6 +57,9 @@ class ModePicker(QFrame):
             v.addWidget(desc)
             lay.addWidget(card)
 
+    def set_mode(self, mode: str):
+        self.buttons[mode].setChecked(True)
+
     def mode(self) -> str:
         return next((k for k, b in self.buttons.items() if b.isChecked()), DEFAULT_MODE)
 
@@ -85,7 +88,7 @@ class LimitCard(QFrame):
         d.setWordWrap(True)
         v.addWidget(d)
         row = QHBoxLayout()
-        self.slider = QSlider(Qt.Horizontal)
+        self.slider = NoWheelSlider(Qt.Horizontal)
         self.slider.setRange(lo, hi)
         self.slider.setValue(pct)
         row.addWidget(self.slider, 1)
@@ -108,85 +111,82 @@ class LimitCard(QFrame):
         return round(self.slider.value() * self.ref / 100)
 
 
-class SettingsDialog(QDialog):
-    """A list of pages on the left: USB audio, Advanced.
+class UsbAudioCard(Card):
+    """The mode, and behind "Advanced" the two limits. A change is told at once (`changed`), a slider's when it rests.
 
-    `limits` = (standalone, usb) in pedal units, `default_limits` = the recommended ones; 100 % = default_limits[0]."""
+    `default_limits` = the recommended (standalone, usb) in pedal units; 100 % = default_limits[0]."""
+    changed = Signal()
 
-    def __init__(self, mode: str, limits=(76, 65), default_limits=(76, 65), parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(tr("Settings"))
-        self.resize(780, 660)
+    def __init__(self, default_limits=(76, 65)):
+        super().__init__(tr("USB audio"))
         self.default_limits = tuple(default_limits)
         ref = self.default_limits[0]
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(0)
-        self.pages = QListWidget()
-        self.pages.setFixedWidth(190)
-        self.pages.addItems([tr("USB audio"), tr("Advanced")])
-        row.addWidget(self.pages)
-        right = QVBoxLayout()
-        right.setContentsMargins(24, 20, 24, 18)
-        right.setSpacing(10)
-        row.addLayout(right, 1)
-        self.stack = QStackedWidget()
-        right.addWidget(self.stack, 1)
-        self.pages.currentRowChanged.connect(self.stack.setCurrentIndex)
-        # page 1: USB audio
-        page, body = self._page(tr("USB audio"), WHY + " " + tr("Choose what the pedal should do about that."))
-        self.picker = ModePicker(mode)
-        body.addWidget(self.picker)
-        body.addStretch(1)
-        self.stack.addWidget(page)
-        # page 2: Advanced
-        page, body = self._page(tr("Advanced"), tr(
-            "How much effect load the pedal accepts. 100% is the recommended limit. Change this only if you have a "
-            "reason: a limit that is too high makes the sound crackle or the screen slow, so 100% is the most you can set."))
+        self.body.addWidget(label(WHY + " " + tr("Choose what the pedal should do about that."), role="small"))
+        self.picker = ModePicker(DEFAULT_MODE)
+        self.picker.group.buttonClicked.connect(self._changed_now)
+        self.body.addWidget(self.picker)
+        row = QHBoxLayout()
+        self.more = QPushButton(tr("Advanced"))
+        self.more.setCheckable(True)
+        self.more.toggled.connect(self._open)
+        row.addWidget(self.more)
+        row.addStretch(1)
+        self.body.addLayout(row)
+        self.advanced = QWidget()
+        body = QVBoxLayout(self.advanced)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(10)
+        body.addWidget(label(tr("How much effect load the pedal accepts. 100% is the recommended limit. Change this only if you have a "
+                                "reason: a limit that is too high makes the sound crackle or the screen slow, so 100% is the most you can set."),
+                             role="small"))
+        self.normal = LimitCard(tr("Normal limit"), tr("How full a preset may get when the pedal is on its own."), 60, 100, 100, 100, ref, "")
         rec_usb = round(100 * self.default_limits[1] / ref)
-        usb_pct = round(100 * limits[1] / ref)
-        self.normal = LimitCard(tr("Normal limit"), tr("How full a preset may get when the pedal is on its own."),
-                                60, 100, min(100, round(100 * limits[0] / ref)), 100, ref, "")
         self.usb = LimitCard(tr("Limit while the computer plays sound through the pedal"),
                              tr("Effects past this line switch off while USB audio plays, and come back when it stops. Never above the normal "
-                                "limit. Only used in Auto mode."), 20, 100, min(usb_pct, 100), rec_usb, ref, "")
-        self.normal.slider.valueChanged.connect(self._clamp)
-        self.usb.slider.valueChanged.connect(self._warn)
+                                "limit. Only used in Auto mode."), 20, 100, rec_usb, rec_usb, ref, "")
         body.addWidget(self.normal)
         body.addWidget(self.usb)
         self.warning = QLabel()
         self.warning.setWordWrap(True)
         self.warning.setStyleSheet(f"color:{C['warn']}")
         body.addWidget(self.warning)
-        body.addStretch(1)
-        self.stack.addWidget(page)
+        self.advanced.hide()
+        self.body.addWidget(self.advanced)
+        self._rest = QTimer(self)
+        self._rest.setSingleShot(True)
+        self._rest.setInterval(400)
+        self._rest.timeout.connect(self.changed)
+        self.normal.slider.valueChanged.connect(self._clamp)
+        self.usb.slider.valueChanged.connect(self._warn)
+        for card in (self.normal, self.usb):
+            card.slider.valueChanged.connect(self._rest.start)
         self._clamp()
-        foot = QHBoxLayout()
-        foot.addStretch(1)
-        cancel = QPushButton(tr("Cancel"))
-        cancel.clicked.connect(self.reject)
-        foot.addWidget(cancel)
-        save = QPushButton(tr("Save"))
-        save.setProperty("primary", True)
-        save.clicked.connect(self.accept)
-        foot.addWidget(save)
-        right.addLayout(foot)
-        self.pages.setCurrentRow(0)
 
-    @staticmethod
-    def _page(title: str, sub: str):
-        page = QWidget()
-        body = QVBoxLayout(page)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(10)
-        t = QLabel(title)
-        t.setProperty("role", "h2")
-        body.addWidget(t)
-        s = QLabel(sub)
-        s.setProperty("role", "small")
-        s.setWordWrap(True)
-        body.addWidget(s)
-        return page, body
+    def show_values(self, mode: str, limits):
+        """What the pedal has: nothing to tell."""
+        ref = self.default_limits[0]
+        self.picker.set_mode(mode)
+        self.normal.slider.setValue(min(100, round(100 * limits[0] / ref)))
+        self.usb.slider.setValue(round(100 * limits[1] / ref))
+        self._rest.stop()
+
+    def waiting(self) -> bool:
+        return self._rest.isActive()
+
+    def forget(self):
+        self._rest.stop()
+
+    def _changed_now(self, *_):
+        self._rest.stop()                                    # the limits go along
+        self.changed.emit()
+
+    def flush(self):
+        """The page closes: a slider that was moved a moment ago still counts."""
+        if self.waiting():
+            self._changed_now()
+
+    def _open(self, on):
+        self.advanced.setVisible(on)
 
     def _clamp(self):
         """The USB limit can never be above the normal one (the pedal refuses that)."""
@@ -200,6 +200,7 @@ class SettingsDialog(QDialog):
                              if self.usb.slider.value() > rec else
                              tr("Below the recommended: {percent}% leaves less room for effects.", percent=self.normal.slider.value())
                              if self.normal.slider.value() < 100 else "")
+        self.warning.setVisible(bool(self.warning.text()))
 
     def mode(self) -> str:
         return self.picker.mode()
@@ -237,7 +238,7 @@ class FirstRunDialog(QDialog):
         body.addWidget(self.picker)
         body.addStretch(1)
         foot = QHBoxLayout()
-        note = QLabel(tr("You can change this any time with the ⚙ button."))
+        note = QLabel(tr("You can change this any time on the Pedal settings page."))
         note.setProperty("role", "small")
         foot.addWidget(note)
         foot.addStretch(1)

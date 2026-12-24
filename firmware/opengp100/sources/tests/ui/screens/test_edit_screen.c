@@ -1,4 +1,5 @@
 #include "assets/ui/development_font.h"
+#include "audio/effects/builder/fx_slots.h"
 #include "audio/effects/effect_catalog.h"
 #include "ui/screens/edit_screen.h"
 #include "ui/ui_palette.h"
@@ -60,7 +61,8 @@ static bool names_fit(void)
             const char *label = gp100_effect_algorithm_short_name(family, i);
             uint16_t width, height;
             if (name == NULL || label == NULL) {
-                if (name != label) {
+                /* the slots of the effect builder have a name (their effect's) but no short one */
+                if (name != label && !(label == NULL && gp100_fx_slot_for_algorithm(i, NULL) && family == GP100_EFFECT_MODULATION)) {
                     return false;
                 }
                 continue;

@@ -1,0 +1,120 @@
+{
+ "format": 1,
+ "name": "Long Trail",
+ "short": "LTrail",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Decay",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 99.0
+  },
+  {
+   "name": "Mix",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 50.0
+  },
+  {
+   "name": "Shimmer",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 0.0
+  },
+  {
+   "name": "Freeze",
+   "min": 0.0,
+   "max": 1.0,
+   "default": 0.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "tank",
+   "in": [
+    0,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "size": 2,
+    "decay": 0.993,
+    "damp": 0,
+    "lowcut": 5,
+    "mod": 0,
+    "shimmer": 0,
+    "pitch": 12,
+    "level": 1
+   },
+   "ui": {
+    "x": 60,
+    "y": 90
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "gain_a": 1,
+    "gain_b": 0.5
+   },
+   "ui": {
+    "x": 340,
+    "y": 120
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "decay",
+   "curve": "linear",
+   "min": 0.9,
+   "max": 0.993
+  },
+  {
+   "control": 1,
+   "block": 1,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.0
+  },
+  {
+   "control": 2,
+   "block": 0,
+   "param": "shimmer",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 0.5
+  },
+  {
+   "control": 3,
+   "block": 0,
+   "param": "freeze",
+   "curve": "direct"
+  }
+ ],
+ "ui": {
+  "in": [
+   -120.0,
+   120.0
+  ],
+  "out": [
+   600.0,
+   120.0
+  ]
+ }
+}

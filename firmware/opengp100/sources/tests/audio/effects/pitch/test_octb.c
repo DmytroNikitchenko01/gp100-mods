@@ -55,14 +55,6 @@ static void check_stereo_and_bypass(void)
     memcpy(block, bypassed, sizeof(block));
     gp100_octb_process(&effect, knobs, block, 2u, false);
     assert(memcmp(block, bypassed, sizeof(block)) == 0);
-
-    /* Off from the start: levels moved while off are in place when it comes on. */
-    const float later[4] = {0.0f, 150.0f, 20.0f, 0.0f};
-    gp100_octb_t loaded;
-    gp100_octb_reset(&effect, knobs);
-    gp100_octb_reset(&loaded, later);
-    gp100_octb_process(&effect, later, block, 2u, false);
-    assert(memcmp(effect.levels, loaded.levels, sizeof(loaded.levels)) == 0);
 }
 
 static void check_note_release(void)

@@ -39,27 +39,46 @@ jobs:
         with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
       - name: Qt system libraries (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0
-      - run: pip install -e ".[app,dev]"
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libportaudio2 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2
+      - run: pip install -e ".[app,dev,audition]" ziglang
       - name: Tests
-        run: pytest -q
+        run: pytest -q -n 0
         env: { QT_QPA_PLATFORM: offscreen }
       - name: Build standalone app
         shell: bash
         run: |
           sep=":"; [ "$RUNNER_OS" = "Windows" ] && sep=";"
+          # The effect builder's audition engine (the pedal's own effect code as a small library) and the sound output library.
+          if [ "$RUNNER_OS" = "Windows" ]; then python -m gp100mods.fxbuilder.audition build --zig; else python -m gp100mods.fxbuilder.audition build; fi
+          extra="--add-data src/gp100mods/fxbuilder/blocks.json${sep}gp100mods/fxbuilder --add-data src/gp100mods/fxbuilder/native/*gp100fxb.*${sep}gp100mods/fxbuilder/native --collect-all sounddevice"
+          # Windows: the PortAudio DLL comes in the _sounddevice_data package.
+          if [ "$RUNNER_OS" = "Windows" ]; then extra="$extra --collect-all _sounddevice_data"; fi
+          # Windows: Qt's web engine (tabs, downloaded later by the app) reads icudtl.dat, which is not in that download.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            icu=$(python -c "import pathlib, PySide6; print((pathlib.Path(PySide6.__file__).parent / 'resources/icudtl.dat').as_posix())")
+            extra="$extra --add-data $icu;PySide6/resources"
+          fi
+          # Linux: PortAudio is a system library; ship it inside the app so users install nothing.
+          if [ "$RUNNER_OS" = "Linux" ]; then extra="$extra --add-binary $(ldconfig -p | awk '/libportaudio\.so\.2 /{print $NF; exit}'):."; fi
           pyinstaller --noconfirm --windowed --name GP100FirmwareBuilder --icon packaging/gp100.ico --collect-all imageio_ffmpeg \
             --add-data "src/gp100mods/data${sep}gp100mods/data" --paths src \
             --paths firmware/opengp100/sources/tools --hidden-import stock_usb_update --exclude-module tkinter \
             --add-data "firmware/opengp100/sources/tools/*.py${sep}opengp100/tools" \
             --add-data "firmware/opengp100/sources/storage/flash_layout.h${sep}opengp100/storage" \
-            packaging/entry.py
+            $extra packaging/entry.py
       - name: Smoke test the packaged app
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then exe=dist/GP100FirmwareBuilder/GP100FirmwareBuilder.exe
           else exe=dist/GP100FirmwareBuilder/GP100FirmwareBuilder; fi
-          QT_QPA_PLATFORM=offscreen "$exe" --selftest
+          GP100_REQUIRE_AUDITION=1 QT_QPA_PLATFORM=offscreen "$exe" --selftest
+      - name: Smoke test tab support (the real download, in a copy of the app)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then exe=GP100FirmwareBuilder.exe; else exe=GP100FirmwareBuilder; fi
+          rm -rf dist/tabs-check && cp -r dist/GP100FirmwareBuilder dist/tabs-check
+          GP100_SELFTEST_TABS=1 QT_QPA_PLATFORM=offscreen "dist/tabs-check/$exe" --selftest
+          rm -rf dist/tabs-check
       - name: Zip
         shell: bash
         run: |

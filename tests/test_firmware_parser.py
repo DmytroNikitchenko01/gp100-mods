@@ -1,5 +1,5 @@
-"""Cross-check the firmware's C animation parser against the Python writer. Needs gcc and a patched OpenGP100 tree
-(set GP100_FW_TREE to the directory containing sources/)."""
+"""Cross-check the firmware's C code against the Python writers. Needs gcc. Tests this repo's firmware (another tree: set
+GP100_FW_TREE to the folder with its sources/); two tests also need its host build (GP100_FW_LIB = libgp100_core.a)."""
 import os
 import random
 import shutil
@@ -10,8 +10,8 @@ import pytest
 
 from gp100mods.bootanim import format as F
 
-TREE = os.environ.get("GP100_FW_TREE")
-pytestmark = pytest.mark.skipif(not (TREE and shutil.which("gcc")), reason="GP100_FW_TREE and gcc required")
+TREE = os.environ.get("GP100_FW_TREE") or Path(__file__).resolve().parents[1] / "firmware" / "opengp100"
+pytestmark = pytest.mark.skipif(not shutil.which("gcc"), reason="gcc required")
 
 
 def expected_crc(anim):
@@ -38,7 +38,7 @@ def test_c_parser_matches_python(tmp_path):
 LIB = os.environ.get("GP100_FW_LIB")          # libgp100_core.a built from the same tree (host-check build)
 
 
-@pytest.mark.skipif(not (TREE and LIB and shutil.which("gcc")), reason="GP100_FW_TREE, GP100_FW_LIB and gcc required")
+@pytest.mark.skipif(not LIB, reason="GP100_FW_LIB required")
 def test_starter_preset_and_feature_flags(tmp_path):
     from gp100mods import features
     src = Path(TREE) / "sources"
@@ -58,7 +58,7 @@ def test_starter_preset_and_feature_flags(tmp_path):
         assert subprocess.run([str(exe), str(f)], capture_output=True, text=True).stdout.strip() == f"flags={want}"
 
 
-@pytest.mark.skipif(not (TREE and LIB and shutil.which("gcc")), reason="GP100_FW_TREE, GP100_FW_LIB and gcc required")
+@pytest.mark.skipif(not LIB, reason="GP100_FW_LIB required")
 def test_factory_presets_are_accepted_by_the_firmware(tmp_path):
     from gp100mods import presets as P
     from test_presets import make_prst

@@ -13,14 +13,25 @@ from gp100mods.editor import model
 from gp100mods.editor import protocol as P
 
 TOOLS = Path(__file__).resolve().parent.parent / "firmware/opengp100/sources/tools"
-# Written by the firmware's own functions (gp100_patch_insert, _update, _move, _expression_set) in a host build. Without its CRC.
+# Written by the firmware's own functions (gp100_patch_insert, _update, _expression_set) in a host build. Without its CRC.
 FIRMWARE_RECORD = bytes.fromhex(
+    "00004c6f6e6720636861696e0000020b14011b000000000021090000000064008813374921000004840332000000311321000001c80088138813121e"
+    "0e0000002c0156213c000001082e000000000000000025292b00000a0000f401473508000004580232008813000098380300000bbc0288138853d007"
+    "8813a04f00000000000069410900000c20038813881300000000000051510500474fe8038813881388138813").ljust(0x240, b"\0") + bytes.fromhex("a1090000000040400000e040").ljust(0x32, b"\0") + struct.pack("<HH", 120, 50)
+FIRMWARE_RECORD = FIRMWARE_RECORD.ljust(0x308, b"\0") + b"OG" + bytes(4)
+# The same kind of record from the fork's 0.17.0, whose packed blocks look different.
+FORK_RECORD = bytes.fromhex(
     "00004c6f6e6720636861696e0000020b2014001b1027212100001a270429293703216a271527102762310121242704290429c312000e2e272456013c"
     "442510271027102710272525072b10274227a64703084c271527042910270798090356270429983ad8270429b03610271027102728690a0960270429"
     "04291027102710272a510c0574270429042904290429").ljust(0x240, b"\0") + bytes.fromhex("a1090000000040400000e040").ljust(0x32, b"\0") + struct.pack("<HH", 120, 50)
-FIRMWARE_RECORD = FIRMWARE_RECORD.ljust(0x308, b"\0") + b"OG" + bytes(4)
+FORK_RECORD = FORK_RECORD.ljust(0x308, b"\0") + b"OG" + bytes(4)
 # (block id, family, algorithm, on, footswitches, the values that are not 0)
 FIRMWARE_CHAIN = [
+    (0, 3, 0, True, 0, {}), (1, 0, 0, True, 0, {0: 1, 1: 50}), (9, 6, 8, True, 0, {0: 9, 1: 0.5}), (2, 0, 9, True, 1, {0: 2, 1: 50, 2: 50}),
+    (3, 1, 18, False, 3, {0: 3}), (4, 5, 2, True, 0, {0: -46}), (5, 4, 10, True, 0, {1: 5}), (6, 6, 2, True, 2, {0: 6, 1: 0.5, 2: 50}),
+    (7, 7, 11, False, 0, {0: 7, 1: 50, 2: 500, 3: 20, 4: 50, 5: 400}), (8, 8, 9, True, 0, {0: 8, 1: 50, 2: 50}),
+    (10, 0, 19, True, 0, {0: 10, 1: 50, 2: 50, 3: 50, 4: 50})]
+FORK_CHAIN = [
     (0, 3, 0, True, 0, {}), (1, 0, 0, True, 0, {0: 1, 1: 50}), (9, 6, 8, True, 0, {0: 9, 1: 0.5}), (2, 0, 9, True, 1, {0: 2, 1: 50, 2: 50}),
     (3, 1, 18, False, 3, {0: 3}), (4, 5, 2, True, 0, {0: -46}), (5, 4, 10, True, 0, {1: 5}), (6, 6, 2, True, 2, {0: 6, 1: 0.5, 2: 50}),
     (7, 7, 11, False, 0, {0: 7, 1: 50, 2: 500, 3: 20, 4: 50, 5: 400}), (8, 8, 9, True, 0, {0: 8, 1: 50, 2: 50}),
@@ -45,21 +56,23 @@ def test_the_app_reads_and_writes_what_the_firmware_wrote():
     assert (patch.expression.block_id, patch.expression.heel, patch.expression.toe) == (9, 3.0, 7.0)
     record = bytearray(FIRMWARE_RECORD)
     record[14:0x240] = bytes(0x240 - 14)
-    assert model.write_chain(record, patch.blocks) == {b.id: b.id for b in patch.blocks} and bytes(record) == FIRMWARE_RECORD
+    assert model.write_chain(record, patch.blocks) == {b.id: b.id for b in patch.blocks} and record[14:16] == bytes([2, 11])
+    # the same chain; only knobs at the end that are 0 are left out (the firmware stores all an effect has)
+    assert [vars(b) for b in model.read_chain(record)] == [vars(b) for b in model.read_chain(FIRMWARE_RECORD)]
+    assert record[0x240:] == FIRMWARE_RECORD[0x240:]
 
 
 def test_a_chain_that_fits_is_stored_as_earlier_versions_know_it():
     patch = model.parse_record(FIRMWARE_RECORD)
     record = bytearray(FIRMWARE_RECORD)
     ids = model.write_chain(record, patch.blocks[2:10])
-    assert record[14:16] == bytes([1, 8]) and set(ids) == {9, 2, 3, 4, 5, 6, 7, 8} and set(ids.values()) == set(range(8))
-    assert [ids[i] for i in (2, 3, 4, 5, 6, 7)] == [2, 3, 4, 5, 6, 7]
+    assert record[14:16] == bytes([1, 8]) and ids == {9: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7}      # like the pedal
     assert [(b.algorithm_id, b.values, b.footswitch) for b in model.read_chain(record)] == [
         (b.algorithm_id, b.values, b.footswitch) for b in patch.blocks[2:10]]
 
 
 def test_records_that_make_no_sense_are_refused():
-    for at, value in ((14, 3), (15, 33), (15, 40), (0x11, 0)):                    # version, count, count, family 0
+    for at, value in ((14, 3), (15, 33), (15, 40), (0x10, 0x10)):                 # version, count, count, family 0
         record = bytearray(FIRMWARE_RECORD)
         record[at] = value
         with pytest.raises(ValueError):
@@ -69,15 +82,15 @@ def test_records_that_make_no_sense_are_refused():
         model.write_chain(bytearray(FIRMWARE_RECORD), blocks * 3)
     delay = next(b for b in blocks if b.family == 7)
     many = [model.Block(i, 7, delay.algorithm_id, True, [1.0] * 15) for i in range(17)]
-    with pytest.raises(ValueError, match="no room"):                                 # 17 x (4 + 30) bytes
+    with pytest.raises(ValueError, match="no room"):                                 # 17 x (6 + 30) bytes
         model.write_chain(bytearray(FIRMWARE_RECORD), many)
 
 
 def test_an_effect_of_a_later_firmware_is_kept():
     record = bytearray(FIRMWARE_RECORD)
-    record[0x12] = 0x20                                                              # a group this app does not know
+    record[0x12:0x16] = bytes([99, 0, 0, 3])                                         # an effect this app does not know
     block = model.parse_record(bytes(record)).blocks[0]
-    assert block.effect is None and block.algorithm_id == model.UNKNOWN_ALGORITHM
+    assert block.effect is None and block.algorithm_id == 0x03000063
 
 
 def test_a_backup_keeps_a_long_chain(codec):
@@ -96,7 +109,7 @@ def test_a_backup_keeps_a_long_chain(codec):
 
 def test_effects_are_added_until_the_power_is_used_up():
     fake = FakeOg()
-    fake.protocol, fake.power = 12, 76
+    fake.protocol, fake.power = 10, 76
     client = P.Client(fake)
     assert client.hello()["max_blocks"] == 32
     trem = next(e for e in fake.cat.effects(6) if e.id == fake.cat.effects(6)[8].id)
@@ -121,7 +134,7 @@ def test_effects_are_added_until_the_power_is_used_up():
     # short again and saved: other firmware can load it
     while len(client.chain()) > 5:
         client.remove_block(5)
-    assert fake.record[14] == 2 and max(client.chain()) > 7
+    assert fake.record[14] == 1 and max(client.chain()) < 8
     client.save()
     assert fake.stored[0][14:16] == bytes([1, 5])
 
@@ -134,3 +147,14 @@ def test_the_converter_keeps_all_nine_blocks_of_a_factory_preset(tmp_path):
     assert len(blocks) == 9 and {b.family for b in blocks} == set(range(9)) and preset.record[14] == 2
     assert all(b.values == [5.0 * k for k in range(15)] for b in blocks)
     assert model.parse_record(preset.record).expression.block_id == next(b.id for b in blocks if b.family == 0)
+
+
+def test_long_presets_of_the_fork_are_still_read(codec):
+    """Preset files and backups made with 0.11 to 0.17 of DmytroNikitchenko's fork."""
+    patch = model.parse_record(FORK_RECORD)
+    assert [(b.id, b.family, b.effect.index, b.enabled, b.footswitch, {i: v for i, v in enumerate(b.values) if v})
+            for b in patch.blocks] == [(*c[:5], {k: struct.unpack("<f", struct.pack("<f", v))[0] for k, v in c[5].items()}) for c in FORK_CHAIN]
+    assert model._read_fork_chain(FIRMWARE_RECORD, 11) is None
+    decoded = codec.decode_preset(with_crc(FORK_RECORD), 0)
+    assert [(e["family_id"], e["enabled"], {int(k): v for k, v in e["parameters"].items() if v}) for e in decoded["chain"]] == [
+        (b.family, b.enabled, {i: v for i, v in enumerate(b.values) if v}) for b in patch.blocks]

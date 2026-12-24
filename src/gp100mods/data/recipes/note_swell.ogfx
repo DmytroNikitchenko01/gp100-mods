@@ -1,0 +1,112 @@
+{
+ "format": 1,
+ "name": "Note Swell",
+ "short": "Swell",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Speed",
+   "min": 0.5,
+   "max": 8,
+   "default": 2,
+   "unit": "Hz"
+  },
+  {
+   "name": "Depth",
+   "min": 0,
+   "max": 99,
+   "default": 99
+  },
+  {
+   "name": "Sens",
+   "min": -65,
+   "max": -15,
+   "default": -42,
+   "unit": "dB"
+  }
+ ],
+ "blocks": [
+  {
+   "type": "curve",
+   "in": [
+    0
+   ],
+   "out": [
+    null,
+    1
+   ],
+   "params": {
+    "mode": 1,
+    "rate": 2,
+    "sens": -42,
+    "smooth": 5
+   },
+   "points": [
+    [
+     0,
+     0,
+     0.6
+    ],
+    [
+     0.7,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "ui": {
+    "x": 60,
+    "y": 20
+   }
+  },
+  {
+   "type": "vca",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0
+   ],
+   "params": {},
+   "ui": {
+    "x": 290,
+    "y": 20
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": "Speed",
+   "block": 0,
+   "param": "rate",
+   "curve": "direct"
+  },
+  {
+   "control": "Depth",
+   "block": 0,
+   "param": "depth",
+   "curve": "linear",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "control": "Sens",
+   "block": 0,
+   "param": "sens",
+   "curve": "direct"
+  }
+ ],
+ "ui": {
+  "in": [
+   -180,
+   100
+  ],
+  "out": [
+   520,
+   100
+  ]
+ }
+}

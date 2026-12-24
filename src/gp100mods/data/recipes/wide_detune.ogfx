@@ -1,0 +1,146 @@
+{
+ "format": 1,
+ "name": "Wide Detune",
+ "short": "Detune",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Detune",
+   "min": 1,
+   "max": 40,
+   "default": 9
+  },
+  {
+   "name": "Mix",
+   "min": 0,
+   "max": 99,
+   "default": 60
+  }
+ ],
+ "blocks": [
+  {
+   "type": "pitch",
+   "in": [
+    0
+   ],
+   "out": [
+    1
+   ],
+   "params": {
+    "cents": 9
+   },
+   "ui": {
+    "x": 60,
+    "y": 20
+   }
+  },
+  {
+   "type": "delay",
+   "in": [
+    0
+   ],
+   "out": [
+    2
+   ],
+   "params": {
+    "time": 14
+   },
+   "ui": {
+    "x": 60,
+    "y": 170
+   }
+  },
+  {
+   "type": "pan",
+   "in": [
+    1
+   ],
+   "out": [
+    1
+   ],
+   "params": {
+    "pan": -1
+   },
+   "ui": {
+    "x": 290,
+    "y": 20
+   }
+  },
+  {
+   "type": "pan",
+   "in": [
+    2
+   ],
+   "out": [
+    2
+   ],
+   "params": {
+    "pan": 1
+   },
+   "ui": {
+    "x": 290,
+    "y": 170
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    1,
+    2
+   ],
+   "out": [
+    1
+   ],
+   "params": {},
+   "ui": {
+    "x": 520,
+    "y": 20
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0
+   ],
+   "params": {
+    "gain_b": 0.8
+   },
+   "ui": {
+    "x": 750,
+    "y": 20
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": "Detune",
+   "block": 0,
+   "param": "cents",
+   "curve": "linear",
+   "min": 1,
+   "max": 40
+  },
+  {
+   "control": "Mix",
+   "block": 5,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0,
+   "max": 1.4
+  }
+ ],
+ "ui": {
+  "in": [
+   -180,
+   100
+  ],
+  "out": [
+   980,
+   100
+  ]
+ }
+}

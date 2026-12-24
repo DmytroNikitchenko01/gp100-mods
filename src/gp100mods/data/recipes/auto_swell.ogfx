@@ -1,0 +1,144 @@
+{
+ "format": 1,
+ "name": "Auto Swell",
+ "short": "Swell",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Swell",
+   "unit": "ms",
+   "min": 50.0,
+   "max": 2000.0,
+   "default": 500.0
+  },
+  {
+   "name": "Sens",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 50.0
+  },
+  {
+   "name": "Reset",
+   "unit": "ms",
+   "min": 10.0,
+   "max": 500.0,
+   "default": 60.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "env",
+   "in": [
+    0,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "attack": 2,
+    "release": 40,
+    "gain": 16
+   },
+   "ui": {
+    "x": 20,
+    "y": 10
+   }
+  },
+  {
+   "type": "math",
+   "in": [
+    1,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "op": 0,
+    "scale_a": -1,
+    "scale_b": 1,
+    "offset": 1
+   },
+   "ui": {
+    "x": 230,
+    "y": 10
+   }
+  },
+  {
+   "type": "slew",
+   "in": [
+    1,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "rise": 60,
+    "fall": 500
+   },
+   "ui": {
+    "x": 440,
+    "y": 10
+   }
+  },
+  {
+   "type": "vca",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "gain": 1
+   },
+   "ui": {
+    "x": 650,
+    "y": 120
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 2,
+   "param": "fall",
+   "curve": "exp",
+   "min": 50.0,
+   "max": 2000.0
+  },
+  {
+   "control": 1,
+   "block": 0,
+   "param": "gain",
+   "curve": "exp",
+   "min": 4.0,
+   "max": 64.0
+  },
+  {
+   "control": 2,
+   "block": 2,
+   "param": "rise",
+   "curve": "exp",
+   "min": 10.0,
+   "max": 500.0
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   860.0,
+   120.0
+  ]
+ }
+}

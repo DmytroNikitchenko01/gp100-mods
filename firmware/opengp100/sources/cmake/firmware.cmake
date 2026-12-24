@@ -50,12 +50,13 @@ endif()
 # -O3 is for the code that computes sound. This one file only hands blocks to the effects, but GCC inlines its
 # per-algorithm switches into 67 KB of the 128 KB of ITCM; for size it is 19 KB.
 set_source_files_properties(audio/effects/effect_processor.c PROPERTIES COMPILE_OPTIONS -Os)
-# The same for the code that computes no sound: -O2, and -Os for the screens.
+# The same for the code that computes no sound. The flash for code is nearly full (the image must end before the factory rhythm bank):
+# -Os for the screens, the stored records and the tables of the effects, -O2 for what draws and what answers the computer.
 get_target_property(core_sources gp100_core SOURCES)
 foreach(source IN LISTS core_sources)
-    if(source MATCHES "^ui/screens/")
+    if(source MATCHES "^(ui/screens|storage)/" OR source MATCHES "^audio/effects/(effect_catalog|effect_parameter_[a-z]+|effect_origins)\\.c$")
         set_source_files_properties(${source} PROPERTIES COMPILE_OPTIONS -Os)
-    elseif(source MATCHES "^(app|input|protocol|storage|ui)/")
+    elseif(source MATCHES "^(app|input|protocol|ui)/")
         set_source_files_properties(${source} PROPERTIES COMPILE_OPTIONS -O2)
     endif()
 endforeach()
@@ -127,7 +128,7 @@ function(gp100_add_firmware name boot_dcd)
         board/memmove.c
         board/memset_memcpy.c
         ${SDK}/devices/MIMXRT1052/drivers/fsl_romapi.c)
-    # Their loops must not be turned back into calls to memmove (see audio/dsp/word_memmove.h), memset or memcpy.
+    # Their loops must not be turned back into calls to memmove, memset or memcpy (see audio/dsp/word_memmove.h).
     set_source_files_properties(board/memmove.c board/memset_memcpy.c
         PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 

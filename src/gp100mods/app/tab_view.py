@@ -1,5 +1,5 @@
 """The part that draws and plays tabs: alphaTab (data/alphatab) in a web view. The web engine is an optional part of the app (PySide6-Addons,
-about 170 MB); without it `AVAILABLE` is False and nothing here may be created.
+about 170 MB; the packaged app: web_engine.py); while `available()` is False nothing here may be created.
 
 The page is served from this program under its own address scheme, so it can read the few files listed here and nothing else: not the
 disk, not the network."""
@@ -17,6 +17,8 @@ from PySide6.QtCore import QBuffer, QFile, QIODevice, QObject, Qt, QUrl, Signal,
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from gp100mods import web_engine
+from gp100mods.i18n import tr
 from gp100mods.music import audio
 
 from .theme import C, changed
@@ -32,17 +34,28 @@ FILES = {"index.html": "text/html", "page.css": "text/css", "page.js": "text/jav
          "Bravura.woff2": "font/woff2"}
 
 
+PROBLEM = ""                                              # why the engine cannot be used although it is there, for the user
+
+
 def available() -> bool:
+    if PROBLEM or web_engine.packaged() and not web_engine.installed():
+        return False
     return importlib.util.find_spec("PySide6.QtWebEngineWidgets") is not None and importlib.util.find_spec("PySide6.QtWebChannel") is not None
 
 
 def prepare():
     """Before the application exists: the engine must know the address scheme from the start."""
+    global PROBLEM
+    web_engine.restore()
     if not available():
+        return
+    if web_engine.packaged() and web_engine.crashed():
+        PROBLEM = tr("Tab support did not start last time, so it is off.")
         return
     try:
         from PySide6.QtWebEngineCore import QWebEngineUrlScheme
-    except ImportError:                                           # installed, but a system library is missing
+    except ImportError as e:                                      # installed, but a system library is missing
+        PROBLEM = tr("Tab support cannot start on this system: {error}", error=e)
         return
     if QWebEngineUrlScheme.schemeByName(SCHEME).name():
         return
@@ -77,6 +90,8 @@ class TabView(QWidget):
     event = Signal(str, object)               # what the page tells: see page.js
 
     def __init__(self):
+        if web_engine.packaged():
+            web_engine.starting()                                 # until the page has come up
         from PySide6.QtWebChannel import QWebChannel
         from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlSchemeHandler
         from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -137,6 +152,8 @@ class TabView(QWidget):
 
     def _arrived(self, kind, data):
         if kind == "page":
+            if web_engine.packaged():
+                web_engine.started()                              # the engine runs: the next start may use it, too
             font = _coded(sound_file())
             self.page.runJavaScript(f"tab.start({json.dumps(self._colors())}, '{font}', '{_coded(DIR / MUSICIANS)}')")
             self.ready = True

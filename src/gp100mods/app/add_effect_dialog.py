@@ -224,6 +224,8 @@ class AddEffectDialog(QDialog):
                     else tr("No effect is called “{name}”.", name=query))
         if self._group() == FAVORITES and not self.favorites:
             return tr("No favorites yet. Choose an effect and press ☆ Favorite.")
+        if self._group() == self.cat.USER_FX and not self.cat.user_fx_effects():
+            return tr("No user effects on the pedal yet. Make one in the Effect builder and send it.")
         return tr("Nothing here fits into the power the pedal has left.")
 
     # ---------------------------------------------------------------- the chosen effect

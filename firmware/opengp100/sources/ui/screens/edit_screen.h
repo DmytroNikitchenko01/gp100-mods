@@ -2,7 +2,7 @@
 #define GP100_EDIT_SCREEN_H
 
 #include "ui/render/display_text.h"
-#include "audio/effects/effect_runtime.h"
+#include "audio/effects/effect_catalog.h"
 #include "storage/preset_record.h"
 #include "storage/settings_record.h"
 #include "ui/ui_geometry.h"
@@ -17,7 +17,8 @@
 extern "C" {
 #endif
 
-#define GP100_EDIT_CHAIN_SIZE 9u            /* a factory preset: one place for each family */
+#define GP100_EDIT_CHAIN_SIZE 9u                      /* stock presets: one place per family */
+#define GP100_EDIT_NATIVE_SIZE GP100_PATCH_MAX_BLOCKS /* native chains */
 #define GP100_EDIT_VISIBLE_EFFECTS 4u
 #define GP100_EDIT_PARAMETER_SLOTS 3u
 #define GP100_EDIT_NAME_WIDTH 138u          /* pixels for the name of the selected effect, between the two arrows */
@@ -38,6 +39,7 @@ typedef struct gp100_edit_parameter_slot {
     float raw_value;
     float minimum;
     float maximum;
+    float step;
     size_t parameter_index;
     bool present;
 } gp100_edit_parameter_slot_t;
@@ -71,7 +73,7 @@ typedef struct gp100_edit_screen_snapshot {
     bool native_chain;
     size_t chain_capacity;
     size_t occupied_count;
-    gp100_edit_chain_card_t cards[GP100_PATCH_MAX_BLOCKS];
+    gp100_edit_chain_card_t cards[GP100_EDIT_NATIVE_SIZE];
     const char *mode_label;
     uint16_t accent_rgb565;      /* mode chip and panel line color; 0 = theme->selected_rgb565 */
     const char *selection_label;

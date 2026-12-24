@@ -23,6 +23,20 @@ def label(text="", role=None, muted=False, wrap=True) -> QLabel:
     return lb
 
 
+PAGE_WIDTH = 1180          # the build pages stop growing here and sit in the middle of a wider window
+
+
+def centred(widget, width=PAGE_WIDTH) -> QHBoxLayout:
+    """A row that lets `widget` fill up to `width` and keeps it in the middle of anything wider."""
+    widget.setMaximumWidth(width)
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.addStretch(1)
+    row.addWidget(widget, 1000)
+    row.addStretch(1)
+    return row
+
+
 class Card(QFrame):
     """A rounded panel with an optional small-caps title; add content with .body (a QVBoxLayout)."""
 

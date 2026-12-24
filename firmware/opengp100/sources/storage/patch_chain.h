@@ -4,12 +4,13 @@
 #include "preset_record.h"
 #include "audio/effects/effect_runtime.h"
 
-/* GP100_PATCH_MAX_BLOCKS (effect_runtime.h) is what the slot masks can hold. The power limit ends a chain earlier: 32
- * effects fit only if all are among the lightest. */
+/* GP100_PATCH_MAX_BLOCKS (preset_record.h): a chain of up to GP100_PATCH_V1_BLOCKS is stored with one fixed
+ * 68-byte place per block (chain version 1), a longer one with packed blocks (version 2). Both in the same record. */
+#define GP100_PATCH_V1_BLOCKS 8u
 #define GP100_PATCH_UNKNOWN_ALGORITHM UINT16_MAX
-/* The working memory of all effects of a chain (__effect_state_start__ in the linker script has the same size): nine delays
- * with any other effects that fit the power limit. */
-#define GP100_PATCH_DSP_BYTES (14u * 1024u * 1024u)
+/* The effect memory pool: one plain number, also used by linker/gp100_flexspi.ld and the sim. */
+#define GP100_PATCH_DSP_POOL 0x00c00000
+#define GP100_PATCH_DSP_BYTES ((size_t)GP100_PATCH_DSP_POOL)
 #define GP100_PATCH_DSP_ALIGNMENT 8u
 #define GP100_PATCH_FOOTSWITCH_EXP (1u << GP100_STOMP_FOOTSWITCH_COUNT)
 
@@ -44,9 +45,9 @@ bool gp100_patch_is_native(const gp100_preset_record_t *preset);
 bool gp100_patch_validate(const gp100_preset_record_t *preset);
 /* Like gp100_patch_validate, but a chain over the CPU budget is accepted (loading and saving stored presets). */
 bool gp100_patch_validate_stored(const gp100_preset_record_t *preset);
-/* The form for the flash: a chain that has shrunk to 8 effects or less is stored as earlier versions know it. Block ids from
- * 8 up change, so this is for a copy: the preset that is played and edited keeps its ids. */
-void gp100_patch_compact(gp100_preset_record_t *preset);
+/* A stored preset with more than 8 effects from 0.11 to 0.17 of DmytroNikitchenko's fork, whose packed blocks look different:
+ * brings it into the form of this firmware. True = it was one. Any other preset stays as it is. */
+bool gp100_patch_import(gp100_preset_record_t *preset);
 size_t gp100_patch_count(const gp100_preset_record_t *preset);
 bool gp100_patch_block_at(const gp100_preset_record_t *preset, size_t position,
                           gp100_patch_block_t *block);

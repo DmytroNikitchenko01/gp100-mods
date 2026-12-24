@@ -1,5 +1,7 @@
 #define TEST_CAPTURE_SCALE 0.15f
 #include "../../../audio/effects/nam/test_capture.h"
+#include "audio/effects/builder/fx_recipes.h"
+#include "audio/effects/builder/fx_slots.h"
 #include "audio/effects/effect_catalog.h"
 #include "protocol/midi/sysex/vendor_sysex_live.h"
 #include "protocol/midi/sysex/vendor_sysex_og_edit.h"
@@ -60,7 +62,7 @@ static void fake_input(bool computer) { g_computer_plays = computer; }
 
 static uint32_t f2u(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 
-/* The two sets of output settings (protocol 10). */
+/* The two sets of output settings (protocol 11). */
 static float read_output(gp100_firmware_runtime_t *rt, int set, size_t index, uint8_t *head)
 {
     uint8_t reply[256];
@@ -271,7 +273,7 @@ static void test_outputs(void)
     assert(write_output(&rt, 0u, VOLUME, 41.0f, true) == 41.0f);
 }
 
-/* The tuner (protocol 11). */
+/* The tuner (protocol 12). */
 static gp100_og_edit_status_t set_tuner(gp100_firmware_runtime_t *rt, uint8_t what, uint16_t value, bool saved)
 {
     const uint8_t raw[3] = {what, (uint8_t)value, (uint8_t)(value >> 8)};
@@ -488,6 +490,110 @@ static void test_capture_commands(gp100_firmware_runtime_t *rt)
     gp100_nam_set_user_capture_reader(NULL);
 }
 
+/* The user effect slots: write a recipe over the protocol, list it, read it back, delete it. */
+static uint8_t g_fx_flash[GP100_FX_SLOT_COUNT][GP100_FX_SLOT_BYTES];
+static const uint8_t *fake_fx_reader(uint8_t slot, size_t *size)
+{
+    *size = GP100_FX_SLOT_BYTES;
+    return slot < GP100_FX_SLOT_COUNT ? g_fx_flash[slot] : NULL;
+}
+
+static size_t fake_usage(uint8_t slot, uint16_t *positions, size_t capacity)
+{
+    assert(capacity == GP100_OG_EDIT_FXSLOT_USAGE_MAX);
+    if (slot != 5u) return 0u;
+    positions[0] = 3u; positions[1] = 11u;
+    return 2u;
+}
+
+static void test_fx_slot_commands(gp100_firmware_runtime_t *rt)
+{
+    gp100_sysex_live_result_t res;
+    uint8_t reply[256];
+    size_t len;
+    gp100_og_edit_capture_job_t job;
+    const uint8_t *blob = GP100_FXB_BLOB_HARM_TREM;
+    const size_t size = GP100_FXB_BLOB_HARM_TREM_SIZE;
+    const uint32_t W = GP100_SYSEX_REQUEST_CLASS + 1u;
+    uint8_t slot = 5u;
+
+    memset(g_fx_flash, 0xff, sizeof(g_fx_flash));
+    gp100_fx_slots_set_reader(fake_fx_reader);
+    assert(send(rt, NULL, 0x11, GP100_OG_EDIT_FXSLOT_LIST, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(len == 21u && reply[0] == 0u && reply[1] == 5u && reply[2] == GP100_FX_SLOT_EMPTY && reply[20] == GP100_FXB_ENGINE_VERSION);
+    {   /* a transfer may be as long as a slot sector holds, not longer */
+        const uint8_t too_long[3] = {5u, (uint8_t)(GP100_FXB_MAX_BLOB + 1u), (uint8_t)((GP100_FXB_MAX_BLOB + 1u) >> 8)};
+        const uint8_t longest[3] = {5u, (uint8_t)GP100_FXB_MAX_BLOB, (uint8_t)(GP100_FXB_MAX_BLOB >> 8)};
+        assert(send(rt, NULL, GP100_SYSEX_REQUEST_CLASS + 1u, GP100_OG_EDIT_FXSLOT_BEGIN, too_long, 3u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE &&
+               reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+        assert(send(rt, NULL, GP100_SYSEX_REQUEST_CLASS + 1u, GP100_OG_EDIT_FXSLOT_BEGIN, longest, 3u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE &&
+               reply[0] == 0u);
+    }
+    slot = 16u;
+    assert(send(rt, NULL, 0x11, GP100_OG_EDIT_FXSLOT_LIST, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE &&
+           reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+
+    for (int round = 0; round < 2; ++round) {   /* round 0: a damaged blob is refused, round 1: the good one is stored */
+        uint8_t begin[3] = {5u, (uint8_t)size, (uint8_t)(size >> 8)};
+        uint8_t piece[2u + GP100_OG_EDIT_FXSLOT_PIECE];
+        assert(send(rt, NULL, W, GP100_OG_EDIT_FXSLOT_BEGIN, begin, 3u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);
+        for (size_t offset = 0u; offset < size; offset += GP100_OG_EDIT_FXSLOT_PIECE) {
+            size_t n = size - offset < GP100_OG_EDIT_FXSLOT_PIECE ? size - offset : GP100_OG_EDIT_FXSLOT_PIECE;
+            piece[0] = (uint8_t)offset; piece[1] = (uint8_t)(offset >> 8);
+            memcpy(&piece[2], blob + offset, n);
+            if (round == 0 && offset == 0u) piece[2u + 20u] ^= 0x55u;
+            assert(send(rt, NULL, W, GP100_OG_EDIT_FXSLOT_DATA, piece, 2u + n, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);
+            if (offset == 0u && size > GP100_OG_EDIT_FXSLOT_PIECE) {   /* a gap is refused */
+                piece[0] = 200u; piece[1] = 1u;
+                assert(send(rt, NULL, W, GP100_OG_EDIT_FXSLOT_DATA, piece, 3u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE &&
+                       reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+            }
+        }
+        slot = 5u;
+        assert(send(rt, NULL, W, GP100_OG_EDIT_FXSLOT_COMMIT, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+        if (round == 0) {
+            assert(reply[0] == GP100_OG_EDIT_BAD_PARAMETER && !gp100_og_edit_take_fx_slot_job(&job));
+        } else {
+            assert(reply[0] == 0u && gp100_og_edit_take_fx_slot_job(&job));
+            assert(job.slot == 5u && job.size == GP100_FX_SLOT_BYTES && memcmp(job.data, blob, size) == 0);
+            assert(job.data[size] == 0xffu && !gp100_og_edit_take_fx_slot_job(&job));
+            memcpy(g_fx_flash[5], job.data, job.size);   /* what the application does */
+            gp100_fx_slots_changed();
+        }
+    }
+    slot = 5u;
+    assert(send(rt, NULL, 0x11, GP100_OG_EDIT_FXSLOT_LIST, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[2] == GP100_FX_SLOT_OK && (reply[3] | reply[4] << 8) == (int)size && reply[5] == 6u && reply[6] == 4u &&
+           strcmp((const char *)&reply[7], "Harm Trem") == 0);
+    {   /* read the blob back in pieces */
+        uint8_t back[GP100_FXB_MAX_BLOB];
+        size_t got = 0u;
+        while (got < size) {
+            const uint8_t req[3] = {5u, (uint8_t)got, (uint8_t)(got >> 8)};
+            assert(send(rt, NULL, 0x11, GP100_OG_EDIT_FXSLOT_READ, req, 3u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+            assert(reply[0] == 0u && len > 6u);
+            memcpy(back + got, &reply[6], len - 6u);
+            got += len - 6u;
+        }
+        assert(got == size && memcmp(back, blob, size) == 0);
+    }
+    assert(strcmp(gp100_effect_algorithm_name(GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX + 5u), "Harm Trem") == 0);
+    slot = 5u;   /* which presets use it: unknown until the application tells */
+    assert(send(rt, NULL, 0x11, GP100_OG_EDIT_FXSLOT_USAGE, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE &&
+           reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+    gp100_og_edit_set_fx_usage_reader(fake_usage);
+    assert(send(rt, NULL, 0x11, GP100_OG_EDIT_FXSLOT_USAGE, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE &&
+           reply[0] == 0u && len == 4u && reply[1] == 2u && reply[2] == 3u && reply[3] == 11u);
+    slot = 6u;
+    assert(send(rt, NULL, 0x11, GP100_OG_EDIT_FXSLOT_USAGE, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE &&
+           reply[0] == 0u && len == 2u && reply[1] == 0u);
+    gp100_og_edit_set_fx_usage_reader(NULL);
+    slot = 5u;
+    assert(send(rt, NULL, W, GP100_OG_EDIT_FXSLOT_DELETE, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);
+    assert(gp100_og_edit_take_fx_slot_job(&job) && job.slot == 5u && job.data[0] == 0xffu && job.data[GP100_FX_SLOT_BYTES - 1u] == 0xffu);
+    gp100_fx_slots_set_reader(NULL);
+}
+
 static bool load_user(void *context, uint16_t slot, gp100_preset_record_t *preset)
 {
     (void)context;
@@ -514,6 +620,7 @@ int main(void)
     assert(gp100_sysex_domain_for_address(UINT32_C(0x12002000)) != GP100_SYSEX_DOMAIN_OG_EDIT);
     init(&rt);
     test_capture_commands(&rt);
+    test_fx_slot_commands(&rt);
 
     /* First list read, before any recall: user overrides factory, unused stays available. */
     const gp100_sysex_live_hooks_t hooks = {
@@ -529,7 +636,7 @@ int main(void)
     /* HELLO + STATUS */
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE);
-    assert(len == 10u && reply[7] == 0u && reply[0] == 0u && reply[1] == GP100_OG_EDIT_PROTOCOL_VERSION &&
+    assert(len == 11u && reply[10] == 0u && reply[7] == 0u && reply[0] == 0u && reply[1] == GP100_OG_EDIT_PROTOCOL_VERSION &&
            reply[2] == GP100_PATCH_MAX_BLOCKS && reply[4] == GP100_OG_EDIT_CHUNK_COUNT);
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_STATUS, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE);
@@ -860,7 +967,12 @@ int main(void)
                    GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_PARAMETER && !res.settings_changed);
         }
         assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
-               GP100_SYSEX_LIVE_RESPONSE && len == 10u && memcmp(reply + 7, full, 3u) == 0);
+               GP100_SYSEX_LIVE_RESPONSE && len == 11u && memcmp(reply + 7, full, 3u) == 0);
+        /* The last byte: which effect names the pedal shows. */
+        gp100_effect_names_set_classic(true);
+        assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[10] == 1u);
+        gp100_effect_names_set_classic(false);
         assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_DSP_LIMIT, automatic, 3u, reply, &len, &res) ==
                GP100_SYSEX_LIVE_RESPONSE && res.settings_changed);
         assert(gp100_patch_cpu_budget_usb_audio() == 30u);

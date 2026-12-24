@@ -262,8 +262,6 @@ gp100_save_event_result_t gp100_save_screen_handle_event(
             ? state->return_mode : GP100_UI_MODE_PLAY;
     } else if (decoded.control == GP100_BUTTON_GLOBAL) {
         *next_mode = GP100_UI_MODE_GLOBAL;
-    } else if (decoded.control == GP100_BUTTON_EDIT) {
-        *next_mode = GP100_UI_MODE_EDIT;
     } else {
         return GP100_SAVE_EVENT_UNHANDLED;
     }

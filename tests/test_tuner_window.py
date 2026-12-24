@@ -20,7 +20,7 @@ def test_note_names():
 
 def test_protocol():
     fake = FakeOg()
-    fake.protocol = 11
+    fake.protocol = 12
     client = P.Client(fake)
     assert client.tunings() == [(name, notes) for name, notes in fake.TUNINGS]
     assert not client.tuner()["open"]
@@ -38,7 +38,7 @@ def test_protocol():
 
 @pytest.fixture
 def window(qapp):                                                                                   # noqa: F811
-    fake = Pedal(protocol=11)
+    fake = Pedal(protocol=12)
     fake.saved_limits = (76, 65, True)
     page = EditorPage(connector=fake.connector)
     page.resize(800, 540)
@@ -120,7 +120,7 @@ def test_nothing_is_cut_off_and_enter_presses_no_button(window, qapp):          
 
 
 def test_an_old_firmware_has_no_tuner_window(qapp):                                                 # noqa: F811
-    fake = Pedal(protocol=10)
+    fake = Pedal(protocol=11)
     page = EditorPage(connector=fake.connector)
     page.show()
     assert wait_for(lambda: page.patch is not None, qapp)

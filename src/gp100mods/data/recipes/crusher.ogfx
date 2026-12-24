@@ -1,0 +1,111 @@
+{
+ "format": 1,
+ "name": "Crusher",
+ "short": "Crush",
+ "group": "modulation",
+ "controls": [
+  {
+   "name": "Bits",
+   "min": 1.0,
+   "max": 16.0,
+   "default": 6.0
+  },
+  {
+   "name": "Rate",
+   "unit": "Hz",
+   "min": 1000.0,
+   "max": 44100.0,
+   "default": 12000.0
+  },
+  {
+   "name": "Mix",
+   "min": 0.0,
+   "max": 99.0,
+   "default": 80.0
+  }
+ ],
+ "blocks": [
+  {
+   "type": "crush",
+   "in": [
+    0,
+    null
+   ],
+   "out": [
+    1,
+    null
+   ],
+   "params": {
+    "bits": 6,
+    "rate": 12000
+   },
+   "ui": {
+    "x": 20,
+    "y": 90
+   }
+  },
+  {
+   "type": "mix",
+   "in": [
+    0,
+    1
+   ],
+   "out": [
+    0,
+    null
+   ],
+   "params": {
+    "gain_a": 1,
+    "gain_b": 1
+   },
+   "ui": {
+    "x": 250,
+    "y": 120
+   }
+  }
+ ],
+ "maps": [
+  {
+   "control": 0,
+   "block": 0,
+   "param": "bits",
+   "curve": "linear",
+   "min": 1.0,
+   "max": 16.0
+  },
+  {
+   "control": 1,
+   "block": 0,
+   "param": "rate",
+   "curve": "exp",
+   "min": 1000.0,
+   "max": 44100.0
+  },
+  {
+   "control": 2,
+   "block": 1,
+   "param": "gain_a",
+   "curve": "linear",
+   "min": 1.0,
+   "max": 0.0
+  },
+  {
+   "control": 2,
+   "block": 1,
+   "param": "gain_b",
+   "curve": "linear",
+   "min": 0.0,
+   "max": 1.0
+  }
+ ],
+ "ui": {
+  "in": [
+   -100.0,
+   120.0
+  ],
+  "out": [
+   480.0,
+   120.0
+  ]
+ }
+}

@@ -9,12 +9,12 @@ import tempfile
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QLibraryInfo, QRect, QSize, QThreadPool, QTimer, QTranslator, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QPainter, QPixmap
+from PySide6.QtCore import QCoreApplication, QEvent, QLibraryInfo, QRect, QSize, QThreadPool, QTimer, QTranslator, Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QSplashScreen,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from gp100mods import __version__, pedal, update_check, update_file, valeton
+from gp100mods import __version__, pedal, update_check, update_file, valeton, web_engine
 from gp100mods.bootanim.encode import IMAGE_EXT, VIDEO_EXT
 from gp100mods.bundle import load_manifest
 from gp100mods.i18n import language, tr
@@ -37,11 +37,12 @@ _ARGV: list = []
 SHOW_STOCK_MODS = False        # the "Original firmware + mods" page (pages.StockPage) is hidden; True brings it back
 STOCK_PAGE = 1
 UPDATE_PAGE, EDITOR_PAGE = 2, 3
-FRETBOARD_PAGE, THEORY_PAGE, PRACTICE_PAGE, TABS_PAGE, PROGRESS_PAGE, PEDAL_PAGE, SETTINGS_PAGE = range(4, 11)
-PAGE_COUNT = 11
+FRETBOARD_PAGE, THEORY_PAGE, PRACTICE_PAGE, TABS_PAGE, PROGRESS_PAGE, PEDAL_PAGE, SETTINGS_PAGE, FX_PAGE = range(4, 12)
+PAGE_COUNT = 12
 FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
+SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 60
 WINDOW_FRAME = 40              # room for the title bar, which is not part of the window's own size
 
 
@@ -157,29 +158,43 @@ class MainWindow(QMainWindow):
         self.firmware_btn.clicked.connect(lambda: self.show_page(self.firmware_page))
         theme.changed.signal.connect(self._draw_icons)
         self._draw_icons()
-        self.show_page(self.settings.value("page", EDITOR_PAGE, int))
+        self.show_page(self.settings.value("page", 0, int))        # the first time: Build, the pedal has no OpenGP100 yet
         self._refresh_valeton()
         theme.keyboard_focus(self)
         content.setFocus()                                  # else the first button would show the keyboard's border at the start
         self.setMinimumSize(MIN_SIZE)
         self.resize(start_size(self.screen().availableGeometry().size()))
+        self.update_tag = ""
+        self.set_collapsed(self.settings.value("sidebar/collapsed", False, type=bool))
+        QShortcut(QKeySequence("Ctrl+B"), self, activated=lambda: self.set_collapsed(not self.collapsed))
+        if (saved := self.settings.value("window/geometry")) is not None:
+            self.restoreGeometry(saved)                         # size, place and maximized, as it was closed
         self._check_for_update()
 
     def _sidebar(self) -> QWidget:
         """Playing and learning on top; what belongs to the machine (pedal, firmware, this app) apart from it at the bottom."""
         side = QWidget()
         side.setObjectName("sidebar")
-        side.setFixedWidth(196)
+        self.side = side
         sv = QVBoxLayout(side)
         sv.setContentsMargins(12, 12, 12, 10)
         sv.setSpacing(2)
         brand = label("OpenGP100", wrap=False)
         brand.setObjectName("brand")
         brand.setIndent(12)
-        sv.addWidget(brand)
+        row = QHBoxLayout()
+        row.setSpacing(0)
+        row.addWidget(brand, 1)
+        self.collapse_btn = QPushButton()
+        self.collapse_btn.setProperty("link", True)
+        self.collapse_btn.setCursor(Qt.PointingHandCursor)
+        self.collapse_btn.clicked.connect(lambda: self.set_collapsed(not self.collapsed))
+        row.addWidget(self.collapse_btn)
+        sv.addLayout(row)
+        self.side_texts = [brand]                             # hidden while the bar is narrow
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
-        self.nav_buttons, self.icons = [None] * PAGE_COUNT, []
+        self.nav_buttons, self.icons, self.side_buttons = [None] * PAGE_COUNT, [], []
 
         def add(page, text, icon):
             b = QPushButton(text.replace("&", "&&"))              # a single one would underline the next letter
@@ -189,6 +204,7 @@ class MainWindow(QMainWindow):
             self.nav.addButton(b)
             sv.addWidget(b)
             self.icons.append((b, icon))
+            self.side_buttons.append((b, b.text()))
             if page is not None:
                 self.nav_buttons[page] = b
             return b
@@ -198,9 +214,11 @@ class MainWindow(QMainWindow):
             h = label(text, role="caps", wrap=False)
             h.setIndent(12)
             sv.addWidget(h)
+            self.side_texts.append(h)
 
         heading(tr("PLAY"))
         add(EDITOR_PAGE, tr("Effects"), "edit")
+        add(FX_PAGE, tr("Effect builder"), "fx")
         add(TABS_PAGE, tr("Tabs"), "tabs")
         heading(tr("LEARN"))
         add(PRACTICE_PAGE, tr("Practice"), "practice")
@@ -227,7 +245,23 @@ class MainWindow(QMainWindow):
         self.version_btn.setCursor(Qt.PointingHandCursor)
         self.version_btn.clicked.connect(self.show_whats_new)
         sv.addWidget(self.version_btn, 0, Qt.AlignLeft)
+        self.side_texts.append(self.version_btn)
         return side
+
+    def set_collapsed(self, on):
+        """The left bar as icons only (Ctrl+B or the arrow at its top); remembered."""
+        self.collapsed = bool(on)
+        self.settings.setValue("sidebar/collapsed", self.collapsed)
+        self.side.setFixedWidth(SIDEBAR_NARROW if on else SIDEBAR_WIDTH)
+        self.side.layout().setContentsMargins(8 if on else 12, 18, 8 if on else 12, 12)
+        for w in (*self.side_texts, self.volumes):
+            w.setVisible(not on)
+        for b, text in self.side_buttons:
+            b.setText("" if on else text)
+            b.setToolTip(text.replace("&&", "&") if on else "")
+        self.collapse_btn.setText("»" if on else "«")
+        self.collapse_btn.setToolTip(tr("Show the names (Ctrl+B)") if on else tr("Narrow this bar (Ctrl+B)"))
+        self._show_update()
 
     def _firmware_bar(self) -> QWidget:
         """Everything about the pedal's firmware is one entry of the menu; here its pages are chosen."""
@@ -273,7 +307,15 @@ class MainWindow(QMainWindow):
         elif page == PROGRESS_PAGE:
             from .progress_page import ProgressPage as Page
         elif page == PEDAL_PAGE:
-            from .pedal_page import PedalPage as Page
+            from .pedal_page import PedalPage
+
+            def Page(studio):
+                return PedalPage(studio, self.editor_page)
+        elif page == FX_PAGE:
+            from .fx_page import FxPage
+
+            def Page(_studio):
+                return FxPage(self.editor_page)
         else:
             from .app_settings_page import AppSettingsPage as Page
         w = self.made[page] = Page(self.studio)
@@ -310,8 +352,15 @@ class MainWindow(QMainWindow):
 
     def _update_found(self, _job_id, tag):
         if tag:
-            self.update_link.setText(" " + tr("{version} available", version=tag))
+            self.update_tag = tag
+            self._show_update()
             self.update_link.show()
+
+    def _show_update(self):
+        if self.update_tag:
+            text = tr("{version} available", version=self.update_tag)
+            self.update_link.setText("" if self.collapsed else " " + text)
+            self.update_link.setToolTip(text + ". " + tr("Open the latest release on GitHub"))
 
     def show_whats_new(self):
         WhatsNew(self).exec()
@@ -321,10 +370,10 @@ class MainWindow(QMainWindow):
         self.change.setEnabled(not busy)
         editor = self.nav_buttons[EDITOR_PAGE]
         editor.setEnabled(not busy)
-        editor.setToolTip(tr("Wait until the pedal update is finished") if busy else "")
+        editor.setToolTip(tr("Wait until the pedal update is finished") if busy else tr("Effects") if self.collapsed else "")
         self.last_minutes.set_blocked(busy)
         self.editor_page.set_blocked(busy)
-        for page in (TABS_PAGE, PRACTICE_PAGE, FRETBOARD_PAGE, PEDAL_PAGE):       # they use the pedal's sound card or its settings
+        for page in (TABS_PAGE, PRACTICE_PAGE, FRETBOARD_PAGE, PEDAL_PAGE, FX_PAGE):       # they use the pedal's sound card or its settings
             self.nav_buttons[page].setEnabled(not busy)
 
     def _install_file(self, path):
@@ -455,10 +504,18 @@ class MainWindow(QMainWindow):
             e.ignore()
             return
         self.last_minutes.close()
+        self.settings.setValue("window/geometry", self.saveGeometry())
         self.studio.close()
         self.og.media.cancel()                                # nobody waits for these results any more
         self.stock.media.cancel()
         super().closeEvent(e)
+
+    def close_tabs(self):
+        """The web engine crashes the program at its end if its page is still there."""
+        player = getattr(self.made.get(TABS_PAGE), "player", None)
+        if player is not None:
+            player.view.close_page()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def _may_lose_edits(self) -> bool:
         """Ask about preset changes that are not saved. "Save" closes the window later, once the pedal has said that it saved them."""
@@ -482,6 +539,9 @@ def run(argv=None):
     selftest = "--selftest" in argv
     _ARGV = [a for a in argv if a != "--selftest"]        # Qt keeps pointers into argv: it must outlive the app
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)     # the Tabs page's web engine needs it before the application exists
+    tabs_check = selftest and bool(os.environ.get("GP100_SELFTEST_TABS"))
+    if tabs_check and web_engine.packaged():           # the real download, as the button on the Tabs page does it (in a copy of the app)
+        web_engine.install()
     tab_view.prepare()
     scaled = not selftest and scale.before()
     app = QApplication(_ARGV)
@@ -521,14 +581,31 @@ def run(argv=None):
             import rtmidi                              # noqa: F401
         for fw in w.firmwares:                         # every bundled firmware must be present and match its checksum
             fw.load()
+        if sys.platform == "win32" and web_engine.packaged() and not (web_engine.folder() / "PySide6/resources/icudtl.dat").is_file():
+            print("icudtl.dat MISSING: the app would crash with downloaded tab support")
+            return 5
         print(f"selftest ok: {len(w.firmwares)} bundled firmware(s): " + ", ".join(f.id for f in w.firmwares))
         if not w.firmwares and os.environ.get("GP100_REQUIRE_FIRMWARE"):
             return 3
+        from ..fxbuilder import audition
+        print(f"audition: engine {'ok' if audition.available() else 'MISSING'}, sound output {'ok' if audition.audio_output_available() else 'MISSING'}")
+        if os.environ.get("GP100_REQUIRE_AUDITION") and not (audition.available() and audition.audio_output_available()):
+            return 4                                   # the packaging builds must ship the effect builder's audition
+        if tabs_check:                                 # the engine must start and load the instruments
+            w.prepare()
+            player = w.made[TABS_PAGE].player if tab_view.available() else None
+            if player:
+                w._wait_for(lambda: player.view.sounds, 90)
+            if not (player and player.view.sounds):
+                print(f"tab support FAILED: {tab_view.PROBLEM or 'the instruments did not load'}")
+                return 6
+            print("tab support ok")
         QTimer.singleShot(300, app.quit)
     code = app.exec()
     # Tear down in Qt's order: window (and its movies/timers) first, the QApplication last.
     QThreadPool.globalInstance().waitForDone()
     w.close()
+    w.close_tabs()
     w.deleteLater()
     app.processEvents()
     del w

@@ -1,0 +1,1719 @@
+{
+ "format": 1,
+ "units": [
+  "",
+  "Hz",
+  "ms",
+  "%",
+  "dB",
+  "x"
+ ],
+ "groups": [
+  "pre",
+  "distortion",
+  "amp",
+  "nr",
+  "cab",
+  "eq",
+  "modulation",
+  "delay",
+  "reverb"
+ ],
+ "curves": {
+  "linear": 0,
+  "exp": 1,
+  "direct": 2
+ },
+ "limits": {
+  "MAX_BLOB": 4096,
+  "MAX_BLOCKS": 24,
+  "MAX_BUFFERS": 16,
+  "MAX_CONTROLS": 10,
+  "MAX_MAPS": 32,
+  "MAX_CURVES": 4,
+  "MAX_POINTS": 32,
+  "MEMORY_BUDGET": 524288,
+  "NAME_MAX": 12,
+  "SHORT_MAX": 6,
+  "CONTROL_NAME_MAX": 7
+ },
+ "blocks": [
+  {
+   "type": 1,
+   "name": "split",
+   "version": 1,
+   "cost": 28,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": false
+    },
+    {
+     "kind": "audio",
+     "required": false
+    }
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "crossover",
+     "unit": "Hz",
+     "min": 40,
+     "max": 12000,
+     "default": 800,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 2,
+   "name": "lfo",
+   "version": 1,
+   "cost": 14,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "control",
+     "required": false
+    },
+    null
+   ],
+   "out": [
+    {
+     "kind": "control",
+     "required": false
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "rate",
+     "unit": "Hz",
+     "min": 0.05,
+     "max": 20,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "depth",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "wave",
+     "unit": "0 sine, 1 triangle, 2 square",
+     "min": 0,
+     "max": 2,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "sync",
+     "unit": "0 off, 1 1/1, 2 1/2, 3 1/2., 4 1/4, 5 1/4., 6 1/4T, 7 1/8, 8 1/8., 9 1/8T, 10 1/16, 11 1/16T, 12 1/32",
+     "min": 0,
+     "max": 12,
+     "default": 0,
+     "fixed": true
+    },
+    {
+     "id": 4,
+     "name": "mod",
+     "unit": "octaves",
+     "min": -4,
+     "max": 4,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 3,
+   "name": "vca",
+   "version": 1,
+   "cost": 4,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "gain",
+     "unit": "",
+     "min": 0,
+     "max": 4,
+     "default": 1,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 4,
+   "name": "mix",
+   "version": 1,
+   "cost": 5,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "audio",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "gain_a",
+     "unit": "",
+     "min": 0,
+     "max": 4,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "gain_b",
+     "unit": "",
+     "min": 0,
+     "max": 4,
+     "default": 1,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 5,
+   "name": "filter",
+   "version": 1,
+   "cost": 14,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "mode",
+     "unit": "0 LP, 1 HP, 2 BP, 3 peak",
+     "min": 0,
+     "max": 3,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "freq",
+     "unit": "Hz",
+     "min": 20,
+     "max": 18000,
+     "default": 1000,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "q",
+     "unit": "",
+     "min": 0.3,
+     "max": 12,
+     "default": 0.707,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "gain",
+     "unit": "dB",
+     "min": -18,
+     "max": 18,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 4,
+     "name": "mod",
+     "unit": "octaves",
+     "min": -4,
+     "max": 4,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 6,
+   "name": "env",
+   "version": 1,
+   "cost": 8,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "out": [
+    {
+     "kind": "control",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "attack",
+     "unit": "ms",
+     "min": 0.1,
+     "max": 500,
+     "default": 5,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "release",
+     "unit": "ms",
+     "min": 5,
+     "max": 2000,
+     "default": 100,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "gain",
+     "unit": "",
+     "min": 0,
+     "max": 32,
+     "default": 1,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 7,
+   "name": "delay",
+   "version": 1,
+   "cost": 16,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "time",
+     "unit": "ms",
+     "min": 1,
+     "max": 1400,
+     "default": 100,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "feedback",
+     "unit": "",
+     "min": 0,
+     "max": 0.95,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "mod",
+     "unit": "ms",
+     "min": 0,
+     "max": 20,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "level",
+     "unit": "",
+     "min": 0,
+     "max": 2,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 4,
+     "name": "damp",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 5,
+     "name": "sync",
+     "unit": "0 off, 1 1/1, 2 1/2, 3 1/2., 4 1/4, 5 1/4., 6 1/4T, 7 1/8, 8 1/8., 9 1/8T, 10 1/16, 11 1/16T, 12 1/32",
+     "min": 0,
+     "max": 12,
+     "default": 0,
+     "fixed": true
+    },
+    {
+     "id": 6,
+     "name": "lowcut",
+     "unit": "Hz",
+     "min": 0,
+     "max": 500,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 7,
+     "name": "spread",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 8,
+   "name": "shaper",
+   "version": 1,
+   "cost": 13,
+   "cost_per": null,
+   "points": true,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "curve",
+     "unit": "0 tanh, 1 hard, 2 asym, 3 drawn",
+     "min": 0,
+     "max": 3,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "drive",
+     "unit": "dB",
+     "min": 0,
+     "max": 36,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "level",
+     "unit": "",
+     "min": 0,
+     "max": 4,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "mod",
+     "unit": "dB",
+     "min": -36,
+     "max": 36,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 9,
+   "name": "pan",
+   "version": 1,
+   "cost": 9,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "pan",
+     "unit": "-1 left .. 1 right",
+     "min": -1,
+     "max": 1,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "mod",
+     "unit": "",
+     "min": 0,
+     "max": 2,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 10,
+   "name": "allpass",
+   "version": 1,
+   "cost": 6,
+   "cost_per": {
+    "param": "stages",
+    "tenths": 3
+   },
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "stages",
+     "unit": "",
+     "min": 2,
+     "max": 12,
+     "default": 4,
+     "fixed": true
+    },
+    {
+     "id": 1,
+     "name": "freq",
+     "unit": "Hz",
+     "min": 20,
+     "max": 12000,
+     "default": 800,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "mod",
+     "unit": "octaves",
+     "min": -4,
+     "max": 4,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "feedback",
+     "unit": "",
+     "min": -0.9,
+     "max": 0.9,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 11,
+   "name": "diffuse",
+   "version": 1,
+   "cost": 12,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "time",
+     "unit": "ms",
+     "min": 1,
+     "max": 100,
+     "default": 20,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "gain",
+     "unit": "",
+     "min": -0.9,
+     "max": 0.9,
+     "default": 0.5,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "mod",
+     "unit": "ms",
+     "min": 0,
+     "max": 5,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 12,
+   "name": "osc",
+   "version": 1,
+   "cost": 12,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "control",
+     "required": false
+    },
+    null
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "wave",
+     "unit": "0 sine, 1 triangle, 2 square, 3 saw",
+     "min": 0,
+     "max": 3,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "freq",
+     "unit": "Hz",
+     "min": 0.1,
+     "max": 8000,
+     "default": 440,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "mod",
+     "unit": "octaves",
+     "min": -4,
+     "max": 4,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "level",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.5,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 13,
+   "name": "ring",
+   "version": 1,
+   "cost": 6,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "audio",
+     "required": true
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "level",
+     "unit": "",
+     "min": 0,
+     "max": 4,
+     "default": 1,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 14,
+   "name": "sh",
+   "version": 1,
+   "cost": 6,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "control",
+     "required": false
+    },
+    null
+   ],
+   "out": [
+    {
+     "kind": "control",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "rate",
+     "unit": "Hz",
+     "min": 0.1,
+     "max": 50,
+     "default": 4,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "sync",
+     "unit": "0 off, 1 1/1, 2 1/2, 3 1/2., 4 1/4, 5 1/4., 6 1/4T, 7 1/8, 8 1/8., 9 1/8T, 10 1/16, 11 1/16T, 12 1/32",
+     "min": 0,
+     "max": 12,
+     "default": 0,
+     "fixed": true
+    },
+    {
+     "id": 2,
+     "name": "glide",
+     "unit": "ms",
+     "min": 0,
+     "max": 500,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "depth",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 1,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 15,
+   "name": "step",
+   "version": 1,
+   "cost": 6,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    null,
+    null
+   ],
+   "out": [
+    {
+     "kind": "control",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "rate",
+     "unit": "Hz",
+     "min": 0.1,
+     "max": 50,
+     "default": 4,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "sync",
+     "unit": "0 off, 1 1/1, 2 1/2, 3 1/2., 4 1/4, 5 1/4., 6 1/4T, 7 1/8, 8 1/8., 9 1/8T, 10 1/16, 11 1/16T, 12 1/32",
+     "min": 0,
+     "max": 12,
+     "default": 0,
+     "fixed": true
+    },
+    {
+     "id": 2,
+     "name": "length",
+     "unit": "steps",
+     "min": 1,
+     "max": 8,
+     "default": 8,
+     "fixed": true
+    },
+    {
+     "id": 3,
+     "name": "glide",
+     "unit": "ms",
+     "min": 0,
+     "max": 500,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 4,
+     "name": "s1",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.5,
+     "fixed": false
+    },
+    {
+     "id": 5,
+     "name": "s2",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.5,
+     "fixed": false
+    },
+    {
+     "id": 6,
+     "name": "s3",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.5,
+     "fixed": false
+    },
+    {
+     "id": 7,
+     "name": "s4",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.5,
+     "fixed": false
+    },
+    {
+     "id": 8,
+     "name": "s5",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.5,
+     "fixed": false
+    },
+    {
+     "id": 9,
+     "name": "s6",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.5,
+     "fixed": false
+    },
+    {
+     "id": 10,
+     "name": "s7",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.5,
+     "fixed": false
+    },
+    {
+     "id": 11,
+     "name": "s8",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.5,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 16,
+   "name": "slew",
+   "version": 1,
+   "cost": 4,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "control",
+     "required": true
+    },
+    null
+   ],
+   "out": [
+    {
+     "kind": "control",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "rise",
+     "unit": "ms",
+     "min": 0.1,
+     "max": 2000,
+     "default": 50,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "fall",
+     "unit": "ms",
+     "min": 0.1,
+     "max": 2000,
+     "default": 50,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 17,
+   "name": "math",
+   "version": 1,
+   "cost": 3,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "control",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "control",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "op",
+     "unit": "0 add, 1 multiply, 2 min, 3 max",
+     "min": 0,
+     "max": 3,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "scale_a",
+     "unit": "",
+     "min": -2,
+     "max": 2,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "scale_b",
+     "unit": "",
+     "min": -2,
+     "max": 2,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "offset",
+     "unit": "",
+     "min": -1,
+     "max": 1,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 18,
+   "name": "comp",
+   "version": 1,
+   "cost": 12,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "threshold",
+     "unit": "dB",
+     "min": -60,
+     "max": 0,
+     "default": -20,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "ratio",
+     "unit": "",
+     "min": 1,
+     "max": 20,
+     "default": 4,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "attack",
+     "unit": "ms",
+     "min": 0.1,
+     "max": 200,
+     "default": 10,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "release",
+     "unit": "ms",
+     "min": 5,
+     "max": 2000,
+     "default": 100,
+     "fixed": false
+    },
+    {
+     "id": 4,
+     "name": "makeup",
+     "unit": "dB",
+     "min": 0,
+     "max": 24,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 19,
+   "name": "gate",
+   "version": 1,
+   "cost": 8,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "threshold",
+     "unit": "dB",
+     "min": -80,
+     "max": 0,
+     "default": -50,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "attack",
+     "unit": "ms",
+     "min": 0.1,
+     "max": 100,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "hold",
+     "unit": "ms",
+     "min": 0,
+     "max": 500,
+     "default": 50,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "release",
+     "unit": "ms",
+     "min": 5,
+     "max": 2000,
+     "default": 100,
+     "fixed": false
+    },
+    {
+     "id": 4,
+     "name": "floor",
+     "unit": "dB",
+     "min": -80,
+     "max": 0,
+     "default": -80,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 20,
+   "name": "crush",
+   "version": 1,
+   "cost": 5,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "bits",
+     "unit": "",
+     "min": 1,
+     "max": 16,
+     "default": 8,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "rate",
+     "unit": "Hz",
+     "min": 100,
+     "max": 44100,
+     "default": 44100,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 21,
+   "name": "multitap",
+   "version": 1,
+   "cost": 14,
+   "cost_per": {
+    "param": "taps",
+    "tenths": 6
+   },
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "taps",
+     "unit": "",
+     "min": 1,
+     "max": 4,
+     "default": 3,
+     "fixed": true
+    },
+    {
+     "id": 1,
+     "name": "time1",
+     "unit": "ms",
+     "min": 1,
+     "max": 900,
+     "default": 100,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "time2",
+     "unit": "ms",
+     "min": 1,
+     "max": 900,
+     "default": 200,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "time3",
+     "unit": "ms",
+     "min": 1,
+     "max": 900,
+     "default": 300,
+     "fixed": false
+    },
+    {
+     "id": 4,
+     "name": "time4",
+     "unit": "ms",
+     "min": 1,
+     "max": 900,
+     "default": 400,
+     "fixed": false
+    },
+    {
+     "id": 5,
+     "name": "level1",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.6,
+     "fixed": false
+    },
+    {
+     "id": 6,
+     "name": "level2",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.5,
+     "fixed": false
+    },
+    {
+     "id": 7,
+     "name": "level3",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.4,
+     "fixed": false
+    },
+    {
+     "id": 8,
+     "name": "level4",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.3,
+     "fixed": false
+    },
+    {
+     "id": 9,
+     "name": "feedback",
+     "unit": "",
+     "min": 0,
+     "max": 0.9,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 10,
+     "name": "damp",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 11,
+     "name": "lowcut",
+     "unit": "Hz",
+     "min": 0,
+     "max": 500,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 22,
+   "name": "tank",
+   "version": 1,
+   "cost": 65,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "size",
+     "unit": "",
+     "min": 0.3,
+     "max": 2,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "decay",
+     "unit": "",
+     "min": 0,
+     "max": 0.993,
+     "default": 0.7,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "damp",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0.3,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "lowcut",
+     "unit": "Hz",
+     "min": 0,
+     "max": 500,
+     "default": 40,
+     "fixed": false
+    },
+    {
+     "id": 4,
+     "name": "mod",
+     "unit": "ms",
+     "min": 0,
+     "max": 8,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 5,
+     "name": "shimmer",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 6,
+     "name": "pitch",
+     "unit": "semitones",
+     "min": -12,
+     "max": 12,
+     "default": 12,
+     "fixed": false
+    },
+    {
+     "id": 7,
+     "name": "level",
+     "unit": "",
+     "min": 0,
+     "max": 2,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 8,
+     "name": "freeze",
+     "unit": "0 off, 1 on",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 23,
+   "name": "curve",
+   "version": 1,
+   "cost": 14,
+   "cost_per": null,
+   "points": true,
+   "in": [
+    {
+     "kind": "audio",
+     "required": false
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "control",
+     "required": false
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "rate",
+     "unit": "Hz",
+     "min": 0.05,
+     "max": 50,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "depth",
+     "unit": "",
+     "min": 0,
+     "max": 1,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "sync",
+     "unit": "0 off, 1 1/1, 2 1/2, 3 1/2., 4 1/4, 5 1/4., 6 1/4T, 7 1/8, 8 1/8., 9 1/8T, 10 1/16, 11 1/16T, 12 1/32",
+     "min": 0,
+     "max": 12,
+     "default": 0,
+     "fixed": true
+    },
+    {
+     "id": 3,
+     "name": "mode",
+     "unit": "0 loop, 1 once",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "fixed": true
+    },
+    {
+     "id": 4,
+     "name": "smooth",
+     "unit": "ms",
+     "min": 0,
+     "max": 100,
+     "default": 2,
+     "fixed": false
+    },
+    {
+     "id": 5,
+     "name": "sens",
+     "unit": "dB",
+     "min": -70,
+     "max": 0,
+     "default": -45,
+     "fixed": false
+    },
+    {
+     "id": 6,
+     "name": "mod",
+     "unit": "octaves",
+     "min": -4,
+     "max": 4,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 24,
+   "name": "pitch",
+   "version": 1,
+   "cost": 42,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "semi",
+     "unit": "semitones",
+     "min": -24,
+     "max": 12,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "cents",
+     "unit": "cents",
+     "min": -100,
+     "max": 100,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 2,
+     "name": "level",
+     "unit": "",
+     "min": 0,
+     "max": 2,
+     "default": 1,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "mod",
+     "unit": "semitones",
+     "min": -24,
+     "max": 24,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  },
+  {
+   "type": 25,
+   "name": "stutter",
+   "version": 1,
+   "cost": 13,
+   "cost_per": null,
+   "points": false,
+   "in": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    {
+     "kind": "control",
+     "required": false
+    }
+   ],
+   "out": [
+    {
+     "kind": "audio",
+     "required": true
+    },
+    null
+   ],
+   "params": [
+    {
+     "id": 0,
+     "name": "length",
+     "unit": "ms",
+     "min": 10,
+     "max": 1000,
+     "default": 125,
+     "fixed": false
+    },
+    {
+     "id": 1,
+     "name": "sync",
+     "unit": "0 off, 1 1/1, 2 1/2, 3 1/2., 4 1/4, 5 1/4., 6 1/4T, 7 1/8, 8 1/8., 9 1/8T, 10 1/16, 11 1/16T, 12 1/32",
+     "min": 0,
+     "max": 12,
+     "default": 0,
+     "fixed": true
+    },
+    {
+     "id": 2,
+     "name": "hold",
+     "unit": "0 off, 1 on",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "fixed": false
+    },
+    {
+     "id": 3,
+     "name": "reverse",
+     "unit": "0 off, 1 on",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "fixed": false
+    }
+   ]
+  }
+ ]
+}

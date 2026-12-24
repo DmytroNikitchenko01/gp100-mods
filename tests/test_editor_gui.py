@@ -151,12 +151,32 @@ def test_add_remove_move_blocks(page, qapp):
 
 
 def test_chain_full_is_explained(page, qapp):
+    page.fake.protocol = page.protocol = 9         # a pedal with older firmware
+    page.max_blocks = 8
     for _ in range(6):
         page._insert_block(0, 1, page.cat.effects(1)[0].index)
         wait_for(lambda: False, qapp, 80)
     assert wait_for(lambda: len(page.patch.blocks) == 8, qapp)
     page._insert_block(0, 1, page.cat.effects(1)[0].index)
     assert wait_for(lambda: "no room for another effect" in page.message.text(), qapp)
+
+
+def test_long_chain_add_select_and_remove(page, qapp):
+    page.fake.protocol = page.protocol = 10
+    page.max_blocks = 32
+    cab = page.cat.effects(3)[0]
+    for i in range(10):                            # 2 + 10 effects
+        page._insert_block(len(page.patch.blocks), 3, cab.index)
+        assert wait_for(lambda: len(page.patch.blocks) == 3 + i, qapp)
+    assert page.fake.record[14] == 2 and len({b.id for b in page.patch.blocks}) == 12
+    page._select(11)
+    page._toggle(page.patch.blocks[11], False)
+    assert wait_for(lambda: not model.parse_record(page.fake.record, page.cat).blocks[11].enabled, qapp)
+    for count in (11, 10, 9, 8, 7):                # remove from the front: the last effect stays selected
+        page._remove_block(1)
+        assert wait_for(lambda: len(page.patch.blocks) == count, qapp)
+        assert page.selected == count - 1 and not page.patch.blocks[page.selected].enabled
+    assert page.fake.record[14] == 1 and [b.id for b in page.patch.blocks] == [0, 2, 3, 4, 5, 6, 7]   # renumbered at 8, then one gap
 
 
 def test_cpu_limit_is_explained(page, qapp):
@@ -784,7 +804,7 @@ def test_poll_answer_older_than_our_own_edit_is_ignored(page, qapp):
     assert not page.patch.blocks[0].enabled                          # ... a poll answer from just before must not flip it back
 
 
-# ------------------------------------------------------------------ USB audio mode (settings window, first-run card) and the safety net's marks
+# ------------------------------------------------------------------ USB audio mode (Pedal settings page, first-run card) and the safety net's marks
 def _settings():
     from gp100mods.app.widgets import app_settings
     return app_settings()                                          # an empty file per test (conftest `_isolated_settings`)
@@ -799,29 +819,18 @@ def _open(qapp, protocol, fake=None):
     return fake, p
 
 
-def test_usb_mode_older_pedal_has_no_gear(qapp):
-    fake, p = _open(qapp, 5)
-    try:
-        assert not p.gear.isVisible() and not hasattr(p, "_first_run")
-    finally:
-        p.shutdown(); p.close()
-
-
 def test_usb_mode_first_run_then_settings(qapp):
     st = _settings()
     fake, p = _open(qapp, 8)
     try:
-        assert p.gear.isVisible() and p._first_run.isVisible()             # asked once, Full power until answered
+        assert p._first_run.isVisible()                                    # asked once, Full power until answered
         assert p._first_run.mode() == "fullpower" and p.usb_mode() == "fullpower"
         assert list(p._first_run.picker.buttons) == ["fullpower", "auto"]
         p._first_run.picker.buttons["auto"].setChecked(True)
         p._first_run.accept()                                              # the user picks Auto
         assert wait_for(lambda: fake.limits == p.default_limits, qapp)
         assert st.value("editor/usb_mode", "", type=str) == "auto"
-        p._open_settings()                                                 # the gear: the same choice
-        assert p._settings.picker.mode() == "auto"
-        p._settings.picker.buttons["fullpower"].setChecked(True)
-        p._settings.accept()
+        p.change_usb_audio("fullpower", *p.saved_limits())                # the Pedal settings page: the same choice
         assert wait_for(lambda: fake.limits == (76, 76), qapp)     # the normal limit for both
     finally:
         p.shutdown(); p.close()
@@ -840,10 +849,7 @@ def test_pedal_remembers_mode_and_both_limits(qapp):
     try:
         p._first_run.accept()  # explicitly choosing the default also saves it
         assert wait_for(lambda: fake.saved_limits == (*p.default_limits, True), qapp)
-        p._open_settings()
-        p._settings.normal.slider.setValue(80)
-        p._settings.usb.slider.setValue(40)
-        p._settings.accept()
+        p.change_usb_audio("fullpower", 61, 30)
         assert wait_for(lambda: fake.saved_limits == (61, 30, True), qapp)
         assert fake.limits == (61, 61)
     finally:
@@ -856,10 +862,8 @@ def test_pedal_remembers_mode_and_both_limits(qapp):
     try:
         assert not hasattr(p, "_first_run") and p.usb_mode() == "fullpower"
         assert not any(addr == SET_DSP_LIMIT for addr, _, _ in fake.calls)
-        p._open_settings()
-        assert p._settings.limits() == (61, 30)
-        p._settings.picker.buttons["auto"].setChecked(True)
-        p._settings.accept()
+        assert p.saved_limits() == (61, 30)
+        p.change_usb_audio("auto", 61, 30)
         assert wait_for(lambda: fake.saved_limits == (61, 30, False), qapp)
         assert fake.limits == (61, 30)
     finally:
@@ -911,22 +915,21 @@ def test_advanced_limits(qapp):
         p._first_run.picker.buttons["auto"].setChecked(True)
         p._first_run.accept()
         assert wait_for(lambda: fake.limits == p.default_limits, qapp)      # the recommended numbers in Auto
-        p._open_settings()
-        dlg = p._settings
-        assert (dlg.normal.slider.maximum(), dlg.normal.slider.value()) == (100, 100)   # never above the recommended limit
-        assert dlg.limits() == p.default_limits
-        dlg.normal.slider.setValue(80)
-        assert dlg.usb.slider.maximum() == 80
-        dlg.usb.slider.setValue(40)
-        dlg.accept()
+        from gp100mods.app.settings_dialog import UsbAudioCard
+        card = UsbAudioCard(p.default_limits)
+        card.changed.connect(lambda: p.change_usb_audio(card.mode(), *card.limits()))
+        card.show_values(p.usb_mode(), p.saved_limits())
+        assert (card.normal.slider.maximum(), card.normal.slider.value()) == (100, 100)   # never above the recommended limit
+        assert card.limits() == p.default_limits and not card.waiting()                  # showing them is not a change
+        card.normal.slider.setValue(80)
+        assert card.usb.slider.maximum() == 80
+        card.usb.slider.setValue(40)
         assert wait_for(lambda: fake.limits == (61, 30), qapp)
         assert p.power.bar.ref == 76 and wait_for(lambda: p.cat.cpu_budget == 61, qapp)
-        p._open_settings()                                                  # remembered, and the USB limit follows the normal one down
-        p._settings.normal.slider.setValue(30)                              # the slider stops at 60 %
-        assert p._settings.normal.slider.value() == 60 and p._settings.usb.slider.maximum() == 60
-        p._settings.normal.reset.click()
-        p._settings.usb.reset.click()
-        p._settings.accept()
+        card.normal.slider.setValue(30)                                    # the slider stops at 60 %, and the USB limit follows it down
+        assert card.normal.slider.value() == 60 and card.usb.slider.maximum() == 60
+        card.normal.reset.click()
+        card.usb.reset.click()
         assert wait_for(lambda: fake.limits == p.default_limits, qapp)
     finally:
         p.cat.cpu_budget, p.cat.cpu_budget_usb = p.default_limits

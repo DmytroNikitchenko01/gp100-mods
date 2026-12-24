@@ -174,11 +174,6 @@ void gp100_octb_process(gp100_octb_t *state, const float controls[4],
     if (!enabled) {
         if (state->active) {
             gp100_octb_reset(state, controls);
-        } else {
-            /* levels moved while off are in place when it comes on */
-            for (size_t control = 0; control < 3; ++control) {
-                state->levels[control] = mix_gain(controls[control]);
-            }
         }
         return;
     }
