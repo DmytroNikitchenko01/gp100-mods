@@ -27,7 +27,7 @@ from gp100mods.editor.protocol import READ, WRITE  # noqa: E402
 RATE = 44100
 BUFFER = 512                                    # frames in the sound card's buffer
 QUEUED = BUFFER + 512                           # and in the pipe to aplay
-MODE, TUNER = 0x4F47007A, 0x4F47007B
+MODE, TUNER = 0x4F47003A, 0x4F47003B
 STRINGS = {"B0": 30.868, "E1": 41.203, "A1": 55.0, "D2": 73.416, "E2": 82.407, "A2": 110.0, "D3": 146.83, "G3": 196.0,
            "B3": 246.94, "E4": 329.63, "E5": 659.26, "E6": 1318.5}
 

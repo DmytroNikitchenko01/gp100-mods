@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO / "src"))
 OUT = DEPS / "hw" / "bench"
 HERE = Path(__file__).resolve().parent
 # Bench commands (test builds only). Every byte of a SysEx address must stay below 0x80: 0xF0 would start a new message.
-BENCH_START, BENCH_RESULT = 0x4F470078, 0x4F470079
+BENCH_START, BENCH_RESULT = 0x4F470038, 0x4F470039
 READ, WRITE = 0x11, 0x12
 FIELDS = ("status", "state_bytes", "first", "hash", "processed", "status_bits", "hash_max", "warm_min", "warm_med",
           "warm_max", "cold_med", "cold_max", "glide_min", "glide_med", "glide_max")

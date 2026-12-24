@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hwtest import client  # noqa: E402
 from gp100mods.editor.protocol import READ, WRITE  # noqa: E402
 
-LOOP = 0x4F47007A
+LOOP = 0x4F47003A
 
 
 def card() -> str:

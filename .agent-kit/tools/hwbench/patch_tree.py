@@ -25,28 +25,28 @@ void gp100_hw_bench_panel_result(uint32_t values[8]);
 """
 
 OG_COMMANDS = f"""    {MARK}
-    if (address == UINT32_C(0x4f470078)) {{
+    if (address == UINT32_C(0x4f470038)) {{
         return done(address, !is_read && gp100_hw_bench_request(raw, raw_length) ? GP100_OG_EDIT_OK
                                                                                    : GP100_OG_EDIT_BAD_REQUEST,
                     response, capacity, length);
     }}
-    if (address == UINT32_C(0x4f470079)) {{
+    if (address == UINT32_C(0x4f470039)) {{
         const size_t n = gp100_hw_bench_result(out, sizeof(out));
         return n != 0u && reply(address, out, n, response, capacity, length)
             ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
     }}
-    if (address == UINT32_C(0x4f47007a) || address == UINT32_C(0x4f47007b) || address == UINT32_C(0x4f47007c) ||
-        address == UINT32_C(0x4f47007d) || address == UINT32_C(0x4f47007e)) {{
-        /* 7a: write 0/1/2 = USB loopback (2: as dry guitar), 3 = the computer plays into the tuner; read: the USB rings and
-         * counters. 7b: read what the tuner shows. 7c: read the pins. 7d: the fill of the USB playback buffer
+    if (address == UINT32_C(0x4f47003a) || address == UINT32_C(0x4f47003b) || address == UINT32_C(0x4f47003c) ||
+        address == UINT32_C(0x4f47003d) || address == UINT32_C(0x4f47003e)) {{
+        /* 3a: write 0/1/2 = USB loopback (2: as dry guitar), 3 = the computer plays into the tuner; read: the USB rings and
+         * counters. 3b: read what the tuner shows. 3c: read the pins. 3d: the fill of the USB playback buffer
          * at every block (usbfill.py): write [page, start reserve], page 255 starts a new trace.
-         * 7e: transfers to the panel that failed (panelstress.py). */
+         * 3e: transfers to the panel that failed (panelstress.py). */
         uint32_t values[8];
-        if (!is_read && address == UINT32_C(0x4f47007d)) {{
+        if (!is_read && address == UINT32_C(0x4f47003d)) {{
             gp100_hw_bench_fill_select(raw_length != 0u ? raw[0] : 0u, raw_length > 1u ? raw[1] : 0u);
             return done(address, GP100_OG_EDIT_OK, response, capacity, length);
         }}
-        if (!is_read && address == UINT32_C(0x4f47007e)) {{
+        if (!is_read && address == UINT32_C(0x4f47003e)) {{
             gp100_hw_bench_panel_start(raw_length != 0u ? raw[0] : 0u);
             return done(address, GP100_OG_EDIT_OK, response, capacity, length);
         }}
@@ -54,13 +54,13 @@ OG_COMMANDS = f"""    {MARK}
             gp100_hw_bench_loopback = raw_length != 0u ? raw[0] : 0u;
             return done(address, GP100_OG_EDIT_OK, response, capacity, length);
         }}
-        if (address == UINT32_C(0x4f47007b)) {{
+        if (address == UINT32_C(0x4f47003b)) {{
             gp100_hw_bench_tuner(values);
-        }} else if (address == UINT32_C(0x4f47007c)) {{
+        }} else if (address == UINT32_C(0x4f47003c)) {{
             gp100_hw_bench_pins(values);
-        }} else if (address == UINT32_C(0x4f47007d)) {{
+        }} else if (address == UINT32_C(0x4f47003d)) {{
             gp100_hw_bench_fill_page(values);
-        }} else if (address == UINT32_C(0x4f47007e)) {{
+        }} else if (address == UINT32_C(0x4f47003e)) {{
             gp100_hw_bench_panel_result(values);
         }} else {{
             gp100_hw_bench_usb(values);

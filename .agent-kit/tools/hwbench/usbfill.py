@@ -21,7 +21,7 @@ from hwtest import client  # noqa: E402
 from usbloop import LOOP, card  # noqa: E402
 from gp100mods.editor.protocol import READ, WRITE  # noqa: E402
 
-FILL = 0x4F47007D
+FILL = 0x4F47003D
 BLOCK = 64
 
 

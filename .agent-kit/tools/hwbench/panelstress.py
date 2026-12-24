@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hwtest import client  # noqa: E402
 from gp100mods.editor.protocol import READ, WRITE  # noqa: E402
 
-PANEL = 0x4F47007E
+PANEL = 0x4F47003E
 MODES = ((1, "without the wait"), (2, "with the wait"), (3, "with the wait, and pixels"))
 
 

@@ -296,7 +296,8 @@ sees the request.
 **Rule:** Keep every byte of a SysEx address and payload below 0x80 (pack wider values into 7-bit bytes). A byte such as
 0xF0 starts a new message on the USB MIDI stream, so the request is cut in two and dropped.
 
-**Evidence:** hwbench's commands moved from `0x4F4700F0/F1` to `0x4F470078/79` (`tools/hwbench/hwtest.py`, `BENCH_START`).
+**Evidence:** hwbench's commands moved from `0x4F4700F0/F1` to `0x4F470078/79`, and to `0x4F470038` to `3E` when the slots of user effects took 78 to
+7E (`the pedal does not answer the bench command`, although it was installed). Before you take an address, grep `vendor_sysex_og_edit.h` and the kit.
 
 ### 3.2 Slow work in a MIDI handler stops the audio
 
@@ -455,6 +456,13 @@ inside the computer is enough: look at the controller's whole tree, not at the p
 **Do:** these are the human's edits: do not `recall` or `save` on your own. Keep a copy (`Client.read_patch()` into `hw/backup/`) and ask which of the two.
 Check `python -m gp100mods edit status` (`modified`) before you announce an install.
 **Evidence:** 2026-12-24, preset 1.
+
+### 3.16 A value on the pedal's screen is blank, only its unit shows
+
+* **Looks like:** `%.2fHz` prints `Hz` on the pedal; the C host tests pass, because the computer's C library prints floats.
+* **Rule:** newlib-nano has no float printf unless `_printf_float` is linked. `board/snprintf.c` prints `%.1f` to `%.6f`; a format it does not list
+  in its first lines needs to be added there. Check what is linked: `arm-none-eabi-nm gp100_stock_slot.elf | grep printf`.
+* **Evidence:** 0.17.0 and the 0.18.0 candidate had `_svfprintf_r` without `_printf_float`: Rate, Ratio and user effects were blank.
 
 ## 4. App, tests, update files
 
@@ -618,6 +626,13 @@ the pedal was missing with nobody recording, right after an install: why is not 
 * **Rule:** Never install a Python event filter on the `QApplication`. It also gets the events of objects the web engine is still constructing. Put it
   on the widgets concerned (`app/tips.py`, `watch`). The tests have no web engine: start the real app several times after such a change.
 * **Evidence:** 2026-12-24, real app offscreen while the pages load: 8 of 8 starts died with the filter, 0 of 8 without.
+
+### 4.17 A test passes here and fails once on the CI, in a check after `wait_for(lambda: False, qapp, 300)`
+
+* **Looks like:** `test_the_editor_leaves_the_pedal_alone_during_an_update - assert (not True)`, on one of two runs of the same commit.
+* **Rule:** a fixed wait does not prove that something else is still going on. Look at both in one place, again and again, until the other thing has
+  ended: `if page.busy: seen.append(editor.connected_ok)`. To prove the fix, stall the main thread for a second in a copy of the old and the new test.
+* **Evidence:** the fake update ends 0.8 to 1.0 s after recovery starts; with a stall of 1.2 s the old test fails, the new one passes.
 
 ## 5. Git, PRs and the fork
 
