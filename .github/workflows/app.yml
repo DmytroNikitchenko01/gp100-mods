@@ -48,6 +48,7 @@ jobs:
         shell: bash
         run: |
           sep=":"; [ "$RUNNER_OS" = "Windows" ] && sep=";"
+          echo "$GITHUB_REPOSITORY" > src/gp100mods/data/repository     # whose releases the app looks at for a newer version
           # The effect builder's audition engine (the pedal's own effect code as a small library) and the sound output library.
           if [ "$RUNNER_OS" = "Windows" ]; then python -m gp100mods.fxbuilder.audition build --zig; else python -m gp100mods.fxbuilder.audition build; fi
           extra="--add-data src/gp100mods/fxbuilder/blocks.json${sep}gp100mods/fxbuilder --add-data src/gp100mods/fxbuilder/native/*gp100fxb.*${sep}gp100mods/fxbuilder/native --collect-all sounddevice"

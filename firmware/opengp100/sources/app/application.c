@@ -102,7 +102,8 @@ static volatile uint16_t s_expressionValue;
 static volatile uint16_t s_hardwareTestTunerValue;
 static gp100_midi_stream_t s_midiStream;
 static gp100_midi_runtime_t s_midiRuntime;
-static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAPACITY];
+/* One message at a time, in the main loop: it does not need the fast memory, the stack does. */
+GP100_SDRAM_BSS_SECTION_ALIGN(static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAPACITY], 32);
 static uint8_t s_midiResponse[GP100_SYSEX_FACTORY_MAX_MESSAGE_BYTES];
 static size_t s_midiResponseSize;
 GP100_SDRAM_BSS_SECTION_ALIGN(

@@ -720,7 +720,7 @@ static void test_performance_is_not_unsaved(void)
 static bool load_any(void *context, uint16_t index, gp100_preset_record_t *preset)
 {
     const patch_fixture_t *fixture = context;
-    if (index >= GP100_PRESETS_PER_BANK) {
+    if (index >= GP100_USER_PRESETS) {
         return false;
     }
     *preset = fixture->slots[index % 2u];

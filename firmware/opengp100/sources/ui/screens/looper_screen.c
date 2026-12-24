@@ -155,9 +155,9 @@ bool gp100_looper_screen_adjust(
                    settings, GP100_SETTINGS_LOOP_PLAYBACK_VOLUME,
                    playback_level);
     case GP100_LOOPER_SCREEN_PRESET:
-        /* Only the user presets load: wrap over them, like PARA on Play. */
-        *logical_preset_index = (uint16_t)((*logical_preset_index % GP100_PRESETS_PER_BANK +
-            (increase ? 1u : GP100_PRESETS_PER_BANK - 1u)) % GP100_PRESETS_PER_BANK);
+        /* Round and round, like PARA on Play. */
+        *logical_preset_index = (uint16_t)((*logical_preset_index +
+            (increase ? 1u : GP100_USER_PRESETS - 1u)) % GP100_USER_PRESETS);
         return true;
     default:
         return false;

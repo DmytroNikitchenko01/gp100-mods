@@ -11,7 +11,7 @@ extern "C" {
 #endif
 
 typedef struct gp100_expression_apply_result {
-    uint16_t effect_changed_slots[GP100_EFFECT_FAMILY_COUNT];
+    uint16_t effect_changed_slots[GP100_PATCH_MAX_BLOCKS];   /* by slot */
     bool volume_changed;
     float volume_percent;
     gp100_volume_pedal_position_t volume_position;

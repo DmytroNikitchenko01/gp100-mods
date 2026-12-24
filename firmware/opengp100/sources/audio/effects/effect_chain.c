@@ -17,7 +17,7 @@ static size_t slot_at(const gp100_effect_chain_t *chain, size_t position)
 
 static bool validate_chain(const gp100_effect_chain_t *chain)
 {
-    unsigned seen = 0u;
+    uint32_t seen = 0u;
 
     if (chain == NULL || (chain->native && chain->count > GP100_PATCH_MAX_BLOCKS)) {
         return false;
@@ -27,10 +27,10 @@ static bool validate_chain(const gp100_effect_chain_t *chain)
     for (size_t position = 0u; position < chain_count(chain); ++position) {
         const size_t slot = slot_at(chain, position);
         if ((unsigned)chain->family_at_position[position] >= GP100_EFFECT_FAMILY_COUNT ||
-            slot >= slot_count || (seen & (1u << slot)) != 0u) {
+            slot >= slot_count || (seen & (UINT32_C(1) << slot)) != 0u) {
             return false;
         }
-        seen |= 1u << slot;
+        seen |= UINT32_C(1) << slot;
     }
     return true;
 }
