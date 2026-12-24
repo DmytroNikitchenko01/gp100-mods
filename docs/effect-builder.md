@@ -1,10 +1,10 @@
 # Effect builder
 
-The app's **Effect builder** tab lets you make your own effects without writing code. You wire small blocks into an effect,
+The app's **Effect builder** page lets you make your own effects without writing code. You wire small blocks into an effect,
 hear it right away, and send it to the pedal.
 
 <p>
-  <img src="img/app-effect-builder.png" width="100%" alt="The Effect builder tab with a reverb effect made of four blocks">
+  <img src="img/app-effect-builder.png" width="100%" alt="The Effect builder page with a reverb effect made of four blocks">
 </p>
 
 ## Blocks

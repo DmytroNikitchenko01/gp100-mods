@@ -5,7 +5,7 @@ The pedal has 20 user cab slots, **User 01** to **User 20**, in every Cabinet ef
 
 ## Load an IR
 
-1. Connect the pedal (it must run OpenGP100), open the app's **Editor** tab and press **Cab IRs...** at the bottom.
+1. Connect the pedal (it must run OpenGP100), open the app's **Effects** page and press **Cab IRs...** at the bottom.
 2. Pick a slot, press **Upload .wav file...**, choose the file and name it (up to 16 letters). Pick a slot first to choose where it
    goes; an occupied slot asks before it is replaced. **Rename** changes the name only.
 3. In a preset, add a **Cab** effect and choose your IR by its name, in the app and on the pedal. If the slot is the one playing, the sound changes at once.
