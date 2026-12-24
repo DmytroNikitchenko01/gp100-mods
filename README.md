@@ -81,4 +81,4 @@ The official app can erase your presets.
 * [Developers](docs/developers.md) · [legal and licenses](docs/legal.md) (this repository's code is MIT)
 
 OpenGP100 was written by Aleksey Khristolyubov (Reddit: Natural-Mechanic7484). The new app pages and much of 0.6 are by
-[DmytroNikitchenko](https://github.com/DmytroNikitchenko).
+[DmytroNikitchenko](https://github.com/DmytroNikitchenko01).

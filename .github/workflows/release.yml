@@ -83,7 +83,7 @@ jobs:
           body: |
             Standalone GP-100 Firmware Builder for Windows and Linux. Unzip and run. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
-            **New in 0.6**, mostly by [DmytroNikitchenko](https://github.com/DmytroNikitchenko):
+            **New in 0.6**, mostly by [DmytroNikitchenko](https://github.com/DmytroNikitchenko01):
             * Effects are named after real gear, or keep the classic names (your choice when you build the firmware)
             * 198 presets; separate headphone and jack settings; new tuner; screen themes
             * Less processing power per effect, less aliasing, no clicks when switching effects, less USB audio delay
