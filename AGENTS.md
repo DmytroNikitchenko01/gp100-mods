@@ -58,6 +58,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | MIDI while the computer plays and records (Windows) | `.venv\Scripts\python .agent-kit\tools\hwbench\midiload.py both 180`: what-works §2.10 | 3 min |
 | the tuner, on made-up strings | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/tunertest.py`: what-works §2.6 | 30 s |
 | room left in every memory | `python3 .agent-kit/tools/memreport.py NAME --build DIR --vs 0.14.0` (DIR has `gp100_stock_slot.elf` and `.map`) | seconds |
+| does a build start: its own start-up code in the emulator, also with a damaged flash | `.venv/bin/python .agent-kit/tools/loadtest.py BUILD_DIR` (`cmake-build` of an `opengp100-build --workdir`) | 1 min |
 | one effect, every block | `.venv/bin/python .agent-kit/tools/emubench/emubench.py NAME --worktree --blocks 0:10 [--glide]`, then `profile.py`: what-works §1.6 | 1 min |
 | render / listen | `.venv/bin/python .agent-kit/tools/render/render.py build NAME --worktree`, `render.py run ...`, `pitchlab.py NAME`: what-works §1.5 | seconds |
 | release-style firmware | `python -m gp100mods opengp100-build --stock-fw <V2.1> --fetch-deps --out <file>` (README, *Building*) | |
