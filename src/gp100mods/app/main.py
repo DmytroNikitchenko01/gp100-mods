@@ -253,7 +253,7 @@ class MainWindow(QMainWindow):
         self.collapsed = bool(on)
         self.settings.setValue("sidebar/collapsed", self.collapsed)
         self.side.setFixedWidth(SIDEBAR_NARROW if on else SIDEBAR_WIDTH)
-        self.side.layout().setContentsMargins(8 if on else 12, 18, 8 if on else 12, 12)
+        self.side.layout().setContentsMargins(8 if on else 12, 12, 8 if on else 12, 10)
         for w in (*self.side_texts, self.volumes):
             w.setVisible(not on)
         for b, text in self.side_buttons:

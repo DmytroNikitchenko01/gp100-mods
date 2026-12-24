@@ -1,11 +1,14 @@
 """The effect builder page (offscreen Qt): real mouse drags on the graph, undo, budget, send to a slot on the fake pedal."""
+import json
+
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from fake_og import FakeOg
 from gp100mods import fxbuilder as fx
+from gp100mods import i18n
 from gp100mods.app import fx_page
 from gp100mods.app.editor_page import EditorPage
 from gp100mods.app.fx_page import FxPage
@@ -945,3 +948,204 @@ def test_the_open_effect_is_named_over_the_canvas_and_highlighted_in_the_list(pa
     page.name.setText("<b>&x")                                                         # shown as typed, not as markup
     page._name_edited()
     assert "&lt;b&gt;&amp;x" in page.open_tag.text()
+
+
+# ---------------------------------------------------------------- Russian, names in Cyrillic, and the pedal going away
+
+@pytest.fixture
+def russian():
+    before = i18n.language()
+    i18n.use("ru")
+    yield
+    i18n.use(before)
+
+
+def cyrillic(text):
+    return any("а" <= ch <= "я" for ch in text.lower())
+
+
+def test_the_page_in_russian(russian, qapp, tmp_path):
+    p = FxPage(None, library_dir=tmp_path)
+    p.show()
+    try:
+        p.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+        p._reload_engine()
+        assert p.problem.text() == "Готово: Harm Trem, блоков: 5, ручек: 4."
+        texts = [b.text() for b in p.findChildren(QPushButton) if len(b.text()) > 3 and b.text() not in ("LFO",)]
+        assert texts and not [t for t in texts if not cyrillic(t)]
+        p.graph.disconnect(OUT, 0)
+        p._changed()
+        p._reload_engine()
+        assert cyrillic(p.problem.text())
+        assert fx.compile_recipe(Graph.load(fx.recipes_dir() / "harm_trem.ogfx").to_recipe()) == fx.compile_recipe(fx.load_ogfx(fx.recipes_dir() / "harm_trem.ogfx"))
+    finally:
+        p.close()
+
+
+def test_the_blocks_are_found_by_their_russian_and_their_english_name(russian, qapp):
+    from gp100mods.app.fx_palette import BlockPalette
+    panel = BlockPalette()
+    for text in ("дилей", "delay"):
+        panel.search.setText(text)
+        assert not panel.buttons["delay"].isHidden() and panel.buttons["lfo"].isHidden()
+
+
+def test_a_cyrillic_name_becomes_latin_letters_and_the_page_says_so(page):
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page.name.setText("Мой фузз")
+    page._name_edited()
+    assert page.graph.name == page.name.text() == "Moy fuzz"
+    assert "Moy fuzz" in page.problem.text() and page.graph.short.isascii()
+    page._reload_engine()
+    assert page.last_blob and b"?" not in page.last_blob[:40]
+
+
+def test_a_cyrillic_knob_name_can_be_read_on_the_pedal(page):
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page._knob_edited(0, "name", "Темп")
+    assert page.graph.controls[0]["name"] == "Temp" and "Temp" in page.problem.text()
+
+
+def test_another_effect_starts_with_its_own_knobs(page):
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page._knob_moved(1, 5)
+    assert page.knob_values
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    assert not page.knob_values and page.scene.knob_values is page.knob_values
+
+
+def test_a_renamed_knob_keeps_where_it_was_turned_to_and_a_new_default_moves_it(page):
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page._knob_moved(1, 5)
+    i = next(i for i, c in enumerate(page.graph.controls) if c["name"] == "Depth")
+    page._knob_edited(i, "name", "Deep")
+    assert page.knob_values == {"Deep": 5}
+    page._knob_edited(i, "default", 40)
+    assert "Deep" not in page.knob_values
+
+
+@pytest.mark.parametrize("content", [b"[]", b"{}", b"\xff\xfe\x00", b'{"blocks": 5}', b"null"])
+def test_a_file_that_is_no_effect_is_refused_with_a_message(page, tmp_path, monkeypatch, content):
+    f = tmp_path / "odd.ogfx"
+    f.write_bytes(content)
+    said = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: said.append(a[2]))
+    monkeypatch.setattr(fx_page.QFileDialog, "getOpenFileName", lambda *a: (str(f), ""))
+    before = page.graph
+    page.open()
+    assert said and page.graph is before
+
+
+def test_play_on_an_unfinished_effect_says_what_is_missing(page, monkeypatch):
+    monkeypatch.setattr(fx_page.audition, "available", lambda: True)
+    page.new()
+    page._reload_engine()
+    page.export_wav()
+    assert page.problem.text().startswith("Finish the effect first. ") and "line above" not in page.problem.text()
+
+
+def test_unsaved_work_survives_closing_right_after_an_edit(page):
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    page.add_block("lfo")
+    page.hide()
+    assert (page.lib_dir / library.DRAFT).exists()
+
+
+def test_a_file_that_cannot_be_written_is_told(page, monkeypatch, tmp_path):
+    monkeypatch.setattr(fx_page, "ask_save_path", lambda *a: str(tmp_path / "none" / "x.ogfx"))
+    page.export_file()
+    assert "Could not write the file" in page.problem.text()
+
+
+def slots(**held):
+    return {i: ({"name": held[f"s{i}"]} if f"s{i}" in held else None) for i in range(16)}
+
+
+def test_the_send_window_waits_for_the_slots(page):
+    d = fx_page.SendDialog(page, b"x", "Mine", {})
+    assert not d.send_btn.isEnabled() and "(empty)" not in d.combo.itemText(0)                   # not known is not empty
+    d.set_slots(slots(s0="Chorus"))
+    assert d.send_btn.isEnabled() and d.slot() == 1 and "Chorus" in d.combo.itemText(0)
+    d.combo.setCurrentIndex(5)
+    d.set_slots(slots(s0="Chorus", s1="Mine"))
+    assert d.slot() == 5                                                                          # the person's choice stays
+
+
+def test_the_pedal_goes_away_while_sending(connected, qapp):
+    p = connected
+    d = p.send_dialog = fx_page.SendDialog(p, b"x", "Mine", slots())
+    d.show()
+    d.set_sending(True)
+    d.reject()
+    assert d.isVisible() and not d.cancel_btn.isEnabled()                                         # the write goes on: no way to think it was stopped
+    p.editor.connected_ok = False
+    p._pedal_state()
+    assert "Lost the connection" in d.status.text() and d.cancel_btn.isEnabled() and not d.send_btn.isEnabled()
+    p.editor.connected_ok = True
+    p._slots_read(slots())
+    assert d.send_btn.isEnabled()
+    d.reject()
+    assert not d.isVisible()
+    p.send_dialog = None
+
+
+def test_a_block_shows_its_text_in_the_tooltip_of_the_app(page, qapp):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QHelpEvent
+    from gp100mods.app import tips
+    t = tips.Tips(qapp)
+    try:
+        page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+        qapp.processEvents()
+        nid = page.graph.nodes[0]["id"]
+        it = page.scene.nodes[nid]
+        pos = page.view.mapFromScene(it.mapToScene(it.boundingRect().left() + 30, it.boundingRect().top() + 14))
+        QTest.mouseMove(page.view.viewport(), pos)
+        qapp.processEvents()
+        qapp.sendEvent(page.view.viewport(), QHelpEvent(QEvent.ToolTip, pos, page.view.viewport().mapToGlobal(pos)))
+        assert t.text and "crossover" in t.text
+    finally:
+        qapp.removeEventFilter(t)
+        t.deleteLater()
+
+
+def test_a_wish_in_russian_goes_into_the_english_prompt_and_a_russian_answer_loads(page):
+    from gp100mods.fxbuilder import ai
+    assert "густой фэйзер" in ai.prompt("густой фэйзер") and "ASCII" in ai.prompt("x")
+    r = fx.load_ogfx(fx.recipes_dir() / "harm_trem.ogfx")
+    r["name"], r["controls"][0]["name"] = "Тремоло", "Скорость"
+    for m in r["maps"]:
+        m["control"] = "Скорость" if m["control"] in (0, "Rate") else m["control"]
+    r.pop("short", None)
+    res = ai.load_pasted("Вот ваш эффект:\n```json\n" + json.dumps(r, ensure_ascii=False) + "\n```\nПриятной игры!")
+    assert res.graph.name.isascii() and all(c["name"].isascii() for c in res.graph.controls)
+    fx.compile_recipe(res.graph.to_recipe())
+
+
+def test_unsaved_work_on_two_effects_is_kept_for_both(page, tmp_path):
+    page.new()
+    page.name.setText("First")
+    page._name_edited()
+    page.add_block("vca")
+    page.library.open_example.emit(library_entry("harm_trem"))
+    page.add_block("lfo")
+    page.library.open_example.emit(library_entry("harm_trem"))
+    mine = page.library.topLevelItem(1)
+    assert [mine.child(i).text(0) for i in range(mine.childCount())] == ["Harm Trem (unsaved)", "First"]
+    page.library.itemClicked.emit(mine.child(0), 0)                                   # the draft itself goes on being the draft
+    page._save_draft()
+    assert [e.name for e in library.my_effects(page.lib_dir)] == ["First"]
+
+
+def test_an_effect_can_be_taken_off_the_pedal(connected, qapp, monkeypatch):
+    p, fake = connected, connected.editor.fake
+    fake.fx_slots[1] = fx.compile_recipe(fx.load_ogfx(__import__("pathlib").Path(__file__).parent / "data" / "chorus.ogfx"))
+    fake.fx_usage[1] = [3]
+    p.editor._loadFx.emit()
+    assert wait_for(lambda: p.slots.get(1) is not None and p.library.usage.get(1) == [3], qapp)
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.Yes)
+    p.library.empty_slot.emit(1)
+    assert "Chorus" in asked[0] and "presets 4" in asked[0]
+    assert wait_for(lambda: fake.fx_slots[1] is None and p.slots.get(1) is None, qapp)
+    assert wait_for(lambda: p.problem.text() == "Slot 2 is empty.", qapp)

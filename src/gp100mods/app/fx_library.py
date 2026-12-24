@@ -8,7 +8,9 @@ from PySide6.QtGui import QBrush, QColor, QDesktopServices, QDrag, QGuiApplicati
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
-from gp100mods.fxbuilder import ai, library
+from gp100mods.fxbuilder import ai, library, shown
+from gp100mods.fxbuilder.compile import NAME_MAX
+from gp100mods.i18n import tr
 
 from . import theme
 from .widgets import Card, label
@@ -68,6 +70,7 @@ class LibraryWidget(_Tree):
     open_draft = Signal(object)
     open_slot = Signal(int)
     send_file = Signal(str, int)                     # a file dropped on a slot
+    empty_slot = Signal(int)
     changed = Signal()                               # files were renamed / duplicated / deleted
     renamed = Signal(str, str)                       # old file, new file
 
@@ -81,7 +84,7 @@ class LibraryWidget(_Tree):
         self.itemClicked.connect(self._clicked)
         self.dropped.connect(self.send_file)
         self.slots, self.usage, self.pedal_ok = {}, {}, False
-        self.pedal_note = "Looking for the pedal…"
+        self.pedal_note = tr("Looking for the pedal…")
         self.current, self.edited = None, False       # the entry that is open: a file (str) or a pedal slot (int)
         self.refresh()
 
@@ -99,37 +102,37 @@ class LibraryWidget(_Tree):
     def refresh(self):
         self.blockSignals(True)
         self.clear()
-        g = self._group("EXAMPLES")
+        g = self._group(tr("EXAMPLES"))
         for e in library.examples():
             self._add(g, e.name, "example", e)
-        g = self._group("MY EFFECTS")
+        g = self._group(tr("MY EFFECTS"))
         draft = library.draft_load(self.folder)
         if draft is not None and draft.error is None:
-            self._add(g, f"{draft.name} (unsaved)", "draft", draft)
+            self._add(g, tr("{name} (unsaved)", name=draft.name), "draft", draft)
         mine = library.my_effects(self.folder)
         for e in mine:
-            it = self._add(g, e.name if e.error is None else f"{e.name} (broken)", "mine", e)
+            it = self._add(g, e.name if e.error is None else tr("{name} (broken)", name=e.name), "mine", e)
             if e.error:
                 it.setForeground(0, QBrush(QColor(C["off"])))
                 it.setToolTip(0, e.error)
         if not mine and draft is None:
-            self._note(g, "Saved effects show here.")
-        g = self._group("ON THE PEDAL")
+            self._note(g, tr("Saved effects show here."))
+        g = self._group(tr("ON THE PEDAL"))
         if not self.pedal_ok:
             self._note(g, self.pedal_note)
         else:
             for i in range(16):
                 rec = self.slots.get(i)
                 if rec is None:
-                    text, tip = f"{i + 1:2d}  (empty)", ""
+                    text, tip = f"{i + 1:2d}  " + tr("(empty)"), ""
                 elif "blocks" in rec:
                     used = self.usage.get(i)
                     text = f"{i + 1:2d}  {rec.get('name', '?')}"
-                    tip = ("Used by presets " + ", ".join(str(p + 1) for p in used)) if used else ("No preset uses it." if used == [] else "")
+                    tip = tr("Used by presets {list}", list=", ".join(str(p + 1) for p in used)) if used else tr("No preset uses it.") if used == [] else ""
                     if used:
-                        text += "  · in " + ", ".join(str(p + 1) for p in used[:3]) + ("…" if len(used) > 3 else "")
+                        text += "  · " + tr("in {list}", list=", ".join(str(p + 1) for p in used[:3]) + ("…" if len(used) > 3 else ""))
                 else:
-                    text, tip = f"{i + 1:2d}  {rec.get('name', 'Bad FX')}  (needs newer firmware)", "This pedal cannot run it."
+                    text, tip = f"{i + 1:2d}  {rec.get('name', 'Bad FX')}  " + tr("(needs newer firmware)"), tr("This pedal cannot run it.")
                 it = self._add(g, text, "slot", i)
                 it.setToolTip(0, tip)
                 if rec is None or "blocks" not in rec:
@@ -179,8 +182,8 @@ class LibraryWidget(_Tree):
         it.setFlags(Qt.NoItemFlags)
         it.setData(0, KIND, "note")
 
-    def set_pedal(self, ok, slots=None, note="Looking for the pedal…"):
-        self.pedal_ok, self.pedal_note = ok, note
+    def set_pedal(self, ok, slots=None, note=""):
+        self.pedal_ok, self.pedal_note = ok, note or tr("Looking for the pedal…")
         if slots is not None:
             self.slots = slots
         self.refresh()
@@ -197,7 +200,7 @@ class LibraryWidget(_Tree):
         elif kind == "mine":
             err = it.data(0, DATA + 1)
             if err:
-                QMessageBox.information(self, "That file is broken", f"{Path(data).name}: {err}")
+                QMessageBox.information(self, tr("That file is broken"), f"{Path(data).name}: {err}")
             else:
                 self.open_mine.emit(library._entry(Path(data)))
         elif kind == "draft":
@@ -210,14 +213,16 @@ class LibraryWidget(_Tree):
         menu = QMenu(self)
         if it is not None and it.data(0, KIND) == "mine":
             path = Path(it.data(0, DATA))
-            ren = menu.addAction("Rename…")
-            dup = menu.addAction("Duplicate")
-            rem = menu.addAction("Delete…")
+            ren = menu.addAction(tr("Rename…"))
+            dup = menu.addAction(tr("Duplicate"))
+            rem = menu.addAction(tr("Delete…"))
+            for act in (ren, dup):                       # both have to read the file
+                act.setEnabled(not it.data(0, DATA + 1))
             menu.addSeparator()
-            folder = menu.addAction("Show folder")
+            folder = menu.addAction(tr("Show folder"))
             picked = menu.exec(self.viewport().mapToGlobal(pos))
             if picked is ren:
-                name, ok = QInputDialog.getText(self, "Rename", "New name (up to 12 letters):", QLineEdit.Normal, library._entry(path).name)
+                name, ok = QInputDialog.getText(self, tr("Rename"), tr("New name (up to {n} letters):", n=NAME_MAX), QLineEdit.Normal, library._entry(path).name)
                 if ok and name.strip():
                     self.renamed.emit(str(path), str(library.rename(path, name)))
                     self.changed.emit()
@@ -227,14 +232,20 @@ class LibraryWidget(_Tree):
                 self.changed.emit()
                 self.refresh()
             elif picked is rem:
-                if QMessageBox.question(self, "Delete", f"Delete “{path.stem}” from My effects?") == QMessageBox.Yes:
+                if QMessageBox.question(self, tr("Delete"), tr("Delete “{name}” from My effects?", name=path.stem)) == QMessageBox.Yes:
                     library.delete(path)
                     self.changed.emit()
                     self.refresh()
             elif picked is folder:
                 self.show_folder()
+        elif it is not None and it.data(0, KIND) == "slot":
+            slot = it.data(0, DATA)
+            if self.slots.get(slot) is not None:
+                rem = menu.addAction(tr("Take off the pedal…"))
+                if menu.exec(self.viewport().mapToGlobal(pos)) is rem:
+                    self.empty_slot.emit(slot)
         else:
-            folder = menu.addAction("Show folder")
+            folder = menu.addAction(tr("Show folder"))
             if menu.exec(self.viewport().mapToGlobal(pos)) is folder:
                 self.show_folder()
 
@@ -258,7 +269,7 @@ class AskAiWindow(QDialog):
     def __init__(self, page):
         super().__init__(page)
         self.page = page
-        self.setWindowTitle("Ask an AI to make an effect")
+        self.setWindowTitle(tr("Ask an AI to make an effect"))
         self.setModal(False)
         self.setMinimumSize(560, 620)
         lay = QVBoxLayout(self)
@@ -275,14 +286,14 @@ class AskAiWindow(QDialog):
             return card
 
         # ---- 1: what
-        card = step("1.  Tell a chatbot what you want")
+        card = step(tr("1.  Tell a chatbot what you want"))
         self.what = QLineEdit()
-        self.what.setPlaceholderText("What should it do? (optional)")
+        self.what.setPlaceholderText(tr("What should it do? (optional)"))
         self.what.setClearButtonEnabled(True)
         card.body.addWidget(self.what)
         chips = QGridLayout()
         chips.setSpacing(6)
-        for k, (name, text) in enumerate(IDEAS):
+        for k, (name, text) in enumerate((tr(name), tr(text)) for name, text in IDEAS):
             b = QPushButton(name)
             b.setToolTip(text)
             b.setStyleSheet("QPushButton { padding: 4px 8px; font-size: 12px; border-radius: 11px; }")
@@ -292,15 +303,15 @@ class AskAiWindow(QDialog):
         lay.addWidget(card)
 
         # ---- 2: hand it over
-        card = step("2.  Give the prompt to a chatbot", "Paste it there and send it. The answer is a block of text starting with { .")
+        card = step(tr("2.  Give the prompt to a chatbot"), tr("Paste it there and send it. The answer is a block of text starting with { ."))
         row = QHBoxLayout()
         row.setSpacing(6)
-        self.copy_btn = QPushButton("Copy prompt")
+        self.copy_btn = QPushButton(tr("Copy prompt"))
         self.copy_btn.setProperty("primary", True)
         self.copy_btn.clicked.connect(self.copy_prompt)
         row.addWidget(self.copy_btn)
         row.addStretch(1)
-        row.addWidget(label("Copy and open", role="small", wrap=False))
+        row.addWidget(label(tr("Copy and open"), role="small", wrap=False))
         self.bot_buttons = {}
         for name, url in CHATBOTS:
             b = QPushButton(name)
@@ -315,20 +326,20 @@ class AskAiWindow(QDialog):
         lay.addWidget(card)
 
         # ---- 3: the answer
-        card = step("3.  Bring its answer back")
+        card = step(tr("3.  Bring its answer back"))
         self.paste = QPlainTextEdit()
-        self.paste.setPlaceholderText("Paste the whole answer. Extra words around it are fine.")
+        self.paste.setPlaceholderText(tr("Paste the whole answer. Extra words around it are fine."))
         self.paste.setMinimumHeight(80)
         card.body.addWidget(self.paste, 1)
         row = QHBoxLayout()
         self.status = label("", role="small")
         row.addWidget(self.status, 1)
-        self.paste_btn = QPushButton("Paste and load")
+        self.paste_btn = QPushButton(tr("Paste and load"))
         self.paste_btn.setProperty("primary", True)
-        self.paste_btn.setToolTip("Takes the answer from the clipboard and loads it")
+        self.paste_btn.setToolTip(tr("Takes the answer from the clipboard and loads it"))
         self.paste_btn.clicked.connect(self.paste_and_load)
         row.addWidget(self.paste_btn)
-        self.load_btn = QPushButton("Load effect")
+        self.load_btn = QPushButton(tr("Load effect"))
         self.load_btn.clicked.connect(self.load)
         self.paste.textChanged.connect(lambda: self.load_btn.setEnabled(bool(self.paste.toPlainText().strip())))
         self.load_btn.setEnabled(False)
@@ -337,7 +348,7 @@ class AskAiWindow(QDialog):
         lay.addWidget(card, 1)
 
         # ---- only after a failed load
-        self.error_card = step("It did not load. Tell the chatbot what was wrong")
+        self.error_card = step(tr("It did not load. Tell the chatbot what was wrong"))
         self.error_card.set_warn(True)
         self.errors = QPlainTextEdit()
         self.errors.setReadOnly(True)
@@ -345,7 +356,7 @@ class AskAiWindow(QDialog):
         self.error_card.body.addWidget(self.errors)
         row = QHBoxLayout()
         row.addStretch(1)
-        self.copy_err = QPushButton("Copy errors for the AI")
+        self.copy_err = QPushButton(tr("Copy errors for the AI"))
         self.copy_err.clicked.connect(self.copy_errors)
         row.addWidget(self.copy_err)
         self.error_card.body.addLayout(row)
@@ -369,7 +380,7 @@ class AskAiWindow(QDialog):
         text = self.prompt()
         QGuiApplication.clipboard().setText(text)
         self._copied_prompt = text
-        self.copied.setText("✓  Prompt copied. Paste it into a chatbot.")
+        self.copied.setText(tr("✓  Prompt copied. Paste it into a chatbot."))
         self.copied.setStyleSheet(f"color:{C['ok']}")
         self.copied.show()
 
@@ -380,7 +391,7 @@ class AskAiWindow(QDialog):
     def paste_and_load(self):
         text = QGuiApplication.clipboard().text()
         if "{" not in text or text == self._copied_prompt:
-            self.status.setText("Copy the chatbot's answer first: there is none on the clipboard.")
+            self.status.setText(tr("Copy the chatbot's answer first: there is none on the clipboard."))
             return
         self.paste.setPlainText(text)
         self.load()
@@ -395,7 +406,7 @@ class AskAiWindow(QDialog):
             self.loaded.emit(res)
             self.close()
             return res
-        self.errors.setPlainText("\n".join(f"{i + 1}. {e}" for i, e in enumerate(res.errors)) or "No effect was found in the text.")
+        self.errors.setPlainText("\n".join(f"{i + 1}. {shown(e)}" for i, e in enumerate(res.errors)) or tr("No effect was found in the text."))
         self._show_errors(True)
         self.status.setText("")
         return res
@@ -403,4 +414,4 @@ class AskAiWindow(QDialog):
     def copy_errors(self):
         if self._result is not None:
             QGuiApplication.clipboard().setText(self._result.errors_for_ai())
-            self.status.setText("Copied. Paste it into the same chat.")
+            self.status.setText(tr("Copied. Paste it into the same chat."))

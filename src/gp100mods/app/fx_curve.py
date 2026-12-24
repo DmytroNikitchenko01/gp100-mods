@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QS
 from PySide6.QtWidgets import QButtonGroup, QComboBox, QDialog, QHBoxLayout, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from gp100mods.fxbuilder.compile import MAX_POINTS, normalise_points, points_at
+from gp100mods.i18n import tr, trn
 
 from . import theme
 from .widgets import label
@@ -107,9 +108,9 @@ class CurveCanvas(QWidget):
 
     PAD = 16
 
-    def __init__(self, color: QColor, both_ways: bool):
+    def __init__(self, block: str, both_ways: bool):
         super().__init__()
-        self.color, self.both_ways = QColor(color), both_ways
+        self.block, self.both_ways = block, both_ways
         self.points = [list(p) for p in STRAIGHT]
         self.snap = 0                      # grid steps from left to right, 0 = free
         self.pencil = False
@@ -119,6 +120,11 @@ class CurveCanvas(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
+
+    @property
+    def color(self) -> QColor:
+        from .fx_graph_view import block_color
+        return block_color(self.block)
 
     # ---- places
     def area(self) -> QRectF:
@@ -263,6 +269,7 @@ class CurveCanvas(QWidget):
     # ---- picture
     def paintEvent(self, _e):
         p = QPainter(self)
+        from .fx_graph_view import ink
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(QPen(QColor(C["border"]), 1))
         p.setBrush(QColor(C["input"]))
@@ -270,13 +277,13 @@ class CurveCanvas(QWidget):
         r = self.area()
         steps = self.snap or 8
         for i in range(steps + 1):
-            p.setPen(QPen(QColor(255, 255, 255, 34 if i * 2 == steps or i in (0, steps) else 14), 1))
+            p.setPen(QPen(ink(34 if i * 2 == steps or i in (0, steps) else 14), 1))
             p.drawLine(QPointF(r.left() + i * r.width() / steps, r.top()), QPointF(r.left() + i * r.width() / steps, r.bottom()))
         for i in range(9):
-            p.setPen(QPen(QColor(255, 255, 255, 34 if i in (0, 4, 8) else 14), 1))
+            p.setPen(QPen(ink(34 if i in (0, 4, 8) else 14), 1))
             p.drawLine(QPointF(r.left(), r.top() + i * r.height() / 8), QPointF(r.right(), r.top() + i * r.height() / 8))
         p.setPen(QColor(C["muted"]))
-        across, up = ("input", "output") if self.both_ways else ("time", "value")
+        across, up = (tr("input"), tr("output")) if self.both_ways else (tr("time"), tr("value"))
         p.drawText(r.adjusted(0, 0, -8, -6), Qt.AlignRight | Qt.AlignBottom, across + " →")
         p.drawText(r.adjusted(0, 6, -8, 0), Qt.AlignRight | Qt.AlignTop, up + " ↑")
         paint_curve(p, r, self.points, self.color, self.both_ways, 2.6)
@@ -304,7 +311,7 @@ class CurveDialog(QDialog):
         self.page, self.nid = page, nid
         node = page.graph.node(nid)
         shaper = node["type"] == "shaper"
-        self.setWindowTitle("Draw the distortion" if shaper else "Draw the curve")
+        self.setWindowTitle(tr("Draw the distortion") if shaper else tr("Draw the curve"))
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.resize(640, 430)
         v = QVBoxLayout(self)
@@ -312,9 +319,9 @@ class CurveDialog(QDialog):
         bar = QHBoxLayout()
         bar.setSpacing(6)
         self.tools = QButtonGroup(self)
-        self.points_btn, self.pencil_btn = QPushButton("Points"), QPushButton("Pencil")
-        for b, tip in ((self.points_btn, "Click to add a point, drag to move it, double-click to remove it. Drag a small ring to bend the line."),
-                       (self.pencil_btn, "Draw the line freehand.")):
+        self.points_btn, self.pencil_btn = QPushButton(tr("Points")), QPushButton(tr("Pencil"))
+        for b, tip in ((self.points_btn, tr("Click to add a point, drag to move it, double-click to remove it. Drag a small ring to bend the line.")),
+                       (self.pencil_btn, tr("Draw the line freehand."))):
             b.setCheckable(True)
             b.setToolTip(tip)
             b.setAutoDefault(False)
@@ -323,32 +330,31 @@ class CurveDialog(QDialog):
             bar.addWidget(b)
         self.points_btn.setChecked(True)
         bar.addStretch(1)
-        self.snap_text = label("Grid", role="small", wrap=False)
+        self.snap_text = label(tr("Grid"), role="small", wrap=False)
         bar.addWidget(self.snap_text)
         self.snap = QComboBox()
         for n in (0, 4, 6, 8, 12, 16):
-            self.snap.addItem("Off" if n == 0 else f"{n} steps", n)
-        self.snap.setToolTip("Points jump to the grid")
+            self.snap.addItem(tr("Off") if n == 0 else trn(n, "{n} step", "{n} steps"), n)
+        self.snap.setToolTip(tr("Points jump to the grid"))
         bar.addWidget(self.snap)
         self.shapes = SHAPER_SHAPES if shaper else CURVE_SHAPES
-        shapes = QPushButton("Shapes")
+        shapes = QPushButton(tr("Shapes"))
         shapes.setAutoDefault(False)
         self.menu = QMenu(shapes)
         for name in self.shapes:
-            self.menu.addAction(name, lambda n=name: self.use_shape(n))
+            self.menu.addAction(tr(name), lambda n=name: self.use_shape(n))
         self.menu.addSeparator()
-        self.menu.addAction("Flip left and right", lambda: self.flip(True))
-        self.menu.addAction("Flip up and down", lambda: self.flip(False))
+        self.menu.addAction(tr("Flip left and right"), lambda: self.flip(True))
+        self.menu.addAction(tr("Flip up and down"), lambda: self.flip(False))
         shapes.setMenu(self.menu)
         bar.addWidget(shapes)
         v.addLayout(bar)
-        from .fx_graph_view import CATEGORY
-        self.canvas = CurveCanvas(QColor(CATEGORY[node["type"]]), shaper)
+        self.canvas = CurveCanvas(node["type"], shaper)
         v.addWidget(self.canvas, 1)
         foot = QHBoxLayout()
         self.hint = label("", role="small", wrap=False)
         foot.addWidget(self.hint, 1)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.setAutoDefault(False)
         close.clicked.connect(self.close)
         foot.addWidget(close)
@@ -372,8 +378,8 @@ class CurveDialog(QDialog):
 
     def _tool(self):
         self.canvas.pencil = self.pencil_btn.isChecked()
-        self.hint.setText("Draw with the mouse button held down." if self.canvas.pencil else
-                          "Click: new point. Double-click a point: remove. Drag a ring: bend.")
+        self.hint.setText(tr("Draw with the mouse button held down.") if self.canvas.pencil else
+                          tr("Click: new point. Double-click a point: remove. Drag a ring: bend."))
         self.snap.setEnabled(not self.canvas.pencil)
         self.canvas.update()
 

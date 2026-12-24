@@ -2,7 +2,7 @@
 
 The app never contacts an AI service (no network, no keys). `prompt()` makes the text to copy; `load_pasted()` takes whatever the
 chatbot answered (code fences, chatter around the JSON, comments, trailing commas) and returns a `PasteResult`: the effect as a Graph, or
-plain-English errors the person can paste back to the chatbot (`errors_for_ai()`)."""
+plain errors the person can paste back to the chatbot (`errors_for_ai()`, in English; the window shows them with `shown()`)."""
 from __future__ import annotations
 
 import difflib
@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .compile import (CONTROL_NAME_MAX, MAX_BLOB, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MAX_POINTS, MEMORY_BUDGET, NAME_MAX, SHORT_MAX,
-                      RecipeError, _value, block_by_name, cost_units, normalise, table, validate)
-from .graph import Graph
+                      RecipeError, Said, _value, block_by_name, cost_units, normalise, plain_text, table, validate)
+from .graph import Graph, knob_name
 
 MAX_PASTE = 1_000_000          # characters; a recipe is a few KB
 MAX_DEPTH = 40                 # nesting of the JSON
@@ -83,7 +83,8 @@ RULES
 - Drawn curves: "curve", and "shaper" with curve 3, have "points" beside "params": [[x,y],[x,y,bend],...], left to right, 2..{MAX_POINTS} points, x and y
   0..1, first x 0, last x 1. Two points at the same x jump. bend -1..1 shapes the line to the next point (above 0 slow at first, below 0 fast at
   first). At most {MAX_CURVES} blocks with points.
-- Limits: {MAX_BLOCKS} blocks, {MAX_MAPS} maps, {MAX_BLOB} bytes compiled; name 1-{NAME_MAX} characters, short 1-{SHORT_MAX}. Aim for a total cost of 2 to 10 (the pedal's whole chain has
+- Limits: {MAX_BLOCKS} blocks, {MAX_MAPS} maps, {MAX_BLOB} bytes compiled; name 1-{NAME_MAX} characters, short 1-{SHORT_MAX}; all names, also of
+  knobs, in plain ASCII letters whatever language the wish below is in (the pedal shows no others). Aim for a total cost of 2 to 10 (the pedal's whole chain has
   {DSP_UNITS}).
 - Delay memory: {MEMORY_BUDGET // 1024} KB in all. A delay, diffuse, multitap or stutter takes 8 bytes per frame (44.1 kHz) of the longest time it can reach, rounded up to a
   power of two frames: 1400 ms = 512 KB, 742 ms = 256 KB. A tank takes 88 KB, a pitch 18 KB.
@@ -196,24 +197,28 @@ def _parse_one(piece: str):
         try:
             value = json.loads(attempt, parse_constant=_reject_constant)
         except RecursionError:
-            return None, "the JSON is nested far too deeply"
+            return None, Said("the JSON is nested far too deeply")
         except ValueError as e:
             reason = str(e)
             continue
         if not _depth_ok(value):
-            return None, "the JSON is nested far too deeply"
+            return None, Said("the JSON is nested far too deeply")
         return value, None
-    return None, f"it is not valid JSON ({reason})"
+    return None, Said("it is not valid JSON ({reason})", reason=reason)
 
 
 def _reject_constant(name):
     raise ValueError(f"{name} is not allowed: every number must be a real, finite number")
 
 
-def _near(name: str, options, what: str) -> str:
+def _near(name: str, options, all_of_them: str, **values) -> Said:
+    """What it could have been, and everything it can be: `all_of_them` is the sentence that lists the {names}."""
     close = difflib.get_close_matches(str(name).lower(), [o.lower() for o in options], n=3, cutoff=0.5)
-    shown = [o for o in options if o.lower() in close]
-    return (f" Did you mean {' or '.join(repr(s) for s in shown)}?" if shown else "") + f" The {what} are: {', '.join(options)}."
+    close = [o for o in options if o.lower() in close]
+    guess = repr(close[0]) if close else ""
+    for other in close[1:]:
+        guess = Said("{one} or {other}", one=guess, other=repr(other))
+    return Said.all(Said("Did you mean {names}?", names=guess) if close else "", Said(all_of_them, names=", ".join(options), **values))
 
 
 def _clean(doc: dict, notes: list[str], errors: list[str]) -> dict:
@@ -222,37 +227,44 @@ def _clean(doc: dict, notes: list[str], errors: list[str]) -> dict:
     names = [b["name"] for b in table()["blocks"]]
     doc.setdefault("format", 1)
     if doc["format"] != 1:
-        errors.append(f'"format" must be 1 (it is {doc["format"]!r}).')
+        errors.append(Said('"format" must be 1 (it is {value}).', value=repr(doc["format"])))
     if not isinstance(doc.get("blocks"), list) or not doc["blocks"]:
-        errors.append('The recipe has no "blocks" list (or it is empty). It needs at least one block.')
+        errors.append(Said('The recipe has no "blocks" list (or it is empty). It needs at least one block.'))
         return doc
     doc["group"] = "modulation"
     name = str(doc.get("name") or "AI effect")
-    name = "".join(ch for ch in name if 0x20 <= ord(ch) < 0x7F).strip() or "AI effect"
+    name = plain_text(name) or "AI effect"                                  # also a Russian one
     if len(name) > NAME_MAX:
-        notes.append(f'The name "{name}" was shortened to {NAME_MAX} characters.')
+        notes.append(Said('The name "{name}" was shortened to {n} characters.', name=name, n=NAME_MAX))
         name = name[:NAME_MAX].rstrip()
     doc["name"] = name
-    short = "".join(ch for ch in str(doc.get("short") or name[:SHORT_MAX]) if 0x20 <= ord(ch) < 0x7F).strip() or name[:SHORT_MAX]
+    short = plain_text(doc.get("short") or name[:SHORT_MAX]) or name[:SHORT_MAX]
     doc["short"] = short[:SHORT_MAX]
     renamed: dict[str, str] = {}
+    given, taken = set(), []
     for i, c in enumerate(doc.get("controls") or []):
         if not isinstance(c, dict):
-            errors.append(f"controls[{i}] must be an object like {{\"name\": \"Rate\", \"min\": 0, \"max\": 99, \"default\": 50}}.")
+            errors.append(Said('controls[{i}] must be an object like {example}.', i=i, example='{"name": "Rate", "min": 0, "max": 99, "default": 50}'))
             continue
-        cname = "".join(ch for ch in str(c.get("name", "")) if 0x20 < ord(ch) < 0x7F)
-        if len(cname) > CONTROL_NAME_MAX:
-            notes.append(f'Knob name "{cname}" was shortened to {CONTROL_NAME_MAX} characters.')
-            cname = cname[:CONTROL_NAME_MAX]
+        raw = str(c.get("name", ""))
+        long = plain_text(raw).replace(" ", "")
+        cname = knob_name(long, taken) if long or raw else ""               # two long names can become the same one
+        taken.append(cname)
+        if not raw.isascii():
+            notes.append(Said('Knob "{name}" is called "{latin}": the pedal shows only Latin letters.', name=raw, latin=cname))
+        elif len(long) > CONTROL_NAME_MAX:
+            notes.append(Said('Knob name "{name}" was shortened to {n} characters.', name=long, n=CONTROL_NAME_MAX))
         if c.get("unit") not in (None, *table()["units"]):
-            notes.append(f'Knob "{cname}": unit {c.get("unit")!r} is not known, so no unit is shown (units: {", ".join(repr(u) for u in table()["units"])}).')
+            notes.append(Said('Knob "{name}": unit {unit} is not known, so no unit is shown (units: {units}).', name=cname, unit=repr(c.get("unit")),
+                              units=", ".join(repr(u) for u in table()["units"])))
             c["unit"] = ""
-        if cname != c.get("name"):
-            renamed[str(c.get("name"))] = cname
+        if cname != c.get("name") and raw not in given:
+            renamed[raw] = cname
+        given.add(raw)
         c["name"] = cname
     for i, b in enumerate(doc["blocks"]):
         if not isinstance(b, dict):
-            errors.append(f"block {i} must be an object with a \"type\".")
+            errors.append(Said('block {i} must be an object with a "type".', i=i))
             continue
         t = b.get("type")
         if t not in names:
@@ -260,20 +272,22 @@ def _clean(doc: dict, notes: list[str], errors: list[str]) -> dict:
             if isinstance(t, str) and t.lower() in low:
                 b["type"] = low[t.lower()]
             else:
-                errors.append(f"block {i} has the unknown type {t!r}." + _near(str(t), names, "block types"))
+                errors.append(Said.all(Said("block {i} has the unknown type {type}.", i=i, type=repr(t)),
+                                       _near(str(t), names, "The block types are: {names}.")))
                 continue
         spec = block_by_name(b["type"])
         params = b.get("params") or {}
         if not isinstance(params, dict):
-            errors.append(f'block {i} ("{b["type"]}"): "params" must be an object like {{"time": 100}}.')
+            errors.append(Said('block {i} ("{type}"): "params" must be an object like {example}.', i=i, type=b["type"], example='{"time": 100}'))
             continue
         known = [p["name"] for p in spec["params"]]
         for k in list(params):
             if k not in known:
-                errors.append(f'block {i} ("{b["type"]}") has no parameter {k!r}.' + _near(k, known, f'parameters of "{b["type"]}"'))
+                errors.append(Said.all(Said('block {i} ("{type}") has no parameter {name}.', i=i, type=b["type"], name=repr(k)),
+                                       _near(k, known, 'The parameters of "{type}" are: {names}.', type=b["type"])))
         for k in ("in", "out"):
             if k in b and not isinstance(b[k], list):
-                errors.append(f'block {i} ("{b["type"]}"): "{k}" must be a list of buffer numbers, for example [0].')
+                errors.append(Said('block {i} ("{type}"): "{side}" must be a list of buffer numbers, for example [0].', i=i, type=b["type"], side=k))
                 b[k] = []
     for m in doc.get("maps") or []:
         if isinstance(m, dict) and isinstance(m.get("control"), str) and m["control"] in renamed:
@@ -281,23 +295,26 @@ def _clean(doc: dict, notes: list[str], errors: list[str]) -> dict:
     knob_names = [c.get("name") for c in doc.get("controls") or [] if isinstance(c, dict)]
     for i, m in enumerate(doc.get("maps") or []):
         if isinstance(m, dict) and isinstance(m.get("control"), str) and m["control"] not in knob_names:
-            errors.append(f'map {i}: there is no knob named {m["control"]!r}.' + _near(m["control"], [str(k) for k in knob_names], "knobs"))
+            errors.append(Said.all(Said("map {i}: there is no knob named {name}.", i=i, name=repr(m["control"])),
+                                   _near(m["control"], [str(k) for k in knob_names], "The knobs are: {names}.")))
         if isinstance(m, dict) and isinstance(m.get("block"), int) and isinstance(m.get("param"), str) and 0 <= m["block"] < len(doc["blocks"]):
             b = doc["blocks"][m["block"]]
             if isinstance(b, dict) and b.get("type") in names:
                 known = [p["name"] for p in block_by_name(b["type"])["params"]]
                 if m["param"] not in known:
-                    errors.append(f'map {i}: block {m["block"]} ("{b["type"]}") has no parameter {m["param"]!r}.' + _near(m["param"], known, "parameters"))
+                    errors.append(Said.all(Said('map {i}: block {n} ("{type}") has no parameter {name}.', i=i, n=m["block"], type=b["type"], name=repr(m["param"])),
+                                           _near(m["param"], known, "The parameters are: {names}.")))
     return doc
 
 
-def _friendly(message: str, doc: dict) -> str:
+def _friendly(message: str) -> str:
     """The compiler's message with what a chatbot needs to act on it."""
     m = re.match(r"block (\d+) \((\w+)\): input (\d+) reads buffer (\d+) before anything writes it", message)
     if m:
         i, t, n, buf = m.groups()
-        return (f'block {i} ("{t}") reads buffer {buf} on input {n}, which nothing writes before it. A block can only read buffer 0 (the guitar) '
-                f"or a buffer written by an earlier block in the list. Write buffer {buf} in an earlier block's \"out\", or move the blocks.")
+        return Said('block {i} ("{type}") reads buffer {buffer} on input {n}, which nothing writes before it. A block can only read buffer 0 (the guitar) '
+                    'or a buffer written by an earlier block in the list. Write buffer {buffer} in an earlier block\'s "out", or move the blocks.',
+                    i=i, type=t, n=n, buffer=buf)
     return message
 
 
@@ -358,14 +375,15 @@ def load_pasted(text) -> PasteResult:
     """Cuts the recipe out of a chatbot's answer and loads it. Never raises; every problem comes back in `errors`."""
     res = PasteResult()
     if not isinstance(text, str):
-        res.errors.append("No text was given.")
+        res.errors.append(Said("No text was given."))
         return res
     if len(text) > MAX_PASTE:
-        res.errors.append(f"The text is far too long to be an effect recipe ({len(text):,} characters; a recipe is a few KB). Answer with only the JSON object.")
+        res.errors.append(Said("The text is far too long to be an effect recipe ({n} characters; a recipe is a few KB). Answer with only the JSON object.",
+                               n=f"{len(text):,}"))
         return res
     text = "".join(ch for ch in text if ch in "\n\r\t" or ord(ch) >= 0x20).strip()
     if not text:
-        res.errors.append("The text is empty. Paste the chatbot's whole answer.")
+        res.errors.append(Said("The text is empty. Paste the chatbot's whole answer."))
         return res
     reasons = []
     doc = None
@@ -377,10 +395,10 @@ def load_pasted(text) -> PasteResult:
             doc = value
             break
         elif isinstance(value, dict):
-            reasons.append('a JSON object was found but it has no "blocks" list')
+            reasons.append(Said('a JSON object was found but it has no "blocks" list'))
     if doc is None:
-        res.errors.append("No effect recipe was found in the text." + (f" The closest piece: {reasons[0]}." if reasons else "")
-                          + ' The answer must be a JSON object with "name", "controls", "blocks" and "maps".')
+        res.errors.append(Said.all(Said("No effect recipe was found in the text."), Said("The closest piece: {reason}.", reason=reasons[0]) if reasons else "",
+                                   Said('The answer must be a JSON object with "name", "controls", "blocks" and "maps".')))
         return res
     errors, notes = res.errors, res.notes
     doc = _clean(doc, notes, errors)
@@ -390,23 +408,24 @@ def load_pasted(text) -> PasteResult:
         rec = normalise(doc)
         validate(doc)
     except RecipeError as e:
-        message = str(e)
+        message = e.args[0]
         if "at most" in message and "blocks" in message:
-            message += f" (this recipe has {len(doc['blocks'])})"
-        res.errors.append(_friendly(message, doc))
+            message = Said.all(message, Said("(this recipe has {n})", n=len(doc["blocks"])))
+        res.errors.append(_friendly(message))
         return res
     except (TypeError, ValueError, KeyError, AttributeError, IndexError) as e:
-        res.errors.append(f"The recipe is not in the expected shape ({type(e).__name__}: {e}). Follow the JSON FORMAT exactly.")
+        res.errors.append(Said("The recipe is not in the expected shape ({error}). Follow the JSON FORMAT exactly.", error=f"{type(e).__name__}: {e}"))
         return res
     try:
         cost = cost_units(rec)
         if cost > DSP_UNITS:
-            res.errors.append(f"The effect costs {cost} DSP units but the whole pedal chain has only {DSP_UNITS}. Block costs: {_costs_text(rec)}. Use fewer or cheaper blocks.")
+            res.errors.append(Said("The effect costs {cost} DSP units but the whole pedal chain has only {limit}. Block costs: {costs}. Use fewer or "
+                                   "cheaper blocks.", cost=cost, limit=DSP_UNITS, costs=_costs_text(rec)))
             return res
         if "ui" not in doc or any("ui" not in b for b in doc["blocks"]):
             _layout(doc)
         res.graph = Graph.from_recipe(doc)
         res.doc = doc
     except (RecipeError, TypeError, ValueError, KeyError, IndexError) as e:
-        res.errors.append(f"The recipe could not be opened: {e}")
+        res.errors.append(Said("The recipe could not be opened: {error}", error=e.args[0] if isinstance(e, RecipeError) else str(e)))
     return res

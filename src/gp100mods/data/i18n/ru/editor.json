@@ -419,7 +419,8 @@
 "Folder for the presets": "Папка для пресетов",
 "Reading the presets…": "Читаем пресеты…",
 "Saved {n} presets to {folder}.": "Сохранён {n} пресет в папку {folder}.|Сохранено {n} пресета в папку {folder}.|Сохранено {n} пресетов в папку {folder}.",
- "its firmware is too old for this effect. Update the pedal's firmware to use it": "её прошивка слишком старая для этого эффекта. Обновите прошивку педали",
- "User effects": "Свои эффекты",
- "No user effects on the pedal yet. Make one in the Effect builder and send it.": "На педали ещё нет своих эффектов. Сделайте эффект в конструкторе и отправьте его."
+"its firmware is too old for this effect. Update the pedal's firmware to use it": "её прошивка слишком старая для этого эффекта. Обновите прошивку педали",
+"User effects": "Свои эффекты",
+"No user effects on the pedal yet. Make one in the Effect builder and send it.": "На педали ещё нет своих эффектов. Сделайте эффект в конструкторе и отправьте его.",
+"The pedal did not answer the memory read. Update the pedal's firmware (Firmware → Update pedal).": "Педаль не ответила на чтение памяти. Обновите прошивку педали («Прошивка → Обновить педаль»)."
 }

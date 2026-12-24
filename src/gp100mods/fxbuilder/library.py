@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import recipes_dir
+from .compile import NAME_MAX, effect_name, plain_text, short_name, why_not
 from .graph import Graph
 
 DRAFT = ".draft.ogfx"                                  # the effect that was open and unsaved when the person switched away
@@ -33,7 +34,7 @@ def _entry(path: Path) -> Entry:
         g = Graph.load(path)                            # a file that does not load is "broken"
         return Entry(g.name or path.stem, path)
     except Exception as e:                              # noqa: BLE001 - any failure is shown, never raised
-        return Entry(path.stem, path, str(e) or type(e).__name__)
+        return Entry(path.stem, path, why_not(e))
 
 
 def examples() -> list:
@@ -62,7 +63,7 @@ def unique_path(folder, name: str) -> Path:
 def free_name(folder, name: str) -> str:
     """The name itself, or with a number when My effects already has it ("Crusher" -> "Crusher 2"). At most 12 letters."""
     taken = {n.lower() for e in my_effects(folder) for n in (e.name, e.path.stem)}
-    name = name.strip()[:12] or "My FX"
+    name = effect_name(name)
     base, n = re.sub(r" \d+$", "", name), 2
     while name.lower() in taken or file_stem(name).lower() in taken:
         name = base[:12 - len(f" {n}")].rstrip() + f" {n}"
@@ -79,16 +80,16 @@ def save(folder, graph: Graph, path=None) -> Path:
 
 def duplicate(folder, path) -> Path:
     g = Graph.load(path)
-    g.name = (g.name[:7].rstrip() + " copy")[:12]
-    g.short = g.name[:6]
+    g.name = (g.name[:7].rstrip() + " copy")[:NAME_MAX]
+    g.short = short_name(g.name)
     return save(folder, g)
 
 
 def rename(path, new_name: str) -> Path:
     """Renames the effect and its file (a name that is taken gets a number)."""
     g = Graph.load(path)
-    g.name = new_name.strip()[:12] or g.name
-    g.short = "".join(ch for ch in g.name if ch.isascii() and ch.isprintable())[:6] or "MyFX"
+    g.name = effect_name(new_name) if plain_text(new_name) else g.name
+    g.short = short_name(g.name)
     path = Path(path)
     target = path if file_stem(g.name) == path.stem else unique_path(path.parent, g.name)
     g.save(target)
@@ -103,6 +104,13 @@ def delete(path):
 
 def draft_save(folder, graph: Graph):
     graph.save(Path(folder) / DRAFT)
+
+
+def draft_keep(folder):
+    """Another effect needs the one place for unsaved work: what lies there becomes a file of My effects, under its own name."""
+    path = Path(folder) / DRAFT
+    if path.exists():
+        path.rename(unique_path(folder, _entry(path).name.lstrip(".")))
 
 
 def draft_load(folder):

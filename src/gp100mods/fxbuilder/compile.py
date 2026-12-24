@@ -10,8 +10,11 @@ import json
 import math
 import struct
 import zlib
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
+
+from ..i18n import tr
 
 FORMAT_VERSION = 1
 MAX_BLOB = 4096                     # one slot sector on the pedal
@@ -38,8 +41,81 @@ CURVES = {"linear": 0, "exp": 1, "direct": 2}
 AUDIO, CONTROL = 1, 2
 
 
+class Said(str):
+    """An English text that can also say itself in the app's language. As a string it is English: for a chatbot, the command line, a log.
+    The screen shows `shown(text)`. Values may be such texts too."""
+
+    def __new__(cls, text: str, **values):
+        if isinstance(text, Said) and not values:
+            return text
+        self = super().__new__(cls, text.format(**values) if values else text)
+        self.text, self.values, self.parts = str(text), values, ()
+        return self
+
+    @classmethod
+    def all(cls, *parts, between=" "):
+        """Sentences one after the other."""
+        self = cls(between.join(p for p in parts if p))
+        self.parts, self.between = [p for p in parts if p], between
+        return self
+
+    @classmethod
+    def named(cls, name: str, title: str):
+        """`name` in English, the translated `title` on the screen."""
+        self = cls(name)
+        self.text = title
+        return self
+
+    def shown(self) -> str:
+        return self.between.join(map(shown, self.parts)) if self.parts else tr(self.text, **{k: shown(v) for k, v in self.values.items()})
+
+
+def shown(what) -> str:
+    """A text, or what an error says, in the app's language."""
+    if isinstance(what, BaseException):
+        what = what.args[0] if what.args and isinstance(what.args[0], Said) else str(what) or type(what).__name__
+    return what.shown() if isinstance(what, Said) else str(what)
+
+
+def why_not(error) -> str:
+    """Why a file did not open, for the screen. What Python itself says about a damaged file means nothing to a player on its own."""
+    if isinstance(error, (RecipeError, OSError)):
+        return shown(error)
+    return tr("This is not an effect file, or it is damaged ({error}).", error=shown(error))
+
+
 class RecipeError(ValueError):
     """The recipe is wrong; the message says what and where."""
+
+    def __init__(self, text: str = "", **values):
+        super().__init__(Said(text, **values))
+
+
+# The pedal's font has no Cyrillic: names are spelled in Latin letters before they are stored
+LATIN = {cyrillic: latin.strip("-") for cyrillic, latin in zip(
+    "абвгдеёжзийклмнопрстуфхцчшщъыьэюяіїєґў",
+    "a b v g d e yo zh z i y k l m n o p r s t u f h ts ch sh sch - y - e yu ya i yi ye g u".split(), strict=True)}
+SIGNS = str.maketrans({"–": "-", "—": "-", "’": "'", "‘": "'", "“": '"', "”": '"', "«": '"', "»": '"'})
+
+
+def plain_text(text: str) -> str:
+    """The text as the pedal can show it: "Мой фузз" -> "Moy fuzz", "Höhen" -> "Hohen"; what has no Latin letters is left out."""
+    text = unicodedata.normalize("NFC", str(text)).translate(SIGNS)
+    out = []
+    for i, ch in enumerate(text):
+        latin = LATIN.get(ch.lower())
+        if latin and ch.isupper():
+            latin = latin.upper() if text[i - 1:i].isupper() or text[i + 1:i + 2].isupper() else latin.capitalize()
+        out.append(ch if latin is None else latin)
+    return "".join(ch for ch in unicodedata.normalize("NFKD", "".join(out)) if 0x20 <= ord(ch) < 0x7F).strip()
+
+
+def effect_name(text: str) -> str:
+    return plain_text(text)[:NAME_MAX].rstrip() or "My FX"
+
+
+def short_name(name: str) -> str:
+    return plain_text(name)[:SHORT_MAX] or "MyFX"
 
 
 @lru_cache(maxsize=1)
@@ -51,7 +127,7 @@ def block_by_name(name: str) -> dict:
     for b in table()["blocks"]:
         if b["name"] == name:
             return b
-    raise RecipeError(f"unknown block type {name!r}")
+    raise RecipeError("unknown block type {type}", type=repr(name))
 
 
 def f32(v: float) -> float:
@@ -76,9 +152,9 @@ def _num(value, what):
     try:
         v = float(value)
     except (TypeError, ValueError):
-        raise RecipeError(f"{what}: not a number") from None
+        raise RecipeError("{what}: not a number", what=what) from None
     if not math.isfinite(v):
-        raise RecipeError(f"{what}: not finite")
+        raise RecipeError("{what}: not finite", what=what)
     return v
 
 
@@ -87,15 +163,15 @@ def normalise_points(raw, what: str) -> list | None:
     if raw is None:
         return None
     if not isinstance(raw, (list, tuple)) or not 2 <= len(raw) <= MAX_POINTS:
-        raise RecipeError(f'{what}: "points" must be a list of 2..{MAX_POINTS} points [x, y] or [x, y, bend]')
+        raise RecipeError('{what}: "points" must be a list of 2..{n} points [x, y] or [x, y, bend]', what=what, n=MAX_POINTS)
     out = []
     for n, p in enumerate(raw):
         if not isinstance(p, (list, tuple)) or not 2 <= len(p) <= 3:
-            raise RecipeError(f"{what}: point {n} must be [x, y] or [x, y, bend]")
-        x, y = (_num(v, f"{what} point {n}") for v in p[:2])
-        bend = _num(p[2], f"{what} point {n} bend") if len(p) > 2 else 0.0
+            raise RecipeError("{what}: point {n} must be [x, y] or [x, y, bend]", what=what, n=n)
+        x, y = (_num(v, Said("{what} point {n}", what=what, n=n)) for v in p[:2])
+        bend = _num(p[2], Said("{what} point {n} bend", what=what, n=n)) if len(p) > 2 else 0.0
         if not (0 <= x <= 1 and 0 <= y <= 1 and -1 <= bend <= 1):
-            raise RecipeError(f"{what}: point {n} is out of range (x and y go from 0 to 1, bend from -1 to 1)")
+            raise RecipeError("{what}: point {n} is out of range (x and y go from 0 to 1, bend from -1 to 1)", what=what, n=n)
         out.append((int(x * 65535 + 0.5), int(y * 65535 + 0.5), math.floor(bend * 100 + 0.5)))
     _check_points(out, what)
     return out
@@ -103,9 +179,9 @@ def normalise_points(raw, what: str) -> list | None:
 
 def _check_points(points: list, what: str) -> None:
     if points[0][0] != 0 or points[-1][0] != 65535:
-        raise RecipeError(f"{what}: the first point must be at x = 0 and the last at x = 1")
+        raise RecipeError("{what}: the first point must be at x = 0 and the last at x = 1", what=what)
     if any(b[0] < a[0] for a, b in zip(points, points[1:])):
-        raise RecipeError(f"{what}: the points must go from left to right")
+        raise RecipeError("{what}: the points must go from left to right", what=what)
 
 
 def points_to_json(points: list) -> list:
@@ -128,32 +204,36 @@ def points_at(points: list, x: float) -> float:
 def normalise(doc: dict) -> dict:
     """Checks the JSON and returns a dict with everything explicit (numbers for names, defaults filled in)."""
     if doc.get("format", FORMAT_VERSION) != FORMAT_VERSION:
-        raise RecipeError(f"unsupported recipe format {doc.get('format')}")
+        raise RecipeError("unsupported recipe format {format}", format=doc.get("format"))
     name = str(doc.get("name", ""))
+    if not (name.isascii() and name.isprintable()):          # a file from elsewhere, or a name typed in Russian
+        name = effect_name(name)
     short = str(doc.get("short", name[:SHORT_MAX]))
-    if not name or len(name.encode("ascii", "replace")) > NAME_MAX:
-        raise RecipeError(f"name must be 1..{NAME_MAX} characters")
+    if not (short.isascii() and short.isprintable()):
+        short = short_name(short)
+    if not name or len(name) > NAME_MAX:
+        raise RecipeError("name must be 1..{n} characters", n=NAME_MAX)
     if not short or len(short) > SHORT_MAX:
-        raise RecipeError(f"short name must be 1..{SHORT_MAX} characters")
+        raise RecipeError("short name must be 1..{n} characters", n=SHORT_MAX)
     groups = table()["groups"]
     group = doc.get("group", "modulation")
     if group not in groups:
-        raise RecipeError(f"unknown group {group!r}")
+        raise RecipeError("unknown group {group}", group=repr(group))
     controls = []
     for i, c in enumerate(doc.get("controls", [])):
         cname = str(c.get("name", ""))
         if not cname or len(cname) > CONTROL_NAME_MAX or not cname.isascii():
-            raise RecipeError(f"control {i}: name must be 1..{CONTROL_NAME_MAX} ASCII characters")
+            raise RecipeError("control {i}: name must be 1..{n} ASCII characters", i=i, n=CONTROL_NAME_MAX)
         unit = c.get("unit", "")
         if unit not in table()["units"]:
-            raise RecipeError(f"control {i}: unknown unit {unit!r}")
-        lo, hi = _num(c.get("min", 0), f"control {i} min"), _num(c.get("max", 99), f"control {i} max")
-        df = _num(c.get("default", lo), f"control {i} default")
+            raise RecipeError("control {i}: unknown unit {unit}", i=i, unit=repr(unit))
+        lo, hi = _num(c.get("min", 0), Said("control {i} min", i=i)), _num(c.get("max", 99), Said("control {i} max", i=i))
+        df = _num(c.get("default", lo), Said("control {i} default", i=i))
         if not hi > lo or not lo <= df <= hi:
-            raise RecipeError(f"control {i}: need min < max and min <= default <= max")
+            raise RecipeError("control {i}: need min < max and min <= default <= max", i=i)
         controls.append({"name": cname, "unit": table()["units"].index(unit), "min": lo, "max": hi, "default": df})
     if len(controls) > MAX_CONTROLS:
-        raise RecipeError(f"at most {MAX_CONTROLS} controls")
+        raise RecipeError("at most {n} controls", n=MAX_CONTROLS)
     blocks = []
     for i, b in enumerate(doc.get("blocks", [])):
         spec = block_by_name(b.get("type"))
@@ -163,87 +243,93 @@ def normalise(doc: dict) -> dict:
         known = {p["name"]: p for p in spec["params"]}
         for k, v in (b.get("params") or {}).items():
             if k not in known:
-                raise RecipeError(f"block {i} ({spec['name']}): unknown parameter {k!r}")
+                raise RecipeError("{block}: unknown parameter {name}", block=_block(i, spec), name=repr(k))
             p = known[k]
-            params[p["id"]] = min(max(_num(v, f"block {i} {k}"), p["min"]), p["max"])   # clamped like the firmware does
-        points = normalise_points(b.get("points"), f"block {i} ({spec['name']})")
+            params[p["id"]] = min(max(_num(v, Said("block {i} {name}", i=i, name=k)), p["min"]), p["max"])   # clamped like the firmware does
+        points = normalise_points(b.get("points"), _block(i, spec))
         if points and not spec.get("points"):
-            raise RecipeError(f"block {i} ({spec['name']}) cannot have a drawn curve")
+            raise RecipeError("{block} cannot have a drawn curve", block=_block(i, spec))
         blocks.append({"spec": spec, "in": [NO_BUFFER if x is None else int(x) for x in ins[:2]],
                        "out": [NO_BUFFER if x is None else int(x) for x in outs[:2]], "params": params, "points": points})
     if not blocks:
         raise RecipeError("a recipe needs at least one block")
     if len(blocks) > MAX_BLOCKS:
-        raise RecipeError(f"at most {MAX_BLOCKS} blocks")
+        raise RecipeError("at most {n} blocks", n=MAX_BLOCKS)
     if sum(bool(b["points"]) for b in blocks) > MAX_CURVES:
-        raise RecipeError(f"at most {MAX_CURVES} drawn curves in one effect")
+        raise RecipeError("at most {n} drawn curves in one effect", n=MAX_CURVES)
     maps = []
     for i, m in enumerate(doc.get("maps", [])):
         ctl = m.get("control")
         if isinstance(ctl, str):
             names = [c["name"] for c in controls]
             if ctl not in names:
-                raise RecipeError(f"map {i}: no control {ctl!r}")
+                raise RecipeError("map {i}: no control {name}", i=i, name=repr(ctl))
             ctl = names.index(ctl)
         bidx = int(m.get("block", -1))
         if not 0 <= bidx < len(blocks):
-            raise RecipeError(f"map {i}: no block {bidx}")
+            raise RecipeError("map {i}: no block {n}", i=i, n=bidx)
         pname = m.get("param")
         pid = next((p["id"] for p in blocks[bidx]["spec"]["params"] if p["name"] == pname), None)
         if pid is None:
-            raise RecipeError(f"map {i}: block {bidx} has no parameter {pname!r}")
+            raise RecipeError("map {i}: block {n} has no parameter {name}", i=i, n=bidx, name=repr(pname))
         if next(p for p in blocks[bidx]["spec"]["params"] if p["id"] == pid).get("fixed"):
-            raise RecipeError(f"map {i}: {pname!r} of block {bidx} ({blocks[bidx]['spec']['name']}) is a count; a knob cannot drive it")
+            raise RecipeError("map {i}: {name} of {block} is a count; a knob cannot drive it", i=i, name=repr(pname),
+                              block=_block(bidx, blocks[bidx]["spec"]))
         curve = m.get("curve", "linear")
         if curve not in CURVES:
-            raise RecipeError(f"map {i}: unknown curve {curve!r}")
-        lo = _num(m.get("min", 0), f"map {i} min") if curve != "direct" else 0.0
-        hi = _num(m.get("max", 1), f"map {i} max") if curve != "direct" else 0.0
+            raise RecipeError("map {i}: unknown curve {name}", i=i, name=repr(curve))
+        lo = _num(m.get("min", 0), Said("map {i} min", i=i)) if curve != "direct" else 0.0
+        hi = _num(m.get("max", 1), Said("map {i} max", i=i)) if curve != "direct" else 0.0
         maps.append({"control": int(ctl), "block": bidx, "param": pid, "curve": CURVES[curve], "min": lo, "max": hi})
     if len(maps) > MAX_MAPS:
-        raise RecipeError(f"at most {MAX_MAPS} maps")
+        raise RecipeError("at most {n} maps", n=MAX_MAPS)
     return {"name": name, "short": short, "group": groups.index(group), "controls": controls, "blocks": blocks,
             "maps": maps}
+
+
+def _block(i: int, spec: dict) -> Said:
+    return Said("block {i} ({type})", i=i, type=spec["name"])
 
 
 def _check_wiring(blocks: list[dict]) -> None:
     kind = [AUDIO] + [0] * (MAX_BUFFERS - 1)
     for i, b in enumerate(blocks):
         spec = b["spec"]
-        tag = f"block {i} ({spec['name']})"
+        tag = _block(i, spec)
         for n, port in enumerate(spec["in"]):
             buf = b["in"][n]
             if port is None:
                 if buf != NO_BUFFER:
-                    raise RecipeError(f"{tag}: input {n} does not exist")
+                    raise RecipeError("{block}: input {n} does not exist", block=tag, n=n)
                 continue
             kind_id = table()["kinds"][port["kind"]]
             if buf == NO_BUFFER:
                 if port.get("required"):
-                    raise RecipeError(f"{tag}: input {n} must be connected")
+                    raise RecipeError("{block}: input {n} must be connected", block=tag, n=n)
                 continue
             if not 0 <= buf < MAX_BUFFERS or kind[buf] == 0:
-                raise RecipeError(f"{tag}: input {n} reads buffer {buf} before anything writes it")
+                raise RecipeError("{block}: input {n} reads buffer {buffer} before anything writes it", block=tag, n=n, buffer=buf)
             if kind[buf] != kind_id:
-                raise RecipeError(f"{tag}: input {n} wants {port['kind']} but buffer {buf} carries "
-                                  f"{'audio' if kind[buf] == AUDIO else 'control'}")
+                names = Said("audio"), Said("control")
+                raise RecipeError("{block}: input {n} wants {kind} but buffer {buffer} carries {other}", block=tag, n=n, buffer=buf,
+                                  kind=names[kind_id != AUDIO], other=names[kind[buf] != AUDIO])
         if b["out"][0] != NO_BUFFER and b["out"][0] == b["out"][1]:
-            raise RecipeError(f"{tag}: both outputs write the same buffer")
+            raise RecipeError("{block}: both outputs write the same buffer", block=tag)
         for n, port in enumerate(spec["out"]):
             buf = b["out"][n]
             if port is None:
                 if buf != NO_BUFFER:
-                    raise RecipeError(f"{tag}: output {n} does not exist")
+                    raise RecipeError("{block}: output {n} does not exist", block=tag, n=n)
                 continue
             if buf == NO_BUFFER:
                 if port.get("required"):
-                    raise RecipeError(f"{tag}: output {n} must be connected")
+                    raise RecipeError("{block}: output {n} must be connected", block=tag, n=n)
                 continue
             kind_id = table()["kinds"][port["kind"]]
             if not 0 <= buf < MAX_BUFFERS:
-                raise RecipeError(f"{tag}: output {n} writes buffer {buf} (0..{MAX_BUFFERS - 1})")
+                raise RecipeError("{block}: output {n} writes buffer {buffer} (0..{last})", block=tag, n=n, buffer=buf, last=MAX_BUFFERS - 1)
             if kind[buf] not in (0, kind_id):
-                raise RecipeError(f"{tag}: buffer {buf} cannot carry both audio and control")
+                raise RecipeError("{block}: buffer {buffer} cannot carry both audio and control", block=tag, buffer=buf)
             kind[buf] = kind_id
 
 
@@ -258,14 +344,14 @@ def validate(doc: dict) -> dict:
 def _check_maps_and_memory(rec: dict) -> None:
     for i, m in enumerate(rec["maps"]):
         if m["control"] >= len(rec["controls"]):
-            raise RecipeError(f"map {i}: no control {m['control']}")
+            raise RecipeError("map {i}: no control {name}", i=i, name=m["control"])
         if m["curve"] == CURVES["exp"] and not (m["min"] > 0 and m["max"] > 0):
-            raise RecipeError(f"map {i}: an exponential map needs min and max above 0")
+            raise RecipeError("map {i}: an exponential map needs min and max above 0", i=i)
     used = memory_bytes(rec)
     if used > MEMORY_BUDGET:
-        rings = ", ".join(f"block {i} ({b['spec']['name']}) {ring_frames(rec, i) * 8 // 1024} KB"
-                          for i, b in enumerate(rec["blocks"]) if ring_frames(rec, i))
-        raise RecipeError(f"the delays need {used // 1024} KB of memory, at most {MEMORY_BUDGET // 1024} KB: {rings}")
+        rings = [(i, b["spec"], ring_frames(rec, i) * 8 // 1024) for i, b in enumerate(rec["blocks"]) if ring_frames(rec, i)]
+        raise RecipeError("the delays need {used} KB of memory, at most {limit} KB: {rings}", used=used // 1024, limit=MEMORY_BUDGET // 1024,
+                          rings=Said.all(*(Said("{block} {n} KB", block=_block(i, spec), n=n) for i, spec, n in rings), between=", "))
 
 
 def _value(b: dict, name: str) -> float:
@@ -375,7 +461,7 @@ def recipe_to_blob(rec: dict, min_engine_version: int | None = None) -> bytes:
             bytes([i, len(pts)]) + b"".join(struct.pack("<HHb", *p) for p in pts) for i, pts in drawn))
     total = 16 + len(body)
     if total > MAX_BLOB:
-        raise RecipeError(f"recipe is too big ({total} bytes, at most {MAX_BLOB})")
+        raise RecipeError("recipe is too big ({n} bytes, at most {limit})", n=total, limit=MAX_BLOB)
     head = b"OGFX" + struct.pack("<HHII", FORMAT_VERSION, min_engine(rec) if min_engine_version is None else min_engine_version, total, 0)
     crc = zlib.crc32(head + body) & 0xFFFFFFFF
     return head[:12] + struct.pack("<I", crc) + body
