@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from gp100mods.i18n import tr
 from gp100mods.music import synth
-from gp100mods.music.fretboard import Shape, boxes, caged, triads
+from gp100mods.music.fretboard import CAGED_SCALES, Shape, boxes, caged, caged_scale, has_caged, triads
 from gp100mods.music.theory import CHORDS, INTERVAL_NAMES, INTERVALS, SCALES, NoteSet, identify, note_name, pitch_class
 
 from .learn_widgets import InstrumentBox, Needle, RootBox, Segments, button, heading, scrolled
@@ -26,8 +26,27 @@ def swatches(notes: NoteSet, root: str) -> str:
         f"<span style='color:{interval_color(i)}'>●</span> {'R' if i == '1' else i}&nbsp;<b>{n}</b>" for i, n in zip(notes.intervals, notes.notes(root)))
 
 
-def shapes_of(instrument, root: str, kind: str, notes: NoteSet) -> list[tuple[str, Shape]]:
+CAGED, PER_STRING = "caged", "3nps"                      # the two ways to cut a seven-note scale into positions
+
+
+def system_box() -> Segments:
+    """The choice between them; Scales & chords and the fretboard share it (show_system reads it again when a page comes up)."""
+    box = Segments([(CAGED, "CAGED"), (PER_STRING, tr("3 notes per string"))])
+    box.changed.connect(lambda v: app_settings().setValue("scales/system", v))
+    show_system(box)
+    return box
+
+
+def show_system(box: Segments):
+    box.set_value(app_settings().value("scales/system", CAGED, str))
+
+
+def shapes_of(instrument, root: str, kind: str, notes: NoteSet, system: str = CAGED) -> list[tuple[str, Shape]]:
     """(what to call it, the shape): the positions that are worth learning for this scale or chord."""
+    if kind == SCALE and system == CAGED and notes.id in CAGED_SCALES:
+        found = [caged_scale(instrument, root, letter, notes.id) for letter in "EDCAG"]
+        if any(found):
+            return [(tr("{letter} shape", letter=s.name), s) for s in found if s]
     if kind == SCALE:
         return [(tr("Position {name}", name=s.name), s) for s in sorted(boxes(instrument, root, notes), key=lambda s: s.frets)]
     if kind == CHORD and notes.id in ("maj", "min"):
@@ -71,6 +90,9 @@ class FretboardPage(QWidget):
         self.neck = Neck(studio.instrument)
         self.neck.clicked.connect(self._clicked)
         card.body.addWidget(self.neck)
+        self.system = system_box()
+        self.system.changed.connect(self._changed)
+        card.body.addWidget(self.system, 0, Qt.AlignLeft)
         self.shapes = Segments([])
         self.shapes.changed.connect(lambda _: self._draw())
         card.body.addWidget(self.shapes, 0, Qt.AlignLeft)
@@ -167,7 +189,8 @@ class FretboardPage(QWidget):
         s = app_settings()
         for key, value in (("root", self.root.root()), ("kind", self.kind.value()), ("what", self.what.currentData() or ""), ("labels", self.labels.value())):
             s.setValue(f"fretboard/{key}", value)
-        found = shapes_of(self.studio.instrument, self.root.root(), self.kind.value(), self.notes())
+        found = shapes_of(self.studio.instrument, self.root.root(), self.kind.value(), self.notes(), self.system.value())
+        self.system.setVisible(self.kind.value() == SCALE and self.notes().id in CAGED_SCALES and has_caged(self.studio.instrument))
         self.found = {str(i): shape for i, (_, shape) in enumerate(found, 1)}
         before = self.shapes.value()
         self.shapes.set_choices([(WHOLE, tr("Whole neck"))] + [(str(i), name) for i, (name, _) in enumerate(found, 1)] if found else [], before)
@@ -258,6 +281,11 @@ class FretboardPage(QWidget):
         places = self.studio.instrument.places(h.note)
         self.neck.show_sounding({p: 1.0 if len(places) == 1 else .55 for p in places})
         self.fade.start()
+
+    def showEvent(self, e):
+        show_system(self.system)
+        self._changed()
+        super().showEvent(e)
 
     def hideEvent(self, e):
         self.studio.release(self)

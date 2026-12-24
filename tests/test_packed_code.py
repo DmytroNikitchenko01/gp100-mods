@@ -102,7 +102,7 @@ def test_every_marker_the_app_looks_for_stays_readable():
     script = (SOURCES / "linker/gp100_flexspi.ld").read_text()
     assert "KEEP(*(.rodata.gp100_*_marker))" in script
     assert script.index(".markers :") < script.index(".ram_function :") < script.index(".sdram_code :")
-    code = "".join(p.read_text(encoding="utf-8", errors="replace") for p in SOURCES.rglob("*.c") if "tests" not in p.parts)
+    code = "".join(p.read_text(encoding="utf-8", errors="replace") for p in SOURCES.rglob("*.c") if "tests" not in p.relative_to(SOURCES).parts)
     names = re.findall(r'b"(GP100-[A-Z0-9-]+)" in section0', features)
     assert len(names) >= 7
     for name in names:

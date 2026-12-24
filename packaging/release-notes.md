@@ -1,6 +1,6 @@
 Standalone GP-100 Firmware Builder for Windows and Linux. Unzip and run. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
-**New in 0.6.1**, by [DmytroNikitchenko](https://github.com/DmytroNikitchenko01):
+**New in 0.6.0.1**, by [DmytroNikitchenko](https://github.com/DmytroNikitchenko01):
 * Every effect gone through: cleaner amps and drives, new noise gates and compressors, denser reverbs, clearer delays
 * The app: metronome and drums above the effects, a riff that repeats while you turn knobs, Equal loudness, bends and vibrato, several presets
   at once, "Remember my playing"

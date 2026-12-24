@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .fretboard import Instrument, boxes, caged, grips, scale_places, triads
+from .fretboard import CAGED_SCALES, Instrument, boxes, caged, caged_scale, grips, scale_places, triads
 from .score import Target
 from .theory import CHORDS, SCALES, pitch_class
 
@@ -34,6 +34,8 @@ class Exercise:
     scale: str = ""
     quiz: bool = False                  # find notes instead of playing in time
     bends: bool = False                 # any note, bent or shaken: it has a page of its own
+    position: str = ""                  # which part of the neck, where a scale has several: a box or position number, or a CAGED letter
+    listed: bool = True                 # False: not among the Practice tiles, it is opened from Scales & chords
 
 
 def _run(places, beats, back=True):
@@ -57,6 +59,19 @@ def _box(scale, number, beats=.5):
     return build
 
 
+def _position(scale, letter, beats=.5):
+    def build(g: Instrument, root):
+        shape = caged_scale(g, root, letter, scale)
+        return _fill(_run(shape.places, beats)) if shape else []
+    return build
+
+
+def _first_shape(g, root, scale):
+    """Where the patterns through a scale are played: the E shape, else the first position."""
+    shape = caged_scale(g, root, "E", scale) if scale in CAGED_SCALES else None
+    return shape or next(iter(boxes(g, root, SCALES[scale])), None)
+
+
 def _all_boxes(scale, beats=.5):
     def build(g, root):
         out = []
@@ -69,7 +84,7 @@ def _all_boxes(scale, beats=.5):
 def _groups(scale, size, beats):
     """The scale in overlapping groups: 1234 2345 3456 ..."""
     def build(g, root):
-        shape = next(iter(boxes(g, root, SCALES[scale])), None)
+        shape = _first_shape(g, root, scale)
         if not shape:
             return []
         p = shape.places
@@ -79,7 +94,7 @@ def _groups(scale, size, beats):
 
 def _thirds(scale):
     def build(g, root):
-        shape = next(iter(boxes(g, root, SCALES[scale])), None)
+        shape = _first_shape(g, root, scale)
         p = shape.places if shape else ()
         return _fill([Step(.5, (p[i + k],)) for i in range(len(p) - 2) for k in (0, 2)]) if p else []
     return build
@@ -189,6 +204,27 @@ def _find(naturals, strings=None):
 
 
 _MP, _MA = "minor_pentatonic", "major"
+# The seven-note scales, each in its five CAGED shapes: (scale, what the title calls it, topic, root, the level of the E and A shapes)
+_SHAPED = (("major", "Major scale", "Scales", "A", BEGINNER), ("minor", "Natural minor scale", "Scales", "A", BEGINNER),
+           ("harmonic_minor", "Harmonic minor", "Scales", "A", ADVANCED), ("melodic_minor", "Melodic minor", "Scales", "A", ADVANCED),
+           ("phrygian_dominant", "Phrygian dominant", "Scales", "E", ADVANCED), ("dorian", "Dorian mode", "Modes", "D", MIDDLE),
+           ("phrygian", "Phrygian mode", "Modes", "E", MIDDLE), ("lydian", "Lydian mode", "Modes", "F", MIDDLE),
+           ("mixolydian", "Mixolydian mode", "Modes", "G", MIDDLE), ("locrian", "Locrian mode", "Modes", "B", ADVANCED))
+
+
+def _shapes(scale, name, topic, root, level):
+    return [Exercise(f"{scale}_caged_{c}", topic, level if c in "EA" else max(level, MIDDLE), f"{name}, {c} shape",
+                     "The scale around one of the five CAGED chord shapes. Find the chord inside it.", _position(scale, c), 70, root,
+                     scale=scale, position=c) for c in "EDCAG"]
+
+
+def _per_string(scale, name, topic, root):
+    """The other system: seven positions with three notes on every string. Major and natural minor have their first as a tile already."""
+    return [Exercise(f"{scale}_nps_{i}", topic, ADVANCED, f"{name}, 3 notes per string, position {i}",
+                     "Three notes on every string: wider stretches than the CAGED shapes, but the picking repeats itself.", _box(scale, i), 70, root,
+                     scale=scale, position=str(i), listed=False) for i in range(2 if scale in ("major", "minor") else 1, 8)]
+
+
 EXERCISES = [
     Exercise("find_low", "The neck", BEGINNER, "Notes on the two lowest strings", "Most chords and power chords are named after a note on these strings. The app names a note, you play it anywhere on them.", _find(True, lambda n: (0, 1)), quiz=True),
     Exercise("find_natural", "The neck", BEGINNER, "Find the natural notes", "The app names a note, you play it anywhere on the neck. Say its name aloud.", _find(True), quiz=True),
@@ -203,18 +239,22 @@ EXERCISES = [
     Exercise("legato", "Technique", MIDDLE, "Hammer-ons through the pentatonic", "Pick only the first note on every string, the second one comes from the finger.", _legato, 80, scale=_MP),
     Exercise("bends", "Technique", BEGINNER, "Bends and vibrato", "Play a note, let it ring for a moment, then bend it or shake it. The app shows how far the string goes, whether it arrives in tune, and how even the vibrato is.", _find(False), quiz=True, bends=True),
 
-    Exercise("pent1", "Pentatonic", BEGINNER, "Minor pentatonic, box 1", "The most used shape on the guitar. The root is under the first finger on the lowest string.", _box(_MP, 1), 80, scale=_MP),
-    *(Exercise(f"pent{i}", "Pentatonic", BEGINNER if i < 3 else MIDDLE, f"Minor pentatonic, box {i}", "Same five notes, next place on the neck. Notice where the roots are.", _box(_MP, i), 75, scale=_MP) for i in range(2, 6)),
+    Exercise("pent1", "Pentatonic", BEGINNER, "Minor pentatonic, box 1", "The most used shape on the guitar. The root is under the first finger on the lowest string.", _box(_MP, 1), 80, scale=_MP, position="1"),
+    *(Exercise(f"pent{i}", "Pentatonic", BEGINNER if i < 3 else MIDDLE, f"Minor pentatonic, box {i}", "Same five notes, next place on the neck. Notice where the roots are.", _box(_MP, i), 75, scale=_MP, position=str(i)) for i in range(2, 6)),
     Exercise("pent_all", "Pentatonic", ADVANCED, "All five boxes", "Up one box, down the next, along the whole neck.", _all_boxes(_MP), 80, scale=_MP),
     Exercise("pent_groups", "Pentatonic", MIDDLE, "Pentatonic in groups of three", "123 234 345: how scales become licks.", _groups(_MP, 3, 1 / 3), 70, scale=_MP),
-    Exercise("blues", "Pentatonic", MIDDLE, "Blues scale", "Box 1 with the blue note. Lean on it, then move on.", _box("blues", 1), 80, scale="blues"),
+    Exercise("blues", "Pentatonic", MIDDLE, "Blues scale", "Box 1 with the blue note. Lean on it, then move on.", _box("blues", 1), 80, scale="blues", position="1"),
+    *(Exercise(f"blues{i}", "Pentatonic", MIDDLE, f"Blues scale, box {i}", "The pentatonic box with the blue note. Pass through it, do not rest on it.", _box("blues", i), 75, scale="blues", position=str(i)) for i in range(2, 6)),
+    *(Exercise(f"majblues{i}", "Pentatonic", MIDDLE, f"Major blues scale, box {i}", "The major box with a minor third to slide out of.", _box("major_blues", i), 75, "G", scale="major_blues", position=str(i)) for i in range(1, 6)),
 
-    Exercise("major", "Scales", BEGINNER, "Major scale, three notes per string", "Every string gets three notes: the picking repeats itself.", _box(_MA, 1), 70, "G", scale=_MA),
-    Exercise("minor", "Scales", BEGINNER, "Natural minor scale", "Three notes per string, starting on the root.", _box("minor", 1), 70, scale="minor"),
+    *(Exercise(f"majpent{i}", "Pentatonic", BEGINNER if i < 3 else MIDDLE, f"Major pentatonic, box {i}", "The bright sister of the minor boxes. Notice where the roots are.", _box("major_pentatonic", i), 75, "G", scale="major_pentatonic", position=str(i)) for i in range(1, 6)),
+
+    *(e for scale, name, topic, key, level in _SHAPED for e in _shapes(scale, name, topic, key, level)),
+    *(e for scale, name, topic, key, _ in _SHAPED for e in _per_string(scale, name, topic, key)),
+    Exercise("major", "Scales", ADVANCED, "Major scale, three notes per string", "Every string gets three notes: the picking repeats itself.", _box(_MA, 1), 70, "G", scale=_MA, position="1"),
+    Exercise("minor", "Scales", ADVANCED, "Natural minor, three notes per string", "Wider stretches than the CAGED shapes, but the picking repeats itself.", _box("minor", 1), 70, scale="minor", position="1"),
     Exercise("major_thirds", "Scales", MIDDLE, "Major scale in thirds", "Leave one note out, go back one. Trains the ear and the crossing of strings.", _thirds(_MA), 70, "G", scale=_MA),
     Exercise("major_groups", "Scales", MIDDLE, "Major scale in groups of four", "1234 2345 3456, in sixteenths.", _groups(_MA, 4, .25), 60, "G", scale=_MA),
-    Exercise("harmonic", "Scales", ADVANCED, "Harmonic minor", "Mind the wide step before the seventh.", _box("harmonic_minor", 1), 70, scale="harmonic_minor"),
-    *(Exercise(m, "Scales", ADVANCED, f"{SCALES[m].name} mode", SCALES[m].about, _box(m, 1), 70, r, scale=m) for m, r in (("dorian", "D"), ("phrygian", "E"), ("lydian", "F"), ("mixolydian", "G"))),
 
     Exercise("chords_em_am", "Chords", BEGINNER, "First chords: minor one and four", "Change on the beat. Move all fingers together, lift late.", _changes([(0, "min"), (5, "min")]), 60, "E"),
     Exercise("chords_145", "Chords", BEGINNER, "Three chords: one, four, five", "Thousands of songs use only these.", _changes([(0, "maj"), (5, "maj"), (7, "maj"), (0, "maj")]), 60, "A"),
@@ -250,7 +290,7 @@ def suggest(history: list, level: int, count: int = 4) -> list[Exercise]:
         if h.get("kind") == "exercise" and h.get("id") in BY_ID and h.get("overall") is not None:
             last[h["id"]], best[h["id"]] = h, max(best.get(h["id"], 0), h["overall"])
     weak = sorted((i for i in last if last[i]["overall"] < .8), key=lambda i: last[i]["overall"])
-    fresh = [e.id for e in EXERCISES if e.id not in last and e.level <= level]
+    fresh = [e.id for e in EXERCISES if e.id not in last and e.listed and e.level <= level]
     fresh.sort(key=lambda i: -BY_ID[i].level)
     topics, new = set(), []
     for i in fresh:                                                  # one from every topic first

@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 from dataclasses import asdict, dataclass, replace
 
-from .theory import NoteSet, note_name, parse_note, pitch_class, semitones
+from .theory import SCALES, NoteSet, note_name, parse_note, pitch_class, semitones
 
 STRINGS, FRETS = range(4, 10), range(12, 31)
 
@@ -152,6 +152,54 @@ def caged(instrument: Instrument, root: str, minor: bool = False) -> list[Shape]
         if max(f for _, f in places) <= instrument.frets:
             out.append(Shape(letter, places))
     return sorted(out, key=lambda s: min(f for _, f in s.places))
+
+
+# The major scale around each of those grips: the string the root is on, and for every string the frets from the root's fret. In the order
+# they follow each other up the neck. The E shape starts on the root, the others hold every note under the hand.
+_CAGED_SCALE = {
+    "E": (0, ((0, 2), (-1, 0, 2), (-1, 1, 2), (-1, 1, 2), (0, 2), (-1, 0, 2))),
+    "D": (2, ((0, 2, 3), (0, 2), (-1, 0, 2), (-1, 0, 2), (0, 2, 3), (0, 2, 3))),
+    "C": (1, ((-3, -2, 0), (-3, -1, 0), (-3, -1, 0), (-3, -1), (-3, -2, 0), (-3, -2, 0))),
+    "A": (1, ((0, 2), (-1, 0, 2), (-1, 0, 2), (-1, 1, 2), (0, 2, 3), (0, 2))),
+    "G": (0, ((-3, -1, 0), (-3, -1, 0), (-3, -1), (-4, -3, -1), (-3, -2, 0), (-3, -1, 0))),
+}
+# The modes are the major scale counted from another of its notes (0 = the major scale itself), so they are played in its shapes.
+_MODE = {"major": 0, "ionian": 0, "dorian": 1, "phrygian": 2, "lydian": 3, "mixolydian": 4, "minor": 5, "aeolian": 5, "locrian": 6}
+# A shape is named after the chord shape around the mode's own root: that many shapes on from the major one of the same notes
+_SHAPES_ON = (0, 1, 2, 2, 3, 4, 0)
+# The others: a mode with some of its notes (semitones above the root) one fret higher
+_RAISED = {"harmonic_minor": ("minor", (10,)), "melodic_minor": ("minor", (8, 10)), "phrygian_dominant": ("phrygian", (3,))}
+CAGED_SCALES = (*_MODE, *_RAISED)
+
+
+def caged_scale(instrument: Instrument, root: str, letter: str, scale: str = "major") -> Shape | None:
+    """One of the five CAGED positions of a seven-note scale; None where the tuning or the neck does not allow it."""
+    if not has_caged(instrument):
+        return None
+    base, raised = _RAISED.get(scale, (scale, ()))
+    degree, order = _MODE[base], "".join(_CAGED_SCALE)
+    parent = order[(order.index(letter) + _SHAPES_ON[degree]) % 5]
+    on, frets = _CAGED_SCALE[parent]
+    if base == "locrian" and parent == "E":                          # its root is the note that the E shape leaves out
+        frets = ((-1, *frets[0]), *frets[1:])
+    skip = len(instrument.strings) - 6
+    fret = (pitch_class(root) - SCALES["major"].steps[degree] - instrument.strings[skip + on]) % 12
+    while fret + min(min(f) for f in frets) < 0:
+        fret += 12
+    lines = [[fret + f for f in on_string] for on_string in frets]
+    moved = {(pitch_class(root) + k) % 12 for k in raised}
+    for s, line in enumerate(lines):
+        string = skip + s
+        line[:] = sorted(f + ((instrument.strings[string] + f) % 12 in moved) for f in line)
+        if s < 5 and line[-1] - line[0] >= 4:                        # too far to reach: the same note on the next string
+            over = line[-1] - (instrument.strings[string + 1] - instrument.strings[string])
+            if over >= 0:                                            # not below the nut
+                line.pop()
+                lines[s + 1].append(over)
+        if s == 5 and line[-1] - line[0] > 4:                        # out of reach on the top string: the position ends before it
+            line.pop()
+    places = tuple((skip + s, f) for s, line in enumerate(lines) for f in line)
+    return Shape(letter, places) if max(f for _, f in places) <= instrument.frets else None
 
 
 def triads(instrument: Instrument, root: str, chord: NoteSet) -> list[Shape]:

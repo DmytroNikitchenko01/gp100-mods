@@ -632,3 +632,31 @@ def test_an_exercise_opens_after_a_quiz_whatever_its_tempo(studio, monkeypatch):
         page.player.bpm.setValue(41)
         page.player.open(exercise)
         assert not errors and page.player.steps
+
+
+def test_a_scale_is_practised_in_either_position_system(studio):
+    from gp100mods.app.fretboard_page import CAGED, PER_STRING, FretboardPage
+    from gp100mods.app.theory_page import TheoryPage
+    from gp100mods.app.widgets import app_settings
+    app_settings().setValue("scales/system", CAGED)
+    page = TheoryPage(studio)
+    page.kind.set_value("scale")
+    page.root.set_root("D")
+    page._fill("dorian")
+    assert list(page.positions.buttons) == list("EDCAG") and page.exercise.id == "dorian_caged_E"
+    page.system.buttons[PER_STRING].click()
+    assert list(page.positions.buttons) == list("1234567") and page.exercise.id == "dorian_nps_1"
+    page.positions.buttons["3"].click()
+    assert page.exercise.id == "dorian_nps_3"
+    page._fill("major")
+    page.positions.buttons["1"].click()
+    assert page.exercise.id == "major"                                       # the tile's exercise, not a second one
+    neck = FretboardPage(studio)                                              # the choice is shared
+    assert neck.system.value() == PER_STRING
+    neck.show_scale("dorian", "D")
+    assert len(neck.shapes.buttons) == 8                                      # whole neck and seven positions
+    neck.system.buttons[CAGED].click()
+    assert len(neck.shapes.buttons) == 6
+    page._fill("minor_pentatonic")                                            # boxes only: nothing to choose
+    assert page.system.isHidden() and page.exercise.id == "pent1"
+    app_settings().setValue("scales/system", CAGED)

@@ -1,11 +1,11 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.6.1",
+      "id": "opengp100-0.6.0",
       "label": "OpenGP100",
-      "version": "0.6.1",
-      "file": "opengp100-0.6.1.sec0",
-      "sha256": "94c9f8d434ebc468779b8bf5539341dbc2311bb28f1e5f700e5786ac474ce2c2",
+      "version": "0.6.0",
+      "file": "opengp100-0.6.0.sec0",
+      "sha256": "766b95a6d1c13275b8d170354f979dfe6f3f8a9d9672c22cbc8725e3cf4e81cc",
       "notes": "Every effect gone through: cleaner amps and drives, new gates and compressors, denser reverbs. Presets can be some dB louder or quieter. Room for many more effects.",
       "features": [],
       "fills": [

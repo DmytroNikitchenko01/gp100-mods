@@ -2,8 +2,8 @@
 import pytest
 
 from gp100mods.music import exercises, tabs
-from gp100mods.music.fretboard import TUNINGS, Instrument, boxes, caged, grips, has_caged
-from gp100mods.music.theory import CHORDS, SCALES, identify, note_name, parse_note, spell
+from gp100mods.music.fretboard import TUNINGS, Instrument, CAGED_SCALES, boxes, caged, caged_scale, grips, has_caged
+from gp100mods.music.theory import CHORDS, ROOTS, SCALES, identify, note_name, parse_note, pitch_class, spell
 
 GUITAR = Instrument()
 
@@ -82,3 +82,28 @@ def test_the_time_of_a_tab_follows_tempo_speed_and_section():
     assert targets[1].pitches == (45, 52, 64) and targets[1].length == 1 and targets[1].bend == 0 and targets[2].slur
     targets, length, clock = tabs.section(DATA, 1, 1, .5)
     assert [t.time for t in targets] == [2.0] and length == 8 and clock.seconds(3840) == 0 and targets[0].bar == 1
+
+
+def test_caged_scale_positions_are_the_known_ones():
+    frets = lambda shape: [[f for s, f in shape.places if s == string] for string in range(6)]
+    assert frets(caged_scale(GUITAR, "A", "E")) == [[5, 7], [4, 5, 7], [4, 6, 7], [4, 6, 7], [5, 7], [4, 5, 7]]
+    assert frets(caged_scale(GUITAR, "A", "E", "minor")) == [[5, 7, 8], [5, 7, 8], [5, 7], [4, 5, 7], [5, 6, 8], [5, 7, 8]]
+    assert frets(caged_scale(GUITAR, "A", "E", "harmonic_minor")) == [[5, 7, 8], [5, 7, 8], [6, 7], [4, 5, 7], [5, 6], [4, 5, 7, 8]]
+    assert caged_scale(GUITAR, "D", "E", "dorian").places == caged_scale(GUITAR, "C", "D").places        # a mode is the major scale
+    assert caged_scale(Instrument("x", TUNINGS[6]["Drop D"]), "A", "E") is None
+
+
+@pytest.mark.parametrize("scale", CAGED_SCALES)
+def test_every_caged_shape_holds_its_scale_under_the_hand(scale):
+    for instrument in (GUITAR, Instrument("7", TUNINGS[7]["Standard"])):
+        for root in ROOTS:
+            steps = SCALES[scale].steps
+            for letter in "EDCAG":
+                places = caged_scale(instrument, root, letter, scale).places
+                pitches = [instrument.pitch(*p) for p in places]
+                run = [p % 12 for p in range(pitches[0], pitches[-1] + 1) if (p - pitch_class(root)) % 12 in steps]
+                assert [p % 12 for p in pitches] == run, (root, letter)          # in order, nothing missed, nothing twice
+                assert pitch_class(root) in run, (root, letter)
+                for string in range(len(instrument.strings) - 6, len(instrument.strings)):
+                    line = [f for s, f in places if s == string]
+                    assert line and min(line) >= 0 and max(line) - min(line) <= 4, (root, letter, string)
