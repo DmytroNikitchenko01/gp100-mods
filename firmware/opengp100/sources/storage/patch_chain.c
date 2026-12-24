@@ -1261,3 +1261,25 @@ bool gp100_patch_toggle_footswitch(gp100_preset_record_t *preset, size_t footswi
     }
     return changed;
 }
+
+size_t gp100_patch_modulation_usage(bool (*load)(void *context, uint16_t position, gp100_preset_record_t *preset),
+                                    uint16_t count, uint16_t algorithm, uint16_t *positions, size_t capacity)
+{
+    static gp100_preset_record_t preset __attribute__((section(".sdram_bss"), aligned(4)));
+    size_t found = 0u;
+
+    for (uint16_t position = 0u; position < count && found < capacity; ++position) {
+        if (!load(NULL, position, &preset) || !gp100_patch_is_native(&preset)) {
+            continue;
+        }
+        for (size_t i = 0u; i < gp100_patch_count(&preset); ++i) {
+            gp100_patch_block_t block;
+            if (gp100_patch_block_at(&preset, i, &block) && block.family == GP100_EFFECT_MODULATION &&
+                block.algorithm == algorithm) {
+                positions[found++] = position;
+                break;
+            }
+        }
+    }
+    return found;
+}

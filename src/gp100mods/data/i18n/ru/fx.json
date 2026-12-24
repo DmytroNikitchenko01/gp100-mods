@@ -469,5 +469,14 @@
 "The parameters are: {names}.": "Параметры: {names}.",
 "Take “{name}” off the pedal? Slot {slot} is empty then.": "Убрать «{name}» с педали? Слот {slot} станет пустым.",
 "They play without it.": "Они будут звучать без него.",
-"Take off the pedal…": "Убрать с педали…"
+"Take off the pedal…": "Убрать с педали…",
+"{what}: too large": "{what}: слишком большое число",
+"{what}: {value} is not a number from 0 to {n}": "{what}: {value} не число от 0 до {n}",
+"the recipe is not built as it should be ({error})": "рецепт устроен не так, как нужно ({error})",
+"control {i}: min and max are too far apart": "ручка {i}: слишком большое расстояние между min и max",
+"map {i}: min and max are too far apart": "привязка {i}: слишком большое расстояние между min и max",
+"block {i} in": "блок {i}, вход",
+"block {i} out": "блок {i}, выход",
+"map {i} control": "привязка {i}, ручка",
+"map {i} block": "привязка {i}, блок"
 }

@@ -32,6 +32,7 @@ RING_MIN_FRAMES = 256
 RING_MAX_FRAMES = MEMORY_BUDGET // 8
 NOTE_BEATS = [0, 4, 2, 3, 1, 1.5, 2 / 3, 0.5, 0.75, 1 / 3, 0.25, 1 / 6, 0.125]   # sync 1..12 in beats (1/1 .. 1/32)
 NO_BUFFER = 0xFF
+F32_MAX = (2 - 2 ** -23) * 2.0 ** 127
 NAME_MAX = 12
 SHORT_MAX = 6
 CONTROL_NAME_MAX = 7
@@ -155,7 +156,24 @@ def _num(value, what):
         raise RecipeError("{what}: not a number", what=what) from None
     if not math.isfinite(v):
         raise RecipeError("{what}: not finite", what=what)
+    if abs(v) > F32_MAX:
+        raise RecipeError("{what}: too large", what=what)
     return v
+
+
+def _index(value, what):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value not in range(NO_BUFFER):
+        raise RecipeError("{what}: {value} is not a number from 0 to {n}", what=what, value=repr(value), n=NO_BUFFER - 1)
+    return int(value)
+
+
+def _printable(text: str) -> bool:
+    return all(" " <= c <= "~" for c in text)
+
+
+def _spans(lo: float, hi: float) -> bool:
+    """Is the way from lo to hi a number on the pedal? (-3e38 to 3e38 is not: the knob would give NaN)"""
+    return abs(f32(hi) - f32(lo)) <= F32_MAX
 
 
 def normalise_points(raw, what: str) -> list | None:
@@ -203,13 +221,20 @@ def points_at(points: list, x: float) -> float:
 
 def normalise(doc: dict) -> dict:
     """Checks the JSON and returns a dict with everything explicit (numbers for names, defaults filled in)."""
+    try:
+        return _normalise(doc)
+    except (TypeError, AttributeError, KeyError) as e:     # a number where a list belongs, a block that is a string ...
+        raise RecipeError("the recipe is not built as it should be ({error})", error=e) from None
+
+
+def _normalise(doc: dict) -> dict:
     if doc.get("format", FORMAT_VERSION) != FORMAT_VERSION:
         raise RecipeError("unsupported recipe format {format}", format=doc.get("format"))
     name = str(doc.get("name", ""))
-    if not (name.isascii() and name.isprintable()):          # a file from elsewhere, or a name typed in Russian
+    if not _printable(name):          # a file from elsewhere, or a name typed in Russian
         name = effect_name(name)
     short = str(doc.get("short", name[:SHORT_MAX]))
-    if not (short.isascii() and short.isprintable()):
+    if not _printable(short):
         short = short_name(short)
     if not name or len(name) > NAME_MAX:
         raise RecipeError("name must be 1..{n} characters", n=NAME_MAX)
@@ -222,15 +247,17 @@ def normalise(doc: dict) -> dict:
     controls = []
     for i, c in enumerate(doc.get("controls", [])):
         cname = str(c.get("name", ""))
-        if not cname or len(cname) > CONTROL_NAME_MAX or not cname.isascii():
+        if not cname or len(cname) > CONTROL_NAME_MAX or not _printable(cname):
             raise RecipeError("control {i}: name must be 1..{n} ASCII characters", i=i, n=CONTROL_NAME_MAX)
         unit = c.get("unit", "")
         if unit not in table()["units"]:
             raise RecipeError("control {i}: unknown unit {unit}", i=i, unit=repr(unit))
         lo, hi = _num(c.get("min", 0), Said("control {i} min", i=i)), _num(c.get("max", 99), Said("control {i} max", i=i))
         df = _num(c.get("default", lo), Said("control {i} default", i=i))
-        if not hi > lo or not lo <= df <= hi:
+        if not f32(hi) > f32(lo) or not lo <= df <= hi:
             raise RecipeError("control {i}: need min < max and min <= default <= max", i=i)
+        if not _spans(lo, hi):
+            raise RecipeError("control {i}: min and max are too far apart", i=i)
         controls.append({"name": cname, "unit": table()["units"].index(unit), "min": lo, "max": hi, "default": df})
     if len(controls) > MAX_CONTROLS:
         raise RecipeError("at most {n} controls", n=MAX_CONTROLS)
@@ -249,8 +276,8 @@ def normalise(doc: dict) -> dict:
         points = normalise_points(b.get("points"), _block(i, spec))
         if points and not spec.get("points"):
             raise RecipeError("{block} cannot have a drawn curve", block=_block(i, spec))
-        blocks.append({"spec": spec, "in": [NO_BUFFER if x is None else int(x) for x in ins[:2]],
-                       "out": [NO_BUFFER if x is None else int(x) for x in outs[:2]], "params": params, "points": points})
+        blocks.append({"spec": spec, "in": [NO_BUFFER if x is None else _index(x, Said("block {i} in", i=i)) for x in ins[:2]],
+                       "out": [NO_BUFFER if x is None else _index(x, Said("block {i} out", i=i)) for x in outs[:2]], "params": params, "points": points})
     if not blocks:
         raise RecipeError("a recipe needs at least one block")
     if len(blocks) > MAX_BLOCKS:
@@ -265,8 +292,9 @@ def normalise(doc: dict) -> dict:
             if ctl not in names:
                 raise RecipeError("map {i}: no control {name}", i=i, name=repr(ctl))
             ctl = names.index(ctl)
-        bidx = int(m.get("block", -1))
-        if not 0 <= bidx < len(blocks):
+        ctl = _index(ctl, Said("map {i} control", i=i))
+        bidx = _index(m.get("block", -1), Said("map {i} block", i=i))
+        if bidx >= len(blocks):
             raise RecipeError("map {i}: no block {n}", i=i, n=bidx)
         pname = m.get("param")
         pid = next((p["id"] for p in blocks[bidx]["spec"]["params"] if p["name"] == pname), None)
@@ -280,7 +308,7 @@ def normalise(doc: dict) -> dict:
             raise RecipeError("map {i}: unknown curve {name}", i=i, name=repr(curve))
         lo = _num(m.get("min", 0), Said("map {i} min", i=i)) if curve != "direct" else 0.0
         hi = _num(m.get("max", 1), Said("map {i} max", i=i)) if curve != "direct" else 0.0
-        maps.append({"control": int(ctl), "block": bidx, "param": pid, "curve": CURVES[curve], "min": lo, "max": hi})
+        maps.append({"control": ctl, "block": bidx, "param": pid, "curve": CURVES[curve], "min": lo, "max": hi})
     if len(maps) > MAX_MAPS:
         raise RecipeError("at most {n} maps", n=MAX_MAPS)
     return {"name": name, "short": short, "group": groups.index(group), "controls": controls, "blocks": blocks,
@@ -345,8 +373,10 @@ def _check_maps_and_memory(rec: dict) -> None:
     for i, m in enumerate(rec["maps"]):
         if m["control"] >= len(rec["controls"]):
             raise RecipeError("map {i}: no control {name}", i=i, name=m["control"])
-        if m["curve"] == CURVES["exp"] and not (m["min"] > 0 and m["max"] > 0):
+        if m["curve"] == CURVES["exp"] and not (f32(m["min"]) > 0 and f32(m["max"]) > 0):
             raise RecipeError("map {i}: an exponential map needs min and max above 0", i=i)
+        if not _spans(m["min"], m["max"]):
+            raise RecipeError("map {i}: min and max are too far apart", i=i)
     used = memory_bytes(rec)
     if used > MEMORY_BUDGET:
         rings = [(i, b["spec"], ring_frames(rec, i) * 8 // 1024) for i, b in enumerate(rec["blocks"]) if ring_frames(rec, i)]
@@ -521,8 +551,8 @@ def parse_blob(blob: bytes) -> dict:
     return rec
 
 
-def _text(raw: bytes, max_len: int) -> str:
-    if not 1 <= len(raw) <= max_len or any(not 0x20 <= c <= 0x7E for c in raw):
+def _text(raw: bytes, n: int, max_len: int) -> str:
+    if not 1 <= n <= max_len or len(raw) != n or any(not 0x20 <= c <= 0x7E for c in raw):
         raise BlobError("bad text")
     return raw.decode("ascii")
 
@@ -530,9 +560,9 @@ def _text(raw: bytes, max_len: int) -> str:
 def _parse_sections(s: dict) -> dict:
     m = s[TAG_META]
     group, nl = m[0], m[1]
-    name = _text(m[2:2 + nl], NAME_MAX)
+    name = _text(m[2:2 + nl], nl, NAME_MAX)
     sl = m[2 + nl]
-    short = _text(m[3 + nl:3 + nl + sl], SHORT_MAX)
+    short = _text(m[3 + nl:3 + nl + sl], sl, SHORT_MAX)
     if group >= len(table()["groups"]):
         raise BlobError("bad meta")
     c = s[TAG_CONTROLS]
@@ -541,13 +571,13 @@ def _parse_sections(s: dict) -> dict:
         raise BlobError("too many controls")
     for _ in range(count):
         n = c[pos]
-        cname = _text(c[pos + 1:pos + 1 + n], CONTROL_NAME_MAX)
+        cname = _text(c[pos + 1:pos + 1 + n], n, CONTROL_NAME_MAX)
         pos += 1 + n
         unit = c[pos]
         lo, hi, df = struct.unpack_from("<fff", c, pos + 1)
         pos += 13
         if unit >= len(table()["units"]) or not all(map(math.isfinite, (lo, hi, df))) or \
-                not (hi > lo and lo <= df <= hi):
+                not (hi > lo and lo <= df <= hi and _spans(lo, hi)):
             raise BlobError("bad control")
         controls.append({"name": cname, "unit": unit, "min": lo, "max": hi, "default": df})
     b = s[TAG_BLOCKS]
@@ -570,7 +600,7 @@ def _parse_sections(s: dict) -> dict:
             if not math.isfinite(v):
                 raise BlobError("bad number")
             if pid in known:
-                params[pid] = v      # unknown ids of a newer engine are skipped
+                params[pid] = min(max(v, known[pid]["min"]), known[pid]["max"])   # unknown ids of a newer engine are skipped
         blocks.append({"spec": spec, "in": ins, "out": outs, "params": params, "points": None})
     mp = s[TAG_MAPS]
     count, pos, maps = mp[0], 1, []
