@@ -1,5 +1,7 @@
 #include "bad_kt_cl_amplifier.h"
 
+#include "audio/effects/taper_curves.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -7,16 +9,6 @@ typedef struct bad_kt_coefficients
 {
     float b0, b1, b2, a0, a1, a2;
 } bad_kt_coefficients_t;
-static const uint16_t gain_curve[100] = {
-    0,    0,    1,    4,    10,   15,   26,   35,   51,   63,   84,   107,
-    124,  152,  172,  205,  229,  266,  293,  335,  381,  412,  462,  497,
-    552,  590,  650,  691,  755,  800,  869,  941,  990,  1067, 1120, 1201,
-    1257, 1343, 1402, 1493, 1587, 1651, 1750, 1817, 1920, 1991, 2099, 2172,
-    2285, 2362, 2480, 2600, 2682, 2807, 2892, 3022, 3111, 3245, 3337, 3476,
-    3619, 3715, 3862, 3962, 4114, 4217, 4373, 4479, 4641, 4750, 4916, 5085,
-    5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
-    7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
-    9295, 9527, 9683, 9920};
 static float glide(float c, float t)
 {
     /* 1/1024 of the distance per sample (23 ms); lands when a step no
@@ -57,7 +49,7 @@ bool gp100_bad_kt_cl_amplifier_reset(gp100_bad_kt_cl_amplifier_t *a,
     if (a == NULL || gain > 99u || presence > 99u || master > 99u)
         return false;
     memset(a, 0, sizeof(*a));
-    a->gain = a->gain_target = (float)gain_curve[gain] * .00005f;
+    a->gain = a->gain_target = (float)gp100_taper_square[gain] * .00005f;
     a->presence = a->presence_target = (float)presence * .01f;
     a->master = a->master_target = (float)master * .01f;
     a->configured = true;
@@ -83,15 +75,13 @@ bool gp100_bad_kt_cl_amplifier_process(gp100_bad_kt_cl_amplifier_t *a,
     if (a == NULL || !a->configured || gain > 99u || presence > 99u ||
         master > 99u || (frames && audio == NULL) || frames > SIZE_MAX / 2u)
         return false;
-    a->gain_target = (float)gain_curve[gain] * .00005f;
+    a->gain_target = (float)gp100_taper_square[gain] * .00005f;
     a->presence_target = (float)presence * .01f;
     a->master_target = (float)master * .01f;
     for (n = 0; n < frames; ++n)
     {
-        float x, k, b0, a1;
+        float x;
         a->gain = glide(a->gain, a->gain_target);
-        a->presence = glide(a->presence, a->presence_target);
-        a->master = glide(a->master, a->master_target);
         if (!enabled)
             continue;
         x = audio[n * 2u];
@@ -100,7 +90,19 @@ bool gp100_bad_kt_cl_amplifier_process(gp100_bad_kt_cl_amplifier_t *a,
         x = filter(&a->gain_filter, gain_coefficients(a->gain), x);
         for (i = 2u; i < 5u; ++i)
             x = filter(&a->voicing[i], v[i], x);
-        x = gp100_clean_stage(&a->power_stage, x * .1f, 4.f) * 2.f;
+        audio[n * 2u] = x * .1f;
+        audio[n * 2u + 1u] = 4.f;
+    }
+    if (enabled)
+        gp100_clean_stage_block(&a->power_stage, audio, frames);
+    for (n = 0; n < frames; ++n)
+    {
+        float x, k, b0, a1;
+        a->presence = glide(a->presence, a->presence_target);
+        a->master = glide(a->master, a->master_target);
+        if (!enabled)
+            continue;
+        x = audio[n * 2u] * 2.f;
         if (!(a->presence == presence_key))
         {
             presence_key = a->presence;

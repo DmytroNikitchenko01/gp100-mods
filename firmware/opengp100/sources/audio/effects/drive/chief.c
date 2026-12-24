@@ -1,5 +1,7 @@
 #include "chief.h"
 
+#include "audio/dsp/oversample_block.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -77,14 +79,6 @@ static chief_coefficients_t pre_clip_coefficients(float gain)
         gain * 0.85910255f - 0.943596f,
         0.0f
     };
-}
-
-static float clipped_sample(gp100_chief_t *effect, float input)
-{
-    float points[5], samples[4];
-    gp100_upsample_four(&effect->upsampler, input, points);
-    gp100_smooth_curve_four(&effect->upsampler, points, curve, 3u, samples);
-    return gp100_decimate_four_ring(&effect->oversample_history, samples);
 }
 
 static chief_coefficients_t tone_coefficients(float bass, float middle,
@@ -197,11 +191,8 @@ bool gp100_chief_process(gp100_chief_t *effect, uint8_t gain,
     chief_coefficients_t tone =
         tone_coefficients(tone_bass, tone_middle, tone_treble);
     for (frame = 0u; frame < frames; ++frame) {
-        size_t control;
         float output;
-        for (control = 0u; control < 5u; ++control)
-            effect->control[control] = glide(effect->control[control],
-                                             effect->target[control]);
+        effect->control[CHIEF_GAIN] = glide(effect->control[CHIEF_GAIN], effect->target[CHIEF_GAIN]);
         if (!enabled) continue;
         output = biquad(&effect->gain_filter,
                         gain_coefficients(effect->control[CHIEF_GAIN]),
@@ -209,7 +200,17 @@ bool gp100_chief_process(gp100_chief_t *effect, uint8_t gain,
         output = biquad(&effect->pre_clip_filter,
                         pre_clip_coefficients(effect->control[CHIEF_GAIN]),
                         output);
-        output = clipped_sample(effect, output);
+        audio[frame * 2u] = output;
+    }
+    if (enabled) gp100_smooth_curve_block(&effect->upsampler, &effect->oversample_history, curve, audio, frames);
+    for (frame = 0u; frame < frames; ++frame) {
+        float output;
+        effect->control[CHIEF_BASS] = glide(effect->control[CHIEF_BASS], effect->target[CHIEF_BASS]);
+        effect->control[CHIEF_MIDDLE] = glide(effect->control[CHIEF_MIDDLE], effect->target[CHIEF_MIDDLE]);
+        effect->control[CHIEF_TREBLE] = glide(effect->control[CHIEF_TREBLE], effect->target[CHIEF_TREBLE]);
+        effect->control[CHIEF_VOLUME] = glide(effect->control[CHIEF_VOLUME], effect->target[CHIEF_VOLUME]);
+        if (!enabled) continue;
+        output = audio[frame * 2u];
         if (effect->control[CHIEF_BASS] != tone_bass ||
             effect->control[CHIEF_MIDDLE] != tone_middle ||
             effect->control[CHIEF_TREBLE] != tone_treble) {

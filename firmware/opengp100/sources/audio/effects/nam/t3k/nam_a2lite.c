@@ -4040,7 +4040,7 @@ static void nam_ld_copy(float* dst, const float** src, int n) {
     *src += n;
 }
 
-int nam_a2lite_load_weights(nam_a2lite_weights_t* dst, const float* weights, int num_weights) {
+__attribute__((cold)) int nam_a2lite_load_weights(nam_a2lite_weights_t* dst, const float* weights, int num_weights) {
     if (num_weights != 1871) return -1;
     const float* w = weights;
     nam_ld_conv(dst->la0_w + 0, &w, 1, 3, 1);

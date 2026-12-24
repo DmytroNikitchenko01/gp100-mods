@@ -1,5 +1,7 @@
 #include "sm_distortion.h"
 
+#include "audio/dsp/oversample_block.h"
+
 #include "audio/dsp/knob_follow_internal.h"
 
 #include <math.h>
@@ -7,17 +9,6 @@
 
 typedef struct sm_coefficients { float b0, b1, b2, a0, a1, a2; }
     sm_coefficients_t;
-
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f,
-    0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
-    -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f,
-    0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
-    0.1678f, 0.1504f, 0.1193f, 0.0807f, 0.0421f,
-    0.0097f, -0.0123f, -0.0227f, -0.0233f, -0.0175f,
-    -0.0092f, -0.0016f, 0.0034f, 0.0053f, 0.0048f,
-    0.0032f, 0.0015f, 0.0001f, -0.0007f, -0.0011f
-};
 
 static float filter(gp100_sm_distortion_filter_t *state,
                     sm_coefficients_t c, float input)
@@ -28,25 +19,6 @@ static float filter(gp100_sm_distortion_filter_t *state,
     state->x2 = state->x1; state->x1 = input;
     state->y2 = state->y1; state->y1 = output;
     return output;
-}
-
-static float reconstruct(gp100_fir40_ring_t *ring, const float samples[4])
-{
-    float output = 0.0f;
-    size_t i;
-    const float *history = gp100_fir40_push_four(ring, samples);
-    #pragma GCC unroll 40
-    for (i = 0u; i < 40u; ++i) output += reconstruction_fir[i] * history[i];
-    return output;
-}
-
-static float hard_clip_stage(gp100_sm_distortion_t *effect,
-                             unsigned stage, float input, float limit)
-{
-    float points[5], samples[4];
-    gp100_upsample_four(&effect->upsampler[stage], input, points);
-    gp100_hard_clip_four(points, limit, samples);
-    return reconstruct(&effect->oversample_history[stage], samples);
 }
 
 static float final_shape(float input)
@@ -64,13 +36,22 @@ static float final_shape(float input)
     return copysignf(shaped, input);
 }
 
-static float shaped_stage(gp100_sm_distortion_t *effect, float input)
+/* Two hard clippers, 4.25 and 2.5, and a soft one. */
+static __attribute__((noinline, noclone)) void clip_stage(gp100_sm_distortion_t *effect, unsigned stage, float *audio, size_t frames)
 {
-    float points[5], samples[4];
-    size_t i;
-    gp100_upsample_four(&effect->upsampler[2], input, points);
-    for (i = 0u; i < 4u; ++i) samples[i] = final_shape(points[i + 1u]);
-    return reconstruct(&effect->oversample_history[2], samples);
+    float points[GP100_OVERSAMPLE_CHUNK * 4u + 1u], samples[GP100_OVERSAMPLE_CHUNK * 4u];
+    size_t start, i;
+    for (start = 0u; start < frames; start += GP100_OVERSAMPLE_CHUNK) {
+        const size_t count = frames - start < GP100_OVERSAMPLE_CHUNK ? frames - start : GP100_OVERSAMPLE_CHUNK;
+        gp100_upsample_four_block(&effect->upsampler[stage], &audio[start * 2u], count, points);
+        if (stage == 2u) {
+            for (i = 0u; i < count * 4u; ++i) samples[i] = final_shape(points[i + 1u]);
+        } else {
+            const float limit = stage == 0u ? 4.25f : 2.5f;
+            for (i = 0u; i < count; ++i) gp100_hard_clip_four(&points[i * 4u], limit, &samples[i * 4u]);
+        }
+        gp100_decimate_four_rising_block(&effect->oversample_history[stage], samples, &audio[start * 2u], count);
+    }
 }
 
 static float glide(float current, float target)
@@ -131,7 +112,7 @@ bool gp100_sm_distortion_process(gp100_sm_distortion_t *effect,
         1.0f, -0.972999990f, 0.071800001f};
     float gain_target, tone_value;
     sm_coefficients_t gain_c, tone_c;
-    size_t n, start;
+    size_t n, start, end;
     if (effect == NULL || !effect->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
@@ -147,8 +128,7 @@ bool gp100_sm_distortion_process(gp100_sm_distortion_t *effect,
         effect->tone = tone_value;
         return true;
     }
-    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
-        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+    for (start = 0u; start < frames; start = end) {
         if (effect->gain != gain_target) {
             effect->gain = gp100_knob_follow(effect->gain, gain_target);
             gain_c = gain_coefficients(effect->gain);
@@ -157,15 +137,23 @@ bool gp100_sm_distortion_process(gp100_sm_distortion_t *effect,
             effect->tone = gp100_knob_follow(effect->tone, tone_value);
             tone_c = tone_coefficients(effect->tone);
         }
+        end = gp100_knob_run_end(start, frames, effect->gain != gain_target || effect->tone != tone_value);
         for (n = start; n < end; ++n) {
-            float output;
-            output = filter(&effect->input_filter, input_c, audio[n * 2u]);
-            output = hard_clip_stage(effect, 0u, output, 4.25f);
+            audio[n * 2u] = filter(&effect->input_filter, input_c, audio[n * 2u]);
+        }
+        clip_stage(effect, 0u, &audio[start * 2u], end - start);
+        for (n = start; n < end; ++n) {
+            float output = audio[n * 2u];
             output = filter(&effect->post_first_clip_filter, post_first_c, output);
             output = filter(&effect->gain_filter, gain_c, output);
-            output = hard_clip_stage(effect, 1u, output, 2.5f);
-            output = filter(&effect->post_second_clip_filter, post_second_c, output);
-            output = shaped_stage(effect, output);
+            audio[n * 2u] = output;
+        }
+        clip_stage(effect, 1u, &audio[start * 2u], end - start);
+        for (n = start; n < end; ++n)
+            audio[n * 2u] = filter(&effect->post_second_clip_filter, post_second_c, audio[n * 2u]);
+        clip_stage(effect, 2u, &audio[start * 2u], end - start);
+        for (n = start; n < end; ++n) {
+            float output = audio[n * 2u];
             output = filter(&effect->tone_filter, tone_c, output);
             output *= effect->volume * 1.5f;
             audio[n * 2u] = output;

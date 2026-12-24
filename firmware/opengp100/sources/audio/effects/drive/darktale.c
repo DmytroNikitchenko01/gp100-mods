@@ -1,5 +1,7 @@
 #include "darktale.h"
 
+#include "audio/dsp/oversample_block.h"
+
 #include "audio/dsp/decimation_internal.h"
 #include "audio/dsp/knob_follow_internal.h"
 
@@ -87,29 +89,24 @@ static darktale_coefficients_t gain_coefficients(float gain)
         x * 0.0447584f - x2 - 0.0004886991f};
 }
 
-static float hard_clip_stage(gp100_darktale_t *effect, float input)
-{
-    float points[5], samples[4];
-    gp100_upsample_four(&effect->upsampler[0], input, points);
-    gp100_hard_clip_four(points, 9.0f, samples);
-    return gp100_decimate_four_ring(&effect->oversample_history[0], samples);
-}
-
 /* The op-amp's slew rate, 0.2 V/us at 176.4 kHz. The output carries over from one input sample to the next: the factory
  * started every group of four at zero, so anything above 1.13 V came out as a 44.1 kHz staircase. */
-static float slew_stage(gp100_darktale_t *effect, float input)
+static void slew_stage(gp100_darktale_t *effect, float *audio, size_t frames)
 {
-    const float limit = 1.1337868f;
-    float points[5], samples[4];
-    float output = effect->slew;
-    size_t i;
-    gp100_upsample_four(&effect->upsampler[1], input, points);
-    for (i = 0u; i < 4u; ++i) {
-        output += fmaxf(-limit, fminf(limit, points[i + 1u] - output));
-        samples[i] = output;
+    float points[GP100_OVERSAMPLE_CHUNK * 4u + 1u], samples[GP100_OVERSAMPLE_CHUNK * 4u];
+    size_t start, i;
+    for (start = 0u; start < frames; start += GP100_OVERSAMPLE_CHUNK) {
+        const size_t count = frames - start < GP100_OVERSAMPLE_CHUNK ? frames - start : GP100_OVERSAMPLE_CHUNK;
+        const float limit = 1.1337868f;
+        float output = effect->slew;
+        gp100_upsample_four_block(&effect->upsampler[1], &audio[start * 2u], count, points);
+        for (i = 0u; i < count * 4u; ++i) {
+            output += fmaxf(-limit, fminf(limit, points[i + 1u] - output));
+            samples[i] = output;
+        }
+        effect->slew = output;
+        gp100_decimate_four_block(&effect->oversample_history[1], samples, &audio[start * 2u], count);
     }
-    effect->slew = output;
-    return gp100_decimate_four_ring(&effect->oversample_history[1], samples);
 }
 
 static float rational_shape(float input)
@@ -123,13 +120,16 @@ static float rational_shape(float input)
     return copysignf(numerator / denominator, input);
 }
 
-static float rational_stage(gp100_darktale_t *effect, float input)
+static void rational_stage(gp100_darktale_t *effect, float *audio, size_t frames)
 {
-    float points[5], samples[4];
-    size_t i;
-    gp100_upsample_four(&effect->upsampler[2], input, points);
-    for (i = 0u; i < 4u; ++i) samples[i] = rational_shape(points[i + 1u]);
-    return gp100_decimate_four_ring(&effect->oversample_history[2], samples);
+    float points[GP100_OVERSAMPLE_CHUNK * 4u + 1u], samples[GP100_OVERSAMPLE_CHUNK * 4u];
+    size_t start, i;
+    for (start = 0u; start < frames; start += GP100_OVERSAMPLE_CHUNK) {
+        const size_t count = frames - start < GP100_OVERSAMPLE_CHUNK ? frames - start : GP100_OVERSAMPLE_CHUNK;
+        gp100_upsample_four_block(&effect->upsampler[2], &audio[start * 2u], count, points);
+        for (i = 0u; i < count * 4u; ++i) samples[i] = rational_shape(points[i + 1u]);
+        gp100_decimate_four_block(&effect->oversample_history[2], samples, &audio[start * 2u], count);
+    }
 }
 
 static float glide(float current, float target)
@@ -164,7 +164,7 @@ bool gp100_darktale_process(gp100_darktale_t *effect,
     darktale_coefficients_t gain_filter;
     darktale_coefficients_t tone_filter;
     float tone_value, gain_target, volume_start, volume_step, volume_now;
-    size_t n, start;
+    size_t n, start, end;
     if (effect == NULL || !effect->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
@@ -186,21 +186,25 @@ bool gp100_darktale_process(gp100_darktale_t *effect,
     volume_start = effect->volume;
     effect->volume = glide(effect->volume, effect->volume_target);
     volume_step = (effect->volume - volume_start) * 0.125f;
-    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
-        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+    for (start = 0u; start < frames; start = end) {
         if (effect->gain != gain_target) {
             effect->gain = gp100_knob_follow(effect->gain, gain_target);
             gain_filter = gain_coefficients(effect->gain);
         }
+        end = gp100_knob_run_end(start, frames, effect->gain != gain_target || volume_step != 0.0f);
         volume_now = end == frames ? effect->volume
                                    : volume_start + volume_step * (float)(end / GP100_KNOB_STRIDE);
         for (n = start; n < end; ++n) {
-            float output;
-            output = filter(&effect->gain_filter, gain_filter, audio[n * 2u]);
-            output = hard_clip_stage(effect, output);
-            output = slew_stage(effect, output);
-            output = filter(&effect->post_slew_filter, post_slew, output);
-            output = rational_stage(effect, output);
+            audio[n * 2u] = filter(&effect->gain_filter, gain_filter, audio[n * 2u]);
+        }
+        gp100_hard_clip_block(&effect->upsampler[0], &effect->oversample_history[0], 9.0f, &audio[start * 2u], end - start);
+        slew_stage(effect, &audio[start * 2u], end - start);
+        for (n = start; n < end; ++n) {
+            audio[n * 2u] = filter(&effect->post_slew_filter, post_slew, audio[n * 2u]);
+        }
+        rational_stage(effect, &audio[start * 2u], end - start);
+        for (n = start; n < end; ++n) {
+            float output = audio[n * 2u];
             output = filter(&effect->reconstruction_filter,
                             reconstruction, output);
             output = filter(&effect->tone_filter, tone_filter, output);

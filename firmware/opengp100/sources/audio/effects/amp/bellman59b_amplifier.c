@@ -161,13 +161,15 @@ static bellman59b_coefficients_t presence_coefficients(float scale)
         2u};
 }
 
-static float nonlinear_stage(gp100_bellman59b_amplifier_t *amplifier,
-                             float input, float envelope)
+/* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
+static float stage_drive(float envelope)
 {
-    float drive = envelope * 2.0f + 1.4f;
-    float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), .1f);
-    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
-           .15f * normalization;
+    return envelope * 2.0f + 1.4f;
+}
+
+static float stage_level(float drive)
+{
+    return fmaxf(1.0f / (drive * 3.0f + 1.0f), .1f);
 }
 
 static bool controls_valid(uint8_t volume, uint8_t presence, uint8_t output,
@@ -177,7 +179,7 @@ static bool controls_valid(uint8_t volume, uint8_t presence, uint8_t output,
            middle <= 99u && treble <= 99u;
 }
 
-bool gp100_bellman59b_amplifier_reset(
+__attribute__((cold)) bool gp100_bellman59b_amplifier_reset(
     gp100_bellman59b_amplifier_t *amplifier, uint8_t volume,
     uint8_t presence, uint8_t output, uint8_t bass, uint8_t middle,
     uint8_t treble)
@@ -233,9 +235,6 @@ bool gp100_bellman59b_amplifier_process(
         float signal;
         float level;
         amplifier->volume = glide(amplifier->volume, amplifier->volume_target);
-        amplifier->output = glide(amplifier->output, amplifier->output_target);
-        amplifier->presence_scale =
-            glide(amplifier->presence_scale, presence_target);
         amplifier->bass = glide(amplifier->bass, amplifier->bass_target);
         amplifier->middle = glide(amplifier->middle, amplifier->middle_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
@@ -259,7 +258,20 @@ bool gp100_bellman59b_amplifier_process(
                                           amplifier->treble),
                         signal);
         level = filter(&amplifier->envelope_filter, envelope, fabsf(signal));
-        signal = nonlinear_stage(amplifier, signal, level);
+        audio[frame * 2u] = signal;
+        audio[frame * 2u + 1u] = stage_drive(level);
+    }
+    if (enabled)
+        gp100_clean_stage_block(&amplifier->power_stage, audio, frames);
+    for (frame = 0u; frame < frames; ++frame)
+    {
+        float signal;
+        amplifier->output = glide(amplifier->output, amplifier->output_target);
+        amplifier->presence_scale =
+            glide(amplifier->presence_scale, presence_target);
+        if (!enabled)
+            continue;
+        signal = audio[frame * 2u] * .15f * stage_level(audio[frame * 2u + 1u]);
         signal = filter(&amplifier->presence_filter,
                         presence_coefficients(amplifier->presence_scale),
                         signal);

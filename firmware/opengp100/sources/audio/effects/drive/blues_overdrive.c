@@ -1,5 +1,7 @@
 #include "blues_overdrive.h"
 
+#include "audio/dsp/oversample_block.h"
+
 #include "audio/dsp/decimation_internal.h"
 #include "audio/dsp/knob_follow_internal.h"
 
@@ -88,14 +90,16 @@ static void soft_clip_four(const float points[5], float samples[4])
     }
 }
 
-static float clip_stage(gp100_blues_overdrive_t *e, float input,
-                        unsigned stage)
+static void soft_clip_stage(gp100_blues_overdrive_t *effect, float *audio, size_t frames)
 {
-    float points[5], samples[4];
-    gp100_upsample_four(&e->upsampler[stage], input, points);
-    if (stage == 0u) soft_clip_four(points, samples);
-    else gp100_hard_clip_four(points, 4.0f, samples);
-    return gp100_decimate_four_ring(&e->oversample_history[stage], samples);
+    float points[GP100_OVERSAMPLE_CHUNK * 4u + 1u], samples[GP100_OVERSAMPLE_CHUNK * 4u];
+    size_t start, i;
+    for (start = 0u; start < frames; start += GP100_OVERSAMPLE_CHUNK) {
+        const size_t count = frames - start < GP100_OVERSAMPLE_CHUNK ? frames - start : GP100_OVERSAMPLE_CHUNK;
+        gp100_upsample_four_block(&effect->upsampler[0], &audio[start * 2u], count, points);
+        for (i = 0u; i < count; ++i) soft_clip_four(&points[i * 4u], &samples[i * 4u]);
+        gp100_decimate_four_block(&effect->oversample_history[0], samples, &audio[start * 2u], count);
+    }
 }
 
 bool gp100_blues_overdrive_reset(gp100_blues_overdrive_t *e,
@@ -115,7 +119,7 @@ bool gp100_blues_overdrive_process(
     gp100_blues_overdrive_t *e, uint8_t gain, uint8_t tone,
     uint8_t volume, float *audio, size_t frames, bool enabled)
 {
-    size_t n, start;
+    size_t n, start, end;
     if (e == NULL || !e->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
@@ -135,21 +139,26 @@ bool gp100_blues_overdrive_process(
     blues_coefficients_t first_c = gain_coefficients(e->gain, false);
     blues_coefficients_t second_c = gain_coefficients(e->gain, true);
     const blues_coefficients_t tone_c = tone_coefficients(e->tone);
-    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
-        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+    for (start = 0u; start < frames; start = end) {
         if (e->gain != gain_target) {
             e->gain = gp100_knob_follow(e->gain, gain_target);
             first_c = gain_coefficients(e->gain, false);
             second_c = gain_coefficients(e->gain, true);
         }
+        end = gp100_knob_run_end(start, frames, e->gain != gain_target);
         for (n = start; n < end; ++n) {
             float output;
             output = filter(&e->gain_filter[0], first_c, audio[n * 2u]);
             output = filter(&e->intermediate_filter, intermediate_coefficients,
                             output);
-            output = clip_stage(e, output, 0u);
-            output = filter(&e->gain_filter[1], second_c, output);
-            output = clip_stage(e, output, 1u);
+            audio[n * 2u] = output;
+        }
+        soft_clip_stage(e, &audio[start * 2u], end - start);
+        for (n = start; n < end; ++n)
+            audio[n * 2u] = filter(&e->gain_filter[1], second_c, audio[n * 2u]);
+        gp100_hard_clip_block(&e->upsampler[1], &e->oversample_history[1], 4.0f, &audio[start * 2u], end - start);
+        for (n = start; n < end; ++n) {
+            float output = audio[n * 2u];
             output = filter(&e->tone_filter, tone_c, output);
             output = filter(&e->output_filter, output_coefficients, output);
             output *= e->volume * 0.6f;

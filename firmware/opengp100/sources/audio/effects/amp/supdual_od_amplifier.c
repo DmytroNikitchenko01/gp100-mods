@@ -109,7 +109,7 @@ static bool controls_valid(uint8_t volume_1, uint8_t tone_1, uint8_t volume_2,
            tone_2 <= 99u && output <= 99u;
 }
 
-bool gp100_supdual_od_amplifier_reset(
+__attribute__((cold)) bool gp100_supdual_od_amplifier_reset(
     gp100_supdual_od_amplifier_t *amplifier, uint8_t volume_1,
     uint8_t tone_1, uint8_t volume_2, uint8_t tone_2, uint8_t output)
 {

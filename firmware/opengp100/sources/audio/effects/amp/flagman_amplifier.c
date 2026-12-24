@@ -88,7 +88,7 @@ static coefficients_t tone(float o, float b, float m, float t)
 }
 static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(1.35f, 3.f, .11f);
 
-bool gp100_flagman_amplifier_reset(gp100_flagman_amplifier_t *a,
+__attribute__((cold)) bool gp100_flagman_amplifier_reset(gp100_flagman_amplifier_t *a,
                                         uint8_t g, uint8_t p, uint8_t o,
                                         uint8_t b, uint8_t m, uint8_t t)
 {

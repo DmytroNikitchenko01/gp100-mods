@@ -1,4 +1,6 @@
 #include "mess_dualv_amplifier.h"
+
+#include "audio/effects/taper_curves.h"
 #include <math.h>
 #include <string.h>
 typedef struct coefficients
@@ -6,26 +8,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const uint16_t gain_curve[100] = {
-    0,    0,    0,    0,    1,    3,    6,    8,    13,   17,   25,   34,
-    41,   53,   62,   77,   89,   107,  121,  143,  168,  186,  214,  235,
-    267,  291,  328,  354,  396,  425,  471,  521,  555,  610,  647,  707,
-    748,  813,  858,  928,  1001, 1052, 1131, 1186, 1271, 1330, 1420, 1483,
-    1580, 1647, 1750, 1857, 1930, 2043, 2121, 2241, 2323, 2449, 2536, 2669,
-    2807, 2901, 3045, 3143, 3295, 3398, 3557, 3665, 3830, 3943, 4117, 4294,
-    4415, 4601, 4727, 4920, 5051, 5251, 5388, 5596, 5810, 5955, 6176, 6326,
-    6556, 6712, 6949, 7110, 7357, 7523, 7778, 8037, 8213, 8481, 8663, 8940,
-    9127, 9413, 9606, 9900};
-static const uint16_t bass_curve[100] = {
-    0,    0,    0,    0,    0,    0,    1,    2,    3,    5,    7,    11,
-    13,   18,   22,   29,   34,   43,   50,   61,   74,   83,   99,   111,
-    129,  143,  165,  181,  207,  226,  256,  288,  311,  348,  374,  416,
-    445,  492,  525,  577,  632,  671,  732,  774,  841,  888,  961,  1012,
-    1092, 1148, 1235, 1326, 1389, 1487, 1555, 1661, 1735, 1849, 1927, 2050,
-    2177, 2264, 2400, 2494, 2639, 2738, 2892, 2998, 3162, 3274, 3447, 3626,
-    3749, 3939, 4069, 4269, 4406, 4617, 4761, 4983, 5212, 5368, 5609, 5773,
-    6025, 6197, 6461, 6642, 6918, 7107, 7397, 7694, 7896, 8207, 8418, 8742,
-    8962, 9299, 9529, 9881};
 static float curve(const uint16_t *t, uint8_t v)
 {
     return (float)t[v] * .0001f;
@@ -138,10 +120,10 @@ static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
 static void targets(gp100_mess_dualv_amplifier_t *a, uint8_t g, uint8_t p,
                     uint8_t o, uint8_t b, uint8_t m, uint8_t t)
 {
-    a->gain_target = curve(gain_curve, g);
+    a->gain_target = curve(gp100_taper_2_5, g);
     a->presence_target = p * .01f;
     a->master_target = o * .01f;
-    a->bass_target = curve(bass_curve, b);
+    a->bass_target = curve(gp100_taper_cube, b);
     a->middle_target = m * .01f;
     a->treble_target = t * .01f;
 }

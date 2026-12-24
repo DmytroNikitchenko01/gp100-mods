@@ -115,16 +115,18 @@ static float glide(float current, float target)
     return next == current ? target : next;
 }
 
-static float nonlinear_stage(gp100_bellman59n_amplifier_t *amplifier,
-                             float input, float envelope)
+/* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
+static float stage_drive(float envelope)
 {
-    float drive = envelope * 2.0f + 1.4f;
-    float normalization = fmaxf(1.0f / (drive * 3.0f + 1.0f), 0.1f);
-    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
-           0.15f * normalization;
+    return envelope * 2.0f + 1.4f;
 }
 
-bool gp100_bellman59n_amplifier_reset(
+static float stage_level(float drive)
+{
+    return fmaxf(1.0f / (drive * 3.0f + 1.0f), 0.1f);
+}
+
+__attribute__((cold)) bool gp100_bellman59n_amplifier_reset(
     gp100_bellman59n_amplifier_t *amplifier, uint8_t gain,
     uint8_t presence, uint8_t volume, uint8_t bass, uint8_t middle,
     uint8_t treble)
@@ -186,19 +188,11 @@ bool gp100_bellman59n_amplifier_process(
         bellman_coefficients_t gain_c, tone_c;
         float signal, level;
         amplifier->gain = glide(amplifier->gain, amplifier->gain_target);
-        amplifier->volume = glide(amplifier->volume, amplifier->volume_target);
-        amplifier->presence_scale =
-            glide(amplifier->presence_scale, presence_target);
         amplifier->bass = glide(amplifier->bass, amplifier->bass_target);
         amplifier->middle = glide(amplifier->middle, amplifier->middle_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
             continue;
-        if (amplifier->presence_scale != presence_key)
-        {
-            presence_key = amplifier->presence_scale;
-            presence_c = presence_coefficients(presence_key);
-        }
         gain_c = (bellman_coefficients_t){
             {amplifier->gain * .9994334f, amplifier->gain * -.9994334f, 0.f},
             {1.f, -.9988669f, 0.f},
@@ -211,7 +205,25 @@ bool gp100_bellman59n_amplifier_process(
         signal = filter(&amplifier->gain_filter, gain_c, signal);
         signal = filter(&amplifier->tone_filter, tone_c, signal);
         level = filter(&amplifier->envelope_filter, envelope, fabsf(signal));
-        signal = nonlinear_stage(amplifier, signal, level);
+        audio[n * 2u] = signal;
+        audio[n * 2u + 1u] = stage_drive(level);
+    }
+    if (enabled)
+        gp100_clean_stage_block(&amplifier->power_stage, audio, frames);
+    for (n = 0u; n < frames; ++n)
+    {
+        float signal;
+        amplifier->volume = glide(amplifier->volume, amplifier->volume_target);
+        amplifier->presence_scale =
+            glide(amplifier->presence_scale, presence_target);
+        if (!enabled)
+            continue;
+        if (amplifier->presence_scale != presence_key)
+        {
+            presence_key = amplifier->presence_scale;
+            presence_c = presence_coefficients(presence_key);
+        }
+        signal = audio[n * 2u] * 0.15f * stage_level(audio[n * 2u + 1u]);
         signal = filter(&amplifier->presence_filter, presence_c, signal);
         signal *= 63.8352f * amplifier->volume;
         audio[n * 2u] = signal;

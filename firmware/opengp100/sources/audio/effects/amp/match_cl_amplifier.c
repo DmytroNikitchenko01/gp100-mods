@@ -216,7 +216,7 @@ float gp100_match_family_gain_control(uint8_t gain)
     return gain <= 99u ? control(MATCH_CL_GAIN, gain) : 0.0f;
 }
 
-bool gp100_match_family_reset(gp100_match_cl_amplifier_t *amplifier,
+__attribute__((cold)) bool gp100_match_family_reset(gp100_match_cl_amplifier_t *amplifier,
                                    float gain_value, uint8_t presence,
                                    uint8_t master, uint8_t bass, uint8_t middle,
                                    uint8_t treble)
@@ -295,7 +295,7 @@ bool gp100_match_family_process(gp100_match_cl_amplifier_t *amplifier,
     return true;
 }
 
-bool gp100_match_cl_amplifier_reset(
+__attribute__((cold)) bool gp100_match_cl_amplifier_reset(
     gp100_match_cl_amplifier_t *amplifier, uint8_t gain, uint8_t presence,
     uint8_t master, uint8_t bass, uint8_t middle, uint8_t treble)
 {

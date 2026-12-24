@@ -1,5 +1,7 @@
 #include "uk800_amplifier.h"
 
+#include "audio/effects/taper_curves.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -10,20 +12,9 @@ typedef struct uk800_coefficients
     size_t order;
 } uk800_coefficients_t;
 
-static const uint16_t control_curve[100] = {
-    0,    0,    1,    4,    10,   15,   26,   35,   51,   63,   84,   107,
-    124,  152,  172,  205,  229,  266,  293,  335,  381,  412,  462,  497,
-    552,  590,  650,  691,  755,  800,  869,  941,  990,  1067, 1120, 1201,
-    1257, 1343, 1402, 1493, 1587, 1651, 1750, 1817, 1920, 1991, 2099, 2172,
-    2285, 2362, 2480, 2600, 2682, 2807, 2892, 3022, 3111, 3245, 3337, 3476,
-    3619, 3715, 3862, 3962, 4114, 4217, 4373, 4479, 4641, 4750, 4916, 5085,
-    5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
-    7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
-    9295, 9527, 9683, 9920};
-
 static float curve(uint8_t value)
 {
-    return (float)control_curve[value] / 10000.0f;
+    return (float)gp100_taper_square[value] / 10000.0f;
 }
 
 static float glide(float current, float target)

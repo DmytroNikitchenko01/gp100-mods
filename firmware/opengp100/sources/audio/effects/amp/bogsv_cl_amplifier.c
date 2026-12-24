@@ -87,16 +87,18 @@ static bogsv_coefficients_t presence_coefficients(float presence)
         2u};
 }
 
-static float nonlinear_stage(gp100_bogsv_cl_amplifier_t *amplifier,
-                             float input, float envelope)
+/* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
+static float stage_drive(float envelope)
 {
-    float drive = envelope + 1.f;
-    float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .1f);
-    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
-           .05f * normalization;
+    return envelope + 1.f;
 }
 
-bool gp100_bogsv_cl_amplifier_reset(
+static float stage_level(float drive)
+{
+    return fmaxf(1.f / (drive * 3.f + 1.f), .1f);
+}
+
+__attribute__((cold)) bool gp100_bogsv_cl_amplifier_reset(
     gp100_bogsv_cl_amplifier_t *amplifier, uint8_t gain, uint8_t presence,
     uint8_t master, uint8_t bass, uint8_t treble, bool bright)
 {
@@ -181,7 +183,15 @@ bool gp100_bogsv_cl_amplifier_process(
             signal = filter(&amplifier->voicing_filter[i], voice[i], signal);
         signal *= amplifier->master;
         level = filter(&amplifier->envelope_filter, envelope, fabsf(signal));
-        signal = nonlinear_stage(amplifier, signal, level);
+        audio[n * 2u] = signal;
+        audio[n * 2u + 1u] = stage_drive(level);
+    }
+    if (!enabled)
+        return true;
+    gp100_clean_stage_block(&amplifier->power_stage, audio, frames);
+    for (n = 0u; n < frames; ++n)
+    {
+        float signal = audio[n * 2u] * .05f * stage_level(audio[n * 2u + 1u]);
         signal = filter(&amplifier->presence_filter, presence_c, signal) *
                  59.76f;
         audio[n * 2u] = signal;

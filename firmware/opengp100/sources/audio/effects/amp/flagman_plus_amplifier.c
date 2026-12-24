@@ -1,5 +1,7 @@
 #include "flagman_plus_amplifier.h"
 
+#include "audio/effects/taper_curves.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -9,39 +11,6 @@ typedef struct coefficients
     float a[4];
     size_t order;
 } coefficients_t;
-
-static const uint16_t gain_curve[100] = {
-    0,    0,    1,    4,    10,   15,   26,   35,   51,   63,   84,   107,
-    124,  152,  172,  205,  229,  266,  293,  335,  381,  412,  462,  497,
-    552,  590,  650,  691,  755,  800,  869,  941,  990,  1067, 1120, 1201,
-    1257, 1343, 1402, 1493, 1587, 1651, 1750, 1817, 1920, 1991, 2099, 2172,
-    2285, 2362, 2480, 2600, 2682, 2807, 2892, 3022, 3111, 3245, 3337, 3476,
-    3619, 3715, 3862, 3962, 4114, 4217, 4373, 4479, 4641, 4750, 4916, 5085,
-    5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
-    7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
-    9295, 9527, 9683, 9920};
-
-static const uint16_t presence_curve[100] = {
-    0,    0,    13,   28,   56,   79,   117,  146,  192,  224,  277,  333,
-    372,  434,  476,  543,  589,  660,  709,  784,  862,  915,  997,  1053,
-    1139, 1198, 1287, 1348, 1441, 1504, 1600, 1699, 1765, 1867, 1936, 2040,
-    2111, 2219, 2291, 2402, 2514, 2590, 2705, 2783, 2901, 2980, 3101, 3182,
-    3305, 3388, 3514, 3641, 3727, 3857, 3944, 4076, 4165, 4300, 4390, 4527,
-    4666, 4759, 4899, 4994, 5137, 5233, 5378, 5475, 5623, 5722, 5871, 6022,
-    6123, 6276, 6379, 6534, 6638, 6795, 6900, 7059, 7219, 7327, 7489, 7598,
-    7762, 7872, 8038, 8150, 8318, 8430, 8600, 8771, 8886, 9059, 9175, 9349,
-    9467, 9643, 9761, 9940};
-
-static const uint16_t bass_curve[100] = {
-    0,    0,    0,    0,    0,    0,    1,    2,    3,    5,    7,    11,
-    13,   18,   22,   29,   34,   43,   50,   61,   74,   83,   99,   111,
-    129,  143,  165,  181,  207,  226,  256,  288,  311,  348,  374,  416,
-    445,  492,  525,  577,  632,  671,  732,  774,  841,  888,  961,  1012,
-    1092, 1148, 1235, 1326, 1389, 1487, 1555, 1661, 1735, 1849, 1927, 2050,
-    2177, 2264, 2400, 2494, 2639, 2738, 2892, 2998, 3162, 3274, 3447, 3626,
-    3749, 3939, 4069, 4269, 4406, 4617, 4761, 4983, 5212, 5368, 5609, 5773,
-    6025, 6197, 6461, 6642, 6918, 7107, 7397, 7694, 7896, 8207, 8418, 8742,
-    8962, 9299, 9529, 9881};
 
 static float curve(const uint16_t *table, uint8_t value)
 {
@@ -196,10 +165,10 @@ static void set_targets(gp100_flagman_plus_amplifier_t *amplifier,
                         uint8_t gain, uint8_t presence_value, uint8_t master,
                         uint8_t bass, uint8_t middle, uint8_t treble)
 {
-    amplifier->gain_target = curve(gain_curve, gain);
-    amplifier->presence_target = curve(presence_curve, presence_value);
+    amplifier->gain_target = curve(gp100_taper_square, gain);
+    amplifier->presence_target = curve(gp100_taper_1_5, presence_value);
     amplifier->master_target = master * .01f;
-    amplifier->bass_target = curve(bass_curve, bass);
+    amplifier->bass_target = curve(gp100_taper_cube, bass);
     amplifier->middle_target = middle * .01f;
     amplifier->treble_target = treble * .01f;
 }

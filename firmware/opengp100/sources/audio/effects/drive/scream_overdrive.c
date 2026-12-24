@@ -1,5 +1,7 @@
 #include "scream_overdrive.h"
 
+#include "audio/dsp/oversample_block.h"
+
 #include "audio/dsp/knob_follow_internal.h"
 
 #include <math.h>
@@ -8,17 +10,6 @@
 typedef struct scream_coefficients {
     float b0, b1, b2, a0, a1, a2;
 } scream_coefficients_t;
-
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f,
-    0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
-    -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f,
-    0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
-    0.1678f, 0.1504f, 0.1193f, 0.0807f, 0.0421f,
-    0.0097f, -0.0123f, -0.0227f, -0.0233f, -0.0175f,
-    -0.0092f, -0.0016f, 0.0034f, 0.0053f, 0.0048f,
-    0.0032f, 0.0015f, 0.0001f, -0.0007f, -0.0011f
-};
 
 static const scream_coefficients_t air_coefficients = {
     1.11969995f, -1.07459998f, 0.300300002f, 1.0f,
@@ -122,26 +113,6 @@ static scream_coefficients_t final_low_pass(void)
     };
 }
 
-static float clipped_sample(gp100_scream_overdrive_t *effect,
-                            float input)
-{
-    float points[5], samples[4];
-    float drive = effect->gain * 0.5f + 2.5f;
-    float level = 0.42f - effect->gain * 0.13f;
-    float output = 0.0f;
-    size_t index;
-    gp100_upsample_four(&effect->upsampler, input, points);
-    gp100_exp_clip_four(&effect->upsampler, points, drive, level, drive, level, samples);
-    for (index = 0u; index < 4u; ++index)
-        samples[index] = samples[index] * 0.988f +
-                         (points[index] + points[index + 1u]) * (0.5f * 0.012000024f);
-    const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
-    #pragma GCC unroll 40
-    for (index = 0u; index < 40u; ++index)
-        output += reconstruction_fir[index] * window[index];
-    return output;
-}
-
 bool gp100_scream_overdrive_reset(gp100_scream_overdrive_t *effect,
                                        uint8_t gain, uint8_t tone,
                                        uint8_t volume, bool fat, bool air)
@@ -166,7 +137,7 @@ bool gp100_scream_overdrive_process(
     scream_coefficients_t gain_filter;
     scream_coefficients_t tone_filter;
     scream_coefficients_t low_pass = normalized(final_low_pass());
-    size_t frame, start;
+    size_t frame, start, end;
     if (effect == NULL || !effect->configured ||
         !parameters_valid(gain, tone, volume) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u) return false;
@@ -190,8 +161,7 @@ bool gp100_scream_overdrive_process(
     }
     gain_filter = normalized(gain_coefficients(effect->gain, fat));
     tone_filter = normalized(tone_coefficients(effect->tone));
-    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
-        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+    for (start = 0u; start < frames; start = end) {
         if (effect->gain != gain_target) {
             effect->gain = gp100_knob_follow(effect->gain, gain_target);
             gain_filter = normalized(gain_coefficients(effect->gain, fat));
@@ -200,12 +170,20 @@ bool gp100_scream_overdrive_process(
             effect->tone = gp100_knob_follow(effect->tone, tone_target);
             tone_filter = normalized(tone_coefficients(effect->tone));
         }
+        end = gp100_knob_run_end(start, frames, effect->gain != gain_target || effect->tone != tone_target);
+        const gp100_diode_clip_t clip = {
+            effect->gain * 0.5f + 2.5f, 0.42f - effect->gain * 0.13f,
+            effect->gain * 0.5f + 2.5f, 0.42f - effect->gain * 0.13f,
+            0.988f, 0.5f * 0.012000024f};
         for (frame = start; frame < end; ++frame) {
-            float input, output;
-            input = audio[frame * 2u];
-            output = filter_sample(&effect->gain_filter, gain_filter, input);
-            output = clipped_sample(effect, output) +
-                     gp100_dry_delay(&effect->dry_delay, input, GP100_CLIP_PATH_DELAY) * 0.5f;
+            const float input = audio[frame * 2u];
+            audio[frame * 2u] = filter_sample(&effect->gain_filter, gain_filter, input);
+            audio[frame * 2u + 1u] = input;
+        }
+        gp100_diode_clip_block(&effect->upsampler, &effect->oversample_history, &clip, &audio[start * 2u], end - start);
+        for (frame = start; frame < end; ++frame) {
+            float output = audio[frame * 2u] +
+                           gp100_dry_delay(&effect->dry_delay, audio[frame * 2u + 1u], GP100_CLIP_PATH_DELAY) * 0.5f;
             output = filter_sample(&effect->tone_filter, tone_filter, output);
             if (air) output = filter_sample(&effect->air_filter, air_coefficients, output);
             output *= 1.65f * effect->volume;

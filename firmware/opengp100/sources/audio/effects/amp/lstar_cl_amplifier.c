@@ -107,16 +107,18 @@ static lstar_cl_coefficients_t master_coefficients(float master, float presence)
         2u};
 }
 
-static float nonlinear_stage(gp100_lstar_cl_amplifier_t *amplifier,
-                             float input, float envelope)
+/* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
+static float stage_drive(float gain, float envelope)
 {
-    float drive = amplifier->gain * 5.f + 5.f + envelope * 15.f;
-    float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .4f);
-    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
-           (.2f - amplifier->gain * .1f) * normalization;
+    return gain * 5.f + 5.f + envelope * 15.f;
 }
 
-bool gp100_lstar_cl_amplifier_reset(
+static float stage_level(float drive)
+{
+    return fmaxf(1.f / (drive * 3.f + 1.f), .4f);
+}
+
+__attribute__((cold)) bool gp100_lstar_cl_amplifier_reset(
     gp100_lstar_cl_amplifier_t *amplifier, uint8_t gain, uint8_t presence,
     uint8_t master, uint8_t bass, uint8_t middle, uint8_t treble)
 {
@@ -148,6 +150,7 @@ bool gp100_lstar_cl_amplifier_process(
         {GP100_ENVELOPE_50_MS_B0, 0.f, 0.f, 0.f},
         {1.f, GP100_ENVELOPE_50_MS_A1, GP100_ENVELOPE_50_MS_A2, 0.f},
         2u};
+    float gain_after;
     size_t frame;
 
     if (amplifier == NULL || !amplifier->configured || gain > 99u ||
@@ -162,6 +165,7 @@ bool gp100_lstar_cl_amplifier_process(
     amplifier->treble_target = shifted_curve(treble, 3.f);
     amplifier->bass_target = bass_curve(bass);
 
+    gain_after = amplifier->gain;
     for (frame = 0u; frame < frames; ++frame)
     {
         float signal;
@@ -189,7 +193,18 @@ bool gp100_lstar_cl_amplifier_process(
                    signal);
         level = filter(&amplifier->envelope_filter, envelope_coefficients,
                        fabsf(signal));
-        signal = nonlinear_stage(amplifier, signal, level) * 9.425052f;
+        audio[frame * 2u] = signal;
+        audio[frame * 2u + 1u] = stage_drive(amplifier->gain, level);
+    }
+    if (enabled)
+        gp100_clean_stage_block_split(&amplifier->power_stage, audio, frames);
+    /* The gain glides here once more, for the level after the stage. */
+    for (frame = 0u; frame < frames && enabled; ++frame)
+    {
+        float signal;
+        gain_after = glide(gain_after, amplifier->gain_target);
+        signal = audio[frame * 2u] * (.2f - gain_after * .1f) *
+                 stage_level(audio[frame * 2u + 1u]) * 9.425052f;
         audio[frame * 2u] = signal;
         audio[frame * 2u + 1u] = signal;
     }

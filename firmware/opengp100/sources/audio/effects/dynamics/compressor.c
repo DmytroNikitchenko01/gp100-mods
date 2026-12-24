@@ -186,7 +186,7 @@ static inline __attribute__((always_inline)) void core_frame(
     }
 }
 
-bool gp100_comp_reset(gp100_comp_t *compressor,
+__attribute__((cold)) bool gp100_comp_reset(gp100_comp_t *compressor,
                            uint8_t sustain,
                            uint8_t output)
 {
@@ -300,7 +300,7 @@ static float process_comp4_prefilter(gp100_comp4_prefilter_state_t *state,
     return output;
 }
 
-bool gp100_comp4_reset(gp100_comp4_t *compressor,
+__attribute__((cold)) bool gp100_comp4_reset(gp100_comp4_t *compressor,
                             uint8_t sustain,
                             uint8_t attack,
                             uint8_t output,

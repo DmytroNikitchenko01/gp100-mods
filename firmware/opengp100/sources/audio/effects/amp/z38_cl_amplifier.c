@@ -1,5 +1,7 @@
 #include "z38_cl_amplifier.h"
 
+#include "audio/effects/taper_curves.h"
+
 #include "clean_knee_internal.h"
 
 #include <math.h>
@@ -10,17 +12,6 @@ typedef struct z38_coefficients
     float b[4], a[4];
     size_t order;
 } z38_coefficients_t;
-
-static const uint16_t bass_curve[100] = {
-    0,    0,    9,    15,   25,   31,   41,   47,   57,   63,   73,   82,
-    89,   98,   105,  114,  121,  130,  137,  146,  156,  162,  172,  178,
-    188,  194,  204,  211,  221,  227,  237,  247,  254,  265,  272,  282,
-    290,  301,  309,  321,  333,  341,  355,  364,  379,  389,  405,  416,
-    434,  447,  468,  490,  506,  531,  550,  579,  600,  635,  659,  699,
-    743,  775,  826,  863,  924,  967,  1038, 1089, 1171, 1231, 1327, 1433,
-    1509, 1633, 1721, 1865, 1968, 2134, 2253, 2445, 2655, 2805, 3046, 3219,
-    3496, 3694, 4012, 4239, 4602, 4861, 5276, 5723, 6042, 6550, 6911, 7487,
-    7896, 8547, 9008, 9743};
 
 static const float reconstruction_fir[40] = {
     -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
@@ -147,7 +138,7 @@ static float power_stage(gp100_z38_cl_amplifier_t *amplifier, float input)
     return output;
 }
 
-bool gp100_z38_cl_amplifier_reset(gp100_z38_cl_amplifier_t *a,
+__attribute__((cold)) bool gp100_z38_cl_amplifier_reset(gp100_z38_cl_amplifier_t *a,
                                        uint8_t gain, uint8_t cut,
                                        uint8_t master, uint8_t bass,
                                        uint8_t middle, uint8_t treble)
@@ -159,7 +150,7 @@ bool gp100_z38_cl_amplifier_reset(gp100_z38_cl_amplifier_t *a,
     a->gain = a->gain_target = linear_curve(gain) * .9f;
     a->cut = a->cut_target = linear_curve(cut);
     a->master = a->master_target = linear_curve(master);
-    a->bass = a->bass_target = (float)bass_curve[bass] * .0001f;
+    a->bass = a->bass_target = (float)gp100_taper_log_b[bass] * .0001f;
     a->middle = a->middle_target = linear_curve(middle);
     a->treble = a->treble_target = linear_curve(treble);
     a->configured = true;
@@ -195,7 +186,7 @@ bool gp100_z38_cl_amplifier_process(gp100_z38_cl_amplifier_t *a,
     a->gain_target = linear_curve(gain) * .9f;
     a->cut_target = linear_curve(cut);
     a->master_target = linear_curve(master);
-    a->bass_target = (float)bass_curve[bass] * .0001f;
+    a->bass_target = (float)gp100_taper_log_b[bass] * .0001f;
     a->middle_target = linear_curve(middle);
     a->treble_target = linear_curve(treble);
     for (n = 0u; n < frames; ++n)

@@ -122,13 +122,15 @@ static coefficients_t presence(float scale)
                             {q / scale + 1, c, 1 - q / scale, 0},
                             2};
 }
-static float nonlinear_stage(gp100_bogsv_od_amplifier_t *amplifier,
-                             float input, float envelope)
+/* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
+static float stage_drive(float envelope)
 {
-    float drive = envelope * 1.7f + 1.5f;
-    float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .15f);
-    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
-           .15f * normalization;
+    return envelope * 1.7f + 1.5f;
+}
+
+static float stage_level(float drive)
+{
+    return fmaxf(1.f / (drive * 3.f + 1.f), .15f);
 }
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
                   uint8_t t)
@@ -194,10 +196,6 @@ bool gp100_bogsv_od_amplifier_process(gp100_bogsv_od_amplifier_t *a,
     {
         float x, level, angle = .42742759f, k = sinf(angle) / 1.414f, c = cosf(angle);
         a->gain = glide(a->gain, a->gain_target);
-        a->master = glide(a->master, a->master_target);
-        a->bass = glide(a->bass, a->bass_target);
-        a->middle = glide(a->middle, a->middle_target);
-        a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
         x = audio[n * 2] * 1.1f;
@@ -218,7 +216,21 @@ bool gp100_bogsv_od_amplifier_process(gp100_bogsv_od_amplifier_t *a,
                    x);
         x = filter(&a->voicing, fixed, x) * .25f;
         level = filter(&a->envelope, envelope, fabsf(x));
-        x = nonlinear_stage(a, x, level);
+        audio[n * 2] = x;
+        audio[n * 2 + 1] = stage_drive(level);
+    }
+    if (enabled)
+        gp100_clean_stage_block(&a->power_stage, audio, frames);
+    for (n = 0; n < frames; n++)
+    {
+        float x;
+        a->master = glide(a->master, a->master_target);
+        a->bass = glide(a->bass, a->bass_target);
+        a->middle = glide(a->middle, a->middle_target);
+        a->treble = glide(a->treble, a->treble_target);
+        if (!enabled)
+            continue;
+        x = audio[n * 2] * .15f * stage_level(audio[n * 2 + 1]);
         x = filter(&a->tone, tone(a->bass, a->middle, a->treble), x) * 45 *
             a->master;
         x = filter(&a->presence_filter, presence(scale), x) * 2.49172f;

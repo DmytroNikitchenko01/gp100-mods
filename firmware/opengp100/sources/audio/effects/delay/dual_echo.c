@@ -62,7 +62,7 @@ static float mix_sample(float dry, float wet, float mix,
     return wet + dry * 2.0f * (1.0f - mix);
 }
 
-bool gp100_dual_echo_reset(gp100_dual_echo_t *echo,
+__attribute__((cold)) bool gp100_dual_echo_reset(gp100_dual_echo_t *echo,
                                 uint8_t mix_a,
                                 uint8_t feedback_a,
                                 float time_a,

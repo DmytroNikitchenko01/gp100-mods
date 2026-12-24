@@ -1,4 +1,6 @@
 #include "eagle120_amplifier.h"
+
+#include "audio/effects/taper_curves.h"
 #include <math.h>
 #include <string.h>
 
@@ -7,16 +9,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const uint16_t gain_curve[100] = {
-    0,    0,    1,    4,    10,   15,   26,   35,   51,   63,   84,   107,
-    124,  152,  172,  205,  229,  266,  293,  335,  381,  412,  462,  497,
-    552,  590,  650,  691,  755,  800,  869,  941,  990,  1067, 1120, 1201,
-    1257, 1343, 1402, 1493, 1587, 1651, 1750, 1817, 1920, 1991, 2099, 2172,
-    2285, 2362, 2480, 2600, 2682, 2807, 2892, 3022, 3111, 3245, 3337, 3476,
-    3619, 3715, 3862, 3962, 4114, 4217, 4373, 4479, 4641, 4750, 4916, 5085,
-    5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
-    7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
-    9295, 9527, 9683, 9920};
 static float curve(const uint16_t *t, uint8_t v)
 {
     return (float)t[v] * .0001f;
@@ -141,10 +133,10 @@ static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
 static void targets(gp100_eagle120_amplifier_t *a, uint8_t g, uint8_t p,
                     uint8_t o, uint8_t b, uint8_t m, uint8_t t)
 {
-    a->gain_target = curve(gain_curve, g);
+    a->gain_target = curve(gp100_taper_square, g);
     a->presence_target = p * .01f;
     a->master_target = o * .01f;
-    a->bass_target = curve(gain_curve, b);
+    a->bass_target = curve(gp100_taper_square, b);
     a->middle_target = m * .01f;
     a->treble_target = t * .01f;
 }

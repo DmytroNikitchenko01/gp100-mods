@@ -61,6 +61,16 @@ foreach(source IN LISTS core_sources)
     endif()
 endforeach()
 
+# Effects in which one of GCC's -O3 passes only makes copies: without it they give the same output, bit for bit, in the same
+# number of instructions (within 0.3 %), and take 0.3 to 0.9 KB less each. Measured one by one: do not add a file unmeasured.
+set_source_files_properties(audio/effects/drive/penesas.c PROPERTIES COMPILE_OPTIONS -fno-unswitch-loops)
+set_source_files_properties(audio/effects/modulation/rotary.c PROPERTIES COMPILE_OPTIONS -fno-tree-pre)
+set_source_files_properties(audio/effects/builder/fx_builder.c audio/effects/wah/c_wah2.c
+    PROPERTIES COMPILE_OPTIONS -fno-split-loops)
+set_source_files_properties(audio/effects/pitch/pitch_shifter.c audio/effects/amp/flagman_amplifier.c
+    audio/effects/drive/chief.c audio/effects/drive/blues_overdrive.c
+    PROPERTIES COMPILE_OPTIONS "--param=max-inline-insns-auto=15")
+
 function(gp100_add_firmware name boot_dcd)
     set(firmware "${name}.elf")
     set(SOURCES
@@ -127,10 +137,19 @@ function(gp100_add_firmware name boot_dcd)
         board/flash_storage.c
         board/memmove.c
         board/memset_memcpy.c
+        board/rem_pio2f.c
+        board/snprintf.c
         ${SDK}/devices/MIMXRT1052/drivers/fsl_romapi.c)
     # Their loops must not be turned back into calls to memmove, memset or memcpy (see audio/dsp/word_memmove.h).
     set_source_files_properties(board/memmove.c board/memset_memcpy.c
         PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
+    # The main loop and the drivers that only set the chip up at the start; what runs per block or per transfer keeps -O2.
+    set_source_files_properties(board/snprintf.c app/application.c
+        ${SDK}/devices/MIMXRT1052/drivers/fsl_clock.c
+        ${SDK}/drivers/lpi2c/fsl_lpi2c.c
+        ${SDK}/drivers/lpuart/fsl_lpuart.c
+        ${SDK}/drivers/sai/fsl_sai.c
+        PROPERTIES COMPILE_OPTIONS -Os)
 
     if(GP100_AUTOSTART_AUDIO)
         target_compile_definitions(${firmware} PRIVATE GP100_AUTOSTART_AUDIO=1)

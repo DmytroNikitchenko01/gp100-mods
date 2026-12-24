@@ -1,4 +1,6 @@
 #include "bass_pre_amplifier.h"
+
+#include "audio/effects/taper_curves.h"
 #include <math.h>
 #include <string.h>
 typedef struct coefficients
@@ -6,16 +8,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const uint16_t linear[100] = {
-    0,    0,    119,  199,  318,  398,  517,  597,  717,  796,  916,  1035,
-    1115, 1235, 1314, 1434, 1513, 1633, 1713, 1832, 1952, 2031, 2151, 2231,
-    2350, 2430, 2549, 2629, 2749, 2828, 2948, 3067, 3147, 3266, 3346, 3466,
-    3545, 3665, 3745, 3864, 3984, 4063, 4183, 4262, 4382, 4462, 4581, 4661,
-    4780, 4860, 4980, 5099, 5179, 5298, 5378, 5498, 5577, 5697, 5776, 5896,
-    6015, 6095, 6215, 6294, 6414, 6494, 6613, 6693, 6812, 6892, 7011, 7131,
-    7211, 7330, 7410, 7529, 7609, 7729, 7808, 7928, 8047, 8127, 8247, 8326,
-    8446, 8525, 8645, 8725, 8844, 8924, 9043, 9163, 9243, 9362, 9442, 9561,
-    9641, 9760, 9840, 9960};
 static const uint16_t bass_curve[100] = {
     99,   99,   99,   99,   159,  199,  258,  298,  358,  398,  458,  517,
     557,  617,  657,  717,  756,  816,  856,  916,  976,  1016, 1075, 1115,
@@ -102,10 +94,10 @@ bool gp100_bass_pre_amplifier_reset(gp100_bass_pre_amplifier_t *a,
         return false;
     memset(a, 0, sizeof(*a));
     a->bright = bright;
-    a->volume = a->volume_target = cv(linear, v);
+    a->volume = a->volume_target = cv(gp100_taper_linear, v);
     a->bass = a->bass_target = cv(bass_curve, b);
-    a->middle = a->middle_target = cv(linear, m);
-    a->treble = a->treble_target = cv(linear, t);
+    a->middle = a->middle_target = cv(gp100_taper_linear, m);
+    a->treble = a->treble_target = cv(gp100_taper_linear, t);
     a->configured = true;
     return true;
 }
@@ -140,10 +132,10 @@ bool gp100_bass_pre_amplifier_process(gp100_bass_pre_amplifier_t *a,
     if (!a || !a->configured || !valid(v, b, m, t) || (frames && !x) ||
         frames > SIZE_MAX / 2)
         return false;
-    a->volume_target = cv(linear, v);
+    a->volume_target = cv(gp100_taper_linear, v);
     a->bass_target = cv(bass_curve, b);
-    a->middle_target = cv(linear, m);
-    a->treble_target = cv(linear, t);
+    a->middle_target = cv(gp100_taper_linear, m);
+    a->treble_target = cv(gp100_taper_linear, t);
     if (bright != a->bright)
     {
         /* Bright fades from one pair of filters to the other over

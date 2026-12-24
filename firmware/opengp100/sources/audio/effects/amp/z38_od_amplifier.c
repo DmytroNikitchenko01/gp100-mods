@@ -1,4 +1,6 @@
 #include "z38_od_amplifier.h"
+
+#include "audio/effects/taper_curves.h"
 #include <math.h>
 #include <string.h>
 typedef struct z38_od_coefficients
@@ -6,16 +8,6 @@ typedef struct z38_od_coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const uint16_t bass_curve[100] = {
-    0,    0,    9,    15,   25,   31,   41,   47,   57,   63,   73,   82,
-    89,   98,   105,  114,  121,  130,  137,  146,  156,  162,  172,  178,
-    188,  194,  204,  211,  221,  227,  237,  247,  254,  265,  272,  282,
-    290,  301,  309,  321,  333,  341,  355,  364,  379,  389,  405,  416,
-    434,  447,  468,  490,  506,  531,  550,  579,  600,  635,  659,  699,
-    743,  775,  826,  863,  924,  967,  1038, 1089, 1171, 1231, 1327, 1433,
-    1509, 1633, 1721, 1865, 1968, 2134, 2253, 2445, 2655, 2805, 3046, 3219,
-    3496, 3694, 4012, 4239, 4602, 4861, 5276, 5723, 6042, 6550, 6911, 7487,
-    7896, 8547, 9008, 9743};
 static float main_curve(uint8_t raw)
 {
     const unsigned i = (unsigned)((float)raw * 2.55f);
@@ -28,7 +20,7 @@ static float main_curve(uint8_t raw)
 }
 static float bass_control(uint8_t raw)
 {
-    return (float)bass_curve[raw] / 10000.f;
+    return (float)gp100_taper_log_b[raw] / 10000.f;
 }
 static float glide(float c, float t)
 {

@@ -1,5 +1,7 @@
 #include "j120_cl_amplifier.h"
 
+#include "audio/effects/taper_curves.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -8,21 +10,6 @@ typedef struct j120_coefficients
     double b[4];
     double a[4];
 } j120_coefficients_t;
-
-static const float volume_bass_curve[100] = {
-    0.0000f, 0.0000f, 0.0059f, 0.0099f, 0.0159f, 0.0199f, 0.0258f, 0.0298f,
-    0.0358f, 0.0398f, 0.0458f, 0.0517f, 0.0557f, 0.0617f, 0.0657f, 0.0717f,
-    0.0756f, 0.0816f, 0.0856f, 0.0916f, 0.0976f, 0.1016f, 0.1075f, 0.1115f,
-    0.1175f, 0.1215f, 0.1275f, 0.1315f, 0.1375f, 0.1415f, 0.1475f, 0.1535f,
-    0.1575f, 0.1635f, 0.1675f, 0.1736f, 0.1776f, 0.1837f, 0.1877f, 0.1938f,
-    0.2000f, 0.2041f, 0.2102f, 0.2144f, 0.2206f, 0.2248f, 0.2312f, 0.2354f,
-    0.2418f, 0.2462f, 0.2528f, 0.2594f, 0.2639f, 0.2708f, 0.2754f, 0.2824f,
-    0.2872f, 0.2946f, 0.2995f, 0.3072f, 0.3150f, 0.3204f, 0.3286f, 0.3343f,
-    0.3430f, 0.3490f, 0.3583f, 0.3647f, 0.3746f, 0.3815f, 0.3922f, 0.4034f,
-    0.4112f, 0.4234f, 0.4318f, 0.4451f, 0.4543f, 0.4688f, 0.4789f, 0.4948f,
-    0.5117f, 0.5235f, 0.5420f, 0.5550f, 0.5756f, 0.5900f, 0.6127f, 0.6287f,
-    0.6539f, 0.6716f, 0.6996f, 0.7294f, 0.7503f, 0.7834f, 0.8066f, 0.8434f,
-    0.8692f, 0.9101f, 0.9388f, 0.9842f};
 
 static float linear_curve(uint8_t value)
 {
@@ -128,8 +115,8 @@ bool gp100_j120_cl_amplifier_reset(
         treble > 99u)
         return false;
     memset(amplifier, 0, sizeof(*amplifier));
-    amplifier->volume = amplifier->volume_target = volume_bass_curve[volume];
-    amplifier->bass = amplifier->bass_target = volume_bass_curve[bass];
+    amplifier->volume = amplifier->volume_target = gp100_taper_value(gp100_taper_log_a, volume);
+    amplifier->bass = amplifier->bass_target = gp100_taper_value(gp100_taper_log_a, bass);
     amplifier->middle = amplifier->middle_target = linear_curve(middle);
     amplifier->treble = amplifier->treble_target =
         reversed_linear_curve(treble);
@@ -148,8 +135,8 @@ bool gp100_j120_cl_amplifier_process(
         bass > 99u || middle > 99u || treble > 99u ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
         return false;
-    amplifier->volume_target = volume_bass_curve[volume];
-    amplifier->bass_target = volume_bass_curve[bass];
+    amplifier->volume_target = gp100_taper_value(gp100_taper_log_a, volume);
+    amplifier->bass_target = gp100_taper_value(gp100_taper_log_a, bass);
     amplifier->middle_target = linear_curve(middle);
     amplifier->treble_target = reversed_linear_curve(treble);
     amplifier->bright = bright;

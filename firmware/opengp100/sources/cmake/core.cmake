@@ -236,7 +236,11 @@ add_library(gp100_core STATIC
     audio/effects/modulation/vibrato.c
     audio/effects/delay/vin_rack.c
     audio/effects/drive/yellow_overdrive.c
-    audio/effects/effect_transition.c)
+    audio/effects/effect_transition.c
+    audio/effects/taper_curves.c
+    audio/dsp/oversample_block.c
+    audio/effects/amp/clean_stage.c
+    audio/effects/amp/clean_stage_split.c)
 
 target_include_directories(gp100_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${GP100_GENERATED_DIR}")
 
@@ -271,6 +275,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
                                 audio/dsp/audio_biquad.c
                                 audio/effects/amp/bass_pre_amplifier.c
                                 audio/effects/drive/booster.c
+                                audio/effects/amp/clean_stage_split.c
                                 audio/effects/amp/classic_bass_amplifier.c
                                 audio/effects/dynamics/compressor.c
                                 audio/effects/amp/dark_twin_amplifier.c

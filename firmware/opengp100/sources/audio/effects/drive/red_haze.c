@@ -1,5 +1,7 @@
 #include "red_haze.h"
 
+#include "audio/dsp/oversample_block.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -46,19 +48,22 @@ static float moving_average(float history[8], unsigned position, float input)
             ((history[4] + history[5]) + (history[6] + history[7]))) * 0.125f;
 }
 
-static float fuzzy_stage(gp100_red_haze_t *effect, float input)
+static void fuzzy_stage(gp100_red_haze_t *effect, float *audio, size_t frames)
 {
-    float points[5], samples[4];
-    size_t i;
-    gp100_upsample_four(&effect->upsampler, input, points);
-    gp100_hard_clip_four(points, 1.0f, samples);
-    for (i = 0u; i < 4u; ++i) {
-        const unsigned position = effect->average_position;
-        const float first = moving_average(effect->average_history[0], position, samples[i]);
-        samples[i] = moving_average(effect->average_history[1], position, first);
-        effect->average_position = (position + 1u) & 7u;
+    float points[GP100_OVERSAMPLE_CHUNK * 4u + 1u], samples[GP100_OVERSAMPLE_CHUNK * 4u];
+    size_t start, i;
+    for (start = 0u; start < frames; start += GP100_OVERSAMPLE_CHUNK) {
+        const size_t count = frames - start < GP100_OVERSAMPLE_CHUNK ? frames - start : GP100_OVERSAMPLE_CHUNK;
+        gp100_upsample_four_block(&effect->upsampler, &audio[start * 2u], count, points);
+        for (i = 0u; i < count; ++i) gp100_hard_clip_four(&points[i * 4u], 1.0f, &samples[i * 4u]);
+        for (i = 0u; i < count * 4u; ++i) {
+            const unsigned position = effect->average_position;
+            const float first = moving_average(effect->average_history[0], position, samples[i]);
+            samples[i] = moving_average(effect->average_history[1], position, first);
+            effect->average_position = (position + 1u) & 7u;
+        }
+        gp100_decimate_four_block(&effect->oversample_history, samples, &audio[start * 2u], count);
     }
-    return gp100_decimate_four_ring(&effect->oversample_history, samples);
 }
 
 bool gp100_red_haze_reset(gp100_red_haze_t *effect,
@@ -90,13 +95,16 @@ bool gp100_red_haze_process(gp100_red_haze_t *effect,
     effect->volume_target = control_curve(volume);
     effect->gain = glide(effect->gain, effect->gain_target);
     effect->volume = glide(effect->volume, effect->volume_target);
+    if (!enabled) return true;
     for (n = 0u; n < frames; ++n) {
         float output;
-        if (!enabled) continue;
         output = filter(&effect->input_filter, input_c, audio[n * 2u] * 400.0f);
-        output = filter(&effect->preclip_filter, preclip_c,
-                        output * effect->gain);
-        output = fuzzy_stage(effect, output);
+        audio[n * 2u] = filter(&effect->preclip_filter, preclip_c,
+                               output * effect->gain);
+    }
+    fuzzy_stage(effect, audio, frames);
+    for (n = 0u; n < frames; ++n) {
+        float output = audio[n * 2u];
         output = filter(&effect->output_filter, output_c, output);
         output *= effect->volume * 4.0f;
         audio[n * 2u] = output;

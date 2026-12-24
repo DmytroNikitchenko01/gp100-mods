@@ -104,7 +104,7 @@ static void apply(gp100_rotary_t *r, const gp100_rotary_params_t *p, bool all)
     *a = *p;
 }
 
-void gp100_rotary_reset(gp100_rotary_t *r, const gp100_rotary_params_t *p)
+__attribute__((cold)) void gp100_rotary_reset(gp100_rotary_t *r, const gp100_rotary_params_t *p)
 {
     memset(r, 0, sizeof(*r));
     r->pan = 0.5f;

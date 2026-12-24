@@ -1,5 +1,7 @@
 #include "uk45_amplifier.h"
 
+#include "audio/effects/taper_curves.h"
+
 
 #include <math.h>
 #include <string.h>
@@ -8,26 +10,6 @@ typedef struct uk45_coefficients
     float b[4], a[4];
     size_t order;
 } uk45_coefficients_t;
-static const uint16_t volume_bass_curve[100] = {
-    0,    0,    0,    0,    0,    0,    1,    2,    3,    5,    7,    11,
-    13,   18,   22,   29,   34,   43,   50,   61,   74,   83,   99,   111,
-    129,  143,  165,  181,  207,  226,  256,  288,  311,  348,  374,  416,
-    445,  492,  525,  577,  632,  671,  732,  774,  841,  888,  961,  1012,
-    1092, 1148, 1235, 1326, 1389, 1487, 1555, 1661, 1735, 1849, 1927, 2050,
-    2177, 2264, 2400, 2494, 2639, 2738, 2892, 2998, 3162, 3274, 3447, 3626,
-    3749, 3939, 4069, 4269, 4406, 4617, 4761, 4983, 5212, 5368, 5609, 5773,
-    6025, 6197, 6461, 6642, 6918, 7107, 7397, 7694, 7896, 8207, 8418, 8742,
-    8962, 9299, 9529, 9881};
-static const uint16_t presence_curve[100] = {
-    0,    0,    1,    4,    10,   15,   26,   35,   51,   63,   84,   107,
-    124,  152,  172,  205,  229,  266,  293,  335,  381,  412,  462,  497,
-    552,  590,  650,  691,  755,  800,  869,  941,  990,  1067, 1120, 1201,
-    1257, 1343, 1402, 1493, 1587, 1651, 1750, 1817, 1920, 1991, 2099, 2172,
-    2285, 2362, 2480, 2600, 2682, 2807, 2892, 3022, 3111, 3245, 3337, 3476,
-    3619, 3715, 3862, 3962, 4114, 4217, 4373, 4479, 4641, 4750, 4916, 5085,
-    5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
-    7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
-    9295, 9527, 9683, 9920};
 static float curve(const uint16_t *t, uint8_t v)
 {
     return (float)t[v] * .0001f;
@@ -113,11 +95,11 @@ bool gp100_uk45_amplifier_reset(gp100_uk45_amplifier_t *a, uint8_t v,
     if (!a || v > 99 || p > 99 || o > 99 || b > 99 || m > 99 || t > 99)
         return false;
     memset(a, 0, sizeof(*a));
-    a->volume = a->volume_target = curve(volume_bass_curve, v);
-    a->presence = curve(presence_curve, p);
+    a->volume = a->volume_target = curve(gp100_taper_cube, v);
+    a->presence = curve(gp100_taper_square, p);
     a->presence_scale = presence_scale(a->presence);
     a->output = a->output_target = o * .01f;
-    a->bass = a->bass_target = curve(volume_bass_curve, b);
+    a->bass = a->bass_target = curve(gp100_taper_cube, b);
     a->middle = a->middle_target = m * .01f;
     a->treble = a->treble_target = t * .01f;
     a->configured = true;
@@ -144,23 +126,18 @@ bool gp100_uk45_amplifier_process(gp100_uk45_amplifier_t *a,
     if (!a || !a->configured || v > 99 || p > 99 || o > 99 || b > 99 ||
         m > 99 || t > 99 || (frames && !audio) || frames > SIZE_MAX / 2)
         return false;
-    a->volume_target = curve(volume_bass_curve, v);
-    a->presence = curve(presence_curve, p);
+    a->volume_target = curve(gp100_taper_cube, v);
+    a->presence = curve(gp100_taper_square, p);
     a->output_target = o * .01f;
-    a->bass_target = curve(volume_bass_curve, b);
+    a->bass_target = curve(gp100_taper_cube, b);
     a->middle_target = m * .01f;
     a->treble_target = t * .01f;
     /* The powf of PRESENCE runs once per block, the glide on its result. */
     presence_target = presence_scale(a->presence);
     for (n = 0; n < frames; n++)
     {
-        float x, angle, k, c, q, scale;
-        a->output = glide(a->output, a->output_target);
-        a->treble = glide(a->treble, a->treble_target);
+        float x, angle, k, c;
         a->volume = glide(a->volume, a->volume_target);
-        a->presence_scale = glide(a->presence_scale, presence_target);
-        a->bass = glide(a->bass, a->bass_target);
-        a->middle = glide(a->middle, a->middle_target);
         if (!enabled)
             continue;
         x = audio[n * 2];
@@ -188,9 +165,34 @@ bool gp100_uk45_amplifier_process(gp100_uk45_amplifier_t *a,
                                   {k / 1.414f + 1, -2 * c, 1 - k / 1.414f, 0},
                                   2},
             x);
-        x = gp100_clean_stage(&a->power_stage[0], x * .13f, .2f) * 4.f;
+        audio[n * 2] = x * .13f;
+        audio[n * 2 + 1] = .2f;
+    }
+    if (enabled)
+        gp100_clean_stage_block(&a->power_stage[0], audio, frames);
+    for (n = 0; n < frames; n++)
+    {
+        float x;
+        a->treble = glide(a->treble, a->treble_target);
+        a->bass = glide(a->bass, a->bass_target);
+        a->middle = glide(a->middle, a->middle_target);
+        if (!enabled)
+            continue;
+        x = audio[n * 2] * 4.f;
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
-        x = gp100_clean_stage(&a->power_stage[1], x, 7.f) * 1.5f;
+        audio[n * 2] = x;
+        audio[n * 2 + 1] = 7.f;
+    }
+    if (enabled)
+        gp100_clean_stage_block(&a->power_stage[1], audio, frames);
+    for (n = 0; n < frames; n++)
+    {
+        float x, angle, q, scale;
+        a->output = glide(a->output, a->output_target);
+        a->presence_scale = glide(a->presence_scale, presence_target);
+        if (!enabled)
+            continue;
+        x = audio[n * 2] * 1.5f;
         /* 8,678 Hz, as in the Bassman this amplifier copies. The stock code
          * has 18,678 Hz (and 22.7 dB): only the skirt of the bell was heard. */
         angle = 1.23640549f;

@@ -113,13 +113,15 @@ static foxy30n_coefficients_t output_shelf_coefficients(float scale)
                                     2u};
 }
 
-static float nonlinear_stage(gp100_foxy30n_amplifier_t *amplifier,
-                             float input, float envelope)
+/* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
+static float stage_drive(float envelope)
 {
-    float drive = envelope * 1.5f + .3f;
-    float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .17f);
-    return gp100_clean_stage(&amplifier->power_stage, input, drive) *
-           .1f * normalization;
+    return envelope * 1.5f + .3f;
+}
+
+static float stage_level(float drive)
+{
+    return fmaxf(1.f / (drive * 3.f + 1.f), .17f);
 }
 
 bool gp100_foxy30n_amplifier_reset(
@@ -155,6 +157,7 @@ bool gp100_foxy30n_amplifier_process(
     size_t frame;
     /* Both CUT filters take a powf of the gliding CUT value. Redo the powf only when that value changes (every
      * sample while it glides, then never): the same value gives the same result, so the output is unchanged. */
+    float cut_after;
     float cut_key = NAN;
     float cut_scale = 1.f;
     float shelf_scale = 1.f;
@@ -166,6 +169,7 @@ bool gp100_foxy30n_amplifier_process(
     amplifier->cut_target = control_curve(cut, 3.f);
     amplifier->master_target = (float)master * .01f;
     amplifier->bright = bright;
+    cut_after = amplifier->cut;
     for (frame = 0u; frame < frames; ++frame)
     {
         float signal;
@@ -179,7 +183,6 @@ bool gp100_foxy30n_amplifier_process(
         {
             cut_key = amplifier->cut;
             cut_scale = cut_filter_scale(cut_key);
-            shelf_scale = output_shelf_scale(cut_key);
         }
         signal = filter(&amplifier->input_filter[0], input[0],
                         audio[frame * 2u] * 1.1f);
@@ -197,7 +200,23 @@ bool gp100_foxy30n_amplifier_process(
                         cut_filter_coefficients(cut_scale), signal);
         level = filter(&amplifier->envelope_filter, envelope, fabsf(signal));
         amplifier->sag = gp100_power_sag(amplifier->sag, level);
-        signal = nonlinear_stage(amplifier, signal, amplifier->sag);
+        audio[frame * 2u] = signal;
+        audio[frame * 2u + 1u] = stage_drive(amplifier->sag);
+    }
+    if (enabled)
+        gp100_clean_stage_block(&amplifier->power_stage, audio, frames);
+    /* The cut glides here once more, for the shelf after the stage. */
+    cut_key = NAN;
+    for (frame = 0u; frame < frames && enabled; ++frame)
+    {
+        float signal;
+        cut_after = glide(cut_after, amplifier->cut_target);
+        if (!(cut_after == cut_key))
+        {
+            cut_key = cut_after;
+            shelf_scale = output_shelf_scale(cut_key);
+        }
+        signal = audio[frame * 2u] * .1f * stage_level(audio[frame * 2u + 1u]);
         signal = filter(&amplifier->output_shelf,
                         output_shelf_coefficients(shelf_scale), signal);
         signal *= 30.492f;

@@ -189,7 +189,7 @@ static void configure_changed_bands(gp100_equalizer_t *equalizer,
     }
 }
 
-bool gp100_equalizer_reset(
+__attribute__((cold)) bool gp100_equalizer_reset(
     gp100_equalizer_t *equalizer,
     gp100_equalizer_type_t type,
     const float *parameters)

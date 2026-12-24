@@ -160,7 +160,7 @@ static float mix_gain(float control)
     return control / GP100_OCTB_UNITY_LEVEL;
 }
 
-void gp100_octb_reset(gp100_octb_t *state, const float levels[3])
+__attribute__((cold)) void gp100_octb_reset(gp100_octb_t *state, const float levels[3])
 {
     *state = (gp100_octb_t){
         .levels = {mix_gain(levels[0]), mix_gain(levels[1]), mix_gain(levels[2])},

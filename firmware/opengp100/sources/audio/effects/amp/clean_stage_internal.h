@@ -70,4 +70,10 @@ static inline float gp100_clean_stage(gp100_clean_stage_t *stage, float input, f
     return gp100_decimate_four_ring(&stage->history, samples);
 }
 
+/* The stage for a whole block, once for all amplifiers (inlined in each it was 10 KB). An amplifier runs what comes before
+ * it for the block and leaves the signal in audio[2n] and its drive in audio[2n + 1]; the result replaces the signal, the
+ * drive stays. The second one rounds multiply-adds twice, for the amplifiers built with -ffp-contract=off. */
+void gp100_clean_stage_block(gp100_clean_stage_t *stage, float *audio, size_t frames);
+void gp100_clean_stage_block_split(gp100_clean_stage_t *stage, float *audio, size_t frames);
+
 #endif
