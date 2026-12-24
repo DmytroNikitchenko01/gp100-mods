@@ -228,6 +228,7 @@ there.
   The branch of #36 (`up-app`) is all of them together on top of his 0.5.5.
 * **How:** one branch `up-*` each from `upstream/main`, without the agent kit (what-works §4.3). In his tree protocol 10 is his (effect slots, long
   chains); ours are 11 outputs, 12 tuner, 13 Global menu, 14 the 198 presets. His 32-effect chains and effect builder stay as they are.
+* **His answer** (2026-12-24, #36): most of it goes into his next release, he changes himself what he does not like. The kit, without the rules of our fork, is PR #37.
 * **Left:** answer his reviews; rebase a draft when what it needs is merged; a build of `up-app` on the pedal (🎧 ❓ flashing), with user effects in a full
   chain, whose charges nobody has measured together with ours.
 * **Proof:** host tests, pytest, a firmware build and emubench against his `main` per branch, and once with all of them merged.

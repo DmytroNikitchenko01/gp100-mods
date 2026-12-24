@@ -74,7 +74,8 @@ static bool s_hwBenchSdramCabinet;                 /* bit 15 of the algorithm: a
 _Static_assert(sizeof(s_looperStorage) >= HW_BENCH_ARENA_BYTES + HW_BENCH_ALIGN_SPAN, "the bench's memory fits the looper's");
 GP100_SDRAM_BSS_SECTION_ALIGN(static gp100_effect_processor_t s_hwBenchProcessor, 32);
 static float s_hwBenchAudio[HW_BENCH_FRAMES * 2u];
-static uint32_t s_hwBenchCycles[HW_BENCH_WARM_BLOCKS];
+/* Not in the DTCM: with the first cabinet and the user effect slots there is no room for it. */
+GP100_SDRAM_BSS_SECTION_ALIGN(static uint32_t s_hwBenchCycles[HW_BENCH_WARM_BLOCKS], 32);
 static volatile uint8_t s_hwBenchState;
 static uint8_t s_hwBenchFamily;
 static uint16_t s_hwBenchAlgorithm;
@@ -365,8 +366,8 @@ void gp100_hw_bench_pins(uint32_t values[8])
 /* The fill of the USB playback buffer when an audio block reads it: the first 1024 blocks after the first packet one by
  * one, then how often each fill was seen. target: the reserve a stream starts with (0: the firmware's own). */
 volatile uint8_t gp100_hw_bench_target;
-static uint8_t s_hwBenchFill[1024];
-static uint16_t s_hwBenchFillCount[256];
+GP100_SDRAM_BSS_SECTION_ALIGN(static uint8_t s_hwBenchFill[1024], 4);
+GP100_SDRAM_BSS_SECTION_ALIGN(static uint16_t s_hwBenchFillCount[256], 4);
 static volatile uint16_t s_hwBenchFillAt;
 static uint8_t s_hwBenchFillPage;
 
