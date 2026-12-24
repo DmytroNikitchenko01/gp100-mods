@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from gp100mods import i18n
 from gp100mods.i18n import tr
@@ -117,6 +117,15 @@ class AppSettingsPage(QWidget):
         self.size_note = label(tr("The size changes when you open the app the next time."), role="small")
         self.size_note.hide()
         card.body.addWidget(self.size_note)
+        v.addWidget(card)
+
+        card = Card(tr("Effect builder"))
+        self.builder = QCheckBox(tr("Show it in the menu on the left"))
+        self.builder.setChecked(s.value("menu/effect_builder", False, type=bool))
+        self.builder.toggled.connect(lambda on: self.studio.window.show_builder_in_menu(on))
+        card.body.addWidget(self.builder)
+        card.body.addWidget(label(tr("Effects of your own, wired from blocks: for those who like to tinker. Without the entry it opens from "
+                                     "“Make your own effect…” in the window that adds an effect."), role="small"))
         v.addWidget(card)
 
         card = Card(tr("Practice"))

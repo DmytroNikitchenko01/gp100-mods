@@ -182,14 +182,15 @@ def test_the_texts_fit_the_sidebar():
     from PySide6.QtWidgets import QPushButton
     from conftest import themed_app
     from gp100mods import i18n
+    from gp100mods.app.look import nav_icon
     themed_app()
     russian, b = i18n.load("ru"), QPushButton()
-    b.setProperty("chip", True)
-    b.setStyleSheet("padding: 5px 4px;")
+    b.setProperty("side", True)
+    b.setIcon(nav_icon("record"))
     for english in ("Remember my playing", "Save {time}…", "Just play…", "Waiting for the pedal", "Saved", "Could not save"):
         for text in (english, russian[english]):
             b.setText(text.replace("{time}", "5:00"))
-            assert b.sizeHint().width() <= 196 - 24 - 18, text
+            assert b.sizeHint().width() <= 196 - 24, text
 
 
 def test_the_sidebar_fits_the_smallest_window():

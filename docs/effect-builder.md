@@ -3,6 +3,9 @@
 The app's **Effect builder** page lets you make your own effects without writing code. You wire small blocks into an effect,
 hear it right away, and send it to the pedal.
 
+To open it: **Effects**, add an effect, then **Make your own effect…** at the top right of that window. If you use it often, **App settings** puts it
+into the menu on the left.
+
 <p>
   <img src="img/app-effect-builder.png" width="100%" alt="The Effect builder page with a reverb effect made of four blocks">
 </p>

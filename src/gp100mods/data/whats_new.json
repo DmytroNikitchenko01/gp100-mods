@@ -4,8 +4,8 @@
   "date": "2026-12-24",
   "app": [
    {
-    "en": "Effect builder: wire blocks into an effect of your own, hear it on a riff and send it to the pedal. Now in Russian too",
-    "ru": "Конструктор эффектов: соедините блоки в свой эффект, послушайте его на риффе и отправьте в педаль. Теперь и на русском"
+    "en": "Effect builder: wire blocks into an effect of your own, hear it on a riff and send it to the pedal. Now in Russian too, and opened from the window that adds an effect (App settings puts it back into the menu)",
+    "ru": "Конструктор эффектов: соедините блоки в свой эффект, послушайте его на риффе и отправьте в педаль. Теперь и на русском, а открывается из окна добавления эффекта (вернуть в меню можно в настройках приложения)"
    },
    {
     "en": "Effect names: real gear or the classic ones, chosen on Firmware → Build",
@@ -18,6 +18,10 @@
    {
     "en": "A narrow sidebar with Ctrl+B, and the window opens as you closed it",
     "ru": "Узкая боковая панель по Ctrl+B, а окно открывается таким, каким вы его закрыли"
+   },
+   {
+    "en": "The sound block on the left is easier to read: real buttons, and the pedal's volume is called Master or Phones as on its screen",
+    "ru": "Блок звука слева стал понятнее: кнопки выглядят как кнопки, а громкость педали называется «Мастер» или «Наушники», как на её экране"
    }
   ],
   "firmware": [

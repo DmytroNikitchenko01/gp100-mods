@@ -6,7 +6,7 @@ One project in two repositories: [JonSnow1337/gp100-mods](https://github.com/Jon
 
 ## New in 0.18.0
 
-* **Build your own effects.** On the page **Effect builder** you wire blocks into an effect, hear it on a riff and send it to one of 16 slots on the
+* **Build your own effects.** In the **Effect builder** (Effects → add an effect → *Make your own effect…*) you wire blocks into an effect, hear it on a riff and send it to one of 16 slots on the
   pedal, where it is an effect like any other. 28 examples to start from. By JonSnow1337; in Russian too since this version.
 * **Effect names:** real gear, or the classic ones, chosen when the firmware is built.
 * **Tabs in the packaged app:** their support is downloaded from the Tabs page when you want it.

@@ -25,6 +25,7 @@ def panel(page, sound):                                                # noqa: F
     signal = SimpleNamespace(connect=lambda f: None)
     p = volume.VolumePanel(SimpleNamespace(computer=sound, percent=lambda: 40, set_volume=lambda v: None, volumeChanged=signal))
     p.masterMoved.connect(editor.set_master)
+    editor.phonesPlay.connect(p.show_phones)
     editor.masterChanged.connect(p.show_master)
     return p
 
@@ -48,3 +49,32 @@ def test_without_a_pedal_it_cannot_be_moved(page, panel, qapp):         # noqa: 
     assert panel.master.isEnabled()
     editor._set_connected(False)
     assert not panel.master.isEnabled()
+
+
+def test_it_has_the_name_and_the_value_of_the_volume_that_plays(page, panel, qapp):          # noqa: F811
+    editor, fake = page, page.fake
+    fake.outputs[P.JACKS][P.OUT_VOLUME] = 33.0
+    editor._poll_state()
+    assert wait_for(lambda: panel.master.value() == 33, qapp) and panel.master_name.text() == "Master"
+    fake.outputs[P.PHONES] = list(fake.outputs[P.JACKS])
+    fake.outputs[P.PHONES][P.OUT_VOLUME] = 70.0
+    fake.output = P.PHONES                                              # EXIT held on the pedal
+    assert wait_for(lambda: editor._poll_state() or panel.master_name.text() == "Phones" and panel.master.value() == 70, qapp)   # like its timer
+    panel.master.setValue(50)
+    assert wait_for(lambda: fake.outputs[P.PHONES][P.OUT_VOLUME] == 50, qapp)
+    assert fake.outputs[P.JACKS][P.OUT_VOLUME] == 33                    # the other one stays
+
+
+def test_each_slider_moves_only_its_own_volume(sound, qapp):            # noqa: F811
+    music, pedal = [], []
+    p = volume.VolumePanel(SimpleNamespace(computer=sound, percent=lambda: music[-1] if music else 40, set_volume=music.append,
+                                           volumeChanged=SimpleNamespace(connect=lambda f: None)))
+    p.masterMoved.connect(pedal.append)
+    p.show_master(20)
+    guitar = sound.volume
+    p.music.setValue(77)
+    assert music == [77] and sound.volume == guitar and p.master.value() == 20 and not pedal
+    p.guitar.setValue(12)
+    assert sound.volume == 12 and music == [77] and p.master.value() == 20 and not pedal
+    p.master.setValue(35)
+    assert wait_for(lambda: pedal == [35], qapp) and sound.volume == 12 and music == [77]

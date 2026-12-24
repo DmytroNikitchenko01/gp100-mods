@@ -160,6 +160,10 @@ QPushButton[chip="true"]:checked {{ background: {C['soft']}; border-color: {C['a
 QPushButton[chip="true"]:enabled[step="true"] {{ color: {C['text']}; border-color: {C['muted']}; }}
 QPushButton[chip="true"]:disabled {{ color: {C['empty']}; }}
 QPushButton[chip="true"]:focus {{ border: 1px solid {C['text']}; padding: 5px 11px; }}
+QPushButton[side="true"] {{ padding: 6px 7px; text-align: left; font-size: 12px; font-weight: 600; }}
+QPushButton[side="true"]:checked {{ background: {C['soft']}; border-color: {C['accent']}; }}
+QPushButton[side="true"]:checked:hover {{ background: {C['raised']}; }}
+QPushButton[side="true"]:focus {{ border: 1px solid {C['text']}; padding: 6px 7px; }}
 QLabel[role="number"] {{ font-size: 24px; font-weight: 700; }}
 QLabel[role="ask"] {{ font-size: 44px; font-weight: 700; color: {C['accent']}; }}
 QPushButton[nav="true"]:disabled {{ background: transparent; border-color: transparent; color: {C['disabled']}; }}

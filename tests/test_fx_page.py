@@ -573,7 +573,7 @@ def test_add_effect_dialog_has_a_user_effects_group(qapp):
     row = next(i for i, it in enumerate(items) if it.data(Qt.UserRole) == cat.USER_FX)
     assert "User effects  (0)" == items[row].text()
     d.groups.setCurrentRow(row)
-    assert d.effects.count() == 0 and "No user effects" in d.nothing.text()
+    assert d.effects.count() == 0 and "No effects of your own" in d.nothing.text()
     cat.set_user_fx({2: fx.blob_to_recipe(fx.compile_recipe(fx.load_ogfx(HARM)))})
     d = AddEffectDialog(cat)
     items = [d.groups.item(i) for i in range(d.groups.count())]

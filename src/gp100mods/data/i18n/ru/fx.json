@@ -478,5 +478,6 @@
 "block {i} in": "блок {i}, вход",
 "block {i} out": "блок {i}, выход",
 "map {i} control": "привязка {i}, ручка",
-"map {i} block": "привязка {i}, блок"
+"map {i} block": "привязка {i}, блок",
+"Back to the effects": "Назад к эффектам"
 }

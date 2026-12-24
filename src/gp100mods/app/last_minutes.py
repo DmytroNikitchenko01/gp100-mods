@@ -5,7 +5,7 @@ import re
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMenu, QPushButton
 
@@ -115,8 +115,8 @@ class LastMinutesButton(QPushButton):
         super().__init__()
         self.last, self.preset = last, preset
         self.setCheckable(True)
-        self.setProperty("chip", True)
-        self.setStyleSheet("padding: 5px 4px;")                          # the Russian text needs the width
+        self.setProperty("side", True)
+        self.setCursor(Qt.PointingHandCursor)
         self.clicked.connect(self._pressed)
         self.said = QTimer(self)                                         # while it runs the button says what became of the file
         self.said.setSingleShot(True)

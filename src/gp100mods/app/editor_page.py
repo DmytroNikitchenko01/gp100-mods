@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication,
 
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, key
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
 from . import effect_icons
@@ -88,6 +88,7 @@ class EditorPage(QWidget):
     _setLimits = Signal(object)
     _pollState = Signal()
     _setMaster = Signal(int)
+    phonesPlay = Signal(bool)             # which of the pedal's two output settings plays: headphones or jacks
     masterChanged = Signal(object)        # the pedal's MASTER, 0..99; None = no pedal (or its firmware cannot tell)
     _addCapture = Signal(int, str, str)
     _deleteCapture = Signal(int)
@@ -112,6 +113,7 @@ class EditorPage(QWidget):
     _writeLevels = Signal(object)
     _stop = Signal()
     updateRequested = Signal()              # the user wants the Update pedal page
+    builderRequested = Signal()             # ... the Effect builder
 
     LOOKING = tr("Looking for the pedal…")
     UPDATING = tr("The pedal is being updated. Wait until this is finished.")
@@ -991,10 +993,14 @@ class EditorPage(QWidget):
         name = {None: tr("Output…"), PHONES: tr("Output: Phones…")}.get(status.get("output"), tr("Output: Jacks…"))
         if self.output_btn.text() != name:
             self.output_btn.setText(name)
+        if status.get("output") is not None:
+            self.phonesPlay.emit(status["output"] == PHONES)
 
     def _output_loaded(self, state, _number):
         if state is not None:
             self._show_output({"output": state["playing"]})
+            if state["set"] == state["playing"]:
+                self._master_loaded(round(state["values"][OUT_VOLUME]))
 
     def set_master(self, value: int):
         if self.connected_ok:
@@ -1769,7 +1775,10 @@ class EditorPage(QWidget):
         preset = self.position
         others = [b.effect for b in self.patch.blocks if b.id != block.id]
         dialog = AddEffectDialog(self.cat, self, tr("The new effect takes position {n}.", n=self.selected + 1), others, block.effect)
-        if dialog.exec() == QDialog.Accepted and dialog.choice:
+        done = dialog.exec()
+        if dialog.build:
+            self.builderRequested.emit()
+        elif done == QDialog.Accepted and dialog.choice:
             now = next((b for b in self.patch.blocks if b.id == block.id), None) if self.patch else None
             if self.position != preset or now is None or now.algorithm_id != block.algorithm_id:   # changed on the pedal meanwhile
                 self._say(tr("The preset changed on the pedal in the meantime. Nothing was changed here."), bad=True)
@@ -2058,7 +2067,10 @@ class EditorPage(QWidget):
         preset = self.position
         dialog = AddEffectDialog(self.cat, self, tr("It goes in position {n} of {count}.", n=position + 1, count=len(self.patch.blocks) + 1),
                                  [b.effect for b in self.patch.blocks])
-        if dialog.exec() == QDialog.Accepted and dialog.choice:
+        done = dialog.exec()
+        if dialog.build:
+            self.builderRequested.emit()
+        elif done == QDialog.Accepted and dialog.choice:
             if self.position != preset or self.patch is None:             # a footswitch, while the dialog was open
                 self._say(tr("The pedal switched to another preset. Nothing was added."), bad=True)
                 return

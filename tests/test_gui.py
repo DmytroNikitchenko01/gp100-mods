@@ -427,6 +427,7 @@ def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
     from gp100mods.app.main import FX_PAGE, MainWindow, SIDEBAR_NARROW, SIDEBAR_WIDTH
     w = MainWindow()
     try:
+        w.show_builder_in_menu(True)
         w.set_collapsed(False)
         w.show()
         w.set_collapsed(True)
@@ -450,3 +451,37 @@ def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
         QThreadPool.globalInstance().waitForDone(10000)        # the windows' background jobs
         w.settings.remove("sidebar/collapsed")
         w.settings.remove("window/geometry")
+
+
+def test_the_effect_builder_opens_from_the_window_that_adds_an_effect(qapp, monkeypatch):
+    from gp100mods.app import editor_page
+    from gp100mods.app.add_effect_dialog import AddEffectDialog
+    from gp100mods.app.main import EDITOR_PAGE, FX_PAGE, MainWindow
+    from gp100mods.app.widgets import app_settings
+    app_settings().remove("menu/effect_builder")
+    w = MainWindow()
+    try:
+        w.show_page(EDITOR_PAGE)
+        assert w.nav_buttons[FX_PAGE].isHidden()                       # few players need it
+        d = AddEffectDialog(w.editor_page.cat)
+        d.build_btn.click()
+        assert d.build and d.choice is None
+        monkeypatch.setattr(editor_page.AddEffectDialog, "exec", lambda self: (self._build_one(), 0)[1])
+        monkeypatch.setattr(w.editor_page, "_need_chain", lambda: True)
+        monkeypatch.setattr(w.editor_page, "patch", type("P", (), {"blocks": []})())
+        w.editor_page._add_menu(0)
+        page = w.stack.currentWidget()
+        assert w.stack.currentIndex() == FX_PAGE and w.nav_buttons[EDITOR_PAGE].isChecked() and not page.back_btn.isHidden()
+        page.back_btn.click()
+        assert w.stack.currentIndex() == EDITOR_PAGE
+        w.show_builder_in_menu(True)
+        assert not w.nav_buttons[FX_PAGE].isHidden() and page.back_btn.isHidden()
+        w.show_page(FX_PAGE)
+        assert w.nav_buttons[FX_PAGE].isChecked()
+        w.show_builder_in_menu(False)
+        assert w.nav_buttons[FX_PAGE].isHidden() and w.nav_buttons[EDITOR_PAGE].isChecked() and not page.back_btn.isHidden()
+    finally:
+        monkeypatch.undo()
+        app_settings().remove("menu/effect_builder")
+        w.close()
+        QThreadPool.globalInstance().waitForDone(10000)

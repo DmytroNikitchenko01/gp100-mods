@@ -39,6 +39,7 @@ STOCK_PAGE = 1
 UPDATE_PAGE, EDITOR_PAGE = 2, 3
 FRETBOARD_PAGE, THEORY_PAGE, PRACTICE_PAGE, TABS_PAGE, PROGRESS_PAGE, PEDAL_PAGE, SETTINGS_PAGE, FX_PAGE = range(4, 12)
 PAGE_COUNT = 12
+FX_IN_MENU = "menu/effect_builder"       # setting: few players need the builder; without it the way in is the window that adds an effect
 FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
@@ -131,11 +132,13 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.update_page)
         self.editor_page = EditorPage()
         self.editor_page.updateRequested.connect(lambda: self.show_page(UPDATE_PAGE))
+        self.editor_page.builderRequested.connect(lambda: self.show_page(FX_PAGE))
         self.stack.addWidget(self.editor_page)
         self.studio = Studio(self)
         self.studio.ear = DryGuitar(self.studio)
         self.volumes = VolumePanel(self.studio)
         self.volumes.masterMoved.connect(self.editor_page.set_master)
+        self.editor_page.phonesPlay.connect(self.volumes.show_phones)
         self.editor_page.masterChanged.connect(self.volumes.show_master)
         self.editor_page.spectrum.set_studio(self.studio)
         self.editor_page.riff.set_studio(self.studio)
@@ -143,10 +146,9 @@ class MainWindow(QMainWindow):
         self.editor_page.beat.parts_of_valeton = lambda: self.valeton_parts
         self.volume_place.addWidget(self.volumes)
         self.last_minutes = LastMinutes(self.studio)
-        row = QHBoxLayout()
-        row.setContentsMargins(12, 4, 6, 0)                 # like the panel above it
-        row.addWidget(LastMinutesButton(self.last_minutes, lambda: self.editor_page.spectrum.preset))
-        self.volume_place.addLayout(row)
+        remember = LastMinutesButton(self.last_minutes, lambda: self.editor_page.spectrum.preset)
+        self.volumes.add_button(remember)
+        self.icons += [(self.volumes.here, "sound"), (remember, "record")]
         self.made = {}                                      # page number -> page, for the pages that are built when they are first shown
         for _ in range(FRETBOARD_PAGE, PAGE_COUNT):
             self.stack.addWidget(QWidget())
@@ -218,7 +220,7 @@ class MainWindow(QMainWindow):
 
         heading(tr("PLAY"))
         add(EDITOR_PAGE, tr("Effects"), "edit")
-        add(FX_PAGE, tr("Effect builder"), "fx")
+        add(FX_PAGE, tr("Effect builder"), "fx").setVisible(self.settings.value(FX_IN_MENU, False, type=bool))
         add(TABS_PAGE, tr("Tabs"), "tabs")
         heading(tr("LEARN"))
         add(PRACTICE_PAGE, tr("Practice"), "practice")
@@ -315,7 +317,10 @@ class MainWindow(QMainWindow):
             from .fx_page import FxPage
 
             def Page(_studio):
-                return FxPage(self.editor_page)
+                page = FxPage(self.editor_page)
+                page.leave.connect(lambda: self.show_page(EDITOR_PAGE))
+                page.set_in_menu(not self.nav_buttons[FX_PAGE].isHidden())
+                return page
         else:
             from .app_settings_page import AppSettingsPage as Page
         w = self.made[page] = Page(self.studio)
@@ -392,8 +397,17 @@ class MainWindow(QMainWindow):
             self.firmware_btn.setChecked(True)
             self.settings.setValue("firmware_page", i)
         self.banner.setVisible(self.valeton_parts is None and i in BUILD_PAGES)
-        self.nav_buttons[i].setChecked(True)
+        apart = i == FX_PAGE and self.nav_buttons[i].isHidden()
+        self.nav_buttons[EDITOR_PAGE if apart else i].setChecked(True)       # the builder belongs to the effects then
         self.settings.setValue("page", i)
+
+    def show_builder_in_menu(self, on: bool):
+        self.settings.setValue(FX_IN_MENU, on)
+        self.nav_buttons[FX_PAGE].setVisible(on)
+        if FX_PAGE in self.made:
+            self.made[FX_PAGE].set_in_menu(on)
+        if self.stack.currentIndex() == FX_PAGE:
+            self.nav_buttons[FX_PAGE if on else EDITOR_PAGE].setChecked(True)
 
     # ---- the user's own official Valeton firmware
     def _refresh_valeton(self):

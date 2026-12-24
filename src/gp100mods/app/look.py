@@ -185,7 +185,7 @@ class Step(QWidget):
 
 def nav_icon(kind: str) -> QIcon:
     icon = QIcon()
-    for state, color in ((QIcon.Off, C["muted"]), (QIcon.On, C["accent"])):
+    for state, color in ((QIcon.Off, C["text"] if kind in ("sound", "record") else C["muted"]), (QIcon.On, C["accent"])):      # those are buttons, not places
         pm = QPixmap(40, 40)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
@@ -216,6 +216,18 @@ def nav_icon(kind: str) -> QIcon:
             for k in range(8):
                 a = k * math.pi / 4
                 p.drawLine(QPointF(10 + 5 * math.cos(a), 10 + 5 * math.sin(a)), QPointF(10 + 7.5 * math.cos(a), 10 + 7.5 * math.sin(a)))
+        elif kind == "sound":                                # a loudspeaker: with waves when on, crossed out when off
+            p.drawPolygon([QPointF(2.5, 8), QPointF(5.5, 8), QPointF(9.5, 4.5), QPointF(9.5, 15.5), QPointF(5.5, 12), QPointF(2.5, 12)])
+            if state == QIcon.On:
+                p.drawArc(QRectF(8, 7, 6, 6), -55 * 16, 110 * 16)
+                p.drawArc(QRectF(6, 4, 12, 12), -55 * 16, 110 * 16)
+            else:
+                p.drawLine(QPointF(12.5, 8), QPointF(16.5, 12))
+                p.drawLine(QPointF(16.5, 8), QPointF(12.5, 12))
+        elif kind == "record":
+            p.drawEllipse(QPointF(10, 10), 7, 7)
+            p.setBrush(QColor(color))
+            p.drawEllipse(QPointF(10, 10), 3, 3)
         elif kind == "tabs":                                 # strings with fret numbers on them
             for y in (4, 8, 12, 16):
                 p.drawLine(QPointF(2, y), QPointF(18, y))

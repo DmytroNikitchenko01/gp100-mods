@@ -41,6 +41,7 @@ class AddEffectDialog(QDialog):
         self.settings = app_settings()
         self.favorites = {tuple(map(int, k.split(":"))) for k in self._saved("favorites", "").split() if k.count(":") == 1}
         self.choice = None                       # (family, algorithm index)
+        self.build = False                       # closed to go to the Effect builder
         self.group_before_search = None
         title = tr("Change effect") if current else tr("Add effect")
         self.setWindowTitle(title)
@@ -48,7 +49,16 @@ class AddEffectDialog(QDialog):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 18, 20, 18)
         outer.setSpacing(12)
-        outer.addWidget(label(title, role="h2"))
+        self.build_btn = QPushButton(tr("Make your own effect…"))
+        self.build_btn.setProperty("link", True)
+        self.build_btn.setCursor(Qt.PointingHandCursor)
+        self.build_btn.setAutoDefault(False)
+        self.build_btn.setToolTip(tr("Opens the Effect builder: effects wired from blocks, for those who like to tinker"))
+        self.build_btn.clicked.connect(self._build_one)
+        top = QHBoxLayout()
+        top.addWidget(label(title, role="h2"), 1)
+        top.addWidget(self.build_btn)
+        outer.addLayout(top)
         free = tr("{percent} % of the pedal's power is free.", percent=max(0, catalog.percent(self.free)))
         outer.addWidget(label(f"{position_text} {free}".strip(), role="small"))
 
@@ -225,7 +235,7 @@ class AddEffectDialog(QDialog):
         if self._group() == FAVORITES and not self.favorites:
             return tr("No favorites yet. Choose an effect and press ☆ Favorite.")
         if self._group() == self.cat.USER_FX and not self.cat.user_fx_effects():
-            return tr("No user effects on the pedal yet. Make one in the Effect builder and send it.")
+            return tr("No effects of your own on the pedal yet. “Make your own effect…” opens the Effect builder.")
         return tr("Nothing here fits into the power the pedal has left.")
 
     # ---------------------------------------------------------------- the chosen effect
@@ -272,6 +282,10 @@ class AddEffectDialog(QDialog):
             self.effects.setFocus()
             return True
         return super().eventFilter(watched, event)
+
+    def _build_one(self):
+        self.build = True
+        self.reject()
 
     def _accept(self):
         e = self._chosen()

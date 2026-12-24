@@ -315,6 +315,8 @@ class KnobRow(QFrame):
 
 
 class FxPage(QWidget):
+    leave = Signal()                                  # back to the effects
+
     def __init__(self, editor_page=None, library_dir=None):
         super().__init__()
         self.editor = editor_page
@@ -375,12 +377,22 @@ class FxPage(QWidget):
         self.load_graph(self._starter())
 
     # ------------------------------------------------------------ building the page
+    def set_in_menu(self, on: bool):
+        """With an entry of its own in the menu the page needs no way back."""
+        self.back_btn.setVisible(not on)
+
     def _build(self):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(8)
         head = QHBoxLayout()
         head.setSpacing(8)
+        self.back_btn = QPushButton("←")
+        self.back_btn.setToolTip(tr("Back to the effects"))
+        self.back_btn.setAccessibleName(tr("Back to the effects"))
+        self.back_btn.setStyleSheet("QPushButton { padding-left: 10px; padding-right: 10px; }")
+        self.back_btn.clicked.connect(self.leave)
+        head.addWidget(self.back_btn)
         title = self.title = label(tr("Effect builder"), role="h1", wrap=False)
         title.setContentsMargins(0, 0, 10, 0)
         head.addWidget(title)
