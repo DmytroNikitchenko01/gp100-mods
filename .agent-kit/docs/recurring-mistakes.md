@@ -652,15 +652,14 @@ opened by the human, or in the browser after you checked the page's `meta[name="
 
 **Evidence:** `git remote -v`: upstream's push URL is disabled on purpose.
 
-### 5.4 Kit files in a PR to the author
+### 5.4 A merge with the author's `main` takes our own fixes back
 
-**Looks like:** `git diff --stat upstream/main...` on a branch meant for the author lists `AGENTS.md`, `CLAUDE.md` or
-`.agent-kit/`.
+**Looks like:** no conflict and nothing red, but a mask of 32 slots is `uint8_t` again, a list ends at 99 presets, a faster `memmove` is gone.
 
-**Rule:** Branch from `upstream/main` for a PR to the author and cherry-pick only the commits it needs. The kit is part of
-the fork's `main`, so every branch made from there carries it.
+**Rule:** He takes our PRs and changes them, and git then keeps his newer line. After a merge read `git diff <our last tag> HEAD` for every file
+that existed before (`--diff-filter=MD`), the removed lines first, and bring back by hand what was ours for a reason. Run emubench against our last tag.
 
-**Evidence:** the kit moved from its own branch `agent-kit` into `main` on 2026-12-22.
+**Evidence:** merge of his 0.6.0 (2026-12-24): eleven places, among them `s_gateLeaving`, the looper's preset knob, `octb.c`, the pool of 14 MB.
 
 ### 5.5 A new kit file never reaches a commit
 

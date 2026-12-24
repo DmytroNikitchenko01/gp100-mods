@@ -392,7 +392,7 @@ emubench's output); say what was not checked (listening, a feature without a tes
 
 **Evidence:** PR #8 (draft), numbers from `$GP100_DEPS/hw/bench/main-vs-pr.md`.
 
-### 4.3 Many PRs to the author at once: one worktree each, then all of them merged
+### 4.3 Many PRs at once: one worktree each, then all of them merged (since 2026-12-24 we merge the two `main`s instead)
 
 Whole effect families can be taken from our `main` while he has not touched their directory; shared files (`effect_processor.c`,
 `effect_parameter_rules.c`, `core.cmake`, `patch_chain.c`) only hunk by hunk, or his code gets lost. Then merge all branches into a throwaway
