@@ -71,7 +71,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (65 with USB audio in Auto mode) may be charged
   (`storage/patch_chain.c`, `cpu_cost()`). Charges are a static table, not a measurement; the Editor's "uses X %" is the
   charge over 76.
-* Memory, free in 0.17.0: flash for code **36 of 719 KB**, ITCM (hot code, `.ram_function`) 26 of 128, DTCM (engine data, first cabinet, stack) **9 of
+* Memory, free in 0.18.0: flash for code **293 of 719 KB** (compressed, `tools/pack_code.py`), ITCM (hot code, `.ram_function`) 26 of 128, DTCM (engine data, first cabinet, stack) **7 of
   128**, cached OCRAM (NAM) 77 of 192, OCRAM for DMA 59 of 64, SDRAM **0.6 of 32 MB** (looper 15.3, effect state 14: a bump allocator from
   `__effect_state_start__`). What fills each, by release, and the map of the flash chip: [`docs/memory.md`](docs/memory.md). Look there before you add
   a table, a buffer or an effect. The D-cache makes SDRAM-heavy effects (delays, reverbs) vary from run to run.

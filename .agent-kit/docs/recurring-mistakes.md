@@ -249,15 +249,13 @@ of late blocks -> 0, peak 97.1 -> 83.9 %.
 If `audio_blocks` grows too slowly as well (3,640 instead of 4,146 in 6 s), the audio was silenced for flash writes: a settings
 change that is stored at every step. Mark it with `gp100_settings_writer_mark_dirty_at_rest`. 0.9.0, a knob turned: 33 -> 0 late.
 
-### 2.11 "application load image overlaps factory audio"
+### 2.11 "the application image overlaps the factory audio"
 
-**Looks like:** the linker error `application load image overlaps factory audio`.
-
-**Rule:** The image has outgrown its flash slot (it must end at 0x60133ddc). Look at compiler flags before you cut code:
-`-Os` for files that only dispatch or draw costs no speed. Check with emubench and the map file.
-
-**Evidence:** `effect_processor.c` 67 -> 19 KB with 130 of 130 outputs identical and +0.03 % instructions (088d1bc, branch
-code-size); screens and other non-audio code another 42 KB (3aa55af).
+* **Looks like:** the firmware links, then `tools/pack_code.py` stops with `the application image overlaps the factory audio` (before 0.18.0 the
+  linker: `application load image overlaps factory audio`).
+* **Rule:** the code outgrew the flash. The code for SDRAM and ITCM is compressed there since 0.18.0, so look first at what runs from the flash and
+  is not (`.text`, 50 KB). Room for a new effect: 54 % of its size in the flash, all of it in the SDRAM. `memreport.py` says what is left.
+* **Evidence:** 0.17.0 merged with the Effect builder had 1.1 KB left; compressed 293 KB (`docs/memory.md`).
 
 ### 2.12 A larger array in a patch or preset struct overflows the stack, and nothing says so
 
