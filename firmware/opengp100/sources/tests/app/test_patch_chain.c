@@ -836,7 +836,7 @@ static void test_menu_navigation(void)
     assert(runtime->ui.unsaved_warning && runtime->ui.logical_preset == 0u);
     runtime->clock_ms = 3000u;
     turn(&fixture, GP100_ENCODER_PARA, false, 1u);
-    assert(!runtime->ui.unsaved_warning && runtime->ui.logical_preset == GP100_PRESETS_PER_BANK - 1u);
+    assert(!runtime->ui.unsaved_warning && runtime->ui.logical_preset == GP100_USER_PRESETS - 1u);
     turn(&fixture, GP100_ENCODER_PARA, true, 1u);
     assert(runtime->ui.logical_preset == 0u);
 
@@ -973,12 +973,12 @@ static void test_limits(void)
            GP100_PATCH_OK);
 
     empty_patch(&preset);
-    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
-    assert(gp100_patch_insert(&preset, 1u, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
-    for (size_t i = 2u; i < 8u; ++i) {
+    const size_t delays = GP100_PATCH_DSP_BYTES / gp100_patch_state_bytes(GP100_EFFECT_DELAY, 11u);
+    assert(delays >= 9u);
+    for (size_t i = 0; i < delays; ++i) {
         assert(gp100_patch_insert(&preset, i, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
     }
-    assert(gp100_patch_insert(&preset, 8u, GP100_EFFECT_DELAY, 11u) ==
+    assert(gp100_patch_insert(&preset, 2u, GP100_EFFECT_DELAY, 11u) ==
            GP100_PATCH_MEMORY_LIMIT);
 
     empty_patch(&preset);
