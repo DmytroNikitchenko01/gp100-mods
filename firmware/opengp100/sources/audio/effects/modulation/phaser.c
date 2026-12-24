@@ -68,7 +68,7 @@ static float process_path(gp100_phaser_t *phaser,
 }
 
 static void process_sample(gp100_phaser_t *phaser,
-                           float input,
+                           const float input[2],
                            float *left,
                            float *right)
 {
@@ -79,8 +79,8 @@ static void process_sample(gp100_phaser_t *phaser,
     };
 
     phaser->lfo_phase += gp100_lfo_increment(phaser->current_rate_step);
-    *left = process_path(phaser, 0u, input, sweep[0]);
-    *right = process_path(phaser, 1u, input, sweep[1]);
+    *left = process_path(phaser, 0u, input[0], sweep[0]);
+    *right = process_path(phaser, 1u, input[1], sweep[1]);
 }
 
 bool gp100_phaser_reset(gp100_phaser_t *phaser,
@@ -136,7 +136,7 @@ bool gp100_phaser_process(gp100_phaser_t *phaser,
             continue;
         }
         phaser->current_rate_step += rate_delta;
-        process_sample(phaser, interleaved_stereo[frame * 2u],
+        process_sample(phaser, &interleaved_stereo[frame * 2u],
                        &left, &right);
         interleaved_stereo[frame * 2u] = left;
         interleaved_stereo[frame * 2u + 1u] = right;

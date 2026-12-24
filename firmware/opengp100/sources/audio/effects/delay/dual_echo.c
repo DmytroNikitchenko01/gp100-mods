@@ -62,7 +62,7 @@ static float mix_sample(float dry, float wet, float mix,
     return wet + dry * 2.0f * (1.0f - mix);
 }
 
-bool gp100_dual_echo_reset(gp100_dual_echo_t *echo,
+__attribute__((cold)) bool gp100_dual_echo_reset(gp100_dual_echo_t *echo,
                                 uint8_t mix_a,
                                 uint8_t feedback_a,
                                 float time_a,
@@ -152,10 +152,10 @@ bool gp100_dual_echo_process(gp100_dual_echo_t *echo,
         feedback_delta[channel] =
             (echo->target_feedback[channel] -
              echo->current_feedback[channel]) * DUAL_ECHO_CONTROL_GLIDE;
-        time_delta[channel] =
-            (echo->target_delay_samples[channel] -
-             echo->current_delay_samples[channel]) /
-            DUAL_ECHO_TIME_GLIDE_DIVISOR;
+        time_delta[channel] = gp100_delay_glide(
+            &echo->current_delay_samples[channel],
+            echo->target_delay_samples[channel],
+            1.0f / DUAL_ECHO_TIME_GLIDE_DIVISOR, frames);
     }
 
     if (frames != 0u && !enabled && !trail && echo->rings_active) {

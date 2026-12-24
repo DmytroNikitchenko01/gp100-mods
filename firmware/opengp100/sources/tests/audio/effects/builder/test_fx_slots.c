@@ -93,7 +93,8 @@ static void test_small_range_knob(void)
     assert(gp100_fx_slot_info(0u)->state == GP100_FX_SLOT_OK);
     assert(gp100_effect_parameter_rule(GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX, 1u, stored, &rule));
     assert(rule.maximum == 0.9f && rule.step == 0.01f);
-    assert(gp100_edit_parameter_delta(&rule, 1u) == 0.01f);
+    assert(fabsf(gp100_edit_turn_parameter(&rule, 0.45f, true) - 0.46f) < 1e-6f);
+    assert(fabsf(gp100_edit_turn_parameter(&rule, 0.45f, false) - 0.44f) < 1e-6f);
     assert(gp100_fx_slot_format_value(0u, 1u, 0.45f, text, sizeof(text)) > 0 && strncmp(text, "0.45", 4u) == 0);
 }
 
@@ -186,6 +187,7 @@ int main(void)
     slot.algorithm_index = (GP100_MODULATION_USER_FX + 3u);
     memset(flash[3], 0xff, GP100_FX_SLOT_BYTES);
     gp100_fx_slots_changed();
+    assert(gp100_effect_processor_prepare_slot(&processor, GP100_EFFECT_MODULATION, &slot));   /* the main loop does this */
     memcpy(out, in, sizeof(in));
     assert(gp100_effect_processor_process(&processor, GP100_EFFECT_MODULATION, &slot, out, 256u) == GP100_EFFECT_PROCESSOR_PROCESSED);
     assert(memcmp(in, out, sizeof(in)) == 0);

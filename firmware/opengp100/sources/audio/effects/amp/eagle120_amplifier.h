@@ -5,7 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "audio/effects/amp/precise_tone.h"
+#include "audio/effects/amp/fine_clip_stage.h"
 
 typedef struct gp100_eagle120_filter
 {
@@ -16,11 +17,10 @@ typedef struct gp100_eagle120_amplifier
 {
     gp100_eagle120_filter_t input_filter;
     gp100_eagle120_filter_t anti_alias_filter;
-    gp100_eagle120_filter_t tone_filter;
+    gp100_precise_tone_state_t tone_filter;
     gp100_eagle120_filter_t gain_filter;
     gp100_eagle120_filter_t presence_filter;
-    gp100_fir40_ring_t fir_history;
-    float previous_nonlinear_input;
+    gp100_fine_clip_stage_t clip_stage;
     float gain, gain_target;
     float presence, presence_target;
     float master, master_target;

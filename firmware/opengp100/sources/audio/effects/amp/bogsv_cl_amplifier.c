@@ -11,13 +11,6 @@ typedef struct bogsv_coefficients
     size_t order;
 } bogsv_coefficients_t;
 
-static const float reconstruction_fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
-
 static float curve(uint8_t value, float exponent)
 {
     float index = floorf((float)value * 2.55f) - 2.f;
@@ -94,40 +87,18 @@ static bogsv_coefficients_t presence_coefficients(float presence)
         2u};
 }
 
-static float nonlinear_stage(gp100_bogsv_cl_amplifier_t *amplifier,
-                             float input, float envelope)
+/* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
+static float stage_drive(float envelope)
 {
-    float drive = envelope + 1.f;
-    float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .1f);
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float point[4], output = 0.f;
-    const float *h =
-        &amplifier->fir_history.data[amplifier->fir_history.position];
-    size_t i;
-    point[0] = amplifier->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + step * 2.f;
-    point[3] = point[0] + step * 3.f;
-    /* The sum runs before this sample's values are stored: it reads the
-     * previous newest four twice and not the oldest four, as the shifted
-     * history did. */
-    for (i = 0u; i < 4u; ++i)
-        output += reconstruction_fir[i] * h[i];
-    for (; i < 40u; ++i)
-        output += reconstruction_fir[i] * h[i - 4u];
-    for (i = 0u; i < 4u; ++i)
-    {
-        float p = point[i];
-        point[i] =
-            copysignf(.05f * (1.f - expf(-drive * fabsf(p))), p) *
-            normalization;
-    }
-    gp100_fir40_push_four(&amplifier->fir_history, point);
-    amplifier->previous_nonlinear_input = input;
-    return output;
+    return envelope + 1.f;
 }
 
-bool gp100_bogsv_cl_amplifier_reset(
+static float stage_level(float drive)
+{
+    return fmaxf(1.f / (drive * 3.f + 1.f), .1f);
+}
+
+__attribute__((cold)) bool gp100_bogsv_cl_amplifier_reset(
     gp100_bogsv_cl_amplifier_t *amplifier, uint8_t gain, uint8_t presence,
     uint8_t master, uint8_t bass, uint8_t treble, bool bright)
 {
@@ -212,7 +183,15 @@ bool gp100_bogsv_cl_amplifier_process(
             signal = filter(&amplifier->voicing_filter[i], voice[i], signal);
         signal *= amplifier->master;
         level = filter(&amplifier->envelope_filter, envelope, fabsf(signal));
-        signal = nonlinear_stage(amplifier, signal, level);
+        audio[n * 2u] = signal;
+        audio[n * 2u + 1u] = stage_drive(level);
+    }
+    if (!enabled)
+        return true;
+    gp100_clean_stage_block(&amplifier->power_stage, audio, frames);
+    for (n = 0u; n < frames; ++n)
+    {
+        float signal = audio[n * 2u] * .05f * stage_level(audio[n * 2u + 1u]);
         signal = filter(&amplifier->presence_filter, presence_c, signal) *
                  59.76f;
         audio[n * 2u] = signal;

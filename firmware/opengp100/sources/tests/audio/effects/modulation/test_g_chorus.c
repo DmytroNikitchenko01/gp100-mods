@@ -8,6 +8,21 @@ static int close_enough(float left, float right, float tolerance)
     return fabsf(left - right) <= tolerance;
 }
 
+/* What is left when a 441 Hz sine is taken out: nothing of a clean tone, much of a step. */
+static float torn(const float *stereo, float history[2])
+{
+    const float twice_cosine = 1.9960535f;
+    float worst = 0.0f;
+    size_t frame;
+
+    for (frame = 0u; frame < 64u; ++frame) {
+        worst = fmaxf(worst, fabsf(stereo[frame * 2u] - twice_cosine * history[0] + history[1]));
+        history[1] = history[0];
+        history[0] = stereo[frame * 2u];
+    }
+    return worst;
+}
+
 int main(void)
 {
     gp100_g_chorus_t chorus;
@@ -82,6 +97,35 @@ int main(void)
             off[0] != 0.25f || off[1] != -0.5f) {
             fprintf(stderr, "G-Chorus: a knob moved while off is not in place\n");
             return 91;
+        }
+    }
+    /* Turning Depth does not tear the sound at the start of every block. */
+    {
+        float block[128];
+        float history[2] = {0.0f, 0.0f};
+        float worst = 0.0f;
+        size_t number;
+
+        if (!gp100_g_chorus_reset(&chorus, 0u, 0.1f, 50u, false)) {
+            return 80;
+        }
+        for (number = 0u; number < 400u; ++number) {
+            for (frame = 0u; frame < 64u; ++frame) {
+                block[frame * 2u] = block[frame * 2u + 1u] =
+                    0.3f * sinf(6.2831853f * 441.0f * (float)((number * 64u + frame) % 100u) / 44100.0f);
+            }
+            if (!gp100_g_chorus_process(&chorus, number < 200u ? 0u : 99u, 0.1f, 50u, false, 500u, block, 64u, true)) {
+                return 81;
+            }
+            if (number > 200u) {
+                worst = fmaxf(worst, torn(block, history));
+            } else {
+                (void)torn(block, history);
+            }
+        }
+        if (worst > 0.00004f) {
+            fprintf(stderr, "Depth: steps of %g\n", (double)worst);
+            return 82;
         }
     }
     return 0;

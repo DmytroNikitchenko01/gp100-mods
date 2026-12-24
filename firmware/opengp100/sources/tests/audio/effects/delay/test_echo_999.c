@@ -17,14 +17,15 @@ int main(void)
                                      false, true, 500u, audio, 1u, true) ||
         echo_state.current_delay_samples != 882.0f ||
         !(echo_state.current_mix > 0.09f) ||
-        !(echo_state.current_feedback > 0.4f) || audio[0] != audio[1]) {
+        !(echo_state.current_feedback > 0.4f) ||
+        audio[0] * audio[1] >= 0.0f) { /* the dry signal is stereo */
         fprintf(stderr, "999 Echo control/routing test failed\n");
         return 1;
     }
     gp100_echo_999_reset(&echo_state, 80u, 20.0f, 50u, false, true);
     for (frame = 0u; frame < 2200u; ++frame) {
         audio[0] = frame == 0u ? 0.25f : 0.0f;
-        audio[1] = frame == 0u ? -0.125f : 0.0f;
+        audio[1] = audio[0];
         if (!gp100_echo_999_process(&echo_state, 80u, 20.0f, 50u,
                                          false, true, 500u,
                                          audio, 1u, true) ||

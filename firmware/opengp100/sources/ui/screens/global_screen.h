@@ -167,13 +167,12 @@ bool gp100_global_adjust_panel_setting(
     size_t control,
     bool increase);
 
-/* Apply one accelerated Quick-knob step to one of the five Global-EQ pages. */
+/* Apply one Quick-knob step to one of the five Global-EQ pages. */
 bool gp100_global_adjust_equalizer(
     gp100_settings_record_t *settings,
     size_t page_index,
     size_t control,
-    bool increase,
-    uint8_t acceleration);
+    bool increase);
 
 /* Apply top-level GLOBAL navigation and settings edits from one packed event. */
 gp100_global_event_result_t gp100_global_controller_handle_event(

@@ -6,7 +6,7 @@
 /*
  * A rotating speaker, checked against reference output (see the notes).
  *
- * L+R goes through a small crossover: the top part feeds the horn line, the bottom part the drum line.
+ * (L+R)/2 goes through a small crossover: the top part feeds the horn line, the bottom part the drum line.
  * Each rotor is read by two microphones (A, B = A + Spread) through two paths each (direct and reflection):
  * the delay (Doppler), the level (Distance) and, for the horn, a resonant low-pass follow one rotor angle
  * from a skewed 128-step sine. The rotor speed glides to the Slow or Fast speed (Accel); a Slow speed of 0
@@ -104,7 +104,7 @@ static void apply(gp100_rotary_t *r, const gp100_rotary_params_t *p, bool all)
     *a = *p;
 }
 
-void gp100_rotary_reset(gp100_rotary_t *r, const gp100_rotary_params_t *p)
+__attribute__((cold)) void gp100_rotary_reset(gp100_rotary_t *r, const gp100_rotary_params_t *p)
 {
     memset(r, 0, sizeof(*r));
     r->pan = 0.5f;
@@ -240,7 +240,8 @@ static void process_run(gp100_rotary_t *r, float *restrict audio, size_t frames)
     for (size_t f = 0u; f < frames; ++f) {
         const float in_l = audio[2u * f];
         const float in_r = audio[2u * f + 1u];
-        const float in = in_l + in_r;
+        /* Half the sum: with both inputs added a guitar came out 5 dB louder than it went in. */
+        const float in = (in_l + in_r) * 0.5f;
         float horn[4], drum[4];
         uint32_t newest;
 

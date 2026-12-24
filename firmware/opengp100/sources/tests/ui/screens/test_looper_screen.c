@@ -86,7 +86,7 @@ int main(void)
         !gp100_looper_screen_adjust(
             &engine, &settings, &preset_index,
             GP100_LOOPER_SCREEN_PRESET, false, 7u) ||
-        preset_index != 98u ||
+        preset_index != 197u ||
         !gp100_looper_screen_adjust(
             &engine, &settings, &preset_index,
             GP100_LOOPER_SCREEN_PRESET, true, 7u) ||

@@ -3,282 +3,273 @@
 #include <math.h>
 #include <string.h>
 
-typedef gp100_penesas_filter_coefficients_t penesas_coefficients_t;
-typedef gp100_penesas_fourth_order_coefficients_t
-    penesas_fourth_order_coefficients_t;
+/* The drive after the Klon Centaur's circuit (public schematic, ideal op-amps). Three signals meet in its summing stage:
+ * the clipped one, a clean one whose level falls as Gain rises (the second half of the Gain pot), and clean lows below
+ * 500 Hz at every Gain. The factory switched instead: only the clean path below Gain 16, 20 dB too quiet, only the
+ * clipper from 50 up. tests/audio/effects/drive/test_penesas.c compares the response with the circuit's. */
 
-static const penesas_coefficients_t input_coefficients[5] = {
-    {-3.47923803f, 7.17544365f, -3.64915538f,
-     -1.48359048f, 0.539509714f},
-    {0.242538407f, -0.271863103f, 0.0301686991f,
-     -1.7108649f, 0.729342282f},
-    {0.000231900005f, 0.00000580000005f, 0.00000540000019f,
-     -0.287641495f, 0.0843985006f},
-    {-0.284092903f, 0.0f, 0.284092903f,
-     -1.93137705f, 0.931409776f},
-    {0.367800117f, 0.419172496f, 0.0943225399f,
-     0.419172496f, -0.537877381f}
-};
+#define SAMPLE_RATE 44100.0
+#define PENESAS_MAX_NODES 6u
 
-static const penesas_coefficients_t output_coefficients[11] = {
-    {1.0f, 0.0f, 0.0f, -1.29742396f, 0.307727486f},
-    {0.223937899f, -0.262134105f, 0.0881839991f,
-     -1.64531505f, 0.69432199f},
-    {0.354673594f, -0.704920471f, 0.350293398f,
-     -1.98608661f, 0.986132085f},
-    {1.52244437f, -2.04002881f, 0.521518886f,
-     -1.03873324f, 0.223444894f},
-    {1.18197155f, -2.04002881f, 0.904951274f,
-     0.323902011f, 0.132221296f},
-    {2.04002881f, 0.186564296f, 0.0160195008f,
-     0.00404080003f, 0.000311300013f},
-    {2.04002881f, -0.187154606f, 0.498952687f,
-     1.06052256f, 0.403089613f},
-    {2.04002881f, 1.67229986f, 0.745224416f,
-     0.847471416f, 0.257180095f},
-    {1.20418739f, 0.878133476f, 0.248709604f,
-     1.66720557f, 0.711475015f},
-    {0.564198613f, 0.754133224f, 0.224507198f,
-     1.65458202f, 0.694450617f},
-    {1.21282864f, 2.04002881f, 0.877908289f, 0.0f, 0.0f}
-};
+typedef struct penesas_part {
+    int8_t from, to; /* -1: ground; 0..5: a node; INPUT_A, INPUT_B: a driven node */
+    float value;     /* ohms, or farads for a capacitor */
+} penesas_part_t;
 
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f,
-    0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
-    -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f,
-    0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
-    0.1678f, 0.1504f, 0.1193f, 0.0807f, 0.0421f,
-    0.0097f, -0.0123f, -0.0227f, -0.0233f, -0.0175f,
-    -0.0092f, -0.0016f, 0.0034f, 0.0053f, 0.0048f,
-    0.0032f, 0.0015f, 0.0001f, -0.0007f, -0.0011f
-};
+enum { GROUND = -1, INPUT_A = 10, INPUT_B = 11 };
+
+typedef struct penesas_circuit {
+    const penesas_part_t *resistors;
+    const penesas_part_t *capacitors;
+    unsigned resistor_count, capacitor_count, node_count;
+} penesas_circuit_t;
+
+static void add_conductance(double matrix[PENESAS_MAX_NODES][PENESAS_MAX_NODES],
+                            double inputs[PENESAS_MAX_NODES][2],
+                            const penesas_part_t *part, double g)
+{
+    const int ends[2] = {part->from, part->to};
+    unsigned i;
+    for (i = 0u; i < 2u; ++i) {
+        const int here = ends[i], there = ends[1u - i];
+        if (here < 0 || here >= INPUT_A) continue;
+        matrix[here][here] += g;
+        if (there >= INPUT_A) inputs[here][there - INPUT_A] += g;
+        else if (there >= 0) matrix[here][there] -= g;
+    }
+}
+
+/* Gauss-Jordan without pivoting: a nodal conductance matrix is diagonally dominant. */
+static void invert(double a[PENESAS_MAX_NODES][PENESAS_MAX_NODES], unsigned n)
+{
+    unsigned i, j, k;
+    for (k = 0u; k < n; ++k) {
+        const double pivot = 1.0 / a[k][k];
+        a[k][k] = 1.0;
+        for (j = 0u; j < n; ++j) a[k][j] *= pivot;
+        for (i = 0u; i < n; ++i) {
+            const double factor = a[i][k];
+            if (i == k) continue;
+            a[i][k] = 0.0;
+            for (j = 0u; j < n; ++j) a[i][j] -= factor * a[k][j];
+        }
+    }
+}
+
+/* Trapezoidal rule. A capacitor is a conductance g = 2 C fs and a source s; its state is s' = 2 g v - s, scaled by 1/g here
+ * (so a state is a voltage). outputs[k][n] weighs node n in output k. */
+static __attribute__((noinline)) void prepare_network(gp100_penesas_network_t *network, const penesas_circuit_t *circuit,
+                            const double outputs[2][PENESAS_MAX_NODES])
+{
+    double matrix[PENESAS_MAX_NODES][PENESAS_MAX_NODES] = {{0.0}};
+    double inputs[PENESAS_MAX_NODES][2] = {{0.0}};
+    double from_state[PENESAS_MAX_NODES][GP100_PENESAS_MAX_CAPS];
+    double from_input[PENESAS_MAX_NODES][2];
+    const unsigned nodes = circuit->node_count, caps = circuit->capacitor_count;
+    unsigned i, j, k;
+
+    for (i = 0u; i < circuit->resistor_count; ++i)
+        add_conductance(matrix, inputs, &circuit->resistors[i], 1.0 / (double)circuit->resistors[i].value);
+    for (i = 0u; i < caps; ++i)
+        add_conductance(matrix, inputs, &circuit->capacitors[i],
+                        2.0 * SAMPLE_RATE * (double)circuit->capacitors[i].value);
+    invert(matrix, nodes);
+    for (i = 0u; i < nodes; ++i) {
+        for (k = 0u; k < caps; ++k) {
+            const penesas_part_t *cap = &circuit->capacitors[k];
+            const double g = 2.0 * SAMPLE_RATE * (double)cap->value;
+            from_state[i][k] = (cap->from >= 0 && cap->from < INPUT_A ? matrix[i][cap->from] * g : 0.0) -
+                               (cap->to >= 0 && cap->to < INPUT_A ? matrix[i][cap->to] * g : 0.0);
+        }
+        for (k = 0u; k < 2u; ++k) {
+            from_input[i][k] = 0.0;
+            for (j = 0u; j < nodes; ++j) from_input[i][k] += matrix[i][j] * inputs[j][k];
+        }
+    }
+    memset(network, 0, sizeof(*network));
+    for (i = 0u; i < caps; ++i) {
+        const int from = circuit->capacitors[i].from, to = circuit->capacitors[i].to;
+        for (k = 0u; k < caps; ++k) {
+            double voltage = 0.0;
+            if (from >= 0 && from < INPUT_A) voltage += from_state[from][k];
+            if (to >= 0 && to < INPUT_A) voltage -= from_state[to][k];
+            network->state_from_state[i][k] = (float)(2.0 * voltage - (i == k ? 1.0 : 0.0));
+        }
+        for (k = 0u; k < 2u; ++k) {
+            double voltage = 0.0;
+            if (from >= INPUT_A) voltage += from - INPUT_A == (int)k ? 1.0 : 0.0;
+            else if (from >= 0) voltage += from_input[from][k];
+            if (to >= INPUT_A) voltage -= to - INPUT_A == (int)k ? 1.0 : 0.0;
+            else if (to >= 0) voltage -= from_input[to][k];
+            network->state_from_input[i][k] = (float)(2.0 * voltage);
+        }
+    }
+    for (j = 0u; j < 2u; ++j) {
+        for (i = 0u; i < nodes; ++i) {
+            for (k = 0u; k < caps; ++k)
+                network->output_from_state[j][k] += (float)(outputs[j][i] * from_state[i][k]);
+            for (k = 0u; k < 2u; ++k)
+                network->output_from_input[j][k] += (float)(outputs[j][i] * from_input[i][k]);
+        }
+    }
+}
+
+static float pot(float resistance)
+{
+    return fmaxf(resistance, 1.0f);
+}
+
+/* Everything the Gain pot changes: both of its halves and the gain stage. */
+static __attribute__((noinline)) void update_gain(gp100_penesas_t *effect)
+{
+    const float up = pot(100000.0f * effect->gain);
+    const float down = pot(100000.0f * (1.0f - effect->gain));
+    /* C3 100n into R6 10k || C5 68n and the first half of the pot; R7 1.5k, C16 1u: the clean lows.
+     * Nodes: 0 after C3, 1 the gain stage's input, 2 on C16. */
+    const penesas_part_t input_resistors[] = {
+        {0, 1, 10000.0f}, {1, GROUND, up}, {0, 2, 1500.0f}, {2, GROUND, 15000.0f}};
+    static const penesas_part_t input_capacitors[] = {
+        {0, INPUT_A, 100.0e-9f}, {1, 0, 68.0e-9f}, {2, GROUND, 1.0e-6f}};
+    const penesas_circuit_t input_circuit = {input_resistors, input_capacitors, 4u, 3u, 3u};
+    static const double input_outputs[2][PENESAS_MAX_NODES] = {{0.0, 1.0}, {0.0, 0.0, 1.0}};
+    /* The clean path through the second half of the pot (R5, R8, C4, C6, R9) and the clipped one (C10, R16, C11, R15), into
+     * the summing stage's virtual ground. Nodes: 0 before the pot, 1 on C6, 2 the wiper, 3 after C10, 4 on C11, 5 on C12.
+     * INPUT_A is the guitar, INPUT_B the diodes. */
+    const penesas_part_t mix_resistors[] = {
+        {INPUT_A, 0, 5100.0f}, {0, GROUND, 1500.0f}, {1, GROUND, 1000.0f}, {0, 2, up}, {2, GROUND, down},
+        {4, 2, 22000.0f}, {GROUND, 2, 27000.0f}, {5, 2, 12000.0f}, {GROUND, 3, 47000.0f}};
+    static const penesas_part_t mix_capacitors[] = {
+        {0, INPUT_A, 68.0e-9f}, {0, 1, 390.0e-9f}, {3, INPUT_B, 1.0e-6f}, {3, 4, 2.2e-9f}, {5, GROUND, 27.0e-9f}};
+    const penesas_circuit_t mix_circuit = {mix_resistors, mix_capacitors, 9u, 5u, 6u};
+    /* The current into the virtual ground times 392k; what flows through C12 comes through its 12k. */
+    static const double mix_outputs[2][PENESAS_MAX_NODES] = {
+        {0.0, 0.0, 392.0 / 27.0 + 392.0 / 12.0, 392.0 / 47.0, 0.0, -392.0 / 12.0}};
+
+    prepare_network(&effect->input_network, &input_circuit, input_outputs);
+    prepare_network(&effect->mix_network, &mix_circuit, mix_outputs);
+    effect->stage_conductance = 1.0f / (2000.0f + down + 1.0f / (1.0f / 15000.0f + 88200.0f * 82.0e-9f));
+}
+
+/* Treble: C14 3.9n from the 10k pot into the inverting tone stage. */
+static void update_tone(gp100_penesas_t *effect)
+{
+    const float in = 1.0f / (1800.0f + 10000.0f * (1.0f - effect->tone));
+    const float back = 1.0f / (4700.0f + 10000.0f * effect->tone);
+    const float leak = 1.0e-5f * (in + back);
+    const float cap = 2.0f * (float)SAMPLE_RATE * 3.9e-9f;
+    const float scale = 1.0f / (leak + cap * (1.0e-5f + back));
+    effect->tone_b0 = (leak + cap * (1.0e-5f + in)) * scale;
+    effect->tone_b1 = (leak - cap * (1.0e-5f + in)) * scale;
+    effect->tone_a1 = (leak - cap * (1.0e-5f + back)) * scale;
+}
+
+/* Factory sqrt taper: two leading zeros, 251 active intervals. */
+static float control_curve(uint8_t raw)
+{
+    const unsigned index = (unsigned)((float)raw * 2.55f);
+    if (index <= 2u) return 0.0f;
+    if (index >= 253u) return 1.0f;
+    return sqrtf((float)(index - 2u) / 251.0f);
+}
+
+/* Gain follows the factory's taper from 50 up and a straight line below: the factory's crossfade to the clean path, which
+ * made the lower half gentler, is gone, and this way 30 and 40 keep the gain they had. */
+static float gain_curve(uint8_t raw)
+{
+    return raw < 50u ? (float)raw * (0.7057f / 50.0f) : control_curve(raw);
+}
+
+static float tone_curve(uint8_t raw)
+{
+    return control_curve(raw) * 0.99f + 0.01f;
+}
+
+/* One sample through a network: outputs from the old states, then the new states. */
+static inline float run_network(const gp100_penesas_network_t *network, float *state, unsigned caps,
+                                float a, float b, float *second)
+{
+    float next[GP100_PENESAS_MAX_CAPS];
+    float output = network->output_from_input[0][0] * a + network->output_from_input[0][1] * b;
+    unsigned i, k;
+    if (second != NULL) {
+        float other = network->output_from_input[1][0] * a + network->output_from_input[1][1] * b;
+        for (k = 0u; k < caps; ++k) other += network->output_from_state[1][k] * state[k];
+        *second = other;
+    }
+    #pragma GCC unroll 5
+    for (k = 0u; k < caps; ++k) output += network->output_from_state[0][k] * state[k];
+    #pragma GCC unroll 5
+    for (i = 0u; i < caps; ++i) {
+        float sum = network->state_from_input[i][0] * a + network->state_from_input[i][1] * b;
+        #pragma GCC unroll 5
+        for (k = 0u; k < caps; ++k) sum += network->state_from_state[i][k] * state[k];
+        next[i] = sum;
+    }
+    #pragma GCC unroll 5
+    for (i = 0u; i < caps; ++i) state[i] = next[i];
+    return output;
+}
+
+/* The germanium pair behind 1k: 0.2 V at 0.3 V, 0.35 V at 1.3 V, 0.41 V at the op-amp's rails. */
+static float clip_stage(gp100_penesas_t *effect, float input)
+{
+    float points[5], shaped[4], railed[4];
+    size_t i;
+    gp100_upsample_four(&effect->upsampler, input, points);
+    gp100_exp_clip_four(&effect->upsampler, points, 1.0f / 0.33f, 0.33f, 1.0f / 0.33f, 0.33f, shaped);
+    gp100_hard_clip_four(points, 4.5f, railed);
+    for (i = 0u; i < 4u; ++i) shaped[i] += 0.018f * railed[i];
+    return gp100_decimate_four_ring(&effect->oversample_history, shaped);
+}
+
+/* Volts at digital full scale, and the pedal's output back to it: set so that Gain 50 clips and sounds as loud as before. */
+#define PENESAS_INPUT_VOLTS 1.6f
+#define PENESAS_OUTPUT_SCALE 0.31f
+
+static float process_sample(gp100_penesas_t *effect, float input)
+{
+    /* The gain stage: 1 + (R12 422k || C8 390p) / (R10 2k + pot + R11 15k || C7 82n). */
+    static const float low_cap = 88200.0f * 82.0e-9f;
+    static const float low_resistance = 1.0f / (1.0f / 15000.0f + 88200.0f * 82.0e-9f);
+    static const float stage_b = 422000.0f / (1.0f + 88200.0f * 422000.0f * 390.0e-12f);
+    static const float stage_a =
+        (88200.0f * 422000.0f * 390.0e-12f - 1.0f) / (1.0f + 88200.0f * 422000.0f * 390.0e-12f);
+    /* R20 392k || C13 820p around the summing stage. */
+    static const float sum_b = 1.0f / (1.0f + 88200.0f * 392000.0f * 820.0e-12f);
+    static const float sum_a = (88200.0f * 392000.0f * 820.0e-12f - 1.0f) / (1.0f + 88200.0f * 392000.0f * 820.0e-12f);
+    const float volts = input * PENESAS_INPUT_VOLTS;
+    float lows, driven, output, sum, current;
+
+    driven = run_network(&effect->input_network, effect->input_state, 3u, volts, 0.0f, &lows);
+    current = (driven - effect->low_source * low_resistance) * effect->stage_conductance;
+    effect->low_source = 2.0f * low_cap * low_resistance * (current + effect->low_source) - effect->low_source;
+    effect->stage_y = stage_b * (current + effect->stage_x) + stage_a * effect->stage_y;
+    effect->stage_x = current;
+    output = driven + effect->stage_y;
+    output = clip_stage(effect, output);
+    /* The clean paths wait for the clipped one, or the sum combs. */
+    output = run_network(&effect->mix_network, effect->mix_state, 5u,
+                         gp100_dry_delay(&effect->clean_delay, volts, GP100_CLIP_PATH_DELAY), output, NULL) +
+             gp100_dry_delay(&effect->low_delay, lows, GP100_CLIP_PATH_DELAY) * (392.0f / 15.0f);
+    sum = sum_b * (output + effect->sum_x) + sum_a * effect->sum_y;
+    effect->sum_x = output;
+    effect->sum_y = sum;
+    output = effect->tone_b0 * sum + effect->tone_b1 * effect->tone_x - effect->tone_a1 * effect->tone_y;
+    effect->tone_x = sum;
+    effect->tone_y = output;
+    return output * PENESAS_OUTPUT_SCALE;
+}
+
+static float move_toward(float current, float target, float step)
+{
+    if (current < target) return fminf(current + step, target);
+    if (current > target) return fmaxf(current - step, target);
+    return target;
+}
 
 static bool parameters_valid(uint8_t gain, uint8_t tone, uint8_t volume)
 {
     return gain <= 99u && tone <= 99u && volume <= 99u;
-}
-
-/* Factory sqrt taper: two leading zeros, 251 active intervals, 4 decimals. */
-static float control_curve(uint8_t raw)
-{
-    unsigned index = (unsigned)((float)raw * 2.55f);
-    float value;
-
-    if (index <= 2u) {
-        return 0.0f;
-    }
-    if (index >= 253u) {
-        return 1.0f;
-    }
-    value = sqrtf((float)(index - 2u) / 251.0f);
-    return floorf(value * 10000.0f + 0.5f) * 0.0001f;
-}
-
-static float move_toward_by(float current, float target, float step)
-{
-    if (current < target) {
-        current += step;
-        return current > target ? target : current;
-    }
-    if (current > target) {
-        current -= step;
-        return current < target ? target : current;
-    }
-    return current;
-}
-
-static float move_toward(float current, float target)
-{
-    return move_toward_by(current, target, 0.0001f);
-}
-
-/* Tone and VOL: a full turn in 28 ms (Gain keeps its 0.0001, 227 ms). */
-#define PENESAS_KNOB_STEP 0.0008f
-
-static float diode_shape(float input, float drive, float level)
-{
-    float magnitude = (1.0f - expf(-fabsf(input) * drive)) * level;
-    return input < 0.0f ? -magnitude : magnitude;
-}
-
-static float filter(gp100_penesas_filter_t *state,
-                    const penesas_coefficients_t *coefficients, float input)
-{
-    float output = input * coefficients->b0 + state->x1 * coefficients->b1 +
-                   state->x2 * coefficients->b2 -
-                   state->y1 * coefficients->a1 -
-                   state->y2 * coefficients->a2;
-    state->x2 = state->x1;
-    state->x1 = input;
-    state->y2 = state->y1;
-    state->y1 = output;
-    return output;
-}
-
-static penesas_fourth_order_coefficients_t first_feedback_coefficients(
-    float gain)
-{
-    double x = (double)gain;
-    /* The factory rounds the square to float before promoting it. */
-    double x2 = (double)(gain * gain);
-    penesas_fourth_order_coefficients_t c;
-    c.b[0] = x2 - x * 1.2941436072342;
-    c.b[1] = x2 * -3.8255060798828 + x * 4.4361596608242;
-    c.b[2] = x2 * 5.4834204392316 - x * 5.5791140742074;
-    c.b[3] = x2 * -3.490248686379 + x * 3.0259102007628;
-    c.b[4] = x2 * 0.83233432703019 - x * 0.58881218014546;
-    c.a[0] = x2 - x * 1.0185962618263 - 0.0028330520586833;
-    c.a[1] = x2 * -3.8255060798828 + x * 3.8994249043264 +
-             0.0052191636511448;
-    c.a[2] = x2 * 5.4834204392316 - x * 5.5932990503974 +
-             0.00043414048090959;
-    c.a[3] = x2 * -3.490248686379 + x * 3.5626450411069 -
-             0.0052192617513147;
-    c.a[4] = x2 * 0.83233432703019 - x * 0.85017446551703 +
-             0.0023988134776038;
-    return c;
-}
-
-static penesas_fourth_order_coefficients_t second_feedback_coefficients(
-    float gain)
-{
-    float complement = 1.0f - gain;
-    double x = (double)complement;
-    /* As above, this multiplication occurs before the double conversion. */
-    double x2 = (double)(complement * complement);
-    penesas_fourth_order_coefficients_t c;
-    c.b[0] = x * -0.006103454221507;
-    c.b[1] = x * 0.022762342499569;
-    c.b[2] = x * -0.031814603379203;
-    c.b[3] = x * 0.019750761586377;
-    c.b[4] = x * -0.0045951044896854;
-    c.a[0] = x2 - x * 1.0061034542215 - 0.076779299966849;
-    c.a[1] = x2 * -3.7629302546415 + x * 3.7856925971411 +
-             0.28461113459314;
-    c.a[2] = x2 * 5.3059147448197 - x * 5.3377293481989 -
-             0.39536438206669;
-    c.a[3] = x2 * -3.3225899932387 + x * 3.3423407548251 +
-             0.24392683467334;
-    c.a[4] = x2 * 0.77960937002377 - x * 0.78420447451346 -
-             0.056395346974241;
-    return c;
-}
-
-static void update_feedback_coefficients(gp100_penesas_t *effect)
-{
-    effect->feedback_coefficients[0] =
-        first_feedback_coefficients(effect->gain);
-    effect->feedback_coefficients[1] =
-        second_feedback_coefficients(effect->gain);
-}
-
-static float fourth_order(gp100_penesas_fourth_order_t *state,
-                          const penesas_fourth_order_coefficients_t *c,
-                          double input)
-{
-    double output = (input * c->b[0] + state->x[0] * c->b[1] +
-                     state->x[1] * c->b[2] + state->x[2] * c->b[3] +
-                     state->x[3] * c->b[4] - state->y[0] * c->a[1] -
-                     state->y[1] * c->a[2] - state->y[2] * c->a[3] -
-                     state->y[3] * c->a[4]) / c->a[0];
-    state->x[3] = state->x[2]; state->x[2] = state->x[1];
-    state->x[1] = state->x[0]; state->x[0] = input;
-    state->y[3] = state->y[2]; state->y[2] = state->y[1];
-    state->y[1] = state->y[0]; state->y[0] = output;
-    return (float)output;
-}
-
-static penesas_coefficients_t tone_coefficients(float tone, float volume)
-{
-    float tone_squared = tone * tone;
-    float denominator = tone_squared * 0.09862196f + tone * 0.916198f -
-                        1.265742f;
-    float common = volume * tone - volume * tone_squared * 0.09337068f;
-    penesas_coefficients_t coefficients;
-
-    coefficients.b0 = (common + volume * 0.5354135f) / denominator;
-    coefficients.b1 = (volume * tone_squared * 0.1867414f -
-                       volume * tone * 2.0f - volume * 0.9812512f) /
-                      denominator;
-    coefficients.b2 = (common + volume * 0.4458376f) / denominator;
-    coefficients.a1 = (tone_squared * -0.1971989f - tone * 1.831978f +
-                       2.436292f) / denominator;
-    coefficients.a2 = (tone_squared * 0.09857692f + tone * 0.9157795f -
-                       1.170593f) / denominator;
-    return coefficients;
-}
-
-static float oversampled_stage(gp100_penesas_t *effect,
-                               size_t stage,
-                               float input,
-                               float drive,
-                               float level)
-{
-    float shaped[4];
-    float step = (input - effect->previous_oversample_input[stage]) * 0.25f;
-    float output = 0.0f;
-    size_t index;
-
-    for (index = 0u; index < 4u; ++index) {
-        shaped[index] = diode_shape(
-            effect->previous_oversample_input[stage] + step * (float)(index + 1u),
-            drive, level);
-    }
-    const float *window =
-        gp100_fir40_push_four(&effect->oversample_history[stage], shaped);
-    #pragma GCC unroll 40
-    for (index = 0u; index < 40u; ++index) {
-        output += reconstruction_fir[index] * window[index];
-    }
-    effect->previous_oversample_input[stage] = input;
-    return output;
-}
-
-static float process_sample(gp100_penesas_t *effect, float input)
-{
-    float scaled = input * 1.3f;
-    double first_feedback_input;
-    float feedback_input;
-    float first;
-    float second;
-    float selected;
-    size_t section;
-
-    /* The factory performs this feedback sum and first IIR in double. */
-    first_feedback_input =
-        (double)filter(
-            &effect->input_filter[0], &input_coefficients[0], scaled) +
-        effect->feedback_return;
-    first = (float)first_feedback_input;
-    second = filter(&effect->input_filter[1], &input_coefficients[1], first);
-    second = filter(&effect->input_filter[2], &input_coefficients[2], second);
-    first = fourth_order(&effect->feedback_filter[0],
-                         &effect->feedback_coefficients[0],
-                         first_feedback_input);
-    first = oversampled_stage(effect, 0u, first, 2.2f, 0.9f);
-    first = filter(&effect->input_filter[3], &input_coefficients[3], first);
-    feedback_input = first + second;
-    effect->feedback_return = fourth_order(
-        &effect->feedback_filter[1],
-        &effect->feedback_coefficients[1], feedback_input);
-    second = filter(
-        &effect->input_filter[4], &input_coefficients[4], scaled);
-    second = oversampled_stage(effect, 1u, second, 1.0f, 1.1f);
-    if (effect->gain < 0.4f) {
-        selected = second * 2.0f;
-    } else if (effect->gain < 0.7f) {
-        float blend = (effect->gain - 0.4f) / 0.3f;
-        selected = first * blend + second * 2.0f * (1.0f - blend);
-    } else {
-        selected = first;
-    }
-    selected = filter(
-        &effect->tone_filter, &effect->tone_filter_coefficients, selected);
-    for (section = 0u; section < 11u; ++section)
-        selected = filter(&effect->output_filter[section],
-                          &output_coefficients[section], selected);
-    return selected * 0.24f;
 }
 
 bool gp100_penesas_reset(gp100_penesas_t *effect,
@@ -290,33 +281,13 @@ bool gp100_penesas_reset(gp100_penesas_t *effect,
         return false;
     }
     memset(effect, 0, sizeof(*effect));
-    effect->gain = control_curve(gain);
-    effect->gain_target = effect->gain;
-    effect->tone = control_curve(tone) * 0.99f + 0.01f;
-    effect->tone_target = effect->tone;
-    effect->output_level = (float)volume * 0.01f;
-    effect->output_level_target = effect->output_level;
-    update_feedback_coefficients(effect);
-    /* VOL scaled the tone filter's numerator. It is a gain after the (linear) output chain instead, the same
-     * in exact arithmetic, so it can glide per sample: dsplab zip of a VOL sweep -40 dB this way, -31 dB
-     * when the numerator is redone per sample while VOL moves. */
-    effect->tone_filter_coefficients = tone_coefficients(effect->tone, 1.0f);
+    effect->gain = effect->gain_target = gain_curve(gain);
+    effect->tone = effect->tone_target = tone_curve(tone);
+    effect->output_level = effect->output_level_target = (float)volume * 0.01f;
+    update_gain(effect);
+    update_tone(effect);
     effect->configured = true;
     return true;
-}
-
-/* Off: the knobs sit at their targets, so switching on does not fade them in. */
-static void settle_while_off(gp100_penesas_t *effect)
-{
-    if (effect->gain != effect->gain_target) {
-        effect->gain = effect->gain_target;
-        update_feedback_coefficients(effect);
-    }
-    if (effect->tone != effect->tone_target) {
-        effect->tone = effect->tone_target;
-        effect->tone_filter_coefficients = tone_coefficients(effect->tone, 1.0f);
-    }
-    effect->output_level = effect->output_level_target;
 }
 
 bool gp100_penesas_process(gp100_penesas_t *effect,
@@ -327,6 +298,7 @@ bool gp100_penesas_process(gp100_penesas_t *effect,
                                 size_t frame_count,
                                 bool enabled)
 {
+    float next_gain, next_tone;
     size_t frame;
 
     if (effect == NULL || !effect->configured ||
@@ -335,33 +307,28 @@ bool gp100_penesas_process(gp100_penesas_t *effect,
         frame_count > SIZE_MAX / 2u) {
         return false;
     }
-    effect->gain_target = control_curve(gain);
-    effect->tone_target = control_curve(tone) * 0.99f + 0.01f;
+    effect->gain_target = gain_curve(gain);
+    effect->tone_target = tone_curve(tone);
     effect->output_level_target = (float)volume * 0.01f;
-    /* The loop keeps its own test of enabled: returning here instead measured +305 instructions per block
-     * with the drive on (GCC lays the loop out differently). */
-    if (!enabled) settle_while_off(effect);
+    /* Gain and Tone move once a block, a full turn in 58 ms (Gain) and 29 ms; off: straight to their targets. */
+    next_gain = enabled ? move_toward(effect->gain, effect->gain_target, 0.025f) : effect->gain_target;
+    if (next_gain != effect->gain) {
+        effect->gain = next_gain;
+        update_gain(effect);
+    }
+    next_tone = enabled ? move_toward(effect->tone, effect->tone_target, 0.05f) : effect->tone_target;
+    if (next_tone != effect->tone) {
+        effect->tone = next_tone;
+        update_tone(effect);
+    }
+    if (!enabled) {
+        effect->output_level = effect->output_level_target;
+        return true;
+    }
     for (frame = 0u; frame < frame_count; ++frame) {
         float output;
-        float next_gain;
-        float next_tone;
-
-        if (!enabled) {
-            continue;
-        }
-        next_gain = move_toward(effect->gain, effect->gain_target);
-        if (next_gain != effect->gain) {
-            effect->gain = next_gain;
-            update_feedback_coefficients(effect);
-        }
-        /* Tone and VOL glide like Gain instead of jumping once a block. */
-        next_tone = move_toward_by(effect->tone, effect->tone_target, PENESAS_KNOB_STEP);
-        if (next_tone != effect->tone) {
-            effect->tone = next_tone;
-            effect->tone_filter_coefficients = tone_coefficients(next_tone, 1.0f);
-        }
-        effect->output_level = move_toward_by(effect->output_level, effect->output_level_target,
-                                              PENESAS_KNOB_STEP);
+        /* VOL: a full turn in 28 ms. */
+        effect->output_level = move_toward(effect->output_level, effect->output_level_target, 0.0008f);
         output = process_sample(effect, interleaved_stereo[frame * 2u]) *
                  effect->output_level;
         interleaved_stereo[frame * 2u] = output;

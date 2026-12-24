@@ -519,7 +519,7 @@
  "unexpected v2.1 section {number} layout": "раздел {number} файла устроен не так, как в v2.1",
  "package length disagrees with section table": "длина файла не совпадает с таблицей разделов",
  "OpenGP100 package is missing valid user-data schema metadata. Rebuild the package.": "В файле OpenGP100 нет сведений о формате данных. Создайте прошивку заново.",
-"198 presets. Effects named after real gear, or classic names. Less CPU and aliasing, no clicks when switching effects. Separate headphone settings, new tuner, screen themes. Less USB audio delay.": "198 пресетов. Эффекты названы по реальным приборам или по-прежнему. Меньше нагрузка и алиасинг, нет щелчков при переключении эффектов. Отдельные настройки наушников, новый тюнер, темы экрана. Меньше задержка USB-звука.",
+ "Every effect gone through: cleaner amps and drives, new gates and compressors, denser reverbs. Presets can be some dB louder or quieter. Room for many more effects.": "Все эффекты проработаны: чище усилители и драйвы, новые гейты и компрессоры, плотнее реверберации. Пресеты могут звучать на несколько дБ громче или тише. Есть место для многих новых эффектов.",
 "Effect names": "Названия эффектов",
 "On the pedal's screen and in the app. To change them later, generate and install the firmware again.": "На экране педали и в приложении. Чтобы поменять их позже, создайте и установите прошивку заново.",
 "Real gear": "Как у приборов",

@@ -102,24 +102,20 @@ bool gp100_opto_trem_process(gp100_opto_trem_t *tremolo,
                  OPTO_TREM_CONTROL_GLIDE;
 
     for (frame = 0u; frame < frame_count; ++frame) {
-        float input;
-        float lfo;
-        float dry;
+        float gain;
 
         if (!enabled) {
             continue;
         }
         tremolo->current_depth += depth_delta;
         tremolo->current_rate_step += rate_delta;
-        input = interleaved_stereo[frame * 2u];
-        lfo = opto_lfo(tremolo->lfo_phase);
+        gain = 1.0f - tremolo->current_depth +
+               (opto_lfo(tremolo->lfo_phase) + 0.5f) * tremolo->current_depth;
         tremolo->lfo_phase +=
             gp100_lfo_increment(tremolo->current_rate_step);
-        dry = (1.0f - tremolo->current_depth) * input;
-        interleaved_stereo[frame * 2u] =
-            dry + (lfo + 0.5f) * input * tremolo->current_depth;
-        interleaved_stereo[frame * 2u + 1u] =
-            dry + (0.5f - lfo) * input * tremolo->current_depth;
+        /* An amplitude tremolo: both sides pulse together, so it pulses as much in mono. */
+        interleaved_stereo[frame * 2u] *= gain;
+        interleaved_stereo[frame * 2u + 1u] *= gain;
     }
     return true;
 }

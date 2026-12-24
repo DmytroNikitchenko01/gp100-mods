@@ -19,6 +19,8 @@ import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from gp100mods.i18n import tr
+
 MEMORY_READ = 0x12002106
 CHUNK = 128
 BLOCK = 4096
@@ -106,7 +108,7 @@ def dump(transport, names, pedal: str = "", progress=lambda text, fraction: None
     try:
         read_chunk(transport, REGIONS[0].address)                       # every OpenGP100 that has the command reads flash
     except TimeoutError as error:
-        raise ValueError("The pedal did not answer the memory read. Update the pedal's firmware (Firmware → Update pedal).") from error
+        raise ValueError(tr("The pedal did not answer the memory read. Update the pedal's firmware (Firmware → Update pedal).")) from error
     total = sum(r.size for r in regions)
     done_before = 0
     files, meta = {}, []

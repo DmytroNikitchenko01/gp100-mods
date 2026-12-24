@@ -1,5 +1,7 @@
 #include "ev51_amplifier.h"
 
+#include "audio/effects/taper_curves.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -8,34 +10,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-
-/* Firmware lookups at runtime addresses 0x0003f960 and 0x0003fd60. */
-static const uint16_t gain_and_bass_curve[100] = {
-    0,    0,    0,    0,    1,    3,    6,    8,    13,   17,   25,   34,
-    41,   53,   62,   77,   89,   107,  121,  143,  168,  186,  214,  235,
-    267,  291,  328,  354,  396,  425,  471,  521,  555,  610,  647,  707,
-    748,  813,  858,  928,  1001, 1052, 1131, 1186, 1271, 1330, 1420, 1483,
-    1580, 1647, 1750, 1857, 1930, 2043, 2121, 2241, 2323, 2449, 2536, 2669,
-    2807, 2901, 3045, 3143, 3295, 3398, 3557, 3665, 3830, 3943, 4117, 4294,
-    4415, 4601, 4727, 4920, 5051, 5251, 5388, 5596, 5810, 5955, 6176, 6326,
-    6556, 6712, 6949, 7110, 7357, 7523, 7778, 8037, 8213, 8481, 8663, 8940,
-    9127, 9413, 9606, 9900};
-static const uint16_t presence_curve[100] = {
-    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    1,
-    1,    2,    3,    4,    5,    7,    8,    11,   14,   17,   21,   24,
-    30,   34,   42,   47,   57,   64,   75,   88,   98,   113,  125,  144,
-    158,  180,  196,  223,  251,  272,  306,  330,  368,  396,  440,  472,
-    522,  558,  615,  676,  719,  788,  836,  913,  967,  1053, 1113, 1208,
-    1309, 1380, 1492, 1570, 1692, 1778, 1913, 2007, 2154, 2256, 2417, 2586,
-    2704, 2887, 3015, 3214, 3353, 3568, 3718, 3951, 4194, 4363, 4625, 4807,
-    5089, 5284, 5586, 5795, 6119, 6343, 6689, 7050, 7298, 7683, 7948, 8358,
-    8641, 9077, 9377, 9841};
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 
 static float curve(const uint16_t *table, uint8_t value)
 {
@@ -166,34 +140,8 @@ static coefficients_t presence(presence_gains_t gains)
                             {1, (p0 * r1 + p1 * r0) / d, p1 * r1 / d, 0},
                             2};
 }
-static float shape(float input)
-{
-    float magnitude = fabsf(input), power, drive = input < 0 ? 5.f : 7.f;
-    unsigned i;
-    if (magnitude >= .5f)
-        return copysignf(.5f, input);
-    power = 1 - magnitude * drive / 1024.f;
-    for (i = 0; i < 10; i++)
-        power *= power;
-    return copysignf((1 - power) * .5f, input);
-}
-static float stage(gp100_ev51_amplifier_t *a, float input)
-{
-    float point[4], step = (input - a->previous_nonlinear_input) / 4.0f,
-                    output = 0;
-    size_t i;
-    point[0] = a->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + 2 * step;
-    point[3] = point[0] + step * 3.f;
-    for (i = 0; i < 4; i++)
-        point[i] = shape(point[i]);
-    const float *const h = gp100_fir40_push_four(&a->fir_history, point);
-    for (i = 0; i < 40; i++)
-        output += h[i] * fir[i];
-    a->previous_nonlinear_input = input;
-    return output;
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(6.f, .5f, .17f);
+
 static bool valid(uint8_t g, uint8_t o, uint8_t b, uint8_t m, uint8_t t,
                   uint8_t p)
 {
@@ -202,12 +150,12 @@ static bool valid(uint8_t g, uint8_t o, uint8_t b, uint8_t m, uint8_t t,
 static void targets(gp100_ev51_amplifier_t *a, uint8_t g, uint8_t o,
                     uint8_t b, uint8_t m, uint8_t t, uint8_t p)
 {
-    a->gain_target = curve(gain_and_bass_curve, g);
+    a->gain_target = curve(gp100_taper_2_5, g);
     a->master_target = o * .01f;
-    a->bass_target = curve(gain_and_bass_curve, b);
-    a->middle_target = curve(gain_and_bass_curve, m);
+    a->bass_target = curve(gp100_taper_2_5, b);
+    a->middle_target = curve(gp100_taper_2_5, m);
     a->treble_target = t * .01f;
-    a->presence_target = curve(presence_curve, p);
+    a->presence_target = curve(gp100_taper_fourth, p);
 }
 
 bool gp100_ev51_amplifier_reset(gp100_ev51_amplifier_t *a, uint8_t g,
@@ -260,17 +208,17 @@ bool gp100_ev51_amplifier_process(gp100_ev51_amplifier_t *a,
         float x;
         a->gain = glide(a->gain, a->gain_target);
         a->master = glide(a->master, a->master_target);
+        a->bass = glide(a->bass, a->bass_target);
         a->middle = glide(a->middle, a->middle_target);
         a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
-        a->bass = a->bass_target;
         a->presence = a->presence_target;
         x = filter(&a->input_filter, in, audio[n * 2]);
         x = filter(&a->voicing_filter, voice, x);
         x = filter(&a->gain_filter, gain_voicing(a->gain), x);
         x = filter(&a->anti_alias_filter, aa, x);
-        x = stage(a, x);
+        x = gp100_clip_stage_process(&a->clip_stage, &clip_curve, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x *= 3.f * a->master;
         x = filter(&a->presence_filter, block_presence, x);

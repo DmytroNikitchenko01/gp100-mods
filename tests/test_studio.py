@@ -531,7 +531,7 @@ def test_the_volumes_in_the_sidebar_work_at_once(tmp_path, card):
     from gp100mods.app.computer_sound import ComputerCard, ComputerSound
     from gp100mods.app.session import Plan, Session
     from gp100mods.app.studio import Studio
-    from gp100mods.app.volume import PEDAL_MS, DelayText, VolumePanel
+    from gp100mods.app.volume import PEDAL_MS, VolumePanel
     from gp100mods.app.widgets import label
     import types
     themed_app()
@@ -545,9 +545,8 @@ sys.stdin.read()"""]))
     computer = window.editor_page.computer
     computer.POSSIBLE = True
     s = Studio(window, tmp_path, card.Recorder, card.Player)
-    panel, other, text = VolumePanel(s), ComputerCard(computer), label("")
-    DelayText(text, computer)
-    assert panel.music.value() == 40 and panel.guitar.value() == 40 and text.isHidden()           # careful with ears at the start
+    panel, other = VolumePanel(s), ComputerCard(computer)
+    assert panel.music.value() == 40 and panel.guitar.value() == 40           # careful with ears at the start
     session = Session(s, marking=False)
     session.start(Plan([], 5, 0, np.zeros(44100, np.float32)))
     s.play(np.zeros(100, np.float32))
@@ -559,10 +558,10 @@ sys.stdin.read()"""]))
     other.slider.setValue(60)
     assert panel.guitar.value() == 60
     panel.here.click()
-    wait(lambda: not text.isHidden())
-    assert f"{20 + PEDAL_MS} ms" in text.text() and panel.here.isChecked()
+    wait(lambda: computer.delay() is not None)
+    assert f"{20 + PEDAL_MS} ms" in panel.more.text() and panel.here.isChecked()
     panel.here.click()
-    assert text.isHidden() and not computer.on
+    assert "ms" not in panel.more.text() and not computer.on
     s.close()
 
 

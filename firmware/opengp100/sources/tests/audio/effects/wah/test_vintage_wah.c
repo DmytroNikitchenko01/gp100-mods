@@ -12,7 +12,7 @@ static int close_enough(float actual, float expected, float tolerance)
 static int test_impulse_and_sweep(void)
 {
     gp100_vintage_wah_t wah;
-    float audio[2] = {1.0f, -1.0f};
+    float audio[2] = {1.5f, 0.5f};     /* both sides count: their mean is 1 */
 
     if (!gp100_vintage_wah_reset(&wah, 50u, 50u, 50u) ||
         !gp100_vintage_wah_process(

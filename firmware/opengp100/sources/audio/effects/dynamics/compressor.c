@@ -4,37 +4,32 @@
 #include <stdint.h>
 #include <string.h>
 
-#define GP100_COMP_PARAMETER_STEP 0.0001f
-/* Just below 10^-0.5: every detector level under it is below the -10 dB knee, where 20 log10 rounds below -10. */
-#define COMP_KNEE_LEVEL 0.31622f
+/* The two pedal compressors. Both play the string at an even level: Sustain says how quiet a note may get before it is no longer held up.
+ *
+ * Valeton's models had the gain follow the rectified wave itself, so it shook within every period of a low note; the pick came through up to
+ * 25 dB above the note that followed it; more Sustain was quieter; and below 20 the knob did nothing. Here
+ *  - the level is the highest peak of the last 16 ms: constant for a steady note, however low, and up at once with the pick;
+ *  - the gain may lag behind by no more than the "pop" (a few dB): the pick stays audible, and the rest of it is cut like by the pedal's amplifier;
+ *  - the knee is soft and the ratio 8:1, so that soft and hard playing still differ;
+ *  - the gain after it goes with Sustain, so a string of usual level comes out equally loud;
+ *  - what lies below any string is not lifted: no hiss swells up between two notes;
+ *  - both channels get the same gain, so a stereo sound stays one. */
 
-/*
- * The module indexes a 256-entry, four-decimal factory curve by
- * Sustain * 2.55. Catalog parameters are integral, so only these 100 entries
- * are reachable through the product UI and protocol.
- */
-static const float comp_sustain_curve[100] = {
-    0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f,
-    0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f,
-    0.0000f, 0.0001f, 0.0001f, 0.0002f, 0.0003f,
-    0.0004f, 0.0005f, 0.0007f, 0.0008f, 0.0011f,
-    0.0014f, 0.0017f, 0.0021f, 0.0024f, 0.0030f,
-    0.0034f, 0.0042f, 0.0047f, 0.0057f, 0.0064f,
-    0.0075f, 0.0088f, 0.0098f, 0.0113f, 0.0125f,
-    0.0144f, 0.0158f, 0.0180f, 0.0196f, 0.0223f,
-    0.0251f, 0.0272f, 0.0306f, 0.0330f, 0.0368f,
-    0.0396f, 0.0440f, 0.0472f, 0.0522f, 0.0558f,
-    0.0615f, 0.0676f, 0.0719f, 0.0788f, 0.0836f,
-    0.0913f, 0.0967f, 0.1053f, 0.1113f, 0.1208f,
-    0.1309f, 0.1380f, 0.1492f, 0.1570f, 0.1692f,
-    0.1778f, 0.1913f, 0.2007f, 0.2154f, 0.2256f,
-    0.2417f, 0.2586f, 0.2704f, 0.2887f, 0.3015f,
-    0.3214f, 0.3353f, 0.3568f, 0.3718f, 0.3951f,
-    0.4194f, 0.4363f, 0.4625f, 0.4807f, 0.5089f,
-    0.5284f, 0.5586f, 0.5795f, 0.6119f, 0.6343f,
-    0.6689f, 0.7050f, 0.7298f, 0.7683f, 0.7948f,
-    0.8358f, 0.8641f, 0.9077f, 0.9377f, 0.9841f
-};
+#define COMP_SLEW 0.0001f                  /* of a knob's whole way, per sample */
+#define LOG2_PER_DB 0.166096405f
+#define DRIVE_LEAST_DB 9.5f                /* the pedals' gain before the detector, for Sustain 0 and for 100 */
+#define DRIVE_RANGE_DB 30.8f
+#define THRESHOLD_DB -10.0f
+#define KNEE_DB 12.0f
+#define SLOPE 0.875f                       /* 8:1 */
+#define USUAL_LEVEL_DB -20.0f              /* a string played as usual; its gain does not depend on Sustain */
+#define LEAST_LEVEL 1.0e-6f
+#define FLOOR_DB -62.0f                    /* below it there is only noise: Sustain does not lift it */
+#define HUSH_OPENS 0.02f                   /* 1 ms */
+#define HUSH_CLOSES 0.0001f                /* 0.2 s */
+#define ROSS_POP_DB 4.5f
+#define ROSS_GAIN 5.95f                    /* for the usual level, Output 100 */
+#define C4_GAIN 4.80f
 
 static const float comp4_clip_curve[100] = {
     0.0000f, 0.0000f, 0.0012f, 0.0020f, 0.0032f,
@@ -70,17 +65,15 @@ static const gp100_biquad_coefficients_t comp_filter_coefficients[2] = {
     }
 };
 
-static float move_toward(float current, float target)
+static float move_toward(float current, float target, float way)
 {
-    if (current < target) {
-        current += GP100_COMP_PARAMETER_STEP;
-        return current > target ? target : current;
-    }
-    if (current > target) {
-        current -= GP100_COMP_PARAMETER_STEP;
-        return current < target ? target : current;
-    }
-    return target;
+    return fabsf(target - current) <= way ? target : current + (target > current ? way : -way);
+}
+
+static float time_step(float seconds)
+{
+    /* 90 % of the way in this time */
+    return -expm1f(-2.1972f / (seconds * 44100.0f));
 }
 
 static float process_biquad(
@@ -101,17 +94,99 @@ static float process_biquad(
     return output;
 }
 
-static void set_comp_targets(gp100_comp_t *compressor,
-                             uint8_t sustain,
-                             uint8_t output)
+static float threshold_of(float sustain)
 {
-    compressor->sustain_parameter = sustain;
-    compressor->output_parameter = output;
-    compressor->sustain_target = comp_sustain_curve[sustain];
-    compressor->output_target = (float)output * 0.01f;
+    return (THRESHOLD_DB - DRIVE_LEAST_DB - DRIVE_RANGE_DB * sustain) * LOG2_PER_DB;
 }
 
-bool gp100_comp_reset(gp100_comp_t *compressor,
+/* The gain reduction for a level, both log2. */
+static float reduction_for(float level, float threshold)
+{
+    const float knee = KNEE_DB * LOG2_PER_DB;
+    const float over = level - threshold + 0.5f * knee;
+
+    if (over <= 0.0f) {
+        return 0.0f;
+    }
+    return SLOPE * (over < knee ? over * over * (0.5f / knee) : over - 0.5f * knee);
+}
+
+
+static void core_reset(gp100_comp_core_t *core)
+{
+    memset(core, 0, sizeof(*core));
+    memcpy(core->filter_coefficients, comp_filter_coefficients,
+           sizeof(comp_filter_coefficients));
+}
+
+static void set_target(gp100_comp_core_t *core, float level)
+{
+    const float log_level = log2f(fmaxf(level, LEAST_LEVEL));
+
+    core->level = level;
+    core->target = reduction_for(log_level, core->threshold);
+    core->hush_target = fminf(fmaxf(FLOOR_DB * LOG2_PER_DB - log_level, 0.0f), core->lifted);
+}
+
+/* SUSTAIN and OUTPUT have moved. */
+static void set_gains(gp100_comp_core_t *core, float sustain, float output, float gain)
+{
+    core->threshold = threshold_of(sustain);
+    core->lifted = reduction_for(USUAL_LEVEL_DB * LOG2_PER_DB, core->threshold);
+    core->makeup = gain * output * exp2f(core->lifted);
+    set_target(core, core->level);
+}
+
+static void finish_piece(gp100_comp_core_t *core)
+{
+    float held = core->piece_peak;
+    size_t piece;
+
+    for (piece = 0u; piece + 1u < GP100_COMP_PIECES; ++piece) {
+        core->peak[piece] = core->peak[piece + 1u];
+        held = fmaxf(held, core->peak[piece]);
+    }
+    core->peak[GP100_COMP_PIECES - 1u] = core->piece_peak;
+    core->held = held;
+    core->piece_peak = 0.0f;
+    core->piece_frames = 0u;
+    if (held != core->level) {
+        set_target(core, held);
+    }
+}
+
+/* One frame: `level` is what the detector hears. */
+static inline __attribute__((always_inline)) void core_frame(
+    gp100_comp_core_t *core, float level, float attack_step, float release_step, float pop, float makeup, float *frame)
+{
+    float gain;
+    size_t channel;
+
+    if (level > core->piece_peak) {
+        core->piece_peak = level;
+        if (level > core->level) {
+            set_target(core, level);
+        }
+    }
+    if (core->target > core->reduction) {
+        core->reduction = fmaxf(core->reduction + attack_step * (core->target - core->reduction), core->target - pop);
+    } else {
+        core->reduction += release_step * (core->target - core->reduction);
+    }
+    core->hush += (core->hush_target < core->hush ? HUSH_OPENS : HUSH_CLOSES) * (core->hush_target - core->hush);
+    gain = makeup * exp2f(-core->reduction - core->hush);
+    for (channel = 0u; channel < 2u; ++channel) {
+        float x = frame[channel] * gain;
+
+        x = process_biquad(&core->filter_state[0][channel], &core->filter_coefficients[0], x);
+        frame[channel] = process_biquad(&core->filter_state[1][channel], &core->filter_coefficients[1], x);
+    }
+    if (++core->piece_frames >= GP100_COMP_PIECE_FRAMES) {
+        finish_piece(core);
+    }
+}
+
+__attribute__((cold)) bool gp100_comp_reset(gp100_comp_t *compressor,
                            uint8_t sustain,
                            uint8_t output)
 {
@@ -120,13 +195,12 @@ bool gp100_comp_reset(gp100_comp_t *compressor,
     }
 
     memset(compressor, 0, sizeof(*compressor));
-    set_comp_targets(compressor, sustain, output);
-    compressor->sustain = compressor->sustain_target;
-    compressor->output_level = compressor->output_target;
-    compressor->attack_coefficient = 0x1.f7912cp-1f;
-    compressor->release_coefficient = 0x1.ffe4cap-1f;
-    memcpy(compressor->filter_coefficients, comp_filter_coefficients,
-           sizeof(comp_filter_coefficients));
+    compressor->sustain = (float)sustain * 0.01f;
+    compressor->output_level = (float)output * 0.01f;
+    compressor->attack_step = time_step(0.004f);
+    compressor->release_step = time_step(0.24f);
+    core_reset(&compressor->core);
+    set_gains(&compressor->core, compressor->sustain, compressor->output_level, ROSS_GAIN);
     compressor->configured = true;
     return true;
 }
@@ -139,6 +213,8 @@ bool gp100_comp_process(gp100_comp_t *compressor,
                              bool enabled)
 {
     size_t frame;
+    float makeup;
+    float makeup_step;
 
     if (compressor == NULL || !compressor->configured || sustain > 99u ||
         output > 99u ||
@@ -146,87 +222,42 @@ bool gp100_comp_process(gp100_comp_t *compressor,
         frame_count > SIZE_MAX / 2u) {
         return false;
     }
+    if (frame_count == 0u) {
+        return true;
+    }
 
-    set_comp_targets(compressor, sustain, output);
-    for (frame = 0u; frame < frame_count; ++frame) {
-        float input;
-        float detector;
-        float reduction_db = 0.0f;
-        float coefficient;
-        float compressed;
-        float output_sample;
+    const float way = COMP_SLEW * (float)frame_count;
+    const float sustain_before = compressor->sustain;
+    const float output_before = compressor->output_level;
 
-        compressor->sustain = move_toward(
-            compressor->sustain, compressor->sustain_target);
-        compressor->output_level = move_toward(
-            compressor->output_level, compressor->output_target);
-
-        if (!enabled) {
-            continue;
-        }
-
-        input = interleaved_stereo[frame * 2u];
-        detector = fabsf((compressor->sustain * 97.0f + 3.0f) * input);
-        /* Below 10^-0.5 (the -10 dB knee) the reduction is exactly 0, so log10f is needed only above. */
-        if (detector >= COMP_KNEE_LEVEL) {
-            float input_db = log10f(detector) * 20.0f;
-            float compressed_db = input_db;
-
-            if (input_db >= -10.0f) {
-                compressed_db = (input_db + 10.0f) / 100.0f - 10.0f;
-            }
-            reduction_db = compressed_db - input_db;
-        }
-
-        coefficient = reduction_db > compressor->gain_reduction_db
-                          ? compressor->release_coefficient
-                          : compressor->attack_coefficient;
-        compressor->gain_reduction_db =
-            coefficient * compressor->gain_reduction_db +
-            (1.0f - coefficient) * reduction_db;
-        compressed = input * powf(
-            10.0f, compressor->gain_reduction_db / 20.0f);
-        output_sample = process_biquad(
-            &compressor->filter_state[0],
-            &compressor->filter_coefficients[0], compressed);
-        output_sample = process_biquad(
-            &compressor->filter_state[1],
-            &compressor->filter_coefficients[1], output_sample);
-        output_sample *= 5.0f;
-        output_sample *= compressor->output_level;
-        output_sample *= compressor->sustain * 10.0f + 1.0f;
-        interleaved_stereo[frame * 2u] = output_sample;
-        interleaved_stereo[frame * 2u + 1u] = output_sample;
+    compressor->sustain = move_toward(sustain_before, (float)sustain * 0.01f, way);
+    compressor->output_level = move_toward(output_before, (float)output * 0.01f, way);
+    makeup = compressor->core.makeup;
+    if (compressor->sustain != sustain_before || compressor->output_level != output_before) {
+        set_gains(&compressor->core, compressor->sustain, compressor->output_level, ROSS_GAIN);
+    }
+    if (!enabled) {
+        return true;
+    }
+    makeup_step = (compressor->core.makeup - makeup) / (float)frame_count;
+    for (frame = 0u; frame < frame_count; ++frame, interleaved_stereo += 2) {
+        makeup += makeup_step;
+        core_frame(&compressor->core,
+                   fmaxf(fabsf(interleaved_stereo[0]), fabsf(interleaved_stereo[1])),
+                   compressor->attack_step, compressor->release_step,
+                   ROSS_POP_DB * LOG2_PER_DB, makeup, interleaved_stereo);
     }
     return true;
 }
 
-static void set_comp4_targets(gp100_comp4_t *compressor,
-                              uint8_t sustain,
-                              uint8_t attack,
-                              uint8_t output,
-                              uint8_t clip)
-{
-    compressor->sustain_parameter = sustain;
-    compressor->attack_parameter = attack;
-    compressor->output_parameter = output;
-    compressor->clip_parameter = clip;
-    compressor->sustain_target = comp_sustain_curve[sustain];
-    compressor->attack_target = (float)attack * 0.01f;
-    compressor->output_target = (float)output * 0.01f;
-    compressor->clip_target = comp4_clip_curve[clip];
-}
-
 static void configure_comp4_attack(gp100_comp4_t *compressor)
 {
-    float attack_time = (float)((double)compressor->attack * 0.008 + 0.002);
-    float release_time = attack_time * 50.0f;
+    /* The pedal's knob sets how fast the detector's capacitor is charged again: a slower attack comes with a slower recovery. */
+    const float attack_time = compressor->attack * 0.008f + 0.002f;
 
-    compressor->attack_time_seconds = attack_time;
-    compressor->attack_coefficient =
-        expf(-2.1972f / (attack_time * 44100.0f));
-    compressor->release_coefficient =
-        expf(-2.1972f / (release_time * 44100.0f));
+    compressor->attack_step = time_step(attack_time);
+    compressor->release_step = time_step(attack_time * 50.0f);
+    compressor->pop = (2.0f + 5.0f * compressor->attack) * LOG2_PER_DB;
 }
 
 static void configure_comp4_prefilter(gp100_comp4_t *compressor)
@@ -235,23 +266,23 @@ static void configure_comp4_prefilter(gp100_comp4_t *compressor)
     gp100_comp4_prefilter_coefficients_t *coefficients =
         &compressor->prefilter_coefficients;
 
-    coefficients->numerator[0] = clip * 0.2938786f + 0.0010096839f;
-    coefficients->numerator[1] = 0.001011194f - clip * 0.29343906f;
-    coefficients->numerator[2] = clip * -0.2938786f - 0.0010066637f;
-    coefficients->numerator[3] = clip * 0.29343906f - 0.0010081738f;
-    coefficients->denominator[0] = clip + 0.002938661f;
-    coefficients->denominator[1] = clip * -2.0002854f - 0.00058403675f;
-    coefficients->denominator[2] = clip * 1.0515488f - 0.0029355402f;
-    coefficients->denominator[3] =
-        0.0005871577f - clip * 0.051248256f;
+    /* divided by the first denominator, so that the sample loop does not have to */
+    const float scale = 1.0f / (clip + 0.002938661f);
+
+    coefficients->numerator[0] = scale * (clip * 0.2938786f + 0.0010096839f);
+    coefficients->numerator[1] = scale * (0.001011194f - clip * 0.29343906f);
+    coefficients->numerator[2] = scale * (clip * -0.2938786f - 0.0010066637f);
+    coefficients->numerator[3] = scale * (clip * 0.29343906f - 0.0010081738f);
+    coefficients->denominator[0] = 1.0f;
+    coefficients->denominator[1] = scale * (clip * -2.0002854f - 0.00058403675f);
+    coefficients->denominator[2] = scale * (clip * 1.0515488f - 0.0029355402f);
+    coefficients->denominator[3] = scale * (0.0005871577f - clip * 0.051248256f);
 }
 
-static float process_comp4_prefilter(gp100_comp4_t *compressor,
+static float process_comp4_prefilter(gp100_comp4_prefilter_state_t *state,
+                                     const gp100_comp4_prefilter_coefficients_t *coefficients,
                                      float input)
 {
-    gp100_comp4_prefilter_state_t *state = &compressor->prefilter_state;
-    const gp100_comp4_prefilter_coefficients_t *coefficients =
-        &compressor->prefilter_coefficients;
     float output = input * coefficients->numerator[0] +
                    state->input[0] * coefficients->numerator[1] +
                    state->input[1] * coefficients->numerator[2] +
@@ -260,7 +291,6 @@ static float process_comp4_prefilter(gp100_comp4_t *compressor,
                    state->output[1] * coefficients->denominator[2] -
                    state->output[2] * coefficients->denominator[3];
 
-    output /= coefficients->denominator[0];
     state->input[2] = state->input[1];
     state->input[1] = state->input[0];
     state->input[0] = input;
@@ -270,7 +300,7 @@ static float process_comp4_prefilter(gp100_comp4_t *compressor,
     return output;
 }
 
-bool gp100_comp4_reset(gp100_comp4_t *compressor,
+__attribute__((cold)) bool gp100_comp4_reset(gp100_comp4_t *compressor,
                             uint8_t sustain,
                             uint8_t attack,
                             uint8_t output,
@@ -282,15 +312,14 @@ bool gp100_comp4_reset(gp100_comp4_t *compressor,
     }
 
     memset(compressor, 0, sizeof(*compressor));
-    set_comp4_targets(compressor, sustain, attack, output, clip);
-    compressor->sustain = compressor->sustain_target;
-    compressor->attack = compressor->attack_target;
-    compressor->output_level = compressor->output_target;
-    compressor->clip = compressor->clip_target;
+    compressor->sustain = (float)sustain * 0.01f;
+    compressor->attack = (float)attack * 0.01f;
+    compressor->output_level = (float)output * 0.01f;
+    compressor->clip = comp4_clip_curve[clip];
     configure_comp4_attack(compressor);
     configure_comp4_prefilter(compressor);
-    memcpy(compressor->filter_coefficients, comp_filter_coefficients,
-           sizeof(comp_filter_coefficients));
+    core_reset(&compressor->core);
+    set_gains(&compressor->core, compressor->sustain, compressor->output_level, C4_GAIN);
     compressor->configured = true;
     return true;
 }
@@ -305,6 +334,8 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
                               bool enabled)
 {
     size_t frame;
+    float makeup;
+    float makeup_step;
 
     if (compressor == NULL || !compressor->configured || sustain > 99u ||
         attack > 99u || output > 99u || clip > 99u ||
@@ -312,90 +343,45 @@ bool gp100_comp4_process(gp100_comp4_t *compressor,
         frame_count > SIZE_MAX / 2u) {
         return false;
     }
-
-    set_comp4_targets(compressor, sustain, attack, output, clip);
-    /* ATTACK only sets the two smoothing coefficients (two expf each time). While it slews they follow it once per
-     * block, at the value it reaches at the block's end, instead of every frame; also while off, so that they are
-     * right when the compressor comes on. */
-    if (compressor->attack != compressor->attack_target) {
-        const float previous_attack = compressor->attack;
-
-        for (frame = 0u; frame < frame_count; ++frame) {
-            compressor->attack = move_toward(
-                compressor->attack, compressor->attack_target);
-        }
-        if (compressor->attack != previous_attack) {
-            configure_comp4_attack(compressor);
-        }
+    if (frame_count == 0u) {
+        return true;
     }
+
+    /* The knobs move once per block, also while off, so that they are right when the compressor comes on. */
+    const float way = COMP_SLEW * (float)frame_count;
+    const float sustain_before = compressor->sustain;
+    const float attack_before = compressor->attack;
+    const float output_before = compressor->output_level;
     const float clip_before = compressor->clip;
-    for (frame = 0u; frame < frame_count; ++frame) {
-        /*
-         * The package tests current != target before refreshing derived
-         * values. Tracking the actual change also refreshes the final slew
-         * step and parameters that finished moving while bypassed.
-         */
-        float previous_clip = compressor->clip;
-        float input;
-        float detector_sample;
-        float detector;
-        float input_db;
-        float compressed_db;
-        float reduction_db;
-        float coefficient;
-        float compressed;
-        float output_sample;
 
-        compressor->sustain = move_toward(
-            compressor->sustain, compressor->sustain_target);
-        compressor->output_level = move_toward(
-            compressor->output_level, compressor->output_target);
-        compressor->clip = move_toward(
-            compressor->clip, compressor->clip_target);
-
-        if (!enabled) {
-            continue;
-        }
-        if (compressor->clip != previous_clip) {
-            configure_comp4_prefilter(compressor);
-        }
-
-        input = interleaved_stereo[frame * 2u];
-        detector_sample = process_comp4_prefilter(compressor, input);
-        detector = fabsf(detector_sample *
-                         (compressor->sustain * 97.0f + 3.0f)) + 0.000001f;
-        reduction_db = 0.0f;
-        if (detector >= COMP_KNEE_LEVEL) {
-            input_db = log10f(detector) * 20.0f;
-            compressed_db = input_db;
-            if (input_db >= -10.0f) {
-                compressed_db = (input_db + 10.0f) / 100.0f - 10.0f;
-            }
-            reduction_db = compressed_db - input_db;
-        }
-        coefficient = reduction_db > compressor->gain_reduction_db
-                          ? compressor->release_coefficient
-                          : compressor->attack_coefficient;
-        compressor->gain_reduction_db =
-            coefficient * compressor->gain_reduction_db +
-            (1.0f - coefficient) * reduction_db;
-        compressed = input * powf(
-            10.0f, compressor->gain_reduction_db / 20.0f);
-        output_sample = process_biquad(
-            &compressor->filter_state[0],
-            &compressor->filter_coefficients[0], compressed);
-        output_sample = process_biquad(
-            &compressor->filter_state[1],
-            &compressor->filter_coefficients[1], output_sample);
-        output_sample *= 4.0f;
-        output_sample *= compressor->output_level;
-        output_sample *= compressor->sustain * 10.0f + 1.0f;
-        interleaved_stereo[frame * 2u] = output_sample;
-        interleaved_stereo[frame * 2u + 1u] = output_sample;
+    compressor->sustain = move_toward(sustain_before, (float)sustain * 0.01f, way);
+    compressor->attack = move_toward(attack_before, (float)attack * 0.01f, way);
+    compressor->output_level = move_toward(output_before, (float)output * 0.01f, way);
+    compressor->clip = move_toward(clip_before, comp4_clip_curve[clip], way);
+    if (compressor->attack != attack_before) {
+        configure_comp4_attack(compressor);
     }
-    if (!enabled && compressor->clip != clip_before) {
-        /* off: CLIP's pre-filter follows once per block, so it is right when the compressor comes on */
+    if (compressor->clip != clip_before) {
         configure_comp4_prefilter(compressor);
+    }
+    makeup = compressor->core.makeup;
+    if (compressor->sustain != sustain_before || compressor->output_level != output_before) {
+        set_gains(&compressor->core, compressor->sustain, compressor->output_level, C4_GAIN);
+    }
+    if (!enabled) {
+        return true;
+    }
+    makeup_step = (compressor->core.makeup - makeup) / (float)frame_count;
+    for (frame = 0u; frame < frame_count; ++frame, interleaved_stereo += 2) {
+        const float left = process_comp4_prefilter(
+            &compressor->prefilter_state[0], &compressor->prefilter_coefficients, interleaved_stereo[0]);
+        const float right = process_comp4_prefilter(
+            &compressor->prefilter_state[1], &compressor->prefilter_coefficients, interleaved_stereo[1]);
+
+        makeup += makeup_step;
+        core_frame(&compressor->core, fmaxf(fabsf(left), fabsf(right)),
+                   compressor->attack_step, compressor->release_step,
+                   compressor->pop, makeup, interleaved_stereo);
     }
     return true;
 }

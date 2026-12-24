@@ -1,6 +1,7 @@
 #include "booster.h"
 
 #include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/knob_follow_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -73,19 +74,22 @@ static float process_first_order(
     return output;
 }
 
-static void configure_boost(gp100_boost_t *booster,
-                            uint8_t gain,
-                            bool bright)
+static void set_boost_drive(gp100_boost_t *booster, float drive)
 {
-    float drive = boost_drive_curve[gain] * 0.885f + 0.115f;
-
-    booster->gain = gain;
-    booster->bright = bright;
     booster->drive = drive;
     booster->input_numerator =
         drive * -0.7421875f - 0.7420371770858765f;
     booster->input_denominator =
         (float)(0x1.a897e7a769720p-13 - (double)drive);
+}
+
+static void configure_boost(gp100_boost_t *booster,
+                            uint8_t gain,
+                            bool bright)
+{
+    booster->gain = gain;
+    booster->bright = bright;
+    booster->drive_target = boost_drive_curve[gain] * 0.885f + 0.115f;
     booster->bright_filter = boost_bright_coefficients[bright ? 1u : 0u];
     booster->output_filter = boost_output_coefficients;
 }
@@ -99,6 +103,7 @@ bool gp100_boost_reset(gp100_boost_t *booster,
     }
     memset(booster, 0, sizeof(*booster));
     configure_boost(booster, gain, bright);
+    set_boost_drive(booster, booster->drive_target);
     booster->configured = true;
     return true;
 }
@@ -117,15 +122,22 @@ bool gp100_boost_process(gp100_boost_t *booster,
         frame_count > SIZE_MAX / 2u) {
         return false;
     }
-    if (!enabled || frame_count == 0u) {
-        return true;
-    }
-
     if (booster->gain != gain || booster->bright != bright) {
         configure_boost(booster, gain, bright);
     }
+    if (!enabled) {
+        /* Off: Gain sits at its target, so switching on does not glide it in. */
+        if (booster->drive != booster->drive_target) {
+            set_boost_drive(booster, booster->drive_target);
+        }
+        return true;
+    }
 
     for (frame = 0u; frame < frame_count; ++frame) {
+        if (frame % GP100_KNOB_STRIDE == 0u &&
+            booster->drive != booster->drive_target) {
+            set_boost_drive(booster, gp100_knob_follow(booster->drive, booster->drive_target));
+        }
         float filtered = interleaved_stereo[frame * 2u] *
                          booster->input_numerator /
                          booster->input_denominator;
@@ -153,19 +165,20 @@ bool gp100_boost_process(gp100_boost_t *booster,
 
 /*
  * The module indexes a 256-entry, four-decimal factory curve by gain * 2.55.
- * Catalog parameters are integral, so these are the 100 reachable entries.
+ * Catalog parameters are integral, so these are the 100 reachable entries. Below 50 they are ours, 0.18 dB a step: the
+ * factory's were 0 up to 10 and hardly more up to 20.
  */
 static const float boost14_gain_curve[100] = {
-    0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f,
-    0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f,
-    0.0000f, 0.0001f, 0.0001f, 0.0002f, 0.0003f,
-    0.0004f, 0.0005f, 0.0007f, 0.0008f, 0.0011f,
-    0.0014f, 0.0017f, 0.0021f, 0.0024f, 0.0030f,
-    0.0034f, 0.0042f, 0.0047f, 0.0057f, 0.0064f,
-    0.0075f, 0.0088f, 0.0098f, 0.0113f, 0.0125f,
-    0.0144f, 0.0158f, 0.0180f, 0.0196f, 0.0223f,
-    0.0251f, 0.0272f, 0.0306f, 0.0330f, 0.0368f,
-    0.0396f, 0.0440f, 0.0472f, 0.0522f, 0.0558f,
+    0.0000f, 0.0007f, 0.0014f, 0.0022f, 0.0029f,
+    0.0037f, 0.0045f, 0.0053f, 0.0061f, 0.0069f,
+    0.0078f, 0.0086f, 0.0095f, 0.0104f, 0.0113f,
+    0.0123f, 0.0132f, 0.0142f, 0.0152f, 0.0163f,
+    0.0173f, 0.0184f, 0.0195f, 0.0206f, 0.0217f,
+    0.0229f, 0.0241f, 0.0253f, 0.0265f, 0.0278f,
+    0.0291f, 0.0304f, 0.0318f, 0.0331f, 0.0345f,
+    0.0360f, 0.0374f, 0.0389f, 0.0405f, 0.0420f,
+    0.0436f, 0.0452f, 0.0469f, 0.0486f, 0.0503f,
+    0.0521f, 0.0539f, 0.0557f, 0.0576f, 0.0595f,
     0.0615f, 0.0676f, 0.0719f, 0.0788f, 0.0836f,
     0.0913f, 0.0967f, 0.1053f, 0.1113f, 0.1208f,
     0.1309f, 0.1380f, 0.1492f, 0.1570f, 0.1692f,

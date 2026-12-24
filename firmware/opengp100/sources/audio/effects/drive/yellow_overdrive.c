@@ -1,21 +1,12 @@
 #include "yellow_overdrive.h"
 
+#include "audio/dsp/oversample_block.h"
+
 #include <math.h>
 #include <string.h>
 
 typedef struct yellow_coefficients { float b0, b1, b2, a1, a2; }
     yellow_coefficients_t;
-
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f,
-    0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
-    -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f,
-    0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
-    0.1678f, 0.1504f, 0.1193f, 0.0807f, 0.0421f,
-    0.0097f, -0.0123f, -0.0227f, -0.0233f, -0.0175f,
-    -0.0092f, -0.0016f, 0.0034f, 0.0053f, 0.0048f,
-    0.0032f, 0.0015f, 0.0001f, -0.0007f, -0.0011f
-};
 
 static float gain_curve(uint8_t raw)
 {
@@ -34,29 +25,6 @@ static float biquad(gp100_yellow_filter_t *state,
                    state->y1 * c.a1 - state->y2 * c.a2;
     state->x2 = state->x1; state->x1 = input;
     state->y2 = state->y1; state->y1 = output;
-    return output;
-}
-
-static float clipped_sample(gp100_yellow_overdrive_t *effect,
-                            float input)
-{
-    float samples[4];
-    float step = (input - effect->previous_clip_input) * 0.25f;
-    float positive = 1.4f - effect->gain * 0.3f;
-    float negative = 0.65f - effect->gain * 0.15f;
-    float output = 0.0f;
-    size_t index;
-    for (index = 0u; index < 4u; ++index) {
-        float x = effect->previous_clip_input + step * (float)(index + 1u);
-        float y = x <= 0.0f ? -(1.0f - expf(x * 2.0f)) * negative
-                            : (1.0f - expf(-x)) * positive;
-        samples[index] = y * 0.995f + x * 0.004999995f;
-    }
-    const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
-    #pragma GCC unroll 40
-    for (index = 0u; index < 40u; ++index)
-        output += reconstruction_fir[index] * window[index];
-    effect->previous_clip_input = input;
     return output;
 }
 
@@ -92,18 +60,28 @@ bool gp100_yellow_overdrive_process(
         effect->volume = fmaxf(effect->volume - 0.005f, effect->volume_target);
     if (!enabled || frames == 0u) return true;
     effect->gain = gain_curve(gain);
+    /* Both halves leave zero with the slope 1.35 (the factory: 1.4 and 1.3): a corner there
+     * distorts the softest note as much as a loud one. */
+    const gp100_diode_clip_t clip = {
+        1.35f / 1.4f, 1.4f - effect->gain * 0.3f, 1.35f / 0.65f, 0.65f - effect->gain * 0.15f,
+        0.995f, 0.5f * 0.004999995f};
     for (frame = 0u; frame < frames; ++frame) {
         yellow_coefficients_t drive;
-        yellow_coefficients_t level;
-        float conditioned, output;
+        float conditioned;
         conditioned = biquad(&effect->input_filter, input_c, audio[frame * 2u]);
         drive = (yellow_coefficients_t){
             effect->gain * 202.3787f + 7.678497f,
             effect->gain * -202.3787f - 7.580857f,
             0.0f, -0.9023599f, 0.0f
         };
-        output = biquad(&effect->gain_filter, drive, conditioned) * 3.0f;
-        output = clipped_sample(effect, output) + conditioned;
+        audio[frame * 2u] = biquad(&effect->gain_filter, drive, conditioned) * 3.0f;
+        audio[frame * 2u + 1u] = conditioned;
+    }
+    gp100_diode_clip_block(&effect->upsampler, &effect->oversample_history, &clip, audio, frames);
+    for (frame = 0u; frame < frames; ++frame) {
+        yellow_coefficients_t level;
+        float output = audio[frame * 2u] +
+                       gp100_dry_delay(&effect->dry_delay, audio[frame * 2u + 1u], GP100_CLIP_PATH_DELAY);
         output = biquad(&effect->output_filter[0], output_c, output);
         level = (yellow_coefficients_t){
             effect->volume * 0.6797478f,

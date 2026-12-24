@@ -616,24 +616,24 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
     }
 #endif
     static const uint8_t pre_fx[] = {
-        4, 5, 5, 2, 5, 4, 3, 2, 2, 4, 5, 3,
-        9, 5, 3, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 4,
+        3, 3, 5, 2, 4, 4, 3, 2, 2, 5, 5, 3,
+        9, 5, 3, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 3,
         [GP100_PRE_FX_BALLS] = 6, [GP100_PRE_FX_ENVELOPE] = 3,
         [GP100_PRE_FX_STUDIO_COMP] = 3,
-        [GP100_PRE_FX_NAM] = 37, [GP100_PRE_FX_C_WAH2] = 3,
+        [GP100_PRE_FX_NAM] = 37, [GP100_PRE_FX_C_WAH2] = 2,
     };
     static const uint8_t distortion[] = {
-        19, 8, 5, 7, 7, 10, 8, 7, 8, 8, 11, 2,
-        10, 7, 9, 6, 10, 5, 2, [GP100_DISTORTION_MUFF] = 15,
+        12, 10, 7, 9, 10, 11, 10, 9, 10, 10, 12, 7,
+        13, 9, 13, 8, 13, 5, 2, [GP100_DISTORTION_MUFF] = 15,
     };
     static const uint8_t amplifier[] = {
-        9, 10, 9, 10, 13, 10, 5, 7, 8, 11, 7, 12,
-        16, 10, 11, 11, 12, 11, 15, 10, 7, 11, 10, 12,
-        8, 9, 9, 8, 9, 10, 8, 8, 11, 11, 10, 7,
-        11, 10, 9, 7, 4, 3, 9, 3, 11, 4,
+        6, 8, 8, 8, 9, 8, 5, 10, 10, 11, 7, 12,
+        16, 11, 12, 10, 10, 9, 11, 13, 9, 12, 8, 12,
+        10, 10, 11, 10, 8, 11, 9, 8, 12, 10, 11, 9,
+        13, 10, 10, 9, 6, 3, 8, 3, 12, 4,
     };
     static const uint8_t noise_reduction[] = {
-        1, 2,
+        2, 2,
     };
     static const uint8_t cabinet[] = {
         4,
@@ -645,7 +645,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         4, 4, 3, 3, 3, 4, 2, 3, 1, 2, 2, 2, 5,
     };
     static const uint8_t delay[] = {
-        7, 3, 5, 3, 4, 4, 3, 5, 5, 4, 5, 3, 16,
+        7, 3, 5, 4, 4, 4, 4, 5, 5, 4, 5, 3, 16,
     };
     static const uint8_t reverb[] = {
         4, 4, 4, 4, 4, 4, 4, 4, 4, 5,
@@ -869,6 +869,87 @@ static bool packed_layout_valid(const gp100_preset_record_t *preset)
             return false;
         }
     }
+    return true;
+}
+
+/* A packed chain as OpenGP100 0.11 to 0.17 of DmytroNikitchenko's fork stored it. It has the same version number. A block is
+ *   byte 0   id (5 bits), enabled (bit 5), footswitches (bits 6 and 7)
+ *   byte 1   family + 1 (4 bits), number of values (4 bits)
+ *   byte 2   index in groups[] of the upper 24 bits of the algorithm id
+ *   byte 3   the lower 8 bits of the algorithm id
+ *   values   u16 le each: 10 x value + 10000 */
+static bool all_effects_known(const gp100_preset_record_t *preset)
+{
+    for (size_t i = 0; i < gp100_patch_count(preset); ++i) {
+        gp100_patch_block_t block;
+        if (!gp100_patch_block_at(preset, i, &block) || block.algorithm == GP100_PATCH_UNKNOWN_ALGORITHM) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool gp100_patch_import(gp100_preset_record_t *preset)
+{
+    static const uint32_t groups[] = {
+        0x00000000u, 0x01000000u, 0x03000000u, 0x04000000u, 0x05000000u, 0x07000000u, 0x08000000u,
+        0x0a000000u, 0x0a100000u, 0x0b000000u, 0x0c000000u, 0x0f000000u, 0x4f470000u,
+    };
+    static gp100_preset_record_t next;           /* off the stack; main loop only */
+    const size_t count = gp100_patch_count(preset);
+    size_t from = PACKED_START;
+    size_t to = PACKED_START;
+    uint32_t seen = 0u;
+
+    if (!gp100_patch_is_native(preset) || !is_packed(preset) || count <= GP100_PATCH_V1_BLOCKS ||
+        count > GP100_PATCH_MAX_BLOCKS || (packed_layout_valid(preset) && all_effects_known(preset))) {
+        return false;
+    }
+    next = *preset;
+    memset(&next.bytes[PACKED_START], 0, PACKED_BYTES);
+    for (size_t i = 0; i < count; ++i) {
+        const uint8_t *record = &preset->bytes[from];
+        if (from + 4u > CHAIN_END || from + 4u + 2u * (size_t)(record[1] >> 4) > CHAIN_END) {
+            return false;
+        }
+        const unsigned id = record[0] & 31u;
+        const unsigned family_byte = record[1] & 15u;
+        const size_t values = record[1] >> 4;
+        const gp100_effect_family_t family = (gp100_effect_family_t)(family_byte - 1u);
+        if ((seen & (UINT32_C(1) << id)) != 0u || family_byte == 0u || family_byte > GP100_EFFECT_FAMILY_COUNT ||
+            values > GP100_PARAMETERS_PER_FAMILY || record[2] >= sizeof(groups) / sizeof(groups[0]) ||
+            gp100_effect_algorithm_index(family, groups[record[2]] | record[3]) < 0) {
+            return false;
+        }
+        seen |= UINT32_C(1) << id;
+        uint32_t knobs[GP100_PARAMETERS_PER_FAMILY] = {0};
+        for (size_t k = 0; k < values; ++k) {
+            const float value = (float)((int32_t)(record[4u + 2u * k] | record[5u + 2u * k] << 8) - 10000) / 10.0f;
+            memcpy(&knobs[k], &value, sizeof(value));
+        }
+        const uint32_t algorithm = groups[record[2]] | record[3];
+        const unsigned flags = record[0] >> 6 << 1 | (record[0] >> 5 & 1u);
+        uint8_t data[PACKED_BLOCK_MAX];
+        const size_t room = CHAIN_END - to - (count - 1u - i) * PACKED_HEADER;
+        size_t length = encode_fitting(data, family_byte, flags, id, algorithm, knobs, room);
+        if (length == 0u) {
+            /* This format takes two bytes more for a block: knobs at 0 at the end of a block are then left out. */
+            length = packed_encode(data, family_byte, flags, id, algorithm, knobs, 0u, false);
+            if (length > room) {
+                return false;
+            }
+        }
+        memcpy(&next.bytes[to], data, length);
+        to += length;
+        from += 4u + 2u * values;
+    }
+    for (; from < CHAIN_END; ++from) {
+        if (preset->bytes[from] != 0u) {
+            return false;
+        }
+    }
+    gp100_preset_update_crc(&next);
+    *preset = next;
     return true;
 }
 
@@ -1179,4 +1260,26 @@ bool gp100_patch_toggle_footswitch(gp100_preset_record_t *preset, size_t footswi
         gp100_preset_update_crc(preset);
     }
     return changed;
+}
+
+size_t gp100_patch_modulation_usage(bool (*load)(void *context, uint16_t position, gp100_preset_record_t *preset),
+                                    uint16_t count, uint16_t algorithm, uint16_t *positions, size_t capacity)
+{
+    static gp100_preset_record_t preset __attribute__((section(".sdram_bss"), aligned(4)));
+    size_t found = 0u;
+
+    for (uint16_t position = 0u; position < count && found < capacity; ++position) {
+        if (!load(NULL, position, &preset) || !gp100_patch_is_native(&preset)) {
+            continue;
+        }
+        for (size_t i = 0u; i < gp100_patch_count(&preset); ++i) {
+            gp100_patch_block_t block;
+            if (gp100_patch_block_at(&preset, i, &block) && block.family == GP100_EFFECT_MODULATION &&
+                block.algorithm == algorithm) {
+                positions[found++] = position;
+                break;
+            }
+        }
+    }
+    return found;
 }

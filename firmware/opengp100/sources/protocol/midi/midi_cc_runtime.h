@@ -27,7 +27,7 @@ typedef struct gp100_midi_cc_runtime {
 typedef struct gp100_midi_cc_apply_result {
     uint32_t ui_updates;
     uint32_t effect_actions[GP100_EFFECT_FAMILY_COUNT];
-    uint16_t effect_changed_slots[GP100_EFFECT_FAMILY_COUNT];
+    uint16_t effect_changed_slots[GP100_PATCH_MAX_BLOCKS];   /* by slot */
     bool master_volume_changed;
     uint8_t master_volume_percent;
     bool volume_pedal_changed;

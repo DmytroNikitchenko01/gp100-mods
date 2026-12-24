@@ -102,7 +102,8 @@ static volatile uint16_t s_expressionValue;
 static volatile uint16_t s_hardwareTestTunerValue;
 static gp100_midi_stream_t s_midiStream;
 static gp100_midi_runtime_t s_midiRuntime;
-static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAPACITY];
+/* One message at a time, in the main loop: it does not need the fast memory, the stack does. */
+GP100_SDRAM_BSS_SECTION_ALIGN(static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAPACITY], 32);
 static uint8_t s_midiResponse[GP100_SYSEX_FACTORY_MAX_MESSAGE_BYTES];
 static size_t s_midiResponseSize;
 GP100_SDRAM_BSS_SECTION_ALIGN(
@@ -906,28 +907,11 @@ static const uint8_t *GP100_FxSlotReader(uint8_t slot, size_t *size)
 /* Which stored presets use user effect slot `slot` (for the app's "used by presets" warning). */
 static size_t GP100_FxSlotUsage(uint8_t slot, uint16_t *positions, size_t capacity)
 {
-    size_t count = 0u;
-    static gp100_preset_record_t preset;
-
-    for (uint16_t position = 0u; position < GP100_PRESETS_PER_BANK && count < capacity; ++position)
-    {
-        if (!GP100_LoadStoredPreset(NULL, position, &preset) || !gp100_patch_is_native(&preset))
-        {
-            continue;
-        }
-        for (size_t i = 0u; i < gp100_patch_count(&preset); ++i)
-        {
-            gp100_patch_block_t block;
-            if (gp100_patch_block_at(&preset, i, &block) && block.family == GP100_EFFECT_MODULATION &&
-                block.algorithm == GP100_MODULATION_USER_FX + slot)
-            {
-                positions[count++] = position;
-                break;
-            }
-        }
-    }
-    return count;
+    return gp100_patch_modulation_usage(GP100_LoadStoredPreset, GP100_USER_PRESETS,
+                                        (uint16_t)(GP100_MODULATION_USER_FX + slot), positions, capacity);
 }
+
+static bool GP100_ApplicationSyncAudio(bool presetRecalled, bool presetEdited);
 
 /* A user effect slot store or delete that the SysEx handler left for us. */
 static void GP100_ApplicationServiceFxSlotJob(void)
@@ -941,7 +925,20 @@ static void GP100_ApplicationServiceFxSlotJob(void)
     if (GP100_ApplicationUpdateFlash(GP100_FX_SLOT_ADDRESS(job.slot), job.data, job.size))
     {
         ++s_status.sysex_writes;
-        gp100_fx_slots_changed();
+    }
+    /* A failed write may still have erased or partly written the slot: read it again either way. */
+    gp100_fx_slots_changed();
+    for (size_t i = 0u; i < GP100_PATCH_MAX_BLOCKS; ++i)
+    {
+        const gp100_effect_slot_state_t *slot = &s_runtime.effects.slots[i];
+        if (slot->algorithm_loaded && slot->family == GP100_EFFECT_MODULATION &&
+            slot->algorithm_index == GP100_MODULATION_USER_FX + job.slot)
+        {
+            /* The effect plays now. Its new recipe may need more memory and cost more: fade out, give the chain its
+             * memory anew and check the DSP limit, as for a preset change. */
+            (void)GP100_ApplicationSyncAudio(true, false);
+            break;
+        }
     }
 }
 
@@ -960,6 +957,7 @@ bool GP100_ApplicationInitialize(void)
     gp100_nam_set_cycle_counter(GP100_ApplicationReadCycles);
     gp100_og_edit_set_diagnostics_reader(GP100_ApplicationReadDiagnostics);
     gp100_og_edit_set_usb_audio_handler(GP100_ApplicationSetUsbAudioAllowed);
+    gp100_og_edit_set_input_handler(GP100_AudioBindingSetComputerInput);
     gp100_og_edit_set_capture_reader(GP100_CaptureSlotReader);
     gp100_fx_slots_set_reader(GP100_FxSlotReader);
     gp100_og_edit_set_fx_usage_reader(GP100_FxSlotUsage);
@@ -2205,6 +2203,14 @@ static bool GP100_ApplicationServiceMidi(void)
             }
             if (GP100_UserDataTransferActive())
             {
+                continue;
+            }
+            if (gp100_sysex_parse(s_midiMessage, messageLength, &request) &&
+                request.address == GP100_OG_EDIT_FXSLOT_USAGE)
+            {
+                /* It reads and checks all stored presets, far longer than a block, and changes nothing: the audio goes on. */
+                (void)gp100_midi_runtime_handle_message(
+                    &s_midiRuntime, s_midiMessage, messageLength, &result);
                 continue;
             }
             GP100_AudioTransportWaitForSlack();

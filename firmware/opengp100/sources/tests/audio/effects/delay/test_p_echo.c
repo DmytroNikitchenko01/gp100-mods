@@ -151,5 +151,34 @@ int main(void)
         fprintf(stderr, "P-Echo Sync did not start at the tempo or did not glide\n");
         return 7;
     }
+    /* After a turn of Time the glide ends on the time itself, a whole number of samples: short of it every repeat went
+     * through the interpolation and lost its highs. */
+    {
+        static const float times[4] = {500.0f, 505.0f, 4000.0f, 333.0f};
+        size_t index;
+
+        if (!gp100_p_echo_reset(&echo_state, 50u, 400.0f, 50u, false, true)) {
+            return 10;
+        }
+        for (index = 0u; index < 4u; ++index) {
+            size_t block;
+
+            for (block = 0u; block < 4000u; ++block) {
+                float silence[128] = {0.0f};
+
+                if (!gp100_p_echo_process(&echo_state, 50u, times[index], 50u, false,
+                                          true, 500u, silence, 64u, true)) {
+                    return 11;
+                }
+            }
+            if (echo_state.current_delay_samples != echo_state.target_delay_samples ||
+                echo_state.current_delay_samples !=
+                    floorf(echo_state.current_delay_samples) ||
+                fabsf(echo_state.current_delay_samples - times[index] * 44.1f) >
+                    0.51f) {
+                return 12;
+            }
+        }
+    }
     return 0;
 }

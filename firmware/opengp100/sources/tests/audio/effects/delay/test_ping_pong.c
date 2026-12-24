@@ -57,7 +57,7 @@ int main(void)
         !gp100_ping_pong_process(&state, 0u, 50u, 20.0f,
                                       false, true, 500u,
                                       audio, 1u, true) ||
-        audio[0] != -0.5f || audio[1] != 0.25f ||
+        audio[0] != 0.25f || audio[1] != -0.5f || /* each side stays there */
         state.current_delay_samples != 882.0f) {
         return 1;
     }
@@ -108,11 +108,11 @@ int main(void)
         !gp100_ping_pong_process(&state, 20u, 30u, 10.0f,
                                       true, true, 500u,
                                       audio, 1u, true) ||
-        state.target_delay_samples != 5512.5f ||
+        state.target_delay_samples != 5513.0f ||
         /* In Sync the time glides to a new division too: one frame in it
-         * has left the old time but not reached 5512.5. */
+         * has left the old time but not reached 5513. */
         !(state.current_delay_samples > 882.0f &&
-          state.current_delay_samples < 5512.5f) ||
+          state.current_delay_samples < 5513.0f) ||
         gp100_ping_pong_process(&state, 20u, 30u, 10.5f,
                                      true, true, 500u,
                                      audio, 1u, true)) {

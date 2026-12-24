@@ -36,6 +36,7 @@ FXSLOT_MAX_BLOB = 4096                      # one slot sector
 FXSLOT_STATES = {0: "empty", 1: "ok", 2: "needs newer firmware", 3: "damaged"}
 READ_TUNER, SET_TUNER, READ_TUNING = BASE + 0x55, BASE + 0x56, BASE + 0x57
 READ_SETTINGS, SET_SETTING = BASE + 0x58, BASE + 0x59
+SET_INPUT = BASE + 0x5A
 CAPTURE_SLOTS, CAPTURE_PIECE = 10, 64      # user capture slots on the pedal; bytes per CAPTURE_DATA message
 CAPTURE_PROTOCOL = 6                       # the first protocol that has capture commands
 USB_AUDIO_PROTOCOL = 7                     # the first protocol that can switch the USB sound card off
@@ -47,11 +48,13 @@ OUTPUTS_PROTOCOL = 11                      # the first protocol with the two set
 TUNER_PROTOCOL = 12                        # the first protocol that opens and reads the pedal's tuner
 SETTINGS_PROTOCOL = 13                     # the first protocol that changes the settings of the Global menu
 MORE_PRESETS_PROTOCOL = 14                 # the first protocol with 198 presets instead of 99
+INPUT_PROTOCOL = 15                        # the first protocol that lets the computer play through the effects
+INPUT_S = 10                               # after so many seconds the guitar is back, unless it is asked for again
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 14         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 15         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ user effect slots, up to 32 effects), 11 (+ output settings), 12 (+ tuner),
-                              # 13 (+ the settings of the Global menu) or 14 (198 presets)
+                              # 13 (+ the settings of the Global menu), 14 (198 presets) or 15 (+ the computer as input)
 NAME_BYTES, NAMES_MAX = 12, 8
 SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
@@ -73,6 +76,25 @@ SETTINGS = {"usb_left": (0, 1, 0x24), "usb_right": (0, 1, 0x26), "usb_record_db"
             "quick_remove": (0, 1, 0x16), "no_unsaved_warning": (0, 1, 0x18)}
 DRY, EFFECT = 0, 1                         # "usb_left" and "usb_right": what the computer records on this side
 SETTINGS_SNAPSHOT = 0x13000000             # Valeton's own command, read only
+# The drum machine, by Valeton's own commands: every OpenGP100 has them. The names are those on the pedal's screen (drum_screen.c)
+RHYTHM_STYLE, RHYTHM_TEMPO, RHYTHM_VOLUME, RUNTIME_STATUS = 0x00010201, 0x00010203, 0x00010204, 0x13020007
+RHYTHM_ENABLE_CC = 59
+RHYTHM_AT = {"style": 0x06, "tempo": 0x0A, "volume": 0x0C, "from_preset": 0x30}      # in the settings snapshot
+RHYTHM_TEMPOS = (10, 250)
+GENRES = {
+    "Electronic": ("D&B", "Electr01", "Electr02", "Techno", "TripHop", "E-POP", "Break", "H-Hop1", "H-Hop2", "H-Hop3", "H-Hop4"),
+    "Rock": ("Prog", "Rock 1", "Rock 2", "Rock 3", "Surfin", "Shuffle", "R'n'R", "Ballad", "SF3/4", "Rock5/4", "Classic", "SF4/4",
+        "Garag", "Hard 1", "Hard 2", "Nu 1", "Nu 2", "Metal 1", "Metal 2", "Punk 1", "Punk 2", "Punk 3", "Punk 4", "Punk 5",
+        "P Punk 1", "P Punk 2", "EMO", "Core", "Nwave", "P Rock 1", "P Rock 2", "P Rock 3", "Hard 3"),
+    "Funk": ("Funk 1", "Funk 2", "Funk 3", "Funk 4"),
+    "Pop": ("Pub", "Pop 1", "Pop 2", "Pop 3"),
+    "Blues": ("Blues 1", "Blues 2", "Blues 3", "B-grass", "Country", "Folk", "Blues 4"),
+    "World": ("Latin 1", "Latin 2", "Latin 3", "Pop 1", "Pop 2", "Bossa1", "Bossa2", "Beguine", "Mazuke", "Samba", "Army",
+        "March 1", "March 2", "Musette", "NuAge1", "NuAge2", "Polka", "Tango", "Ska", "Waltz", "RAG1", "RAG2", "World"),
+    "Jazz": ("Jazz 1", "Jazz 2", "Jazz 3", "Jazz 4", "Funk 1", "Funk2", "Funk3", "Fusion"),
+    "Metro": ("1/4", "2/4", "3/4", "4/4", "5/4", "6/4", "7/4", "6/8", "7/8", "9/8"),
+}
+STYLES = [(genre, name) for genre, names in GENRES.items() for name in names]
 NOTES = ("E", "F", "F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#")
 # Valeton's own user cab commands (class 0x12 = write, 0x11 = read); payloads are raw, not nibble coded here
 CAB_RENAME, CAB_RESET, CAB_DATA = 0x12001000, 0x12001001, 0x12001002
@@ -113,6 +135,10 @@ class MidiTransport:
             self.midi.send(self.u.vendor_message(address, message_class, payload))
             return b""
         return self.u.vendor_reply(self.midi, address, message_class, payload, timeout=self.timeout)
+
+    def control_change(self, number: int, value: int):
+        """An ordinary MIDI message, as from a foot controller: no answer."""
+        self.midi.send(bytes([0xB0, number, value]))
 
 
 class Client:
@@ -260,10 +286,7 @@ class Client:
     def settings(self) -> dict:
         """{name in SETTINGS: value}. Firmware before protocol 13 tells some of them (and cannot change any)."""
         if self.hello(cached=True)["protocol"] < SETTINGS_PROTOCOL:
-            reply = self.t.raw_exchange(SETTINGS_SNAPSHOT, READ, b"")
-            data = bytes(a << 4 | b for a, b in zip(reply[0:256:2], reply[1:256:2]))
-            if len(data) != 128:
-                raise PedalError(1)
+            data = self._snapshot()
             return {name: struct.unpack_from("<h", data, at)[0] for name, (_, _, at) in SETTINGS.items() if at is not None}
         r = self._call(READ_SETTINGS, READ)
         if not r or len(r) != 1 + 2 * r[0]:
@@ -273,6 +296,34 @@ class Client:
     def set_setting(self, name: str, value: int) -> int:
         """Returns what the pedal stored (it keeps the value in its range)."""
         return struct.unpack("<h", self._call(SET_SETTING, WRITE, struct.pack("<Bh", list(SETTINGS).index(name), value))[:2])[0]
+
+    def set_input(self, computer: bool):
+        """Protocol 15. True: what the computer plays goes through the effects instead of the guitar, for INPUT_S seconds."""
+        self._call(SET_INPUT, WRITE, [int(computer)])
+
+    # -- the drum machine
+    def _snapshot(self) -> bytes:
+        reply = self.t.raw_exchange(SETTINGS_SNAPSHOT, READ, b"")
+        data = bytes(a << 4 | b for a, b in zip(reply[0:256:2], reply[1:256:2]))
+        if len(data) != 128:
+            raise PedalError(1)
+        return data
+
+    def drums(self) -> dict:
+        """"on", "style" (index in STYLES), "tempo" (its own; only heard when "from_preset" is off), "volume"."""
+        data, now = self._snapshot(), self.t.raw_exchange(RUNTIME_STATUS, READ, b"")
+        if len(now) < 20:
+            raise PedalError(1)
+        out = {name: struct.unpack_from("<h", data, at)[0] for name, at in RHYTHM_AT.items() if at + 2 <= len(data)}
+        return {**out, "on": bool(now[0] << 4 | now[1]), "from_preset": out["from_preset"] == 1}
+
+    def set_drums(self, on: bool | None = None, style: int | None = None, tempo: int | None = None, volume: int | None = None):
+        """The pedal does not answer these: `drums()` tells what it made of them."""
+        for address, value in ((RHYTHM_STYLE, style), (RHYTHM_TEMPO, tempo), (RHYTHM_VOLUME, volume)):
+            if value is not None:
+                self.t.raw_exchange(address, WRITE, nibble(struct.pack("<H", value)), reply=False)
+        if on is not None:                                   # last: it begins with what was just chosen
+            self.t.control_change(RHYTHM_ENABLE_CC, 0 if on else 127)
 
     # -- the tuner (protocol 12)
     def tuner(self) -> dict:

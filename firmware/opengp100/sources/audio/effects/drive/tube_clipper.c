@@ -1,5 +1,7 @@
 #include "tube_clipper.h"
 
+#include "audio/dsp/oversample_block.h"
+
 #include "audio/dsp/decimation_internal.h"
 #include "audio/dsp/knob_follow_internal.h"
 
@@ -134,25 +136,9 @@ static float gain_stage(gp100_tube_clipper_t *effect, float input)
     return output * 0.06f;
 }
 
-static float tube_shape(float input)
-{
-    const float magnitude = fabsf(input);
-    const float output = magnitude * 0.5934f / (magnitude + 0.2021f);
-
-    return copysignf(output, input);
-}
-
-static float oversampled_clip(gp100_tube_clipper_t *effect, float input)
-{
-    float step = (input - effect->previous_clip_input) * 0.25f;
-    float shaped[4];
-    size_t index;
-    for (index = 0u; index < 4u; ++index)
-        shaped[index] = tube_shape(effect->previous_clip_input +
-                                   step * (float)(index + 1u));
-    effect->previous_clip_input = input;
-    return gp100_decimate_four_ring(&effect->oversample_history, shaped);
-}
+/* The factory's 0.5934 |x| / (|x| + 0.2021), within 0.15 dB. */
+static const gp100_smooth_term_t curve[3] = {
+    {0.0491f, 25.31646f, 0.0f}, {0.3534f, 4.226543f, 0.0f}, {0.1855f, 0.5941771f, 0.0f}};
 
 static tube_tone_coefficients_t tone_coefficients(float bass, float treble)
 {
@@ -229,7 +215,7 @@ bool gp100_tube_clipper_process(gp100_tube_clipper_t *effect,
                                      float *audio, size_t frames, bool enabled)
 {
     tube_tone_coefficients_t tone;
-    size_t frame, start;
+    size_t frame, start, end;
     if (effect == NULL || !effect->configured ||
         !parameters_valid(gain, volume, bass, treble) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
@@ -248,8 +234,7 @@ bool gp100_tube_clipper_process(gp100_tube_clipper_t *effect,
         return true;
     }
     tone = tone_coefficients(effect->bass, effect->treble);
-    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
-        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+    for (start = 0u; start < frames; start = end) {
         if (effect->bass != effect->bass_target ||
             effect->treble != effect->treble_target) {
             effect->bass = glide_sub_block(effect->bass, effect->bass_target);
@@ -258,11 +243,17 @@ bool gp100_tube_clipper_process(gp100_tube_clipper_t *effect,
         }
         if (effect->gain != effect->gain_target)
             effect->gain = gp100_knob_follow(effect->gain, effect->gain_target);
+        end = gp100_knob_run_end(start, frames, effect->bass != effect->bass_target ||
+                                 effect->treble != effect->treble_target || effect->gain != effect->gain_target);
         for (frame = start; frame < end; ++frame) {
             float output;
             output = gain_stage(effect, audio[frame * 2u]);
             output = biquad(&effect->pre_filter, pre_coefficients, output);
-            output = oversampled_clip(effect, output);
+            audio[frame * 2u] = output;
+        }
+        gp100_smooth_curve_block(&effect->upsampler, &effect->oversample_history, curve, &audio[start * 2u], end - start);
+        for (frame = start; frame < end; ++frame) {
+            float output = audio[frame * 2u];
             output = biquad(&effect->post_filter, post_coefficients, output);
             output = third_order(&effect->tone_stack, tone, output);
             output *= effect->volume * 2.75f;

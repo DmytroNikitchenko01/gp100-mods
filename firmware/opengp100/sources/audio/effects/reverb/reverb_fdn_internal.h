@@ -4,7 +4,7 @@
 #include "room_reverb.h"
 
 typedef struct gp100_reverb_fdn_profile {
-    float delay_samples[4];
+    uint16_t delay_samples[GP100_REVERB_LINES];
     float decay_scale;
     float decay_offset;
     float shelf_a_exponent;
@@ -22,6 +22,12 @@ typedef struct gp100_reverb_fdn_profile {
     bool dynamic_shelf_filter;
     bool shimmer_input;
     bool skip_output_filter;
+    /* The all-pass that follows each line, and how far the lines move (samples to either side) and how fast (Hz). */
+    uint16_t line_diffuser_samples[GP100_REVERB_LINES];
+    float line_mod_depth;
+    float line_mod_rate;
+    /* The diffused input straight to the output: the sound answers at once instead of after the shortest line. */
+    float early_gain;
 } gp100_reverb_fdn_profile_t;
 
 bool gp100_reverb_fdn_reset(

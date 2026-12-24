@@ -1,5 +1,7 @@
 #include "dark_twin_amplifier.h"
 
+#include "audio/effects/taper_curves.h"
+
 #include "audio/dsp/decimation_internal.h"
 #include "power_envelope_internal.h"
 
@@ -13,39 +15,14 @@ typedef struct dark_twin_coefficients
     size_t order;
 } dark_twin_coefficients_t;
 
-/* Reachable entries from the two factory tapers, stored in ten-thousandths. */
-static const uint16_t gain_taper[100] = {
-    0, 0, 13, 28, 56, 79, 117, 146, 192, 224,
-    277, 333, 372, 434, 476, 543, 589, 660, 709, 784,
-    862, 915, 997, 1053, 1139, 1198, 1287, 1348, 1441, 1504,
-    1600, 1699, 1765, 1867, 1936, 2040, 2111, 2219, 2291, 2402,
-    2514, 2590, 2705, 2783, 2901, 2980, 3101, 3182, 3305, 3388,
-    3514, 3641, 3727, 3857, 3944, 4076, 4165, 4300, 4390, 4527,
-    4666, 4759, 4899, 4994, 5137, 5233, 5378, 5475, 5623, 5722,
-    5871, 6022, 6123, 6276, 6379, 6534, 6638, 6795, 6900, 7059,
-    7219, 7327, 7489, 7598, 7762, 7872, 8038, 8150, 8318, 8430,
-    8600, 8771, 8886, 9059, 9175, 9349, 9467, 9643, 9761, 9940};
-
-static const uint16_t bass_taper[100] = {
-    0, 0, 1, 4, 10, 15, 26, 35, 51, 63,
-    84, 107, 124, 152, 172, 205, 229, 266, 293, 335,
-    381, 412, 462, 497, 552, 590, 650, 691, 755, 800,
-    869, 941, 990, 1067, 1120, 1201, 1257, 1343, 1402, 1493,
-    1587, 1651, 1750, 1817, 1920, 1991, 2099, 2172, 2285, 2362,
-    2480, 2600, 2682, 2807, 2892, 3022, 3111, 3245, 3337, 3476,
-    3619, 3715, 3862, 3962, 4114, 4217, 4373, 4479, 4641, 4750,
-    4916, 5085, 5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285,
-    6476, 6605, 6801, 6933, 7133, 7269, 7474, 7612, 7822, 7964,
-    8179, 8396, 8543, 8765, 8915, 9142, 9295, 9527, 9683, 9920};
-
 static float gain_curve(uint8_t value)
 {
-    return (float)gain_taper[value] / 10000.0f;
+    return (float)gp100_taper_1_5[value] / 10000.0f;
 }
 
 static float bass_curve(uint8_t value)
 {
-    return (float)bass_taper[value] / 10000.0f;
+    return (float)gp100_taper_square[value] / 10000.0f;
 }
 
 static float glide(float current, float target)
@@ -112,27 +89,15 @@ static dark_twin_coefficients_t bright_coefficients(float gain)
         1u};
 }
 
-static float shaped_sample(float input, float drive)
+/* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
+static float stage_drive(float envelope)
 {
-    return copysignf(.15f * (1.f - expf(-drive * fabsf(input))), input);
+    return envelope * 3.5f + .5f;
 }
 
-static float nonlinear_stage(gp100_dark_twin_amplifier_t *amplifier,
-                             float input, float envelope)
+static float stage_level(float drive)
 {
-    float drive = envelope * 3.5f + .5f;
-    float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .13f);
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float points[4] = {
-        amplifier->previous_nonlinear_input,
-        amplifier->previous_nonlinear_input + step,
-        amplifier->previous_nonlinear_input + step * 2.f,
-        amplifier->previous_nonlinear_input + step * 3.f};
-
-    for (size_t i = 0u; i < 4u; ++i)
-        points[i] = shaped_sample(points[i], drive) * normalization;
-    amplifier->previous_nonlinear_input = input;
-    return gp100_decimate_four_ring(&amplifier->fir_history, points);
+    return fmaxf(1.f / (drive * 3.f + 1.f), .13f);
 }
 
 bool gp100_dark_twin_amplifier_reset(
@@ -198,7 +163,6 @@ bool gp100_dark_twin_amplifier_process(
         float signal;
         float level;
         amplifier->gain = glide(amplifier->gain, amplifier->gain_target);
-        amplifier->volume = glide(amplifier->volume, amplifier->volume_target);
         amplifier->bass = glide(amplifier->bass, amplifier->bass_target);
         amplifier->middle = glide(amplifier->middle, amplifier->middle_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
@@ -221,7 +185,19 @@ bool gp100_dark_twin_amplifier_process(
         signal = filter(&amplifier->voicing_filter[1], voicing[1], signal);
         level = filter(&amplifier->envelope_filter, envelope_coefficients,
                        fabsf(signal));
-        signal = nonlinear_stage(amplifier, signal, level);
+        amplifier->sag = gp100_power_sag(amplifier->sag, level);
+        audio[frame * 2u] = signal;
+        audio[frame * 2u + 1u] = stage_drive(amplifier->sag);
+    }
+    if (enabled)
+        gp100_clean_stage_block_split(&amplifier->power_stage, audio, frames);
+    for (frame = 0u; frame < frames; ++frame)
+    {
+        float signal;
+        amplifier->volume = glide(amplifier->volume, amplifier->volume_target);
+        if (!enabled)
+            continue;
+        signal = audio[frame * 2u] * .15f * stage_level(audio[frame * 2u + 1u]);
         signal *= 55.0f;
         signal *= amplifier->volume;
         signal *= 0x1.71758ep-4f;

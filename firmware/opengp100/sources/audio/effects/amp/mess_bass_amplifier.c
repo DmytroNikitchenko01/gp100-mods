@@ -1,4 +1,6 @@
 #include "mess_bass_amplifier.h"
+
+#include "audio/effects/taper_curves.h"
 #include <math.h>
 #include <string.h>
 typedef struct coefficients
@@ -6,26 +8,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const uint16_t bass_curve[100] = {
-    0,    0,    1,    4,    10,   15,   26,   35,   51,   63,   84,   107,
-    124,  152,  172,  205,  229,  266,  293,  335,  381,  412,  462,  497,
-    552,  590,  650,  691,  755,  800,  869,  941,  990,  1067, 1120, 1201,
-    1257, 1343, 1402, 1493, 1587, 1651, 1750, 1817, 1920, 1991, 2099, 2172,
-    2285, 2362, 2480, 2600, 2682, 2807, 2892, 3022, 3111, 3245, 3337, 3476,
-    3619, 3715, 3862, 3962, 4114, 4217, 4373, 4479, 4641, 4750, 4916, 5085,
-    5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
-    7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
-    9295, 9527, 9683, 9920};
-static const uint16_t volume_curve[100] = {
-    0,    0,    0,    0,    1,    3,    6,    8,    13,   17,   25,   34,
-    41,   53,   62,   77,   89,   107,  121,  143,  168,  186,  214,  235,
-    267,  291,  328,  354,  396,  425,  471,  521,  555,  610,  647,  707,
-    748,  813,  858,  928,  1001, 1052, 1131, 1186, 1271, 1330, 1420, 1483,
-    1580, 1647, 1750, 1857, 1930, 2043, 2121, 2241, 2323, 2449, 2536, 2669,
-    2807, 2901, 3045, 3143, 3295, 3398, 3557, 3665, 3830, 3943, 4117, 4294,
-    4415, 4601, 4727, 4920, 5051, 5251, 5388, 5596, 5810, 5955, 6176, 6326,
-    6556, 6712, 6949, 7110, 7357, 7523, 7778, 8037, 8213, 8481, 8663, 8940,
-    9127, 9413, 9606, 9900};
 static const float fir[40] = {
     -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
     -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
@@ -83,6 +65,25 @@ static float filter(gp100_mess_bass_filter_t *s, coefficients_t c, float x)
     s->y[0] = y;
     return y;
 }
+/* The tone stack in double: its poles lie so close to zero frequency that the
+ * rounding of a float came back as a rumble below 60 Hz, 38 dB under the
+ * note. */
+static float filter_tone(gp100_mess_bass_tone_filter_t *s, coefficients_t c,
+                         float x)
+{
+    double y = (double)c.b[0] * x + (double)c.b[1] * s->x[0] +
+               (double)c.b[2] * s->x[1] + (double)c.b[3] * s->x[2] -
+               (double)c.a[1] * s->y[0] - (double)c.a[2] * s->y[1] -
+               (double)c.a[3] * s->y[2];
+    y /= (double)c.a[0];
+    s->x[2] = s->x[1];
+    s->x[1] = s->x[0];
+    s->x[0] = x;
+    s->y[2] = s->y[1];
+    s->y[1] = s->y[0];
+    s->y[0] = y;
+    return (float)y;
+}
 static coefficients_t tone(float b, float m, float t)
 {
     return (coefficients_t){
@@ -135,9 +136,9 @@ bool gp100_mess_bass_amplifier_reset(gp100_mess_bass_amplifier_t *a,
     if (!a || !valid(v, o, b, m, t))
         return false;
     memset(a, 0, sizeof(*a));
-    a->volume = a->volume_target = cv(volume_curve, v);
+    a->volume = a->volume_target = cv(gp100_taper_2_5, v);
     a->master = a->master_target = o * .01f;
-    a->bass = a->bass_target = cv(bass_curve, b);
+    a->bass = a->bass_target = cv(gp100_taper_square, b);
     a->middle = a->middle_target = m * .01f;
     a->treble = a->treble_target = t * .01f;
     a->configured = true;
@@ -178,9 +179,9 @@ bool gp100_mess_bass_amplifier_process(gp100_mess_bass_amplifier_t *a,
     if (!a || !a->configured || !valid(v, o, b, m, t) || (frames && !x) ||
         frames > SIZE_MAX / 2)
         return false;
-    a->volume_target = cv(volume_curve, v);
+    a->volume_target = cv(gp100_taper_2_5, v);
     a->master_target = o * .01f;
-    a->bass_target = cv(bass_curve, b);
+    a->bass_target = cv(gp100_taper_square, b);
     a->middle_target = m * .01f;
     a->treble_target = t * .01f;
     for (n = 0; n < frames; n++)
@@ -197,7 +198,7 @@ bool gp100_mess_bass_amplifier_process(gp100_mess_bass_amplifier_t *a,
         y = filter(&a->volume_filter, volume_filter(a->volume), y);
         y = filter(&a->fixed_filter, fixed, y);
         y = nonlinear(a, y * .1f);
-        y = filter(&a->tone, tone(a->bass, a->middle, a->treble), y);
+        y = filter_tone(&a->tone, tone(a->bass, a->middle, a->treble), y);
         y *= .4f * a->master;
         {
             /* The table is read through a pointer GCC cannot see through: with

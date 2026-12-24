@@ -720,7 +720,7 @@ static void test_performance_is_not_unsaved(void)
 static bool load_any(void *context, uint16_t index, gp100_preset_record_t *preset)
 {
     const patch_fixture_t *fixture = context;
-    if (index >= GP100_PRESETS_PER_BANK) {
+    if (index >= GP100_USER_PRESETS) {
         return false;
     }
     *preset = fixture->slots[index % 2u];
@@ -836,7 +836,7 @@ static void test_menu_navigation(void)
     assert(runtime->ui.unsaved_warning && runtime->ui.logical_preset == 0u);
     runtime->clock_ms = 3000u;
     turn(&fixture, GP100_ENCODER_PARA, false, 1u);
-    assert(!runtime->ui.unsaved_warning && runtime->ui.logical_preset == GP100_PRESETS_PER_BANK - 1u);
+    assert(!runtime->ui.unsaved_warning && runtime->ui.logical_preset == GP100_USER_PRESETS - 1u);
     turn(&fixture, GP100_ENCODER_PARA, true, 1u);
     assert(runtime->ui.logical_preset == 0u);
 
@@ -973,27 +973,36 @@ static void test_limits(void)
            GP100_PATCH_OK);
 
     empty_patch(&preset);
-    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
-    assert(gp100_patch_insert(&preset, 1u, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
-    for (size_t i = 2u; i < 8u; ++i) {
+    const size_t delays = GP100_PATCH_DSP_BYTES / gp100_patch_state_bytes(GP100_EFFECT_DELAY, 11u);
+    assert(delays >= 9u);
+    for (size_t i = 0; i < delays; ++i) {
         assert(gp100_patch_insert(&preset, i, GP100_EFFECT_DELAY, 11u) == GP100_PATCH_OK);
     }
-    assert(gp100_patch_insert(&preset, 8u, GP100_EFFECT_DELAY, 11u) ==
+    assert(gp100_patch_insert(&preset, 2u, GP100_EFFECT_DELAY, 11u) ==
            GP100_PATCH_MEMORY_LIMIT);
 
     empty_patch(&preset);
-    const unsigned amp = gp100_patch_effect_cpu_cost(GP100_EFFECT_AMPLIFIER, 4u);
-    const size_t amps = gp100_patch_cpu_budget() / amp;             /* as many as the limit takes */
-    const unsigned left = gp100_patch_cpu_budget() - (unsigned)amps * amp;
-    assert(amps + 1u < GP100_PATCH_MAX_BLOCKS &&
-           gp100_patch_effect_cpu_cost(GP100_EFFECT_PRE_FX, 9u) <= left &&
-           gp100_patch_effect_cpu_cost(GP100_EFFECT_PRE_FX, 5u) <= left &&
-           gp100_patch_effect_cpu_cost(GP100_EFFECT_DISTORTION, 0u) > left);
+    /* Any amplifier that fills the limit so that the octaver and the wah still fit and the distortion does not: the charges are
+     * measured anew with every release, so none is named here. */
+    const unsigned octave = gp100_patch_effect_cpu_cost(GP100_EFFECT_PRE_FX, 9u);
+    const unsigned touch = gp100_patch_effect_cpu_cost(GP100_EFFECT_PRE_FX, 5u);
+    const unsigned drive = gp100_patch_effect_cpu_cost(GP100_EFFECT_DISTORTION, 0u);
+    size_t filler = 0u;
+    size_t amps = 0u;
+    for (; filler < 46u; ++filler) {
+        const unsigned amp = gp100_patch_effect_cpu_cost(GP100_EFFECT_AMPLIFIER, filler);
+        const unsigned left = gp100_patch_cpu_budget() % amp;
+        amps = gp100_patch_cpu_budget() / amp;
+        if (amps + 1u < GP100_PATCH_MAX_BLOCKS && octave <= left && touch <= left && drive > left) {
+            break;
+        }
+    }
+    assert(filler < 46u);
     for (size_t i = 0; i < amps; ++i) {
-        assert(gp100_patch_insert(&preset, i, GP100_EFFECT_AMPLIFIER, 4u) ==
+        assert(gp100_patch_insert(&preset, i, GP100_EFFECT_AMPLIFIER, filler) ==
                GP100_PATCH_OK);
     }
-    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_AMPLIFIER, 4u) ==
+    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_AMPLIFIER, filler) ==
            GP100_PATCH_CPU_LIMIT);
     assert(gp100_patch_insert(&preset, amps, GP100_EFFECT_PRE_FX, 9u) ==
            GP100_PATCH_OK);
@@ -1223,6 +1232,55 @@ static void test_long_chain_damaged(void)
             (void)gp100_patch_insert(&bad, 0u, GP100_EFFECT_PRE_FX, 3u);
             (void)gp100_patch_move(&bad, 0u, gp100_patch_count(&bad) - 1u);
             (void)gp100_patch_remove(&bad, 0u);
+        }
+    }
+}
+
+/* A preset with 11 effects as 0.11 to 0.17 of DmytroNikitchenko's fork stored it (another packed form, the same version number). */
+static void test_import_from_the_fork(void)
+{
+    static const uint8_t record[] = {
+        0x00, 0x00, 0x4c, 0x6f, 0x6e, 0x67, 0x20, 0x63, 0x68, 0x61, 0x69, 0x6e, 0x00, 0x00, 0x02, 0x0b,
+        0x20, 0x14, 0x00, 0x1b, 0x10, 0x27, 0x21, 0x21, 0x00, 0x00, 0x1a, 0x27, 0x04, 0x29, 0x29, 0x37,
+        0x03, 0x21, 0x6a, 0x27, 0x15, 0x27, 0x10, 0x27, 0x62, 0x31, 0x01, 0x21, 0x24, 0x27, 0x04, 0x29,
+        0x04, 0x29, 0xc3, 0x12, 0x00, 0x0e, 0x2e, 0x27, 0x24, 0x56, 0x01, 0x3c, 0x44, 0x25, 0x10, 0x27,
+        0x10, 0x27, 0x10, 0x27, 0x10, 0x27, 0x25, 0x25, 0x07, 0x2b, 0x10, 0x27, 0x42, 0x27, 0xa6, 0x47,
+        0x03, 0x08, 0x4c, 0x27, 0x15, 0x27, 0x04, 0x29, 0x10, 0x27, 0x07, 0x98, 0x09, 0x03, 0x56, 0x27,
+        0x04, 0x29, 0x98, 0x3a, 0xd8, 0x27, 0x04, 0x29, 0xb0, 0x36, 0x10, 0x27, 0x10, 0x27, 0x10, 0x27,
+        0x28, 0x69, 0x0a, 0x09, 0x60, 0x27, 0x04, 0x29, 0x04, 0x29, 0x10, 0x27, 0x10, 0x27, 0x10, 0x27,
+        0x2a, 0x51, 0x0c, 0x05, 0x74, 0x27, 0x04, 0x29, 0x04, 0x29, 0x04, 0x29, 0x04, 0x29,
+    };
+    gp100_preset_record_t preset;
+    gp100_patch_block_t block;
+    empty_patch(&preset);
+    assert(!gp100_patch_import(&preset));
+    memcpy(preset.bytes, record, sizeof(record));
+    gp100_preset_update_crc(&preset);
+    assert(!gp100_patch_validate_stored(&preset));
+    assert(gp100_patch_import(&preset) && gp100_patch_validate_stored(&preset));
+    assert(gp100_patch_count(&preset) == 11u);
+    assert(gp100_patch_block_at(&preset, 1u, &block) && block.id == 1u && block.family == GP100_EFFECT_PRE_FX &&
+           block.algorithm == 0u && block.enabled && block.parameters[0] == 1.0f && block.parameters[1] == 50.0f);
+    assert(gp100_patch_block_at(&preset, 5u, &block) && block.family == GP100_EFFECT_EQUALIZER &&
+           block.parameters[0] == -46.0f);
+    assert(gp100_patch_block_at(&preset, 8u, &block) && block.family == GP100_EFFECT_DELAY && !block.enabled &&
+           block.parameters[2] == 500.0f);
+    const gp100_preset_record_t imported = preset;
+    assert(!gp100_patch_import(&preset) && memcmp(&preset, &imported, sizeof(preset)) == 0);
+    /* a chain of this firmware is never mistaken for one of the fork */
+    uint32_t state = 7u;
+    for (unsigned round = 0u; round < 400u; ++round) {
+        empty_patch(&preset);
+        while (gp100_patch_count(&preset) < 9u + round % 8u) {
+            const gp100_effect_family_t family = (gp100_effect_family_t)(next_random(&state) % GP100_EFFECT_FAMILY_COUNT);
+            const size_t algorithm = next_random(&state) % gp100_effect_algorithm_count(family);
+            if (gp100_patch_insert(&preset, 0u, family, algorithm) != GP100_PATCH_OK &&
+                gp100_patch_insert(&preset, 0u, GP100_EFFECT_PRE_FX, 3u) != GP100_PATCH_OK) {
+                break;
+            }
+        }
+        if (gp100_patch_count(&preset) > 8u) {
+            assert(!gp100_patch_import(&preset));
         }
     }
 }
@@ -2060,13 +2118,13 @@ static void test_experimental_limits(void)
     assert(gp100_patch_insert(&preset, 1u, GP100_EFFECT_CABINET, 0u) == GP100_PATCH_OK);
     const unsigned two = gp100_patch_effect_cpu_cost(GP100_EFFECT_AMPLIFIER, 0u) +
                          gp100_patch_effect_cpu_cost(GP100_EFFECT_CABINET, 0u);
-    assert(two > 10u);
-    assert(gp100_patch_set_budgets(two - 1u, 10u));
+    assert(two > 9u);
+    assert(gp100_patch_set_budgets(two - 1u, 8u));
     assert(gp100_patch_cpu_budget() == two - 1u && gp100_patch_chain_cpu(&preset) == two);
     assert(!gp100_patch_validate(&preset) && gp100_patch_validate_stored(&preset));                 /* over the new limit */
-    assert(gp100_patch_set_budgets(two + 1u, 10u) && gp100_patch_validate(&preset));
+    assert(gp100_patch_set_budgets(two + 1u, 8u) && gp100_patch_validate(&preset));
     gp100_patch_set_usb_audio(true);
-    assert(gp100_patch_cpu_budget() == 10u);
+    assert(gp100_patch_cpu_budget() == 8u);
     gp100_patch_set_usb_audio(false);
     assert(gp100_patch_set_budgets(standalone, usb));
 }
@@ -2145,9 +2203,10 @@ static void test_shed_keeps_the_pedal_alive(void)
     set_slot(&slots[4], GP100_EFFECT_CABINET, 0u, true);
     set_slot(&slots[5], GP100_EFFECT_EQUALIZER, 0u, true);
     set_slot(&slots[6], GP100_EFFECT_MODULATION, 0u, true);
-    assert(enabled_cost(slots) <= standalone && enabled_cost(slots) > usb);
+    const unsigned too_low = enabled_cost(slots) - 1u;
+    assert(too_low < standalone);
     assert(gp100_patch_shed_slots(slots, standalone) == 0u);
-    assert(gp100_patch_shed_slots(slots, usb) > 0u && enabled_cost(slots) <= usb);
+    assert(gp100_patch_shed_slots(slots, too_low) > 0u && enabled_cost(slots) <= too_low);
 
     /* Property: for any mix of blocks and on/off states, the result fits, only "enabled" changes, and a block that
      * was off never comes on. */
@@ -2184,8 +2243,34 @@ static void test_shed_keeps_the_pedal_alive(void)
     }
 }
 
+/* The presets that use a user effect: also those of the upper bank (100 to 198). */
+static bool load_user_fx(void *context, uint16_t position, gp100_preset_record_t *preset)
+{
+    (void)context;
+    if (position == 3u) return false;
+    empty_patch(preset);
+    if (position == 2u || position == 98u || position == 99u || position == 197u) {
+        assert(gp100_patch_insert(preset, 0u, GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX + 4u) == GP100_PATCH_OK);
+    } else if (position == 5u) {
+        assert(gp100_patch_insert(preset, 0u, GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX + 5u) == GP100_PATCH_OK);
+    }
+    return true;
+}
+
+static void test_user_fx_usage(void)
+{
+    static const uint16_t expected[] = {2u, 98u, 99u, 197u};
+    uint16_t positions[8];
+
+    assert(gp100_patch_modulation_usage(load_user_fx, GP100_USER_PRESETS, GP100_MODULATION_USER_FX + 4u, positions, 8u) == 4u);
+    assert(memcmp(positions, expected, sizeof(expected)) == 0);
+    assert(gp100_patch_modulation_usage(load_user_fx, GP100_USER_PRESETS, GP100_MODULATION_USER_FX + 4u, positions, 3u) == 3u);
+    assert(gp100_patch_modulation_usage(load_user_fx, GP100_USER_PRESETS, GP100_MODULATION_USER_FX + 6u, positions, 8u) == 0u);
+}
+
 int main(void)
 {
+    test_user_fx_usage();
     test_front_panel();
     test_native_render();
     test_effect_picker_groups();
@@ -2210,6 +2295,7 @@ int main(void)
     test_long_chain_random_edits();
     test_long_chain_and_back();
     test_long_chain_damaged();
+    test_import_from_the_fork();
     test_usb_audio_budget();
     test_experimental_limits();
     test_first_cabinet_is_cheaper();

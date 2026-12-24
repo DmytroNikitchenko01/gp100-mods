@@ -38,7 +38,8 @@ Also new, but not an effect in the chain: **Global > Output Limiter**, a brickwa
 
 ## Studio Comp
 
-Parallel compression. The compressor uses the louder channel's current peak to drive a shared gain reduction. Dry and Wet have
+Parallel compression. The compressor uses the louder channel's peak of the last 16 ms (less with a Release under 64 ms, the current sample with
+Release 0) to drive a shared gain reduction, so a low note is not distorted. Dry and Wet have
 independent levels, and the effect adds zero samples of audio delay. Press PARA to cycle the parameter pages.
 
 | Control | Range | Default |

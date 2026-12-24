@@ -10,6 +10,9 @@
 #define AUTO_WAH_SMOOTHING_STEP 0x1.db8cdap-13f
 #define AUTO_WAH_SAMPLE_RATE 44100.0f
 
+/* A riff at the defaults as loud as bypass: with the factory's 5 it was 6.1 dB quieter. */
+#define AUTO_WAH_LEVEL 10.1f
+
 static bool parameters_valid(uint8_t depth,
                              float rate,
                              uint8_t output_level,
@@ -186,9 +189,9 @@ bool gp100_auto_wah_process(gp100_auto_wah_t *wah,
             (tangent_squared * wah->resonance - tangent +
              wah->resonance) / denominator;
 
-        input = interleaved_stereo[frame * 2u];
+        input = (interleaved_stereo[frame * 2u] + interleaved_stereo[frame * 2u + 1u]) * 0.5f;
         wet = process_filter(wah, input);
-        output = wet * 5.0f * wah->current_output_level;
+        output = wet * AUTO_WAH_LEVEL * wah->current_output_level;
         interleaved_stereo[frame * 2u] = output;
         interleaved_stereo[frame * 2u + 1u] = output;
     }

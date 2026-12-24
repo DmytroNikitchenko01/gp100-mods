@@ -83,7 +83,7 @@ static void set_angle(gp100_vintage_wah_t *wah,
     wah->cosine = cosf(omega);
 }
 
-bool gp100_fixed_wah_reset(gp100_vintage_wah_t *wah,
+__attribute__((cold)) bool gp100_fixed_wah_reset(gp100_vintage_wah_t *wah,
                                 float range,
                                 uint8_t resonance,
                                 uint8_t output_level,
@@ -198,7 +198,7 @@ bool gp100_fixed_wah_process(gp100_vintage_wah_t *wah,
             continue;
         }
 
-        input = interleaved_stereo[frame * 2u];
+        input = (interleaved_stereo[frame * 2u] + interleaved_stereo[frame * 2u + 1u]) * 0.5f;
         conditioned = process_filter(&wah->input_filter_coefficients,
                                      &wah->input_filter_state, input);
         if (moving) {
@@ -237,7 +237,7 @@ bool gp100_fixed_wah_process(gp100_vintage_wah_t *wah,
     return true;
 }
 
-bool gp100_vintage_wah_reset(gp100_vintage_wah_t *wah,
+__attribute__((cold)) bool gp100_vintage_wah_reset(gp100_vintage_wah_t *wah,
                                   float range,
                                   uint8_t resonance,
                                   uint8_t output_level)

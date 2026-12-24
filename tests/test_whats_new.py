@@ -39,7 +39,7 @@ def test_the_window_shows_app_and_firmware(qapp):
     from PySide6.QtWidgets import QLabel
     dialog = whats_new.WhatsNew()
     texts = [w.text() for w in dialog.findChildren(QLabel)]
-    first = whats_new.versions()[0]
+    first = next(v for v in whats_new.versions() if v["app"] and v["firmware"])
     assert "•  " + first["app"][0]["en"] in texts and "•  " + first["firmware"][0]["en"] in texts
     assert f"Version {__version__}  ·  you have this one" in texts
     dialog.deleteLater()

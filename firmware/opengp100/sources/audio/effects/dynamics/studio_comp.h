@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef enum gp100_studio_comp_control {
     GP100_STUDIO_COMP_WET,
@@ -27,6 +28,8 @@ typedef enum gp100_studio_comp_control {
 #define GP100_STUDIO_COMP_MAX_KNEE_DB 24.0f
 #define GP100_STUDIO_COMP_GLIDE_FRAMES 882u    /* 20 ms: a new Wet or Dry gain glides there */
 
+#define GP100_STUDIO_COMP_PIECES 11u
+
 typedef struct gp100_studio_comp {
     float controls[GP100_STUDIO_COMP_CONTROL_COUNT];
     float threshold_peak;
@@ -41,6 +44,12 @@ typedef struct gp100_studio_comp {
     float wet_rate;             /* per frame */
     float dry_rate;
     float reduction_log2;
+    float target_log2;
+    float level;                /* the highest peak of the last pieces: what the target was computed for */
+    float piece_peak;
+    float peak[GP100_STUDIO_COMP_PIECES];      /* of the last pieces, oldest first */
+    uint32_t piece_frames;      /* frames in a piece (0 = follow the wave itself) */
+    uint32_t piece_position;
     bool active;
 } gp100_studio_comp_t;
 

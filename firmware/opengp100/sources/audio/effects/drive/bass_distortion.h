@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/antialias_internal.h"
 #include "audio/dsp/decimation_internal.h"
 
 typedef struct gp100_bass_distortion_filter {
@@ -18,7 +19,8 @@ typedef struct gp100_bass_distortion {
     gp100_bass_distortion_filter_t reconstruction_filter;
     gp100_bass_distortion_filter_t tone_filter;
     gp100_fir40_ring_t oversample_history[2];
-    float previous_stage_input[2];
+    gp100_upsample_four_t upsampler[2];
+    gp100_dry_delay_t dry_delay[2]; /* one per clipping stage of the other path */
     float gain;
     float blend, blend_target;
     float volume, volume_target;

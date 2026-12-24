@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Run an OpenGP100 ELF from Reset_Handler to main() in Unicorn (Cortex-M7), flash image built from the ELF's load addresses.
+"""Run an OpenGP100 ELF from Reset_Handler to main() in Unicorn (Cortex-M7), flash image built from the ELF's load addresses and,
+since the code of the SDRAM and the ITCM is compressed after linking (tools/pack_code.py), from the image file next to the ELF.
 Only checks startup *logic* (data/ram_function/bss init, stack, vector table); peripherals are plain RAM. Read-only on inputs.
 Usage: emu_startup.py ELF [--dump OUT.npz]"""
 import sys, struct, argparse
+from pathlib import Path
 from elftools.elf.elffile import ELFFile
 from unicorn import *
 from unicorn.arm_const import *
@@ -17,6 +19,11 @@ def load(elf_path):
         lma = seg["p_paddr"]
         if FLASH <= lma < FLASH + FSZ:
             flash[lma - FLASH: lma - FLASH + seg["p_filesz"]] = seg.data()
+    if e.get_section_by_name(".packed_code") is not None:
+        name = Path(elf_path)
+        image, at = ((name.with_name("gp100_stock_slot_payload.bin"), 0x80020) if "stock_slot" in name.name else (name.with_suffix(".bin"), 0))
+        data = image.read_bytes()
+        flash[at:at + len(data)] = data
     return flash, syms
 
 def run(elf_path, max_insn=20_000_000):

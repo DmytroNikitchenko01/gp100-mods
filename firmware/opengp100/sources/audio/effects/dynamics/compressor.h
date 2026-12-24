@@ -24,46 +24,49 @@ typedef struct gp100_comp4_prefilter_state {
     float output[GP100_COMP4_PREFILTER_HISTORY];
 } gp100_comp4_prefilter_state_t;
 
-typedef struct gp100_comp {
-    float sustain;
-    float sustain_target;
-    float output_level;
-    float output_target;
-    float gain_reduction_db;
-    float attack_coefficient;
-    float release_coefficient;
+#define GP100_COMP_PIECE_FRAMES 64u
+#define GP100_COMP_PIECES 11u              /* 16 ms: a half wave of 31 Hz */
+
+/* What both pedals have in common: the level of the string without its waveform, the gain that follows it, the tone. */
+typedef struct gp100_comp_core {
+    float peak[GP100_COMP_PIECES];         /* the highest value of each of the last pieces, oldest first */
+    float held;                            /* the highest of them */
+    float piece_peak;
+    float level;                           /* what `target` was computed for */
+    float threshold;                       /* log2 */
+    float target;                          /* gain reduction, log2 */
+    float reduction;
+    float lifted;                          /* log2: what Sustain adds to the gain of a quiet note */
+    float hush_target;                     /* log2: how much of that a silent string does not get */
+    float hush;
+    float makeup;                          /* linear, at the end of the last block */
     gp100_biquad_coefficients_t
         filter_coefficients[GP100_COMP_FILTER_COUNT];
     gp100_biquad_channel_state_t
-        filter_state[GP100_COMP_FILTER_COUNT];
-    uint8_t sustain_parameter;
-    uint8_t output_parameter;
+        filter_state[GP100_COMP_FILTER_COUNT][2];
+    uint16_t piece_frames;
+} gp100_comp_core_t;
+
+typedef struct gp100_comp {
+    float sustain;                         /* 0..0.99, on their way to the knobs */
+    float output_level;
+    float attack_step;
+    float release_step;
+    gp100_comp_core_t core;
     bool configured;
 } gp100_comp_t;
 
 typedef struct gp100_comp4 {
     float sustain;
-    float sustain_target;
     float attack;
-    float attack_target;
     float output_level;
-    float output_target;
     float clip;
-    float clip_target;
-    float attack_time_seconds;
-    float gain_reduction_db;
-    float attack_coefficient;
-    float release_coefficient;
+    float attack_step;
+    float release_step;
+    float pop;                             /* log2 */
     gp100_comp4_prefilter_coefficients_t prefilter_coefficients;
-    gp100_comp4_prefilter_state_t prefilter_state;
-    gp100_biquad_coefficients_t
-        filter_coefficients[GP100_COMP_FILTER_COUNT];
-    gp100_biquad_channel_state_t
-        filter_state[GP100_COMP_FILTER_COUNT];
-    uint8_t sustain_parameter;
-    uint8_t attack_parameter;
-    uint8_t output_parameter;
-    uint8_t clip_parameter;
+    gp100_comp4_prefilter_state_t prefilter_state[2];
+    gp100_comp_core_t core;
     bool configured;
 } gp100_comp4_t;
 

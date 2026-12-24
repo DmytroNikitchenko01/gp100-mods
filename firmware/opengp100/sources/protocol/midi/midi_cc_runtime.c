@@ -57,7 +57,6 @@ static bool apply_expression(
     gp100_midi_cc_apply_result_t *result)
 {
     gp100_expression_apply_result_t expression;
-    size_t family;
 
     if (action->value < 0 || action->value > 255 ||
         !gp100_expression_runtime_apply(
@@ -68,10 +67,7 @@ static bool apply_expression(
     result->volume_pedal_changed = expression.volume_changed;
     result->volume_pedal_percent = expression.volume_percent;
     result->volume_pedal_position = expression.volume_position;
-    for (family = 0u; family < GP100_EFFECT_FAMILY_COUNT; ++family) {
-        result->effect_changed_slots[family] =
-            expression.effect_changed_slots[family];
-    }
+    memcpy(result->effect_changed_slots, expression.effect_changed_slots, sizeof(result->effect_changed_slots));
     return true;
 }
 

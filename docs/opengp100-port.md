@@ -9,6 +9,11 @@ app can install it and the bootloader (and the footswitch + PARA recovery mode) 
 * The trampoline runs from flash with no stack. It switches the FlexRAM bank layout (Valeton gives all 16 banks to ITCM/DTCM,
   OpenGP100 needs 8 OCRAM banks for its DMA buffers plus DTCM and ITCM), then enters the normal SDK start-up. The image itself
   executes in place from flash, 4 KiB above the slot header.
+* The code that runs from the SDRAM and the ITCM (most of the firmware) is compressed: `tools/pack_code.py` puts it behind the linked
+  image as one LZMA stream with a CRC, and `BOARD_LoadCode` (`board/board.c`, decoder in `board/packed_code.c`) unpacks it at every
+  start, before anything else. If the CRC is wrong twice, the pedal starts Valeton's updater by itself, so a new update file can be
+  installed; the recovery with both footswitches and PARA does not depend on this code at all. The strings that the app searches the
+  file for (`features.py`) are kept outside, in the linker section `.markers`.
 * Rhythm banks stay at their fixed flash offsets (`0x133DDC`, `0x1C7414`), the cabinet bank is update section 2. Section 0 keeps
   Valeton's size (`0x29FAEC`), erased flash (0xFF) behind the data.
 * The last 12 bytes of section 0 are OpenGP100's user-data schema tag (`OGPSCHM1` and a number). Its USB updater refuses a file

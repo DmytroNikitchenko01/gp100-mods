@@ -1,5 +1,4 @@
 #include "audio/effects/drive/chief.h"
-#include "../../../../audio/effects/drive/chief_nonlinearity.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -9,35 +8,6 @@ int main(void)
     gp100_chief_t effect;
     float audio[2] = {0.125f, -0.25f};
     size_t index;
-    static const struct {
-        float input;
-        float output;
-    } curve_points[] = {
-        {0.0f, 0.0f},
-        {0.1f, 0.09110287f},
-        {0.5f, 0.44768546f},
-        {1.0f, 0.6135292f},
-        {6.0f, 0.7362953f},
-        {10.0f, 0.7588302f}
-    };
-
-    for (index = 0u; index < sizeof(curve_points) / sizeof(curve_points[0]);
-         ++index) {
-        float positive = chief_nonlinearity(curve_points[index].input);
-        float negative = chief_nonlinearity(-curve_points[index].input);
-        if (fabsf(positive - curve_points[index].output) > 0.00001f ||
-            fabsf(positive + negative) > 0.000001f) {
-            fprintf(stderr, "Chief nonlinear curve test failed\n");
-            return 1;
-        }
-    }
-    if (fabsf(chief_nonlinearity(0.4999f) -
-              chief_nonlinearity(0.5f)) > 0.002f ||
-        fabsf(chief_nonlinearity(5.9999f) -
-              chief_nonlinearity(6.0f)) > 0.002f) {
-        fprintf(stderr, "Chief nonlinear boundary test failed\n");
-        return 1;
-    }
 
     if (!gp100_chief_reset(&effect, 50u, 50u, 50u, 50u, 50u) ||
         effect.control[0] < 0.24f || effect.control[0] > 0.27f ||

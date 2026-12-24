@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/antialias_internal.h"
 #include "audio/dsp/decimation_internal.h"
 
 typedef struct gp100_chief_filter {
@@ -18,7 +19,7 @@ typedef struct gp100_chief {
     float output_x1;
     float output_y1;
     gp100_fir40_ring_t oversample_history;
-    float previous_clip_input;
+    gp100_upsample_four_t upsampler;
     float control[5];
     float target[5];
     bool configured;

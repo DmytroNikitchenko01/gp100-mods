@@ -8,8 +8,9 @@
  * 68-byte place per block (chain version 1), a longer one with packed blocks (version 2). Both in the same record. */
 #define GP100_PATCH_V1_BLOCKS 8u
 #define GP100_PATCH_UNKNOWN_ALGORITHM UINT16_MAX
-/* The effect memory pool: one plain number, also used by linker/gp100_flexspi.ld and the sim. */
-#define GP100_PATCH_DSP_POOL 0x00c00000
+/* The effect memory pool: nine delays with any other effects that fit the power limit. One plain number, also used by
+ * linker/gp100_flexspi.ld and the sim. */
+#define GP100_PATCH_DSP_POOL 0x00e00000
 #define GP100_PATCH_DSP_BYTES ((size_t)GP100_PATCH_DSP_POOL)
 #define GP100_PATCH_DSP_ALIGNMENT 8u
 #define GP100_PATCH_FOOTSWITCH_EXP (1u << GP100_STOMP_FOOTSWITCH_COUNT)
@@ -45,9 +46,15 @@ bool gp100_patch_is_native(const gp100_preset_record_t *preset);
 bool gp100_patch_validate(const gp100_preset_record_t *preset);
 /* Like gp100_patch_validate, but a chain over the CPU budget is accepted (loading and saving stored presets). */
 bool gp100_patch_validate_stored(const gp100_preset_record_t *preset);
+/* A stored preset with more than 8 effects from 0.11 to 0.17 of DmytroNikitchenko's fork, whose packed blocks look different:
+ * brings it into the form of this firmware. True = it was one. Any other preset stays as it is. */
+bool gp100_patch_import(gp100_preset_record_t *preset);
 size_t gp100_patch_count(const gp100_preset_record_t *preset);
 bool gp100_patch_block_at(const gp100_preset_record_t *preset, size_t position,
                           gp100_patch_block_t *block);
+/* Which of the first `count` presets hold the modulation effect `algorithm`: their positions, at most `capacity`. */
+size_t gp100_patch_modulation_usage(bool (*load)(void *context, uint16_t position, gp100_preset_record_t *preset),
+                                    uint16_t count, uint16_t algorithm, uint16_t *positions, size_t capacity);
 /* Read the optional assignment and, if requested, its pedal. */
 bool gp100_patch_expression_get(const gp100_preset_record_t *preset,
                                  gp100_patch_expression_t *assignment,

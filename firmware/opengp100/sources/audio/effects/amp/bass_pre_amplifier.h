@@ -3,13 +3,16 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "audio/effects/amp/precise_tone.h"
 typedef struct gp100_bass_pre_filter
 {
     float x[3], y[3];
 } gp100_bass_pre_filter_t;
 typedef struct gp100_bass_pre_amplifier
 {
-    gp100_bass_pre_filter_t input[2], tone, bright_off[2], bright_on[2];
+    gp100_precise_tone_state_t tone;
+    gp100_bass_pre_filter_t input[2], bright_off[2], bright_on[2];
     float volume, volume_target, bass, bass_target, middle, middle_target,
         treble, treble_target;
     unsigned bright_fade;

@@ -15,6 +15,8 @@ your presets live and helps you practise.
   <img src="docs/img/screen-signal-chain.png" height="200" alt="Signal chain editor">
 </p>
 
+* **Every effect gone through by ear and by measurement:** amps, drives, compressors, gates, delays and reverbs with less hash, hum and
+  clicks than the originals, and more in tune. [What changed, with numbers](docs/compared-to-valeton.md).
 * **A free signal chain:** any effect in any position, as many as the pedal's power allows. 198 presets.
 * **Effects named after real gear**, or the classic names if you prefer.
 * **Nine new effects:** Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah,
@@ -22,7 +24,7 @@ your presets live and helps you practise.
 * **NAM amp captures:** load your own.
 * **Your own effects:** wire them from blocks in the app.
 * **Looper and drums that work together:** count-in, sync, drums that follow the loop.
-* **A clearer screen** with a built-in guide (hold GLOBAL), eight color themes and a new tuner.
+* **A clearer screen** with a built-in guide (hold GLOBAL), eight color themes and a new tuner with 12 tunings, exact to a quarter of a cent.
 * **Separate settings for headphones** and the output jacks.
 * **A USB sound card with a short delay**.
 
@@ -33,6 +35,7 @@ your presets live and helps you practise.
 <img src="docs/img/app-editor.png" width="100%" alt="The Effects page: preset list, signal chain, pedal power and load, and the knobs of an effect">
 
 Turn knobs, swap and reorder effects and load cabinet impulse responses while you play. Changes are stored when you press **Save**.
+Record a riff once and let it play through the effects while you turn the knobs, with drums under it, or make all presets equally loud with it.
 
 ## Build your own effects
 
@@ -45,7 +48,10 @@ Hear them on a guitar riff, then send them to one of 16 slots on the pedal.
 <img src="docs/img/app-tabs.png" width="100%" alt="The Tabs page: a song as tablature, with the instruments and the fretboard">
 
 * **Tabs:** open a Guitar Pro or MusicXML file, play it at any speed and get your playing marked.
-* **Exercises** for scales, chords and technique, a fretboard reference and a record of your progress.
+* **Exercises** for scales, chords and technique, bends and vibrato, a fretboard reference and a record of your progress.
+* **Any instrument** with 4 to 9 strings, in any tuning. The app is in English and Russian.
+
+<img src="docs/img/app-scales.png" width="100%" alt="The Scales &amp; chords page: C major on the whole neck">
 
 ## Install
 
@@ -78,7 +84,10 @@ The official app can erase your presets.
 * [Effect names](docs/effect-names.md) · [new effects](docs/new-effects.md) · [effect builder](docs/effect-builder.md)
 * [NAM captures](docs/nam.md) · [cabinet IRs](docs/user-irs.md) · [playing through a computer](docs/usb-audio.md)
 * [Pedal screens](docs/pedal-ui.md) · [recovery](docs/recovery.md)
+* [Compared to Valeton's firmware](docs/compared-to-valeton.md) · [the effects one by one](docs/effects-review.md) ·
+  [what fills the memory](docs/memory.md) · [ideas and plans](TODO.md)
 * [Developers](docs/developers.md) · [legal and licenses](docs/legal.md) (this repository's code is MIT)
 
-OpenGP100 was written by Aleksey Khristolyubov (Reddit: Natural-Mechanic7484). The new app pages and much of 0.6 are by
+OpenGP100 was written by Aleksey Khristolyubov (Reddit: Natural-Mechanic7484). The effect builder is by
+[JonSnow1337](https://github.com/JonSnow1337), who keeps this project; the practice pages, the sound work and much of 0.6 and later are by
 [DmytroNikitchenko](https://github.com/DmytroNikitchenko01).

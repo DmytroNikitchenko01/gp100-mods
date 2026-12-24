@@ -11,22 +11,24 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QLibraryInfo, QRect, QSize, QThreadPool, QTimer, QTranslator, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QSplashScreen,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QSizePolicy,
+                               QSpacerItem, QSplashScreen, QStackedWidget, QVBoxLayout, QWidget)
 
 from gp100mods import __version__, pedal, update_check, update_file, valeton, web_engine
 from gp100mods.bootanim.encode import IMAGE_EXT, VIDEO_EXT
 from gp100mods.bundle import load_manifest
 from gp100mods.i18n import language, tr
 
-from . import scale, tab_view, theme
+from . import scale, tab_view, theme, tips
 from .dry_guitar import DryGuitar
 from .errors import ErrorReporter
+from .last_minutes import LastMinutes, LastMinutesButton
 from .look import app_icon, help_button, nav_icon, update_icon
 from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
 from .volume import VolumePanel
 from .whats_new import WhatsNew, news_waiting
+from .sidebar_motion import Motion, Names, fade
 from .studio import TAB_FILES, Studio
 from .update_page import UpdatePage
 from .widgets import Card, app_settings, label
@@ -38,10 +40,12 @@ STOCK_PAGE = 1
 UPDATE_PAGE, EDITOR_PAGE = 2, 3
 FRETBOARD_PAGE, THEORY_PAGE, PRACTICE_PAGE, TABS_PAGE, PROGRESS_PAGE, PEDAL_PAGE, SETTINGS_PAGE, FX_PAGE = range(4, 12)
 PAGE_COUNT = 12
+FX_IN_MENU = "menu/effect_builder"       # setting: few players need the builder; without it the way in is the window that adds an effect
 FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
 SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 60
+LOW_WINDOW = 680                             # below this height the sound block of the sidebar moves together
 WINDOW_FRAME = 40              # room for the title bar, which is not part of the window's own size
 
 
@@ -130,12 +134,23 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.update_page)
         self.editor_page = EditorPage()
         self.editor_page.updateRequested.connect(lambda: self.show_page(UPDATE_PAGE))
+        self.editor_page.builderRequested.connect(lambda: self.show_page(FX_PAGE))
         self.stack.addWidget(self.editor_page)
         self.studio = Studio(self)
         self.studio.ear = DryGuitar(self.studio)
         self.volumes = VolumePanel(self.studio)
+        self.volumes.masterMoved.connect(self.editor_page.set_master)
+        self.editor_page.phonesPlay.connect(self.volumes.show_phones)
+        self.editor_page.masterChanged.connect(self.volumes.show_master)
         self.editor_page.spectrum.set_studio(self.studio)
+        self.editor_page.riff.set_studio(self.studio)
+        self.editor_page.beat.set_studio(self.studio)
+        self.editor_page.beat.parts_of_valeton = lambda: self.valeton_parts
         self.volume_place.addWidget(self.volumes)
+        self.last_minutes = LastMinutes(self.studio)
+        remember = LastMinutesButton(self.last_minutes, lambda: self.editor_page.spectrum.preset)
+        self.volumes.add_button(remember)
+        self.icons += [(self.volumes.here, "sound"), (remember, "record")]
         self.made = {}                                      # page number -> page, for the pages that are built when they are first shown
         for _ in range(FRETBOARD_PAGE, PAGE_COUNT):
             self.stack.addWidget(QWidget())
@@ -155,7 +170,7 @@ class MainWindow(QMainWindow):
         self.resize(start_size(self.screen().availableGeometry().size()))
         self.update_tag = ""
         self.set_collapsed(self.settings.value("sidebar/collapsed", False, type=bool))
-        QShortcut(QKeySequence("Ctrl+B"), self, activated=lambda: self.set_collapsed(not self.collapsed))
+        QShortcut(QKeySequence("Ctrl+B"), self, activated=self.toggle_sidebar)
         if (saved := self.settings.value("window/geometry")) is not None:
             self.restoreGeometry(saved)                         # size, place and maximized, as it was closed
         self._check_for_update()
@@ -166,23 +181,28 @@ class MainWindow(QMainWindow):
         side.setObjectName("sidebar")
         self.side = side
         sv = QVBoxLayout(side)
-        sv.setContentsMargins(12, 18, 12, 12)
-        sv.setSpacing(3)
+        sv.setContentsMargins(12, 12, 12, 10)
+        sv.setSpacing(2)
         brand = label("OpenGP100", wrap=False)
         brand.setObjectName("brand")
         brand.setIndent(12)
+        brand.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)      # it is cut while the bar closes, and does not hold it open
         row = QHBoxLayout()
         row.setSpacing(0)
         row.addWidget(brand, 1)
         self.collapse_btn = QPushButton()
         self.collapse_btn.setProperty("link", True)
         self.collapse_btn.setCursor(Qt.PointingHandCursor)
-        self.collapse_btn.clicked.connect(lambda: self.set_collapsed(not self.collapsed))
+        self.collapse_btn.setStyleSheet("text-align: center;")
+        self.collapse_btn.clicked.connect(self.toggle_sidebar)
         row.addWidget(self.collapse_btn)
         sv.addLayout(row)
         self.side_texts = [brand]                             # hidden while the bar is narrow
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
+        self.motion = Motion(self, self._place_sidebar, lambda: self._sidebar_texts(not self.collapsed))
+        self.names = Names(self, lambda: self.collapsed)
+        self.names.add(self.collapse_btn)
         self.nav_buttons, self.icons, self.side_buttons = [None] * PAGE_COUNT, [], []
 
         def add(page, text, icon):
@@ -192,22 +212,30 @@ class MainWindow(QMainWindow):
             b.setIconSize(QSize(20, 20))
             self.nav.addButton(b)
             sv.addWidget(b)
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            self.names.add(b)
             self.icons.append((b, icon))
             self.side_buttons.append((b, b.text()))
             if page is not None:
                 self.nav_buttons[page] = b
             return b
 
+        def keep_place(w):                                    # hidden, it leaves its room: the icons do not jump
+            policy = w.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            w.setSizePolicy(policy)
+
         def heading(text):
-            sv.addSpacing(12)
+            sv.addSpacing(10)
             h = label(text, role="caps", wrap=False)
             h.setIndent(12)
             sv.addWidget(h)
             self.side_texts.append(h)
+            keep_place(h)
 
         heading(tr("PLAY"))
         add(EDITOR_PAGE, tr("Effects"), "edit")
-        add(FX_PAGE, tr("Effect builder"), "fx")
+        add(FX_PAGE, tr("Effect builder"), "fx").setVisible(self.settings.value(FX_IN_MENU, False, type=bool))
         add(TABS_PAGE, tr("Tabs"), "tabs")
         heading(tr("LEARN"))
         add(PRACTICE_PAGE, tr("Practice"), "practice")
@@ -221,6 +249,7 @@ class MainWindow(QMainWindow):
         add(PEDAL_PAGE, tr("Pedal settings"), "pedal")
         self.firmware_btn = add(None, tr("Firmware"), "build")
         add(SETTINGS_PAGE, tr("App settings"), "settings")
+        sv.addItem(QSpacerItem(0, 12, QSizePolicy.Minimum, QSizePolicy.Preferred))    # the version is no place to go to; gives way in a low window
         self.update_link = QPushButton(" ")             # shown only when GitHub has a newer release (see _check_for_update)
         self.update_link.setObjectName("updateLink")
         self.update_link.setIconSize(QSize(18, 18))
@@ -232,25 +261,49 @@ class MainWindow(QMainWindow):
         self.version_btn = QPushButton(f"v{__version__}  ·  " + tr("What's new"))
         self.version_btn.setProperty("link", True)
         self.version_btn.setCursor(Qt.PointingHandCursor)
+        self.version_btn.setStyleSheet("padding: 2px 0 2px 12px; font-size: 12px;")          # in line with the headings
         self.version_btn.clicked.connect(self.show_whats_new)
         sv.addWidget(self.version_btn, 0, Qt.AlignLeft)
         self.side_texts.append(self.version_btn)
+        keep_place(self.version_btn)
         return side
 
-    def set_collapsed(self, on):
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.volumes.set_tight(self.height() < LOW_WINDOW)
+
+    def toggle_sidebar(self):
+        self.set_collapsed(not self.collapsed, slowly=True)
+
+    def set_collapsed(self, on, slowly=False):
         """The left bar as icons only (Ctrl+B or the arrow at its top); remembered."""
         self.collapsed = bool(on)
         self.settings.setValue("sidebar/collapsed", self.collapsed)
-        self.side.setFixedWidth(SIDEBAR_NARROW if on else SIDEBAR_WIDTH)
-        self.side.layout().setContentsMargins(8 if on else 12, 18, 8 if on else 12, 12)
-        for w in (*self.side_texts, self.volumes):
-            w.setVisible(not on)
+        if not on:                                            # what comes back has to be there while the bar opens
+            self._sidebar_texts(True)
         for b, text in self.side_buttons:
-            b.setText("" if on else text)
             b.setToolTip(text.replace("&&", "&") if on else "")
         self.collapse_btn.setText("»" if on else "«")
         self.collapse_btn.setToolTip(tr("Show the names (Ctrl+B)") if on else tr("Narrow this bar (Ctrl+B)"))
         self._show_update()
+        to = 0.0 if on else 1.0
+        self.motion.go(to, self.side) if slowly else self.motion.jump(to)
+
+    def _sidebar_texts(self, on):
+        for w in (*self.side_texts, self.volumes):
+            w.setVisible(on)
+        for b, text in self.side_buttons:
+            b.setText(text if on else "")
+
+    def _place_sidebar(self, openness: float):
+        """One step between icons only (0) and names (1). The icons stay where they are."""
+        def between(narrow, wide):
+            return round(narrow + (wide - narrow) * openness)
+        self.side.setFixedWidth(between(SIDEBAR_NARROW, SIDEBAR_WIDTH))
+        self.side.layout().setContentsMargins(between(8, 12), 12, between(8, 12), 10)
+        self.collapse_btn.setFixedWidth(between(SIDEBAR_NARROW - 16, 20))
+        for w in (*self.side_texts, self.volumes):
+            fade(w, openness)
 
     def _firmware_bar(self) -> QWidget:
         """Everything about the pedal's firmware is one entry of the menu; here its pages are chosen."""
@@ -304,7 +357,10 @@ class MainWindow(QMainWindow):
             from .fx_page import FxPage
 
             def Page(_studio):
-                return FxPage(self.editor_page)
+                page = FxPage(self.editor_page)
+                page.leave.connect(lambda: self.show_page(EDITOR_PAGE))
+                page.set_in_menu(not self.nav_buttons[FX_PAGE].isHidden())
+                return page
         else:
             from .app_settings_page import AppSettingsPage as Page
         w = self.made[page] = Page(self.studio)
@@ -360,6 +416,7 @@ class MainWindow(QMainWindow):
         editor = self.nav_buttons[EDITOR_PAGE]
         editor.setEnabled(not busy)
         editor.setToolTip(tr("Wait until the pedal update is finished") if busy else tr("Effects") if self.collapsed else "")
+        self.last_minutes.set_blocked(busy)
         self.editor_page.set_blocked(busy)
         for page in (TABS_PAGE, PRACTICE_PAGE, FRETBOARD_PAGE, PEDAL_PAGE, FX_PAGE):       # they use the pedal's sound card or its settings
             self.nav_buttons[page].setEnabled(not busy)
@@ -380,8 +437,17 @@ class MainWindow(QMainWindow):
             self.firmware_btn.setChecked(True)
             self.settings.setValue("firmware_page", i)
         self.banner.setVisible(self.valeton_parts is None and i in BUILD_PAGES)
-        self.nav_buttons[i].setChecked(True)
+        apart = i == FX_PAGE and self.nav_buttons[i].isHidden()
+        self.nav_buttons[EDITOR_PAGE if apart else i].setChecked(True)       # the builder belongs to the effects then
         self.settings.setValue("page", i)
+
+    def show_builder_in_menu(self, on: bool):
+        self.settings.setValue(FX_IN_MENU, on)
+        self.nav_buttons[FX_PAGE].setVisible(on)
+        if FX_PAGE in self.made:
+            self.made[FX_PAGE].set_in_menu(on)
+        if self.stack.currentIndex() == FX_PAGE:
+            self.nav_buttons[FX_PAGE if on else EDITOR_PAGE].setChecked(True)
 
     # ---- the user's own official Valeton firmware
     def _refresh_valeton(self):
@@ -491,6 +557,7 @@ class MainWindow(QMainWindow):
         if not self._may_lose_edits():
             e.ignore()
             return
+        self.last_minutes.close()
         self.settings.setValue("window/geometry", self.saveGeometry())
         self.studio.close()
         self.og.media.cancel()                                # nobody waits for these results any more
@@ -543,6 +610,7 @@ def run(argv=None):
         reporter.install()
     pictures = tempfile.TemporaryDirectory(prefix="gp100mods-theme-")      # the style's small icons, needed until the app ends
     theme.apply(app, Path(pictures.name), app_settings().value("theme", theme.DEFAULT_THEME, str))
+    tips.Tips(app)
     app.setDesktopFileName("GP100FirmwareBuilder")   # Wayland matches the icon through the .desktop file of this name
     app.setWindowIcon(app_icon())                      # every window and dialog inherits it
     splash = None

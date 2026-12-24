@@ -39,6 +39,26 @@ int main(void)
             return 2;
         }
     }
+    /* Mix 50, 4 kHz: the dry and the wet part add up (before: 7 dB below the input). */
+    {
+        float peak = 0.0f;
+        if (!gp100_saturate_reset(&saturate, 50u, 50u, 50u, 0u)) {
+            return 4;
+        }
+        for (index = 0u; index < 2000u; ++index) {
+            audio[0] = 0.001f * sinf(6.2831853f * 4000.0f * (float)index / 44100.0f);
+            audio[1] = audio[0];
+            (void)gp100_saturate_process(&saturate, 50u, 50u, 50u, 0u, audio, 1u, true);
+            if (index > 1000u && fabsf(audio[0]) > peak) {
+                peak = fabsf(audio[0]);
+            }
+        }
+        if (peak < 0.001f || peak > 0.0014f) {
+            fprintf(stderr, "Saturate dry/wet test failed: %g\n", (double)peak);
+            return 5;
+        }
+        (void)gp100_saturate_process(&saturate, 0u, 0u, 0u, 0u, audio, 1u, true);
+    }
     if (saturate.high_cut_control != 1.0f ||
         gp100_saturate_reset(NULL, 0u, 0u, 0u, 0u) ||
         gp100_saturate_reset(&saturate, 100u, 0u, 0u, 0u) ||

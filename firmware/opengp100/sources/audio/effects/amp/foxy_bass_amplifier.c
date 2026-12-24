@@ -1,4 +1,6 @@
 #include "foxy_bass_amplifier.h"
+
+#include "audio/effects/taper_curves.h"
 #include <math.h>
 #include <string.h>
 typedef struct coefficients
@@ -6,16 +8,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const uint16_t linear[100] = {
-    0,    0,    119,  199,  318,  398,  517,  597,  717,  796,  916,  1035,
-    1115, 1235, 1314, 1434, 1513, 1633, 1713, 1832, 1952, 2031, 2151, 2231,
-    2350, 2430, 2549, 2629, 2749, 2828, 2948, 3067, 3147, 3266, 3346, 3466,
-    3545, 3665, 3745, 3864, 3984, 4063, 4183, 4262, 4382, 4462, 4581, 4661,
-    4780, 4860, 4980, 5099, 5179, 5298, 5378, 5498, 5577, 5697, 5776, 5896,
-    6015, 6095, 6215, 6294, 6414, 6494, 6613, 6693, 6812, 6892, 7011, 7131,
-    7211, 7330, 7410, 7529, 7609, 7729, 7808, 7928, 8047, 8127, 8247, 8326,
-    8446, 8525, 8645, 8725, 8844, 8924, 9043, 9163, 9243, 9362, 9442, 9561,
-    9641, 9760, 9840, 9960};
 static const uint16_t bass_curve[100] = {
     100,  10,   21,   28,   39,   47,   58,   66,   77,   84,   96,   107,
     114,  126,  133,  144,  152,  163,  171,  182,  193,  201,  212,  219,
@@ -92,9 +84,9 @@ bool gp100_foxy_bass_amplifier_reset(gp100_foxy_bass_amplifier_t *a,
     if (!a || !valid(v, b, t))
         return false;
     memset(a, 0, sizeof(*a));
-    a->volume = a->volume_target = cv(linear, v);
+    a->volume = a->volume_target = cv(gp100_taper_linear, v);
     a->bass = a->bass_target = cv(bass_curve, b) * .9f;
-    a->treble = a->treble_target = cv(linear, t);
+    a->treble = a->treble_target = cv(gp100_taper_linear, t);
     a->configured = true;
     return true;
 }
@@ -114,9 +106,9 @@ bool gp100_foxy_bass_amplifier_process(gp100_foxy_bass_amplifier_t *a,
     if (!a || !a->configured || !valid(v, b, t) || (frames && !x) ||
         frames > SIZE_MAX / 2)
         return false;
-    a->volume_target = cv(linear, v);
+    a->volume_target = cv(gp100_taper_linear, v);
     a->bass_target = cv(bass_curve, b) * .9f;
-    a->treble_target = cv(linear, t);
+    a->treble_target = cv(gp100_taper_linear, t);
     for (n = 0; n < frames; n++)
     {
         float y;

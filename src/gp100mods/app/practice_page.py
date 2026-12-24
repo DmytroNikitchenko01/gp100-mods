@@ -12,6 +12,7 @@ from gp100mods.i18n import tr
 from gp100mods.music.exercises import BEGINNER, BY_ID, EXERCISES, LEVELS, TOPICS, suggest
 from gp100mods.music.theory import SCALES, SHARPS
 
+from .bend_page import BendPage
 from .learn_widgets import InstrumentBox, ResultCard, RootBox, Segments, TabStrip, button, heading, percent, scrolled
 from .neck import Mark, Neck, scale_marks
 from .session import Session, exercise_plan
@@ -66,10 +67,16 @@ class PracticePage(QWidget):
         self.player = ExercisePlayer(studio)
         self.player.back.connect(self._back)
         self.stack.addWidget(self.player)
+        self.bends = BendPage(studio)
+        self.bends.back.connect(self._back)
+        self.stack.addWidget(self.bends)
         studio.practise.connect(self.open)
 
     def open(self, id_: str, root: str = ""):
-        if id_ in BY_ID:
+        if id_ in BY_ID and BY_ID[id_].bends:
+            self.bends.open(BY_ID[id_])
+            self.stack.setCurrentWidget(self.bends)
+        elif id_ in BY_ID:
             self.player.open(BY_ID[id_], root)
             self.stack.setCurrentWidget(self.player)
 
@@ -116,8 +123,9 @@ class Library(QWidget):
                 self.best[h["id"]] = max(self.best.get(h["id"], 0), h["overall"])
         if level != FAVOURITES:
             self._group(tr("Next for you"), suggest(self.studio.history, level or 3, 3), liked)
+            self._group(tr("Bends and vibrato"), [e for e in EXERCISES if e.bends], liked)      # for every level: it was not found below
         for topic in TOPICS:
-            self._group(tr(topic), [e for e in EXERCISES if e.topic == topic and (level == ANY_LEVEL or e.level == level or level == FAVOURITES and e.id in liked)], liked)
+            self._group(tr(topic), [e for e in EXERCISES if e.topic == topic and (level == FAVOURITES or not e.bends) and (level == ANY_LEVEL or e.level == level or level == FAVOURITES and e.id in liked)], liked)
         if level == FAVOURITES and not liked:
             self.list.addWidget(label(tr("Open an exercise and click the star to find it here."), muted=True))
         self.list.addStretch(1)

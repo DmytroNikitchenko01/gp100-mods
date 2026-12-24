@@ -24,6 +24,9 @@ This is an inference, not documentation:
 
 The metronome rhythms (91-100) and the looper count-in use the ride bell (slot 12) for beat 1 and slot 07 for the tick.
 
+The app plays the same rhythms on the computer (`music/beats.py`): the pedal's drums are not in the sound it sends over USB, and by default they
+take the preset's tempo. The patterns come from the user's official file, the sounds from this kit. `app/beat_bar.py` chooses who plays.
+
 The kit's sounds are level-matched to Valeton's original samples per slot, so the rhythms keep their balance and cannot clip the mixer.
 
 `gp100mods.drums.load_kit()` packs the files, then parses the result the way the firmware does. This matters: if the firmware

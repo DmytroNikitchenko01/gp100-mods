@@ -1,5 +1,7 @@
 #include "rev_echo.h"
 
+#include "audio/dsp/delay_line_internal.h"
+
 #include "audio/effects/effect_catalog.h"
 
 #include <math.h>
@@ -205,8 +207,9 @@ bool gp100_rev_echo_process(gp100_rev_echo_t *echo,
                 REV_ECHO_CONTROL_GLIDE;
     feedback_delta = (echo->target_feedback - echo->current_feedback) *
                      REV_ECHO_CONTROL_GLIDE;
-    time_delta = (echo->target_delay_samples - echo->current_delay_samples) *
-                 REV_ECHO_CONTROL_GLIDE;
+    time_delta = gp100_delay_glide(&echo->current_delay_samples,
+                                   echo->target_delay_samples,
+                                   REV_ECHO_CONTROL_GLIDE, frames);
 
     if (frames != 0u && !enabled && !trail && echo->rings_active) {
         memset(echo->lower_written, 0, sizeof(echo->lower_written));

@@ -11,14 +11,16 @@ import random
 import re
 import time
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGraphicsItem, QGraphicsObject, QGraphicsPathItem,
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen
+from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGraphicsItem, QGraphicsObject, QGraphicsPathItem,
                                QGraphicsScene, QGraphicsView, QLineEdit, QMenu)
 
-from gp100mods.fxbuilder.graph import IN, OUT, Graph, GraphError
+from gp100mods.fxbuilder.compile import shown
+from gp100mods.fxbuilder.graph import IN, OUT, TITLE, Graph, GraphError
+from gp100mods.i18n import tr
 
-from . import theme
+from . import theme, tips
 from .fx_curve import has_curve, paint_curve, points_of
 
 C = theme.C
@@ -26,23 +28,36 @@ NODE_W, HEADER, ROW, PARAM_ROW = 190.0, 28.0, 22.0, 22.0
 CURVE_H = 72.0                                 # the picture of a drawn curve inside its block
 BTN_W = 18.0                                   # the - and + at the ends of a value row
 KNOB_COLORS = ["#4fc3f7", "#f06292", "#aed581", "#ffd54f", "#ba68c8", "#ff8a65", "#4db6ac", "#90a4ae"]
+KNOB_TEXT = "#14161c"
 PORT_R = 6.5
 PILL_W, PILL_H = 74.0, 40.0
-AUDIO_COLOR, CONTROL_COLOR = "#ff8c42", "#a78be0"
+AUDIO_COLOR = "#ff8c42"
 BLOCK_MIME = "application/x-gp100-block"       # a block dragged from the panel onto the canvas
 READABLE = 0.6                                 # opening an effect never zooms out further than this (the Fit button does)
-CATEGORY = {"split": "#6ea8e8", "mix": "#6ea8e8", "vca": "#6ea8e8", "pan": "#6ea8e8", "lfo": "#a78be0", "env": "#a78be0",
-            "filter": "#e0ac52", "shaper": "#ec7f72", "delay": "#55c6b1", "allpass": "#e0ac52", "diffuse": "#55c6b1", "osc": "#a78be0",
-            "ring": "#ec7f72", "sh": "#a78be0", "step": "#a78be0", "slew": "#a78be0", "math": "#a78be0", "comp": "#6ea8e8", "gate": "#6ea8e8",
-            "crush": "#ec7f72", "multitap": "#55c6b1", "tank": "#55c6b1", "curve": "#a78be0", "pitch": "#e0ac52", "stutter": "#55c6b1"}
-TITLE = {"split": "Split", "mix": "Mix", "vca": "Gain (VCA)", "pan": "Pan", "lfo": "LFO", "curve": "Drawn curve", "env": "Envelope", "filter": "Filter",
-         "shaper": "Shaper", "delay": "Delay", "allpass": "Allpass", "diffuse": "Diffuser", "osc": "Oscillator", "ring": "Ring mod",
-         "sh": "Sample hold", "step": "Step seq", "slew": "Slew", "math": "Math", "comp": "Compressor", "gate": "Gate", "crush": "Crusher",
-         "multitap": "Multitap", "tank": "Reverb tank", "pitch": "Pitch shift", "stutter": "Stutter"}
+LEVEL, DRIVE, TONE, TIME, CONTROL = 0, 1, 2, 6, 7                # what a block is for, in the theme's effect group colours
+CATEGORY = {"split": LEVEL, "mix": LEVEL, "vca": LEVEL, "pan": LEVEL, "lfo": CONTROL, "env": CONTROL, "filter": TONE, "shaper": DRIVE, "delay": TIME,
+            "allpass": TONE, "diffuse": TIME, "osc": CONTROL, "ring": DRIVE, "sh": CONTROL, "step": CONTROL, "slew": CONTROL, "math": CONTROL,
+            "comp": LEVEL, "gate": LEVEL, "crush": DRIVE, "multitap": TIME, "tank": TIME, "curve": CONTROL, "pitch": TONE, "stutter": TIME}
+
+
+def title(type_name: str) -> str:
+    """What a block is called on the screen."""
+    return tr(TITLE.get(type_name, type_name))
+
+
+def block_color(type_name: str) -> QColor:
+    return QColor(theme.family_color(CATEGORY.get(type_name, -1)))
+
+
+def ink(alpha: int) -> QColor:
+    """A faint line or dot that shows on a dark and on a light background."""
+    c = QColor(C["text"])
+    c.setAlpha(alpha)
+    return c
 
 
 def port_color(kind: str) -> QColor:
-    return QColor(AUDIO_COLOR if kind == "audio" else CONTROL_COLOR)
+    return QColor(AUDIO_COLOR if kind == "audio" else theme.family_color(CONTROL))
 
 
 def knob_color(i: int) -> QColor:
@@ -232,7 +247,6 @@ class NodeItem(QGraphicsObject):
                     QTimer.singleShot(0, lambda: sc.row_menu(nid, prm, pos))
                 elif e.button() == Qt.LeftButton:
                     self._rowdrag = (prm, part)
-                    
                     self.sc.press_row(self.nid, prm, part, e.screenPos())
                 e.accept()
                 return
@@ -278,14 +292,16 @@ class NodeItem(QGraphicsObject):
         if hit:
             prm = hit[0]
             m = self.g.map_of(self.nid, prm["name"])
-            extra = (f"\nKnob {self.g.controls[m['control']]['name']}: {fmt(m['min'])} to {fmt(m['max'])}. Drag to move the knob; right-click for its range."
-                     if m and m["curve"] != "direct" and m["control"] < len(self.g.controls) else "")
-            self.setToolTip(f"{prm['name']}" + (f" ({prm['unit']})" if prm["unit"] and not choices(prm) else "") + extra
-                            + ("\nCannot be put on a pedal knob." if prm.get("fixed") else "\nRight-click: pedal knob, reset."))
+            lines = [tr(prm["name"]) + (f" ({tr(prm['unit'])})" if prm["unit"] and not choices(prm) else "")]
+            if m and m["curve"] != "direct" and m["control"] < len(self.g.controls):
+                lines.append(tr("Knob {name}: {low} to {high}. Drag to move the knob; right-click for its range.",
+                                name=self.g.controls[m["control"]]["name"], low=fmt(m["min"]), high=fmt(m["max"])))
+            lines.append(tr("Cannot be put on a pedal knob.") if prm.get("fixed") else tr("Right-click: pedal knob, reset."))
+            self.setToolTip("\n".join(lines))
         elif (box := self.curve_rect()) is not None and box.contains(e.pos()):
-            self.setToolTip("Click to draw")
+            self.setToolTip(tr("Click to draw"))
         else:
-            self.setToolTip(self.g.spec(self.nid)["doc"] if not self.is_pill else "")
+            self.setToolTip(tr(self.g.spec(self.nid)["doc"]) if not self.is_pill else "")
         super().hoverMoveEvent(e)
 
     def paint(self, p: QPainter, option, widget=None):
@@ -299,10 +315,10 @@ class NodeItem(QGraphicsObject):
             p.drawRoundedRect(body, 20, 20)
             p.setPen(QColor(C["text"]))
             f = QFont(p.font()); f.setBold(True); f.setPixelSize(13); p.setFont(f)
-            p.drawText(body, Qt.AlignCenter, "In" if self.nid == IN else "Out")
+            p.drawText(body, Qt.AlignCenter, tr("In") if self.nid == IN else tr("Out"))
         else:
             node = self.g.node(self.nid)
-            color = QColor(CATEGORY.get(node["type"], C["muted"]))
+            color = block_color(node["type"])
             body = QRectF(0, 0, w, h)
             if self.sc.glow and self.pulse > 0.02 and node["type"] in ("vca", "mix", "pan"):
                 glow = QColor(color); glow.setAlphaF(min(0.55, self.pulse * 0.6))
@@ -316,7 +332,7 @@ class NodeItem(QGraphicsObject):
             p.setClipPath(head.united(square)); p.fillRect(QRectF(0, 0, w, HEADER), color); p.setClipping(False)
             p.setPen(QColor(C["on_accent"]))
             f = QFont(p.font()); f.setBold(True); f.setPixelSize(12); p.setFont(f)
-            p.drawText(QRectF(10, 0, w - 20, HEADER), Qt.AlignVCenter | Qt.AlignLeft, TITLE.get(node["type"], node["type"]))
+            p.drawText(QRectF(10, 0, w - 38, HEADER), Qt.AlignVCenter | Qt.AlignLeft, title(node["type"]))
             if self._params():
                 p.drawText(QRectF(w - 28, 0, 20, HEADER), Qt.AlignCenter, "▸" if self.nid in self.sc.collapsed else "▾")
             f.setBold(False); f.setPixelSize(11); p.setFont(f)
@@ -328,7 +344,7 @@ class NodeItem(QGraphicsObject):
             ports = max(len(self.g.in_ports(self.nid)), len(self.g.out_ports(self.nid)), 1)
             y = HEADER + 10 + ports * ROW + 6
             if node["type"] == "lfo" and self.sc.motion:
-                self._wave(p, QRectF(w - 128, HEADER + 14, 66, ports * ROW - 10), node["params"])
+                self._wave(p, QRectF(w - 121, HEADER + 14, 53, ports * ROW - 10), node["params"])
             if (box := self.curve_rect()) is not None:
                 self._curve(p, box, node, color)
             for k, prm in enumerate(self._shown()):
@@ -346,10 +362,10 @@ class NodeItem(QGraphicsObject):
             v = knob_to_param(m, self.g.controls[m["control"]], self.sc.knob_position(m["control"]))     # where the knob sits now
             text = f"{knob} {fmt(v)}"
         elif ch is not None:
-            text = next((n for val, n in ch if val == int(round(v))), fmt(v)) + " ▾"
+            text = next((tr(n) for val, n in ch if val == int(round(v))), fmt(v)) + " ▾"
         else:
             text = fmt(v)
-        return {"name": prm["name"], "value": v, "text": text, "knob": knob, "choice": ch is not None}
+        return {"name": tr(prm["name"]), "value": v, "text": text, "knob": knob, "choice": ch is not None}
 
     def _paint_row(self, p, k, prm, node):
         r = self.row_rect(k)
@@ -361,7 +377,7 @@ class NodeItem(QGraphicsObject):
         p.setBrush(QColor(C["raised"]))
         p.drawRoundedRect(bar, 5, 5)
         if m is None and not info["choice"]:                          # the fill: where the value sits in its range
-            fill = QColor(CATEGORY.get(node["type"], C["muted"]))
+            fill = block_color(node["type"])
             fill.setAlphaF(0.30)
             p.setBrush(fill)
             p.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * to_frac(prm, v), bar.height()), 5, 5)
@@ -372,20 +388,23 @@ class NodeItem(QGraphicsObject):
         if info["knob"] is not None:
             chip = QRectF(bar.left() + 2, bar.top() + 2, bar.width() - 4, bar.height() - 4)
             p.setPen(Qt.NoPen)
-            fill = knob_color(m["control"]); fill.setAlphaF(0.40)
-            p.setBrush(fill)
+            fill = knob_color(m["control"])                     # a pale and a full part, both solid: dark text reads on them in every theme
+            p.setBrush(QColor.fromRgbF(*((c + 1.2) / 2.2 for c in fill.getRgbF()[:3])))
             p.drawRoundedRect(chip, 4, 4)
-            fill.setAlphaF(0.90)
             p.setBrush(fill)
             p.drawRoundedRect(QRectF(chip.left(), chip.top(), chip.width() * max(0.0, min(1.0, (v - m["min"]) / (m["max"] - m["min"]) if m["curve"] != "direct" and m["max"] != m["min"] else to_frac(prm, v))), chip.height()), 4, 4)
-            p.setPen(QColor(C["on_accent"]))
-            p.drawText(chip.adjusted(6, 0, -6, 0), Qt.AlignVCenter | Qt.AlignLeft, prm["name"])
-            p.drawText(chip.adjusted(6, 0, -6, 0), Qt.AlignVCenter | Qt.AlignRight, info["text"])
+            self._name_and_value(p, chip.adjusted(6, 0, -6, 0), info, KNOB_TEXT, KNOB_TEXT)
             return
-        p.setPen(QColor(C["muted"]))
-        p.drawText(inner, Qt.AlignVCenter | Qt.AlignLeft, prm["name"])
-        p.setPen(QColor(C["text"]))
-        p.drawText(inner, Qt.AlignVCenter | Qt.AlignRight, info["text"])
+        self._name_and_value(p, inner, info, C["muted"], C["text"])
+
+    @staticmethod
+    def _name_and_value(p, r: QRectF, info, name_color, value_color):
+        """The value is always whole; a name that would run into it is cut."""
+        room = r.width() - p.fontMetrics().horizontalAdvance(info["text"]) - 6
+        p.setPen(QColor(name_color))
+        p.drawText(r, Qt.AlignVCenter | Qt.AlignLeft, p.fontMetrics().elidedText(info["name"], Qt.ElideRight, int(room)))
+        p.setPen(QColor(value_color))
+        p.drawText(r, Qt.AlignVCenter | Qt.AlignRight, info["text"])
 
     @staticmethod
     def _row(ports, index):
@@ -393,7 +412,7 @@ class NodeItem(QGraphicsObject):
 
     def _label(self, p, x, y, port, right):
         p.setPen(QColor(C["muted"]))
-        name = port.get("name") or ("in" if not right else "out")
+        name = tr(port.get("name") or ("in" if not right else "out"))
         if right:
             p.drawText(QRectF(x - 80, y, 80, ROW), Qt.AlignVCenter | Qt.AlignRight, name)
         else:
@@ -410,7 +429,7 @@ class NodeItem(QGraphicsObject):
             v = 0.5 + 0.5 * v * max(0.1, min(1.0, depth))
             pt = QPointF(r.left() + t * r.width(), r.bottom() - v * r.height())
             path.moveTo(pt) if k == 0 else path.lineTo(pt)
-        p.setPen(QPen(QColor(CONTROL_COLOR), 1.6))
+        p.setPen(QPen(port_color("control"), 1.6))
         p.setBrush(Qt.NoBrush)
         p.drawPath(path)
 
@@ -420,7 +439,7 @@ class NodeItem(QGraphicsObject):
         p.drawRoundedRect(box, 6, 6)
         r = box.adjusted(6, 7, -6, -7)
         if node["type"] == "shaper":
-            p.setPen(QPen(QColor(255, 255, 255, 26), 1))
+            p.setPen(QPen(ink(26), 1))
             p.drawLine(QPointF(r.center().x(), box.top() + 1), QPointF(r.center().x(), box.bottom() - 1))
             p.drawLine(QPointF(box.left() + 1, r.center().y()), QPointF(box.right() - 1, r.center().y()))
         paint_curve(p, r, points_of(node), color, node["type"] == "shaper")
@@ -473,7 +492,7 @@ class CableItem(QGraphicsPathItem):
         col = port_color(self.kind)
         sel = self.isSelected()
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(255, 255, 255, 70) if sel else QColor(0, 0, 0, 90), 6.5 if sel else 5.5, Qt.SolidLine, Qt.RoundCap))
+        p.setPen(QPen(ink(70) if sel else QColor(0, 0, 0, 90), 6.5 if sel else 5.5, Qt.SolidLine, Qt.RoundCap))
         p.drawPath(self.path())
         p.setPen(QPen(col, 2.6 if self.kind == "audio" else 1.8, Qt.SolidLine if self.kind == "audio" else Qt.DashLine, Qt.RoundCap))
         p.drawPath(self.path())
@@ -505,15 +524,15 @@ class RangeDialog(QDialog):
 
     def __init__(self, name, lo, hi, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"Range of {name}")
+        self.setWindowTitle(tr("Range of {name}", name=name))
         lay = QFormLayout(self)
         self.lo, self.hi = QDoubleSpinBox(), QDoubleSpinBox()
         for box, v in ((self.lo, lo), (self.hi, hi)):
             box.setDecimals(3)
             box.setRange(-99999, 99999)
             box.setValue(v)
-        lay.addRow("Knob at its lowest", self.lo)
-        lay.addRow("Knob at its highest", self.hi)
+        lay.addRow(tr("Knob at its lowest"), self.lo)
+        lay.addRow(tr("Knob at its highest"), self.hi)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -691,7 +710,7 @@ class GraphScene(QGraphicsScene):
             self._value_drag = drag
             self.graph.set_param(nid, prm["name"], v, checkpoint=False)
         except GraphError as err:
-            self.refused.emit(str(err))
+            self.refused.emit(shown(err))
             return
         self._redraw(nid)
         self.graph_changed.emit()
@@ -715,18 +734,13 @@ class GraphScene(QGraphicsScene):
             self.knobs_changed.emit()                      # the side list shows the knob's new default
         self._value_drag = False
 
-    def _on_knob_note(self, nid, prm):
-        m = self.map_of(nid, prm)
-        self.refused.emit(f"{prm['name']} is turned by the pedal knob {self.graph.controls[m['control']]['name']}. "
-                          "Right-click it to take it off the knob.")
-
     def press_row(self, nid, prm, part, screen_pos):
         ch = choices(prm)
         v = self.value_of(nid, prm)
         if part == "bar" and ch is not None:
             menu = QMenu()
             for val, name in ch:
-                act = menu.addAction(name)
+                act = menu.addAction(tr(name))
                 act.setCheckable(True)
                 act.setChecked(val == int(round(v)))
                 act.setData(val)
@@ -754,10 +768,10 @@ class GraphScene(QGraphicsScene):
         try:
             v = float(text.strip().replace(",", "."))
         except ValueError:
-            self.refused.emit(f"{text!r} is not a number")
+            self.refused.emit(tr("{typed} is not a number", typed=repr(text)))
             return
         if not math.isfinite(v):
-            self.refused.emit(f"{text!r} is not a number")
+            self.refused.emit(tr("{typed} is not a number", typed=repr(text)))
             return
         self.set_value(nid, prm, float(round(v)) if is_int(prm) else v)
 
@@ -773,7 +787,7 @@ class GraphScene(QGraphicsScene):
                                                    self.value_of(nid, prm))
                 self.graph.set_map(which, nid, name, "exp" if is_log(prm) else "linear", prm["min"], prm["max"])
         except GraphError as err:
-            self.refused.emit(str(err))
+            self.refused.emit(shown(err))
             return
         self.rebuild()
         self.graph_changed.emit()
@@ -781,7 +795,7 @@ class GraphScene(QGraphicsScene):
 
     def node_menu(self, nid, screen_pos):
         menu = QMenu()
-        remove = menu.addAction("Remove this block")
+        remove = menu.addAction(tr("Remove this block"))
         if menu.exec(QPoint(int(screen_pos.x()), int(screen_pos.y()))) is remove and nid in self.nodes:
             self.graph.remove_node(nid)
             self.rebuild()
@@ -802,19 +816,19 @@ class GraphScene(QGraphicsScene):
         menu = QMenu()
         acts = {}
         if not prm.get("fixed"):
-            sub = menu.addMenu("Put on pedal knob")
+            sub = menu.addMenu(tr("Put on pedal knob"))
             for i, c in enumerate(self.graph.controls):
                 a = sub.addAction(c["name"])
                 a.setCheckable(True)
                 a.setChecked(bool(m and m["control"] == i))
                 acts[a] = i
             sub.addSeparator()
-            acts[sub.addAction("New knob")] = -2
+            acts[sub.addAction(tr("New knob"))] = -2
             if m:
-                acts[menu.addAction("Take off the knob")] = -1
+                acts[menu.addAction(tr("Take off the knob"))] = -1
                 if m["curve"] != "direct":
-                    acts[menu.addAction("Range on the knob…")] = "range"
-        reset = menu.addAction("Reset to default")
+                    acts[menu.addAction(tr("Range on the knob…"))] = "range"
+        reset = menu.addAction(tr("Reset to default"))
         picked = menu.exec(QPoint(int(screen_pos.x()), int(screen_pos.y())))
         if picked is None:
             return
@@ -829,16 +843,16 @@ class GraphScene(QGraphicsScene):
 
     def edit_range(self, nid, prm):
         m = self.map_of(nid, prm)
-        dlg = RangeDialog(prm["name"], m["min"], m["max"], self.views()[0] if self.views() else None)
+        dlg = RangeDialog(tr(prm["name"]), m["min"], m["max"], self.views()[0] if self.views() else None)
         if dlg.exec() == QDialog.Accepted:
             lo, hi = dlg.values()
             if not hi > lo:
-                self.refused.emit("the range needs a first value below the second one")
+                self.refused.emit(tr("the range needs a first value below the second one"))
                 return
             try:
                 self.graph.set_map(m["control"], nid, prm["name"], m["curve"], lo, hi)
             except GraphError as err:
-                self.refused.emit(str(err))
+                self.refused.emit(shown(err))
                 return
             self.nodes[nid].update()
             self.graph_changed.emit()
@@ -910,7 +924,7 @@ class GraphScene(QGraphicsScene):
                     self.graph.connect(src, sp, dst, dp)
                     done = True
                 except GraphError as err:
-                    self.refused.emit(str(err))
+                    self.refused.emit(shown(err))
             self._clear_preview()
             self.rebuild()
             # a new cable (not one pulled off an input) let go over empty canvas, well away from where it began
@@ -1009,7 +1023,7 @@ class GraphScene(QGraphicsScene):
 
     def drawBackground(self, p: QPainter, rect: QRectF):
         p.fillRect(rect, QColor(C["input"]))
-        p.setPen(QPen(QColor(255, 255, 255, 14), 2))
+        p.setPen(QPen(ink(14), 2))
         step = 28
         x0, y0 = math.floor(rect.left() / step) * step, math.floor(rect.top() / step) * step
         x = x0
@@ -1039,6 +1053,24 @@ class GraphView(QGraphicsView):
         self._editor = None
         scene_.edit_requested.connect(self._edit)
         self.setAcceptDrops(True)
+
+    def viewportEvent(self, e):
+        """Blocks are no widgets, so the app's own tooltips do not see them; Qt's would lie under the mouse, on the block."""
+        bubble = QApplication.instance().findChild(tips.Tips)
+        if e.type() != QEvent.ToolTip or bubble is None:
+            return super().viewportEvent(e)
+        self.viewport().installEventFilter(bubble)                 # a press or leaving the canvas hides it (a second time does no harm)
+        item = self.itemAt(e.pos())
+        if isinstance(item, NodeItem) and item.toolTip():
+            hit = None if item.is_pill else item.row_at(item.mapFromScene(self.mapToScene(e.pos())))
+            part = item.row_rect(item._shown().index(hit[0])) if hit else QRectF(0, 0, *item.size())
+            area = self.mapFromScene(item.mapRectToScene(part)).boundingRect()
+            if (bubble.owner is not self.viewport() or bubble.text != item.toolTip()) and item.toolTip() not in bubble.used:
+                bubble.hide()
+                bubble.owner, bubble.text, bubble.at = self.viewport(), item.toolTip(), e.globalPos()
+                bubble.area = QRect(self.viewport().mapToGlobal(area.topLeft()), area.size())
+                bubble.rest.start()
+        return True
 
     def dragEnterEvent(self, e):
         e.acceptProposedAction() if e.mimeData().hasFormat(BLOCK_MIME) else e.ignore()

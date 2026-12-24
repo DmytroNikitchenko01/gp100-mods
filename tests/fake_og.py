@@ -31,7 +31,7 @@ class FakeOg:
         self.record = bytearray(self.stored[0])
         self.position, self.modified, self.calls, self.protocol, self.cpu_limit = 0, False, [], 5, None
         self.power = None                        # refuse chains that cost more than this (the real pedal: 76)
-        self.usb_allowed = True
+        self.usb_allowed, self.computer_plays = True, False
         self.limits = None
         self.saved_limits = None
         self.load = None                         # (last, peak) cycles out of a budget of 1000, or None = no diagnostics
@@ -39,6 +39,7 @@ class FakeOg:
         self.outputs, self.output = [list(self.OUTPUT), None], P.JACKS       # both sets of output settings, the one that plays
         self.tuner = {"open": 0, "sounds": 0, "note": 0, "target": 0, "string": 0, "chosen": 255, "tuning": 0, "output": 0,
                       "tuned": 0, "reference": 440, "note_cents": 0.0, "cents": 0.0}
+        self.drums = {"on": False, "style": 11, "tempo": 120, "volume": 50, "from_preset": 1}
         self.captures = [None] * 10          # slot -> capture file bytes
         self._stage = None                   # (slot, length, bytearray)
         self.fx_engine = 1                   # the recipe engine the fake firmware runs
@@ -196,7 +197,17 @@ class FakeOg:
             for name, (_, _, at) in P.SETTINGS.items():
                 if at is not None:
                     struct.pack_into("<h", data, at, self.settings[name])
+            for name, at in P.RHYTHM_AT.items():
+                struct.pack_into("<h", data, at, self.drums[name])
             return bytes(n for b in data for n in (b >> 4, b & 15))
+        if address == P.RUNTIME_STATUS and cls == P.READ:
+            return P.nibble(struct.pack("<5H", self.drums["on"], 0, self.drums["volume"], self.modified, 0x12)) + bytes(8)
+        for name, at, low, high in (("style", P.RHYTHM_STYLE, 0, 99), ("tempo", P.RHYTHM_TEMPO, 10, 250), ("volume", P.RHYTHM_VOLUME, 0, 100)):
+            if address == at and cls == P.WRITE:
+                value = (payload[0] << 4 | payload[1]) | (payload[2] << 4 | payload[3]) << 8
+                if low <= value <= high:                     # anything else is ignored without a word
+                    self.drums[name] = value
+                return b""
         if address == P.CAB_DATA and cls == P.READ:
             if len(payload) != 1 or payload[0] >= P.CAB_SLOTS:
                 return b""
@@ -229,6 +240,11 @@ class FakeOg:
                 self.cab_records[slot] = bytes(payload[4:]) + self.cab_records[slot][32:]
             return b""
         return b""
+
+    def control_change(self, number, value):
+        self.calls.append(("cc", number, value))
+        if number == P.RHYTHM_ENABLE_CC:
+            self.drums["on"] = value < 64
 
     def _output(self, address, raw):
         """The two sets of output settings of protocol 11 (settings_record.c)."""
@@ -448,6 +464,11 @@ class FakeOg:
             if self.protocol < P.USB_AUDIO_PROTOCOL or len(raw) != 1 or raw[0] > 1:
                 return bytes([1])
             self.usb_allowed = bool(raw[0])
+            return bytes([0])
+        if address == P.SET_INPUT:
+            if self.protocol < P.INPUT_PROTOCOL or len(raw) != 1 or raw[0] > 1:
+                return bytes([1])
+            self.computer_plays = bool(raw[0])
             return bytes([0])
         if address == P.SET_DSP_LIMIT:
             if self.protocol >= P.SAVED_LIMITS_PROTOCOL and len(raw) == 3:

@@ -256,7 +256,7 @@ static inline __attribute__((always_inline)) void process_frames(
             path_input[1] = echo->loop_output[0] * echo->current_feedback;
         }
         if (enabled) {
-            path_input[1] += dry_left * 0.5f;
+            path_input[1] += (dry_left + dry_right) * 0.25f;
         }
         echo->loop_output[0] = color_sample(
             echo, 0u, delay_sample(echo, 0u, path_input[0]));
@@ -264,10 +264,10 @@ static inline __attribute__((always_inline)) void process_frames(
             echo, 1u, delay_sample(echo, 1u, path_input[1]));
 
         audio[frame * 2u] = mix_sample(
-            dry_right, echo->loop_output[1], echo->current_mix,
+            dry_left, echo->loop_output[1], echo->current_mix,
             enabled, trail);
         audio[frame * 2u + 1u] = mix_sample(
-            dry_left, echo->loop_output[0], echo->current_mix,
+            dry_right, echo->loop_output[0], echo->current_mix,
             enabled, trail);
     }
     if (capped) {
@@ -311,8 +311,9 @@ bool gp100_ping_pong_process(gp100_ping_pong_t *echo,
                 PING_PONG_CONTROL_GLIDE;
     feedback_delta = (echo->target_feedback - echo->current_feedback) *
                      PING_PONG_CONTROL_GLIDE;
-    time_delta = (echo->target_delay_samples - echo->current_delay_samples) *
-                 PING_PONG_CONTROL_GLIDE;
+    time_delta = gp100_delay_glide(&echo->current_delay_samples,
+                                   echo->target_delay_samples,
+                                   PING_PONG_CONTROL_GLIDE, frames);
     /* the cap of the largest feedback this block reaches */
     select_cap(echo, cap_row(feedback_delta > 0.0f
                                  ? echo->current_feedback +

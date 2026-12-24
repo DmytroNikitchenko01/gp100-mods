@@ -4,16 +4,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation8_internal.h"
+#include "audio/effects/amp/precise_tone.h"
+#include "audio/effects/amp/smooth_tube.h"
 typedef struct gp100_power_ld_filter
 {
     float x[3], y[3];
 } gp100_power_ld_filter_t;
 typedef struct gp100_power_ld_amplifier
 {
-    gp100_power_ld_filter_t input_filter[3], tone_filter, presence_filter;
-    float input_history[5];
-    gp100_fir40_ring_t nonlinear_history;
+    gp100_power_ld_filter_t input_filter[3], presence_filter;
+    gp100_precise_tone_state_t tone_filter;
+    gp100_smooth_tube_t tube;
     float gain, gain_target, presence, presence_target, master, master_target;
     float bass, bass_target, middle, middle_target, treble, treble_target;
     bool configured;

@@ -229,27 +229,9 @@ static uint8_t encoder_sample(uint8_t encoder,
     return (uint8_t)(phase_a | phase_b);
 }
 
-static uint8_t encoder_acceleration(uint32_t interval)
-{
-    if (interval <= 150u) {
-        return 12u;
-    }
-    if (interval <= 250u) {
-        return 8u;
-    }
-    if (interval <= 500u) {
-        return 4u;
-    }
-    if (interval <= 1000u) {
-        return 2u;
-    }
-    return 1u;
-}
-
 size_t gp100_scan_encoders(gp100_encoder_scanner_t *scanner,
                                 uint32_t gpio1,
                                 uint32_t gpio3,
-                                uint32_t encoder_tick,
                                 gp100_control_emit_t emit,
                                 void *context)
 {
@@ -290,8 +272,6 @@ size_t gp100_scan_encoders(gp100_encoder_scanner_t *scanner,
         {
             uint8_t pattern = state->history & 0x3fu;
             bool positive;
-            uint32_t interval;
-            uint8_t acceleration;
 
             if (pattern != 0x0bu && pattern != 0x38u) {
                 continue;
@@ -306,12 +286,10 @@ size_t gp100_scan_encoders(gp100_encoder_scanner_t *scanner,
                 ++state->direction_run;
             }
             state->idle_ticks = 1u;
-            interval = encoder_tick - scanner->last_step_tick;
-            scanner->last_step_tick = encoder_tick;
-            acceleration = encoder_acceleration(interval);
+            /* Always one step, however fast the knob turns (Valeton's made up to 12 of a fast detent). */
             if (emit_event(emit, context, 0u,
                            gp100_encoder_event_code(
-                               encoder, positive, acceleration))) {
+                               encoder, positive, 1u))) {
                 ++emitted;
             }
         }

@@ -122,11 +122,16 @@ def test_the_editor_leaves_the_pedal_alone_during_an_update(qapp, fake, package,
         page.install()
         assert page.busy and not w.nav_buttons[3].isEnabled() and "finished" in w.nav_buttons[3].toolTip()
         w.show_page(3)                                     # by any other way
-        assert wait_for(lambda: fake.mode == "recovery", qapp)
-        wait_for(lambda: False, qapp, 300)
-        assert not editor.connected_ok and "recovery" not in editor.message.text()
-        assert "being updated" in editor.offline_title.text() and not editor.open_update_btn.isVisible()
-        assert wait_for(lambda: not page.busy, qapp, 30000)
+        seen, modes = set(), set()                         # all the time, however long this computer takes for it
+
+        def ended():
+            if page.busy:
+                modes.add(fake.mode)
+                seen.add((editor.connected_ok, "recovery" in editor.message.text(), "being updated" in editor.offline_title.text(),
+                          editor.open_update_btn.isVisible()))
+            return not page.busy
+        assert wait_for(ended, qapp, 30000)
+        assert seen == {(False, False, True, False)} and "recovery" in modes
         assert page.step.text().startswith("The new firmware is installed") and monkey_backup.is_file()
         assert w.nav_buttons[3].isEnabled() and wait_for(lambda: editor.connected_ok, qapp)     # and now it connects by itself
     finally:

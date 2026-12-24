@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -427,6 +428,7 @@ def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
     from gp100mods.app.main import FX_PAGE, MainWindow, SIDEBAR_NARROW, SIDEBAR_WIDTH
     w = MainWindow()
     try:
+        w.show_builder_in_menu(True)
         w.set_collapsed(False)
         w.show()
         w.set_collapsed(True)
@@ -450,3 +452,99 @@ def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
         QThreadPool.globalInstance().waitForDone(10000)        # the windows' background jobs
         w.settings.remove("sidebar/collapsed")
         w.settings.remove("window/geometry")
+
+
+def test_the_effect_builder_opens_from_the_window_that_adds_an_effect(qapp, monkeypatch):
+    from gp100mods.app import editor_page
+    from gp100mods.app.add_effect_dialog import AddEffectDialog
+    from gp100mods.app.main import EDITOR_PAGE, FX_PAGE, MainWindow
+    from gp100mods.app.widgets import app_settings
+    app_settings().remove("menu/effect_builder")
+    w = MainWindow()
+    try:
+        w.show_page(EDITOR_PAGE)
+        assert w.nav_buttons[FX_PAGE].isHidden()                       # few players need it
+        d = AddEffectDialog(w.editor_page.cat)
+        d.build_btn.click()
+        assert d.build and d.choice is None
+        monkeypatch.setattr(editor_page.AddEffectDialog, "exec", lambda self: (self._build_one(), 0)[1])
+        monkeypatch.setattr(w.editor_page, "_need_chain", lambda: True)
+        monkeypatch.setattr(w.editor_page, "patch", type("P", (), {"blocks": []})())
+        w.editor_page._add_menu(0)
+        page = w.stack.currentWidget()
+        assert w.stack.currentIndex() == FX_PAGE and w.nav_buttons[EDITOR_PAGE].isChecked() and not page.back_btn.isHidden()
+        page.back_btn.click()
+        assert w.stack.currentIndex() == EDITOR_PAGE
+        w.show_builder_in_menu(True)
+        assert not w.nav_buttons[FX_PAGE].isHidden() and page.back_btn.isHidden()
+        w.show_page(FX_PAGE)
+        assert w.nav_buttons[FX_PAGE].isChecked()
+        w.show_builder_in_menu(False)
+        assert w.nav_buttons[FX_PAGE].isHidden() and w.nav_buttons[EDITOR_PAGE].isChecked() and not page.back_btn.isHidden()
+    finally:
+        monkeypatch.undo()
+        app_settings().remove("menu/effect_builder")
+        w.close()
+        QThreadPool.globalInstance().waitForDone(10000)
+
+
+def test_the_left_bar_glides_and_can_be_turned_round(qapp):
+    from PySide6.QtCore import QPoint
+    from gp100mods.app.main import EDITOR_PAGE, SIDEBAR_NARROW, SIDEBAR_WIDTH, MainWindow
+    w = MainWindow()
+    try:
+        w.set_collapsed(False)
+        w.resize(1280, 820)
+        w.show()
+        qapp.processEvents()
+        places = [b.mapTo(w, QPoint()).y() for b, _ in w.side_buttons if b.isVisible()]
+        widths = []
+        w.motion.run.valueChanged.connect(lambda _: widths.append(w.side.width()))
+        w.toggle_sidebar()
+        until = time.monotonic() + 3
+        while w.side.width() > 130 and time.monotonic() < until:
+            qapp.processEvents()
+        w.toggle_sidebar()                                                 # changed one's mind: back from there, without a jump
+        qapp.processEvents()
+        assert not w.collapsed and SIDEBAR_NARROW < w.side.width() < SIDEBAR_WIDTH - 5
+        while w.motion.run.state() == w.motion.run.State.Running and time.monotonic() < until:
+            qapp.processEvents()
+        assert w.side.width() == SIDEBAR_WIDTH and w.volumes.isVisible() and w.volumes.graphicsEffect() is None
+        w.toggle_sidebar()
+        while w.motion.run.state() == w.motion.run.State.Running and time.monotonic() < until:
+            qapp.processEvents()
+        qapp.processEvents()
+        assert w.side.width() == SIDEBAR_NARROW and len(set(widths)) > 5 and not w.volumes.isVisible()
+        assert not w.nav_buttons[EDITOR_PAGE].text()
+        assert places == [b.mapTo(w, QPoint()).y() for b, _ in w.side_buttons if b.isVisible()]     # no icon moved up or down
+    finally:
+        w.set_collapsed(False)
+        w.close()
+        QThreadPool.globalInstance().waitForDone(10000)
+
+
+def test_the_name_of_an_icon_shows_at_once(qapp):
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QEnterEvent
+    from PySide6.QtWidgets import QToolTip
+    from gp100mods.app.main import EDITOR_PAGE, MainWindow
+    w = MainWindow()
+    try:
+        w.show()
+        b, at = w.nav_buttons[EDITOR_PAGE], QPointF(5, 5)
+        w.set_collapsed(False)
+        qapp.sendEvent(b, QEnterEvent(at, at, at))
+        assert not w.names.wait.isActive()                                 # the name is on the button
+        w.set_collapsed(True)
+        qapp.sendEvent(b, QEnterEvent(at, at, at))
+        until, began = time.monotonic() + 3, time.monotonic()
+        while not QToolTip.isVisible() and time.monotonic() < until:
+            qapp.processEvents()
+        assert QToolTip.text() == "Effects" and time.monotonic() - began < .5
+        qapp.sendEvent(b, QEvent(QEvent.Leave))
+        assert w.names.button is None
+    finally:
+        QToolTip.hideText()
+        w.set_collapsed(False)
+        w.close()
+        QThreadPool.globalInstance().waitForDone(10000)

@@ -67,9 +67,9 @@ int main(void)
     }
     /* Stereo echoes and sample holds after Time 29 ms plus the modulation
      * line (144 + 10 samples left, + 64.6 right): frames 1434 and 1488. */
-    if (fabsf(held[(1434u - 1408u) * 2u] - 0.035946276f) > 0.000001f ||
+    if (fabsf(held[(1434u - 1408u) * 2u] - 0.0349694751f) > 0.000001f ||
         held[(1434u - 1408u) * 2u] != held[(1435u - 1408u) * 2u] ||
-        fabsf(held[(1488u - 1408u) * 2u + 1u] - -0.0220757034f) > 0.000001f ||
+        fabsf(held[(1488u - 1408u) * 2u + 1u] - -0.0222710632f) > 0.000001f ||
         held[(1488u - 1408u) * 2u + 1u] != held[(1489u - 1408u) * 2u + 1u]) {
         return 4;
     }
@@ -85,11 +85,11 @@ int main(void)
         !gp100_vin_rack_process(&state, 20u, 30u, 10.0f,
                                      20u, 20u, true, true, 500u,
                                      audio, 1u, true) ||
-        state.target_delay_samples != 5512.5f ||
+        state.target_delay_samples != 5513.0f ||
         /* In Sync the time glides to a new division too: one frame in it
-         * has left the old time but not reached 5512.5. */
+         * has left the old time but not reached 5513. */
         !(state.current_delay_samples > 882.0f &&
-          state.current_delay_samples < 5512.5f) ||
+          state.current_delay_samples < 5513.0f) ||
         gp100_vin_rack_process(&state, 20u, 30u, 11.0f,
                                     20u, 20u, true, true, 500u,
                                     audio, 1u, true) ||

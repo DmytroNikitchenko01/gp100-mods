@@ -33,6 +33,7 @@ class Exercise:
     minor: bool | None = None           # which scale to show with it: None = only the notes of the exercise
     scale: str = ""
     quiz: bool = False                  # find notes instead of playing in time
+    bends: bool = False                 # any note, bent or shaken: it has a page of its own
 
 
 def _run(places, beats, back=True):
@@ -200,6 +201,7 @@ EXERCISES = [
     Exercise("skipping", "Technique", MIDDLE, "String skipping", "Jump over a string without touching it.", _skipping, 80),
     Exercise("gallop", "Technique", MIDDLE, "Gallop on the low string", "One long, two short: down, down-up. The rhythm of metal riffs.", _gallop, 100, "E"),
     Exercise("legato", "Technique", MIDDLE, "Hammer-ons through the pentatonic", "Pick only the first note on every string, the second one comes from the finger.", _legato, 80, scale=_MP),
+    Exercise("bends", "Technique", BEGINNER, "Bends and vibrato", "Play a note, let it ring for a moment, then bend it or shake it. The app shows how far the string goes, whether it arrives in tune, and how even the vibrato is.", _find(False), quiz=True, bends=True),
 
     Exercise("pent1", "Pentatonic", BEGINNER, "Minor pentatonic, box 1", "The most used shape on the guitar. The root is under the first finger on the lowest string.", _box(_MP, 1), 80, scale=_MP),
     *(Exercise(f"pent{i}", "Pentatonic", BEGINNER if i < 3 else MIDDLE, f"Minor pentatonic, box {i}", "Same five notes, next place on the neck. Notice where the roots are.", _box(_MP, i), 75, scale=_MP) for i in range(2, 6)),

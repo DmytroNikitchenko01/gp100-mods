@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -77,6 +78,7 @@ static int test_identity_and_level_slew(void)
     audio[126] = 1.0f;
     gp100_cabinet_reset(&cabinet);
     make_record(record, "Identity", 0u, 0x00800000);
+    cabinet.level_set = true;
     /* The level moves from 0: it ramps across the call, reaching the new
      * level at the last frame. */
     if (!gp100_cabinet_load_record(&cabinet, record, sizeof(record)) ||
@@ -104,6 +106,34 @@ static int test_identity_and_level_slew(void)
         !gp100_cabinet_process(&cabinet, 50.0f, audio, 64u, true) ||
         audio[0] != 1.0f * cabinet.level * 0.27f ||
         audio[126] != -0.25f * cabinet.level * 0.27f) {
+        return 3;
+    }
+    return 0;
+}
+
+/* The first block after a preset load is as loud as every later one, and a VOL moved while off is there when the
+ * cabinet comes on. */
+static int test_level_after_reset_and_bypass(void)
+{
+    static gp100_cabinet_t cabinet;
+    uint8_t record[GP100_CABINET_RECORD_SIZE];
+    float audio[128] = {0.0f};
+
+    audio[0] = 1.0f;
+    gp100_cabinet_reset(&cabinet);
+    make_record(record, "Identity", 0u, 0x00800000);
+    if (!gp100_cabinet_load_record(&cabinet, record, sizeof(record)) ||
+        !gp100_cabinet_process(&cabinet, 50.0f, audio, 64u, true) ||
+        cabinet.level != 0.5f || audio[0] != 0.5f * 0.27f) {
+        return 1;
+    }
+    if (!gp100_cabinet_process(&cabinet, 80.0f, audio, 64u, false)) {
+        return 2;
+    }
+    memset(audio, 0, sizeof(audio));
+    audio[0] = 1.0f;
+    if (!gp100_cabinet_process(&cabinet, 80.0f, audio, 64u, true) ||
+        !close_enough(audio[0], 0.8f * 0.27f, 0.0000001f)) {
         return 3;
     }
     return 0;
@@ -263,6 +293,42 @@ static int test_validation(void)
     return 0;
 }
 
+static int test_trim(void)
+{
+    gp100_cabinet_t *cabinet = calloc(1u, sizeof(*cabinet));
+    uint8_t *record = calloc(1u, GP100_CABINET_RECORD_SIZE);
+    float plain[128];
+    float trimmed[128];
+
+    if (cabinet == NULL || record == NULL) {
+        return 1;
+    }
+    record[GP100_CABINET_NAME_SIZE + GP100_CABINET_RESERVED_SIZE + 2u] = 0x40u;     /* one tap of 0.5 */
+    for (size_t i = 0u; i < 128u; ++i) {
+        plain[i] = trimmed[i] = 0.25f;
+    }
+    gp100_cabinet_reset(cabinet);
+    if (!gp100_cabinet_load_record(cabinet, record, GP100_CABINET_RECORD_SIZE) || !gp100_cabinet_process(cabinet, 50.0f, plain, 64u, true)) {
+        return 2;
+    }
+    gp100_cabinet_reset(cabinet);
+    if (!gp100_cabinet_load_record(cabinet, record, GP100_CABINET_RECORD_SIZE)) {
+        return 3;
+    }
+    gp100_cabinet_set_trim(cabinet, 6.0206f);
+    if (!gp100_cabinet_process(cabinet, 50.0f, trimmed, 64u, true) || fabsf(trimmed[100] / plain[100] - 2.0f) > 0.001f) {
+        return 4;
+    }
+    for (size_t i = 0u; i < 60u; ++i) {
+        if (fabsf(gp100_cabinet_trim_db(i)) > (i < 40u ? 5.01f : 0.0f)) {
+            return 5;
+        }
+    }
+    free(cabinet);
+    free(record);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int result;
@@ -275,6 +341,11 @@ int main(int argc, char **argv)
     if (result != 0) {
         fprintf(stderr, "record test failed: %d\n", result);
         return 10 + result;
+    }
+    result = test_level_after_reset_and_bypass();
+    if (result != 0) {
+        fprintf(stderr, "cabinet level after reset test failed: %d\n", result);
+        return 1;
     }
     result = test_identity_and_level_slew();
     if (result != 0) {
@@ -300,6 +371,11 @@ int main(int argc, char **argv)
     if (result != 0) {
         fprintf(stderr, "last-partition test failed: %d\n", result);
         return 45 + result;
+    }
+    result = test_trim();
+    if (result != 0) {
+        fprintf(stderr, "trim test failed: %d\n", result);
+        return 60 + result;
     }
     result = test_validation();
     if (result != 0) {

@@ -1,0 +1,108 @@
+"""A riff that is played once and goes through the effects again and again, and how loud a preset makes it. No Qt."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from .audio import RATE
+from .synth import pluck
+
+QUIET = 10 ** (-46 / 20)                       # below this nobody plays yet, or any more
+PIECE = 256
+BEFORE, AFTER, SEAM = int(.03 * RATE), int(.35 * RATE), int(.008 * RATE)
+SHORTEST, LONGEST_S = int(.3 * RATE), 60
+MEASURE_S = 6                                  # so much of a riff is enough to measure a preset, and fits the pedal's ten seconds
+# K-weighting of ITU-R BS.1770 for 48 kHz (b0, b1, b2, a1, a2): only its frequency response is used, so any rate will do
+WEIGHTS = ((1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585),
+           (1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621))
+TOP = 10 ** (-.3 / 20)                         # a level is not raised so far that the loudest peak comes above this
+LOWER_AT_MOST = 6                              # dB: how far the others may come down for one preset that cannot be loud enough
+
+
+def cut(sound: np.ndarray) -> np.ndarray | None:
+    """The riff without the silence around it, ready to be repeated. None = nobody played."""
+    n = len(sound) // PIECE
+    if not n:
+        return None
+    loud = np.flatnonzero(np.abs(sound[:n * PIECE]).reshape(n, PIECE).max(axis=1) > QUIET)
+    if not len(loud) or (loud[-1] + 1 - loud[0]) * PIECE < SHORTEST:
+        return None
+    x = np.array(sound[max(0, loud[0] * PIECE - BEFORE):(loud[-1] + 1) * PIECE + AFTER], np.float32)[:LONGEST_S * RATE]
+    ramp = np.linspace(0, 1, SEAM, dtype=np.float32)
+    x[:SEAM] *= ramp
+    x[-SEAM:] *= ramp[::-1]
+    return x
+
+
+def built_in() -> np.ndarray:
+    """For players without a riff of their own: low single notes, power chords and a full chord, as loud as a guitar usually comes."""
+    out = np.zeros(int(5.2 * RATE), np.float32)
+    events = [(0, (40,), .35), (.3, (40,), .35), (.6, (43,), .35), (.9, (45,), .35), (1.2, (40, 47, 52), .9), (2.1, (45, 52, 57), .9),
+              (3.0, (64,), .3), (3.3, (67,), .3), (3.6, (69,), .3), (3.9, (40, 47, 52, 56, 59, 64), 1.2)]
+    for start, notes, seconds in events:
+        for k, note in enumerate(notes):
+            a = int((start + .008 * k) * RATE)
+            x = pluck(note, seconds, 1 / math.sqrt(len(notes)))[:len(out) - a]
+            out[a:a + len(x)] += x
+    return out * (.25 / np.abs(out).max())
+
+
+def busiest(sound: np.ndarray, seconds: float) -> np.ndarray:
+    """The part of this length with the most sound in it."""
+    n = int(seconds * RATE)
+    if len(sound) <= n:
+        return sound
+    power = np.concatenate(([0], np.cumsum(np.asarray(sound, np.float64) ** 2)))
+    a = int(np.argmax(power[n:] - power[:-n]))
+    return sound[a:a + n]
+
+
+def gain_for(played: np.ndarray, came_in: np.ndarray, like: float = 1.0) -> float | None:
+    """How much louder `played` must be so that the pedal records it `like` times as loud as it is. None = nothing came in."""
+    sent, got = (float(np.sum(np.asarray(x, np.float64) ** 2)) for x in (played, came_in))
+    return like * math.sqrt(sent / got) if sent and got > sent * 1e-6 else None
+
+
+def loudness(sound: np.ndarray) -> float | None:
+    """Loudness of a stereo recording (samples, 2) after ITU-R BS.1770: weighted like an ear, pauses left out. In LUFS for two equal
+    sides less 3 dB (their mean, so one side alone can be compared as well). None = silence."""
+    x = np.asarray(sound, np.float64).reshape(len(sound), -1)
+    size, step = int(.4 * RATE), int(.1 * RATE)
+    if len(x) < size:
+        return None
+    f = np.exp(-2j * np.pi * np.fft.rfftfreq(len(x), 1 / RATE) / 48000)
+    shape = np.ones(len(f))
+    for b0, b1, b2, a1, a2 in WEIGHTS:
+        shape = shape * np.abs((b0 + b1 * f + b2 * f * f) / (1 + a1 * f + a2 * f * f))
+    y = np.fft.irfft(np.fft.rfft(x, axis=0) * shape[:, None], len(x), axis=0)
+    power = np.concatenate(([0], np.cumsum((y ** 2).mean(axis=1))))
+    starts = np.arange(0, len(x) - size + 1, step)
+    blocks = (power[starts + size] - power[starts]) / size
+    blocks = blocks[blocks > 10 ** ((-70 + .691) / 10)]
+    if not len(blocks):
+        return None
+    blocks = blocks[blocks > blocks.mean() / 10]
+    return -.691 + 10 * math.log10(blocks.mean())
+
+
+def new_levels(measured: dict, like=None) -> tuple[dict, float]:
+    """measured: {key: (loudness, level 1..100, peak 0..1)}, `like`: the key of the preset the others shall be as loud as, None = their
+    average, or less if one of them cannot be that loud. Returns {key: (new level, dB it is then away from the aim)}, the aim.
+
+    The pedal multiplies the sound with level / 100 behind all effects (gp100_audio_output_level_apply), so it can be calculated."""
+    full = {k: loud - 20 * math.log10(level / 100) for k, (loud, level, _) in measured.items()}
+    if like is not None:
+        aim = measured[like][0]
+    else:
+        aim = sum(m[0] for m in measured.values()) / len(measured)
+        aim = max(aim - LOWER_AT_MOST, min(aim, *full.values()))
+    out = {}
+    for k, (_, level, peak) in measured.items():
+        new = max(1, min(100, round(100 * 10 ** ((aim - full[k]) / 20))))
+        if new > level and peak > 0:
+            new = max(level, min(new, int(TOP * level / peak)))
+        if k == like:
+            new = level
+        out[k] = new, full[k] + 20 * math.log10(new / 100) - aim
+    return out, aim

@@ -44,21 +44,31 @@ if(GP100_AUTOSTART_AUDIO)
     # The 64-frame audio callback must still meet its deadline in debug builds.
     set_source_files_properties(audio/engine/audio_binding.c audio/transport/audio_transport.c
         PROPERTIES COMPILE_OPTIONS -O3)
-    target_compile_options(gp100_core PRIVATE -O3)
-    # Code flash is nearly full (the image must end before the factory rhythm bank): menus and the preset
-    # editing code are built for size. No audio code here.
-    set_source_files_properties(storage/patch_chain.c
-                                ui/screens/patch_editor.c
-                                ui/screens/edit_screen.c
-                                ui/screens/play_screen.c
-                                ui/screens/global_screen.c
-                                ui/screens/effect_picker.c
-        PROPERTIES COMPILE_OPTIONS -Os)
+    target_compile_options(gp100_core PRIVATE -O3 -fno-math-errno)
 endif()
 
 # -O3 is for the code that computes sound. This one file only hands blocks to the effects, but GCC inlines its
 # per-algorithm switches into 67 KB of the 128 KB of ITCM; for size it is 19 KB.
 set_source_files_properties(audio/effects/effect_processor.c PROPERTIES COMPILE_OPTIONS -Os)
+# The same for the code that computes no sound: -O2, and -Os for the screens.
+get_target_property(core_sources gp100_core SOURCES)
+foreach(source IN LISTS core_sources)
+    if(source MATCHES "^ui/screens/")
+        set_source_files_properties(${source} PROPERTIES COMPILE_OPTIONS -Os)
+    elseif(source MATCHES "^(app|input|protocol|storage|ui)/")
+        set_source_files_properties(${source} PROPERTIES COMPILE_OPTIONS -O2)
+    endif()
+endforeach()
+
+# Effects in which one of GCC's -O3 passes only makes copies: without it they give the same output, bit for bit, in the same
+# number of instructions (within 0.3 %), and take 0.3 to 0.9 KB less each. Measured one by one: do not add a file unmeasured.
+set_source_files_properties(audio/effects/drive/penesas.c PROPERTIES COMPILE_OPTIONS -fno-unswitch-loops)
+set_source_files_properties(audio/effects/modulation/rotary.c PROPERTIES COMPILE_OPTIONS -fno-tree-pre)
+set_source_files_properties(audio/effects/builder/fx_builder.c audio/effects/wah/c_wah2.c
+    PROPERTIES COMPILE_OPTIONS -fno-split-loops)
+set_source_files_properties(audio/effects/pitch/pitch_shifter.c audio/effects/amp/flagman_amplifier.c
+    audio/effects/drive/chief.c audio/effects/drive/blues_overdrive.c
+    PROPERTIES COMPILE_OPTIONS "--param=max-inline-insns-auto=15")
 
 function(gp100_add_firmware name boot_dcd)
     set(firmware "${name}.elf")
@@ -67,6 +77,7 @@ function(gp100_add_firmware name boot_dcd)
         board/input/analog_acquisition.c
         audio/transport/audio_transport.c
         board/board.c
+        board/packed_code.c
         board/board_components.c
         display/display_transport.c
         protocol/midi/midi_input.c
@@ -126,10 +137,19 @@ function(gp100_add_firmware name boot_dcd)
         board/flash_storage.c
         board/memmove.c
         board/memset_memcpy.c
+        board/rem_pio2f.c
+        board/snprintf.c
         ${SDK}/devices/MIMXRT1052/drivers/fsl_romapi.c)
-    # Their loops must not be turned back into calls to memmove, memset or memcpy (see audio/dsp/word_memmove.h).
-    set_source_files_properties(board/memmove.c board/memset_memcpy.c
+    # Their loops must not be turned back into calls to memmove, memset or memcpy (see audio/dsp/word_memmove.h, board/packed_code.c).
+    set_source_files_properties(board/memmove.c board/memset_memcpy.c board/packed_code.c
         PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
+    # The main loop and the drivers that only set the chip up at the start; what runs per block or per transfer keeps -O2.
+    set_source_files_properties(board/snprintf.c app/application.c
+        ${SDK}/devices/MIMXRT1052/drivers/fsl_clock.c
+        ${SDK}/drivers/lpi2c/fsl_lpi2c.c
+        ${SDK}/drivers/lpuart/fsl_lpuart.c
+        ${SDK}/drivers/sai/fsl_sai.c
+        PROPERTIES COMPILE_OPTIONS -Os)
 
     if(GP100_AUTOSTART_AUDIO)
         target_compile_definitions(${firmware} PRIVATE GP100_AUTOSTART_AUDIO=1)
@@ -172,7 +192,6 @@ function(gp100_add_firmware name boot_dcd)
         BOARD_FLASH_SIZE=0x00800000
         __START=main
         __STARTUP_CLEAR_BSS
-        __STARTUP_INITIALIZE_RAMFUNCTION
         __STARTUP_INITIALIZE_NONCACHEDATA)
 
     target_compile_options(${firmware} PRIVATE
@@ -212,6 +231,10 @@ target_link_options(gp100_stock_slot.elf PRIVATE -Wl,--defsym=__stock_slot_build
 
 include(cmake/factory_assets.cmake)
 
+# The code of the SDRAM and the ITCM is compressed after linking (board/packed_code.h). The image ends before the factory rhythm bank.
+set(code_packer "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_code.py")
+set(code_limit 0x133ddc)
+
 set(standalone "${CMAKE_CURRENT_BINARY_DIR}/gp100_base.bin")
 if(GP100_INCLUDE_CABINET_ASSETS)
     set(standalone_asset_command
@@ -222,9 +245,10 @@ if(GP100_INCLUDE_CABINET_ASSETS)
     set(GP100_IMAGE_CHECK_ASSETS --assets "${GP100_ASSET_DIR}")
 endif()
 add_custom_command(OUTPUT "${standalone}"
-    COMMAND "${CMAKE_OBJCOPY}" -O binary $<TARGET_FILE:gp100_base.elf> "${standalone}"
+    COMMAND python3 -B "${code_packer}" $<TARGET_FILE:gp100_base.elf> "${CMAKE_OBJCOPY}" "${standalone}"
+            --base 0 --limit ${code_limit}
     ${standalone_asset_command}
-    DEPENDS gp100_base.elf ${standalone_asset_dependencies}
+    DEPENDS gp100_base.elf "${code_packer}" ${standalone_asset_dependencies}
     COMMENT "Create standalone FlexSPI image gp100_base.bin"
     VERBATIM)
 add_custom_target(gp100_base ALL DEPENDS "${standalone}")
@@ -239,11 +263,11 @@ set(update_name "OpenGP100-v${PROJECT_VERSION}-stock-update.bin")
 set(update "${CMAKE_CURRENT_BINARY_DIR}/${update_name}")
 add_custom_command(OUTPUT "${raw_slot}" "${update}"
     BYPRODUCTS "${payload}"
-    COMMAND "${CMAKE_OBJCOPY}" -O binary --gap-fill=0xff
-            $<TARGET_FILE:gp100_stock_slot.elf> "${payload}"
+    COMMAND python3 -B "${code_packer}" $<TARGET_FILE:gp100_stock_slot.elf> "${CMAKE_OBJCOPY}" "${payload}"
+            --base 0x80020 --limit ${code_limit}
     COMMAND python3 -B "${packer}" "${payload}" "${GP100_ASSET_DIR}" "${raw_slot}"
             --template "${GP100_STOCK_UPDATE_TEMPLATE}" --update "${update}"
-    DEPENDS gp100_stock_slot.elf "${packer}" "${GP100_IMAGE_COMPOSER}"
+    DEPENDS gp100_stock_slot.elf "${packer}" "${code_packer}" "${GP100_IMAGE_COMPOSER}"
             "${CMAKE_CURRENT_SOURCE_DIR}/storage/user_data_schema.h"
             ${GP100_FACTORY_BANKS} ${GP100_STOCK_UPDATE_TEMPLATE}
     COMMENT "Create gp100_stock_slot.bin and ${update_name}"

@@ -1,5 +1,7 @@
 #include "bog_bluev_amplifier.h"
 
+#include "audio/effects/taper_curves.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -8,35 +10,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-
-static const uint16_t presence_curve[100] = {
-    0,    0,    1,    4,    10,   15,   26,   35,   51,   63,   84,   107,
-    124,  152,  172,  205,  229,  266,  293,  335,  381,  412,  462,  497,
-    552,  590,  650,  691,  755,  800,  869,  941,  990,  1067, 1120, 1201,
-    1257, 1343, 1402, 1493, 1587, 1651, 1750, 1817, 1920, 1991, 2099, 2172,
-    2285, 2362, 2480, 2600, 2682, 2807, 2892, 3022, 3111, 3245, 3337, 3476,
-    3619, 3715, 3862, 3962, 4114, 4217, 4373, 4479, 4641, 4750, 4916, 5085,
-    5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
-    7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
-    9295, 9527, 9683, 9920};
-
-static const uint16_t shaping_curve[100] = {
-    0,    0,    0,    0,    0,    0,    1,    2,    3,    5,    7,    11,
-    13,   18,   22,   29,   34,   43,   50,   61,   74,   83,   99,   111,
-    129,  143,  165,  181,  207,  226,  256,  288,  311,  348,  374,  416,
-    445,  492,  525,  577,  632,  671,  732,  774,  841,  888,  961,  1012,
-    1092, 1148, 1235, 1326, 1389, 1487, 1555, 1661, 1735, 1849, 1927, 2050,
-    2177, 2264, 2400, 2494, 2639, 2738, 2892, 2998, 3162, 3274, 3447, 3626,
-    3749, 3939, 4069, 4269, 4406, 4617, 4761, 4983, 5212, 5368, 5609, 5773,
-    6025, 6197, 6461, 6642, 6918, 7107, 7397, 7694, 7896, 8207, 8418, 8742,
-    8962, 9299, 9529, 9881};
-
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 
 static float curve(const uint16_t *table, uint8_t value)
 {
@@ -183,35 +156,7 @@ static coefficients_t presence(presence_gains_t gains)
                             2};
 }
 
-static float shape(float input)
-{
-    float magnitude = fabsf(input), p, drive = input <= 0.f ? 6.f : 4.f;
-    unsigned i;
-    if (magnitude >= 1.5f)
-        return copysignf(1.5f, input);
-    p = 1.f - magnitude * drive / 1024.f;
-    for (i = 0; i < 10; ++i)
-        p *= p;
-    return copysignf((1.f - p) * 1.5f, input);
-}
-
-static float nonlinear_stage(gp100_bog_bluev_amplifier_t *a, float input)
-{
-    float point[4], step = (input - a->previous_nonlinear_input) / 4.0f,
-                    output = 0.f;
-    size_t i;
-    point[0] = a->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + 2.f * step;
-    point[3] = point[0] + step * 3.f;
-    for (i = 0; i < 4; ++i)
-        point[i] = shape(point[i]);
-    const float *const h = gp100_fir40_push_four(&a->fir_history, point);
-    for (i = 0; i < 40; ++i)
-        output += h[i] * fir[i];
-    a->previous_nonlinear_input = input;
-    return output;
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(5.f, 1.5f, -.2f);
 
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
                   uint8_t t)
@@ -222,12 +167,12 @@ static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
 static void targets(gp100_bog_bluev_amplifier_t *a, uint8_t g, uint8_t p,
                     uint8_t o, uint8_t b, uint8_t m, uint8_t t)
 {
-    a->gain_target = curve(shaping_curve, g);
-    a->presence_target = curve(presence_curve, p);
+    a->gain_target = curve(gp100_taper_cube, g);
+    a->presence_target = curve(gp100_taper_square, p);
     a->master_target = o * .01f;
-    a->bass_target = curve(shaping_curve, b);
+    a->bass_target = curve(gp100_taper_cube, b);
     a->middle_target = m * .01f;
-    a->treble_target = curve(shaping_curve, t);
+    a->treble_target = curve(gp100_taper_cube, t);
 }
 
 bool gp100_bog_bluev_amplifier_reset(gp100_bog_bluev_amplifier_t *a,
@@ -301,7 +246,7 @@ bool gp100_bog_bluev_amplifier_process(gp100_bog_bluev_amplifier_t *a,
         x = filter(&a->fixed_filter, fixed_first, x);
         x = filter(&a->voicing_filter, voicing, x);
         x = filter(&a->anti_alias_filter, anti_alias(), x);
-        x = nonlinear_stage(a, x);
+        x = gp100_clip_stage_process(&a->clip_stage, &clip_curve, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x);
         x *= a->master;
         x = filter(&a->presence_filter, block_presence, x);

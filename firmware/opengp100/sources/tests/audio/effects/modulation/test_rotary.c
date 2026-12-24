@@ -45,7 +45,7 @@ int main(void)
 {
     gp100_rotary_params_t p = params();
 
-    /* Reference output, 440 Hz sine, same settings. */
+    /* Reference output, 440 Hz sine, same settings; the reference adds both channels, we take their mean. */
     {
         static const size_t at[6] = {100u, 1000u, 5000u, 12345u, 30000u, 44000u};
         static const float ref_l[6] = {-0.0145044383f, 0.0151701123f, 0.164194763f, -0.0669432282f,
@@ -55,7 +55,8 @@ int main(void)
         gp100_rotary_reset(&rotary, &p);
         run(&p, 44160u, left, right);
         for (size_t i = 0u; i < 6u; ++i) {
-            if (fabsf(left[at[i]] - ref_l[i]) > 1e-4f || fabsf(right[at[i]] - ref_r[i]) > 1e-4f) {
+            if (fabsf(left[at[i]] - 0.5f * ref_l[i]) > 1e-4f ||
+                fabsf(right[at[i]] - 0.5f * ref_r[i]) > 1e-4f) {
                 fprintf(stderr, "frame %zu: %.9g %.9g vs %.9g %.9g\n", at[i], left[at[i]], right[at[i]],
                         ref_l[i], ref_r[i]);
                 return 1;

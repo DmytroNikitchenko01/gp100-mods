@@ -13,12 +13,12 @@ typedef struct gp100_echo_999_filter {
 } gp100_echo_999_filter_t;
 
 typedef struct gp100_echo_999 {
-    gp100_echo_999_filter_t input_filter;
+    gp100_echo_999_filter_t input_filter[2];
     gp100_echo_999_filter_t delay_input_filter;
     gp100_echo_999_filter_t time_color[3];
     gp100_echo_999_filter_t delay_output_filter;
     gp100_echo_999_filter_t delay_limiter_filter;
-    gp100_echo_999_filter_t output_filter;
+    gp100_echo_999_filter_t output_filter[2];
     float last_delay;
     float target_mix;
     float current_mix;

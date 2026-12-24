@@ -121,7 +121,10 @@ static void check_switch(gp100_effect_family_t family, size_t algorithm)
     const float dry = corner(&input[8u * FRAMES * 2u], (RUN - 8u) * FRAMES);
     steady = dry > steady ? dry : steady;
     assert(corner(&output[(RUN - 1u) * FRAMES * 2u], (FADE_BLOCKS + 2u) * FRAMES) <= 1.5f * steady);
-    assert(corner(&output[(RUN + OFF - 1u) * FRAMES * 2u], (FADE_BLOCKS + 2u) * FRAMES) <= 1.5f * steady);
+    /* An amplifier's filters stood still while it was off, so its input jumps when it comes back. The jump arrives with the delay
+     * of the oversampled stage (7 samples), when the fade is a little further up. */
+    assert(corner(&output[(RUN + OFF - 1u) * FRAMES * 2u], (FADE_BLOCKS + 2u) * FRAMES) <=
+           (family == GP100_EFFECT_AMPLIFIER ? 1.6f : 1.5f) * steady);
 }
 
 /* The largest first difference of the left channel over `frames` frames from `history` on. */

@@ -65,6 +65,7 @@ bool gp100_preset_store_load(const gp100_preset_regions_t *regions,
         memcpy(record->bytes, group + (slot % GP100_PRESET_STORE_GROUP_SIZE) * GP100_PRESET_RECORD_SIZE,
                sizeof(record->bytes));
     }
+    (void)gp100_patch_import(record);
     return gp100_patch_validate_stored(record);
 }
 

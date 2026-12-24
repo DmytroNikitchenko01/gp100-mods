@@ -6,12 +6,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 static float coordinate(uint8_t raw)
 {
     unsigned i = (unsigned)((float)raw * 2.55f);
@@ -92,34 +86,9 @@ static coefficients_t tone(float o, float b, float m, float t)
              bm * .3787879f * t2 - .03069065f},
         3};
 }
-static float shape(float x)
-{
-    float magnitude = fabsf(x), p, slope = x < 0 ? 1.2f : 1.5f;
-    unsigned i;
-    if (magnitude >= 3)
-        return copysignf(3, x);
-    p = 1 - magnitude * slope / 1024.f;
-    for (i = 0; i < 10; i++)
-        p *= p;
-    return copysignf((1 - p) * 3, x);
-}
-static float power_stage(gp100_flagman_amplifier_t *a, float x)
-{
-    float p[4], d = (x - a->previous_nonlinear_input) / 4.0f, y = 0;
-    size_t i;
-    p[0] = a->previous_nonlinear_input;
-    p[1] = p[0] + d;
-    p[2] = p[0] + 2 * d;
-    p[3] = p[0] + d * 3.f;
-    for (i = 0; i < 4; i++)
-        p[i] = shape(p[i]);
-    const float *const h = gp100_fir40_push_four(&a->fir_history, p);
-    for (i = 0; i < 40; i++)
-        y += h[i] * fir[i];
-    a->previous_nonlinear_input = x;
-    return y;
-}
-bool gp100_flagman_amplifier_reset(gp100_flagman_amplifier_t *a,
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(1.35f, 3.f, .11f);
+
+__attribute__((cold)) bool gp100_flagman_amplifier_reset(gp100_flagman_amplifier_t *a,
                                         uint8_t g, uint8_t p, uint8_t o,
                                         uint8_t b, uint8_t m, uint8_t t)
 {
@@ -199,7 +168,7 @@ bool gp100_flagman_amplifier_process(gp100_flagman_amplifier_t *a,
                                     {k + 1, -2 * c, 1 - k, 0},
                                     2},
                    x);
-        x = power_stage(a, x * a->gain);
+        x = gp100_clip_stage_process(&a->clip_stage, &clip_curve, x * a->gain);
         x = filter(&a->tone, tone(a->master, a->bass, a->middle, a->treble),
                    x) *
             2;

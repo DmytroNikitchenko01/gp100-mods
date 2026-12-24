@@ -5,7 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation8_internal.h"
+#include "audio/effects/amp/precise_tone.h"
+#include "audio/effects/amp/smooth_tube.h"
 
 typedef struct gp100_uk900_filter
 {
@@ -16,11 +17,10 @@ typedef struct gp100_uk900_filter
 typedef struct gp100_uk900_amplifier
 {
     gp100_uk900_filter_t input_filter;
-    gp100_uk900_filter_t reconstruction_filter;
-    gp100_uk900_filter_t tone_filter;
+    gp100_precise_tone_state_t reconstruction_filter;
+    gp100_precise_tone_state_t tone_filter;
     gp100_uk900_filter_t presence_filter;
-    float input_history[5];
-    gp100_fir40_ring_t nonlinear_history;
+    gp100_smooth_tube_t tube;
     float gain, gain_target;
     float presence, presence_target;
     float master, master_target;

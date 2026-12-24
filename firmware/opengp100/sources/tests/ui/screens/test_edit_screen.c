@@ -85,6 +85,32 @@ static bool names_fit(void)
     return true;
 }
 
+/* One detent, one step; a delay time crosses its range in a sane number of them, both ways over the same values. */
+static int test_knob_turn(void)
+{
+    float value = 20.0f;
+    int up = 0;
+    int down = 0;
+
+    if (gp100_knob_turn(50.0f, 0.0f, 99.0f, 1.0f, true) != 51.0f || gp100_knob_turn(0.0f, 0.0f, 99.0f, 1.0f, false) != 0.0f ||
+        gp100_knob_turn(99.0f, 0.0f, 99.0f, 1.0f, true) != 99.0f || gp100_knob_turn(150.0f, 0.0f, 150.0f, 1.0f, false) != 149.0f ||
+        gp100_knob_turn(500.0f, 20.0f, 4000.0f, 1.0f, true) != 510.0f || gp100_knob_turn(500.0f, 20.0f, 4000.0f, 1.0f, false) != 495.0f ||
+        gp100_knob_turn(100.0f, 20.0f, 4000.0f, 1.0f, false) != 99.0f || gp100_knob_turn(503.0f, 20.0f, 4000.0f, 1.0f, true) != 510.0f ||
+        gp100_knob_turn(503.0f, 20.0f, 4000.0f, 1.0f, false) != 500.0f ||
+        gp100_knob_turn(20000.0f, 20.0f, 20001.0f, 1.0f, true) != 20001.0f ||
+        gp100_knob_turn(20001.0f, 20.0f, 20001.0f, 1.0f, false) != 20000.0f ||
+        gp100_knob_turn(20.0f, 19.0f, 20000.0f, 1.0f, false) != 19.0f) {
+        return 1;
+    }
+    for (; value < 4000.0f && up < 1000; ++up) {
+        value = gp100_knob_turn(value, 20.0f, 4000.0f, 1.0f, true);
+    }
+    for (; value > 20.0f && down < 1000; ++down) {
+        value = gp100_knob_turn(value, 20.0f, 4000.0f, 1.0f, false);
+    }
+    return up == down && up < 300 ? 0 : 2;
+}
+
 int main(void)
 {
     uint16_t pixels[GP100_UI_LOGICAL_WIDTH *
@@ -218,12 +244,12 @@ int main(void)
     }
     if (gp100_edit_controller_adjust(
             &controller, &preset, GP100_FOOTSWITCH_MODE_PATCH,
-            0u, false, 1u) != GP100_EDIT_RESULT_PRESET_CHANGED ||
+            0u, false) != GP100_EDIT_RESULT_PRESET_CHANGED ||
         !gp100_preset_effect_enabled(
             &preset, GP100_EFFECT_PRE_FX, &enabled) || enabled ||
         gp100_edit_controller_adjust(
             &controller, &preset, GP100_FOOTSWITCH_MODE_PATCH,
-            1u, true, 1u) != GP100_EDIT_RESULT_PRESET_CHANGED ||
+            1u, true) != GP100_EDIT_RESULT_PRESET_CHANGED ||
         !gp100_preset_algorithm_id(
             &preset, GP100_EFFECT_PRE_FX, &algorithm_id) ||
         gp100_effect_algorithm_index(
@@ -234,7 +260,7 @@ int main(void)
             GP100_EDIT_RESULT_NAVIGATED ||
         gp100_edit_controller_adjust(
             &controller, &preset, GP100_FOOTSWITCH_MODE_PATCH,
-            1u, true, 1u) != GP100_EDIT_RESULT_PRESET_CHANGED ||
+            1u, true) != GP100_EDIT_RESULT_PRESET_CHANGED ||
         !gp100_preset_algorithm_id(
             &preset, GP100_EFFECT_PRE_FX, &algorithm_id) ||
         gp100_effect_algorithm_index(GP100_EFFECT_PRE_FX, algorithm_id) != 1 ||
@@ -242,7 +268,7 @@ int main(void)
             GP100_EDIT_RESULT_NAVIGATED ||
         gp100_edit_controller_adjust(
             &controller, &preset, GP100_FOOTSWITCH_MODE_PATCH,
-            1u, true, 1u) != GP100_EDIT_RESULT_PRESET_CHANGED ||
+            1u, true) != GP100_EDIT_RESULT_PRESET_CHANGED ||
         !gp100_preset_parameter(
             &preset, GP100_EFFECT_PRE_FX, 0u, &parameter) ||
         parameter != 21.0f ||
@@ -253,7 +279,7 @@ int main(void)
             &preset, 1u, 0u, GP100_EFFECT_PRE_FX) ||
         gp100_edit_controller_adjust(
             &controller, &preset, GP100_FOOTSWITCH_MODE_STOMP,
-            1u, false, 1u) != GP100_EDIT_RESULT_PRESET_CHANGED ||
+            1u, false) != GP100_EDIT_RESULT_PRESET_CHANGED ||
         !gp100_edit_screen_snapshot_from_preset(
             &snapshot, 0u, &preset, GP100_FOOTSWITCH_MODE_STOMP,
             0u, 0u, false, true) || snapshot.stomp_switch != 0) {
@@ -263,7 +289,7 @@ int main(void)
             &controller, true) != GP100_EDIT_RESULT_NAVIGATED ||
         gp100_edit_controller_adjust(
             &controller, &preset, GP100_FOOTSWITCH_MODE_PATCH,
-            2u, true, 1u) != GP100_EDIT_RESULT_PRESET_CHANGED ||
+            2u, true) != GP100_EDIT_RESULT_PRESET_CHANGED ||
         controller.selected_position != 1u ||
         !gp100_preset_effect_position(
             &preset, GP100_EFFECT_PRE_FX, &position) ||
@@ -273,7 +299,7 @@ int main(void)
     }
     if (gp100_edit_controller_adjust(
             NULL, &preset, GP100_FOOTSWITCH_MODE_PATCH,
-            0u, true, 1u) != GP100_EDIT_RESULT_INVALID ||
+            0u, true) != GP100_EDIT_RESULT_INVALID ||
         gp100_edit_controller_next_page(
             &controller, &preset, GP100_FOOTSWITCH_MODE_PATCH) !=
             GP100_EDIT_RESULT_INVALID) {
@@ -426,7 +452,7 @@ int main(void)
         gp100_preset_validate(&preset) != GP100_PRESET_VALID ||
         gp100_edit_controller_adjust(
             &controller, &preset, GP100_FOOTSWITCH_MODE_PATCH,
-            0u, true, 1u) != GP100_EDIT_RESULT_PRESET_CHANGED ||
+            0u, true) != GP100_EDIT_RESULT_PRESET_CHANGED ||
         gp100_edit_controller_set_chain_management(
             &controller, true) != GP100_EDIT_RESULT_NAVIGATED ||
         !gp100_preset_select_algorithm(
@@ -436,10 +462,13 @@ int main(void)
     controller.selected_position = position;
     if (gp100_edit_controller_adjust(
             &controller, &preset, GP100_FOOTSWITCH_MODE_PATCH,
-            0u, false, 1u) != GP100_EDIT_RESULT_PRESET_CHANGED ||
+            0u, false) != GP100_EDIT_RESULT_PRESET_CHANGED ||
         !gp100_preset_effect_enabled(
             &preset, GP100_EFFECT_CABINET, &enabled) || enabled) {
         return 25;
+    }
+    if (test_knob_turn() != 0) {
+        return 27;
     }
     return names_fit() ? 0 : 26;
 }

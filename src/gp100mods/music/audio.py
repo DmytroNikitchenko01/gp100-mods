@@ -36,6 +36,54 @@ def pedal_output() -> str | None:
     return next((line.split("\t")[1] for line in out.splitlines() if "OpenGP100" in line and "\t" in line), None)
 
 
+DIRECT = "plughw:CARD=OpenGP100"                                  # the pedal's sound card without the system's mixer
+GONE, BUSY, MUTED = "gone", "busy", "muted"
+CARD = Path("/proc/asound/OpenGP100")
+
+
+def pedal_device() -> str | None:
+    """Where a Player reaches the pedal. PipeWire does not take a card while somebody records from it, and that is what this app does
+    (gp100mods.listen): plugged in then, the pedal is missing among the outputs. ALSA plays into it all the same."""
+    return pedal_output() or (DIRECT if not WINDOWS and CARD.exists() else None)
+
+
+def output_problem() -> tuple[str, str]:
+    """Why nothing can be played into the pedal (GONE, BUSY, MUTED or ""), and the program that keeps it busy, if known."""
+    to = pedal_device()
+    if to is None:
+        return GONE, ""
+    if to == DIRECT:
+        try:
+            state = (CARD / "pcm0p" / "sub0" / "status").read_text()
+        except OSError:
+            return GONE, ""
+        if state.startswith("closed"):
+            return "", ""
+        owner = next((line.split(":")[1].strip() for line in state.splitlines() if line.startswith("owner_pid")), "")
+        if owner and Path("/proc/self/task", owner).exists():
+            return "", ""                                         # this app itself, which can stop
+        try:
+            return BUSY, Path("/proc", owner, "comm").read_text().strip() if owner else ""
+        except OSError:
+            return BUSY, ""
+    if not WINDOWS and _pactl("get-sink-mute", to).strip().endswith("yes"):
+        return MUTED, ""
+    return "", ""
+
+
+def unmute_pedal():
+    to = pedal_output()
+    if to and not WINDOWS:
+        _pactl("set-sink-mute", to, "0")
+
+
+def _pactl(*command) -> str:
+    try:
+        return subprocess.run(["pactl", *command], capture_output=True, text=True, timeout=3, env={**os.environ, "LC_ALL": "C"}).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
 def default_output() -> str | None:
     """The system's name of the output chosen in its sound settings."""
     if WINDOWS:
@@ -198,11 +246,12 @@ class Player:
             if not POSSIBLE:
                 raise SoundError("Playing sounds works on Linux and Windows only so far.")
             with _OPENING:
+                direct = self.to == DIRECT
                 target = f' target.object = "{self.to}"' if self.to else ""
                 before = os.environ.get("PIPEWIRE_ALSA")
                 os.environ["PIPEWIRE_ALSA"] = f'{{ application.name = "GP-100" node.name = "gp100-practice" media.name = "Practice"{target} }}'
                 try:
-                    sink = Pcm(self.to or self.device if WINDOWS else self.device, PLAYBACK_STREAM, (FLOAT,), self.PERIOD, self.BUFFER)
+                    sink = Pcm(self.to or self.device if WINDOWS or direct else self.device, PLAYBACK_STREAM, (FLOAT,), self.PERIOD, self.BUFFER)
                 finally:
                     if before is None:
                         del os.environ["PIPEWIRE_ALSA"]

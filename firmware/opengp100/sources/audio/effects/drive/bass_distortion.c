@@ -1,5 +1,9 @@
 #include "bass_distortion.h"
 
+#include "audio/dsp/oversample_block.h"
+
+#include "audio/effects/taper_curves.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -9,65 +13,9 @@ typedef struct bass_distortion_coefficients {
     size_t order;
 } bass_distortion_coefficients_t;
 
-/* The UI indexes the first 100 reachable values of two 256-entry factory
- * curves through trunc(value * 2.55). Gain and Volume share the first curve;
- * Blend, Bass, and Treble share the second. */
-static const float factory_gain_volume[100] = {
-    0.0000f, 0.0000f, 0.0059f, 0.0099f, 0.0159f,
-    0.0199f, 0.0258f, 0.0298f, 0.0358f, 0.0398f,
-    0.0458f, 0.0517f, 0.0557f, 0.0617f, 0.0657f,
-    0.0717f, 0.0756f, 0.0816f, 0.0856f, 0.0916f,
-    0.0976f, 0.1016f, 0.1075f, 0.1115f, 0.1175f,
-    0.1215f, 0.1275f, 0.1315f, 0.1375f, 0.1415f,
-    0.1475f, 0.1535f, 0.1575f, 0.1635f, 0.1675f,
-    0.1736f, 0.1776f, 0.1837f, 0.1877f, 0.1938f,
-    0.2000f, 0.2041f, 0.2102f, 0.2144f, 0.2206f,
-    0.2248f, 0.2312f, 0.2354f, 0.2418f, 0.2462f,
-    0.2528f, 0.2594f, 0.2639f, 0.2708f, 0.2754f,
-    0.2824f, 0.2872f, 0.2946f, 0.2995f, 0.3072f,
-    0.3150f, 0.3204f, 0.3286f, 0.3343f, 0.3430f,
-    0.3490f, 0.3583f, 0.3647f, 0.3746f, 0.3815f,
-    0.3922f, 0.4034f, 0.4112f, 0.4234f, 0.4318f,
-    0.4451f, 0.4543f, 0.4688f, 0.4789f, 0.4948f,
-    0.5117f, 0.5235f, 0.5420f, 0.5550f, 0.5756f,
-    0.5900f, 0.6127f, 0.6287f, 0.6539f, 0.6716f,
-    0.6996f, 0.7294f, 0.7503f, 0.7834f, 0.8066f,
-    0.8434f, 0.8692f, 0.9101f, 0.9388f, 0.9842f
-};
-
-static const float factory_mix_tone[100] = {
-    0.0000f, 0.0000f, 0.0119f, 0.0199f, 0.0318f,
-    0.0398f, 0.0517f, 0.0597f, 0.0717f, 0.0796f,
-    0.0916f, 0.1035f, 0.1115f, 0.1235f, 0.1314f,
-    0.1434f, 0.1513f, 0.1633f, 0.1713f, 0.1832f,
-    0.1952f, 0.2031f, 0.2151f, 0.2231f, 0.2350f,
-    0.2430f, 0.2549f, 0.2629f, 0.2749f, 0.2828f,
-    0.2948f, 0.3067f, 0.3147f, 0.3266f, 0.3346f,
-    0.3466f, 0.3545f, 0.3665f, 0.3745f, 0.3864f,
-    0.3984f, 0.4063f, 0.4183f, 0.4262f, 0.4382f,
-    0.4462f, 0.4581f, 0.4661f, 0.4780f, 0.4860f,
-    0.4980f, 0.5099f, 0.5179f, 0.5298f, 0.5378f,
-    0.5498f, 0.5577f, 0.5697f, 0.5776f, 0.5896f,
-    0.6015f, 0.6095f, 0.6215f, 0.6294f, 0.6414f,
-    0.6494f, 0.6613f, 0.6693f, 0.6812f, 0.6892f,
-    0.7011f, 0.7131f, 0.7211f, 0.7330f, 0.7410f,
-    0.7529f, 0.7609f, 0.7729f, 0.7808f, 0.7928f,
-    0.8047f, 0.8127f, 0.8247f, 0.8326f, 0.8446f,
-    0.8525f, 0.8645f, 0.8725f, 0.8844f, 0.8924f,
-    0.9043f, 0.9163f, 0.9243f, 0.9362f, 0.9442f,
-    0.9561f, 0.9641f, 0.9760f, 0.9840f, 0.9960f
-};
-
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f,
-    0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
-    -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f,
-    0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
-    0.1678f, 0.1504f, 0.1193f, 0.0807f, 0.0421f,
-    0.0097f, -0.0123f, -0.0227f, -0.0233f, -0.0175f,
-    -0.0092f, -0.0016f, 0.0034f, 0.0053f, 0.0048f,
-    0.0032f, 0.0015f, 0.0001f, -0.0007f, -0.0011f
-};
+/* The second stage: the factory's rational curve, within 0.5 dB. */
+static const gp100_smooth_term_t curve[3] = {
+    {0.3649f, 2.942042f, 0.0f}, {-1.2588f, 1.642845f, 0.0f}, {3.1137f, 0.6738544f, 0.0f}};
 
 static float filter(gp100_bass_distortion_filter_t *state,
                     bass_distortion_coefficients_t c, float input)
@@ -138,56 +86,6 @@ static bass_distortion_coefficients_t tone_coefficients(float bass,
         4u};
 }
 
-static float reconstruct(gp100_fir40_ring_t *ring, const float samples[4])
-{
-    float output = 0.0f;
-    size_t i;
-    const float *history = gp100_fir40_push_four(ring, samples);
-    #pragma GCC unroll 40
-    for (i = 0u; i < 40u; ++i) output += history[i] * reconstruction_fir[i];
-    return output;
-}
-
-static void interpolate(float previous, float input, float samples[4])
-{
-    float step = (input - previous) * 0.25f;
-    size_t i;
-    for (i = 0u; i < 4u; ++i) samples[i] = previous + step * (float)(i + 1u);
-}
-
-static float hard_clip_stage(gp100_bass_distortion_t *effect,
-                             float input)
-{
-    float samples[4];
-    size_t i;
-    interpolate(effect->previous_stage_input[0], input, samples);
-    for (i = 0u; i < 4u; ++i)
-        samples[i] = fmaxf(-4.0f, fminf(4.0f, samples[i]));
-    effect->previous_stage_input[0] = input;
-    return reconstruct(&effect->oversample_history[0], samples);
-}
-
-static float rational_shape(float input)
-{
-    float magnitude = fabsf(input);
-    float square = magnitude * magnitude;
-    float cube = square * magnitude;
-    float numerator = cube * 2.314f - square * 3.254f + magnitude * 4.637f;
-    float denominator = cube - square * 0.2719f - magnitude * 1.218f + 4.167f;
-    return copysignf(numerator / denominator, input);
-}
-
-static float rational_stage(gp100_bass_distortion_t *effect,
-                            float input)
-{
-    float samples[4];
-    size_t i;
-    interpolate(effect->previous_stage_input[1], input, samples);
-    for (i = 0u; i < 4u; ++i) samples[i] = rational_shape(samples[i]);
-    effect->previous_stage_input[1] = input;
-    return reconstruct(&effect->oversample_history[1], samples);
-}
-
 /* Bass: a full turn in 28 ms (Treble keeps its 0.0001 a sample, 227 ms). */
 #define BASS_DISTORTION_BASS_STEP 0.0008f
 
@@ -205,11 +103,11 @@ bool gp100_bass_distortion_reset(
     if (effect == NULL || gain > 99u || blend > 99u || volume > 99u ||
         bass > 99u || treble > 99u) return false;
     memset(effect, 0, sizeof(*effect));
-    effect->gain = factory_gain_volume[gain];
-    effect->blend = effect->blend_target = factory_mix_tone[blend];
-    effect->volume = effect->volume_target = factory_gain_volume[volume];
-    effect->bass = factory_mix_tone[bass];
-    effect->treble = effect->treble_target = factory_mix_tone[treble];
+    effect->gain = gp100_taper_value(gp100_taper_log_a, gain);
+    effect->blend = effect->blend_target = gp100_taper_value(gp100_taper_linear, blend);
+    effect->volume = effect->volume_target = gp100_taper_value(gp100_taper_log_a, volume);
+    effect->bass = gp100_taper_value(gp100_taper_linear, bass);
+    effect->treble = effect->treble_target = gp100_taper_value(gp100_taper_linear, treble);
     effect->configured = true;
     return true;
 }
@@ -233,11 +131,11 @@ bool gp100_bass_distortion_process(
     if (effect == NULL || !effect->configured || gain > 99u || blend > 99u ||
         volume > 99u || bass > 99u || treble > 99u ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u) return false;
-    gain_target = factory_gain_volume[gain];
-    bass_target = factory_mix_tone[bass];
-    effect->blend_target = factory_mix_tone[blend];
-    effect->volume_target = factory_gain_volume[volume];
-    effect->treble_target = factory_mix_tone[treble];
+    gain_target = gp100_taper_value(gp100_taper_log_a, gain);
+    bass_target = gp100_taper_value(gp100_taper_linear, bass);
+    effect->blend_target = gp100_taper_value(gp100_taper_linear, blend);
+    effect->volume_target = gp100_taper_value(gp100_taper_log_a, volume);
+    effect->treble_target = gp100_taper_value(gp100_taper_linear, treble);
     effect->blend = glide(effect->blend, effect->blend_target, 0.005f);
     effect->volume = glide(effect->volume, effect->volume_target, 0.005f);
     if (!enabled) {
@@ -256,18 +154,25 @@ bool gp100_bass_distortion_process(
         tone_coefficients(effect->bass, effect->treble);
     effect->gain = gain_target;
     for (n = 0u; n < frames; ++n) {
-        float dry, wet, output;
+        const float input = audio[n * 2u];
+        audio[n * 2u + 1u] = filter(&effect->input_filter[0], dry_c, input);
+        audio[n * 2u] = filter(&effect->input_filter[1], wet_c, input);
+    }
+    gp100_hard_clip_block(&effect->upsampler[0], &effect->oversample_history[0], 4.0f, audio, frames);
+    for (n = 0u; n < frames; ++n)
+        audio[n * 2u] = filter(&effect->post_clip_filter, post_clip, audio[n * 2u]);
+    gp100_smooth_curve_block(&effect->upsampler[1], &effect->oversample_history[1], curve, audio, frames);
+    for (n = 0u; n < frames; ++n) {
+        float dry = audio[n * 2u + 1u], wet = audio[n * 2u], output;
         if (effect->bass != bass_target || effect->treble != effect->treble_target) {
             effect->bass = glide(effect->bass, bass_target, BASS_DISTORTION_BASS_STEP);
             effect->treble = glide(effect->treble, effect->treble_target, 0.0001f);
             tone_c = tone_coefficients(effect->bass, effect->treble);
         }
-        dry = filter(&effect->input_filter[0], dry_c, audio[n * 2u]);
-        wet = filter(&effect->input_filter[1], wet_c, audio[n * 2u]);
-        wet = hard_clip_stage(effect, wet);
-        wet = filter(&effect->post_clip_filter, post_clip, wet);
-        wet = rational_stage(effect, wet);
         wet = filter(&effect->reconstruction_filter, reconstruction, wet);
+        /* In step with the two clipping stages: early, the clean path combed with the distorted one. */
+        dry = gp100_dry_delay(&effect->dry_delay[0], dry, GP100_CLIP_PATH_DELAY);
+        dry = gp100_dry_delay(&effect->dry_delay[1], dry, GP100_CLIP_PATH_DELAY);
         output = dry * (1.0f - effect->blend) + wet * effect->blend;
         output = filter(&effect->tone_filter, tone_c, output);
         output *= 1.5f * effect->volume;

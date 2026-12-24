@@ -54,10 +54,22 @@ void gp100_analog_control_init(gp100_analog_control_t *control)
     }
 }
 
+/* x^96. pow() of the C library gives the same curve for every ADC value, and takes 8 KB of ITCM for its tables. */
+static double power_96(double x)
+{
+    size_t squarings;
+
+    x *= x * x;
+    for (squarings = 0u; squarings < 5u; ++squarings) {
+        x *= x;
+    }
+    return x;
+}
+
 uint16_t gp100_expression_curve(uint16_t filtered_adc)
 {
     const float normalized = (float)filtered_adc / GP100_ANALOG_ADC_SCALE;
-    const double endpoint = 0.3 * pow((double)normalized, 96.0);
+    const double endpoint = 0.3 * power_96((double)normalized);
     const double travel = 0.7 * (double)powf(normalized, 0.4f);
     const double result = (travel + endpoint) * GP100_ANALOG_ADC_SCALE;
 

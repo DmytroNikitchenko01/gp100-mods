@@ -65,7 +65,7 @@ def _text(s: str, size: int) -> bytes:
 # The numbers below mirror that file.
 CHAIN_HEADER, MAX_BLOCKS, EXP_START = model.CHAIN_AT, model.MAX_BLOCKS, model.EXP_START
 COMMON_START = 0x272
-DSP_BYTES = 12 * 1024 * 1024
+DSP_BYTES = 14 * 1024 * 1024
 FOOTSWITCH_BITS = (1, 2)                       # FS1, FS2: a block with that bit is toggled by the footswitch
 
 # When a preset does not fit, blocks are given up in this order (least audible first).

@@ -18,7 +18,7 @@ int main(void)
     if (!gp100_solo100_ld_amplifier_process(
             &amplifier, 99, 99, 99, 99, 99, 99, audio, 1u, false) ||
         audio[0] != .000001f || audio[1] != -.5f ||
-        amplifier.gain <= initial_gain || amplifier.bass != initial_bass ||
+        amplifier.gain <= initial_gain || amplifier.bass <= initial_bass ||
         amplifier.presence != initial_presence) return 2;
     for (i = 0u; i < 4096u; ++i) {
         audio[0] = sinf(6.2831855f * (float)i / 83.f) * .000001f;

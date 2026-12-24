@@ -160,7 +160,7 @@ static float mix_gain(float control)
     return control / GP100_OCTB_UNITY_LEVEL;
 }
 
-void gp100_octb_reset(gp100_octb_t *state, const float levels[3])
+__attribute__((cold)) void gp100_octb_reset(gp100_octb_t *state, const float levels[3])
 {
     *state = (gp100_octb_t){
         .levels = {mix_gain(levels[0]), mix_gain(levels[1]), mix_gain(levels[2])},
@@ -174,6 +174,11 @@ void gp100_octb_process(gp100_octb_t *state, const float controls[4],
     if (!enabled) {
         if (state->active) {
             gp100_octb_reset(state, controls);
+        } else {
+            /* levels moved while off are in place when it comes on */
+            for (size_t control = 0; control < 3; ++control) {
+                state->levels[control] = mix_gain(controls[control]);
+            }
         }
         return;
     }

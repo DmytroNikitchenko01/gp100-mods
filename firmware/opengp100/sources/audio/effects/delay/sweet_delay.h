@@ -23,8 +23,8 @@ typedef struct gp100_sweet_delay_third_order {
 } gp100_sweet_delay_third_order_t;
 
 typedef struct gp100_sweet_delay {
-    gp100_sweet_delay_biquad_t input_filter;
-    gp100_sweet_delay_biquad_t output_filter;
+    gp100_sweet_delay_biquad_t input_filter[2];
+    gp100_sweet_delay_biquad_t output_filter[2];
     gp100_sweet_delay_third_order_t write_filter;
     gp100_sweet_delay_third_order_t reconstruction_filter;
     gp100_sweet_delay_biquad_t wet_filter;

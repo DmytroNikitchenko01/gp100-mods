@@ -50,6 +50,18 @@ def click(accent: bool) -> np.ndarray:
     return (np.sin(2 * np.pi * (1760 if accent else 1175) * t) * np.exp(-t * 95) * (1.0 if accent else .7)).astype(np.float32)
 
 
+ACCENT, BEAT, PART = range(3)
+
+
+@lru_cache(maxsize=3)
+def loud_click(kind: int) -> np.ndarray:
+    """To be heard over a distorted guitar: as high as the sound goes, and with overtones above it."""
+    t = np.arange(int(.045 * RATE)) / RATE
+    x = np.tanh(3 * np.sin(2 * np.pi * (2637 if kind == ACCENT else 1760) * t)) * np.exp(-t * 70)
+    x[-200:] *= np.linspace(1, 0, 200)
+    return (x / np.abs(x).max() * (1.0, .8, .35)[kind]).astype(np.float32)
+
+
 def mix(events, seconds: float) -> np.ndarray:
     """events: (time, samples, gain)."""
     out = np.zeros(int(seconds * RATE) + 1, np.float32)

@@ -1,4 +1,6 @@
 #include "dizz_vh_amplifier.h"
+
+#include "audio/effects/taper_curves.h"
 #include <math.h>
 #include <string.h>
 
@@ -7,32 +9,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const uint16_t gain_curve[100] = {
-    0,    0,    1,    4,    10,   15,   26,   35,   51,   63,   84,   107,
-    124,  152,  172,  205,  229,  266,  293,  335,  381,  412,  462,  497,
-    552,  590,  650,  691,  755,  800,  869,  941,  990,  1067, 1120, 1201,
-    1257, 1343, 1402, 1493, 1587, 1651, 1750, 1817, 1920, 1991, 2099, 2172,
-    2285, 2362, 2480, 2600, 2682, 2807, 2892, 3022, 3111, 3245, 3337, 3476,
-    3619, 3715, 3862, 3962, 4114, 4217, 4373, 4479, 4641, 4750, 4916, 5085,
-    5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
-    7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
-    9295, 9527, 9683, 9920};
-static const uint16_t bass_curve[100] = {
-    0,    0,    0,    0,    1,    3,    6,    8,    13,   17,   25,   34,
-    41,   53,   62,   77,   89,   107,  121,  143,  168,  186,  214,  235,
-    267,  291,  328,  354,  396,  425,  471,  521,  555,  610,  647,  707,
-    748,  813,  858,  928,  1001, 1052, 1131, 1186, 1271, 1330, 1420, 1483,
-    1580, 1647, 1750, 1857, 1930, 2043, 2121, 2241, 2323, 2449, 2536, 2669,
-    2807, 2901, 3045, 3143, 3295, 3398, 3557, 3665, 3830, 3943, 4117, 4294,
-    4415, 4601, 4727, 4920, 5051, 5251, 5388, 5596, 5810, 5955, 6176, 6326,
-    6556, 6712, 6949, 7110, 7357, 7523, 7778, 8037, 8213, 8481, 8663, 8940,
-    9127, 9413, 9606, 9900};
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 static float curve(const uint16_t *t, uint8_t v)
 {
     return (float)t[v] * .0001f;
@@ -142,33 +118,8 @@ static coefficients_t presence(presence_gains_t gains)
                             {1, (p0 * r1 + p1 * r0) / d, p1 * r1 / d, 0},
                             2};
 }
-static float shape(float x)
-{
-    float m = fabsf(x), p;
-    unsigned i;
-    if (m >= 1.f)
-        return copysignf(1.f, x);
-    p = 1 - m * 4.f / 1024.f;
-    for (i = 0; i < 10; i++)
-        p *= p;
-    return copysignf(1 - p, x);
-}
-static float stage(gp100_dizz_vh_amplifier_t *a, float x)
-{
-    float p[4], d = (x - a->previous_nonlinear_input) / 4.0f, y = 0;
-    size_t i;
-    p[0] = a->previous_nonlinear_input;
-    p[1] = p[0] + d;
-    p[2] = p[0] + 2 * d;
-    p[3] = p[0] + d * 3.f;
-    for (i = 0; i < 4; i++)
-        p[i] = shape(p[i]);
-    const float *const h = gp100_fir40_push_four(&a->fir_history, p);
-    for (i = 0; i < 40; i++)
-        y += h[i] * fir[i];
-    a->previous_nonlinear_input = x;
-    return y;
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(4.f, 1.f, 0.f);
+
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
                   uint8_t t)
 {
@@ -177,10 +128,10 @@ static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
 static void targets(gp100_dizz_vh_amplifier_t *a, uint8_t g, uint8_t p,
                     uint8_t o, uint8_t b, uint8_t m, uint8_t t)
 {
-    a->gain_target = curve(gain_curve, g);
-    a->presence_target = curve(gain_curve, p);
+    a->gain_target = curve(gp100_taper_square, g);
+    a->presence_target = curve(gp100_taper_square, p);
     a->master_target = o * .01f;
-    a->bass_target = curve(bass_curve, b);
+    a->bass_target = curve(gp100_taper_2_5, b);
     a->middle_target = m * .01f;
     a->treble_target = t * .01f;
 }
@@ -238,7 +189,7 @@ bool gp100_dizz_vh_amplifier_process(gp100_dizz_vh_amplifier_t *a,
         x = filter(&a->input_filter, in, audio[n * 2]);
         x = filter(&a->gain_filter, gain_voicing(a->gain), x);
         x = filter(&a->anti_alias_filter, aa, x);
-        x = stage(a, x);
+        x = gp100_clip_stage_process(&a->clip_stage, &clip_curve, x);
         x = filter(&a->tone_filter, tone(a->bass, a->middle, a->treble), x) *
             a->master;
         x = filter(&a->presence_filter, block_presence, x);

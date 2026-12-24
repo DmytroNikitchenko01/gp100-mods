@@ -5,7 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "audio/effects/amp/precise_tone.h"
+#include "audio/effects/amp/smooth_tube.h"
 
 typedef struct gp100_supdual_od_filter
 {
@@ -15,14 +16,15 @@ typedef struct gp100_supdual_od_filter
 
 typedef struct gp100_supdual_od_channel
 {
-    gp100_supdual_od_filter_t input_filter[2];
-    gp100_supdual_od_filter_t tone_filter;
-    gp100_fir40_ring_t fir_history;
-    float previous_nonlinear_input;
+    gp100_precise_tone_state_t tone;
+    gp100_fir40_ring_t history;
 } gp100_supdual_od_channel_t;
 
 typedef struct gp100_supdual_od_amplifier
 {
+    gp100_supdual_od_filter_t input_filter[2];
+    float treble[2];
+    gp100_upsample_four_t upsample;
     gp100_supdual_od_channel_t channel[2];
     float volume_1;
     float volume_1_target;

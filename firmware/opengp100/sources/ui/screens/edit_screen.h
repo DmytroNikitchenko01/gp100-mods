@@ -131,8 +131,12 @@ gp100_edit_result_t gp100_edit_controller_set_chain_management(
     gp100_edit_controller_t *controller,
     bool enabled);
 
-float gp100_edit_parameter_delta(const gp100_parameter_rule_t *rule,
-                                 uint8_t acceleration);
+/* A range of this many steps or more (delay times, frequencies) goes in round steps of a few per cent of the value. */
+#define GP100_KNOB_WIDE_STEPS 250.0f
+
+/* The value one detent further. How fast the knob turns does not matter. */
+float gp100_knob_turn(float value, float minimum, float maximum, float step, bool increase);
+float gp100_edit_turn_parameter(const gp100_parameter_rule_t *rule, float value, bool increase);
 
 /* Apply one Quick-knob edit (control 0..2) to the current slot. */
 gp100_edit_result_t gp100_edit_controller_adjust(
@@ -140,8 +144,7 @@ gp100_edit_result_t gp100_edit_controller_adjust(
     gp100_preset_record_t *preset,
     gp100_footswitch_mode_t footswitch_mode,
     size_t control,
-    bool increase,
-    uint8_t acceleration);
+    bool increase);
 
 /* Decode one packed Edit-mode event and apply its local state transition. */
 gp100_edit_event_result_t gp100_edit_controller_handle_event(

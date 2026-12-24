@@ -1,5 +1,7 @@
 #include "saturate.h"
 
+#include "audio/effects/taper_curves.h"
+
 #include "audio/dsp/decimation_internal.h"
 
 #include <math.h>
@@ -12,20 +14,6 @@ typedef struct saturate_coefficients {
     float a1;
     float a2;
 } saturate_coefficients_t;
-
-/* Factory level taper sampled at the 100 integer UI positions, scaled x10000. */
-static const uint16_t level_curve[100] = {
-    0, 0, 0, 0, 0, 0, 1, 2, 3, 5,
-    7, 11, 13, 18, 22, 29, 34, 43, 50, 61,
-    74, 83, 99, 111, 129, 143, 165, 181, 207, 226,
-    256, 288, 311, 348, 374, 416, 445, 492, 525, 577,
-    632, 671, 732, 774, 841, 888, 961, 1012, 1092, 1148,
-    1235, 1326, 1389, 1487, 1555, 1661, 1735, 1849, 1927, 2050,
-    2177, 2264, 2400, 2494, 2639, 2738, 2892, 2998, 3162, 3274,
-    3447, 3626, 3749, 3939, 4069, 4269, 4406, 4617, 4761, 4983,
-    5212, 5368, 5609, 5773, 6025, 6197, 6461, 6642, 6918, 7107,
-    7397, 7694, 7896, 8207, 8418, 8742, 8962, 9299, 9529, 9881
-};
 
 /* Factory H-Cut taper sampled at integer UI positions, scaled x100000. */
 static const uint32_t high_cut_curve[100] = {
@@ -59,7 +47,7 @@ static bool parameters_valid(uint8_t gain,
 
 static float level_value(uint8_t raw)
 {
-    return (float)level_curve[raw] * 0.0001f;
+    return (float)gp100_taper_cube[raw] * 0.0001f;
 }
 
 static float high_cut_value(uint8_t raw)
@@ -126,11 +114,11 @@ static float shape_sample(float input, float gain)
 static float oversampled_shape(gp100_saturate_t *saturate, float input)
 {
     float shaped[4];
-    float step = (input - saturate->previous_oversample_input) / 3.0f;
+    float step = (input - saturate->previous_oversample_input) * 0.25f;
     size_t index;
 
     for (index = 0u; index < 4u; ++index) {
-        float sample = saturate->previous_oversample_input + step * (float)index;
+        float sample = saturate->previous_oversample_input + step * (float)(index + 1u);
         shaped[index] = shape_sample(sample, saturate->gain);
     }
     saturate->previous_oversample_input = input;
@@ -191,6 +179,7 @@ bool gp100_saturate_process(gp100_saturate_t *saturate,
     high_cut_coefficients = make_high_cut(saturate->high_cut_target);
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
+        float dry;
         float processed;
         float output_sample;
 
@@ -212,7 +201,13 @@ bool gp100_saturate_process(gp100_saturate_t *saturate,
                                   reconstruction_coefficients, processed);
         processed = filter_sample(&saturate->high_cut_filter,
                                   high_cut_coefficients, processed);
-        output_sample = ((1.0f - saturate->mix) * input +
+        /* The dry part waits for the wet one; mixed at once the two cancelled each other at 4 kHz. */
+        dry = saturate->dry[saturate->dry_position];
+        saturate->dry[saturate->dry_position] = input;
+        if (++saturate->dry_position == GP100_SATURATE_DRY_DELAY) {
+            saturate->dry_position = 0u;
+        }
+        output_sample = ((1.0f - saturate->mix) * dry +
                          saturate->mix * processed) *
                         saturate->output_level * 2.0f;
         interleaved_stereo[frame * 2u] = output_sample;

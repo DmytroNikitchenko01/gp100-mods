@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "audio/dsp/dc_blocker_internal.h"
+#include "audio/dsp/antialias_internal.h"
 #include "audio/dsp/decimation_internal.h"
 
 typedef struct gp100_super_filter { float x1, x2, x3, y1, y2, y3; }
@@ -15,7 +16,8 @@ typedef struct gp100_super_overdrive {
     gp100_super_filter_t output_filter[4];
     gp100_fir40_ring_t oversample_history;
     gp100_dc_blocker_t dc_blocker;
-    float previous_clip_input;
+    gp100_upsample_four_t upsampler;
+    gp100_dry_delay_t dry_delay;
     float gain, tone, volume, volume_target;
     bool configured;
 } gp100_super_overdrive_t;

@@ -145,7 +145,7 @@ static int close_to(float value, float expected)
         float volume_before, scale;                                                                     \
         unsigned block;                                                                                 \
         CHECK(reset_call, code);                                                                        \
-        for (block = 0u; block < 200u; ++block) { /* Lazaro fades VOL in from 0 after a reset */         \
+        for (block = 0u; block < 200u; ++block) {                                                       \
             tone_block(block);                                                                          \
             CHECK(process_on, code + 1);                                                                \
         }                                                                                               \

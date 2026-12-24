@@ -65,6 +65,11 @@ bool GP100_AudioBindingRecallPreset(
 /* Load a queued patch from the foreground once the audio fade completes. */
 bool GP100_AudioBindingService(void);
 
+/* What the computer plays runs through the effects in place of the guitar (its left side; it is not mixed to the outputs then).
+ * It lasts GP100_COMPUTER_INPUT_SECONDS and has to be asked for again: a program that crashed never leaves the guitar silent. */
+#define GP100_COMPUTER_INPUT_SECONDS 10u
+void GP100_AudioBindingSetComputerInput(bool on);
+
 /* True from the moment a patch is queued until GP100_AudioBindingService has prepared it. */
 bool GP100_AudioBindingPatchPending(void);
 

@@ -140,7 +140,7 @@ bool gp100_ring_modulator_process(gp100_ring_modulator_t *modulator,
         if (!enabled) {
             continue;
         }
-        input = interleaved_stereo[frame * 2u];
+        input = (interleaved_stereo[frame * 2u] + interleaved_stereo[frame * 2u + 1u]) * 0.5f;
         if (modulator->normalized_frequency != next_frequency) {
             modulator->oscillator_samples *=
                 modulator->normalized_frequency / next_frequency;

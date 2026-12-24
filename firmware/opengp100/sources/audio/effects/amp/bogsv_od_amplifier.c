@@ -8,12 +8,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
 static float shifted_curve(uint8_t raw, float exponent)
 {
     float index = floorf((float)raw * 2.55f) - 2;
@@ -128,34 +122,15 @@ static coefficients_t presence(float scale)
                             {q / scale + 1, c, 1 - q / scale, 0},
                             2};
 }
-static float nonlinear_stage(gp100_bogsv_od_amplifier_t *a, float input,
-                             float level)
+/* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
+static float stage_drive(float envelope)
 {
-    float drive = level * 1.7f + 1.5f,
-          normalization = fmaxf(1 / (drive * 3 + 1), .15f), point[4],
-          step = (input - a->previous_nonlinear_input) / 4.0f, output = 0;
-    const float *h = &a->fir_history.data[a->fir_history.position];
-    size_t i;
-    point[0] = a->previous_nonlinear_input;
-    point[1] = point[0] + step;
-    point[2] = point[0] + step * 2;
-    point[3] = point[0] + step * 3.f;
-    /* The sum runs before this sample's values are stored: it reads the
-     * previous newest four twice and not the oldest four, as the shifted
-     * history did. */
-    for (i = 0; i < 4; i++)
-        output += h[i] * fir[i];
-    for (; i < 40; i++)
-        output += h[i - 4] * fir[i];
-    for (i = 0; i < 4; i++)
-    {
-        float x = point[i];
-        point[i] =
-            copysignf(.15f * (1 - expf(-drive * fabsf(x))), x) * normalization;
-    }
-    gp100_fir40_push_four(&a->fir_history, point);
-    a->previous_nonlinear_input = input;
-    return output;
+    return envelope * 1.7f + 1.5f;
+}
+
+static float stage_level(float drive)
+{
+    return fmaxf(1.f / (drive * 3.f + 1.f), .15f);
 }
 static bool valid(uint8_t g, uint8_t p, uint8_t o, uint8_t b, uint8_t m,
                   uint8_t t)
@@ -221,10 +196,6 @@ bool gp100_bogsv_od_amplifier_process(gp100_bogsv_od_amplifier_t *a,
     {
         float x, level, angle = .42742759f, k = sinf(angle) / 1.414f, c = cosf(angle);
         a->gain = glide(a->gain, a->gain_target);
-        a->master = glide(a->master, a->master_target);
-        a->bass = glide(a->bass, a->bass_target);
-        a->middle = glide(a->middle, a->middle_target);
-        a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
         x = audio[n * 2] * 1.1f;
@@ -245,7 +216,21 @@ bool gp100_bogsv_od_amplifier_process(gp100_bogsv_od_amplifier_t *a,
                    x);
         x = filter(&a->voicing, fixed, x) * .25f;
         level = filter(&a->envelope, envelope, fabsf(x));
-        x = nonlinear_stage(a, x, level);
+        audio[n * 2] = x;
+        audio[n * 2 + 1] = stage_drive(level);
+    }
+    if (enabled)
+        gp100_clean_stage_block(&a->power_stage, audio, frames);
+    for (n = 0; n < frames; n++)
+    {
+        float x;
+        a->master = glide(a->master, a->master_target);
+        a->bass = glide(a->bass, a->bass_target);
+        a->middle = glide(a->middle, a->middle_target);
+        a->treble = glide(a->treble, a->treble_target);
+        if (!enabled)
+            continue;
+        x = audio[n * 2] * .15f * stage_level(audio[n * 2 + 1]);
         x = filter(&a->tone, tone(a->bass, a->middle, a->treble), x) * 45 *
             a->master;
         x = filter(&a->presence_filter, presence(scale), x) * 2.49172f;

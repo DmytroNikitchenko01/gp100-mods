@@ -5,6 +5,40 @@
 
 static float audio[24000];
 
+/* The filter goes from one step to the next in 128 frames and not in one: a leap clicks. The sides count alike. */
+static int test_steps_glide(void)
+{
+    gp100_step_filter_t filter;
+    float before;
+    float left[2] = {1.0f, 0.0f};
+    float right[2] = {0.0f, 1.0f};
+    size_t frame;
+
+    if (!gp100_step_filter_reset(&filter, 0u, 99u, 0u, 99u, 10.0f, false)) {
+        return 1;
+    }
+    for (frame = 0u; frame < 24000u && filter.selected_step < 0.5f; ++frame) {
+        audio[0] = audio[1] = 0.0f;
+        if (!gp100_step_filter_process(&filter, 0u, 99u, 0u, 99u, 10.0f, false, 500u, audio, 1u, true)) {
+            return 1;
+        }
+    }
+    before = filter.position;
+    if (before <= 0.0f || before > 0.02f ||
+        !gp100_step_filter_process(&filter, 0u, 99u, 0u, 99u, 10.0f, false, 500u, audio, 127u, true) ||
+        filter.position != filter.selected_step) {
+        return 2;
+    }
+    if (!gp100_step_filter_reset(&filter, 50u, 50u, 50u, 50u, 1.0f, false) ||
+        !gp100_step_filter_process(&filter, 50u, 50u, 50u, 50u, 1.0f, false, 500u, left, 1u, true) ||
+        !gp100_step_filter_reset(&filter, 50u, 50u, 50u, 50u, 1.0f, false) ||
+        !gp100_step_filter_process(&filter, 50u, 50u, 50u, 50u, 1.0f, false, 500u, right, 1u, true) ||
+        left[0] == 0.0f || left[0] != right[0]) {
+        return 3;
+    }
+    return 0;
+}
+
 int main(void)
 {
     gp100_step_filter_t filter;
@@ -76,6 +110,10 @@ int main(void)
     if (fabsf(filter.phase - 0.75f) > 0.001f) {
         fprintf(stderr, "Step Filter rate-while-off test failed (phase %f)\n", (double)filter.phase);
         return 5;
+    }
+    if (test_steps_glide() != 0) {
+        fprintf(stderr, "Step Filter glide test failed\n");
+        return 6;
     }
     return 0;
 }

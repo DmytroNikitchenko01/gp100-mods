@@ -1,5 +1,7 @@
 #include "uk800_amplifier.h"
 
+#include "audio/effects/taper_curves.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -10,27 +12,9 @@ typedef struct uk800_coefficients
     size_t order;
 } uk800_coefficients_t;
 
-static const uint16_t control_curve[100] = {
-    0,    0,    1,    4,    10,   15,   26,   35,   51,   63,   84,   107,
-    124,  152,  172,  205,  229,  266,  293,  335,  381,  412,  462,  497,
-    552,  590,  650,  691,  755,  800,  869,  941,  990,  1067, 1120, 1201,
-    1257, 1343, 1402, 1493, 1587, 1651, 1750, 1817, 1920, 1991, 2099, 2172,
-    2285, 2362, 2480, 2600, 2682, 2807, 2892, 3022, 3111, 3245, 3337, 3476,
-    3619, 3715, 3862, 3962, 4114, 4217, 4373, 4479, 4641, 4750, 4916, 5085,
-    5200, 5373, 5491, 5669, 5790, 5973, 6097, 6285, 6476, 6605, 6801, 6933,
-    7133, 7269, 7474, 7612, 7822, 7964, 8179, 8396, 8543, 8765, 8915, 9142,
-    9295, 9527, 9683, 9920};
-
-static const float fir[40] = {
-    -.0011f, -.0007f, .0001f,  .0015f,  .0032f,  .0048f,  .0053f,  .0034f,
-    -.0016f, -.0092f, -.0175f, -.0233f, -.0227f, -.0123f, .0097f,  .0421f,
-    .0807f,  .1193f,  .1504f,  .1678f,  .1678f,  .1504f,  .1193f,  .0807f,
-    .0421f,  .0097f,  -.0123f, -.0227f, -.0233f, -.0175f, -.0092f, -.0016f,
-    .0034f,  .0053f,  .0048f,  .0032f,  .0015f,  .0001f,  -.0007f, -.0011f};
-
 static float curve(uint8_t value)
 {
-    return (float)control_curve[value] / 10000.0f;
+    return (float)gp100_taper_square[value] / 10000.0f;
 }
 
 static float glide(float current, float target)
@@ -43,6 +27,13 @@ static float glide(float current, float target)
         return target;
     next = current + distance * (1.f / 1024.f);
     return next == current ? target : next;
+}
+
+/* The glide of a whole block in one step, for coefficients that are computed once per block. */
+static float glide_block(float current, float target, size_t frames)
+{
+    float next = current + (target - current) * fminf((float)frames * (1.f / 1024.f), 1.f);
+    return next == current || fabsf(target - next) < 1e-6f ? target : next;
 }
 
 /* filter() for the tables whose a[0] are 1.f and whose order is 2: no
@@ -104,103 +95,68 @@ static uk800_coefficients_t gain_voicing(float gain)
     return result;
 }
 
-static uk800_coefficients_t tone(float bass, float middle, float treble)
+static gp100_precise_tone_t tone(double bass, double middle, double treble)
 {
-    float treble_squared = treble * treble;
-    float middle_squared = middle * middle;
-    float bass_middle = bass * middle;
-    float bass_treble = bass * treble;
-    float middle_treble = middle * treble;
-    float bass_middle_scale = bass * .1466667f * middle;
-    float bass_middle_scale_three = bass * .44f * middle;
-    uk800_coefficients_t result = {
-        {bass * .02205095f + middle * .01889048f + treble * .02303876f +
-             bass_middle * .8413287f + bass_treble - middle_treble * .022f -
-             middle_squared * .01850923f + .000485121f,
-         middle_treble * .066f - middle * .05254846f - treble * .06702267f -
-             bass_middle * 2.374662f - bass_treble * 3.f - bass * .01855298f +
-             middle_squared * .05224257f - .0004081656f,
-         middle * .04857619f - bass * .02205095f + treble * .06496124f +
-             bass_middle * 2.225338f + bass_treble * 3.f -
-             middle_treble * .066f - middle_squared * .04895743f - .000485121f,
-         bass * .01855298f - middle * .0149182f - treble * .02097733f -
-             bass_middle * .6920046f - bass_treble + middle_treble * .022f +
-             middle_squared * .0152241f + .0004081656f},
-        {bass * 1.132854f - middle * .004976377f + treble * .005685316f +
-             bass_middle * .8661223f + bass_treble * .2468968f -
-             middle_treble * .002197921f - bass * treble_squared * .2234357f +
-             middle * treble_squared * .001537748f -
-             middle_squared * treble * .003088914f -
-             middle_squared * .01905469f - treble_squared * .005144114f +
-             middle_squared * treble_squared * .003226667f +
-             bass_middle * treble * .1404052f -
-             bass_middle_scale * treble_squared + .02607546f,
-         middle * .01435205f - bass * 3.129111f - treble * .01529505f -
-             bass_middle * 2.44338f - bass_treble * .6861594f +
-             middle_treble * .006409164f + bass * treble_squared * .6634357f -
-             middle * treble_squared * .004764414f +
-             middle_squared * treble * .008574247f +
-             middle_squared * .05375437f + treble_squared * .01482057f -
-             middle_squared * treble_squared * .00968f -
-             bass_middle * treble * .3897385f +
-             bass_middle_scale_three * treble_squared - .06974743f,
-         bass * 2.867149f - middle * .01362096f + treble * .01367546f +
-             bass_middle * 2.288544f + bass_treble * .6331032f -
-             middle_treble * .006191412f - bass * treble_squared * .6565643f +
-             middle * treble_squared * .004915586f -
-             middle_squared * treble * .007881753f -
-             middle_squared * .05034798f - treble_squared * .01421589f +
-             middle_squared * treble_squared * .00968f +
-             bass_middle * treble * .3582615f -
-             bass_middle_scale_three * treble_squared + .06192815f,
-         middle * .004245286f - bass * .8708859f - treble * .004064175f -
-             bass_middle * .7112864f - bass_treble * .1938406f +
-             middle_treble * .00198017f + bass * treble_squared * .2165643f -
-             middle * treble_squared * .001688919f +
-             middle_squared * treble * .002396419f +
-             middle_squared * .0156483f + treble_squared * .004539427f -
-             middle_squared * treble_squared * .003226667f -
-             bass_middle * treble * .1089282f +
-             bass_middle_scale * treble_squared - .01824896f},
-        3};
-    return result;
+    double treble_squared = treble * treble;
+    double middle_squared = middle * middle;
+    double bass_middle = bass * middle;
+    double bass_treble = bass * treble;
+    double middle_treble = middle * treble;
+    double bass_middle_scale = bass * .1466667 * middle;
+    double bass_middle_scale_three = bass * .44 * middle;
+    gp100_precise_tone_t result = {
+        {bass * .02205095 + middle * .01889048 + treble * .02303876 +
+             bass_middle * .8413287 + bass_treble - middle_treble * .022 -
+             middle_squared * .01850923 + .000485121,
+         middle_treble * .066 - middle * .05254846 - treble * .06702267 -
+             bass_middle * 2.374662 - bass_treble * 3. - bass * .01855298 +
+             middle_squared * .05224257 - .0004081656,
+         middle * .04857619 - bass * .02205095 + treble * .06496124 +
+             bass_middle * 2.225338 + bass_treble * 3. -
+             middle_treble * .066 - middle_squared * .04895743 - .000485121,
+         bass * .01855298 - middle * .0149182 - treble * .02097733 -
+             bass_middle * .6920046 - bass_treble + middle_treble * .022 +
+             middle_squared * .0152241 + .0004081656},
+        {bass * 1.132854 - middle * .004976377 + treble * .005685316 +
+             bass_middle * .8661223 + bass_treble * .2468968 -
+             middle_treble * .002197921 - bass * treble_squared * .2234357 +
+             middle * treble_squared * .001537748 -
+             middle_squared * treble * .003088914 -
+             middle_squared * .01905469 - treble_squared * .005144114 +
+             middle_squared * treble_squared * .003226667 +
+             bass_middle * treble * .1404052 -
+             bass_middle_scale * treble_squared + .02607546,
+         middle * .01435205 - bass * 3.129111 - treble * .01529505 -
+             bass_middle * 2.44338 - bass_treble * .6861594 +
+             middle_treble * .006409164 + bass * treble_squared * .6634357 -
+             middle * treble_squared * .004764414 +
+             middle_squared * treble * .008574247 +
+             middle_squared * .05375437 + treble_squared * .01482057 -
+             middle_squared * treble_squared * .00968 -
+             bass_middle * treble * .3897385 +
+             bass_middle_scale_three * treble_squared - .06974743,
+         bass * 2.867149 - middle * .01362096 + treble * .01367546 +
+             bass_middle * 2.288544 + bass_treble * .6331032 -
+             middle_treble * .006191412 - bass * treble_squared * .6565643 +
+             middle * treble_squared * .004915586 -
+             middle_squared * treble * .007881753 -
+             middle_squared * .05034798 - treble_squared * .01421589 +
+             middle_squared * treble_squared * .00968 +
+             bass_middle * treble * .3582615 -
+             bass_middle_scale_three * treble_squared + .06192815,
+         middle * .004245286 - bass * .8708859 - treble * .004064175 -
+             bass_middle * .7112864 - bass_treble * .1938406 +
+             middle_treble * .00198017 + bass * treble_squared * .2165643 -
+             middle * treble_squared * .001688919 +
+             middle_squared * treble * .002396419 +
+             middle_squared * .0156483 + treble_squared * .004539427 -
+             middle_squared * treble_squared * .003226667 -
+             bass_middle * treble * .1089282 +
+             bass_middle_scale * treble_squared - .01824896}};
+    return gp100_precise_tone_unit(result);
 }
 
-static float asymmetric_shape(float input)
-{
-    float magnitude = fabsf(input);
-    float power;
-    float limit = input < 0.f ? 3.f : 2.5f;
-    unsigned i;
-    if (magnitude >= limit)
-        return copysignf(limit, input);
-    power = 1.f - magnitude * 15.f / 1024.f;
-    for (i = 0; i < 10; ++i)
-        power *= power;
-    return copysignf((1.f - power) * limit, input);
-}
-
-static float power_stage(gp100_uk800_amplifier_t *amplifier, float input)
-{
-    float phase[4];
-    float delta = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float output = 0.f;
-    size_t i;
-    phase[0] = amplifier->previous_nonlinear_input;
-    phase[1] = phase[0] + delta;
-    phase[2] = phase[0] + delta * 2.f;
-    phase[3] = phase[0] + delta * 3.f;
-    for (i = 0; i < 4; ++i)
-    {
-        phase[i] = asymmetric_shape(phase[i]);
-    }
-    const float *const h =
-        gp100_fir40_push_four(&amplifier->fir_history, phase);
-    for (i = 0; i < 40; ++i)
-        output += h[i] * fir[i];
-    amplifier->previous_nonlinear_input = input;
-    return output * .65f;
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(15.f, 2.75f, .09f);
 
 bool gp100_uk800_amplifier_reset(gp100_uk800_amplifier_t *amplifier,
                                       uint8_t gain, uint8_t presence,
@@ -214,8 +170,8 @@ bool gp100_uk800_amplifier_reset(gp100_uk800_amplifier_t *amplifier,
     amplifier->gain = amplifier->gain_target = curve(gain) * .99f;
     amplifier->presence = curve(presence);
     amplifier->master = amplifier->master_target = (float)master * .01f;
-    amplifier->bass = curve(bass);
-    amplifier->middle = (float)middle * .01f;
+    amplifier->bass = amplifier->bass_target = curve(bass);
+    amplifier->middle = amplifier->middle_target = (float)middle * .01f;
     amplifier->treble = amplifier->treble_target = (float)treble * .01f;
     amplifier->configured = true;
     return true;
@@ -237,6 +193,7 @@ bool gp100_uk800_amplifier_process(gp100_uk800_amplifier_t *amplifier,
          2}};
     static const uk800_coefficients_t post_gain = {
         {1.009f, -1.9998f, .991f, 0.f}, {1.0051f, -1.9998f, .9949f, 0.f}, 2};
+    gp100_precise_tone_t block_tone;
     size_t frame;
     size_t i;
     float presence_scale;
@@ -247,11 +204,15 @@ bool gp100_uk800_amplifier_process(gp100_uk800_amplifier_t *amplifier,
     amplifier->gain_target = curve(gain) * .99f;
     amplifier->presence = curve(presence);
     amplifier->master_target = (float)master * .01f;
-    amplifier->bass = curve(bass);
-    amplifier->middle = (float)middle * .01f;
+    amplifier->bass_target = curve(bass);
+    amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = (float)treble * .01f;
     /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
     presence_scale = powf(10.f, amplifier->presence * 3.f / 40.f);
+    amplifier->bass = glide_block(amplifier->bass, amplifier->bass_target, frame_count);
+    amplifier->middle = glide_block(amplifier->middle, amplifier->middle_target, frame_count);
+    amplifier->treble = glide_block(amplifier->treble, amplifier->treble_target, frame_count);
+    block_tone = tone(amplifier->bass, amplifier->middle, amplifier->treble);
     for (frame = 0; frame < frame_count; ++frame)
     {
         float sample;
@@ -260,7 +221,6 @@ bool gp100_uk800_amplifier_process(gp100_uk800_amplifier_t *amplifier,
         float q;
         amplifier->gain = glide(amplifier->gain, amplifier->gain_target);
         amplifier->master = glide(amplifier->master, amplifier->master_target);
-        amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
             continue;
         sample = audio[frame * 2];
@@ -277,11 +237,9 @@ bool gp100_uk800_amplifier_process(gp100_uk800_amplifier_t *amplifier,
         sample = filter(&amplifier->gain_filter, gain_voicing(amplifier->gain),
                         sample);
         sample = filter(&amplifier->post_gain_filter, post_gain, sample);
-        sample = power_stage(amplifier, sample);
+        sample = gp100_fine_clip_stage_process(&amplifier->clip_stage, &clip_curve, sample) * .65f;
         sample =
-            filter(&amplifier->tone_filter,
-                   tone(amplifier->bass, amplifier->middle, amplifier->treble),
-                   sample);
+            gp100_precise_tone_process(&amplifier->tone_filter, &block_tone, 3u, sample);
         sample *= amplifier->master;
         angle = 1.42475855f;
         scale = presence_scale;

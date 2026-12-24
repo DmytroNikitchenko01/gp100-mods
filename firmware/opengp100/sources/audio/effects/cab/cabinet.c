@@ -1,6 +1,7 @@
 #include "cabinet.h"
 
 #include <limits.h>
+#include <math.h>
 #include <string.h>
 
 #define GP100_CABINET_FACTORY_FLASH_OFFSET 0x00680000u
@@ -9,6 +10,15 @@
 #define GP100_CABINET_LEVEL_FILTER 0.00022676f
 #define GP100_CABINET_LEVEL_STEP 0.002f
 #define GP100_CABINET_OUTPUT_SCALE 0.27f
+
+/* Tenths of a dB that make the factory cabinets equally loud: K-weighted loudness of a guitar riff and of chords through six amps
+ * (Twin, AC30, JCM800 with and without a TS-808, Dual Rectifier, 5150), mean, against the median cabinet. They were up to 8.8 dB apart. */
+static const int8_t factory_trims[GP100_CABINET_FACTORY_COUNT] = {
+    -4, 1, -15, -37, 30, 35, 30, 28, -12, 12,
+    35, 7, -5, 18, 28, 9, -21, 20, -5, -15,
+    17, -16, -43, 23, -3, -10, 38, -11, -6, -8,
+    24, -12, 8, -11, -15, -50, -21, -11, -4, 20,
+};
 
 static int32_t read_i32_le(const uint8_t *bytes)
 {
@@ -70,6 +80,16 @@ bool gp100_cabinet_flash_offset(size_t cabinet_index,
     return true;
 }
 
+float gp100_cabinet_trim_db(size_t cabinet_index)
+{
+    return cabinet_index < GP100_CABINET_FACTORY_COUNT ? (float)factory_trims[cabinet_index] * 0.1f : 0.0f;
+}
+
+void gp100_cabinet_set_trim(gp100_cabinet_t *cabinet, float trim_db)
+{
+    cabinet->output_scale = GP100_CABINET_OUTPUT_SCALE * powf(10.0f, trim_db / 20.0f);
+}
+
 void gp100_cabinet_reset(gp100_cabinet_t *cabinet)
 {
     if (cabinet != NULL) {
@@ -109,6 +129,7 @@ bool gp100_cabinet_load_record(gp100_cabinet_t *cabinet,
         return false;
     }
     cabinet->level = retained_level;
+    cabinet->output_scale = GP100_CABINET_OUTPUT_SCALE;
     cabinet->configured = true;
     return true;
 }
@@ -133,6 +154,12 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
         return false;
     }
 
+    if (!cabinet->level_set || !enabled) {
+        /* After a preset load the level must not climb from 0: it took 0.36 s to VOL 50, and the first note of
+         * every preset came in 25 dB down. The engine fades the new preset in. */
+        cabinet->level = level_parameter * 0.01f;
+        cabinet->level_set = true;
+    }
     previous_level = cabinet->level;
     update_level(cabinet, level_parameter);
     if (!enabled) {
@@ -152,6 +179,7 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
      * by sample, instead of stepping at the start of each block. */
     level_change = cabinet->level - previous_level;
     inverse_frames = 1.0f / (float)frame_count;
+    const float output_scale = cabinet->output_scale;
 
     for (block_start = 0u; block_start < frame_count;
          block_start += GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES) {
@@ -173,7 +201,7 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
                  ++frame) {
                 size_t sample = (block_start + frame) * 2u;
                 float output =
-                    mono[frame] * cabinet->level * GP100_CABINET_OUTPUT_SCALE;
+                    mono[frame] * cabinet->level * output_scale;
 
                 interleaved_stereo[sample] = output;
                 interleaved_stereo[sample + 1u] = output;
@@ -190,7 +218,7 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
                 (float)(frame_count - 1u - (block_start + frame));
             float level = cabinet->level -
                           level_change * (remaining * inverse_frames);
-            float output = mono[frame] * level * GP100_CABINET_OUTPUT_SCALE;
+            float output = mono[frame] * level * output_scale;
 
             interleaved_stereo[sample] = output;
             interleaved_stereo[sample + 1u] = output;

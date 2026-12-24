@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QDoubleValidator, QDrag, QFont, QFontMetrics, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QMenu, QScrollArea, QVBoxLayout, QWidget)
+from shiboken6 import isValid
 
 from gp100mods.i18n import tr
 
@@ -188,7 +189,9 @@ class Knob(Control):
         edit.editingFinished.connect(lambda: self._finish_typing(refocus=True))
         edit.show()
         edit.setFocus()
-        QApplication.instance().installEventFilter(self)
+        self._watched = [self.window(), *self.window().findChildren(QWidget)]      # never the application: see tips.py
+        for w in self._watched:
+            w.installEventFilter(self)
 
     def eventFilter(self, obj, e):
         """While the number box is open: a click anywhere else, losing focus or Escape closes it (editingFinished alone does not
@@ -208,7 +211,10 @@ class Knob(Control):
         edit, self._edit = self._edit, None
         if edit is None:
             return
-        QApplication.instance().removeEventFilter(self)
+        watched, self._watched = self._watched, []
+        for w in watched:
+            if isValid(w):
+                w.removeEventFilter(self)
         text = edit.text().replace(",", ".")
         edit.hide()
         edit.deleteLater()

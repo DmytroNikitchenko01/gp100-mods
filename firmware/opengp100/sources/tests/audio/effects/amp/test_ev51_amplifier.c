@@ -17,7 +17,7 @@ int main(void)
             &amplifier,99,99,99,99,99,99,audio,1,false)
         || audio[0] != .000001f || audio[1] != -.5f
         || amplifier.gain <= gain
-        || amplifier.bass != bass || amplifier.presence != presence)
+        || amplifier.bass <= bass || amplifier.presence != presence)
         return 2;
     for (frame = 0; frame < 4096; ++frame) {
         audio[0] = sinf(6.2831855f*frame/83.f)*.000001f;

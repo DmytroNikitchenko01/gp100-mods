@@ -5,7 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "audio/effects/amp/precise_tone.h"
+#include "audio/effects/amp/fine_clip_stage.h"
 
 typedef struct gp100_uk800_filter
 {
@@ -18,17 +19,18 @@ typedef struct gp100_uk800_amplifier
     gp100_uk800_filter_t input_filter[2];
     gp100_uk800_filter_t gain_filter;
     gp100_uk800_filter_t post_gain_filter;
-    gp100_uk800_filter_t tone_filter;
+    gp100_precise_tone_state_t tone_filter;
     gp100_uk800_filter_t presence_filter;
-    gp100_fir40_ring_t fir_history;
-    float previous_nonlinear_input;
+    gp100_fine_clip_stage_t clip_stage;
     float gain;
     float gain_target;
     float presence;
     float master;
     float master_target;
     float bass;
+    float bass_target;
     float middle;
+    float middle_target;
     float treble;
     float treble_target;
     bool configured;

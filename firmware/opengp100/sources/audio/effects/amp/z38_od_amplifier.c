@@ -1,4 +1,6 @@
 #include "z38_od_amplifier.h"
+
+#include "audio/effects/taper_curves.h"
 #include <math.h>
 #include <string.h>
 typedef struct z38_od_coefficients
@@ -6,30 +8,6 @@ typedef struct z38_od_coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const uint16_t bass_curve[100] = {
-    0,    0,    9,    15,   25,   31,   41,   47,   57,   63,   73,   82,
-    89,   98,   105,  114,  121,  130,  137,  146,  156,  162,  172,  178,
-    188,  194,  204,  211,  221,  227,  237,  247,  254,  265,  272,  282,
-    290,  301,  309,  321,  333,  341,  355,  364,  379,  389,  405,  416,
-    434,  447,  468,  490,  506,  531,  550,  579,  600,  635,  659,  699,
-    743,  775,  826,  863,  924,  967,  1038, 1089, 1171, 1231, 1327, 1433,
-    1509, 1633, 1721, 1865, 1968, 2134, 2253, 2445, 2655, 2805, 3046, 3219,
-    3496, 3694, 4012, 4239, 4602, 4861, 5276, 5723, 6042, 6550, 6911, 7487,
-    7896, 8547, 9008, 9743};
-static const float interpolation[8][5] = {
-    {-.0000417f, -.0058887f, .0758057f, .0617957f, -.0066209f},
-    {-.0005088f, -.0032559f, .0877509f, .0470175f, -.0060670f},
-    {-.0011711f, .0017899f, .0964619f, .0327264f, -.0048301f},
-    {-.0021369f, .0095427f, .1010551f, .0199836f, -.0034084f},
-    {-.0034084f, .0199836f, .1010551f, .0095427f, -.0021369f},
-    {-.0048301f, .0327264f, .0964619f, .0017899f, -.0011711f},
-    {-.0060670f, .0470175f, .0877509f, -.0032559f, -.0005088f},
-    {-.0066209f, .0617957f, .0758057f, -.0058887f, -.0000417f}};
-static const float reconstruction[20] = {
-    -.0000417f, -.0005088f, -.0011711f, -.0021369f, -.0034084f,
-    -.0048301f, -.0060670f, -.0066209f, -.0058887f, -.0032559f,
-    .0017899f,  .0095427f,  .0199836f,  .0327264f,  .0470175f,
-    .0617957f,  .0758057f,  .0877509f,  .0964619f,  .1010551f};
 static float main_curve(uint8_t raw)
 {
     const unsigned i = (unsigned)((float)raw * 2.55f);
@@ -42,7 +20,7 @@ static float main_curve(uint8_t raw)
 }
 static float bass_control(uint8_t raw)
 {
-    return (float)bass_curve[raw] / 10000.f;
+    return (float)gp100_taper_log_b[raw] / 10000.f;
 }
 static float glide(float c, float t)
 {
@@ -113,40 +91,7 @@ static coefficients_t tone(float b, float m, float t)
          m * .0002640034f - b * .8136514f - bm * .1860965f + .001159527f},
         3};
 }
-static float shape(float x)
-{
-    float magnitude = fabsf(x), power;
-    unsigned i;
-    if (magnitude >= 1)
-        return copysignf(1, x);
-    power = 1 - magnitude * 25.f / 1024.f;
-    for (i = 0; i < 10; i++)
-        power *= power;
-    return copysignf(1 - power, x);
-}
-static float nonlinear_stage(gp100_z38_od_amplifier_t *a, float x)
-{
-    float sample[5] = {x, a->interpolation_history[0],
-                       a->interpolation_history[1], a->interpolation_history[2],
-                       a->interpolation_history[3]},
-          phase[8], output = 0;
-    const float *h;
-    size_t i, j;
-    for (i = 0; i < 8; i++)
-    {
-        phase[i] = 0;
-        for (j = 0; j < 5; j++)
-            phase[i] += sample[j] * interpolation[i][j];
-        phase[i] = shape(phase[i] * 8);
-    }
-    for (i = 3; i > 0; i--)
-        a->interpolation_history[i] = a->interpolation_history[i - 1];
-    a->interpolation_history[0] = x;
-    h = gp100_fir40_push_eight(&a->reconstruction_history, phase);
-    for (i = 0; i < 20; i++)
-        output += (h[i] + h[39 - i]) * reconstruction[i];
-    return output;
-}
+static const gp100_clip_curve_t clip_curve = GP100_CLIP_CURVE(25.f, 1.f, 0.f);
 static bool valid(uint8_t g, uint8_t c, uint8_t p, uint8_t b, uint8_t m,
                   uint8_t t)
 {
@@ -226,7 +171,7 @@ bool gp100_z38_od_amplifier_process(gp100_z38_od_amplifier_t *a,
                 x = filter_unit(&a->input[i], table[i], x);
         }
         x = filter(&a->tone, tone(a->bass, a->middle, a->treble), x);
-        x = nonlinear_stage(a, x);
+        x = gp100_fine_clip_stage_process(&a->clip_stage, &clip_curve, x);
         x = filter(&a->cut,
                    (coefficients_t){{-.052431874f, -.052431874f, 0, 0},
                                     {a->cut_value + .09016772f,

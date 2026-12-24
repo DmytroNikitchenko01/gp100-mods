@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "clean_stage_internal.h"
 
 typedef struct gp100_foxy30n_filter
 {
@@ -21,8 +21,8 @@ typedef struct gp100_foxy30n_amplifier
     gp100_foxy30n_filter_t cut_filter;
     gp100_foxy30n_filter_t envelope_filter;
     gp100_foxy30n_filter_t output_shelf;
-    gp100_fir40_ring_t fir_history;
-    float previous_nonlinear_input;
+    gp100_clean_stage_t power_stage;
+    float sag;
     float volume, volume_target;
     float cut, cut_target;
     float master, master_target;

@@ -8,6 +8,9 @@
 #include <string.h>
 
 #define T_ECHO_CONTROL_GLIDE 0x1.db8cdap-13f
+/* Each pass over the tape loses highs (one pole at 3 kHz) and lows (one pole at 40 Hz). */
+#define T_ECHO_LOOP_HIGH 0.348f
+#define T_ECHO_LOOP_LOW 0.0057f
 
 static bool parameters_valid(uint8_t mix, float time, uint8_t feedback,
                              bool sync, uint16_t tempo_ms)
@@ -22,17 +25,21 @@ static bool parameters_valid(uint8_t mix, float time, uint8_t feedback,
 static float delay_sample(gp100_t_echo_t *echo, size_t channel,
                           float input)
 {
-
-    if (input > 1.7f) {
-        input = 1.7f;
-    } else if (input < -1.7f) {
-        input = -1.7f;
-    }
     gp100_delay_write(echo->delay_line[channel], GP100_T_ECHO_SAMPLES,
-                           &echo->write_index[channel], &echo->delay_full[channel], input);
+                           &echo->write_index[channel], &echo->delay_full[channel], gp100_tape_saturate(input));
     return gp100_delay_read_linear_valid(
         echo->delay_line[channel], GP100_T_ECHO_SAMPLES,
         echo->write_index[channel], echo->current_delay_samples, echo->delay_full[channel]);
+}
+
+/* What one pass over the tape leaves of an echo. */
+static float worn(gp100_t_echo_t *echo, size_t channel, float input)
+{
+    echo->loop_high[channel] +=
+        (input - echo->loop_high[channel]) * T_ECHO_LOOP_HIGH;
+    echo->loop_low[channel] +=
+        (echo->loop_high[channel] - echo->loop_low[channel]) * T_ECHO_LOOP_LOW;
+    return echo->loop_high[channel] - echo->loop_low[channel];
 }
 
 static float biquad(gp100_t_echo_biquad_t *state, float input,
@@ -121,13 +128,16 @@ bool gp100_t_echo_process(gp100_t_echo_t *echo,
                 T_ECHO_CONTROL_GLIDE;
     feedback_delta = (echo->target_feedback - echo->current_feedback) *
                      T_ECHO_CONTROL_GLIDE;
-    time_delta = (echo->target_delay_samples - echo->current_delay_samples) *
-                 T_ECHO_CONTROL_GLIDE;
+    time_delta = gp100_delay_glide(&echo->current_delay_samples,
+                                   echo->target_delay_samples,
+                                   T_ECHO_CONTROL_GLIDE, frames);
 
     if (frames != 0u && !enabled && !trail && echo->rings_active) {
         memset(echo->delay_full, 0, sizeof(echo->delay_full));
         memset(echo->write_index, 0, sizeof(echo->write_index));
         memset(echo->raw_delay, 0, sizeof(echo->raw_delay));
+        memset(echo->loop_high, 0, sizeof(echo->loop_high));
+        memset(echo->loop_low, 0, sizeof(echo->loop_low));
     }
     if (frames != 0u) {
         echo->rings_active = enabled || trail;
@@ -144,7 +154,8 @@ bool gp100_t_echo_process(gp100_t_echo_t *echo,
             continue;
         }
         for (channel = 0u; channel < 2u; ++channel) {
-            float write_value = echo->raw_delay[channel] *
+            float write_value = worn(echo, channel,
+                                     echo->raw_delay[channel]) *
                                 echo->current_feedback;
             float wet;
             if (enabled) {

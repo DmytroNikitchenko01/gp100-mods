@@ -18,12 +18,15 @@ static float clampf(float value, float lo, float hi)
     return value < lo ? lo : value > hi ? hi : value;
 }
 
+#define RUNAWAY_LEVEL 1e6f
+#define RUNAWAY_CHUNKS 50u
+
 static const gp100_fxb_block_info_t *info_for(unsigned type)
 {
     return type > GP100_FXB_NONE && type < GP100_FXB_TYPE_COUNT ? &GP100_FXB_BLOCK_INFO[type] : NULL;
 }
 
-bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *recipe)
+__attribute__((cold)) bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *recipe)
 {
     uint8_t kind[GP100_FXB_MAX_BUFFERS] = {GP100_FXB_KIND_AUDIO};
 
@@ -34,7 +37,7 @@ bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *recipe)
     for (size_t c = 0u; c < recipe->control_count; ++c) {
         const gp100_fxb_control_t *control = &recipe->control[c];
         if (!isfinite(control->min) || !isfinite(control->max) || !isfinite(control->def) ||
-            !(control->max > control->min) || control->def < control->min || control->def > control->max ||
+            !isfinite(control->max - control->min) || !(control->max > control->min) || control->def < control->min || control->def > control->max ||
             control->unit >= UNIT_COUNT) {
             return false;
         }
@@ -78,7 +81,7 @@ bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *recipe)
             knob->param >= GP100_FXB_BLOCK_PARAMS ||
             knob->param >= info_for(recipe->block[knob->block].type)->param_count ||
             (info_for(recipe->block[knob->block].type)->fixed_mask >> knob->param & 1u) ||
-            !isfinite(knob->min) || !isfinite(knob->max)) {
+            !isfinite(knob->min) || !isfinite(knob->max) || !isfinite(knob->max - knob->min)) {
             return false;
         }
         if (knob->curve == GP100_FXB_EXPONENTIAL) {
@@ -123,7 +126,7 @@ float gp100_fxb_points_at(const gp100_fxb_points_t *points, float x)
     return a + (b - a) * (t / (t + (1.0f - t) * (1.0f + k) / (1.0f - k)));
 }
 
-unsigned gp100_fxb_recipe_cost(const gp100_fxb_recipe_t *recipe)
+__attribute__((cold)) unsigned gp100_fxb_recipe_cost(const gp100_fxb_recipe_t *recipe)
 {
     unsigned tenths = 0u;
 
@@ -153,7 +156,7 @@ static unsigned sync_index(float value)
 }
 
 /* The largest value parameter `p` of block `b` can take: its own value or any knob map on it, within the block's range. */
-static float param_reach(const gp100_fxb_recipe_t *recipe, size_t b, size_t p)
+__attribute__((cold)) static float param_reach(const gp100_fxb_recipe_t *recipe, size_t b, size_t p)
 {
     const gp100_fxb_block_info_t *info = info_for(recipe->block[b].type);
     float reach = recipe->block[b].param[p];
@@ -166,19 +169,19 @@ static float param_reach(const gp100_fxb_recipe_t *recipe, size_t b, size_t p)
     return clampf(reach, info->param[p].min, info->param[p].max);
 }
 
-static uint32_t frames_for_ms(double ms)
+__attribute__((cold)) static uint32_t frames_for_ms(double ms)
 {
     return (uint32_t)ceil(ms * FXB_FRAMES_PER_MS);
 }
 
-static uint32_t ring_round_up(uint32_t need)
+__attribute__((cold)) static uint32_t ring_round_up(uint32_t need)
 {
     uint32_t frames = GP100_FXB_RING_MIN_FRAMES;
     while (frames < need && frames < GP100_FXB_RING_MAX_FRAMES * 2u) frames <<= 1;
     return frames;
 }
 
-size_t gp100_fxb_ring_frames(const gp100_fxb_recipe_t *recipe, size_t b)
+__attribute__((cold)) size_t gp100_fxb_ring_frames(const gp100_fxb_recipe_t *recipe, size_t b)
 {
     const gp100_fxb_block_t *block;
     const gp100_fxb_block_info_t *info;
@@ -228,7 +231,7 @@ size_t gp100_fxb_ring_frames(const gp100_fxb_recipe_t *recipe, size_t b)
     return ring_round_up(need);
 }
 
-size_t gp100_fxb_recipe_memory(const gp100_fxb_recipe_t *recipe)
+__attribute__((cold)) size_t gp100_fxb_recipe_memory(const gp100_fxb_recipe_t *recipe)
 {
     size_t bytes = 0u;
 
@@ -254,7 +257,7 @@ static uint8_t rd_u8(reader_t *r)
     return *r->p++;
 }
 
-static float rd_f32(reader_t *r)
+__attribute__((cold)) static float rd_f32(reader_t *r)
 {
     float value = 0.0f;
     if (r->left < 4u) { r->bad = true; return 0.0f; }
@@ -264,7 +267,7 @@ static float rd_f32(reader_t *r)
     return value;
 }
 
-static bool rd_text(reader_t *r, char *out, size_t max)
+__attribute__((cold)) static bool rd_text(reader_t *r, char *out, size_t max)
 {
     const size_t n = rd_u8(r);
     if (r->bad || n == 0u || n > max || n > r->left) { r->bad = true; return false; }
@@ -279,13 +282,13 @@ static bool rd_text(reader_t *r, char *out, size_t max)
     return true;
 }
 
-static uint32_t rd_u32_at(const uint8_t *p)
+__attribute__((cold)) static uint32_t rd_u32_at(const uint8_t *p)
 {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
 /* CRC-32 (zlib) of the blob with its own CRC field (bytes 12..15) read as zero. */
-static uint32_t crc32_zeroed_field(const uint8_t *blob, size_t length)
+__attribute__((cold)) static uint32_t crc32_zeroed_field(const uint8_t *blob, size_t length)
 {
     uint32_t crc = UINT32_MAX;
 
@@ -296,7 +299,7 @@ static uint32_t crc32_zeroed_field(const uint8_t *blob, size_t length)
     return ~crc;
 }
 
-static bool parse_meta(reader_t r, gp100_fxb_recipe_t *out)
+__attribute__((cold)) static bool parse_meta(reader_t r, gp100_fxb_recipe_t *out)
 {
     out->group = rd_u8(&r);
     rd_text(&r, out->name, GP100_FXB_NAME_MAX);
@@ -304,7 +307,7 @@ static bool parse_meta(reader_t r, gp100_fxb_recipe_t *out)
     return !r.bad && out->group < GROUP_COUNT;
 }
 
-static bool parse_controls(reader_t r, gp100_fxb_recipe_t *out)
+__attribute__((cold)) static bool parse_controls(reader_t r, gp100_fxb_recipe_t *out)
 {
     const unsigned count = rd_u8(&r);
     if (count > GP100_FXB_MAX_CONTROLS) return false;
@@ -321,7 +324,7 @@ static bool parse_controls(reader_t r, gp100_fxb_recipe_t *out)
 }
 
 /* Returns ERR_NEWER for an unknown block type / version, ERR_SECTION for a malformed payload, OK otherwise. */
-static gp100_fxb_status_t parse_blocks(reader_t r, gp100_fxb_recipe_t *out)
+__attribute__((cold)) static gp100_fxb_status_t parse_blocks(reader_t r, gp100_fxb_recipe_t *out)
 {
     const unsigned count = rd_u8(&r);
     if (r.bad || count == 0u || count > GP100_FXB_MAX_BLOCKS) return GP100_FXB_ERR_SECTION;
@@ -355,7 +358,7 @@ static gp100_fxb_status_t parse_blocks(reader_t r, gp100_fxb_recipe_t *out)
     return GP100_FXB_OK;
 }
 
-static bool parse_maps(reader_t r, gp100_fxb_recipe_t *out)
+__attribute__((cold)) static bool parse_maps(reader_t r, gp100_fxb_recipe_t *out)
 {
     const unsigned count = rd_u8(&r);
     if (count > GP100_FXB_MAX_MAPS) return false;
@@ -372,7 +375,7 @@ static bool parse_maps(reader_t r, gp100_fxb_recipe_t *out)
     return !r.bad;
 }
 
-static bool parse_curves(reader_t r, gp100_fxb_recipe_t *out)
+__attribute__((cold)) static bool parse_curves(reader_t r, gp100_fxb_recipe_t *out)
 {
     const unsigned count = rd_u8(&r);
     if (count > GP100_FXB_MAX_CURVES) return false;
@@ -392,7 +395,7 @@ static bool parse_curves(reader_t r, gp100_fxb_recipe_t *out)
     return !r.bad;
 }
 
-gp100_fxb_status_t gp100_fxb_parse(const uint8_t *blob, size_t length, gp100_fxb_recipe_t *recipe)
+__attribute__((cold)) gp100_fxb_status_t gp100_fxb_parse(const uint8_t *blob, size_t length, gp100_fxb_recipe_t *recipe)
 {
     const uint8_t *section[6] = {NULL};
     size_t section_length[6] = {0};
@@ -1500,7 +1503,7 @@ static void run_stutter(gp100_fxb_stutter_state_t *s, const float *param, const 
 
 /* ------------------------------------------------------------------ engine */
 
-static void reset_blocks(gp100_fx_builder_t *builder, uint8_t *memory)
+__attribute__((cold)) static void reset_blocks(gp100_fx_builder_t *builder, uint8_t *memory)
 {
     const gp100_fxb_recipe_t *recipe = &builder->recipe;
     float *ring;
@@ -1587,7 +1590,7 @@ static void reset_blocks(gp100_fx_builder_t *builder, uint8_t *memory)
     }
 }
 
-bool gp100_fx_builder_reset(gp100_fx_builder_t *builder, const gp100_fxb_recipe_t *recipe,
+__attribute__((cold)) bool gp100_fx_builder_reset(gp100_fx_builder_t *builder, const gp100_fxb_recipe_t *recipe,
                             const float *controls, void *memory, size_t memory_bytes)
 {
     if (builder == NULL) return false;
@@ -1615,9 +1618,15 @@ bool gp100_fx_builder_reset(gp100_fx_builder_t *builder, const gp100_fxb_recipe_
     for (size_t k = 0u; k < builder->recipe.curve_count; ++k) builder->table_of[builder->recipe.curve[k].block] = (uint8_t)k;
     apply_controls(builder, controls);
     resolve_sync(builder);
+    builder->memory = memory;
     reset_blocks(builder, memory);
     builder->configured = true;
     return true;
+}
+
+void gp100_fx_builder_restart(gp100_fx_builder_t *builder)
+{
+    if (builder != NULL && builder->configured) reset_blocks(builder, builder->memory);
 }
 
 gp100_fxb_status_t gp100_fx_builder_reset_blob(gp100_fx_builder_t *builder, const uint8_t *blob, size_t length,
@@ -1734,6 +1743,15 @@ static void run_chunk(gp100_fx_builder_t *builder, float *audio, size_t frames)
 #undef BUF
 }
 
+/* A NaN or an endless value would stay in the filters and delays of this effect and of every one behind it. */
+static bool ran_away(const float *audio, size_t frames)
+{
+    float energy = 0.0f;
+
+    for (size_t i = 0u; i < frames * 2u; ++i) energy += audio[i] * audio[i];
+    return !(energy < RUNAWAY_LEVEL * RUNAWAY_LEVEL);   /* true for NaN */
+}
+
 void gp100_fx_builder_set_tempo(gp100_fx_builder_t *builder, float bpm)
 {
     if (builder != NULL && isfinite(bpm)) builder->bpm = clampf(bpm, 20.0f, 400.0f);
@@ -1751,7 +1769,18 @@ bool gp100_fx_builder_process(gp100_fx_builder_t *builder, const float *controls
     for (size_t start = 0u; start < frame_count; start += GP100_FXB_CHUNK_FRAMES) {
         const size_t frames = frame_count - start < GP100_FXB_CHUNK_FRAMES ? frame_count - start
                                                                             : GP100_FXB_CHUNK_FRAMES;
-        run_chunk(builder, interleaved_stereo + start * 2u, frames);
+        float *audio = interleaved_stereo + start * 2u;
+
+        if (builder->muted == 0u) {
+            run_chunk(builder, audio, frames);
+            if (!ran_away(audio, frames)) continue;
+            /* the pause keeps a recipe that does it all the time from clearing its rings in every block */
+            builder->muted = RUNAWAY_CHUNKS;
+            reset_blocks(builder, builder->memory);
+        } else {
+            --builder->muted;
+        }
+        for (size_t i = 0u; i < frames * 2u; ++i) audio[i] = 0.0f;
     }
     return true;
 }

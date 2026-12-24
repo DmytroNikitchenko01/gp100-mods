@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "clean_stage_internal.h"
 
 typedef struct gp100_lstar_cl_filter
 {
@@ -20,12 +20,11 @@ typedef struct gp100_lstar_cl_amplifier
     gp100_lstar_cl_filter_t gain_filter;
     gp100_lstar_cl_filter_t master_filter;
     gp100_lstar_cl_filter_t envelope_filter;
-    gp100_fir40_ring_t fir_history;
-    float previous_nonlinear_input;
+    gp100_clean_stage_t power_stage;
     float gain, gain_target;
     float presence, presence_target;
     float master, master_target;
-    float bass;
+    float bass, bass_target;
     float middle, middle_target;
     float treble, treble_target;
     bool configured;

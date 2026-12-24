@@ -222,6 +222,26 @@ def unpack_blocks(record):
     return blocks
 
 
+FORK_GROUPS = (0x00000000, 0x01000000, 0x03000000, 0x04000000, 0x05000000, 0x07000000, 0x08000000,
+               0x0a000000, 0x0a100000, 0x0b000000, 0x0c000000, 0x0f000000, 0x4f470000)
+
+
+def unpack_fork_blocks(record):
+    """The same from a backup of 0.11 to 0.17 of DmytroNikitchenko's fork (storage/patch_chain.c, gp100_patch_import)."""
+    blocks, offset = [], PACKED_START
+    for _ in range(record[15]):
+        require(offset + 4 <= PACKED_END, "Invalid preset chain")
+        first, kind, group, low = record[offset:offset + 4]
+        count = kind >> 4
+        require(1 <= kind & 15 <= 9 and group < len(FORK_GROUPS) and offset + 4 + 2 * count <= PACKED_END, "Invalid preset chain")
+        values = [_f32((value - 10000) / 10) for value in struct.unpack_from(f"<{count}H", record, offset + 4)]
+        knobs = list(struct.unpack(f"<{count}I", struct.pack(f"<{count}f", *values))) + [0] * (15 - count)
+        blocks.append((first & 31, (kind & 15) - 1, first >> 6 << 1 | first >> 5 & 1, FORK_GROUPS[group] | low, knobs))
+        offset += 4 + 2 * count
+    require(not any(record[offset:PACKED_END]), "Invalid preset chain")
+    return blocks
+
+
 def decode_preset(record, slot):
     if record[0x308:0x30a] != b"OG" or word(record, PRESET_PAYLOAD) != crc32(record[:PRESET_PAYLOAD]):
         return None
@@ -239,7 +259,10 @@ def decode_preset(record, slot):
             blocks.append((block, family - 1, flags, word(record, offset + 4),
                            [word(record, offset + 8 + i * 4) for i in range(15)]))
     else:
-        blocks = unpack_blocks(record)
+        try:
+            blocks = unpack_blocks(record)
+        except ValueError:
+            blocks = unpack_fork_blocks(record)
         order = [block[0] for block in blocks]
         require(len(set(order)) == len(order), "Invalid preset chain order")
     chain = []

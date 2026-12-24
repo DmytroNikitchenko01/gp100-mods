@@ -14,12 +14,17 @@ typedef struct gp100_saturate_filter {
     float y2;
 } gp100_saturate_filter_t;
 
+/* What the wet path is behind the dry one: the decimator's 40 taps (19.5 of 4 per sample) and its two filters. */
+#define GP100_SATURATE_DRY_DELAY 6u
+
 typedef struct gp100_saturate {
     gp100_saturate_filter_t input_filter;
     gp100_saturate_filter_t reconstruction_filter;
     gp100_saturate_filter_t high_cut_filter;
     gp100_fir40_ring_t shaped_history;
     float previous_oversample_input;
+    float dry[GP100_SATURATE_DRY_DELAY]; /* the last inputs, a ring */
+    unsigned dry_position;               /* its oldest */
     float gain;
     float mix;
     float output_level;

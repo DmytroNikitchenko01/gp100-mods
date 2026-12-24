@@ -98,8 +98,9 @@ static gp100_tuner_pitch_t *volatile s_tunerPitch;    /* the open tuner's; NULL:
 static bool s_effectLayoutDirty;
 static uint32_t s_fxSlotsSeen;   /* user effect slots changed: state sizes may differ, so rebind everything */
 static bool s_gateActive;
+static volatile uint32_t s_computerInputBlocks;      /* for so many blocks the computer plays instead of the guitar */
 /* Gates switched off that still fade out (bit = slot): their detector is fed until the fade has ended. */
-static uint8_t s_gateLeaving;
+static uint32_t s_gateLeaving;
 static uint16_t s_effectTempoBpm;
 
 static bool GP100_AudioBindingReadAsset(void *context, uint32_t flashOffset,
@@ -150,9 +151,9 @@ static void GP100_AudioBindingPublishPatch(
     s_effects = patch->effects;
     s_effectTempoBpm = patch->tempoBpm;
     s_gateActive = false;
-    s_gateLeaving = (uint8_t)gp100_effect_transition_leaving(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
-                                                             s_effects.slots, GP100_PATCH_MAX_BLOCKS,
-                                                             1u << GP100_EFFECT_NOISE_REDUCTION);
+    s_gateLeaving = gp100_effect_transition_leaving(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
+                                                    s_effects.slots, GP100_PATCH_MAX_BLOCKS,
+                                                    1u << GP100_EFFECT_NOISE_REDUCTION);
     for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
     {
         const gp100_effect_slot_state_t *slot = &s_effects.slots[i];
@@ -664,6 +665,12 @@ void GP100_AudioBindingSetTuner(gp100_tuner_pitch_t *pitch)
     s_tunerPitch = pitch;
 }
 
+void GP100_AudioBindingSetComputerInput(bool on)
+{
+    s_computerInputBlocks = on
+        ? GP100_COMPUTER_INPUT_SECONDS * GP100_AUDIO_SAMPLE_RATE_HZ / GP100_AUDIO_BLOCK_FRAMES : 0u;
+}
+
 static bool GP100_AudioBindingDesiredMode(
     const gp100_firmware_runtime_t *runtime,
     gp100_audio_mode_t *mode)
@@ -736,7 +743,7 @@ static void GP100_AudioBindingProcess(
         s_interleaved[2u * frame] = guitar;
         s_interleaved[2u * frame + 1u] = guitar;
     }
-    if (!gp100_audio_boundaries_process_pre(
+    if (!gp100_audio_boundaries_process_pre_dual_mono(
             &s_audioBoundaries, s_interleaved, GP100_AUDIO_BLOCK_FRAMES))
     {
         memset(output, 0, sizeof(int32_t) * GP100_AUDIO_BLOCK_SAMPLES);
@@ -778,6 +785,19 @@ static void GP100_AudioBindingProcess(
     else
     {
         ++s_status.usb_playback_blocks;
+    }
+    const uint32_t computerInput = s_computerInputBlocks;
+    if (computerInput != 0u)
+    {
+        s_computerInputBlocks = computerInput - 1u;
+        for (frame = 0u; frame < GP100_AUDIO_BLOCK_FRAMES; ++frame)
+        {
+            const float played = (float)s_usbPlaybackPcm[2u * frame] / GP100_PCM24_SCALE;
+            s_interleaved[2u * frame] = played;
+            s_interleaved[2u * frame + 1u] = played;
+            s_usbPlaybackPcm[2u * frame] = 0;
+            s_usbPlaybackPcm[2u * frame + 1u] = 0;
+        }
     }
     if (preLooper)
     {
@@ -1084,9 +1104,9 @@ static bool GP100_AudioBindingSyncRuntime(
         /* A block switched off goes on running while it fades out. If a block the CPU limit had switched off
          * comes back meanwhile, the two together can exceed the limit: then the leaving blocks stop at once,
          * as a shed block does. Interrupts are off, so no fade moves while this is read. */
-        mask |= (uint8_t)gp100_effect_transition_over_budget(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
-                                                             patch.effects.slots, GP100_PATCH_MAX_BLOCKS,
-                                                             gp100_patch_cpu_budget(), gp100_patch_slot_cpu_cost);
+        mask |= gp100_effect_transition_over_budget(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
+                                                    patch.effects.slots, GP100_PATCH_MAX_BLOCKS,
+                                                    gp100_patch_cpu_budget(), gp100_patch_slot_cpu_cost);
         GP100_AudioBindingPublishPatch(&patch, presetRecalled);
         /* A block switched off for the CPU limit stops at once: a fade would go on costing what it costs on. */
         gp100_effect_transition_cut_slots(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,

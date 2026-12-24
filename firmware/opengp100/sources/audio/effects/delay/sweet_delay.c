@@ -58,6 +58,33 @@ static float feedback_gain(uint8_t feedback)
     return gains[feedback];
 }
 
+/* The table ends at 0.51, where an echo still lost 3 dB per repeat; the pedal's Repeat goes on to the edge of
+ * oscillation. From FdBk 50 on the curve bends up to a loop gain of 0.97 at 99. The loop's filters and the slope of the
+ * shaper peak near 1.65 kHz, less the longer the delay: at (delay - 882) / 175518 = 0, 1/8 ... 1/2 and 1, computed from
+ * their coefficients. */
+static float loop_feedback(uint8_t feedback, float delay_samples)
+{
+    static const float loop_peak[6] = {
+        1.4037f, 1.3021f, 1.2110f, 1.1310f, 1.0610f, 1.0f
+    };
+    const float position = (delay_samples - 882.0f) * (8.0f / 175518.0f);
+    const float gain = feedback_gain(feedback);
+    float peak = loop_peak[5];
+    float bend;
+
+    if (feedback <= 50u) {
+        return gain;
+    }
+    if (position < 4.0f) {
+        const size_t index = position > 0.0f ? (size_t)position : 0u;
+
+        peak = loop_peak[index] + (loop_peak[index + 1u] - loop_peak[index]) *
+                                  (position - (float)index);
+    }
+    bend = ((float)feedback - 50.0f) * (1.0f / 49.0f);
+    return gain + bend * bend * gain * (0.97f / (peak * 0.50952f) - 1.0f);
+}
+
 static float biquad(gp100_sweet_delay_biquad_t *state,
                     float input,
                     float b0,
@@ -210,17 +237,24 @@ static float process_wet(gp100_sweet_delay_t *delay, float input)
                         -0x1.77f31cp+0f, 0x1.96c48cp-1f));
 }
 
-static float process_sample(gp100_sweet_delay_t *delay,
-                            float input,
-                            bool enabled)
+/* The echoes are mono, as in the pedal; the dry signal stays stereo. */
+static void process_frame(gp100_sweet_delay_t *delay,
+                          float *frame,
+                          bool enabled)
 {
-    float conditioned = biquad(&delay->input_filter, input,
-                               -0x1.c7022ap+1f, -0x1.9dce0cp-3f,
-                               0x1.ad254ap+1f, -0x1.3381fap-2f,
-                               -0x1.2eaff8p-2f);
+    float conditioned[2];
     float write_value;
-    float mix;
+    float wet = 1.0f;
+    float dry = 1.0f;
+    size_t channel;
 
+    for (channel = 0u; channel < 2u; ++channel) {
+        conditioned[channel] = biquad(&delay->input_filter[channel],
+                                      frame[channel],
+                                      -0x1.c7022ap+1f, -0x1.9dce0cp-3f,
+                                      0x1.ad254ap+1f, -0x1.3381fap-2f,
+                                      -0x1.2eaff8p-2f);
+    }
     delay->feedback_previous_output =
         delay->last_wet * 0x1.f68124p-1f +
         delay->feedback_previous_input * -0x1.f68124p-1f -
@@ -228,21 +262,23 @@ static float process_sample(gp100_sweet_delay_t *delay,
     delay->feedback_previous_input = delay->last_wet;
     write_value = delay->feedback_previous_output * delay->current_feedback;
     if (enabled) {
-        write_value += conditioned;
+        write_value += (conditioned[0] + conditioned[1]) * 0.5f;
     }
     delay->last_wet = process_wet(delay, write_value);
     delay->ring_active = true;
     if (delay->current_mix < 0.5f) {
-        mix = conditioned + delay->last_wet * delay->current_mix * 2.0f;
-    } else if (!enabled) {
-        mix = conditioned + delay->last_wet;
-    } else {
-        mix = delay->last_wet + conditioned * 2.0f * (1.0f - delay->current_mix);
+        wet = delay->current_mix * 2.0f;
+    } else if (enabled) {
+        dry = 2.0f * (1.0f - delay->current_mix);
     }
-    return biquad(&delay->output_filter, mix,
-                  -0x1.784574p-3f, -0x1.ae2bfep-5f,
-                  0x1.0cba74p-3f, -0x1.3fab9ep-4f,
-                  -0x1.a2450cp-1f);
+    for (channel = 0u; channel < 2u; ++channel) {
+        frame[channel] = biquad(&delay->output_filter[channel],
+                                conditioned[channel] * dry +
+                                    delay->last_wet * wet,
+                                -0x1.784574p-3f, -0x1.ae2bfep-5f,
+                                0x1.0cba74p-3f, -0x1.3fab9ep-4f,
+                                -0x1.a2450cp-1f);
+    }
 }
 
 bool gp100_sweet_delay_reset(gp100_sweet_delay_t *delay,
@@ -291,26 +327,29 @@ bool gp100_sweet_delay_process(gp100_sweet_delay_t *delay,
         return false;
     }
     delay->target_mix = (float)mix * 0.01f;
-    delay->target_feedback = feedback_gain(feedback);
     delay->target_delay_samples =
         gp100_effect_delay_samples((uint32_t)time, tempo_sync, tempo_period_ms);
     /* In Sync too the time glides to a new tempo or division, like a Time
      * change in free mode; only the first block starts at the target. */
     if (delay->current_delay_samples == 0.0f) {
         delay->current_delay_samples = delay->target_delay_samples;
+        /* reset does not know the time yet (Sync needs the tempo) */
+        delay->current_feedback =
+            loop_feedback(feedback, delay->target_delay_samples);
     }
+    delay->target_feedback =
+        loop_feedback(feedback, delay->current_delay_samples);
     delay->tempo_sync = tempo_sync;
     delay->trail = trail;
     mix_delta = (delay->target_mix - delay->current_mix) *
                 SWEET_DELAY_CONTROL_GLIDE;
     feedback_delta = (delay->target_feedback - delay->current_feedback) *
                      SWEET_DELAY_CONTROL_GLIDE;
-    time_delta = (delay->target_delay_samples - delay->current_delay_samples) *
-                 SWEET_DELAY_CONTROL_GLIDE;
+    time_delta = gp100_delay_glide(&delay->current_delay_samples,
+                                   delay->target_delay_samples,
+                                   SWEET_DELAY_CONTROL_GLIDE, frame_count);
 
     for (frame = 0u; frame < frame_count; ++frame) {
-        float output;
-
         delay->current_mix += mix_delta;
         delay->current_feedback += feedback_delta;
         delay->current_delay_samples += time_delta;
@@ -323,9 +362,7 @@ bool gp100_sweet_delay_process(gp100_sweet_delay_t *delay,
             }
             continue;
         }
-        output = process_sample(delay, interleaved_stereo[frame * 2u], enabled);
-        interleaved_stereo[frame * 2u] = output;
-        interleaved_stereo[frame * 2u + 1u] = output;
+        process_frame(delay, &interleaved_stereo[frame * 2u], enabled);
     }
     return true;
 }

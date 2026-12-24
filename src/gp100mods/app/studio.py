@@ -66,6 +66,7 @@ class Studio(QObject):
         self.history = self._read_history()
         self.recorder, self.taps, self.owners, self.error = None, [], set(), ""
         self.wholes, self.deaf, self._pitch = [], set(), False
+        self._new_tracker()
         self._failed.connect(self._recorder_failed)
         self.channel, self.dry, self.ear = None, None, None            # dry: the side a DryGuitar has borrowed (0 or 1)
         self.shared = False                                          # True = the recorder gets its sound from `computer`
@@ -82,6 +83,7 @@ class Studio(QObject):
     def set_instruments(self, instruments, index: int):
         self.instruments, self.index = list(instruments), index
         write_json(self.directory / "instruments.json", {"current": index, "instruments": [i.to_json() for i in self.instruments]})
+        self._new_tracker()
         self.instrumentChanged.emit()
 
     def choose(self, index: int):
@@ -101,23 +103,28 @@ class Studio(QObject):
             self.wholes.append((owner, whole))
         if not pitch:
             self.deaf.add(owner)
-        self._pitch = bool(self.owners - self.deaf)
+        before, self._pitch = self._pitch, bool(self.owners - self.deaf)
+        if self._pitch and not before:
+            self._new_tracker()                                      # the old one stopped in the middle of another sound
         if tap:
             self.taps.append((owner, tap))
         if self.recorder is None:
-            self.error, tracker = "", Tracker(lowest=max(30.0, 440 * 2 ** ((self.instrument.strings[0] - 69 - 2) / 12)))
-            taps = self.taps
+            self.error, taps = "", self.taps
 
             def heard(block, end):
                 for _, t in list(taps):
                     t(block, end)
                 if self._pitch:
-                    for h in tracker.feed(block, end):
+                    for h in self._tracker.feed(block, end):
                         self.heard.emit(h)
 
             self._feed = heard
             self._record()
             self.listeningChanged.emit()
+
+    def _new_tracker(self):
+        """For the lowest string of the instrument: somebody may listen for hours while the player takes another guitar."""
+        self._tracker = Tracker(lowest=max(30.0, 440 * 2 ** ((self.instrument.strings[0] - 69 - 2) / 12)))
 
     def _record(self):
         channel = self.channel = audio.Channel(self._side())

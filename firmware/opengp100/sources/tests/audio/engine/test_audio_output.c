@@ -34,7 +34,7 @@ static int test_ramp_and_scale(void)
         !gp100_audio_output_level_set_target(&level, 50u) ||
         !gp100_audio_output_level_apply(&level, samples, 2u) ||
         level.current_percent != 1.0f ||
-        fabsf(samples[0] - 0.01f) > 0.000001f ||
+        fabsf(samples[0] - 0.005f) > 0.000001f ||   /* half way there: the gain ramps across the block */
         fabsf(samples[3] + 0.005f) > 0.000001f) {
         return 1;
     }
@@ -103,7 +103,7 @@ static int test_volume_pedal_gain(void)
     if (pedal.current_gain != 0u || pedal.target_percent != 100u ||
         !gp100_audio_volume_pedal_apply(&pedal, samples, 2u) ||
         pedal.current_gain != 1u ||
-        fabsf(samples[0] - 1.0f / 255.0f) > 0.000001f ||
+        fabsf(samples[0] - 0.5f / 255.0f) > 0.000001f ||
         fabsf(samples[3] + 0.5f / 255.0f) > 0.000001f) {
         return 1;
     }
@@ -152,7 +152,7 @@ static bool test_volume_pedal_pcm(void)
     float samples[6] = {8421504 * unit, -8421504 * unit,
                         8421505 * unit, -8421505 * unit,
                         3.0f, -3.0f};
-    gp100_audio_volume_pedal_t half = {128u, 50u};
+    gp100_audio_volume_pedal_t half = {127u, 50u};   /* at its target */
     float quiet[4] = {2.0f, -2.0f, 0.5f, -0.5f};
 
     return gp100_audio_volume_pedal_apply_pcm(&pedal, samples, 3u) &&
@@ -215,6 +215,31 @@ static bool test_balance(void)
     return balance.left == 1.0f && balance.right == 1.0f;
 }
 
+/* A moving pedal: no step between two frames, across blocks too, above a 64th of the block's change. */
+static bool test_volume_pedal_ramp(void)
+{
+    gp100_audio_volume_pedal_t pedal = {10u, 100u};
+    float previous = 0.5f * 10.0f / 255.0f;
+
+    for (unsigned block = 0u; block < 20u; ++block) {
+        float samples[128];
+        for (size_t i = 0u; i < 128u; ++i) {
+            samples[i] = 0.5f;
+        }
+        if (!gp100_audio_volume_pedal_apply_pcm(&pedal, samples, 64u)) {
+            return false;
+        }
+        for (size_t frame = 0u; frame < 64u; ++frame) {
+            const float step = samples[2u * frame] - previous;
+            if (step < 0.0f || step > 1.01f * 0.5f / 255.0f / 64.0f || samples[2u * frame] != samples[2u * frame + 1u]) {
+                return false;
+            }
+            previous = samples[2u * frame];
+        }
+    }
+    return pedal.current_gain == 30u && fabsf(previous - 0.5f * 30.0f / 255.0f) < 1e-6f;
+}
+
 int main(void)
 {
     if (!test_balance()) {
@@ -248,6 +273,10 @@ int main(void)
     if (!test_master_gain()) {
         fprintf(stderr, "master gain did not follow the factory Q8 ramp\n");
         return 50;
+    }
+    if (!test_volume_pedal_ramp()) {
+        fprintf(stderr, "volume pedal ramp test failed\n");
+        return 1;
     }
     if (!test_volume_pedal_pcm()) {
         fprintf(stderr, "expression PCM gain wrapped or changed in-range samples\n");

@@ -16,12 +16,10 @@ typedef struct gp100_bias_trem {
     float current_rate_step;
     float target_level;
     float current_level;
-    float square_history[50];
-    float square_sum;
-    float target_inverse_limit;   /* 1 / the LFO clip level that Bias sets */
-    float current_inverse_limit;  /* glides to the target like Depth */
+    float edge;                   /* the square wave, -1..1, as a ramp */
+    float target_edge_step;       /* its step per sample, which Bias sets */
+    float current_edge_step;      /* glides to the target like Depth */
     uint32_t lfo_phase;  /* 2^32 = one LFO cycle */
-    size_t square_index;
     uint8_t rate_selector;
     bool tempo_sync;
     bool configured;

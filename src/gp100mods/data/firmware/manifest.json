@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.6.0",
+      "id": "opengp100-0.6.1",
       "label": "OpenGP100",
-      "version": "0.6.0",
-      "file": "opengp100-0.6.0.sec0",
-      "sha256": "1a5884430c653361222b981136994fd7189ba053b9498d8292bd8ad7b50b7472",
-      "notes": "198 presets. Effects named after real gear, or classic names. Less CPU and aliasing, no clicks when switching effects. Separate headphone settings, new tuner, screen themes. Less USB audio delay.",
+      "version": "0.6.1",
+      "file": "opengp100-0.6.1.sec0",
+      "sha256": "94c9f8d434ebc468779b8bf5539341dbc2311bb28f1e5f700e5786ac474ce2c2",
+      "notes": "Every effect gone through: cleaner amps and drives, new gates and compressors, denser reverbs. Presets can be some dB louder or quieter. Room for many more effects.",
       "features": [],
       "fills": [
         {

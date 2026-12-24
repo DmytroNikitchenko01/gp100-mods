@@ -7,7 +7,7 @@ int main(void)
 {
     gp100_phaser_t phaser;
     float audio[2] = {0.25f, -0.5f};
-    float impulse[128] = {0.25f, -0.75f};
+    float impulse[128] = {0.25f, 0.25f};
     size_t frame;
     int stereo_observed = 0;
 
@@ -23,7 +23,7 @@ int main(void)
 
     for (frame = 0u; frame < 8192u; ++frame) {
         audio[0] = sinf((float)frame * 0.021f) * 0.2f;
-        audio[1] = -0.75f;
+        audio[1] = audio[0];
         if (!gp100_phaser_process(&phaser, 3.0f, false, 500u,
                                        audio, 1u, true) ||
             !isfinite(audio[0]) || !isfinite(audio[1])) {

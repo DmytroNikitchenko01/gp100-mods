@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "audio/dsp/decimation_internal.h"
+#include "audio/effects/amp/precise_tone.h"
 
 typedef struct gp100_mini_bass_filter
 {
@@ -12,7 +13,8 @@ typedef struct gp100_mini_bass_filter
 } gp100_mini_bass_filter_t;
 typedef struct gp100_mini_bass_amplifier
 {
-    gp100_mini_bass_filter_t input, tone, volume_filter;
+    gp100_mini_bass_filter_t input, volume_filter;
+    gp100_precise_tone_state_t tone;
     gp100_fir40_ring_t nonlinear_history;
     float previous, volume, volume_target, bass, bass_target, treble,
         treble_target;

@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio/dsp/antialias_internal.h"
 #include "audio/dsp/decimation_internal.h"
 
 typedef struct gp100_tube_biquad_state {
@@ -22,7 +23,7 @@ typedef struct gp100_tube_clipper {
     gp100_tube_biquad_state_t post_filter;
     gp100_tube_third_order_state_t tone_stack;
     gp100_fir40_ring_t oversample_history;
-    float previous_clip_input;
+    gp100_upsample_four_t upsampler;
     float gain;
     float gain_target;
     float volume;

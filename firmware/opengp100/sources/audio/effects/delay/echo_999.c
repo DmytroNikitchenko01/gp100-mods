@@ -10,6 +10,8 @@
 #include "echo_999_tables.inc"
 
 #define ECHO_999_GLIDE 0x1.db8cdap-13f
+/* The input and output filters together amplify by 2.5 dB. */
+#define ECHO_999_LEVEL 0.75f
 
 /* The FdBk table goes up to 1.088 and the filters in the loop peak +3.8 dB
  * (1.8 kHz) at short times, so the loop gain reached 1 from FdBk 76 at
@@ -199,8 +201,9 @@ bool gp100_echo_999_process(gp100_echo_999_t *echo,
     mix_delta = (echo->target_mix - echo->current_mix) * ECHO_999_GLIDE;
     feedback_delta = (echo->target_feedback - echo->current_feedback) *
                      ECHO_999_GLIDE;
-    time_delta = (echo->target_delay_samples - echo->current_delay_samples) *
-                 ECHO_999_GLIDE;
+    time_delta = gp100_delay_glide(&echo->current_delay_samples,
+                                   echo->target_delay_samples,
+                                   ECHO_999_GLIDE, frames);
 
     if (frames != 0u && !enabled && !trail && echo->rings_active) {
         echo->delay_full = false;
@@ -212,11 +215,10 @@ bool gp100_echo_999_process(gp100_echo_999_t *echo,
     }
 
     for (frame = 0u; frame < frames; ++frame) {
-        float left = audio[frame * 2u];
-        float right = audio[frame * 2u + 1u];
-        float dry;
-        float combined;
-        float output;
+        float dry[2];
+        float wet_gain = 1.0f;
+        float dry_gain = 1.0f;
+        size_t channel;
 
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
@@ -224,29 +226,32 @@ bool gp100_echo_999_process(gp100_echo_999_t *echo,
         if (!enabled && !trail) {
             continue;
         }
-        dry = biquad(&echo->input_filter, left * 0.5f,
-                     -0x1.dc9a86p+1f, -0x1.a8819p-3f,
-                     0x1.c2126ep+1f, -0x1.2bf068p-2f,
-                     -0x1.2b8e08p-2f);
-        echo->last_delay = delay_path(
-            echo, (enabled ? dry : 0.0f) +
-                  echo->last_delay * echo->current_feedback);
-        dry *= 2.0f;
-        if (echo->current_mix < 0.5f) {
-            combined = dry + echo->last_delay * echo->current_mix * 2.0f;
-        } else if (!enabled && trail) {
-            combined = dry + echo->last_delay;
-        } else {
-            combined = echo->last_delay + dry * 2.0f *
-                       (1.0f - echo->current_mix);
+        /* The echoes are mono, as in the pedal; the dry signal stays stereo. */
+        for (channel = 0u; channel < 2u; ++channel) {
+            dry[channel] = biquad(&echo->input_filter[channel],
+                                  audio[frame * 2u + channel] * 0.5f,
+                                  -0x1.dc9a86p+1f, -0x1.a8819p-3f,
+                                  0x1.c2126ep+1f, -0x1.2bf068p-2f,
+                                  -0x1.2b8e08p-2f);
         }
-        output = biquad(&echo->output_filter, combined,
-                        -0x1.e09f22p-3f, -0x1.19d704p-4f,
-                        0x1.53b3ap-3f, -0x1.2ab48cp-4f,
-                        -0x1.a5d11ep-1f);
-        audio[frame * 2u] = output;
-        audio[frame * 2u + 1u] = output;
-        (void)right;
+        echo->last_delay = delay_path(
+            echo, (enabled ? (dry[0] + dry[1]) * 0.5f : 0.0f) +
+                  echo->last_delay * echo->current_feedback);
+        if (echo->current_mix < 0.5f) {
+            wet_gain = echo->current_mix * 2.0f;
+        } else if (enabled) {
+            dry_gain = 2.0f * (1.0f - echo->current_mix);
+        }
+        for (channel = 0u; channel < 2u; ++channel) {
+            const float combined = dry[channel] * 2.0f * dry_gain +
+                                   echo->last_delay * wet_gain;
+
+            audio[frame * 2u + channel] = ECHO_999_LEVEL *
+                biquad(&echo->output_filter[channel], combined,
+                       -0x1.e09f22p-3f, -0x1.19d704p-4f,
+                       0x1.53b3ap-3f, -0x1.2ab48cp-4f,
+                       -0x1.a5d11ep-1f);
+        }
     }
     return true;
 }

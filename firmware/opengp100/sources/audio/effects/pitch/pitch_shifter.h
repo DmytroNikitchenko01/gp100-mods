@@ -75,6 +75,14 @@ bool gp100_pitch_shifter_process(gp100_pitch_shifter_t *shifter,
                                       size_t frame_count,
                                       bool enabled);
 
+/* The two voices without the mix (the octaver): the left channel of `interleaved_stereo`, shifted by the shifter's H-Pitch
+ * and L-Pitch (set at reset), with the shifter's wet gain and output filter. `interleaved_stereo` is left untouched. */
+void gp100_pitch_shifter_voices(gp100_pitch_shifter_t *shifter,
+                                const float *interleaved_stereo,
+                                float *high,
+                                float *low,
+                                size_t frame_count);
+
 /* One voice of the shifter at a pitch ratio that may change every block (P-Bend): the history, the search and the `high`
  * voice of a shifter, and the ratio the voice reached at the end of the last block. Within a block the voice's speed
  * moves linearly from that ratio to the new one, so a bend has no steps. Ratios 0.5..2: the jumps search a span of

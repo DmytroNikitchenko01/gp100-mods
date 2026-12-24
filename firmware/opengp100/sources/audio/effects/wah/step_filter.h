@@ -13,7 +13,16 @@ typedef struct gp100_step_filter {
     float target_cycle_increment;
     float current_cycle_increment;
     float selected_step;
-    float cutoff_hz;
+    float cutoff_hz;                /* of the selected step */
+    float position;                 /* gliding to selected_step, with the band pass's sine and cosine */
+    float sine;
+    float cosine;
+    float target_sine;
+    float target_cosine;
+    float position_step;            /* per frame */
+    float sine_step;
+    float cosine_step;
+    uint32_t glide_left;
     gp100_biquad_channel_state_t input_high_pass;
     gp100_biquad_channel_state_t band_pass;
     bool tempo_sync;

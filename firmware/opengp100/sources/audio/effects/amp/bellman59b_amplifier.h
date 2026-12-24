@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "clean_stage_internal.h"
 
 typedef struct gp100_bellman59b_filter
 {
@@ -20,14 +20,15 @@ typedef struct gp100_bellman59b_amplifier
     gp100_bellman59b_filter_t tone_filter;
     gp100_bellman59b_filter_t envelope_filter;
     gp100_bellman59b_filter_t presence_filter;
-    gp100_fir40_ring_t fir_history;
-    float previous_nonlinear_input;
+    gp100_clean_stage_t power_stage;
     float volume;
     float volume_target;
     float presence;
+    float presence_scale;
     float output;
     float output_target;
     float bass;
+    float bass_target;
     float middle;
     float middle_target;
     float treble;

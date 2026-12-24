@@ -16,7 +16,11 @@ typedef struct gp100_touch_wah {
     float range;
     float resonance;
     float mix;
+    float target_range;         /* Range, Q and Mix glide to these */
+    float target_resonance;
+    float target_mix;
     float envelope;
+    float smooth_envelope[2];   /* the envelope without the ripple of the string's wave */
     float envelope_position;
     float cutoff_hz;
     gp100_biquad_coefficients_t filter_coefficients;

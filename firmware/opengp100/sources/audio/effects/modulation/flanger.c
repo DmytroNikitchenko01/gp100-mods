@@ -35,6 +35,15 @@ static float rate_step(float rate,
     return rate / FLANGER_SAMPLE_RATE;
 }
 
+/* FdBk 75 to 99 plays as 0.75 to 0.93. At 0.99 the peaks of the comb were 100 times the input: 8 dB louder on a
+ * guitar and ringing for a second. */
+static float feedback_gain(uint8_t value)
+{
+    const float gain = (float)value * 0.01f;
+
+    return gain <= 0.75f ? gain : 0.75f + (gain - 0.75f) * 0.75f;
+}
+
 static float delay_sample(gp100_flanger_t *flanger,
                           size_t channel,
                           float input,
@@ -60,7 +69,7 @@ static float delay_sample(gp100_flanger_t *flanger,
 }
 
 static void process_sample(gp100_flanger_t *flanger,
-                           float input,
+                           const float input[2],
                            float *left,
                            float *right)
 {
@@ -73,14 +82,14 @@ static void process_sample(gp100_flanger_t *flanger,
     flanger->lfo_phase += gp100_lfo_increment(flanger->current_rate_step);
     flanger->last_tap[0] = delay_sample(
         flanger, 0u,
-        input + flanger->last_tap[0] * flanger->current_bias,
+        input[0] + flanger->last_tap[0] * flanger->current_bias,
         delay_left);
     flanger->last_tap[1] = delay_sample(
         flanger, 1u,
-        input + flanger->last_tap[1] * flanger->current_bias,
+        input[1] + flanger->last_tap[1] * flanger->current_bias,
         delay_right);
-    *left = input * 0.8f + flanger->last_tap[0] * 0.5f;
-    *right = input * 0.8f + flanger->last_tap[1] * 0.5f;
+    *left = input[0] * 0.8f + flanger->last_tap[0] * 0.5f;
+    *right = input[1] * 0.8f + flanger->last_tap[1] * 0.5f;
 }
 
 bool gp100_flanger_reset(gp100_flanger_t *flanger,
@@ -99,7 +108,7 @@ bool gp100_flanger_reset(gp100_flanger_t *flanger,
     flanger->current_depth = flanger->target_depth;
     flanger->target_feedback = (float)feedback * 0.01f;
     flanger->current_feedback = flanger->target_feedback;
-    flanger->target_bias = (float)bias * 0.01f;
+    flanger->target_bias = feedback_gain(bias);
     flanger->current_bias = flanger->target_bias;
     flanger->rate_selector = (uint8_t)rate;
     flanger->tempo_sync = tempo_sync;
@@ -134,7 +143,7 @@ bool gp100_flanger_process(gp100_flanger_t *flanger,
     flanger->target_depth = (float)depth * 0.01f;
     flanger->target_rate_step = rate_step(rate, tempo_sync, tempo_period_ms);
     flanger->target_feedback = (float)feedback * 0.01f;
-    flanger->target_bias = (float)bias * 0.01f;
+    flanger->target_bias = feedback_gain(bias);
     flanger->rate_selector = (uint8_t)rate;
     flanger->tempo_sync = tempo_sync;
     if (flanger->current_rate_step == 0.0f) {
@@ -169,7 +178,7 @@ bool gp100_flanger_process(gp100_flanger_t *flanger,
         flanger->current_rate_step += rate_delta;
         flanger->current_feedback += feedback_delta;
         flanger->current_bias += bias_delta;
-        process_sample(flanger, interleaved_stereo[frame * 2u],
+        process_sample(flanger, &interleaved_stereo[frame * 2u],
                        &left, &right);
         interleaved_stereo[frame * 2u] = left;
         interleaved_stereo[frame * 2u + 1u] = right;

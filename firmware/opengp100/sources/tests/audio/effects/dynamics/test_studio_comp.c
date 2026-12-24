@@ -72,10 +72,35 @@ static void test_timing(void)
     }
     const float attenuation = 9.0f * (1.0f - expf(-132.0f / 132.3f));
     check_db(output, -8.0f - attenuation);
-    for (unsigned i = 0; i < 4410u; ++i) {
+    /* The peak is held for 11 pieces of 64 frames and the rest of its own (16 to 17.4 ms). The attack goes on in that time,
+     * to the whole 9 dB; then the release begins. */
+    for (unsigned i = 0; i < 4410u + 12u * 64u; ++i) {
         output = apply_level(&comp, controls, -30.0f);
+        if (i == 700u) {
+            assert(output < amplitude(-30.0f - 8.9f));
+        }
     }
-    check_db(output, -30.0f - attenuation * expf(-1.0f));
+    assert(output > amplitude(-30.0f - 9.0f * expf(-1.0f)) * 0.999f);
+    assert(output < amplitude(-30.0f - 9.0f * expf(-1.02f)));
+}
+
+/* A steady low E: the gain does not shake with the wave. */
+static void test_a_low_note_is_clean(void)
+{
+    const float controls[] = {0.0f, GP100_STUDIO_COMP_MUTE_DB, -30.0f, 3.0f, 100.0f, 4.0f, 0.0f};
+    gp100_studio_comp_t comp;
+    float least = 1.0f, most = 0.0f;
+    gp100_studio_comp_reset(&comp, controls);
+    for (unsigned i = 0; i < 44100u; ++i) {
+        const float x = 0.1f * sinf(6.2831853f * 82.4f / 44100.0f * (float)i);
+        float samples[2] = {x, x};
+        gp100_studio_comp_process(&comp, controls, samples, 1u, true);
+        if (i > 22050u && fabsf(x) > 0.001f) {
+            least = fminf(least, samples[0] / x);
+            most = fmaxf(most, samples[0] / x);
+        }
+    }
+    assert(most / least < 1.003f);
 }
 
 static void test_mix_and_bypass(void)
@@ -138,6 +163,7 @@ int main(void)
 {
     test_transfer();
     test_timing();
+    test_a_low_note_is_clean();
     test_mix_and_bypass();
     test_catalog_entry();
     return 0;

@@ -24,3 +24,4 @@ docs/release-notes*.md
 src/gp100mods/fxbuilder/native/*.so
 src/gp100mods/fxbuilder/native/*.dll
 src/gp100mods/fxbuilder/native/*.dylib
+src/gp100mods/data/repository

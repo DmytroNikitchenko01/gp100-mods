@@ -2,14 +2,15 @@
 #include "reverb_fdn_internal.h"
 
 static const gp100_reverb_fdn_profile_t clear_sky_profile = {
-    {2048.0f, 2187.0f, 2401.0f, 3125.0f},
+    {2048u, 2187u, 2401u, 3125u},
     0.4f, 0.5f,
     -0.25f, 0.025f,
     0.21371379494667053f, 0.05129130929708481f,
     0.7123792767524719f,
-    0.77f,
+    0.9f,
     0.1f, 0.5f,
-    false, false, false, false, false, false, false
+    false, false, false, false, false, false, false,
+    {1277u, 1381u, 1511u, 1931u}, 12.0f, 0.7f, 0.0f
 };
 
 bool gp100_clear_sky_reverb_reset(

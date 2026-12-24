@@ -1,4 +1,6 @@
 #include "bass_pre_amplifier.h"
+
+#include "audio/effects/taper_curves.h"
 #include <math.h>
 #include <string.h>
 typedef struct coefficients
@@ -6,16 +8,6 @@ typedef struct coefficients
     float b[4], a[4];
     size_t order;
 } coefficients_t;
-static const uint16_t linear[100] = {
-    0,    0,    119,  199,  318,  398,  517,  597,  717,  796,  916,  1035,
-    1115, 1235, 1314, 1434, 1513, 1633, 1713, 1832, 1952, 2031, 2151, 2231,
-    2350, 2430, 2549, 2629, 2749, 2828, 2948, 3067, 3147, 3266, 3346, 3466,
-    3545, 3665, 3745, 3864, 3984, 4063, 4183, 4262, 4382, 4462, 4581, 4661,
-    4780, 4860, 4980, 5099, 5179, 5298, 5378, 5498, 5577, 5697, 5776, 5896,
-    6015, 6095, 6215, 6294, 6414, 6494, 6613, 6693, 6812, 6892, 7011, 7131,
-    7211, 7330, 7410, 7529, 7609, 7729, 7808, 7928, 8047, 8127, 8247, 8326,
-    8446, 8525, 8645, 8725, 8844, 8924, 9043, 9163, 9243, 9362, 9442, 9561,
-    9641, 9760, 9840, 9960};
 static const uint16_t bass_curve[100] = {
     99,   99,   99,   99,   159,  199,  258,  298,  358,  398,  458,  517,
     557,  617,  657,  717,  756,  816,  856,  916,  976,  1016, 1075, 1115,
@@ -41,6 +33,13 @@ static float glide(float c, float t)
     next = c + distance * (1.f / 1024.f);
     return next == c ? t : next;
 }
+/* The glide of a whole block in one step, for coefficients that are computed once per block. */
+static float glide_block(float current, float target, size_t frames)
+{
+    float next = current + (target - current) * fminf((float)frames * (1.f / 1024.f), 1.f);
+    return next == current || fabsf(target - next) < 1e-6f ? target : next;
+}
+
 static float filter(gp100_bass_pre_filter_t *s, coefficients_t c, float x)
 {
     float y = c.b[0] * x;
@@ -64,22 +63,21 @@ static float filter(gp100_bass_pre_filter_t *s, coefficients_t c, float x)
     s->y[0] = y;
     return y;
 }
-static coefficients_t tone(float b, float m, float t)
+static gp100_precise_tone_t tone(double b, double m, double t)
 {
-    return (coefficients_t){
-        {b * .004269454f + m * .0002243567f + t * .001419534f +
-             b * .1581859f * m + b * t,
-         -b * .00339205f - m * .0001728065f - t * .001417346f -
-             b * .4381859f * m - b * 3.f * t,
-         b * .4018141f * m - m * .0002243567f - t * .001419534f -
-             b * .004269454f + b * 3.f * t,
-         b * .00339205f + m * .0001728065f + t * .001417346f -
-             b * .1218141f * m - b * t},
-        {b * 1.185675f + m * .0002243567f + b * .1581859f * m + .001677046f,
-         -b * 3.184798f - m * .0001728065f - b * .4381859f * m - .001159437f,
-         b * 2.814325f - m * .0002243567f + b * .4018141f * m - .001676252f,
-         m * .0001728065f - b * .8152021f - b * .1218141f * m + .001160231f},
-        3};
+    return gp100_precise_tone_unit((gp100_precise_tone_t){
+        {b * .004269454 + m * .0002243567 + t * .001419534 +
+             b * .1581859 * m + b * t,
+         -b * .00339205 - m * .0001728065 - t * .001417346 -
+             b * .4381859 * m - b * 3. * t,
+         b * .4018141 * m - m * .0002243567 - t * .001419534 -
+             b * .004269454 + b * 3. * t,
+         b * .00339205 + m * .0001728065 + t * .001417346 -
+             b * .1218141 * m - b * t},
+        {b * 1.185675 + m * .0002243567 + b * .1581859 * m + .001677046,
+         -b * 3.184798 - m * .0001728065 - b * .4381859 * m - .001159437,
+         b * 2.814325 - m * .0002243567 + b * .4018141 * m - .001676252,
+         m * .0001728065 - b * .8152021 - b * .1218141 * m + .001160231}});
 }
 /* Samples over which the Bright switch fades: one block. */
 #define BRIGHT_FADE 64u
@@ -96,10 +94,10 @@ bool gp100_bass_pre_amplifier_reset(gp100_bass_pre_amplifier_t *a,
         return false;
     memset(a, 0, sizeof(*a));
     a->bright = bright;
-    a->volume = a->volume_target = cv(linear, v);
+    a->volume = a->volume_target = cv(gp100_taper_linear, v);
     a->bass = a->bass_target = cv(bass_curve, b);
-    a->middle = a->middle_target = cv(linear, m);
-    a->treble = a->treble_target = cv(linear, t);
+    a->middle = a->middle_target = cv(gp100_taper_linear, m);
+    a->treble = a->treble_target = cv(gp100_taper_linear, t);
     a->configured = true;
     return true;
 }
@@ -129,14 +127,15 @@ bool gp100_bass_pre_amplifier_process(gp100_bass_pre_amplifier_t *a,
         {{7.311999798f, .0004087f, .0069188001f, 0},
          {1, -.0000573f, .0010827f, 0},
          2}};
+    gp100_precise_tone_t block_tone;
     size_t n;
     if (!a || !a->configured || !valid(v, b, m, t) || (frames && !x) ||
         frames > SIZE_MAX / 2)
         return false;
-    a->volume_target = cv(linear, v);
+    a->volume_target = cv(gp100_taper_linear, v);
     a->bass_target = cv(bass_curve, b);
-    a->middle_target = cv(linear, m);
-    a->treble_target = cv(linear, t);
+    a->middle_target = cv(gp100_taper_linear, m);
+    a->treble_target = cv(gp100_taper_linear, t);
     if (bright != a->bright)
     {
         /* Bright fades from one pair of filters to the other over
@@ -150,21 +149,20 @@ bool gp100_bass_pre_amplifier_process(gp100_bass_pre_amplifier_t *a,
             memset(bright ? a->bright_on : a->bright_off, 0,
                    sizeof(a->bright_on));
     }
+    a->bass = glide_block(a->bass, a->bass_target, frames);
+    a->middle = glide_block(a->middle, a->middle_target, frames);
+    a->treble = glide_block(a->treble, a->treble_target, frames);
+    block_tone = tone(a->bass, a->middle, a->treble);
     for (n = 0; n < frames; n++)
     {
         float y;
-        coefficients_t tc;
         a->volume = glide(a->volume, a->volume_target);
-        a->bass = glide(a->bass, a->bass_target);
-        a->middle = glide(a->middle, a->middle_target);
-        a->treble = glide(a->treble, a->treble_target);
         if (!enabled)
             continue;
-        tc = tone(a->bass, a->middle, a->treble);
         y = x[n * 2];
         y = filter(&a->input[0], in[0], y);
         y = filter(&a->input[1], in[1], y);
-        y = filter(&a->tone, tc, y);
+        y = gp100_precise_tone_process(&a->tone, &block_tone, 3u, y);
         if (a->bright_fade)
         {
             float with = filter(&a->bright_on[0], on[0], y);

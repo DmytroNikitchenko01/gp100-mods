@@ -1,5 +1,6 @@
 #include "chief.h"
-#include "chief_nonlinearity.h"
+
+#include "audio/dsp/oversample_block.h"
 
 #include <math.h>
 #include <string.h>
@@ -10,16 +11,9 @@ typedef struct chief_coefficients {
     float b0, b1, b2, b3, a0, a1, a2, a3;
 } chief_coefficients_t;
 
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f,
-    0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
-    -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f,
-    0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
-    0.1678f, 0.1504f, 0.1193f, 0.0807f, 0.0421f,
-    0.0097f, -0.0123f, -0.0227f, -0.0233f, -0.0175f,
-    -0.0092f, -0.0016f, 0.0034f, 0.0053f, 0.0048f,
-    0.0032f, 0.0015f, 0.0001f, -0.0007f, -0.0011f
-};
+/* The factory's three fitted pieces as one curve, within 0.5 dB. */
+static const gp100_smooth_term_t curve[3] = {
+    {-1.7438f, 2.321802f, 0.0f}, {2.4631f, 2.016536f, 0.0f}, {0.2229f, 0.01450943f, 0.0f}};
 
 static float table_coordinate(uint8_t raw)
 {
@@ -85,23 +79,6 @@ static chief_coefficients_t pre_clip_coefficients(float gain)
         gain * 0.85910255f - 0.943596f,
         0.0f
     };
-}
-
-static float clipped_sample(gp100_chief_t *effect, float input)
-{
-    float samples[4];
-    float step = (input - effect->previous_clip_input) * 0.25f;
-    float output = 0.0f;
-    size_t index;
-    for (index = 0u; index < 4u; ++index)
-        samples[index] = chief_nonlinearity(effect->previous_clip_input +
-                                            step * (float)(index + 1u));
-    const float *window = gp100_fir40_push_four(&effect->oversample_history, samples);
-    #pragma GCC unroll 40
-    for (index = 0u; index < 40u; ++index)
-        output += reconstruction_fir[index] * window[index];
-    effect->previous_clip_input = input;
-    return output;
 }
 
 static chief_coefficients_t tone_coefficients(float bass, float middle,
@@ -214,11 +191,8 @@ bool gp100_chief_process(gp100_chief_t *effect, uint8_t gain,
     chief_coefficients_t tone =
         tone_coefficients(tone_bass, tone_middle, tone_treble);
     for (frame = 0u; frame < frames; ++frame) {
-        size_t control;
         float output;
-        for (control = 0u; control < 5u; ++control)
-            effect->control[control] = glide(effect->control[control],
-                                             effect->target[control]);
+        effect->control[CHIEF_GAIN] = glide(effect->control[CHIEF_GAIN], effect->target[CHIEF_GAIN]);
         if (!enabled) continue;
         output = biquad(&effect->gain_filter,
                         gain_coefficients(effect->control[CHIEF_GAIN]),
@@ -226,7 +200,17 @@ bool gp100_chief_process(gp100_chief_t *effect, uint8_t gain,
         output = biquad(&effect->pre_clip_filter,
                         pre_clip_coefficients(effect->control[CHIEF_GAIN]),
                         output);
-        output = clipped_sample(effect, output);
+        audio[frame * 2u] = output;
+    }
+    if (enabled) gp100_smooth_curve_block(&effect->upsampler, &effect->oversample_history, curve, audio, frames);
+    for (frame = 0u; frame < frames; ++frame) {
+        float output;
+        effect->control[CHIEF_BASS] = glide(effect->control[CHIEF_BASS], effect->target[CHIEF_BASS]);
+        effect->control[CHIEF_MIDDLE] = glide(effect->control[CHIEF_MIDDLE], effect->target[CHIEF_MIDDLE]);
+        effect->control[CHIEF_TREBLE] = glide(effect->control[CHIEF_TREBLE], effect->target[CHIEF_TREBLE]);
+        effect->control[CHIEF_VOLUME] = glide(effect->control[CHIEF_VOLUME], effect->target[CHIEF_VOLUME]);
+        if (!enabled) continue;
+        output = audio[frame * 2u];
         if (effect->control[CHIEF_BASS] != tone_bass ||
             effect->control[CHIEF_MIDDLE] != tone_middle ||
             effect->control[CHIEF_TREBLE] != tone_treble) {

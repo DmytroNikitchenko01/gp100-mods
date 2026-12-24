@@ -326,6 +326,31 @@ def _pack_knob(value: float) -> bytes:
     return struct.pack("<H", KNOB_FLOAT) + bits
 
 
+FORK_GROUPS = (0x00000000, 0x01000000, 0x03000000, 0x04000000, 0x05000000, 0x07000000, 0x08000000,
+               0x0A000000, 0x0A100000, 0x0B000000, 0x0C000000, 0x0F000000, 0x4F470000)
+
+
+@lru_cache(maxsize=1)
+def _algorithm_ids() -> frozenset:
+    return frozenset(catalog()._by_id)
+
+
+def _read_fork_chain(record, count) -> list | None:
+    """A chain of more than 8 effects from a preset file or backup of 0.11 to 0.17 of DmytroNikitchenko's fork (patch_chain.c,
+    gp100_patch_import). None = it is not one: every algorithm id must exist, so the two forms cannot be mixed up."""
+    o, blocks, known = PACKED_START, [], _algorithm_ids()
+    for _ in range(count):
+        flags, kind, group, low = record[o:o + 4]
+        n = kind >> 4
+        if group >= len(FORK_GROUPS) or o + 4 + 2 * n > CHAIN_END or ((kind & 15) - 1, FORK_GROUPS[group] | low) not in known:
+            return None
+        values = [_float32((v - 10000) / 10) for v in struct.unpack_from(f"<{n}H", record, o + 4)]
+        blocks.append(Block(flags & 31, (kind & 15) - 1, FORK_GROUPS[group] | low, bool(flags & 32),
+                            values + [0.0] * (PARAMS_PER_BLOCK - n), None, flags >> 6))
+        o += 4 + 2 * n
+    return blocks if not any(record[o:CHAIN_END]) and len({b.id for b in blocks}) == count else None
+
+
 def read_chain(record) -> list:
     """The effects of a record in signal order, as Blocks without their Effect. ValueError = not a chain."""
     version, count = record[CHAIN_AT], record[CHAIN_AT + 1]
@@ -341,6 +366,8 @@ def read_chain(record) -> list:
         return blocks
     if version != CHAIN_PACKED or not FIXED_BLOCKS < count <= MAX_BLOCKS:
         raise ValueError(tr("unsupported chain"))
+    if (old := _read_fork_chain(record, count)) is not None:
+        return old
     o = PACKED_START
     try:
         for _ in range(count):

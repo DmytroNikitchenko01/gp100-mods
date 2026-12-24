@@ -1,5 +1,7 @@
 #include "plustortion.h"
 
+#include "audio/dsp/oversample_block.h"
+
 #include "audio/dsp/decimation_internal.h"
 #include "audio/dsp/knob_follow_internal.h"
 
@@ -108,19 +110,6 @@ static float biquad(gp100_plustortion_filter_t *state,
     return output;
 }
 
-static float hard_clip_stage(gp100_plustortion_t *effect, float input)
-{
-    float samples[4];
-    float step = (input - effect->previous_clip_input[0]) * 0.25f;
-    size_t index;
-    for (index = 0u; index < 4u; ++index) {
-        float value = effect->previous_clip_input[0] + step * (float)(index + 1u);
-        samples[index] = fmaxf(-2.0f, fminf(2.0f, value));
-    }
-    effect->previous_clip_input[0] = input;
-    return gp100_decimate_four_ring(&effect->clip_history[0], samples);
-}
-
 static float germanium_shape(float input)
 {
     float magnitude = fabsf(input);
@@ -139,16 +128,16 @@ static float germanium_shape(float input)
     return copysignf(output * 0.5f, input);
 }
 
-static float soft_clip_stage(gp100_plustortion_t *effect, float input)
+static void soft_clip_stage(gp100_plustortion_t *effect, float *audio, size_t frames)
 {
-    float samples[4];
-    float step = (input - effect->previous_clip_input[1]) * 0.25f;
-    size_t index;
-    for (index = 0u; index < 4u; ++index)
-        samples[index] = germanium_shape(effect->previous_clip_input[1] +
-                                         step * (float)(index + 1u));
-    effect->previous_clip_input[1] = input;
-    return gp100_decimate_four_ring(&effect->clip_history[1], samples);
+    float points[GP100_OVERSAMPLE_CHUNK * 4u + 1u], samples[GP100_OVERSAMPLE_CHUNK * 4u];
+    size_t start, i;
+    for (start = 0u; start < frames; start += GP100_OVERSAMPLE_CHUNK) {
+        const size_t count = frames - start < GP100_OVERSAMPLE_CHUNK ? frames - start : GP100_OVERSAMPLE_CHUNK;
+        gp100_upsample_four_block(&effect->upsampler[1], &audio[start * 2u], count, points);
+        for (i = 0u; i < count * 4u; ++i) samples[i] = germanium_shape(points[i + 1u]);
+        gp100_decimate_four_block(&effect->clip_history[1], samples, &audio[start * 2u], count);
+    }
 }
 
 static unsigned gain_index(uint8_t gain)
@@ -161,7 +150,7 @@ bool gp100_plustortion_reset(gp100_plustortion_t *effect,
 {
     if (effect == NULL || gain > 99u || volume > 99u) return false;
     memset(effect, 0, sizeof(*effect));
-    effect->volume_target = (float)volume * 0.01f;
+    effect->volume = effect->volume_target = (float)volume * 0.01f;
     effect->drive_b0 = gain_coefficients[gain_index(gain)].b0;
     effect->drive_b1 = gain_coefficients[gain_index(gain)].b1;
     effect->drive_a1 = gain_coefficients[gain_index(gain)].a1;
@@ -174,7 +163,7 @@ bool gp100_plustortion_process(gp100_plustortion_t *effect,
                                     float *audio, size_t frames, bool enabled)
 {
     const plus_gain_coefficients_t *drive;
-    size_t frame, start;
+    size_t frame, start, end;
     if (effect == NULL || !effect->configured || gain > 99u || volume > 99u ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
         return false;
@@ -188,8 +177,7 @@ bool gp100_plustortion_process(gp100_plustortion_t *effect,
         effect->volume = effect->volume_target;
         return true;
     }
-    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
-        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+    for (start = 0u; start < frames; start = end) {
         /* The Gain table has 64 entries: its first-order filter glides from entry to entry. */
         if (effect->drive_b0 != drive->b0 || effect->drive_b1 != drive->b1 ||
             effect->drive_a1 != drive->a1) {
@@ -198,9 +186,26 @@ bool gp100_plustortion_process(gp100_plustortion_t *effect,
             effect->drive_a1 = gp100_knob_follow(effect->drive_a1, drive->a1);
         }
         const float b0 = effect->drive_b0, b1 = effect->drive_b1, a1 = effect->drive_a1;
+        end = gp100_knob_run_end(start, frames, b0 != drive->b0 || b1 != drive->b1 || a1 != drive->a1);
         for (frame = start; frame < end; ++frame) {
             float input;
             float output;
+            input = audio[frame * 2u];
+            output = input * b0 + effect->gain_filter.x1 * b1 -
+                     effect->gain_filter.y1 * a1;
+            effect->gain_filter.x1 = input;
+            effect->gain_filter.y1 = output;
+            output = biquad(&effect->pre_clip_filter[0], dc_block, output);
+            audio[frame * 2u] = output;
+        }
+        gp100_hard_clip_block(&effect->upsampler[0], &effect->clip_history[0], 2.0f, &audio[start * 2u], end - start);
+        for (frame = start; frame < end; ++frame) {
+            float output = biquad(&effect->interstage_filter, interstage, audio[frame * 2u]);
+            audio[frame * 2u] = biquad(&effect->pre_clip_filter[1], dc_block, output);
+        }
+        soft_clip_stage(effect, &audio[start * 2u], end - start);
+        for (frame = start; frame < end; ++frame) {
+            float output = audio[frame * 2u];
             size_t stage;
             if (effect->volume < effect->volume_target)
                 effect->volume = fminf(effect->volume + 0.0001f,
@@ -208,16 +213,6 @@ bool gp100_plustortion_process(gp100_plustortion_t *effect,
             else if (effect->volume > effect->volume_target)
                 effect->volume = fmaxf(effect->volume - 0.0001f,
                                        effect->volume_target);
-            input = audio[frame * 2u];
-            output = input * b0 + effect->gain_filter.x1 * b1 -
-                     effect->gain_filter.y1 * a1;
-            effect->gain_filter.x1 = input;
-            effect->gain_filter.y1 = output;
-            output = biquad(&effect->pre_clip_filter[0], dc_block, output);
-            output = hard_clip_stage(effect, output);
-            output = biquad(&effect->interstage_filter, interstage, output);
-            output = biquad(&effect->pre_clip_filter[1], dc_block, output);
-            output = soft_clip_stage(effect, output);
             for (stage = 0u; stage < 4u; ++stage)
                 output = biquad(&effect->output_filter[stage],
                                 output_coefficients[stage], output);

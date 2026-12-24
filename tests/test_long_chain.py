@@ -19,8 +19,19 @@ FIRMWARE_RECORD = bytes.fromhex(
     "0e0000002c0156213c000001082e000000000000000025292b00000a0000f401473508000004580232008813000098380300000bbc0288138853d007"
     "8813a04f00000000000069410900000c20038813881300000000000051510500474fe8038813881388138813").ljust(0x240, b"\0") + bytes.fromhex("a1090000000040400000e040").ljust(0x32, b"\0") + struct.pack("<HH", 120, 50)
 FIRMWARE_RECORD = FIRMWARE_RECORD.ljust(0x308, b"\0") + b"OG" + bytes(4)
+# The same kind of record from the fork's 0.17.0, whose packed blocks look different.
+FORK_RECORD = bytes.fromhex(
+    "00004c6f6e6720636861696e0000020b2014001b1027212100001a270429293703216a271527102762310121242704290429c312000e2e272456013c"
+    "442510271027102710272525072b10274227a64703084c271527042910270798090356270429983ad8270429b03610271027102728690a0960270429"
+    "04291027102710272a510c0574270429042904290429").ljust(0x240, b"\0") + bytes.fromhex("a1090000000040400000e040").ljust(0x32, b"\0") + struct.pack("<HH", 120, 50)
+FORK_RECORD = FORK_RECORD.ljust(0x308, b"\0") + b"OG" + bytes(4)
 # (block id, family, algorithm, on, footswitches, the values that are not 0)
 FIRMWARE_CHAIN = [
+    (0, 3, 0, True, 0, {}), (1, 0, 0, True, 0, {0: 1, 1: 50}), (9, 6, 8, True, 0, {0: 9, 1: 0.5}), (2, 0, 9, True, 1, {0: 2, 1: 50, 2: 50}),
+    (3, 1, 18, False, 3, {0: 3}), (4, 5, 2, True, 0, {0: -46}), (5, 4, 10, True, 0, {1: 5}), (6, 6, 2, True, 2, {0: 6, 1: 0.5, 2: 50}),
+    (7, 7, 11, False, 0, {0: 7, 1: 50, 2: 500, 3: 20, 4: 50, 5: 400}), (8, 8, 9, True, 0, {0: 8, 1: 50, 2: 50}),
+    (10, 0, 19, True, 0, {0: 10, 1: 50, 2: 50, 3: 50, 4: 50})]
+FORK_CHAIN = [
     (0, 3, 0, True, 0, {}), (1, 0, 0, True, 0, {0: 1, 1: 50}), (9, 6, 8, True, 0, {0: 9, 1: 0.5}), (2, 0, 9, True, 1, {0: 2, 1: 50, 2: 50}),
     (3, 1, 18, False, 3, {0: 3}), (4, 5, 2, True, 0, {0: -46}), (5, 4, 10, True, 0, {1: 5}), (6, 6, 2, True, 2, {0: 6, 1: 0.5, 2: 50}),
     (7, 7, 11, False, 0, {0: 7, 1: 50, 2: 500, 3: 20, 4: 50, 5: 400}), (8, 8, 9, True, 0, {0: 8, 1: 50, 2: 50}),
@@ -136,3 +147,14 @@ def test_the_converter_keeps_all_nine_blocks_of_a_factory_preset(tmp_path):
     assert len(blocks) == 9 and {b.family for b in blocks} == set(range(9)) and preset.record[14] == 2
     assert all(b.values == [5.0 * k for k in range(15)] for b in blocks)
     assert model.parse_record(preset.record).expression.block_id == next(b.id for b in blocks if b.family == 0)
+
+
+def test_long_presets_of_the_fork_are_still_read(codec):
+    """Preset files and backups made with 0.11 to 0.17 of DmytroNikitchenko's fork."""
+    patch = model.parse_record(FORK_RECORD)
+    assert [(b.id, b.family, b.effect.index, b.enabled, b.footswitch, {i: v for i, v in enumerate(b.values) if v})
+            for b in patch.blocks] == [(*c[:5], {k: struct.unpack("<f", struct.pack("<f", v))[0] for k, v in c[5].items()}) for c in FORK_CHAIN]
+    assert model._read_fork_chain(FIRMWARE_RECORD, 11) is None
+    decoded = codec.decode_preset(with_crc(FORK_RECORD), 0)
+    assert [(e["family_id"], e["enabled"], {int(k): v for k, v in e["parameters"].items() if v}) for e in decoded["chain"]] == [
+        (b.family, b.enabled, {i: v for i, v in enumerate(b.values) if v}) for b in patch.blocks]

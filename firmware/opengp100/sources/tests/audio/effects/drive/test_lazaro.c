@@ -35,11 +35,11 @@ int main(void)
         }
     }
     if (!gp100_lazaro_reset(&effect, 50u, 50u, 50u) ||
-        effect.volume != 0.0f || effect.volume_target != 0.5f ||
+        effect.volume != 0.5f || effect.volume_target != 0.5f ||
         !gp100_lazaro_process(&effect, 99u, 99u, 99u,
                                    audio, 1u, false) ||
         audio[0] != 0.25f || audio[1] != -0.5f ||
-        fabsf(effect.volume - 0.005f) > 0.000001f) return 1;
+        fabsf(effect.volume - 0.505f) > 0.000001f) return 1;
     for (i = 0u; i < 512u; ++i) {
         audio[0] = sinf(6.2831855f * (float)i / 47.0f) * 0.001f;
         if (!gp100_lazaro_process(&effect, 70u, 60u, 70u,

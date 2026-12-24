@@ -40,7 +40,8 @@ typedef struct gp100_a_chorus {
     float target_depth;
     float current_rate_step;
     float target_rate_step;
-    float tone;
+    float current_tone;
+    float target_tone;
     float feedback_left;
     float last_wet[2];
     uint32_t lfo_phase;  /* 2^32 = one LFO cycle */

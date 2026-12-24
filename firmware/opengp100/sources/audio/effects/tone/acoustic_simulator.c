@@ -6,6 +6,9 @@
 #define AC_PARAMETER_STEP 0.0001f
 #define AC_MODE_STEP 0.0005f
 
+/* As loud as bypass at the defaults: it was 4.4 dB quieter with a riff on low strings, 2 with chords, even with a melody. */
+#define ACOUSTIC_SIMULATOR_LEVEL 1.4f
+
 /*
  * The factory tables contain 256 four-decimal values and are indexed by
  * parameter * 2.55. These are the 100 entries reachable by integral controls.
@@ -232,7 +235,7 @@ bool gp100_ac_sim_process(gp100_ac_sim_t *simulator,
         simulator->volume = move_toward(
             simulator->volume, simulator->volume_target);
 
-        input = interleaved_stereo[frame * 2u];
+        input = (interleaved_stereo[frame * 2u] + interleaved_stereo[frame * 2u + 1u]) * 0.5f;
         if (simulator->mode != simulator->mode_target) {
             simulator->fading_out = true;
             input *= simulator->mode_fade_out_gain;
@@ -306,7 +309,7 @@ bool gp100_ac_sim_process(gp100_ac_sim_t *simulator,
             simulator, 24u, 112u, 3u, 50u, 2u,
             (branch1 + branch2 + branch3) *
                 (simulator->body * 0.9999f + 0.00009999f));
-        output_sample = (output1 + output2 + output3) * simulator->volume;
+        output_sample = (output1 + output2 + output3) * simulator->volume * ACOUSTIC_SIMULATOR_LEVEL;
         interleaved_stereo[frame * 2u] = output_sample;
         interleaved_stereo[frame * 2u + 1u] = output_sample;
     }

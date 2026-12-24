@@ -12,14 +12,6 @@ typedef struct lstar_cl_coefficients
     size_t order;
 } lstar_cl_coefficients_t;
 
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f,  0.0015f,  0.0032f,  0.0048f,  0.0053f,
-    0.0034f,  -0.0016f, -0.0092f, -0.0175f, -0.0233f, -0.0227f, -0.0123f,
-    0.0097f,  0.0421f,  0.0807f,  0.1193f,  0.1504f,  0.1678f,  0.1678f,
-    0.1504f,  0.1193f,  0.0807f,  0.0421f,  0.0097f,  -0.0123f, -0.0227f,
-    -0.0233f, -0.0175f, -0.0092f, -0.0016f, 0.0034f,  0.0053f,  0.0048f,
-    0.0032f,  0.0015f,  0.0001f,  -0.0007f, -0.0011f};
-
 static float shifted_curve(uint8_t value, float exponent)
 {
     float index = floorf((float)value * 2.55f) - 2.f;
@@ -115,43 +107,18 @@ static lstar_cl_coefficients_t master_coefficients(float master, float presence)
         2u};
 }
 
-static float shaped_sample(float input, float drive, float amplitude)
+/* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
+static float stage_drive(float gain, float envelope)
 {
-    return copysignf(amplitude * (1.f - expf(-drive * fabsf(input))), input);
+    return gain * 5.f + 5.f + envelope * 15.f;
 }
 
-static float nonlinear_stage(gp100_lstar_cl_amplifier_t *amplifier,
-                             float input, float envelope)
+static float stage_level(float drive)
 {
-    float amplitude = .2f - amplifier->gain * .1f;
-    float drive = amplifier->gain * 5.f + 5.f + envelope * 15.f;
-    float normalization = fmaxf(1.f / (drive * 3.f + 1.f), .4f);
-    float step = (input - amplifier->previous_nonlinear_input) / 4.0f;
-    float points[4];
-    float output = 0.f;
-    const float *h =
-        &amplifier->fir_history.data[amplifier->fir_history.position];
-    size_t i;
-
-    points[0] = amplifier->previous_nonlinear_input;
-    points[1] = points[0] + step;
-    points[2] = points[0] + step * 2.f;
-    points[3] = points[0] + step * 3.f;
-    /* The sum runs before this sample's values are stored: it reads the
-     * previous newest four twice and not the oldest four, as the shifted
-     * history did. */
-    for (i = 40u; i != 4u; --i)
-        output += reconstruction_fir[i - 1u] * h[i - 5u];
-    for (; i != 0u; --i)
-        output += reconstruction_fir[i - 1u] * h[i - 1u];
-    for (i = 0u; i < 4u; ++i)
-        points[i] = shaped_sample(points[i], drive, amplitude) * normalization;
-    gp100_fir40_push_four(&amplifier->fir_history, points);
-    amplifier->previous_nonlinear_input = input;
-    return output;
+    return fmaxf(1.f / (drive * 3.f + 1.f), .4f);
 }
 
-bool gp100_lstar_cl_amplifier_reset(
+__attribute__((cold)) bool gp100_lstar_cl_amplifier_reset(
     gp100_lstar_cl_amplifier_t *amplifier, uint8_t gain, uint8_t presence,
     uint8_t master, uint8_t bass, uint8_t middle, uint8_t treble)
 {
@@ -163,7 +130,7 @@ bool gp100_lstar_cl_amplifier_reset(
     amplifier->presence = amplifier->presence_target =
         shifted_curve(presence, 3.f);
     amplifier->master = amplifier->master_target = shifted_curve(master, 2.5f);
-    amplifier->bass = bass_curve(bass);
+    amplifier->bass = amplifier->bass_target = bass_curve(bass);
     amplifier->middle = amplifier->middle_target = (float)middle * .01f;
     amplifier->treble = amplifier->treble_target = shifted_curve(treble, 3.f);
     amplifier->configured = true;
@@ -183,8 +150,8 @@ bool gp100_lstar_cl_amplifier_process(
         {GP100_ENVELOPE_50_MS_B0, 0.f, 0.f, 0.f},
         {1.f, GP100_ENVELOPE_50_MS_A1, GP100_ENVELOPE_50_MS_A2, 0.f},
         2u};
+    float gain_after;
     size_t frame;
-    float bass_value;
 
     if (amplifier == NULL || !amplifier->configured || gain > 99u ||
         presence > 99u || master > 99u || bass > 99u || middle > 99u ||
@@ -196,9 +163,9 @@ bool gp100_lstar_cl_amplifier_process(
     amplifier->master_target = shifted_curve(master, 2.5f);
     amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = shifted_curve(treble, 3.f);
-    /* bass_curve() is a powf of this block's knob value: once per block instead of every sample. */
-    bass_value = bass_curve(bass);
+    amplifier->bass_target = bass_curve(bass);
 
+    gain_after = amplifier->gain;
     for (frame = 0u; frame < frames; ++frame)
     {
         float signal;
@@ -207,11 +174,11 @@ bool gp100_lstar_cl_amplifier_process(
         amplifier->presence =
             glide(amplifier->presence, amplifier->presence_target);
         amplifier->master = glide(amplifier->master, amplifier->master_target);
+        amplifier->bass = glide(amplifier->bass, amplifier->bass_target);
         amplifier->middle = glide(amplifier->middle, amplifier->middle_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
             continue;
-        amplifier->bass = bass_value;
         signal = filter(&amplifier->input_filter, input, audio[frame * 2u]);
         signal = filter(&amplifier->tone_filter,
                         tone_coefficients(amplifier->bass, amplifier->middle,
@@ -226,7 +193,18 @@ bool gp100_lstar_cl_amplifier_process(
                    signal);
         level = filter(&amplifier->envelope_filter, envelope_coefficients,
                        fabsf(signal));
-        signal = nonlinear_stage(amplifier, signal, level) * 9.425052f;
+        audio[frame * 2u] = signal;
+        audio[frame * 2u + 1u] = stage_drive(amplifier->gain, level);
+    }
+    if (enabled)
+        gp100_clean_stage_block_split(&amplifier->power_stage, audio, frames);
+    /* The gain glides here once more, for the level after the stage. */
+    for (frame = 0u; frame < frames && enabled; ++frame)
+    {
+        float signal;
+        gain_after = glide(gain_after, amplifier->gain_target);
+        signal = audio[frame * 2u] * (.2f - gain_after * .1f) *
+                 stage_level(audio[frame * 2u + 1u]) * 9.425052f;
         audio[frame * 2u] = signal;
         audio[frame * 2u + 1u] = signal;
     }

@@ -1,5 +1,7 @@
 #include "taichi_overdrive.h"
 
+#include "audio/dsp/oversample_block.h"
+
 #include "audio/dsp/knob_follow_internal.h"
 
 #include <math.h>
@@ -8,17 +10,6 @@
 typedef struct taichi_coefficients {
     float b0, b1, b2, a0, a1, a2;
 } taichi_coefficients_t;
-
-static const float reconstruction_fir[40] = {
-    -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f,
-    0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
-    -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f,
-    0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
-    0.1678f, 0.1504f, 0.1193f, 0.0807f, 0.0421f,
-    0.0097f, -0.0123f, -0.0227f, -0.0233f, -0.0175f,
-    -0.0092f, -0.0016f, 0.0034f, 0.0053f, 0.0048f,
-    0.0032f, 0.0015f, 0.0001f, -0.0007f, -0.0011f
-};
 
 static bool parameters_valid(uint8_t gain, uint8_t tone,
                              uint8_t volume, uint8_t voice)
@@ -84,30 +75,9 @@ static float biquad(gp100_taichi_biquad_state_t *state,
     return output;
 }
 
-static float asymmetric_shape(float input)
-{
-    if (input <= 0.0f)
-        return -(1.0f - expf(input * 0.8f)) * 1.6f;
-    return 1.0f - expf(-input);
-}
-
-static float oversampled_clip(gp100_taichi_overdrive_t *effect,
-                              float input)
-{
-    float step = (input - effect->previous_clip_input) * 0.25f;
-    float shaped[4];
-    float output = 0.0f;
-    size_t index;
-    for (index = 0u; index < 4u; ++index)
-        shaped[index] = asymmetric_shape(effect->previous_clip_input +
-                                         step * (float)(index + 1u));
-    const float *window = gp100_fir40_push_four(&effect->oversample_history, shaped);
-    #pragma GCC unroll 40
-    for (index = 0u; index < 40u; ++index)
-        output += reconstruction_fir[index] * window[index];
-    effect->previous_clip_input = input;
-    return output;
-}
+/* Both halves leave zero with the slope 1.13 (the factory: 1 and 1.28): a corner there
+ * distorts the softest note as much as a loud one. */
+static const gp100_diode_clip_t clip = {1.13f, 1.0f, 1.13f / 1.6f, 1.6f, 1.0f, 0.0f};
 
 static float output_filter(gp100_taichi_overdrive_t *effect,
                            float input)
@@ -142,7 +112,7 @@ bool gp100_taichi_overdrive_process(
     gp100_taichi_overdrive_t *effect, uint8_t gain, uint8_t tone,
     uint8_t volume, uint8_t voice, float *audio, size_t frames, bool enabled)
 {
-    size_t frame, start;
+    size_t frame, start, end;
     if (effect == NULL || !effect->configured ||
         !parameters_valid(gain, tone, volume, voice) ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
@@ -165,19 +135,22 @@ bool gp100_taichi_overdrive_process(
     effect->voice = effect->voice_target;
     taichi_coefficients_t input_filter =
         input_coefficients(effect->gain, effect->voice);
-    for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
-        const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
+    for (start = 0u; start < frames; start = end) {
         if (effect->gain != gain_target) {
             effect->gain = gp100_knob_follow(effect->gain, gain_target);
             input_filter = input_coefficients(effect->gain, effect->voice);
         }
         effect->tone = gp100_knob_follow(effect->tone, tone_target);
+        end = gp100_knob_run_end(start, frames, effect->gain != gain_target || effect->tone != tone_target);
         for (frame = start; frame < end; ++frame) {
-            float input;
-            float output;
-            input = audio[frame * 2u];
-            output = biquad(&effect->input_filter, input_filter, input);
-            output = oversampled_clip(effect, output) + input * 1.5f;
+            const float input = audio[frame * 2u];
+            audio[frame * 2u] = biquad(&effect->input_filter, input_filter, input);
+            audio[frame * 2u + 1u] = input;
+        }
+        gp100_diode_clip_block(&effect->upsampler, &effect->oversample_history, &clip, &audio[start * 2u], end - start);
+        for (frame = start; frame < end; ++frame) {
+            float output = audio[frame * 2u] +
+                           gp100_dry_delay(&effect->dry_delay, audio[frame * 2u + 1u], GP100_CLIP_PATH_DELAY) * 1.5f;
             output = output_filter(effect, output);
             output *= effect->volume * 0.21f;
             /* The asymmetric clipper leaves DC (-18 dB re the note) that nothing after it removes. */

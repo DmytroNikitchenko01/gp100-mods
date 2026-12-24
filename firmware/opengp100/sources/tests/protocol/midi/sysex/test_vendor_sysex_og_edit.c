@@ -57,6 +57,8 @@ static gp100_sysex_live_status_t send(
 
 static bool g_usb_allowed;
 static void fake_usb_audio(bool allowed) { g_usb_allowed = allowed; }
+static bool g_computer_plays;
+static void fake_input(bool computer) { g_computer_plays = computer; }
 
 static uint32_t f2u(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 
@@ -499,6 +501,10 @@ static const uint8_t *fake_fx_reader(uint8_t slot, size_t *size)
 static size_t fake_usage(uint8_t slot, uint16_t *positions, size_t capacity)
 {
     assert(capacity == GP100_OG_EDIT_FXSLOT_USAGE_MAX);
+    if (slot == 7u) {   /* more presets than the reply holds, the last of the 198 among them */
+        for (size_t i = 0u; i < capacity; ++i) positions[i] = (uint16_t)(197u - i);
+        return capacity;
+    }
     if (slot != 5u) return 0u;
     positions[0] = 3u; positions[1] = 11u;
     return 2u;
@@ -585,6 +591,9 @@ static void test_fx_slot_commands(gp100_firmware_runtime_t *rt)
     slot = 6u;
     assert(send(rt, NULL, 0x11, GP100_OG_EDIT_FXSLOT_USAGE, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE &&
            reply[0] == 0u && len == 2u && reply[1] == 0u);
+    slot = 7u;
+    assert(send(rt, NULL, 0x11, GP100_OG_EDIT_FXSLOT_USAGE, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE &&
+           reply[0] == 0u && len == 122u && reply[1] == 120u && reply[2] == 197u && reply[121] == 78u);
     gp100_og_edit_set_fx_usage_reader(NULL);
     slot = 5u;
     assert(send(rt, NULL, W, GP100_OG_EDIT_FXSLOT_DELETE, &slot, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);
@@ -924,6 +933,17 @@ int main(void)
         assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_USB_AUDIO, NULL, 0u, reply, &len, &res) ==
                GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
         gp100_og_edit_set_usb_audio_handler(NULL);
+        /* the computer instead of the guitar (protocol 15): the same rules, and refused without a handler */
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_INPUT, &on, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+        gp100_og_edit_set_input_handler(fake_input);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_INPUT, &on, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK && g_computer_plays && g_usb_allowed);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_INPUT, &bad, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST && g_computer_plays);
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_INPUT, &off, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_OK && !g_computer_plays);
+        gp100_og_edit_set_input_handler(NULL);
     }
     /* DSP limits for experiments (protocol 8) */
     {

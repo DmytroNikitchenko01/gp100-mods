@@ -30,6 +30,7 @@ typedef struct gp100_first_order_state {
 
 typedef struct gp100_boost {
     float drive;
+    float drive_target;
     float input_numerator;
     float input_denominator;
     float oversample_previous;

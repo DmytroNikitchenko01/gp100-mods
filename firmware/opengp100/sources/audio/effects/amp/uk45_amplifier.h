@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation_internal.h"
+#include "clean_stage_internal.h"
 
 typedef struct gp100_uk45_filter
 {
@@ -14,9 +14,9 @@ typedef struct gp100_uk45_amplifier
 {
     gp100_uk45_filter_t input_filter[3], volume_filter, notch_filter;
     gp100_uk45_filter_t tone_filter, presence_filter;
-    gp100_fir40_ring_t fir_history[2];
-    float previous_nonlinear_input[2];
-    float volume, presence, output, output_target, bass, middle, treble,
+    gp100_clean_stage_t power_stage[2];
+    float volume, volume_target, presence, presence_scale, output,
+        output_target, bass, bass_target, middle, middle_target, treble,
         treble_target;
     bool configured;
 } gp100_uk45_amplifier_t;

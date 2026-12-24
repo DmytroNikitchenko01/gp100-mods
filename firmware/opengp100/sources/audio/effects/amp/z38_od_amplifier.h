@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "audio/dsp/decimation8_internal.h"
+#include "audio/effects/amp/fine_clip_stage.h"
 typedef struct gp100_z38_od_filter
 {
     float x[3], y[3];
@@ -12,8 +12,7 @@ typedef struct gp100_z38_od_filter
 typedef struct gp100_z38_od_amplifier
 {
     gp100_z38_od_filter_t input[3], tone, cut, presence_filter;
-    float interpolation_history[4];
-    gp100_fir40_ring_t reconstruction_history;
+    gp100_fine_clip_stage_t clip_stage;
     float gain, gain_target, cut_value, cut_target, presence, presence_target;
     float bass, bass_target, middle, middle_target, treble, treble_target;
     bool configured;

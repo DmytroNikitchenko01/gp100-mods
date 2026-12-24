@@ -7,32 +7,33 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QLineEdit, QLi
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from gp100mods import fxbuilder as fx
+from gp100mods.i18n import tr
 
 from . import theme
-from .fx_graph_view import BLOCK_MIME, CATEGORY, TITLE
+from .fx_graph_view import BLOCK_MIME, CATEGORY, CONTROL, DRIVE, LEVEL, TIME, TITLE, TONE, title
 from .widgets import label
 
 C = theme.C
-GROUPS = (("Time", "#55c6b1"), ("Tone", "#e0ac52"), ("Drive", "#ec7f72"), ("Level", "#6ea8e8"), ("Control", "#a78be0"))
+GROUPS = (("Time", TIME), ("Tone", TONE), ("Drive", DRIVE), ("Level", LEVEL), ("Control", CONTROL))
 SHORT = {"vca": "Gain"}                                     # two columns: the full title does not fit
 
 
 def block_names() -> list[str]:
     """Every block, group by group, in the order the panel shows them."""
     order = list(TITLE)
-    colors = [col for _name, col in GROUPS]
+    groups = [group for _name, group in GROUPS]
     names = [b["name"] for b in fx.table()["blocks"]]
-    return sorted(names, key=lambda n: (colors.index(CATEGORY[n]) if CATEGORY.get(n) in colors else len(colors),
+    return sorted(names, key=lambda n: (groups.index(CATEGORY[n]) if n in CATEGORY else len(groups),
                                         order.index(n) if n in order else len(order)))
 
 
 def title_of(name: str) -> str:
-    return SHORT.get(name, TITLE.get(name, name))
+    return tr(SHORT[name]) if name in SHORT else title(name)
 
 
 def matches(name: str, text: str) -> bool:
     text = text.strip().lower()
-    return not text or text in title_of(name).lower() or text in TITLE.get(name, name).lower() or text in name
+    return not text or any(text in t.lower() for t in (title_of(name), title(name), TITLE.get(name, name), name))
 
 
 class _BlockButton(QPushButton):
@@ -46,8 +47,13 @@ class _BlockButton(QPushButton):
         self._from = e.position().toPoint() if e.button() == Qt.LeftButton else None
         super().mousePressEvent(e)
 
+    def mouseReleaseEvent(self, e):
+        self._from = None
+        super().mouseReleaseEvent(e)
+
     def mouseMoveEvent(self, e):
-        if self._from is not None and (e.position().toPoint() - self._from).manhattanLength() >= QApplication.startDragDistance():
+        # the style sheet turns mouse tracking on: moves come without a button held, too
+        if e.buttons() & Qt.LeftButton and self._from is not None and (e.position().toPoint() - self._from).manhattanLength() >= QApplication.startDragDistance():
             self._from = None
             self.setDown(False)                              # no click after the drag
             mime = QMimeData()
@@ -74,16 +80,17 @@ class BlockPalette(QScrollArea):
         v.setContentsMargins(0, 2, 4, 0)
         v.setSpacing(4)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Find a block…")
+        self.search.setPlaceholderText(tr("Find a block…"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._filter)
         self.search.returnPressed.connect(self._enter)
         v.addWidget(self.search)
         docs = {b["name"]: b["doc"] for b in fx.table()["blocks"]}
         self.buttons, self._groups = {}, []
-        for group, color in GROUPS:
-            names = [n for n in block_names() if CATEGORY.get(n) == color]
-            head = label(group.upper(), role="caps", wrap=False)
+        for group, family in GROUPS:
+            color = theme.family_color(family)
+            names = [n for n in block_names() if CATEGORY.get(n) == family]
+            head = label(tr(group).upper(), role="caps", wrap=False)
             head.setStyleSheet(f"color:{color}; font-size: 10px; margin-top: 4px;")
             v.addWidget(head)
             grid = QGridLayout()
@@ -93,7 +100,7 @@ class BlockPalette(QScrollArea):
             v.addLayout(grid)
             for name in names:
                 b = _BlockButton(name)
-                b.setToolTip(docs[name])
+                b.setToolTip(tr(docs[name]))
                 b.setStyleSheet(f"QPushButton {{ text-align: left; padding: 5px 6px; font-size: 12px; border-radius: 6px; "
                                 f"border-left: 3px solid {color}; }}")
                 b.setMinimumWidth(0)
@@ -140,7 +147,7 @@ class QuickAdd(QFrame):
         v.setContentsMargins(8, 8, 8, 8)
         v.setSpacing(6)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Add which block?")
+        self.search.setPlaceholderText(tr("Add which block?"))
         v.addWidget(self.search)
         self.list = QListWidget()
         self.list.setFocusPolicy(Qt.NoFocus)
@@ -163,7 +170,7 @@ class QuickAdd(QFrame):
         self.list.clear()
         for n in self.names:
             if matches(n, text):
-                item = QListWidgetItem(TITLE.get(n, n))
+                item = QListWidgetItem(title(n))
                 item.setData(Qt.UserRole, n)
                 self.list.addItem(item)
         self.list.setCurrentRow(0)

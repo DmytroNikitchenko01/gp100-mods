@@ -52,5 +52,38 @@ int main(void)
         fprintf(stderr, "T-Echo validation test failed\n");
         return 4;
     }
+    /* The tape wears an echo: at 6 kHz the second falls further below the first than at 500 Hz. */
+    {
+        float level[2][2];
+        size_t tone;
+
+        for (tone = 0u; tone < 2u; ++tone) {
+            const float step = tone == 0u ? 0.0712f : 0.8548f;
+            size_t echo;
+
+            gp100_t_echo_reset(&echo_state, 99u, 60.0f, 80u, false, true);
+            level[tone][0] = 0.0f;
+            level[tone][1] = 0.0f;
+            for (frame = 0u; frame < 8000u; ++frame) {
+                audio[0] = frame < 1500u ? 0.1f * sinf((float)frame * step)
+                                         : 0.0f;
+                audio[1] = 0.0f;
+                gp100_t_echo_process(&echo_state, 99u, 60.0f, 80u, false,
+                                     true, 500u, audio, 1u, true);
+                for (echo = 0u; echo < 2u; ++echo) {
+                    const size_t start = 2646u * (echo + 1u);
+
+                    if (frame > start + 500u && frame < start + 1300u) {
+                        level[tone][echo] =
+                            fmaxf(level[tone][echo], fabsf(audio[0]));
+                    }
+                }
+            }
+        }
+        if (!(level[1][1] / level[1][0] < 0.6f * level[0][1] / level[0][0])) {
+            fprintf(stderr, "T-Echo repeats do not get darker\n");
+            return 5;
+        }
+    }
     return 0;
 }
