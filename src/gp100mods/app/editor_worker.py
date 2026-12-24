@@ -11,9 +11,15 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from gp100mods.editor import model, protocol
 from gp100mods.i18n import tr
+from gp100mods.music import riff
 
+from .sides import BORROWED, SETTLE_S, dry_side, give_back
+from .through import NoSound
+from .widgets import app_settings
+from .workers import Cancelled
 
 PRESET_CHECK_S = 0.25
+CHANGED_S = .4                         # after a preset change: its sound has begun and the echoes of the one before are gone
 NO_PEDAL = tr("No pedal found. Connect the powered GP-100 by USB.")
 
 
@@ -75,6 +81,9 @@ class EditorWorker(QObject):
     saved = Signal()
     savedAs = Signal(int, str)
     presetDeleted = Signal(int, str)      # slot, the name it had
+    presetCopied = Signal(int, int, str)  # from, to, name
+    presetsDone = Signal(str, object, int, str)      # "deleted" or "copied", the slots it worked for, how many were asked for, "" or what went wrong
+    presetsRead = Signal(object, int, str)           # [(slot, record)], how many were asked for, "" or what went wrong
     capturesLoaded = Signal(object)       # list of 10: {"name", "length", "crc"} or None for an empty slot
     captureStage = Signal(str, int, int)  # what is going on ("Converting", "Sending", ...), sent bytes, total (0 = unknown)
     cabsLoaded = Signal(object)           # list of 20: {"name", ...} or None for an empty user cab slot
@@ -85,11 +94,19 @@ class EditorWorker(QObject):
     outputLoaded = Signal(object, int)    # Client.output() after a question or a change with this number; None = it did not work
     tunerLoaded = Signal(object, int)     # Client.tuner() after a question or a change with this number; None = it did not work
     tuningsLoaded = Signal(object)        # Client.tunings()
+    sideReady = Signal(object, str)       # borrow_side: the side that records without effects (0, 1; None = it did not work), why not
+    gainFound = Signal(object, object, str)       # find_gain: its Through, the gain or None, why not
+    presetMeasured = Signal(int, object, str)     # measure_presets: slot, (loudness, level, peak) or None, a note
+    measuringEnded = Signal(str)          # "" or what went wrong
+    presetWritten = Signal(int)
+    writingEnded = Signal(int, str)       # write_levels: how many were stored, "" or what went wrong
+    drumsLoaded = Signal(object)          # Client.drums()
+    masterLoaded = Signal(int)            # MASTER, 0..99, of the output settings that play
     failed = Signal(str)
 
     def __init__(self, connector=real_connector):
         super().__init__()
-        self._position = None
+        self._position, self._computer_plays = None, False
         self._preset_checked = 0.0            # when the pedal last said that it still plays the preset the window shows
         self.connector, self.client, self._close = connector, None, None
 
@@ -200,7 +217,6 @@ class EditorWorker(QObject):
         if os.environ.get("GP100_EDITOR_DEBUG"):
             print(f"[editor] connected in {time.monotonic() - t0:.2f} s, protocol {hello['protocol']}", flush=True)
         try:
-            from .dry_guitar import give_back
             give_back(self.client)
             hello["settings"] = self.client.settings()          # which sides are recorded dry: ComputerSound wants to know
         except Exception:                                      # noqa: BLE001 - old firmware; nothing else needs it
@@ -211,12 +227,14 @@ class EditorWorker(QObject):
     @Slot()
     def stop(self):
         """The last command: ends the thread once everything asked for before it is done."""
+        self._guitar_back()
         self._drop()
         self.thread().quit()
 
     @Slot()
     def disconnect_pedal(self):
         was = self.client is not None
+        self._guitar_back()
         self._drop()
         if was:
             self.disconnected.emit("")
@@ -308,6 +326,80 @@ class EditorWorker(QObject):
         if self._edit(go, back):
             self.presetDeleted.emit(slot, expected)
 
+    def _many(self, back, go) -> str:
+        """Do something that leads through several presets, and come back to the one that plays. What went wrong, "" = nothing."""
+        def there_and_back():
+            if self.client.status()["position"] != back:
+                raise protocol.PedalError(protocol.SWITCHED)
+            try:
+                go()
+            finally:
+                if self.client.status()["position"] != back:
+                    self.client.recall(back)
+        error = self._attempt(there_and_back)
+        self._send_patch()
+        return error
+
+    @Slot(int, object)
+    def delete_presets(self, back, presets):
+        """presets: [(slot, name)] as the user has confirmed them. Ends at the first one that is another preset by now."""
+        done = []
+
+        def go():
+            for slot, name in presets:
+                if slot != back and self.client.names(slot, 1)[0] != name:
+                    raise protocol.PedalError(protocol.SLOT_CHANGED)
+                self.client.clear_preset(slot)
+                done.append(slot)
+                if slot != back:
+                    self.slotNameLoaded.emit(slot, self.client.names(slot, 1)[0])
+                self.presetDeleted.emit(slot, name)
+        error = self._many(back, go)
+        self.presetsDone.emit("deleted", done, len(presets), error)
+
+    @Slot(int, object, object)
+    def copy_presets(self, back, presets, empty):
+        """presets: [(slot, name)]; `empty`: slots that look empty, in the order to use them. Whether one is, only its effects tell."""
+        done, empty = [], list(empty)
+
+        def go():
+            for slot, name in presets:
+                target = None
+                while empty and target is None:
+                    self.client.recall(empty[0])
+                    there = model.parse_record(self.client.read_patch())
+                    if model.is_empty_name(there.name) and not there.blocks:
+                        target = empty[0]
+                    empty.pop(0)
+                if target is None:
+                    raise protocol.PedalError(protocol.SLOT_CHANGED)
+                self.client.recall(slot)
+                saved = model.parse_record(self.client.read_patch()).name
+                if slot != back and saved.strip() != name.strip():        # the one that plays may have had a new name that was not saved
+                    raise protocol.PedalError(protocol.SLOT_CHANGED)
+                if self.client.status()["position"] != slot:   # a footswitch meanwhile
+                    raise protocol.PedalError(protocol.SWITCHED)
+                self.client.save_as(target, saved)
+                time.sleep(0.4)                                # the pedal writes its flash after answering
+                done.append(target)
+                self.presetCopied.emit(slot, target, saved)
+        error = self._many(back, go)
+        self.presetsDone.emit("copied", done, len(presets), error)
+
+    @Slot(int, object)
+    def read_presets(self, back, slots):
+        records = []
+
+        def go():
+            for slot in slots:
+                self.client.recall(slot)
+                record = self.client.read_patch()
+                if self.client.status()["position"] != slot:
+                    raise protocol.PedalError(protocol.SWITCHED)
+                records.append((slot, record))
+        error = self._many(back, go)
+        self.presetsRead.emit(records, len(slots), error)
+
     @Slot()
     def poll_state(self):
         """Ask for the patch again so the Editor follows footswitch presses on the pedal. Quiet: a failed poll is not an error."""
@@ -315,8 +407,35 @@ class EditorWorker(QObject):
             return
         try:
             self.stateLoaded.emit(*self._read_patch())
+            self._tell_master()
         except protocol.PedalError:
             pass
+        except (TimeoutError, OSError, RuntimeError) as e:
+            self._lost(e)
+
+    def _tell_master(self):
+        if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:
+            self.masterLoaded.emit(round(self.client.output()["values"][protocol.OUT_VOLUME]))
+
+    @Slot(int)
+    def set_master(self, value):
+        def go():
+            self.client.set_output(self.client.output()["playing"], protocol.OUT_VOLUME, value)
+            self._tell_master()
+        if self.client is not None:
+            self._run(go)
+
+    @Slot(object)
+    def set_drums(self, change):
+        """`change`: the arguments of Client.set_drums; {} only asks. Then the window is told what the pedal has."""
+        if self.client is None:
+            return
+        try:
+            if change:
+                self.client.set_drums(**change)
+            self.drumsLoaded.emit(self.client.drums())
+        except protocol.PedalError:
+            self.drumsLoaded.emit(None)
         except (TimeoutError, OSError, RuntimeError) as e:
             self._lost(e)
 
@@ -432,6 +551,154 @@ class EditorWorker(QObject):
         """changes: list of (protocol.TUNER_..., value), empty to only read the tuner."""
         self._answer(self.tunerLoaded, number, lambda: [self.client.set_tuner(what, value) for what, value in changes],
                      lambda client: client.tuner())
+
+    # -- the computer plays through the effects (protocol 15)
+    def _guitar_back(self):
+        """Before the connection ends. The pedal would do the first by itself, ten seconds later."""
+        if self.client is None:
+            return
+        try:
+            if self._computer_plays:
+                self._input(False)
+            give_back(self.client)
+        except (protocol.PedalError, TimeoutError, OSError, RuntimeError):
+            pass
+
+    def _input(self, computer):
+        self.client.set_input(computer)
+        self._computer_plays = computer
+
+    def _borrow(self) -> int:
+        """A side of the USB recording that has the sound from before the effects; `give_back` ends it."""
+        side = dry_side(self.client.settings())
+        if side is None:
+            app_settings().setValue(BORROWED, "usb_left")
+            self.client.set_setting("usb_left", protocol.DRY)
+            side = 0
+            time.sleep(SETTLE_S)
+        return side
+
+    def _attempt(self, fn) -> str:
+        """Run it; "" or what to tell the user."""
+        if self.client is None:
+            return tr("The pedal is not connected.")
+        try:
+            fn()
+            return ""
+        except Cancelled:
+            return tr("Stopped.")
+        except NoSound as e:
+            return str(e)
+        except protocol.PedalError as e:
+            return tr("The pedal said: {error}.", error=e)
+        except (TimeoutError, OSError, RuntimeError) as e:
+            self._lost(e)
+            return tr("Lost the connection to the pedal.")
+
+    @Slot(bool)
+    def borrow_side(self, on):
+        if not on:
+            self._attempt(lambda: give_back(self.client))
+            return
+        side = []
+        error = self._attempt(lambda: side.append(self._borrow()))
+        self.sideReady.emit(side[0] if side else None, error)
+
+    @Slot(bool)
+    def set_input(self, computer):
+        if self.client is not None and (computer or self._computer_plays):
+            self._run(lambda: self._input(computer))
+
+    def _find_gain(self, through, sound, like=1.0) -> float:
+        side = self._borrow()
+        try:
+            self._input(True)
+            return through.find_gain(sound, side, like)
+        finally:
+            if give_back(self.client):
+                time.sleep(SETTLE_S)
+
+    @Slot(object, object)
+    def find_gain(self, through, sound):
+        """Leaves the pedal listening to the computer."""
+        gain = []
+        error = self._attempt(lambda: gain.append(self._find_gain(through, sound)))
+        self.gainFound.emit(through, gain[0] if gain else None, error)
+
+    @Slot(object, object, object)
+    def measure_presets(self, slots, sound, through):
+        """Play `sound` through each of these presets as it is saved and tell how loud it comes out. The pedal is left as it was."""
+        def go():
+            client, start = self.client, self.client.status()["position"]
+            settings, limits = client.settings(), client.diagnostics()
+            sides = [i for i, n in enumerate(("usb_left", "usb_right")) if settings[n] == protocol.EFFECT]
+            if not sides:
+                raise NoSound(tr("The pedal sends the computer only the guitar without effects. Set one USB side to the effects on the Pedal page."))
+            recorded = 10 ** (settings["usb_record_db"] / 20)
+            normal, usb = limits.get("limit_standalone"), limits.get("limit_usb")
+            try:
+                gain = self._find_gain(through, sound, recorded)
+                gain = min(gain, 1 / max(1e-6, float(abs(sound).max())))
+                if normal and usb != normal:
+                    client.set_dsp_limits(normal, normal)      # else a big preset loses effects while the computer plays
+                for slot in slots:
+                    try:
+                        self.presetMeasured.emit(slot, *self._measure(slot, sound, gain, through, sides, recorded))
+                    except protocol.PedalError as e:
+                        self.presetMeasured.emit(slot, None, tr("The pedal said: {error}.", error=e))
+            finally:
+                self._input(False)
+                if normal and usb != normal:
+                    client.set_dsp_limits(normal, usb)
+                client.recall(start)
+        error = self._attempt(go)
+        self._send_patch()
+        self.measuringEnded.emit(error)
+
+    def _measure(self, slot, sound, gain, through, sides, recorded):
+        self.client.recall(slot)
+        try:
+            patch = model.parse_record(self.client.read_patch())
+        except ValueError:                                     # also model.NotNative
+            return None, tr("Not an OpenGP100 preset.")
+        if not patch.level:
+            return None, tr("Its Level is 0.")
+        self._input(True)                                      # for the next ten seconds
+        if through.cancelled.wait(CHANGED_S):
+            raise Cancelled
+        heard = through.play(sound, gain)[:, sides]
+        if self.client.status()["position"] != slot:
+            return None, tr("The preset was switched on the pedal.")
+        if self.client.diagnostics().get("usb_shed_ids"):
+            return None, tr("Too big: the pedal switches effects off while the computer plays.")
+        loud = riff.loudness(heard)
+        if loud is None:
+            return None, tr("No sound came out.")
+        return (loud, patch.level, float(abs(heard).max()) / recorded), ""
+
+    @Slot(object)
+    def write_levels(self, changes):
+        """changes: [(slot, name, level that was measured, new level)]. A preset that is another one by now is left alone."""
+        done = []
+
+        def go():
+            start = self.client.status()["position"]
+            try:
+                for slot, name, before, level in changes:
+                    self.client.recall(slot)
+                    patch = model.parse_record(self.client.read_patch())
+                    if (patch.name.strip(), patch.level) != (name.strip(), before):
+                        raise protocol.PedalError(protocol.SLOT_CHANGED)
+                    self.client.set_fields(patch.name, level, patch.tempo)
+                    self.client.save()
+                    time.sleep(0.4)                            # the pedal writes its flash after answering
+                    done.append(slot)
+                    self.presetWritten.emit(slot)
+            finally:
+                self.client.recall(start)
+        error = self._attempt(go)
+        self._send_patch()
+        self.writingEnded.emit(len(done), error)
 
     @Slot()
     def load_tunings(self):

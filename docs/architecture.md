@@ -48,9 +48,22 @@ dry already. A song is what one hears, the dry side is what the fingers play: a 
 `Session.shift` takes it into account. `score.mark` doubts what was learned before: another delay (up to 350 ms) or the whole piece played some
 semitones beside the tab are found out if much more of it is right that way.
 
+**Bends and vibrato** (`music/bends.py`, `app/bend_page.py`) are read from the same live pitch, per note and relative to the note as it was picked. The
+tracker's window flattens a fast vibrato by a known amount, which `flattening` gives back.
+
 **One sound card, two listeners.** Only one program can read the pedal's sound card. While `gp100mods.listen` plays the pedal on the computer it
 hands on what it records to a local socket (`listen.Tap`, `audio.SharedRecorder`); `Studio` changes between that and its own recorder. On Windows
 several programs can record at once, so everyone opens the pedal itself.
+
+**The last minutes** (`music/takes.py`, `app/last_minutes.py`) are one more listener of `Studio`, with `whole=` and without pitch. Off by default:
+a pedal that sends its sound has less power for effects. It looks for the pedal again every 5 seconds and lets go of it during an update.
+
+**The computer instead of the guitar** (live-edit protocol 15, `SET_INPUT`). The firmware takes the left side of what the computer plays as the guitar,
+before the looper, the volume pedal and the dry recording, and does not mix it to the outputs then. It lasts ten seconds unless it is asked for again,
+and is never stored. `app/through.py` plays a sound that way and records the answer; the volume of the system and of the pedal's USB settings are unknown,
+so it first plays a second of it, looks at the dry side how loud it came in, and corrects that. Two things use it: the riff card (`app/riff_card.py`) and
+*Equal loudness* (`app/level_dialog.py`, `EditorWorker.measure_presets`, sums in `music/riff.py`). Everything else the computer plays to the pedal
+goes through the effects as well while it is on.
 
 **The sound card** is ALSA on Linux (`listen.Pcm`) and WASAPI in shared mode on Windows (`wasapi.Pcm`), both through `ctypes` and with the same
 methods, so the resampler, the pace control, the recorder and the player are the same code.

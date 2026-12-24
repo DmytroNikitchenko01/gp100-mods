@@ -217,11 +217,41 @@ def test_save_while_the_saved_version_plays_saves_the_changes(page, qapp):      
     assert key(model.parse_record(bytes(page.fake.stored[0]), page.cat)) == mine and not page.unsaved()
 
 
+def test_the_save_button_leads_back_while_the_saved_version_plays(page, qapp):                      # noqa: F811
+    stored = bytes(page.fake.stored[0])
+    go(page, qapp, lambda: turn(page, 11))
+    mine, text = on_pedal(page), page.save_btn.text()
+    go(page, qapp, page.compare_btn.click)
+    assert page.save_btn.text() != text and page.save_btn.isEnabled() and page.save_as_btn.isHidden()
+
+    def twice():
+        page.save_btn.click()
+        page.save_btn.click()
+    go(page, qapp, twice)
+    assert on_pedal(page) == mine and not page.comparing and bytes(page.fake.stored[0]) == stored and page.unsaved()
+    assert page.save_btn.text() == text and not page.save_as_btn.isHidden()
+    page.save_btn.click()
+    assert wait_for(lambda: not page.unsaved(), qapp, 5000)
+    assert key(model.parse_record(bytes(page.fake.stored[0]), page.cat)) == mine
+
+
+def test_the_saved_version_can_be_kept(page, qapp):                                                 # noqa: F811
+    saved = on_pedal(page)
+    go(page, qapp, lambda: turn(page, 11))
+    mine, text = on_pedal(page), page.discard_btn.text()
+    go(page, qapp, page.compare_btn.click)
+    assert page.discard_btn.text() != text
+    go(page, qapp, page.discard_btn.click)
+    assert on_pedal(page) == saved and not page.comparing and not page.unsaved() and page.discard_btn.text() == text
+    go(page, qapp, page._undo)
+    assert on_pedal(page) == mine and page.unsaved()
+
+
 def test_an_edit_of_the_saved_version_does_not_lose_the_other(page, qapp):                          # noqa: F811
     go(page, qapp, lambda: turn(page, 11))
     go(page, qapp, page.compare_btn.click)
     go(page, qapp, lambda: turn(page, 77, 1))
-    assert not page.comparing and value(page.fake, 0, 0) != 11
+    assert not page.comparing and value(page.fake, 0, 0) != 11 and "Ctrl+Z" in page.message.text()
     go(page, qapp, page._undo)
     assert value(page.fake, 0, 0) == 11 and value(page.fake, 0, 1) != 77
 
@@ -264,7 +294,7 @@ def test_favorites_and_tags_filter_the_list(page, qapp, monkeypatch):           
     next(a for a in menu.actions() if a.text() == "Favorite").trigger()
     assert "★" in page.preset_list.item(1).text()
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("#Big  Rock,", True))
-    page._new_tag(0, "ONE")
+    page._new_tag([(0, "ONE")])
     page._show_only("★")
     assert shown(page) == [1] and page.only_btn.isChecked()
     page._show_only("big rock")
@@ -274,7 +304,7 @@ def test_favorites_and_tags_filter_the_list(page, qapp, monkeypatch):           
     assert shown(page) == [0] and page.preset_list.item(0).toolTip() == "#big rock"
     page.preset_search.clear()
     page._show_only("big rock")
-    page._mark_preset(lambda: page.labels.set_tag(0, "ONE", "big rock", False))                     # the last one with it
+    page._mark_presets([(0, "ONE")], page.labels.set_tag, "big rock", False)                     # the last one with it
     assert page.only is None and len(shown(page)) == 99
     menu = QMenu()
     page._fill_preset_menu(menu, page.preset_list.item(5))

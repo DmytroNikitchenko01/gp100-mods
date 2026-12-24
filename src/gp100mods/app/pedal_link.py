@@ -11,6 +11,7 @@ from gp100mods.editor import protocol
 from gp100mods.i18n import tr
 
 from .editor_worker import NotReady, real_connector
+from .sides import give_back
 
 RETRY_S = 1.5
 
@@ -49,7 +50,6 @@ class PedalLink(QObject):
                     try:
                         client, close = self.connector()
                         can = client.hello()["protocol"] >= protocol.SETTINGS_PROTOCOL
-                        from .dry_guitar import give_back
                         give_back(client)
                         self.loaded.emit(client.settings(), can)
                     except (ConnectionError, OSError, TimeoutError, RuntimeError, protocol.PedalError) as e:
@@ -82,11 +82,3 @@ class PedalLink(QObject):
         finally:
             if close:
                 close()
-
-
-def dry_side(settings: dict) -> int | None:
-    """Which recorded channel is the guitar without effects: 0 left, 1 right, None = neither."""
-    for side, name in enumerate(("usb_left", "usb_right")):
-        if settings.get(name) == protocol.DRY:
-            return side
-    return None

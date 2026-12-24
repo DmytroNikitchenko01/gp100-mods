@@ -19,9 +19,10 @@ from gp100mods.bootanim.encode import IMAGE_EXT, VIDEO_EXT
 from gp100mods.bundle import load_manifest
 from gp100mods.i18n import language, tr
 
-from . import scale, tab_view, theme
+from . import scale, tab_view, theme, tips
 from .dry_guitar import DryGuitar
 from .errors import ErrorReporter
+from .last_minutes import LastMinutes, LastMinutesButton
 from .look import app_icon, help_button, nav_icon, update_icon
 from .pages import OpenGP100Page, StockPage
 from .editor_page import EditorPage
@@ -133,8 +134,18 @@ class MainWindow(QMainWindow):
         self.studio = Studio(self)
         self.studio.ear = DryGuitar(self.studio)
         self.volumes = VolumePanel(self.studio)
+        self.volumes.masterMoved.connect(self.editor_page.set_master)
+        self.editor_page.masterChanged.connect(self.volumes.show_master)
         self.editor_page.spectrum.set_studio(self.studio)
+        self.editor_page.riff.set_studio(self.studio)
+        self.editor_page.beat.set_studio(self.studio)
+        self.editor_page.beat.parts_of_valeton = lambda: self.valeton_parts
         self.volume_place.addWidget(self.volumes)
+        self.last_minutes = LastMinutes(self.studio)
+        row = QHBoxLayout()
+        row.setContentsMargins(12, 4, 6, 0)                 # like the panel above it
+        row.addWidget(LastMinutesButton(self.last_minutes, lambda: self.editor_page.spectrum.preset))
+        self.volume_place.addLayout(row)
         self.made = {}                                      # page number -> page, for the pages that are built when they are first shown
         for _ in range(FRETBOARD_PAGE, PAGE_COUNT):
             self.stack.addWidget(QWidget())
@@ -160,8 +171,8 @@ class MainWindow(QMainWindow):
         side.setObjectName("sidebar")
         side.setFixedWidth(196)
         sv = QVBoxLayout(side)
-        sv.setContentsMargins(12, 18, 12, 12)
-        sv.setSpacing(3)
+        sv.setContentsMargins(12, 12, 12, 10)
+        sv.setSpacing(2)
         brand = label("OpenGP100", wrap=False)
         brand.setObjectName("brand")
         brand.setIndent(12)
@@ -183,7 +194,7 @@ class MainWindow(QMainWindow):
             return b
 
         def heading(text):
-            sv.addSpacing(12)
+            sv.addSpacing(10)
             h = label(text, role="caps", wrap=False)
             h.setIndent(12)
             sv.addWidget(h)
@@ -311,6 +322,7 @@ class MainWindow(QMainWindow):
         editor = self.nav_buttons[EDITOR_PAGE]
         editor.setEnabled(not busy)
         editor.setToolTip(tr("Wait until the pedal update is finished") if busy else "")
+        self.last_minutes.set_blocked(busy)
         self.editor_page.set_blocked(busy)
         for page in (TABS_PAGE, PRACTICE_PAGE, FRETBOARD_PAGE, PEDAL_PAGE):       # they use the pedal's sound card or its settings
             self.nav_buttons[page].setEnabled(not busy)
@@ -442,6 +454,7 @@ class MainWindow(QMainWindow):
         if not self._may_lose_edits():
             e.ignore()
             return
+        self.last_minutes.close()
         self.studio.close()
         self.og.media.cancel()                                # nobody waits for these results any more
         self.stock.media.cancel()
@@ -483,6 +496,7 @@ def run(argv=None):
         reporter.install()
     pictures = tempfile.TemporaryDirectory(prefix="gp100mods-theme-")      # the style's small icons, needed until the app ends
     theme.apply(app, Path(pictures.name), app_settings().value("theme", theme.DEFAULT_THEME, str))
+    tips.Tips(app)
     app.setDesktopFileName("GP100FirmwareBuilder")   # Wayland matches the icon through the .desktop file of this name
     app.setWindowIcon(app_icon())                      # every window and dialog inherits it
     splash = None

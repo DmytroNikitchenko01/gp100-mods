@@ -121,7 +121,9 @@ program with `PIPEWIRE_LATENCY=64/44100 pw-jack <program>` and allow the pedal's
 context.properties = { default.clock.allowed-rates = [ 44100 48000 ] }
 ```
 
-The pedal does not show up in the sound settings? Unplug and plug the USB cable, or restart WirePlumber as above.
+The pedal does not show up in the sound settings? PipeWire does not take a card while a program records from it, and this app does that
+(*Sound on computer*, practice, *Remember my playing*). Switch those off for a moment; if that is not enough, plug the USB cable again or restart
+WirePlumber as above. The riff and *Equal loudness* do not need it: they play straight into the pedal then.
 
 WirePlumber 0.5 and newer reads another format (`wireplumber.conf.d/*.conf`, `monitor.alsa.rules`); the same properties apply, but we
 have not tried it.

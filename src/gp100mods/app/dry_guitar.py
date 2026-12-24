@@ -11,21 +11,10 @@ from PySide6.QtCore import QObject, Signal
 from gp100mods.editor import model, protocol
 
 from .editor_worker import NotReady, real_connector
-from .pedal_link import dry_side
+from .sides import BORROWED, SETTLE_S, dry_side, give_back
 from .widgets import app_settings
 
-BORROWED = "practice/borrowed_side"           # in the app's settings while a side is dry only for us: a crash must not leave it so
 PATIENCE_S = 2.5                              # the Editor lets go of the pedal a moment after its page was left
-SETTLE_S = .65                                # the pedal stores a setting up to half a second later, and is silent for that moment
-
-
-def give_back(client):
-    """If a side is still borrowed (the app crashed, the cable came out), let it record the effects again."""
-    name = app_settings().value(BORROWED, "", str)
-    if name:
-        if name in protocol.SETTINGS:
-            client.set_setting(name, protocol.EFFECT)
-        app_settings().remove(BORROWED)
 
 
 def pitch_shift(patch) -> int:

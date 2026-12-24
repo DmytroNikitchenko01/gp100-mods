@@ -77,7 +77,7 @@ def test_switch_and_effect_change(page, qapp):
     other = next(i for i in range(page.effect_combo.count()) if page.effect_combo.itemText(i) == "Arbiter Fuzz Face") \
         if any(page.effect_combo.itemText(i) == "Arbiter Fuzz Face" for i in range(page.effect_combo.count())) else 0
     page.effect_combo.setCurrentIndex(other); page.effect_combo.activated.emit(other)
-    assert wait_for(lambda: page.patch.blocks[0].effect.index == page.effect_combo.itemData(other), qapp)
+    assert wait_for(lambda: page.patch.blocks[0].effect.index == page.effect_combo.itemData(other) % 1000, qapp)
 
 
 def test_save_and_discard(page, qapp, boxes):
@@ -1032,7 +1032,7 @@ def test_replace_flushes_old_knob_first(page, qapp):
     from gp100mods.editor import protocol
     box = page.effect_combo
     other = next(i for i in range(box.count()) if i != box.currentIndex())
-    algorithm = box.itemData(other)
+    algorithm = box.itemData(other) % 1000
     start = len(page.fake.calls)
     page.knobs[0]._user_set(73)
     page._effect_chosen(other)
@@ -1093,7 +1093,7 @@ def test_delayed_echo_cannot_change_replacement_knob(page, qapp):
     from PySide6.QtTest import QTest
     box = page.effect_combo
     other = next(i for i in range(box.count()) if i != box.currentIndex())
-    algorithm = box.itemData(other)
+    algorithm = box.itemData(other) % 1000
     page.knobs[0]._user_set(73)
     page._flush()
     page._on_applied(0, 0, 12)  # echo while the old knob is still busy
