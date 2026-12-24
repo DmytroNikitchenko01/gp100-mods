@@ -26,8 +26,12 @@
     "ru": "16 слотов для своих эффектов. При обновлении прошивки они сохраняются"
    },
    {
-    "en": "The firmware takes 40 % less room in the pedal, so there is space for many new effects. Every effect that was there sounds the same",
-    "ru": "Прошивка занимает в педали на 40 % меньше места, и хватит на много новых эффектов. Все прежние эффекты звучат так же"
+    "en": "The firmware takes over 40 % less room in the pedal, so there is space for many new effects. Every effect that was there sounds the same",
+    "ru": "Прошивка занимает в педали больше чем на 40 % меньше места, и хватит на много новых эффектов. Все прежние эффекты звучат так же"
+   },
+   {
+    "en": "The pedal's screen shows values with a decimal point: Rate in Hz, the Ratio of Studio Comp and values of your own effects were blank",
+    "ru": "Экран педали показывает дробные значения: Rate в герцах, Ratio у Studio Comp и ручки своих эффектов были без чисел"
    },
    {
     "en": "Holding EDIT opens the menu of the chain at once; tempo knobs speed up when you turn them fast; GLOBAL also closes its menu",

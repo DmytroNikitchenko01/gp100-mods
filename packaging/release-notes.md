@@ -10,7 +10,8 @@ One project in two repositories: [JonSnow1337/gp100-mods](https://github.com/Jon
   pedal, where it is an effect like any other. 28 examples to start from. By JonSnow1337; in Russian too since this version.
 * **Effect names:** real gear, or the classic ones, chosen when the firmware is built.
 * **Tabs in the packaged app:** their support is downloaded from the Tabs page when you want it.
-* **Room for new effects:** the firmware lies compressed in the pedal. 293 KB are free for code instead of 36.
+* **Room for new effects:** the firmware lies compressed in the pedal, and effects share their code. 323 KB are free for code instead of 36.
+* **The pedal's screen** shows values with a decimal point: Rate in Hz, the Ratio of Studio Comp and values of your own effects were blank.
 * The effects of 0.17.0 sound exactly the same.
 
 ## New in 0.17.0

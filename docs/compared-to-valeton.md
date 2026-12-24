@@ -222,6 +222,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | The app sometimes crashed in the background (3 of 24 test runs) | 0 of 24 | 0.8.0 |
 | A video as boot animation never worked, a big GIF took 1.7 GB of memory | works, 38 MB | 0.8.0 |
 | A user effect replaced while it plays could write over the memory of the next one | the old one plays on until the chain has its memory anew | 0.18.0 |
+| Values with a decimal point were blank on the pedal's screen (Rate in Hz, Ratio of Studio Comp, knobs of a user effect) | the firmware has a number printer of its own | 0.18.0 |
 | Damaged code in the flash ran | a check at every start; if it is wrong the pedal goes into the update mode | 0.18.0 |
 
 Every release runs about 230 tests of the C code and 950 of the app. Ten of the C tests need Valeton's data and do not run here.

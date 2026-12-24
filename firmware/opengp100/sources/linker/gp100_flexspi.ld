@@ -70,6 +70,12 @@ SECTIONS
         *partitioned_convolution.c.obj(.text .text.* .rodata .rodata.*)
         *room_reverb.c.obj(.text .text.* .rodata .rodata.*)
         *audio_biquad.c.obj(.text .text.* .rodata .rodata.*)
+        /* The clipping stages that amps and drives share. An amp runs its own code and one or two of these for every sample; from
+         * the SDRAM they could land on the same lines of the I-cache and push each other out (JMP50 Jumped: 12 -> 22 units). */
+        *clip_stage.c.obj(.text .text.* .rodata .rodata.*)
+        *clean_stage.c.obj(.text .text.* .rodata .rodata.*)
+        *clean_stage_split.c.obj(.text .text.* .rodata .rodata.*)
+        *oversample_block.c.obj(.text .text.* .rodata .rodata.*)
         *nam_a2lite.c.obj(.text .text.*)
         *nam.c.obj(.text .text.*)
         *nam_rate.c.obj(.text .text.*)
