@@ -467,3 +467,51 @@ def test_tank_shimmer_fades_even_without_a_low_cut(pitch):
     burst[:8820] = np.random.default_rng(1).uniform(-0.3, 0.3, 8820)
     y = audition.render(doc, burst)
     assert np.abs(y[-44100:]).max() < 0.01 * np.abs(y[:44100]).max()
+
+
+def _harm(**changes):
+    doc = fx.load_ogfx(HARM)
+    for path, value in changes.items():
+        *way, last = [int(k) if k.isdigit() else k for k in path.split("__")]
+        at = doc
+        for k in way:
+            at = at[k]
+        at[last] = value
+    return doc
+
+
+@pytest.mark.parametrize("change", [
+    {"name": "Écho"}, {"short": "a\nb"}, {"controls__0__name": "A\tB"},          # the pedal takes printable ASCII only
+    {"maps__0__control": -1}, {"maps__0__control": None}, {"maps__0__block": "x"}, {"blocks__0__in": [300]}, {"blocks__0__in": ["a"]},
+    {"controls__0__max": 1e39}, {"maps__0__curve": "linear", "maps__0__max": 1e39},                          # not a float32
+    {"controls__0__min": 1.0, "controls__0__max": 1.00000000001, "controls__0__default": 1.0},   # the same number on the pedal
+    {"maps__0__curve": "linear", "maps__0__min": -3e38, "maps__0__max": 3e38}, {"maps__0__curve": "exp", "maps__0__min": 1e-50, "maps__0__max": 1.0},
+    {"blocks": 5}, {"blocks__0": "vca"}, {"blocks__0__params": 3}, {"controls": [7]}])
+def test_what_the_pedal_would_refuse_is_a_recipe_error(change):
+    fx.compile_recipe(_harm())
+    with pytest.raises(fx.RecipeError):
+        fx.compile_recipe(_harm(**change))
+
+
+def test_a_knob_range_without_a_float_between_is_refused_by_both(cparse):
+    b = bytearray(frozen_v1())
+    at = b.index(struct.pack("<ff", 0.0, 99.0))          # the first control that goes from 0 to 99
+    b[at:at + 8] = struct.pack("<ff", -3e38, 3e38)
+    assert py_summary(reseal(b)) == "ERR" and cparse(reseal(b)) == "ERR"
+
+
+def test_parameters_out_of_range_are_clamped_like_on_the_pedal(cparse):
+    """allpass stages 200 in a blob: the pedal counts 12, so must the cost the app shows; reading and writing it again changes nothing."""
+    blob = fx.compile_recipe({"name": "P", "short": "P", "blocks": [{"type": "allpass", "in": [0], "out": [0], "params": {"stages": 11}}]})
+    b = bytearray(blob)
+    at = b.index(struct.pack("<f", 11.0))
+    b[at:at + 4] = struct.pack("<f", 200.0)
+    agree(cparse, reseal(b))
+    assert fx.parse_blob(reseal(b))["blocks"][0]["params"] == fx.parse_blob(fx.compile_recipe(fx.blob_to_recipe(reseal(b))))["blocks"][0]["params"]
+
+
+def test_a_short_name_longer_than_its_section_is_refused_by_both(cparse):
+    b = bytearray(frozen_v1())
+    at = 20 + 2 + b[21]                                  # header, section head, group, name
+    b[at] = 200
+    assert cparse(reseal(b)) == "ERR" and py_summary(reseal(b)) == "ERR"

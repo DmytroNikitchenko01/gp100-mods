@@ -18,6 +18,9 @@ static float clampf(float value, float lo, float hi)
     return value < lo ? lo : value > hi ? hi : value;
 }
 
+#define RUNAWAY_LEVEL 1e6f
+#define RUNAWAY_CHUNKS 50u
+
 static const gp100_fxb_block_info_t *info_for(unsigned type)
 {
     return type > GP100_FXB_NONE && type < GP100_FXB_TYPE_COUNT ? &GP100_FXB_BLOCK_INFO[type] : NULL;
@@ -34,7 +37,7 @@ bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *recipe)
     for (size_t c = 0u; c < recipe->control_count; ++c) {
         const gp100_fxb_control_t *control = &recipe->control[c];
         if (!isfinite(control->min) || !isfinite(control->max) || !isfinite(control->def) ||
-            !(control->max > control->min) || control->def < control->min || control->def > control->max ||
+            !isfinite(control->max - control->min) || !(control->max > control->min) || control->def < control->min || control->def > control->max ||
             control->unit >= UNIT_COUNT) {
             return false;
         }
@@ -78,7 +81,7 @@ bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *recipe)
             knob->param >= GP100_FXB_BLOCK_PARAMS ||
             knob->param >= info_for(recipe->block[knob->block].type)->param_count ||
             (info_for(recipe->block[knob->block].type)->fixed_mask >> knob->param & 1u) ||
-            !isfinite(knob->min) || !isfinite(knob->max)) {
+            !isfinite(knob->min) || !isfinite(knob->max) || !isfinite(knob->max - knob->min)) {
             return false;
         }
         if (knob->curve == GP100_FXB_EXPONENTIAL) {
@@ -1615,9 +1618,15 @@ bool gp100_fx_builder_reset(gp100_fx_builder_t *builder, const gp100_fxb_recipe_
     for (size_t k = 0u; k < builder->recipe.curve_count; ++k) builder->table_of[builder->recipe.curve[k].block] = (uint8_t)k;
     apply_controls(builder, controls);
     resolve_sync(builder);
+    builder->memory = memory;
     reset_blocks(builder, memory);
     builder->configured = true;
     return true;
+}
+
+void gp100_fx_builder_restart(gp100_fx_builder_t *builder)
+{
+    if (builder != NULL && builder->configured) reset_blocks(builder, builder->memory);
 }
 
 gp100_fxb_status_t gp100_fx_builder_reset_blob(gp100_fx_builder_t *builder, const uint8_t *blob, size_t length,
@@ -1734,6 +1743,15 @@ static void run_chunk(gp100_fx_builder_t *builder, float *audio, size_t frames)
 #undef BUF
 }
 
+/* A NaN or an endless value would stay in the filters and delays of this effect and of every one behind it. */
+static bool ran_away(const float *audio, size_t frames)
+{
+    float energy = 0.0f;
+
+    for (size_t i = 0u; i < frames * 2u; ++i) energy += audio[i] * audio[i];
+    return !(energy < RUNAWAY_LEVEL * RUNAWAY_LEVEL);   /* true for NaN */
+}
+
 void gp100_fx_builder_set_tempo(gp100_fx_builder_t *builder, float bpm)
 {
     if (builder != NULL && isfinite(bpm)) builder->bpm = clampf(bpm, 20.0f, 400.0f);
@@ -1751,7 +1769,18 @@ bool gp100_fx_builder_process(gp100_fx_builder_t *builder, const float *controls
     for (size_t start = 0u; start < frame_count; start += GP100_FXB_CHUNK_FRAMES) {
         const size_t frames = frame_count - start < GP100_FXB_CHUNK_FRAMES ? frame_count - start
                                                                             : GP100_FXB_CHUNK_FRAMES;
-        run_chunk(builder, interleaved_stereo + start * 2u, frames);
+        float *audio = interleaved_stereo + start * 2u;
+
+        if (builder->muted == 0u) {
+            run_chunk(builder, audio, frames);
+            if (!ran_away(audio, frames)) continue;
+            /* the pause keeps a recipe that does it all the time from clearing its rings in every block */
+            builder->muted = RUNAWAY_CHUNKS;
+            reset_blocks(builder, builder->memory);
+        } else {
+            --builder->muted;
+        }
+        for (size_t i = 0u; i < frames * 2u; ++i) audio[i] = 0.0f;
     }
     return true;
 }

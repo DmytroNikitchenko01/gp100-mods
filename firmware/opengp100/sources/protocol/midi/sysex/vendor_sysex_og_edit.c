@@ -13,7 +13,7 @@
 #include <string.h>
 
 #define RAW_MAX (3u + GP100_OG_EDIT_CAPTURE_PIECE)
-#define REPLY_MAX (4u + 2u * GP100_OG_EDIT_CHUNK_BYTES + 8u)
+#define REPLY_MAX (2u * (GP100_OG_EDIT_FXSLOT_USAGE_MAX + 2u))   /* the longest: a full FXSLOT_USAGE */
 
 /* The address travels as four raw SysEx bytes, so none of them may be 0x80 or more: the USB MIDI stack would take it for a status byte and cut
  * the message (found on a real pedal: 0x4f470080 got no reply, the sim does not go through that stack). */
@@ -229,16 +229,16 @@ static gp100_og_edit_result_t handle_fx_slot(
 
     if (is_read && address == GP100_OG_EDIT_FXSLOT_USAGE) {
         uint16_t positions[GP100_OG_EDIT_FXSLOT_USAGE_MAX];
+        uint8_t list[2u + GP100_OG_EDIT_FXSLOT_USAGE_MAX];
         if (raw_length != 1u || raw[0] >= GP100_FX_SLOT_COUNT || s_fx_usage_reader == NULL) {
             return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
         }
         size_t count = s_fx_usage_reader(raw[0], positions, GP100_OG_EDIT_FXSLOT_USAGE_MAX);
         if (count > GP100_OG_EDIT_FXSLOT_USAGE_MAX) count = GP100_OG_EDIT_FXSLOT_USAGE_MAX;
-        memset(out, 0, sizeof(out));
-        out[0] = GP100_OG_EDIT_OK;
-        out[1] = (uint8_t)count;
-        for (size_t i = 0u; i < count; ++i) out[2u + i] = (uint8_t)positions[i];
-        return reply(address, out, 2u + count, response, capacity, length)
+        list[0] = GP100_OG_EDIT_OK;
+        list[1] = (uint8_t)count;
+        for (size_t i = 0u; i < count; ++i) list[2u + i] = (uint8_t)positions[i];   /* below 198: a byte holds it */
+        return reply(address, list, 2u + count, response, capacity, length)
             ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
     }
     if (is_read) {

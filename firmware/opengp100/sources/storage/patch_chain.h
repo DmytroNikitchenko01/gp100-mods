@@ -51,6 +51,9 @@ bool gp100_patch_import(gp100_preset_record_t *preset);
 size_t gp100_patch_count(const gp100_preset_record_t *preset);
 bool gp100_patch_block_at(const gp100_preset_record_t *preset, size_t position,
                           gp100_patch_block_t *block);
+/* Which of the first `count` presets hold the modulation effect `algorithm`: their positions, at most `capacity`. */
+size_t gp100_patch_modulation_usage(bool (*load)(void *context, uint16_t position, gp100_preset_record_t *preset),
+                                    uint16_t count, uint16_t algorithm, uint16_t *positions, size_t capacity);
 /* Read the optional assignment and, if requested, its pedal. */
 bool gp100_patch_expression_get(const gp100_preset_record_t *preset,
                                  gp100_patch_expression_t *assignment,

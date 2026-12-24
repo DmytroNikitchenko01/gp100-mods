@@ -1898,8 +1898,9 @@ static gp100_effect_processor_result_t process_slot(
     } else if (GP100_PROFILE_MODULATION && family == GP100_EFFECT_MODULATION) {
         reset_required = preset_recalled || !processor->modulation_loaded ||
             processor->modulation_algorithm != slot->algorithm_index;
-        if (!reset_required && gp100_fx_slot_for_algorithm(slot->algorithm_index, NULL)) {
-            /* the recipe in the slot was replaced: rebuild */
+        if (prepare_only && !reset_required && gp100_fx_slot_for_algorithm(slot->algorithm_index, NULL)) {
+            /* The recipe in the slot was replaced: rebuild. Not in the audio interrupt: the new one may need more memory
+             * than this state was given, so the old one (the builder has its own copy) plays on until the chain is prepared. */
             reset_required = fx_builder_state(processor)->generation != gp100_fx_slots_generation();
         }
         if (reset_required && !reset_modulation(processor, slot, parameter)) {

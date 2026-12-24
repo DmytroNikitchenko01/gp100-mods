@@ -1,5 +1,7 @@
 #include "effect_transition.h"
 
+#include "builder/fx_builder.h"
+#include "builder/fx_slots.h"
 #include "effect_catalog.h"
 #include "effect_processor.h"
 
@@ -14,7 +16,7 @@
  * Switching off with Trail on: what enters the effect fades, out = effect(g * dry) + (1 - g) * dry. With g = 0
  * that is what the effect plays when off with Trail on (the dry plus its tail), so the tail rings on.
  * Switching on an effect that plays its input back later (delays, reverbs, the choruses, Detune, Flanger,
- * Vibrato, Rotary and the pitch shifters) fades its input the same way: the delayed copy of a note already
+ * Vibrato, Rotary, user effects and the pitch shifters) fades its input the same way: the delayed copy of a note already
  * sounding then grows instead of starting with a step one delay later, and a ringing tail is not cut.
  *
  * What the modulation effects and pitch shifters hold must not play again when they come back on, so once
@@ -125,7 +127,8 @@ static bool has_lines(gp100_effect_family_t family, uint16_t algorithm)
     case GP100_EFFECT_PRE_FX:
         return algorithm >= 9u && algorithm <= 12u; /* OCTA, Pitch, P-Bend, Hammy */
     case GP100_EFFECT_MODULATION:
-        return algorithm <= 5u || algorithm == GP100_MODULATION_ROTARY; /* choruses, Detune, Flanger, Vibrato */
+        return algorithm <= 5u || algorithm == GP100_MODULATION_ROTARY ||
+               gp100_fx_slot_for_algorithm(algorithm, NULL); /* choruses, Detune, Flanger, Vibrato, user effects */
     case GP100_EFFECT_DELAY:
     case GP100_EFFECT_REVERB:
         return true;
@@ -158,6 +161,10 @@ static void cleanup(gp100_effect_processor_t *processor, gp100_effect_family_t f
         /* process_slot resets it before it runs */
         if (family == GP100_EFFECT_PRE_FX) {
             processor->pre_fx_loaded = false;
+        } else if (family == GP100_EFFECT_MODULATION &&
+                   gp100_fx_slot_for_algorithm(processor->modulation_algorithm, NULL)) {
+            /* from its own copy: the recipe in the slot may be another one by now, with more memory */
+            gp100_fx_builder_restart((gp100_fx_builder_t *)(void *)processor->modulation);
         } else if (family == GP100_EFFECT_MODULATION) {
             processor->modulation_loaded = false;
         } else {

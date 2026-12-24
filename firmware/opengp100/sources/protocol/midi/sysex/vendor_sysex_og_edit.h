@@ -106,11 +106,11 @@ extern "C" {
 #define GP100_OG_EDIT_FXSLOT_COMMIT UINT32_C(0x4f47007c)
 /* write, raw [slot]: erase the slot */
 #define GP100_OG_EDIT_FXSLOT_DELETE UINT32_C(0x4f47007d)
-/* read, raw [slot]: [OK, count, positions...] the stored presets (0-based positions, at most 40) that use the slot's effect;
+/* read, raw [slot]: [OK, count, positions...] the stored presets (0-based positions, at most 120) that use the slot's effect;
  * the app warns before it overwrites a slot that presets use. BAD_REQUEST when the application cannot tell. */
 #define GP100_OG_EDIT_FXSLOT_USAGE UINT32_C(0x4f47007e)
 #define GP100_OG_EDIT_FXSLOT_PIECE 64u
-#define GP100_OG_EDIT_FXSLOT_USAGE_MAX 40u
+#define GP100_OG_EDIT_FXSLOT_USAGE_MAX 120u   /* what a reply of GP100_SYSEX_FACTORY_MAX_MESSAGE_BYTES holds */
 
 /* The tuner (protocol 12): the computer opens the pedal's own tuner and shows what it hears. */
 /* read, no payload: [OK, open, a note sounds, note, target note, target string, chosen string or 0xff = the nearest, tuning,

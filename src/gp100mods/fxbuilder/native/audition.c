@@ -33,7 +33,7 @@ typedef struct fxa {
     size_t memory_bytes;
     float controls[GP100_FXB_MAX_CONTROLS];
     int control_count;
-    int enabled;
+    int enabled, was_enabled;
     int amp;
     float drive;
     float hp_x, hp_y, lp_y1, lp_y2;
@@ -105,5 +105,7 @@ FXA_API void fxa_process(fxa_t *a, const float *in, float *out, int frames)
         }
         out[2 * i] = out[2 * i + 1] = x;
     }
+    if (a->was_enabled && !a->enabled) gp100_fx_builder_restart(&a->builder);   /* no old echo when it comes back, as on the pedal */
+    a->was_enabled = a->enabled;
     gp100_fx_builder_process(&a->builder, a->controls, out, (size_t)frames, a->enabled != 0);
 }

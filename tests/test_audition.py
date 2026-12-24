@@ -222,3 +222,22 @@ def test_release_fades_out_an_effect_that_never_goes_quiet():
         last = p._render(4096)
         n += 1
     assert n * 4096 >= A.TAIL_MAX * A.RATE and np.abs(last[-1]).max() < 0.01
+
+
+def test_switched_on_again_it_does_not_play_the_old_echo():
+    e = A.Engine()
+    e.load(fx.compile_recipe({"name": "E", "short": "E", "blocks": [{"type": "delay", "in": [0], "out": [0], "params": {"time": 500, "feedback": .8}}]}))
+    e.process(two_tone(1.0))
+    e.set_enabled(False)
+    e.process(np.zeros(4410, np.float32))
+    e.set_enabled(True)
+    assert np.abs(e.process(np.zeros(88200, np.float32))).max() == 0
+
+
+def test_an_effect_that_runs_away_goes_quiet_and_comes_back():
+    square = {"type": "ring", "in": [0, 0], "out": [0], "params": {"level": 4}}
+    e = A.Engine()
+    e.load(fx.compile_recipe({"name": "R", "short": "R", "blocks": [square] * 9 + [{"type": "filter", "in": [0], "out": [0]}]}))
+    loud = e.process(np.full(44100, 1.0, np.float32))
+    assert np.isfinite(loud).all() and np.abs(loud).max() < 1e6
+    assert np.isfinite(e.process(np.full(44100, .01, np.float32))).all()

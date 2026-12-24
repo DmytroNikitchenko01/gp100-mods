@@ -2243,8 +2243,34 @@ static void test_shed_keeps_the_pedal_alive(void)
     }
 }
 
+/* The presets that use a user effect: also those of the upper bank (100 to 198). */
+static bool load_user_fx(void *context, uint16_t position, gp100_preset_record_t *preset)
+{
+    (void)context;
+    if (position == 3u) return false;
+    empty_patch(preset);
+    if (position == 2u || position == 98u || position == 99u || position == 197u) {
+        assert(gp100_patch_insert(preset, 0u, GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX + 4u) == GP100_PATCH_OK);
+    } else if (position == 5u) {
+        assert(gp100_patch_insert(preset, 0u, GP100_EFFECT_MODULATION, GP100_MODULATION_USER_FX + 5u) == GP100_PATCH_OK);
+    }
+    return true;
+}
+
+static void test_user_fx_usage(void)
+{
+    static const uint16_t expected[] = {2u, 98u, 99u, 197u};
+    uint16_t positions[8];
+
+    assert(gp100_patch_modulation_usage(load_user_fx, GP100_USER_PRESETS, GP100_MODULATION_USER_FX + 4u, positions, 8u) == 4u);
+    assert(memcmp(positions, expected, sizeof(expected)) == 0);
+    assert(gp100_patch_modulation_usage(load_user_fx, GP100_USER_PRESETS, GP100_MODULATION_USER_FX + 4u, positions, 3u) == 3u);
+    assert(gp100_patch_modulation_usage(load_user_fx, GP100_USER_PRESETS, GP100_MODULATION_USER_FX + 6u, positions, 8u) == 0u);
+}
+
 int main(void)
 {
+    test_user_fx_usage();
     test_front_panel();
     test_native_render();
     test_effect_picker_groups();

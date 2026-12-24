@@ -142,7 +142,9 @@ From the sources; it changes only with `storage/flash_layout.h` and the stores. 
 | `0x2CC000` | 335 | **free**, inside the update file | |
 | `0x31FAEC` | 3,457 | **free**, outside the update file | |
 | `0x680000` | 161 | Valeton's 40 cabinets | update |
-| `0x6A8500` | 94 | **free** | |
+| `0x6A8500` | 3 | **free** | |
+| `0x6A9000` | 64 | user effects (effect builder), 16 of 4 KB | user data |
+| `0x6B9000` | 28 | **free** | |
 | `0x6C0000` | 44 | user amps (Snap Tone) | user data |
 | `0x6CB000` | 80 | NAM captures, 10 of 8 KB | user data |
 | `0x6DF000` | 4 | **free** | |
