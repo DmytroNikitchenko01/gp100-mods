@@ -758,21 +758,24 @@ class EditorWorker(QObject):
         loud = riff.loudness(heard)
         if loud is None:
             return None, tr("No sound came out.")
-        return (loud, patch.level, float(abs(heard).max()) / recorded), ""
+        return (loud, patch.level, float(abs(heard).max()) / recorded, patch), ""
 
     @Slot(object)
     def write_levels(self, changes):
-        """changes: [(slot, name, level that was measured, new level)]. A preset that is another one by now is left alone."""
+        """changes: [(slot, name, level that was measured, new level, (loudness.Raise, ...))]. A preset that is another one by now is left alone."""
         done = []
 
         def go():
             start = self.client.status()["position"]
             try:
-                for slot, name, before, level in changes:
+                for slot, name, before, level, knobs in changes:
                     self.client.recall(slot)
                     patch = model.parse_record(self.client.read_patch())
-                    if (patch.name.strip(), patch.level) != (name.strip(), before):
+                    now = {(b.id, p.index): (b.effect, b.value(p)) for b in patch.blocks if b.effect for p in b.effect.params}
+                    if (patch.name.strip(), patch.level) != (name.strip(), before) or any(now.get((k.block, k.index)) != (k.effect, k.before) for k in knobs):
                         raise protocol.PedalError(protocol.SLOT_CHANGED)
+                    for k in knobs:
+                        self.client.set_param(k.block, k.index, k.value)
                     self.client.set_fields(patch.name, level, patch.tempo)
                     self.client.save()
                     time.sleep(0.4)                            # the pedal writes its flash after answering
