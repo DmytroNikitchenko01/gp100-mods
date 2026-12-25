@@ -66,7 +66,10 @@ so it first plays a second of it, looks at the dry side how loud it came in, and
 goes through the effects as well while it is on.
 
 **The sound card** is ALSA on Linux (`listen.Pcm`) and WASAPI in shared mode on Windows (`wasapi.Pcm`), both through `ctypes` and with the same
-methods, so the resampler, the pace control, the recorder and the player are the same code.
+methods, so the resampler, the pace control, the recorder and the player are the same code. The fast way on Windows (`listen --fast`, `fast_windows.py`) has
+the headphones exclusively (`wasapi.Exclusive`), the pedal's recording only when the player does not want to share it (`--share`), and is the mixer itself: it records what other programs play into the default
+output and adds it before the resampler, because the pedal is that output then and has the guitar's clock. `ComputerSound` passes a file for the old
+default output, so that it can be put back after a crash.
 
 **Songsterr** has no way for other programs to read its tabs, and its terms forbid automated downloads. So `SongsterrCard` opens the browser and
 waits for the file the player downloads there; the app itself sends nothing.

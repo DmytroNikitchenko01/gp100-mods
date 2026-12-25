@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sys
 import tempfile
 from pathlib import Path
@@ -10,12 +11,12 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, Signal
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
-from gp100mods import listen
+from gp100mods import listen, valeton
 from gp100mods.editor import protocol
 from gp100mods.i18n import tr
 
 from .editor_widgets import Switch
-from .sound_buffers import BuffersView, Choice
+from .sound_buffers import FAST, BuffersView, Choice
 from .theme import C, keyboard_focus
 from .widgets import Card, NoWheelSlider, app_settings, label
 from .volume import PEDAL_MS
@@ -27,6 +28,12 @@ FROM_LISTEN = (
     "The pedal does not send its sound. Is its USB sound card switched off in the Editor's settings? ({reason})",
     "The computer's sound output does not work: {reason}.", "{name} has none of the sample formats this program knows",
 )
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 class ComputerSound(QObject):
@@ -44,13 +51,21 @@ class ComputerSound(QObject):
         self.recording = {}                                  # what the pedal's two USB sides are set to
         self.all_dry = False                                 # the pedal records the guitar without its effects on both sides
         self._room = tempfile.TemporaryDirectory(prefix="gp100-", ignore_cleanup_errors=True)
-        self.tap = str(Path(self._room.name) / "tap")        # here the process hands on what it records (audio.SharedRecorder)
+        self.tap = str(free_port() if listen.WINDOWS else Path(self._room.name) / "tap")       # here the process hands on what it records
+        self.note = valeton.user_data_dir() / "default_output.json"                             # the output before the fast way changed it
+        self._put_back()                                     # the computer or the app may have crashed
         self.volume = max(0, min(100, app_settings().value(VOLUME, 40, type=int)))
         self.buffers = Choice()
 
     @staticmethod
     def _command() -> list:
         return [sys.executable, "--listen"] if getattr(sys, "frozen", False) else [sys.executable, "-m", "gp100mods.listen"]
+
+    def _put_back(self):
+        """The process does it itself, unless it was killed."""
+        if listen.WINDOWS and self.note.exists():
+            from gp100mods import fast_windows
+            fast_windows.put_back(self.note)
 
     @property
     def on(self) -> bool:
@@ -82,7 +97,7 @@ class ComputerSound(QObject):
         p.finished.connect(lambda *_: self._ended(p))
         p.errorOccurred.connect(lambda what: what == QProcess.FailedToStart and self._ended(p))
         p.start(self.command[0], [*self.command[1:], "--volume", str(self.gain()), "--sides", self.sides,
-                                     *([] if listen.WINDOWS else ["--tap", self.tap]), *self.buffers.arguments()])
+                                     "--tap", self.tap, *self.buffers.arguments(), *(["--note", str(self.note)] if self.buffers.mode == FAST else [])])
         self.changed.emit()
 
     def stop(self):
@@ -90,10 +105,11 @@ class ComputerSound(QObject):
         if p is None:
             return
         p.closeWriteChannel()                                # the process ends by itself when nobody talks to it any more
-        if not p.waitForFinished(1000):
+        if not p.waitForFinished(3000):
             p.kill()
             p.waitForFinished(1000)
         p.deleteLater()
+        self._put_back()
         self.state = {}
         self.changed.emit()
 
@@ -103,6 +119,18 @@ class ComputerSound(QObject):
         self.volumeChanged.emit()
         if self.on:
             self.process.write(f"volume {self.gain()}\n".encode())
+
+    def set_others(self, percent: int):
+        """How loud the fast way plays the other programs."""
+        self.buffers.others = percent
+        self.buffers.store()
+        if self.on and self.buffers.mode == FAST:
+            self.process.write(f"others {self.buffers.others_gain()}\n".encode())
+
+    def set_feeding(self, on: bool):
+        """The app plays into the pedal's effects: the fast way must not play the same sound a second time, without them."""
+        if self.on and self.buffers.mode == FAST:
+            self.process.write(f"feeding {int(on)}\n".encode())
 
     def buffers_changed(self):
         self.buffers.store()
@@ -140,6 +168,7 @@ class ComputerSound(QObject):
             return                                           # stopped by us
         self._read(p)
         self.process, self.state = None, {}
+        self._put_back()
         self.error = self.error or tr("The sound on this computer stopped.")
         p.deleteLater()
         self.changed.emit()

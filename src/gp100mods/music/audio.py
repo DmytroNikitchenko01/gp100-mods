@@ -176,19 +176,18 @@ class Recorder:
 
 class SharedRecorder(Recorder):
     """The same, while gp100mods.listen plays the pedal on the computer: it has the sound card and hands on what it records to the socket
-    `path`. When it ends nothing comes any more: whoever started it knows. Windows gives both of them the pedal's sound."""
+    `path`. When it ends nothing comes any more: whoever started it knows."""
 
     def __init__(self, heard, failed, path: str, channel: Channel | None = None):
         super().__init__(heard, failed, path, channel)
 
     def _run(self):
-        if WINDOWS:
-            self.device = listen.PEDAL
-            return super()._run()
         try:
-            Path(self.device).unlink(missing_ok=True)
-            source = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-            source.bind(self.device)
+            if not WINDOWS:
+                Path(self.device).unlink(missing_ok=True)
+            source = listen.tap_socket()
+            source.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)       # a busy window may keep this thread waiting: seconds of sound
+            source.bind(listen.tap_address(self.device))
             source.settimeout(.2)
         except OSError as e:
             return self.failed(explain(e, self.device))
