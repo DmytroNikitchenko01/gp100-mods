@@ -536,7 +536,7 @@
  "unexpected v2.1 section {number} layout": "раздел {number} файла устроен не так, как в v2.1",
  "package length disagrees with section table": "длина файла не совпадает с таблицей разделов",
  "OpenGP100 package is missing valid user-data schema metadata. Rebuild the package.": "В файле OpenGP100 нет сведений о формате данных. Создайте прошивку заново.",
- "16 slots for effects of your own, made in the app. Effects named after real gear, or classic names. Room for many more effects.": "16 слотов для своих эффектов, собранных в приложении. Названия эффектов как у приборов или прежние. Место для многих новых эффектов.",
+"The expression pedal can leave the volume of a preset alone. The pedal goes on answering beside any other USB device. Every effect sounds as in 0.18.0.": "Педаль экспрессии может не менять громкость пресета. Педаль отвечает приложению рядом с любыми USB-устройствами. Все эффекты звучат так же, как в 0.18.0.",
 "Effect names": "Названия эффектов",
 "On the pedal's screen and in the app. To change them later, generate and install the firmware again.": "На экране педали и в приложении. Чтобы поменять их позже, создайте и установите прошивку заново.",
 "Real gear": "Как у приборов",

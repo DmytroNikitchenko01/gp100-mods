@@ -1,8 +1,16 @@
 [
  {
-  "version": "0.18.0.1",
+  "version": "0.19.0",
   "date": "2026-12-25",
   "app": [
+   {
+    "en": "Equal loudness goes on where a preset's own level ends: it raises volume knobs of its effects, only those that change nothing but the volume, and shows them before you save",
+    "ru": "«Выровнять громкость» работает и там, где громкости пресета уже не хватает: поднимает ручки громкости его эффектов, только те, что не меняют характер звука, и показывает их до сохранения"
+   },
+   {
+    "en": "Expression pedal → “Pedal changes the volume of this preset”: switch it off for swells, or when the pedal only turns a knob (needs the new firmware)",
+    "ru": "«Педаль экспрессии → Педаль меняет громкость этого пресета»: выключите, если педаль должна крутить только ручку эффекта (нужна новая прошивка)"
+   },
    {
     "en": "A Home page: what the app can do, where you left off, and your pedal. The app starts there the first time, afterwards on the page used last (App settings can make it always Home)",
     "ru": "Главная страница: что умеет приложение, на чём вы остановились и состояние педали. Первый раз приложение открывается на ней, потом на последней странице (в настройках приложения можно открывать её всегда)"
@@ -36,7 +44,16 @@
     "ru": "Конструктор эффектов снова в меню слева (убрать его можно в настройках приложения)"
    }
   ],
-  "firmware": []
+  "firmware": [
+   {
+    "en": "The expression pedal can leave the volume of a preset alone, set with one click in the app. Such a preset is at full volume at once, also with the heel down",
+    "ru": "Педаль экспрессии может не трогать громкость пресета, это включается одним кликом в приложении. Такой пресет сразу звучит в полную громкость, даже если пятка опущена"
+   },
+   {
+    "en": "The pedal no longer goes silent for the app when the sound on the computer is switched on beside certain USB devices: it turns its USB inputs on again by itself",
+    "ru": "Педаль больше не пропадает из приложения, когда рядом с некоторыми USB-устройствами включают звук в компьютере: она сама снова включает свои USB-входы"
+   }
+  ]
  },
  {
   "version": "0.18.0",
