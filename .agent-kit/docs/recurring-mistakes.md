@@ -654,6 +654,21 @@ the pedal was missing with nobody recording, right after an install: why is not 
   ended: `if page.busy: seen.append(editor.connected_ok)`. To prove the fix, stall the main thread for a second in a copy of the old and the new test.
 * **Evidence:** the fake update ends 0.8 to 1.0 s after recovery starts; with a stall of 1.2 s the old test fails, the new one passes.
 
+### 4.18 A script that shows the app's window wipes the user's own settings
+
+* **Looks like:** nothing at all. The script takes its pictures; afterwards the real app starts with the default theme, no tags, no favorites.
+* **Rule:** `app_settings()` is the real registry (Linux: `~/.config`) unless pytest's fixture runs. Before a script outside pytest makes a window or calls
+  `clear()`, it calls `conftest.themed_app()` and checks `app_settings().fileName()` against the temp folder. Export the branch first
+  (`reg export HKCU\Software\gp100-mods FILE`). There is no undo: Windows keeps no copy.
+* **Evidence:** 2026-12-25, a screenshot script with `app_settings().clear()`; since then `themed_app()` sets a folder of its own (`settings_of_their_own`).
+
+### 4.19 The fake pedal takes a command that the real one ignores
+
+* **Looks like:** all tests pass; on the pedal `set_...` changes nothing and a read says `Pedal did not reply`.
+* **Rule:** before you use one of Valeton's commands, read `gp100_sysex_live_handle`: for OpenGP100's presets it refuses the effect, preset and control
+  domains. Try it on the pedal without saving (set, `read_patch`, `recall`) before you teach it to `tests/fake_og.py`.
+* **Evidence:** 0x1009 and 0x100A, the volume range of the expression pedal (TODO T60).
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity
