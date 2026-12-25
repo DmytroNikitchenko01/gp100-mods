@@ -187,6 +187,15 @@ Pitch effects, wahs and the ring modulator show "ALIAS": they make new tones on 
 
 **Evidence:** 2026-12-24: after five agents had been through the effects it still found the Supro's rumble, aliasing at high Gain in 14 clean amps, a dead fifth of the Grind.
 
+### 1.19 Ask every effect which knob changes only the volume, and whether it hears loud and soft alike
+
+**Use when:** something shall change a preset's loudness but not its sound, or you add or change a volume knob or a clipping stage.
+
+**Do:** `python .agent-kit/tools/render/levels.py BUILD_DIR [--write]` runs a riff through each effect with every knob at its ends, takes the best factor
+away and looks at what is left (dB). It writes `data/volume_knobs.json`, the table of *Equal loudness*. Names lie: "Master" of 10 amps drives the power stage.
+
+**Evidence:** 2026-12-25: 67 knobs leave less than -50 dB; on the pedal three presets 16.9 dB apart came within 0.0 dB.
+
 ### 1.18 Find effects that push themselves out of the I-cache, before you flash
 
 **Use when:** any firmware build that will be released, also when the effects' own code did not change.
@@ -305,7 +314,10 @@ unsaved, turns knobs, fills the chain, adds USB audio with `usbloop.py`, reads `
 
 **Do:** `midiload.py both 180` asks over MIDI while streams come and go. To hear what a program plays without ears, record the output itself:
 `audio.Recorder(..., device="monitor:pedal")` (WASAPI loopback; `monitor:default` for the system's). Before you trust a build made there, build the
-last release from `git archive` and compare its `.sec0` with the bundled one: they must be identical. `hwtest.py` needs `rsync` and does not run there.
+last release from `git archive` and compare its `.sec0` with the bundled one: they must be identical. `hwtest.py` and `emubench.py` need `rsync` and do
+not run there: build both versions and compare the `.obj` files without debug data (`objcopy -g`); no difference below `audio/` = bit-exact. The C host
+tests and `libgp100_core.a` build with zig as the compiler (`pip install ziglang`, a `.cmd` with `python-zig cc %*`): 223 of 242 pass, the same 19 fail
+without your change.
 
 **Evidence:** 2026-12-23: 0.15.0 built on Windows 11 was byte for byte the bundled file; then only 41 of 2,333 functions differed, all of them USB.
 

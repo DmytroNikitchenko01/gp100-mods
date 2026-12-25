@@ -445,9 +445,12 @@ port never returns, and then every program hangs in Windows' MIDI until the USB 
 
 **Rule:** Keep the isochronous IN endpoints on numbers that no other device uses (0x86, 0x87). NXP erratum ERR050101: an IN token to the
 same number of another device on the bus disarms any OUT endpoint of ours, unseen by software. Hubs, mice and keyboards use 0x81. An empty hub
-inside the computer is enough: look at the controller's whole tree, not at the plug.
+inside the computer is enough: look at the controller's whole tree, not at the plug. No number is safe for ever (a headset may use 0x86 too), so since
+0.19.0 `GP100_USB_KeepArmed()` arms quiet OUT endpoints again. NXP's text says software cannot detect the fault; it can still undo it.
 
 **Evidence:** 2026-12-23: 0.15.0 (feedback on 0x81) lost MIDI after 8 questions; with 0x86/0x87 `midiload.py both 180` answered 30,876 in 201 streams.
+2026-12-25 (issue 39), recording put back on 0x81 on purpose: lost after 8 answers, back 5.04 to 5.08 s later when armed again after 5 s; armed after
+10 ms of silence: 11,748 answers in 82 streams, none lost.
 
 ### 3.15 The install stops with "Save or discard preset edits before backing up user data"
 
@@ -662,12 +665,19 @@ the pedal was missing with nobody recording, right after an install: why is not 
   (`reg export HKCU\Software\gp100-mods FILE`). There is no undo: Windows keeps no copy.
 * **Evidence:** 2026-12-25, a screenshot script with `app_settings().clear()`; since then `themed_app()` sets a folder of its own (`settings_of_their_own`).
 
+### 4.20 A script that borrows from tests/conftest.py sees no pedal
+
+* **Looks like:** `No pedal found. Connect the powered GP-100 by USB.` from the script, while `python -m gp100mods edit status` answers.
+* **Rule:** importing `conftest` replaces `portable._system`, so that tests never touch a real pedal. Keep the old one and put it back after the import;
+  take only `settings_of_their_own()` from there.
+* **Evidence:** 2026-12-25, the test of *Equal loudness* on the pedal.
+
 ### 4.19 The fake pedal takes a command that the real one ignores
 
 * **Looks like:** all tests pass; on the pedal `set_...` changes nothing and a read says `Pedal did not reply`.
 * **Rule:** before you use one of Valeton's commands, read `gp100_sysex_live_handle`: for OpenGP100's presets it refuses the effect, preset and control
   domains. Try it on the pedal without saving (set, `read_patch`, `recall`) before you teach it to `tests/fake_og.py`.
-* **Evidence:** 0x1009 and 0x100A, the volume range of the expression pedal (TODO T60).
+* **Evidence:** 0x1009 and 0x100A, the volume range of the expression pedal: 0.19.0 has a command of its own for it (`SET_PEDAL_VOLUME`, protocol 16).
 
 ## 5. Git, PRs and the fork
 
