@@ -19,10 +19,11 @@
 extern "C" {
 #endif
 
+/* 16: SET_PEDAL_VOLUME */
 /* 15: SET_INPUT */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 15u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 16u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -44,6 +45,9 @@ extern "C" {
 #define GP100_OG_EDIT_NEW_PATCH UINT32_C(0x4f470034)    /* write, no payload: empty native chain (name/levels kept) */
 #define GP100_OG_EDIT_SET_EXPRESSION UINT32_C(0x4f470040) /* write, raw [block id, parameter, heel f32, toe f32] or [0xff] = clear */
 #define GP100_OG_EDIT_SET_FIELDS UINT32_C(0x4f470041)   /* write, raw [name 12 bytes NUL padded, level u16 le, tempo u16 le] */
+/* write, raw [heel f32 le, toe f32 le], 0 to 99 (protocol 16): the volume of this preset at both ends of the expression pedal, as in
+ * Global > EXP Setting > VOL Range. Twice 99 = the pedal leaves the volume alone. Heard at once, wherever the pedal stands. */
+#define GP100_OG_EDIT_SET_PEDAL_VOLUME UINT32_C(0x4f470042)
 /* write, raw [allowed 0/1] (protocol 7): 0 = the pedal refuses to start USB audio streams (sound card off), 1 = allowed
  * (the default after power-up). Works with any preset. */
 #define GP100_OG_EDIT_SET_USB_AUDIO UINT32_C(0x4f470050)
@@ -180,7 +184,8 @@ typedef struct gp100_og_edit_effect {
     uint8_t saved_limits[GP100_SETTINGS_DSP_BYTES]; /* zero if unchanged */
     bool outputs_changed;                           /* take over `settings` (output sets and SET_SETTING) */
     gp100_settings_record_t settings;
-    bool preset_changed;   /* edit buffer was modified: rebuild audio */
+    bool preset_changed;
+    bool pedal_volume_changed;   /* edit buffer was modified: rebuild audio */
     bool save_requested;
     bool save_as_requested;
     uint16_t save_as_position;
