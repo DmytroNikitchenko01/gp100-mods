@@ -952,6 +952,8 @@ class EditorWorker(QObject):
                 self.client.set_footswitch(block.id, want.footswitch)
             if want.enabled != block.enabled:
                 self.client.set_enabled(block.id, want.enabled)
+        if patch.pedal_volume != now.pedal_volume:
+            self.client.set_pedal_volume(*patch.pedal_volume)
         if (patch.name, patch.level, patch.tempo) != (now.name, now.level, now.tempo):
             self.client.set_fields(patch.name, min(patch.level, 100), min(max(patch.tempo, 40), 250))
 
@@ -967,6 +969,7 @@ class EditorWorker(QObject):
                 for position, block in enumerate(patch.blocks):
                     link = patch.expression if patch.expression and patch.expression.block_id == block.id else None
                     self._put_block(position, block, link)
+                self.client.set_pedal_volume(*patch.pedal_volume)
                 self.client.set_fields(patch.name, patch.level, patch.tempo)
             except protocol.PedalError:
                 self.client.recall(preset)
@@ -994,6 +997,10 @@ class EditorWorker(QObject):
             self._edit(change, preset)
         else:
             self._run(change)
+
+    @Slot(int, object)
+    def set_pedal_volume(self, preset, volume):
+        self._edit(lambda: self.client.set_pedal_volume(*volume), preset)
 
     @Slot(int, str, int, int)
     def set_fields(self, preset, name, level, tempo):

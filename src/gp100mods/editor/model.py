@@ -435,6 +435,9 @@ class Expression:
     toe: float
 
 
+PEDAL_VOLUME_AT, PEDAL_MOVES_VOLUME, PEDAL_LEAVES_VOLUME = 0x29E, (0.0, 99.0), (99.0, 99.0)       # Global > EXP Setting > VOL Range
+
+
 @dataclass
 class Patch:
     name: str
@@ -442,6 +445,11 @@ class Patch:
     level: int
     blocks: list = field(default_factory=list)      # in signal order
     expression: Expression | None = None
+    pedal_volume: tuple = (0.0, 99.0)               # the volume with the expression pedal's heel down, and with its toe down
+
+    @property
+    def pedal_moves_volume(self) -> bool:
+        return self.pedal_volume != PEDAL_LEAVES_VOLUME
 
 
 class NotNative(ValueError):
@@ -456,6 +464,7 @@ def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
         raise NotNative(tr("This is not an OpenGP100 preset."))
     blocks = read_chain(record)
     patch = Patch(record[2:14].split(b"\0")[0].decode("ascii", "replace"), *struct.unpack_from("<HH", record, 0x272))
+    patch.pedal_volume = struct.unpack_from("<ff", record, PEDAL_VOLUME_AT)
     for block in blocks:
         block.effect = cat.by_id(block.family, block.algorithm_id)
         if (block.footswitch == FS_NONE and record[EXP_START] == EXP_TAG and record[EXP_START + 1] == block.id
