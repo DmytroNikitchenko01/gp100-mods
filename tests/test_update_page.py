@@ -119,6 +119,13 @@ def test_the_editor_leaves_the_pedal_alone_during_an_update(qapp, fake, package,
         page.erase.setChecked(False)
         monkey_backup = tmp_path / "b.ogpbackup"
         page._backup_path = lambda: str(monkey_backup)
+        looked, reboot = threading.Event(), fake.reboot
+
+        def reboots(mode):                                 # the pretended pedal is through in no time: it waits until the window was looked at
+            reboot(mode)
+            if mode == "recovery":
+                looked.wait(20)
+        fake.reboot = reboots
         page.install()
         assert page.busy and not w.nav_buttons[3].isEnabled() and "finished" in w.nav_buttons[3].toolTip()
         w.show_page(3)                                     # by any other way
@@ -129,6 +136,8 @@ def test_the_editor_leaves_the_pedal_alone_during_an_update(qapp, fake, package,
                 modes.add(fake.mode)
                 seen.add((editor.connected_ok, "recovery" in editor.message.text(), "being updated" in editor.offline_title.text(),
                           editor.open_update_btn.isVisible()))
+                if fake.mode == "recovery":
+                    looked.set()
             return not page.busy
         assert wait_for(ended, qapp, 30000)
         assert seen == {(False, False, True, False)} and "recovery" in modes
