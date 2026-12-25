@@ -109,6 +109,8 @@ class RiffCard(Card):
         if before != IDLE:
             if self.studio is not None:
                 self.studio.set_dry(None)
+                if self.studio.computer is not None:
+                    self.studio.computer.set_feeding(False)
             if connected:
                 self.setInput.emit(False)
                 self.borrowSide.emit(False)
@@ -185,6 +187,8 @@ class RiffCard(Card):
         def again():
             player.add(self.sound, done=again)
         self.setInput.emit(True)
+        if self.studio.computer is not None:
+            self.studio.computer.set_feeding(True)
         player.start()
         again()
         self.again.start()

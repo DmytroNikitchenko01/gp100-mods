@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.19.0 | 322 | 27.1 | 6.9 | 77.2 | 59.4 | 644 |
 | 0.18.0 | 323 | 27.5 | 6.9 | 77.2 | 59.4 | 645 |
 | 0.17.0 | 35.6 | 26.5 | 8.9 | 77.2 | 59.4 | 636 |
 | 0.16.0 | 71.9 | 29.1 | 8.9 | 77.2 | 59.4 | 670 |
@@ -59,17 +60,17 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.18.0)
+## What fills them (0.19.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 397 of 719 KB used, **323 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 398 of 719 KB used, **322 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
-| 336 | code for the SDRAM (494 KB) and the ITCM (101 KB), compressed |  |
-| 46.1 | code that runs from the flash |  |
+| 337 | code for the SDRAM (494 KB) and the ITCM (101 KB), compressed |  |
+| 46.3 | code that runs from the flash |  |
 | 14.7 | everything smaller | |
 
-**ITCM**: code that runs in every audio block. 101 of 128 KB used, **27.5 KB free**.
+**ITCM**: code that runs in every audio block. 101 of 128 KB used, **27.1 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
@@ -78,7 +79,7 @@ What the big steps were:
 | 7.9 | `room_reverb.c` |  |
 | 6.7 | `audio_binding.c` |  |
 | 5.8 | `oversample_block.c` |  |
-| 3.4 | `usb_device_adapter.c` |  |
+| 3.8 | `usb_device_adapter.c` |  |
 | 3.3 | `usb_device_ehci.c` |  |
 | 2.7 | `rem_pio2f.c` |  |
 | 2.4 | `usb_device_audio.c` |  |
@@ -114,7 +115,7 @@ What the big steps were:
 | 1.0 | `s_rxSaiWords` | `audio_transport.c` |
 | 1.1 | everything smaller | |
 
-**SDRAM**: everything else. 32,123 of 32,768 KB used, **645 KB free**.
+**SDRAM**: everything else. 32,124 of 32,768 KB used, **644 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |

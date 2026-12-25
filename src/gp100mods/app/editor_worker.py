@@ -9,7 +9,7 @@ import time
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from gp100mods.editor import model, protocol
+from gp100mods.editor import loudness, model, protocol
 from gp100mods.i18n import tr
 from gp100mods.music import riff
 
@@ -102,6 +102,8 @@ class EditorWorker(QObject):
     tuningsLoaded = Signal(object)        # Client.tunings()
     sideReady = Signal(object, str)       # borrow_side: the side that records without effects (0, 1; None = it did not work), why not
     gainFound = Signal(object, object, str)       # find_gain: its Through, the gain or None, why not
+    knobsTried = Signal(int, object)              # try_knobs: slot, [loudness.Found]
+    tryingEnded = Signal(str)                     # an error or ""
     presetMeasured = Signal(int, object, str)     # measure_presets: slot, (loudness, level, peak) or None, a note
     measuringEnded = Signal(str)          # "" or what went wrong
     presetWritten = Signal(int)
@@ -425,6 +427,19 @@ class EditorWorker(QObject):
         if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:
             self.masterLoaded.emit(round(self.client.output()["values"][protocol.OUT_VOLUME]))
 
+    @Slot()
+    def poll_master(self):
+        """Only the volume, while another page than the Effects is shown. Quiet, like poll_state."""
+        if self.client is None:
+            return
+        try:
+            if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:
+                self.outputLoaded.emit(self.client.output(), 0)           # also which of the two volumes plays
+        except protocol.PedalError:
+            pass
+        except (TimeoutError, OSError, RuntimeError) as e:
+            self._lost(e)
+
     @Slot(int)
     def set_master(self, value):
         def go():
@@ -699,6 +714,52 @@ class EditorWorker(QObject):
     @Slot(object, object, object)
     def measure_presets(self, slots, sound, through):
         """Play `sound` through each of these presets as it is saved and tell how loud it comes out. The pedal is left as it was."""
+        self._as_saved = {}                                    # slot: its record and what it sounded like, for try_knobs
+
+        def one(slot, hear):
+            self.client.recall(slot)
+            try:
+                record = self.client.read_patch()
+                patch = model.parse_record(record)
+            except ValueError:                                 # also model.NotNative
+                return None, tr("Not an OpenGP100 preset.")
+            if not patch.level:
+                return None, tr("Its Level is 0.")
+            heard, note = hear(slot)
+            if heard is None:
+                return None, note
+            self._as_saved[slot] = record, heard
+            return (heard.loud, patch.level, heard.peak, patch), ""
+
+        def each(slot, hear):
+            try:
+                self.presetMeasured.emit(slot, *one(slot, hear))
+            except protocol.PedalError as e:
+                self.presetMeasured.emit(slot, None, tr("The pedal said: {error}.", error=e))
+        self.measuringEnded.emit(self._through_presets(slots, sound, through, each))
+
+    @Slot(object, object, object)
+    def try_knobs(self, wanted, sound, through):
+        """wanted: {slot: dB}. Turn up volume knobs of these presets, listen, and tell which of them leave the sound as it is. Nothing is saved."""
+        def each(slot, hear):
+            before, found = self._as_saved.get(slot), []
+            try:
+                self.client.recall(slot)
+                record = self.client.read_patch()
+                if before is not None and record == before[0]:
+                    def turned(raises):
+                        self.client.recall(slot)
+                        for k in raises:
+                            self.client.set_param(k.block, k.index, k.value)
+                        return hear(slot)[0]
+                    found = loudness.explore(model.parse_record(record), before[1], wanted[slot], turned)
+            except protocol.PedalError:                        # it does not take one of the values: then there is nothing to win here
+                found = []
+            self.knobsTried.emit(slot, found)
+        self.tryingEnded.emit(self._through_presets(wanted, sound, through, each))
+
+    def _through_presets(self, slots, sound, through, each) -> str:
+        """each(slot, hear) for every preset, with the pedal set up for it. hear(slot) -> loudness.Heard of what is loaded, or None and the reason."""
         def go():
             client, start = self.client, self.client.status()["position"]
             settings, limits = client.settings(), client.diagnostics()
@@ -713,10 +774,7 @@ class EditorWorker(QObject):
                 if normal and usb != normal:
                     client.set_dsp_limits(normal, normal)      # else a big preset loses effects while the computer plays
                 for slot in slots:
-                    try:
-                        self.presetMeasured.emit(slot, *self._measure(slot, sound, gain, through, sides, recorded))
-                    except protocol.PedalError as e:
-                        self.presetMeasured.emit(slot, None, tr("The pedal said: {error}.", error=e))
+                    each(slot, lambda slot: self._hear(slot, sound, gain, through, sides, recorded))
             finally:
                 self._input(False)
                 if normal and usb != normal:
@@ -724,16 +782,9 @@ class EditorWorker(QObject):
                 client.recall(start)
         error = self._attempt(go)
         self._send_patch()
-        self.measuringEnded.emit(error)
+        return error
 
-    def _measure(self, slot, sound, gain, through, sides, recorded):
-        self.client.recall(slot)
-        try:
-            patch = model.parse_record(self.client.read_patch())
-        except ValueError:                                     # also model.NotNative
-            return None, tr("Not an OpenGP100 preset.")
-        if not patch.level:
-            return None, tr("Its Level is 0.")
+    def _hear(self, slot, sound, gain, through, sides, recorded):
         self._input(True)                                      # for the next ten seconds
         if through.cancelled.wait(CHANGED_S):
             raise Cancelled
@@ -742,24 +793,27 @@ class EditorWorker(QObject):
             return None, tr("The preset was switched on the pedal.")
         if self.client.diagnostics().get("usb_shed_ids"):
             return None, tr("Too big: the pedal switches effects off while the computer plays.")
-        loud = riff.loudness(heard)
-        if loud is None:
+        loud, character = riff.loudness(heard), riff.character(heard)
+        if loud is None or character is None:
             return None, tr("No sound came out.")
-        return (loud, patch.level, float(abs(heard).max()) / recorded), ""
+        return loudness.Heard(loud, float(abs(heard).max()) / recorded, character), ""
 
     @Slot(object)
     def write_levels(self, changes):
-        """changes: [(slot, name, level that was measured, new level)]. A preset that is another one by now is left alone."""
+        """changes: [(slot, name, level that was measured, new level, (loudness.Raise, ...))]. A preset that is another one by now is left alone."""
         done = []
 
         def go():
             start = self.client.status()["position"]
             try:
-                for slot, name, before, level in changes:
+                for slot, name, before, level, knobs in changes:
                     self.client.recall(slot)
                     patch = model.parse_record(self.client.read_patch())
-                    if (patch.name.strip(), patch.level) != (name.strip(), before):
+                    now = {(b.id, p.index): (b.effect, b.value(p)) for b in patch.blocks if b.effect for p in b.effect.params}
+                    if (patch.name.strip(), patch.level) != (name.strip(), before) or any(now.get((k.block, k.index)) != (k.effect, k.before) for k in knobs):
                         raise protocol.PedalError(protocol.SLOT_CHANGED)
+                    for k in knobs:
+                        self.client.set_param(k.block, k.index, k.value)
                     self.client.set_fields(patch.name, level, patch.tempo)
                     self.client.save()
                     time.sleep(0.4)                            # the pedal writes its flash after answering
@@ -939,6 +993,8 @@ class EditorWorker(QObject):
                 self.client.set_footswitch(block.id, want.footswitch)
             if want.enabled != block.enabled:
                 self.client.set_enabled(block.id, want.enabled)
+        if patch.pedal_volume != now.pedal_volume:
+            self.client.set_pedal_volume(*patch.pedal_volume)
         if (patch.name, patch.level, patch.tempo) != (now.name, now.level, now.tempo):
             self.client.set_fields(patch.name, min(patch.level, 100), min(max(patch.tempo, 40), 250))
 
@@ -954,6 +1010,7 @@ class EditorWorker(QObject):
                 for position, block in enumerate(patch.blocks):
                     link = patch.expression if patch.expression and patch.expression.block_id == block.id else None
                     self._put_block(position, block, link)
+                self.client.set_pedal_volume(*patch.pedal_volume)
                 self.client.set_fields(patch.name, patch.level, patch.tempo)
             except protocol.PedalError:
                 self.client.recall(preset)
@@ -981,6 +1038,10 @@ class EditorWorker(QObject):
             self._edit(change, preset)
         else:
             self._run(change)
+
+    @Slot(int, object)
+    def set_pedal_volume(self, preset, volume):
+        self._edit(lambda: self.client.set_pedal_volume(*volume), preset)
 
     @Slot(int, str, int, int)
     def set_fields(self, preset, name, level, tempo):

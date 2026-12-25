@@ -851,6 +851,26 @@ gp100_og_edit_result_t gp100_og_edit_handle(
         effect->preset_changed = status == GP100_OG_EDIT_OK;
         return done(address, status, response, capacity, length);
     }
+    if (address == GP100_OG_EDIT_SET_PEDAL_VOLUME) {
+        gp100_og_edit_status_t status = GP100_OG_EDIT_BAD_REQUEST;
+        if (raw_length == 8u) {
+            float ends[2];
+            for (size_t i = 0u; i < 2u; ++i) {
+                const uint8_t *at = &raw[4u * i];
+                const uint32_t bits = (uint32_t)at[0] | (uint32_t)at[1] << 8 |
+                                      (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
+                memcpy(&ends[i], &bits, sizeof(bits));
+            }
+            status = GP100_OG_EDIT_BAD_PARAMETER;
+            if (ends[0] >= 0.0f && ends[0] <= 99.0f && ends[1] >= 0.0f && ends[1] <= 99.0f &&       /* false for NaN too */
+                gp100_preset_set_control_range(preset, GP100_CONTROL_RANGE_VOLUME, ends[0], ends[1])) {
+                gp100_preset_update_crc(preset);
+                status = GP100_OG_EDIT_OK;
+            }
+        }
+        effect->preset_changed = effect->pedal_volume_changed = status == GP100_OG_EDIT_OK;
+        return done(address, status, response, capacity, length);
+    }
     if (address == GP100_OG_EDIT_SET_EXPRESSION) {
         gp100_og_edit_status_t status = GP100_OG_EDIT_BAD_REQUEST;
         if (raw_length == 1u && raw[0] == 0xffu) {

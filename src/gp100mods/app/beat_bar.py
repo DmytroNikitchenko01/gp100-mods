@@ -1,4 +1,4 @@
-"""Something to play to: a click or a drum rhythm, in one line that stays where it is while one turns the knobs.
+"""Something to play to: a click or a drum rhythm, in the bar below every page.
 
 Where it sounds is not the player's business. The pedal's own drum machine plays the rhythms when the guitar is heard from the pedal; that costs
 no power for effects. They are not in what the pedal sends over USB, and they know no tempo but the preset's: so on the computer's headphones,
@@ -69,7 +69,7 @@ class PlayButton(QPushButton):
         on = self.isChecked()
         p.setPen(QColor(C["text"] if self.hasFocus() else C["accent"]))
         p.setBrush(QColor(C["accent"] if on else C["accent_hover"] if self.underMouse() else C["soft"]))
-        p.drawRoundedRect(self.rect().adjusted(1, 1, -2, -2), 9, 9)
+        p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 9, 9)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(C["on_accent"] if on or self.underMouse() else C["accent"]))
         x, y = self.width() // 2, self.height() // 2
@@ -88,7 +88,7 @@ def _chip(text, tip, width=0, checkable=False):
     b.setAccessibleName(tip)
     if width:
         b.setFixedWidth(width)
-        b.setStyleSheet(f"padding: 5px 2px; border-radius: {min(12, width // 2 - 1)}px;")
+        b.setStyleSheet("padding: 0 2px;")
     return b
 
 
@@ -122,14 +122,14 @@ class BeatBar(QWidget):
         self.bpm = QSpinBox()
         self.bpm.setRange(SLOWEST, FASTEST)
         self.bpm.setSuffix(tr(" BPM"))
-        self.bpm.setFixedWidth(100)
+        self.bpm.setFixedWidth(96)
         self.bpm.lineEdit().setTextMargins(8, 0, 0, 0)
         self.bpm.setValue(read("bpm", 120, SLOWEST, FASTEST))
         self.bpm.setAccessibleName(tr("Tempo of the metronome and drums"))
         self.bpm.setToolTip(tr("Tempo of the metronome and drums. The preset does not change (Ctrl+Up, Ctrl+Down: 5 faster or slower)"))
         self.bpm.valueChanged.connect(self._bpm_changed)
         self.bpm.lineEdit().returnPressed.connect(self.bpm.clearFocus)
-        self.follow = _chip("=", tr("The same tempo as the preset, so delays go with the beat"), 30, True)
+        self.follow = _chip(tr("The preset's tempo"), tr("The same tempo as the preset, so delays go with the beat"), 0, True)      # in the list
         self.follow.setChecked(s.value("beat/follow", True, bool))
         self.follow.clicked.connect(self._update)
         self.tap = _chip(tr("Tap"), tr("Click it a few times in your tempo (Ctrl+T)"), 44)
@@ -139,15 +139,15 @@ class BeatBar(QWidget):
         self.after = _chip("›", tr("The next rhythm (Ctrl+PgDn)"), 24)
         self.before.clicked.connect(lambda: self.step(-1))
         self.after.clicked.connect(lambda: self.step(1))
-        self.volume = NoWheelSlider(Qt.Horizontal)
-        self.volume.setRange(0, 100)
-        self.volume.setFixedWidth(78)
-        self.volume.setAccessibleName(tr("Volume of the metronome and drums"))
-        self.volume.setToolTip(tr("Volume of the metronome and drums"))
-        self.volume.valueChanged.connect(self._volume_changed)
-        for w in (self.play, self.bpm, self.follow, self.tap, self.before, self.name, self.after, self.volume):
+        self.volume, self.loud = NoWheelSlider(Qt.Horizontal), NoWheelSlider(Qt.Horizontal)       # in the list, and always in sight in the bar
+        for s_ in (self.volume, self.loud):
+            s_.setRange(0, 100)
+            s_.setAccessibleName(tr("Volume of the metronome and drums"))
+            s_.setToolTip(tr("Volume of the metronome and drums"))
+            s_.valueChanged.connect(self._volume_changed)
+        for w in (self.play, self.bpm, self.tap, self.before, self.name, self.after, self.loud):
             row.addWidget(w)
-        self.problem = OutputProblem()                        # the page shows it where there is room
+        self.problem = OutputProblem()                        # the bar shows it above the line
         self.problem.changed.connect(lambda good: good and self._update())
         self._broken.connect(self._failed)
         self.sender = QTimer(self)
@@ -161,12 +161,28 @@ class BeatBar(QWidget):
         if studio.computer is not None:
             studio.computer.changed.connect(self._update)     # the guitar is heard somewhere else now: so is the beat
 
+    def set_narrow(self, on: bool, tight: bool = False):
+        self.name.setFixedWidth(96 if tight else 104 if on else 132)
+        self.loud.setFixedWidth(46 if tight else 52 if on else 70)
+        self._show()
+
     # ---- on and off
+    def _begin(self) -> bool:
+        """A click needs no pedal that answers, and neither does a rhythm the computer can play."""
+        if self.studio is None:
+            return False
+        if self._engine() == PEDAL and not self.connected:
+            self.say.emit(tr("The pedal plays this rhythm: connect it first. To hear the rhythms from this computer, choose Valeton's official update "
+                             "file under Firmware: they are in it."))
+            self._show()
+            return False
+        self.on = True
+        return True
+
     def toggle(self, _checked=False):
         if self.on:
             self.stop()
-        elif self.connected and self.studio is not None:
-            self.on = True
+        elif self._begin():
             self._update()
 
     def stop(self):
@@ -174,8 +190,13 @@ class BeatBar(QWidget):
         self._update()
         self._send()                                          # at once: the connection may end now
 
+    def let_go(self):
+        """The app lets go of the pedal: what the computer plays goes on."""
+        if self.where == PEDAL:
+            self.leave()
+
     def leave(self):
-        """The page lets go of the pedal. Drums that were started with the foot are not the app's to stop."""
+        """Silence. Drums that were started with the foot are not the app's to stop."""
         if self.where == PEDAL and self.by_foot:
             self._pending = {}
             self.on, self.where = False, None
@@ -196,10 +217,10 @@ class BeatBar(QWidget):
 
     def set_connected(self, on: bool):
         if self.connected and not on:                         # nobody can be told any more
-            self.on = self.paused = False
-            self._silence()
+            if self.where == PEDAL:
+                self.on, self.where = False, None
             self.sender.stop()
-            self.pedal, self.where, self._pending, self._asked = None, None, {}, 0
+            self.pedal, self._pending, self._asked = None, {}, 0
         self.connected = on
         self._show()
 
@@ -215,7 +236,7 @@ class BeatBar(QWidget):
             return HERE
         computer = self.studio.computer
         fits = self.follow.isChecked() or self.pedal is not None and not self.pedal["from_preset"]
-        if fits and not (computer is not None and computer.on):
+        if fits and self.connected and not (computer is not None and computer.on):
             return PEDAL
         return HERE if audio.POSSIBLE and self.patterns() else PEDAL
 
@@ -366,9 +387,10 @@ class BeatBar(QWidget):
         self.source = source
         if source != CLICK:
             self.style = source
-        if not self.on and self.connected and self.studio is not None:
-            self.on = True
-        self._update()
+        if self.on or self._begin():
+            self._update()
+        else:
+            self._remember()
 
     def step(self, by: int):
         """The next one of its kind, also while nothing plays."""
@@ -422,11 +444,12 @@ class BeatBar(QWidget):
     def _show(self):
         self.play.setChecked(self.on)
         text = self.title()
-        self.name.setText(self.name.fontMetrics().elidedText(text, Qt.ElideRight, 118))
+        self.name.setText(self.name.fontMetrics().elidedText(text, Qt.ElideRight, self.name.width() - 14))
         self.name.setToolTip(text + "\n" + tr("Choose a click or a rhythm"))
         self._setting = True
-        if not self.volume.isSliderDown():
-            self.volume.setValue(self.volumes[self.source == CLICK])
+        for s in (self.volume, self.loud):
+            if not s.isSliderDown():
+                s.setValue(self.volumes[self.source == CLICK])
         self._setting = False
         if getattr(self, "panel", None) is not None:
             self.panel.show_choice()
@@ -440,8 +463,9 @@ class BeatBar(QWidget):
 
 
 class BeatPanel(QFrame):
-    """Clicks and rhythms to choose from. It lies over the chain and stays open: one click after the other, and the knobs go on working."""
-    W, H = 500, 226
+    """Clicks and rhythms to choose from, their volume, and whose tempo they have. It lies over the page and stays open: one click after the
+    other, and the knobs go on working."""
+    W, H = 500, 264
 
     def __init__(self, bar: BeatBar, page: QWidget):
         super().__init__(page)
@@ -449,9 +473,12 @@ class BeatPanel(QFrame):
         bar.panel = self
         self.setObjectName("card")
         self.setFixedSize(self.W, self.H)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(10, 10, 10, 10)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(10, 10, 10, 10)
+        column.setSpacing(8)
+        row = QHBoxLayout()
         row.setSpacing(8)
+        column.addLayout(row, 1)
         self.kinds = QListWidget()
         self.kinds.setFixedWidth(118)
         self.kinds.setAccessibleName(tr("Kind of beat"))
@@ -509,6 +536,13 @@ class BeatPanel(QFrame):
         close.setAccessibleName(tr("Close"))
         close.clicked.connect(self.hide)
         row.addWidget(close, 0, Qt.AlignTop)
+        below = QHBoxLayout()
+        below.setSpacing(10)
+        below.addWidget(label(tr("Volume"), role="small", wrap=False))
+        below.addWidget(bar.volume, 1)
+        below.addSpacing(10)
+        below.addWidget(bar.follow)
+        column.addLayout(below)
         self.kinds.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.kinds.itemClicked.connect(lambda _i: self.kinds.currentRow() == 0 and self.bar.source != CLICK and self.bar.choose(CLICK))
         bar.name.clicked.connect(lambda on: self.setVisible(on))
@@ -530,8 +564,13 @@ class BeatPanel(QFrame):
         self.bar.name.setChecked(False)
 
     def place(self):
-        at = self.bar.name.mapTo(self.parentWidget(), self.bar.name.rect().bottomLeft())
-        self.move(max(0, min(at.x() - 180, self.parentWidget().width() - self.W)), at.y() + 6)
+        """Above its button if there is no room below."""
+        name, over = self.bar.name, self.parentWidget()
+        at = name.mapTo(over, QPoint(0, 0))
+        y = at.y() + name.height() + 6
+        if y + self.H > over.height():
+            y = at.y() - self.H - 14
+        self.move(max(0, min(at.x(), over.width() - self.W)), max(0, y))
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:

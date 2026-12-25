@@ -866,6 +866,7 @@ static gp100_sysex_live_status_t handle_write(
                 return GP100_SYSEX_LIVE_RESPONSE;
             }
             *runtime = next;
+            result->pedal_volume_changed = effect.pedal_volume_changed;
         }
         return GP100_SYSEX_LIVE_RESPONSE;
     }

@@ -109,6 +109,7 @@ The pedal has 1.45 ms for each block of 64 samples. A chain that needs longer cr
 | A typical reverb | 6 units | 4 | 0.6.0 |
 | First cabinet | 17 units | 4 (each further one 14) | 0.7.0 |
 | The pedal goes on answering while the computer plays to it | on Windows it stopped within a second, until the cable was unplugged (0.15.0) | 201 streams and 30,876 MIDI questions in 3 minutes, none lost | 0.16.0 |
+| The same beside a USB device with the pedal's own endpoint numbers | MIDI gone after 8 questions, until the cable was unplugged | 11,748 questions in 82 streams, none lost (provoked on purpose, 70 s) | 0.19.0 |
 | Recording with effects over USB: what the pedal keeps in reserve | | as much as the preset needs: 31 frames for one at 34 %, was 72 for all (0.9 ms) | 0.14.0 |
 | Effects with USB audio running (Auto) | 45 units | 65 | 0.8.0 |
 | Preset change | the screen was drawn first | the sound comes first: about 27 ms less silence | 0.6.0 |
@@ -156,6 +157,7 @@ The headphones and the jacks share one converter, so only one set of output sett
 | Round trip, dry guitar for an amp program | the same | 3.6 to 4.0 ms; 2.4 ms with 32-frame periods | 0.8.0 |
 | Knob turned while the computer plays | the sound broke up (33 late blocks in 6 s) | none | 0.9.0 |
 | The pedal on the computer's headphones | | one switch in the app (Linux) | 0.10.0 |
+| The same on Windows, with Discord and all other sound | | about 16 ms in the computer instead of 30 (2026-12-25; 14 without sharing the pedal's recording): **Fast** in the app | 0.19.0 |
 
 Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows and macOS were not measured.
 [Playing through a computer](usb-audio.md) has the settings and the whole way.
@@ -179,7 +181,9 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Undo and redo | every change of a preset, up to 200 steps: Ctrl+Z, Ctrl+Shift+Z; only what differs is sent, so the rest goes on sounding; Discard can be undone too | 0.15.0 |
 | What is new | a list by version, for the app and the pedal; opens once after an update | 0.15.0 |
 | Compare (A/B) | one button plays the preset as it is saved, then your changes again; nothing is lost. While the saved one plays, two buttons say what happens: keep the saved one, or back to your changes | 0.15.0, the buttons 0.17.0 |
-| Metronome and drums above the effects | one line that never moves the knobs: Space or Ctrl+M plays; clicks with accents, or the pedal's 90 rhythms; the preset's tempo or your own, tap; goes on through other presets and A/B; heard where the guitar is heard, on the computer too | 0.17.0 |
+| Metronome and drums on every page | one line in the bar below the page: Space or Ctrl+M plays; clicks with accents, or the pedal's 90 rhythms; the preset's tempo or your own, tap; goes on through other presets and A/B; heard where the guitar is heard, on the computer too | 0.17.0, on every page 0.19.0 |
+| Sound controls below every page | metronome, tuner, the last minutes, all volumes and the sound on the computer in one bar; it gets shorter in a narrow window and hides nothing | 0.19.0 |
+| Home page | what the app can do, the last preset, exercise and effect of your own, and the pedal's state; a pedal without OpenGP100 gets the button that installs it | 0.19.0 |
 | Tooltips | stand beside the control, let clicks through, go when the mouse moves on, and do not come back for what you used already | 0.17.0 |
 | Favorites and tags | mark presets and show only those; kept in the app, they follow a preset that was moved on the pedal | 0.15.0 |
 | Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |
@@ -204,7 +208,8 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Remember my playing | the last 5 minutes you played, pauses left out, can be saved as WAV files afterwards; with one USB side on Dry the dry guitar too. Linux and Windows | 0.17.0 |
 | Effect builder | blocks wired into an effect of your own: 28 examples, a riff to hear it on, one click into a slot of the pedal; by JonSnow1337 | 0.18.0 |
 | A riff that repeats while you turn knobs | play it once, the computer plays it through the pedal's effects again and again, as loud as you played it. Needs firmware 0.17.0: a switch that puts the computer in place of the guitar, for ten seconds at a time, so the guitar always comes back. Tested on a pretended pedal, not yet on a real one | 0.17.0 |
-| Presets equally loud | choose presets with Ctrl or Shift, right click, *Equal loudness*: the same riff plays through each one as it is saved, its loudness is measured like in broadcasting (BS.1770) and the preset's level follows. You see the numbers before anything is saved. Not yet tried on a real pedal | 0.17.0 |
+| Presets equally loud | choose presets with Ctrl or Shift, right click, *Equal loudness*: the same riff plays through each one as it is saved, its loudness is measured like in broadcasting (BS.1770) and the preset's level follows. You see the numbers before anything is saved. Where the level is at its end, volume knobs of the effects go on (0.19.0): 67 effects have one that changes nothing but the volume, measured for each, and one is used if nothing behind it hears the difference. All others (a compressor or a drive before the amp, the Master of an amp) are tried on the pedal and kept only if no third of an octave and no dynamics change by more than 1 dB | 0.17.0 |
+| The expression pedal leaves the volume alone | one click for a preset, for swells and for a pedal that only turns a knob; it was VOL Range 99 to 99 in Global > EXP Setting, in every preset. Such a preset is at full volume at once, also with the heel down | 0.19.0 |
 | Bends and vibrato | the pitch of the string as a line, how many cents a bend is off, how fast, wide and even a vibrato is. On made-up strings: bends within 0.3 cents, the width of a vibrato within 2 % in half of the cases, 19 % at worst. Not yet tried by a player | 0.17.0 |
 | Exercises | computed for your tuning, with metronome, marks and a record of your progress | 0.13.0 |
 | Six color themes, English and Russian | changed in the running app; the language with the next start | 0.13.0 |

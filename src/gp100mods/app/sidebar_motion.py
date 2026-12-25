@@ -1,16 +1,18 @@
-"""How the left bar moves between names and icons only, and the names beside its icons while it is narrow."""
+"""How the left bar moves between icons with names beside them and a narrow bar with small names below bigger icons."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QTimer, Qt, QVariantAnimation
-from PySide6.QtWidgets import QApplication, QGraphicsOpacityEffect, QStyle, QToolTip
+from PySide6.QtCore import QEasingCurve, QObject, QRectF, QSize, QVariantAnimation, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QGraphicsOpacityEffect, QPushButton, QSizePolicy, QStyle
+
+from .theme import C
 
 MOVE_MS = 220
-NAME_MS = 90            # the system waits 0.7 s before it shows a tooltip: too long for icons one is looking for
 TEXT_FROM = .35         # the texts are gone before the bar is this far open, so that nobody sees them cut
 
 
 class Motion(QObject):
-    """Calls `place(openness)` from where the bar is to where it should be, 0 = icons only, 1 = with names."""
+    """Calls `place(openness)` from where the bar is to where it should be, 0 = narrow, 1 = wide."""
 
     def __init__(self, parent, place, arrived):
         super().__init__(parent)
@@ -43,10 +45,13 @@ class Motion(QObject):
         self._end()
 
 
-def fade(widget, openness: float):
+def seen(openness: float) -> float:
     """Texts come after the room for them and leave before it goes."""
-    seen = max(0.0, min(1.0, (openness - TEXT_FROM) / (1 - TEXT_FROM)))
-    if seen >= 1:
+    return max(0.0, min(1.0, (openness - TEXT_FROM) / (1 - TEXT_FROM)))
+
+
+def fade(widget, openness: float):
+    if seen(openness) >= 1:
         if widget.graphicsEffect() is not None:
             widget.setGraphicsEffect(None)
         return
@@ -54,40 +59,75 @@ def fade(widget, openness: float):
     if effect is None:
         effect = QGraphicsOpacityEffect(widget)
         widget.setGraphicsEffect(effect)
-    effect.setOpacity(seen)
+    effect.setOpacity(seen(openness))
 
 
-class Names(QObject):
-    """The name of an icon right beside it, at once instead of after the system's pause. `narrow()` tells whether it is needed."""
+class NavButton(QPushButton):
+    """One place of the menu: its icon with the name beside it, or, in the narrow bar, a tile with a short name below the icon."""
+    WIDE, TILE, LOW_TILE = 30, 60, 46                       # heights; the tiles move together in a low window
 
-    def __init__(self, parent, narrow):
-        super().__init__(parent)
-        self.narrow, self.button = narrow, None
-        self.wait = QTimer(self)
-        self.wait.setSingleShot(True)
-        self.wait.timeout.connect(self._show)
+    def __init__(self, text: str, short: str = ""):
+        super().__init__(text)
+        self.short, self.openness = short or text, 1.0
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Maximum)
 
-    def add(self, button):
-        button.installEventFilter(self)
+    def set_openness(self, openness: float):
+        self.openness = openness
+        self.updateGeometry()
+        self.update()
 
-    def eventFilter(self, button, e):
-        kind = e.type()
-        if kind == QEvent.Enter and self.narrow():
-            self.button = button
-            self.wait.start(0 if QToolTip.isVisible() else NAME_MS)     # from one icon to the next without any pause
-        elif kind in (QEvent.Leave, QEvent.MouseButtonPress):
-            self.wait.stop()
-            if self.button is button:
-                self.button = None
-                QToolTip.hideText()
-        elif kind == QEvent.ToolTip and self.narrow():
-            return True                                     # it is there already
-        return False
+    def _between(self, narrow, wide):
+        return narrow + (wide - narrow) * self.openness
 
-    def _show(self):
-        b = self.button
-        if b is not None and b.toolTip() and self.narrow():
-            QToolTip.showText(b.mapToGlobal(QPoint(b.width() + 6, 0)), b.toolTip(), b)
-            tip = next((w for w in QApplication.topLevelWidgets() if w.metaObject().className() == "QTipLabel" and w.isVisible()), None)
-            if tip is not None:                             # Qt puts it below the point: move it beside the middle of the icon
-                tip.move(tip.x(), b.mapToGlobal(QPoint(0, b.height() // 2)).y() - tip.height() // 2)
+    def sizeHint(self):
+        return QSize(60, round(self._between(self.TILE, self.WIDE)))
+
+    def minimumSizeHint(self):
+        return QSize(0, round(self._between(self.LOW_TILE, self.WIDE)))
+
+    def _font(self, size: int) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(size)
+        font.setWeight(QFont.DemiBold)
+        return font
+
+    def short_font(self, width: int) -> QFont:
+        """As big as the tile allows: a long word in another language gets smaller, not cut."""
+        for size in (12, 11, 10):
+            font = self._font(size)
+            if QFontMetrics(font).horizontalAdvance(self.short) <= width:
+                break
+        return font
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h, on, over = self.width(), self.height(), self.isChecked(), self.underMouse() and self.isEnabled()
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(0, 0, w, h), 8, 8)
+        if on or over:
+            p.fillPath(shape, QColor(C["raised" if on else "card"]))
+        if on:
+            p.save()
+            p.setClipPath(shape)
+            p.setOpacity(seen(self.openness))
+            p.fillRect(QRectF(0, 0, 3, h), QColor(C["accent"]))
+            p.restore()
+        size = round(self._between(22, 20))
+        x, y = self._between((w - size) / 2, 12), self._between(h / 2 - 19, (h - size) / 2)
+        self.icon().paint(p, round(x), round(y), size, size, Qt.AlignCenter, QIcon.Normal if self.isEnabled() else QIcon.Disabled,
+                          QIcon.On if on else QIcon.Off)
+        p.setPen(QColor(C["disabled"] if not self.isEnabled() else C["text"] if on or over else C["muted"]))
+        p.setOpacity(seen(self.openness))
+        p.setFont(self._font(13))
+        p.drawText(QRectF(x + size + 8, 0, 200, h), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+        p.setOpacity(max(0.0, 1 - self.openness / TEXT_FROM))
+        p.setFont(self.short_font(w - 4))
+        p.drawText(QRectF(0, y + size + 2, w, 18), Qt.AlignCenter, self.short)
+        if self.hasFocus():
+            p.setOpacity(1)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(C["accent"]), 2))
+            p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 7, 7)

@@ -14,7 +14,7 @@ from .look import Dot, ToggleRow
 from .memory_page import MemoryPage
 from .settings_dialog import UsbAudioCard
 from .theme import C
-from .widgets import Card, NoWheelSlider, label
+from .widgets import Card, NoWheelSlider, label, option
 
 RECORDING = {"effects": (EFFECT, EFFECT), "dry": (DRY, DRY), "practice": (DRY, EFFECT)}
 
@@ -29,7 +29,7 @@ class SliderRow(QWidget):
         row.setContentsMargins(0, 2, 0, 2)
         row.setSpacing(12)
         text = QVBoxLayout()
-        text.setSpacing(1)
+        text.setSpacing(3)
         text.addWidget(label(title, role="strong", wrap=False))
         if about:
             text.addWidget(label(about, role="small"))
@@ -79,7 +79,7 @@ class PedalPage(QWidget):
         outer.addWidget(self.old)
         inner = QWidget()
         v = QVBoxLayout(inner)
-        v.setContentsMargins(0, 0, 6, 0)
+        v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(14)
 
         card = Card(tr("What the computer records"))
@@ -92,12 +92,10 @@ class PedalPage(QWidget):
                                                                             "clearly in the dry signal."))):
             b = self.recording[id_] = QRadioButton(title)
             b.clicked.connect(lambda _=False, i=id_: self._send(usb_left=RECORDING[i][0], usb_right=RECORDING[i][1]))
-            card.body.addWidget(b)
-            text = label(about, role="small")
-            text.setIndent(26)
-            card.body.addWidget(text)
-        self._slider(card, "usb_record_db", tr("Recording level"), "dB")
-        self._slider(card, "usb_monitor_db", tr("Computer sound in the pedal"), "dB", tr("How loud the computer plays in the pedal's outputs"))
+            card.body.addLayout(option(b, about))
+        card.body.addSpacing(6)
+        self._slider(card, "usb_record_db", tr("Recording level"), tr("dB"))
+        self._slider(card, "usb_monitor_db", tr("Computer sound in the pedal"), tr("dB"), tr("How loud the computer plays in the pedal's outputs"))
         self._menu_card(v, card)
 
         self.usb = UsbAudioCard(editor.default_limits)
@@ -109,7 +107,7 @@ class PedalPage(QWidget):
         v.addWidget(self.usb)
 
         card = Card(tr("Playing"))
-        self._slider(card, "input_db", tr("Input level"), "dB", tr("For the loudness of your pickups"))
+        self._slider(card, "input_db", tr("Input level"), tr("dB"), tr("For the loudness of your pickups"))
         self._choice(card, "stomp", tr("Footswitches"), ((0, tr("Change presets")), (1, tr("Switch effects"))))
         self._menu_card(v, card)
 
@@ -123,9 +121,9 @@ class PedalPage(QWidget):
 
         card = Card(tr("Output limiter"))
         self._toggle(card, "limiter", tr("Limiter"), tr("Keeps sudden peaks away from the outputs"))
-        self._slider(card, "limiter_threshold", tr("Threshold"), "dB")
-        self._slider(card, "limiter_ceiling", tr("Ceiling"), "dB")
-        self._slider(card, "limiter_release", tr("Release"), "dB/s")
+        self._slider(card, "limiter_threshold", tr("Threshold"), tr("dB"))
+        self._slider(card, "limiter_ceiling", tr("Ceiling"), tr("dB"))
+        self._slider(card, "limiter_release", tr("Release"), tr("dB/s"))
         self._menu_card(v, card)
 
         card = Card(tr("Editing on the pedal"))

@@ -7,13 +7,13 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QItemSelectionModel, QSize, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, key
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
 from . import effect_icons
@@ -46,6 +46,8 @@ HIGH_WINDOW = 540              # height of the area under the chain from which t
 POWER_AND_FREQUENCIES = 560                          # pixels under the chain that are enough for both cards and the knobs
 SCROLL_BAR = 8                 # the width of a scroll bar (theme.py)
 SLOW_RETRY_MS = 3000           # the same after a problem that the user has to solve first (another firmware, recovery mode)
+SOUND_BAR = "sound bar"        # in _wanted_by
+LAST_PRESET, SEEN = "home/last_preset", "home/opengp100_seen"        # settings, for the Home page
 
 
 def _place(effect) -> int:
@@ -77,6 +79,7 @@ class EditorPage(QWidget):
     _addBlocks = Signal(int, object)
     _loadPatch = Signal(int, object)
     _applyPatch = Signal(int, object)
+    _setPedalVolume = Signal(int, object)
     _sync = Signal()
     _move = Signal(int, int, int)
     _newPatch = Signal(int)
@@ -88,6 +91,7 @@ class EditorPage(QWidget):
     _setLimits = Signal(object)
     _pollState = Signal()
     _setMaster = Signal(int)
+    _pollMaster = Signal()
     phonesPlay = Signal(bool)             # which of the pedal's two output settings plays: headphones or jacks
     masterChanged = Signal(object)        # the pedal's MASTER, 0..99; None = no pedal (or its firmware cannot tell)
     _addCapture = Signal(int, str, str)
@@ -101,6 +105,7 @@ class EditorPage(QWidget):
     _renameCab = Signal(int, str)
     _dumpMemory = Signal(object, str)
     _setSettings = Signal(object)
+    presetRemembered = Signal()             # the Home page shows the last one
     pedalState = Signal(bool, str)          # connected or not, and why not ("" = still looking): for the pages in _wanted_by
     dumpProgress = Signal(str, float)       # memory dump (Pedal settings page): what is read, 0..1
     dumpFinished = Signal(bytes, str)       # the .zip, or b"" and why not ("" = cancelled)
@@ -110,6 +115,7 @@ class EditorPage(QWidget):
     _tuner = Signal(int, object)
     _loadTunings = Signal()
     _measurePresets = Signal(object, object, object)
+    _tryKnobs = Signal(object, object, object)
     _writeLevels = Signal(object)
     _stop = Signal()
     updateRequested = Signal()              # the user wants the Update pedal page
@@ -141,6 +147,7 @@ class EditorPage(QWidget):
         self.max_blocks = model.FIXED_BLOCKS        # how many effects a preset of this pedal can hold
         self.trying = False                 # a connect attempt is running in the worker thread
         self.blocked = False                # the Update pedal page is writing to the pedal
+        self._ask_mode = False              # the first start's question about USB audio still has to be asked
         self._wanted_by = set()             # others that need the pedal while they are shown (the effect builder, the Pedal settings page)
         self.dumping = False                # a memory dump holds the connection: no polls meanwhile
         self._dump_error = ""
@@ -186,6 +193,7 @@ class EditorPage(QWidget):
                           (self._copyPresets, self.worker.copy_presets), (self._readPresets, self.worker.read_presets),
                           (self._insert, self.worker.insert_block), (self._remove, self.worker.remove_blocks),
                           (self._addBlocks, self.worker.add_blocks), (self._loadPatch, self.worker.load_patch), (self._applyPatch, self.worker.apply_patch), (self._sync, self.worker.sync), (self._stop, self.worker.stop),
+                          (self._setPedalVolume, self.worker.set_pedal_volume),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
                           (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
@@ -193,9 +201,10 @@ class EditorPage(QWidget):
                           (self._loadFx, self.worker.load_fx), (self._writeFx, self.worker.write_fx), (self._deleteFx, self.worker.delete_fx),
                           (self._usageFx, self.worker.usage_fx), (self._dumpMemory, self.worker.dump_memory),
                           (self._loadCabs, self.worker.load_cabs), (self._addCab, self.worker.add_cab), (self._renameCab, self.worker.rename_cab),
-                          (self._loadOutput, self.worker.load_output), (self._setOutput, self.worker.set_output), (self._setMaster, self.worker.set_master),
+                          (self._loadOutput, self.worker.load_output), (self._setOutput, self.worker.set_output), (self._pollMaster, self.worker.poll_master),
+                          (self._setMaster, self.worker.set_master),
                           (self._selectOutput, self.worker.select_output), (self._tuner, self.worker.tuner),
-                          (self._loadTunings, self.worker.load_tunings), (self._measurePresets, self.worker.measure_presets),
+                          (self._loadTunings, self.worker.load_tunings), (self._measurePresets, self.worker.measure_presets), (self._tryKnobs, self.worker.try_knobs),
                           (self._writeLevels, self.worker.write_levels), (self._setSettings, self.worker.set_settings)):
             sig.connect(slot)
         w = self.worker
@@ -309,25 +318,30 @@ class EditorPage(QWidget):
         head.addWidget(self.title)
         head.addWidget(self.fields_row, 1)
         head.addStretch(0)                                  # keeps the pill small while the name row is hidden
-        self.tuner_btn = QPushButton(tr("Tuner"))
-        self.tuner_btn.setFixedHeight(36)
-        self.tuner_btn.clicked.connect(self._open_tuner)
-        self.tuner_btn.hide()
-        head.addWidget(self.tuner_btn)
+        self.riff_btn = QPushButton(tr("Riff"))
+        self.riff_btn.setCheckable(True)
+        self.riff_btn.setProperty("chip", True)
+        self.riff_btn.setFixedHeight(37)
+        self.riff_btn.hide()
+        head.addWidget(self.riff_btn)
         self.spectrum_btn = QPushButton(tr("Spectrum"))
         self.spectrum_btn.setCheckable(True)
         self.spectrum_btn.setProperty("chip", True)
-        self.spectrum_btn.setFixedHeight(36)
+        self.spectrum_btn.setFixedHeight(37)
         self.spectrum_btn.setToolTip(tr("Shows live how loud the sound is from bass to treble, behind all effects. The pedal sends its sound to the computer "
                                         "for it, which leaves less power for effects"))
         self.spectrum_btn.hide()
         head.addWidget(self.spectrum_btn)
-        self.beat = BeatBar()
-        self.riff_btn = QPushButton(tr("Riff"))
-        self.riff_btn.setCheckable(True)
-        self.riff_btn.setProperty("chip", True)
-        self.riff_btn.setProperty("step", True)
-        self.riff_btn.hide()
+        self.beat = BeatBar()                                # they need this page's connection to the pedal; the window shows them below every page
+        self.tuner_btn = QPushButton(tr("Tuner"))
+        self.tuner_btn.clicked.connect(self._open_tuner)
+        self.tools = QWidget()
+        tools = QHBoxLayout(self.tools)
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.setSpacing(12)
+        tools.addWidget(self.beat)
+        tools.addWidget(self.tuner_btn)
+        tools.addStretch(1)
         self.live = QLabel("")
         self.live.setObjectName("pill")
         head.addWidget(self.live)
@@ -335,36 +349,29 @@ class EditorPage(QWidget):
         self.connect_btn.clicked.connect(self._try_now)
         head.addWidget(self.connect_btn)
         outer.addLayout(head)
-        line = QHBoxLayout()
-        line.setSpacing(10)
         self.message = label("", role="small")               # at the bottom, where it comes and goes without moving a knob
-        line.addWidget(self.beat)
-        line.addStretch(1)
         self.undo_btn, self.redo_btn, self.compare_btn = QPushButton("↶"), QPushButton("↷"), QPushButton("A/B")
         for b, name, tip, action in ((self.undo_btn, tr("Undo"), tr("Undo the last change (Ctrl+Z)"), self._undo),
                                      (self.redo_btn, tr("Redo"), tr("Redo what was undone (Ctrl+Shift+Z)"), self._redo),
                                      (self.compare_btn, tr("Compare with the saved version"),
-                                      tr("Hear the preset as it is saved (A), press again for your changes (B). Nothing is lost"), self._compare)):
+                                      tr("Hear the preset as it is saved (A), press again for your changes (B). Nothing is lost (Ctrl+Shift+B)"), self._compare)):
             b.setProperty("chip", True)
             b.setProperty("step", True)
             b.setAccessibleName(name)
             b.setToolTip(tip)
             b.setEnabled(False)
             b.clicked.connect(action)
-            line.addWidget(b)
         self.compare_btn.setCheckable(True)
-        line.insertWidget(line.indexOf(self.undo_btn), self.riff_btn)
         self.by_keys = False                                 # the chain's tile got the keyboard from the arrow keys, not from the mouse
         space = QShortcut(QKeySequence(Qt.Key_Space), self, activated=self._space)
         space.setAutoRepeat(False)
-        play = QShortcut(QKeySequence("Ctrl+M"), self, activated=self.beat.toggle)
+        play = QShortcut(QKeySequence("Ctrl+M"), self.beat, activated=self.beat.toggle)
         play.setAutoRepeat(False)
         for keys, action in (("Ctrl+T", self.beat.tapped), ("Ctrl+Up", lambda: self.beat.faster(5)), ("Ctrl+Down", lambda: self.beat.faster(-5)),
                              ("Ctrl+Shift+Up", lambda: self.beat.faster(1)), ("Ctrl+Shift+Down", lambda: self.beat.faster(-1)),
-                             ("Ctrl+PgUp", lambda: self.beat.step(-1)), ("Ctrl+PgDown", lambda: self.beat.step(1)),
-                             ("Ctrl+B", self.compare_btn.click), ("Ctrl+S", lambda: self.save_btn.click())):
-            QShortcut(QKeySequence(keys), self, activated=action)
-        for keys, action in (("Ctrl+Z", self._undo), ("Ctrl+Shift+Z", self._redo), ("Ctrl+Y", self._redo)):
+                             ("Ctrl+PgUp", lambda: self.beat.step(-1)), ("Ctrl+PgDown", lambda: self.beat.step(1))):
+            QShortcut(QKeySequence(keys), self.beat, activated=action)                   # on every page
+        for keys, action in (("Ctrl+Shift+B", self.compare_btn.click), ("Ctrl+S", lambda: self.save_btn.click()), ("Ctrl+Z", self._undo), ("Ctrl+Shift+Z", self._redo), ("Ctrl+Y", self._redo)):
             QShortcut(QKeySequence(keys), self, activated=action)
         for box in (self.level_spin, self.tempo_spin, self.beat.bpm):      # their own Ctrl+Z only knows the typed digits
             box.installEventFilter(self)
@@ -376,7 +383,6 @@ class EditorPage(QWidget):
         for key in (self.unmark_key, self.remove_key):      # they have other uses while nothing is marked
             key.setEnabled(False)
         QShortcut(QKeySequence(Qt.Key_F5), self, activated=self._refresh_current)
-        outer.addLayout(line)
 
         self.offline = Card()                               # no pedal: why, and what to do about it
         self.offline.body.addStretch(1)
@@ -402,9 +408,12 @@ class EditorPage(QWidget):
         body.setSpacing(14)
         presets = Card(tr("Presets"))
         presets.setFixedWidth(168)
-        presets.layout().setContentsMargins(10, 14, 6, 10)
+        presets.layout().setContentsMargins(10, 12, 6, 10)
         self.preset_list = QListWidget()
         self.preset_list.setAccessibleName(tr("Presets"))
+        digits = QFont(self.preset_list.font())
+        digits.setFeature(QFont.Tag("tnum"), 1)              # all as wide as each other: the names stand in one line
+        self.preset_list.setFont(digits)
         self.preset_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.preset_list.setSelectionMode(QAbstractItemView.ExtendedSelection)      # Ctrl and Shift: several, for the menu
         self.preset_list.currentItemChanged.connect(self._preset_chosen)
@@ -422,7 +431,7 @@ class EditorPage(QWidget):
         find.addWidget(self.preset_search, 1)
         self.only_btn = QPushButton(STAR)
         self.only_btn.setProperty("chip", True)
-        self.only_btn.setFixedWidth(38)
+        self.only_btn.setFixedSize(38, 32)
         self.only_btn.setAccessibleName(tr("Show favorites or a tag"))
         self.only_btn.clicked.connect(self._filter_menu)
         find.addWidget(self.only_btn)
@@ -500,7 +509,6 @@ class EditorPage(QWidget):
         self.riff.ends.connect(self.beat.resume)
         self.beat.drums.connect(self.worker.set_drums)
         self.worker.drumsLoaded.connect(self.beat.pedal_said)
-        self.beat.say.connect(self._say)
         self._levels = None                                  # the open LevelDialog
         self.empty_btn = QPushButton(tr("Start an empty OpenGP100 preset in this slot"))
         self.empty_btn.setToolTip(tr("Replaces the working copy of this slot (nothing is stored until you press Save)"))
@@ -541,7 +549,7 @@ class EditorPage(QWidget):
         self.fs_btn.clicked.connect(self._footswitch_button)
         top.addWidget(self.fs_btn, 0, Qt.AlignBottom)
         self.exp_btn = QPushButton(tr("Expression pedal ▾"))
-        self.exp_btn.setToolTip(tr("Let the expression pedal move one of this effect's knobs"))
+        self.exp_btn.setToolTip(tr("Let the expression pedal move one of this effect's knobs, or leave the volume alone"))
         self.exp_btn.clicked.connect(self._exp_menu)
         top.addWidget(self.exp_btn, 0, Qt.AlignBottom)
         self.panel.body.addLayout(top)
@@ -586,15 +594,18 @@ class EditorPage(QWidget):
         foot.addStretch(1)
         foot.addWidget(self.state_label)
         foot.addSpacing(6)
+        for b in (self.undo_btn, self.redo_btn, self.compare_btn):
+            foot.addWidget(b)
         self.save_as_btn = QPushButton(tr("Save as…"))
         self.save_as_btn.setToolTip(tr("Store a copy under another name in another slot. This preset stays as it is, with its unsaved changes"))
         self.save_as_btn.clicked.connect(self._save_as)
         foot.addWidget(self.discard_btn)
         foot.addWidget(self.save_as_btn)
         foot.addWidget(self.save_btn)
-        outer.addWidget(self.beat.problem)
         outer.addWidget(self.message)
         outer.addWidget(self.footer)
+        outer.addWidget(self.beat.problem)
+        outer.addWidget(self.tools)
         self.beat_panel = BeatPanel(self.beat, self)
         for b in self.findChildren(QPushButton):             # a click leaves the keyboard where it is: then Space is the beat's
             if b.focusPolicy() & Qt.ClickFocus == Qt.ClickFocus:
@@ -605,14 +616,18 @@ class EditorPage(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         if self.connected_ok:
+            self._poll_state()                              # the preset may have changed meanwhile
             self.state_timer.start()
+            self.power_timer.start()
+            if self._ask_mode:
+                self._ask_usb_mode()
         else:
             self._say(self.UPDATING if self.blocked else self.LOOKING)
             QTimer.singleShot(150, self._try_connect)       # let the window paint first
             self.retry_timer.start(RETRY_MS)
 
     def want_connection(self, who, on: bool):
-        """Another page (the effect builder) needs the pedal while it is shown: stay connected, or connect, for it."""
+        """Something else than this page (the effect builder, the bar below every page) needs the pedal: stay connected, or connect, for it."""
         (self._wanted_by.add if on else self._wanted_by.discard)(who)
         if on:
             if not self.connected_ok:
@@ -621,24 +636,23 @@ class EditorPage(QWidget):
             else:
                 self.power_timer.start()
         elif not self._wanted_by and not self.isVisible():
-            self.retry_timer.stop()
-            self.power_timer.stop()
-            self.state_timer.stop()
-            self._disconnect.emit()
+            self._let_go()
+
+    def _let_go(self):
+        self.beat.let_go()
+        self.retry_timer.stop()
+        self.power_timer.stop()
+        self.state_timer.stop()
+        self._disconnect.emit()              # always: a connect that is still running would otherwise keep the port after we hide
+                                             # (the worker handles this after any running connect, in order)
 
     def hideEvent(self, e):
         super().hideEvent(e)
-        self.state_timer.stop()              # no polling of the preset while nobody looks at it
-        self.beat.leave()
         self.riff.stop()
         self._finish_edits()                 # what was typed or turned a moment ago is still waiting to be sent
         self._leave_compare()
-        if self._wanted_by:                  # another page keeps the connection
-            return
-        self.retry_timer.stop()
-        self.power_timer.stop()
-        self._disconnect.emit()              # always: a connect that is still running would otherwise keep the port after we hide
-                                             # (the worker handles this after any running connect, in order)
+        if not self._wanted_by:              # else somebody keeps the connection
+            self._let_go()
 
     def set_blocked(self, on: bool):
         """The Update pedal page starts (or ends) writing to the pedal: until it is done the Editor leaves the pedal alone."""
@@ -710,9 +724,17 @@ class EditorPage(QWidget):
             return e.button() == Qt.RightButton             # it opens the menu; without this it would also load the preset
         return super().eventFilter(watched, e)
 
+    def _fit_footer(self):
+        """In a narrow window the buttons need the room: Save alone says whether there is something to save."""
+        foot, words = self.footer.layout(), self.state_label
+        width = sum(w.sizeHint().width() + foot.spacing() for w in self.footer.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
+                    if w is words or not w.isHidden())
+        words.setVisible(width <= self.width())
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if self.beat_panel.isVisible():
+        self._fit_footer()
+        if self.beat_panel.isVisible() and self.beat_panel.parentWidget() is self:
             self.beat_panel.place()
 
     def _space(self):
@@ -747,13 +769,12 @@ class EditorPage(QWidget):
         if not ok:
             self.masterChanged.emit(None)
         self.connect_btn.setVisible(not ok)
-        self.tuner_btn.setVisible(ok)
+        self.tuner_btn.setEnabled(ok)
+        if not ok:
+            self.tuner_btn.setToolTip(tr("Connect the pedal first."))
         self.spectrum_btn.setVisible(ok and self.computer.POSSIBLE)
         self.riff_btn.setVisible(ok and self.computer.POSSIBLE)
         self.beat.set_connected(ok)
-        self.beat.setVisible(ok)
-        if not ok:
-            self.beat_panel.hide()
         self.online.setVisible(ok)
         self.footer.setVisible(ok)
         self.offline.setVisible(not ok)
@@ -781,6 +802,19 @@ class EditorPage(QWidget):
             self.state_label.setText("")
             self.dumping = False                             # a lost connection ends a dump (the worker reports it too)
             self.pedalState.emit(False, self.UPDATING if self.blocked else "")
+
+    def go_to_preset(self, slot: int):
+        """From the Home page. Not connected yet: the pedal comes back with the preset it had."""
+        if self.connected_ok and slot != self.position and 0 <= slot < self.preset_list.count():
+            self.preset_list.setCurrentRow(slot)
+
+    def _remember_preset(self):
+        """For the Home page."""
+        s = app_settings()
+        for key, value in ((LAST_PRESET + "/slot", self.position), (LAST_PRESET + "/name", self.patch.name if self.patch else ""), (SEEN, True)):
+            if not s.contains(key) or s.value(key, type=type(value)) != value:
+                s.setValue(key, value)
+        self.presetRemembered.emit()
 
     def _on_connected(self, hello):
         self.trying = False
@@ -810,7 +844,9 @@ class EditorPage(QWidget):
                and not app_settings().value("editor/usb_mode_asked", False, type=bool))
         self._apply_usb_config(send=not self._pedal_config or moved, temporary=ask)
         if ask and PEDAL_SETTINGS not in self._wanted_by:    # that page shows the same choice: no card on top of it
-            self._ask_usb_mode()
+            self._ask_mode = not self.isVisible()            # it belongs to this page: when it is shown
+            if not self._ask_mode:
+                self._ask_usb_mode()
         self.capture_names = None
         self.cat.classic = hello.get("classic_names", False)      # the same effect names as the pedal's screen
         self.cat.cab_names = {}
@@ -863,6 +899,12 @@ class EditorPage(QWidget):
             self.power.set_chain(self.patch.blocks, self.cat)
 
     def _ask_usb_mode(self):
+        self._ask_mode = False
+        if app_settings().value("editor/usb_mode_asked", False, type=bool):
+            return                                           # answered on the Pedal settings page meanwhile
+        self._show_first_run()
+
+    def _show_first_run(self):
         """First time: a card that explains the choice. Until it is answered the pedal runs Full power, and the card comes back with
         the next connection."""
         if hasattr(self, "_first_run") and self._first_run.isVisible():
@@ -904,7 +946,7 @@ class EditorPage(QWidget):
         self.dumpFinished.emit(bytes(data), error)
 
     def _poll_power(self):
-        if not self.dumping:
+        if not self.dumping and (self.isVisible() or self._wanted_by - {SOUND_BAR}):
             self._loadDiagnostics.emit()
 
     def _set_usb_mode(self, mode):
@@ -986,7 +1028,7 @@ class EditorPage(QWidget):
 
     def _open_tuner(self):
         from .tuner_dialog import TunerDialog
-        TunerDialog(self).exec()
+        TunerDialog(self, self.window()).exec()
 
     def _show_output(self, status):
         """The button names the output settings that play: they change on the pedal too (hold EXIT)."""
@@ -1044,7 +1086,11 @@ class EditorPage(QWidget):
             self._show_block()
 
     def _poll_state(self):
-        if self.connected_ok and not self.pending and not self.pending_exp and not self.dumping:
+        if not self.isVisible():                             # nobody looks at the preset: only what the bar below every page shows
+            if self.connected_ok and not self.dumping:
+                self._pollMaster.emit()
+                self.beat.ask()
+        elif self.connected_ok and not self.pending and not self.pending_exp and not self.dumping:
             if self.poll_sent and time.monotonic() - self.poll_sent < 5.0:
                 return                                       # the last one is still queued (the worker is busy, e.g. a capture upload)
             self.poll_sent = time.monotonic()
@@ -1106,7 +1152,7 @@ class EditorPage(QWidget):
                 tile.switch.setChecked(new.enabled)
                 tile.switch.blockSignals(False)
                 tile.update()
-        self.patch.name, self.patch.level, self.patch.tempo = now.name, now.level, now.tempo
+        self.patch.name, self.patch.level, self.patch.tempo, self.patch.pedal_volume = now.name, now.level, now.tempo, now.pedal_volume
         if now.expression and not self.pending_exp:
             self.patch.expression.heel, self.patch.expression.toe = now.expression.heel, now.expression.toe
         self._show_fields()
@@ -1281,8 +1327,10 @@ class EditorPage(QWidget):
         self.history.start(None)                             # every preset is loaded as it is saved
         dialog = self._levels = LevelDialog([(i, self._preset_name(i)) for i in slots], self.riff.studio, self.riff.sound, self)
         dialog.measure.connect(self._measurePresets)
+        dialog.try_knobs.connect(self._tryKnobs)
         dialog.write.connect(self._write_levels)
         for signal, slot in ((self.worker.presetMeasured, dialog.preset_measured), (self.worker.measuringEnded, dialog.measuring_ended),
+                             (self.worker.knobsTried, dialog.knobs_tried), (self.worker.tryingEnded, dialog.trying_ended),
                              (self.worker.presetWritten, dialog.preset_written), (self.worker.writingEnded, dialog.writing_ended)):
             signal.connect(slot)
         self.state_timer.stop()                              # the pedal goes from preset to preset meanwhile
@@ -1363,6 +1411,7 @@ class EditorPage(QWidget):
         same_preset = self.position == status["position"]
         before = [b.id for b in self.patch.blocks] if self.patch and same_preset else []
         self.position, self.modified = status["position"], status["modified"]
+        QTimer.singleShot(0, self._remember_preset)
         try:
             now = model.parse_record(record, self.cat)
             if same_preset and inserted is None and not self.redraw and self._same_layout(now):
@@ -1438,6 +1487,7 @@ class EditorPage(QWidget):
         self.save_as_btn.setEnabled(self.connected_ok and self.patch is not None and self.protocol >= self.SAVE_AS_PROTOCOL)
         self.save_as_btn.setVisible(not self.comparing)      # the copy would be of the saved version
         self.discard_btn.setEnabled(self.connected_ok and dirty)
+        self._fit_footer()
 
     # ---------------------------------------------------------------- drawing the patch
     @property
@@ -2546,7 +2596,25 @@ class EditorPage(QWidget):
         menu.addSeparator()
         menu.addAction(tr("Remove the expression link"), lambda: self._expression_toggled(block, block.effect.params[0], False)
                        ).setEnabled(exp is not None)
+        menu.addSeparator()
+        self._pedal_volume_action(menu)
         menu.exec(self.exp_btn.mapToGlobal(self.exp_btn.rect().bottomLeft()))
+
+    def _pedal_volume_action(self, menu):
+        """For swells and for a pedal that only turns a knob: without this the volume falls when the heel goes down."""
+        act = menu.addAction(tr("Pedal changes the volume of this preset"))
+        act.setCheckable(True)
+        act.setChecked(self.patch.pedal_moves_volume)
+        if self.protocol < PEDAL_VOLUME_PROTOCOL:
+            act.setEnabled(False)
+            menu.addAction(self.TOO_OLD).setEnabled(False)
+        act.triggered.connect(self._pedal_volume_toggled)
+
+    def _pedal_volume_toggled(self, on):
+        if not self._need_chain():
+            return
+        self._finish_edits()
+        self._setPedalVolume.emit(self.position, model.PEDAL_MOVES_VOLUME if on else model.PEDAL_LEAVES_VOLUME)
 
     def _expression_toggled(self, block, param, on):
         if not self._need_chain():

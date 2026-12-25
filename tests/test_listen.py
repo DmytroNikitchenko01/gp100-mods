@@ -1,5 +1,4 @@
 """The pedal's sound on the computer: the loop between two sound cards that do not run equally fast, and the switch in the app."""
-import socket
 import subprocess
 import sys
 import threading
@@ -203,11 +202,14 @@ R   96     58  44100  11.5us   4.6us  0.02  0.01    0    F32LE 2 44100  + gp100-
 """
 
 
-def test_the_buffers_are_shown_and_can_be_chosen(sound, qapp):                                      # noqa: F811
+def test_the_buffers_are_shown_and_can_be_chosen(sound, qapp, monkeypatch):                         # noqa: F811
     from gp100mods.app import sound_buffers as B
+    monkeypatch.setattr(B, "MODES", (B.AUTO, B.SHORTEST, B.BY_HAND))                                 # as on Linux
+    monkeypatch.setattr(B.listen, "WINDOWS", False)
+    sound.buffers.mode = B.AUTO
     assert B.read_graph(PW_TOP) == (32, 48000) and B.read_graph(PW_TOP.replace("gp100-listen", "other")) is None and B.read_graph("") is None
     view = ComputerCard(sound).buffers
-    assert sound.buffers.mode == B.AUTO and view.hand.isHidden() and "app chooses" in view.means.text()
+    assert sound.buffers.mode == B.AUTO and view.hand.isHidden() and view.means.text() == view.MEANS[B.AUTO]
     sound.start()
     first = sound.process
     assert "--buffer" not in first.arguments() and "--shortest" not in first.arguments()
@@ -277,15 +279,17 @@ def test_an_update_of_the_pedal_stops_it(qapp):                                 
     page.shutdown()
 
 
-@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="only Linux needs to hand it on")
+@pytest.mark.skipif(not L.POSSIBLE, reason="Linux and Windows only")
 def test_what_is_recorded_is_handed_on_and_one_side_can_play_in_both_ears(monkeypatch, tmp_path):
     from gp100mods.music import audio
-    path, got = str(tmp_path / "tap"), []
+    from gp100mods.app.computer_sound import free_port
+    path, got = str(free_port() if L.WINDOWS else tmp_path / "tap"), []
     recorder = audio.SharedRecorder(lambda block, end: got.append((block, end)), pytest.fail, path, audio.Channel(audio.LEFT))
     recorder.start()
     end = time.perf_counter() + 5
-    while not (tmp_path / "tap").exists() and time.perf_counter() < end:
+    while not L.WINDOWS and not (tmp_path / "tap").exists() and time.perf_counter() < end:
         time.sleep(.005)
+    time.sleep(.2 if L.WINDOWS else 0)
     tap, at = L.Tap(path), 0
     for n in range(400):                                             # 0.58 s; the left side counts, the right one is silent
         block = np.zeros((L.BLOCK, 2), np.float32)

@@ -73,7 +73,7 @@ class ToggleRow(QWidget):
         row.setContentsMargins(0, 2, 0, 2)
         row.setSpacing(10)
         text = QVBoxLayout()
-        text.setSpacing(1)
+        text.setSpacing(3)
         text.addWidget(label(title, role="strong"))
         if short:
             text.addWidget(label(short, role="small"))
@@ -183,20 +183,24 @@ class Step(QWidget):
         row.addLayout(self.body, 1)
 
 
-def nav_icon(kind: str) -> QIcon:
+def nav_icon(kind: str, size: int = 44) -> QIcon:
+    """Drawn for 20 points, at `size` pixels."""
     icon = QIcon()
     for state, color in ((QIcon.Off, C["text"] if kind in ("sound", "record") else C["muted"]), (QIcon.On, C["accent"])):      # those are buttons, not places
-        pm = QPixmap(40, 40)
+        pm = QPixmap(size, size)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
-        p.scale(2, 2)
+        p.scale(size / 20, size / 20)
         p.setPen(QPen(QColor(color), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         if kind == "build":                                  # a chip
             p.drawRoundedRect(QRectF(5, 5, 10, 10), 2, 2)
             for v in (8, 12):
                 for a, b in (((v, 2), (v, 5)), ((v, 15), (v, 18)), ((2, v), (5, v)), ((15, v), (18, v))):
                     p.drawLine(QPointF(*a), QPointF(*b))
+        elif kind == "home":
+            p.drawPolyline([QPointF(2.5, 10), QPointF(10, 3), QPointF(17.5, 10)])
+            p.drawPolyline([QPointF(4.7, 8.5), QPointF(4.7, 17), QPointF(15.3, 17), QPointF(15.3, 8.5)])
         elif kind == "update":                               # arrow into the pedal
             p.drawPolyline([QPointF(6, 8), QPointF(10, 12), QPointF(14, 8)])
             p.drawLine(QPointF(10, 3), QPointF(10, 12))

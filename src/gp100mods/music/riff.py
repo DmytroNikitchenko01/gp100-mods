@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -17,6 +18,7 @@ MEASURE_S = 6                                  # so much of a riff is enough to 
 WEIGHTS = ((1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585),
            (1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621))
 TOP = 10 ** (-.3 / 20)                         # a level is not raised so far that the loudest peak comes above this
+WORTH_A_KNOB = 1.06                            # half a dB: no effect is touched for less
 LOWER_AT_MOST = 6                              # dB: how far the others may come down for one preset that cannot be loud enough
 
 
@@ -86,23 +88,62 @@ def loudness(sound: np.ndarray) -> float | None:
     return -.691 + 10 * math.log10(blocks.mean())
 
 
-def new_levels(measured: dict, like=None) -> tuple[dict, float]:
+THIRDS = 80 * 2 ** (np.arange(20) / 3)          # Hz: a guitar's sound in thirds of an octave
+WINDOW, FRAME = 8192, int(.05 * RATE)
+
+
+@dataclass(frozen=True)
+class Character:
+    """What a sound is like apart from its loudness."""
+    bands: tuple                               # dB in each third of an octave
+    spread: float                              # dB between its loud and its soft moments: what a compressor or an overdriven amplifier makes smaller
+
+
+def character(sound: np.ndarray) -> Character | None:
+    x = np.asarray(sound, np.float64).reshape(len(sound), -1).mean(axis=1)
+    if len(x) < 2 * WINDOW or not np.any(x):
+        return None
+    hann = np.hanning(WINDOW)
+    power = sum(np.abs(np.fft.rfft(x[i:i + WINDOW] * hann)) ** 2 for i in range(0, len(x) - WINDOW + 1, WINDOW // 2))
+    f = np.fft.rfftfreq(WINDOW, 1 / RATE)
+    bands = [10 * math.log10(power[(f >= c / 2 ** (1 / 6)) & (f < c * 2 ** (1 / 6))].sum() + 1e-12) for c in THIRDS]
+    n = len(x) // FRAME
+    level = 10 * np.log10((x[:n * FRAME].reshape(n, FRAME) ** 2).mean(axis=1) + 1e-14)
+    level = level[level > level.max() - 30]
+    return Character(tuple(bands), float(np.percentile(level, 90) - np.percentile(level, 25)))
+
+
+def difference(a: Character, b: Character) -> float:
+    """How different two sounds are when both are equally loud, in dB: the third of an octave that changed most, or the spread."""
+    one, two = np.array(a.bands), np.array(b.bands)
+    heard = np.maximum(one - one.max(), two - two.max()) > -35
+    change = (two - one)[heard]
+    return float(max(np.abs(change - change.mean()).max(), abs(a.spread - b.spread)))
+
+
+def new_levels(measured: dict, like=None, room=None) -> tuple[dict, float]:
     """measured: {key: (loudness, level 1..100, peak 0..1)}, `like`: the key of the preset the others shall be as loud as, None = their
-    average, or less if one of them cannot be that loud. Returns {key: (new level, dB it is then away from the aim)}, the aim.
+    average, or less if one of them cannot be that loud. `room`: {key: how many times louder the volume knobs of its effects can make it}.
+    Returns {key: (new level, times louder by the knobs, dB it is then away from the aim)}, the aim.
 
     The pedal multiplies the sound with level / 100 behind all effects (gp100_audio_output_level_apply), so it can be calculated."""
-    full = {k: loud - 20 * math.log10(level / 100) for k, (loud, level, _) in measured.items()}
+    room = {k: (room or {}).get(k, 1) for k in measured}
+    peaks = {k: max(1, TOP / peak) if peak > 0 else math.inf for k, (_, _, peak) in measured.items()}       # the loudest peak has to stay below the end
     if like is not None:
         aim = measured[like][0]
     else:
         aim = sum(m[0] for m in measured.values()) / len(measured)
-        aim = max(aim - LOWER_AT_MOST, min(aim, *full.values()))
+        reach = [loud + 20 * math.log10(min(100 / level * room[k], peaks[k])) for k, (loud, level, _) in measured.items()]
+        aim = max(aim - LOWER_AT_MOST, min(aim, *reach))
     out = {}
-    for k, (_, level, peak) in measured.items():
-        new = max(1, min(100, round(100 * 10 ** ((aim - full[k]) / 20))))
-        if new > level and peak > 0:
-            new = max(level, min(new, int(TOP * level / peak)))
+    for k, (loud, level, _) in measured.items():
+        times = 10 ** ((aim - loud) / 20)
+        want = level * min(times, peaks[k])
+        new = max(1, min(100, int(want) if times > peaks[k] else round(want)))
+        more = min(room[k], max(1, want / 100))
+        if more < WORTH_A_KNOB:
+            more = 1
         if k == like:
-            new = level
-        out[k] = new, full[k] + 20 * math.log10(new / 100) - aim
+            new, more = level, 1
+        out[k] = new, more, loud + 20 * math.log10(new * more / level) - aim
     return out, aim

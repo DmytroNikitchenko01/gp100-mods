@@ -14,6 +14,9 @@ there.
 
 * **T3** 🎧 Playing through an amp program (AmpliTube), with Global > USB Audio on **Dry** for both sides. The short way is off until then.
 * **T5** 🎧 The app with a pedal on macOS.
+* **T60** 🎧 The fast way on Windows (`docs/usb-audio.md`, *Fast*) with a guitar and Discord: is it free of clicks for an hour, does Discord follow when the default
+  output changes, is the loudness right with the volume keys, and does a call go on when the guitar is recorded there. Also a voice message in Telegram while playing (*Other programs may record the pedal*).
+  Measured 2026-12-25: a second recording opened and closed 3 times in 55 s, 0 gaps in both.
 
 ## Sound
 
@@ -194,7 +197,7 @@ there.
 * **Proof:** a song exported from Guitar Pro as .gp and as .mid gives the same pitches and times in `tabs.section`.
 
 ### T50 Free playing over a chord loop S
-* **Why:** to improvise over a scale without being marked. A metronome and drums for free playing are there since 0.17.0, above the effects.
+* **Why:** to improvise over a scale without being marked. A metronome and drums for free playing are there since 0.17.0, now below every page.
 * **How:** an entry on the Practice page: scale on the neck, chords from `triads_in` strummed by `synth`, `Session(marking=False)`.
 
 ### T51 Your own Songsterr tabs without the detour ❓ M
@@ -216,7 +219,7 @@ there.
 * **Why:** players of both get everything, and nobody has to choose.
 * **How:** his `dev` into our `main`, and each topic as a PR to his `dev`, without the agent kit, plans and version numbers (AGENTS.md, *Between the
   fork and the author*; the human's decision, 2026-12-25). What a merge quietly takes back: recurring-mistakes §5.4, §5.8.
-* **Left:** answer his mockups of a new menu in PR #38 (a bar with the sound controls below every page, a narrow menu of icons, a home page).
+* **Left:** offer him the new menu, the bar below every page and the Home page (0.19.0) as a PR to his `dev`; it is what was agreed on in PR #38.
 * **Proof:** host tests, pytest, a firmware build, emubench against our last tag, and a round on the pedal.
 
 ### T38 Old branches and one sentence ❓ S

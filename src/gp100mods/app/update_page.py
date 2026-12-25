@@ -209,7 +209,7 @@ class UpdatePage(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(1)
+        v.setSpacing(3)
         v.addWidget(label(title, role="strong"))
         v.addWidget(label(sub, role="small"))
         return w

@@ -1,7 +1,8 @@
 """The library of scales, chords and intervals: what they are, how they sound, where they lie."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 from gp100mods.i18n import tr
@@ -10,9 +11,9 @@ from gp100mods.music.fretboard import CAGED_SCALES, Shape, grips
 from gp100mods.music.theory import INTERVAL_NAMES, pitch_class
 
 from .fretboard_page import CAGED, CHORD, INTERVAL, LIBRARY, SCALE, show_system, swatches, system_box
-from .learn_widgets import Grip, InstrumentBox, RootBox, Segments, button, heading, scrolled
+from .learn_widgets import Grip, InstrumentBox, RootBox, Segments, bar_with_gap, button, heading, scrolled
 from .neck import NOTES, Neck, scale_marks
-from .theme import changed
+from .theme import C, changed
 from .widgets import Card, app_settings, label
 
 GRIPS_PER_ROW = 5
@@ -48,13 +49,14 @@ class TheoryPage(QWidget):
         left.body.addWidget(self.kind)
         self.list = QListWidget()
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        bar_with_gap(self.list)
         self.list.currentItemChanged.connect(lambda *_: self._show())
         left.body.addWidget(self.list, 1)
         body.addWidget(left)
 
         inner = QWidget()
         rv = QVBoxLayout(inner)
-        rv.setContentsMargins(0, 0, 6, 0)
+        rv.setContentsMargins(0, 0, 0, 0)
         rv.setSpacing(14)
         card = Card()
         self.title = label("", role="h2")
@@ -94,7 +96,7 @@ class TheoryPage(QWidget):
         v.addLayout(body, 1)
         self.shape, self.cards = None, []
         studio.instrumentChanged.connect(self._instrument_changed)
-        changed.signal.connect(self._show)
+        changed.signal.connect(lambda: self._fill(self.list.currentItem().data(Qt.UserRole)))        # the titles in the list have a colour of their own
         self._fill(s.value("theory/what", "major", str))
 
     def _fill(self, current=""):
@@ -109,7 +111,11 @@ class TheoryPage(QWidget):
                 font = head.font()
                 font.setPixelSize(11)
                 font.setBold(True)
+                font.setLetterSpacing(QFont.AbsoluteSpacing, 1)
                 head.setFont(font)
+                head.setForeground(QColor(C["muted"]))
+                head.setTextAlignment(Qt.AlignLeft | Qt.AlignBottom)
+                head.setSizeHint(QSize(0, 36 if self.list.count() else 24))
                 self.list.addItem(head)
             item = QListWidgetItem(tr(notes.name))
             item.setData(Qt.UserRole, id_)

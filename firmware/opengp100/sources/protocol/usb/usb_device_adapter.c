@@ -852,11 +852,73 @@ void GP100_USB_SetAudioActive(bool active)
     EnableGlobalIRQ(interruptMask);
 }
 
+/* Takes the waiting transfer of an OUT endpoint out of the controller and puts it back. With interrupts off. A packet that comes
+ * meanwhile is not lost: the flush waits for its end, and its completion is left to the interrupt. */
+static void GP100_USB_ArmAgain(uint8_t endpoint)
+{
+    const usb_device_struct_t *device = (const usb_device_struct_t *)s_deviceHandle;
+    usb_device_ehci_state_struct_t *ehci = device == NULL ? NULL : (usb_device_ehci_state_struct_t *)device->controllerHandle;
+    const uint32_t bit = 1u << endpoint, index = 2u * endpoint;
+    const usb_device_ehci_dtd_struct_t *waiting;
+    USBHS_Type *usb;
+
+    if (ehci == NULL || ehci->isResetting != 0u || ehci->qh[index].endpointStatusUnion.endpointStatusBitmap.isOpened == 0u) {
+        return;
+    }
+    usb = ehci->registerBase;
+    waiting = ehci->dtdHard[index];
+    if (waiting == NULL || ((usb->EPCOMPLETE | usb->EPPRIME) & bit) != 0u ||
+        (waiting->dtdTokenUnion.dtdTokenBitmap.status & USB_DEVICE_ECHI_DTD_STATUS_ACTIVE) == 0u) {
+        return;
+    }
+    usb->EPFLUSH = bit;
+    while ((usb->EPFLUSH & bit) != 0u) {
+    }
+    if (((usb->EPCOMPLETE | usb->EPSR) & bit) != 0u ||
+        (waiting->dtdTokenUnion.dtdTokenBitmap.status & USB_DEVICE_ECHI_DTD_STATUS_ACTIVE) == 0u) {
+        return;
+    }
+    ehci->qh[index].nextDtdPointer = (uint32_t)waiting;
+    ehci->qh[index].dtdTokenUnion.dtdToken = 0u;
+    __DSB();
+    usb->EPPRIME = bit;
+}
+
+/* Chip erratum ERR050101 (usb_descriptors.h): while a stream runs, another device on the bus can silently disarm our OUT endpoints. The
+ * high endpoint numbers make that rare, not impossible: a headset or a mixer may use the same ones. No register shows it, so an
+ * endpoint that has been quiet for 10 ms is armed again, and once more after the stream has ended. */
+static void GP100_USB_KeepArmed(void)
+{
+    static const uint32_t quietBlocks = 7u;
+    static uint32_t midiPackets, playbackPackets, midiQuiet, playbackQuiet;
+    static bool owed;
+    const bool playback = s_deviceState.alternate[GP100_USB_INTERFACE_PLAYBACK] != 0u;
+    const bool streaming = playback || s_deviceState.alternate[GP100_USB_INTERFACE_CAPTURE] != 0u;
+    const uint32_t interruptMask = DisableGlobalIRQ();
+
+    midiQuiet = s_status.midi_out_packets == midiPackets ? midiQuiet + 1u : 0u;
+    playbackQuiet = playback && s_status.audio_out_packets == playbackPackets ? playbackQuiet + 1u : 0u;
+    midiPackets = s_status.midi_out_packets;
+    playbackPackets = s_status.audio_out_packets;
+    owed |= streaming;
+    if (owed && midiQuiet >= quietBlocks) {
+        GP100_USB_ArmAgain(GP100_USB_MIDI_OUT_ENDPOINT);
+        midiQuiet = 0u;
+        owed = streaming;
+    }
+    if (playbackQuiet >= quietBlocks) {
+        GP100_USB_ArmAgain(GP100_USB_AUDIO_PLAYBACK_ENDPOINT);
+        playbackQuiet = 0u;
+    }
+    EnableGlobalIRQ(interruptMask);
+}
+
 void GP100_USB_AudioBlockStart(bool captureEarly)
 {
     uint32_t interruptMask;
 
     s_blockStartCycles = DWT->CYCCNT;
+    GP100_USB_KeepArmed();
     if (!GP100_USB_CaptureStreaming()) {
         return;
     }

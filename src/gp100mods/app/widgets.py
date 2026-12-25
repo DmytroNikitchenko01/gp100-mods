@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QBuffer, QIODevice, QRegularExpression, QSettings, QSize, Qt
 from PySide6.QtGui import QMovie, QRegularExpressionValidator
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
-                               QSlider, QVBoxLayout, QWidget)
+                               QRadioButton, QSlider, QVBoxLayout, QWidget)
 
 from gp100mods.bootanim import format as F
 from gp100mods.i18n import tr, trn
@@ -58,6 +58,17 @@ class Card(QFrame):
         self.setProperty("warn", on)
         self.style().unpolish(self)
         self.style().polish(self)
+
+
+def option(button, about: str) -> QVBoxLayout:
+    """A radio button or a check box with its description right below its text."""
+    column = QVBoxLayout()
+    column.setSpacing(4)
+    column.addWidget(button)
+    text = label(about, role="small")
+    text.setIndent(26 if isinstance(button, QRadioButton) else 30)       # the box and its gap, see theme.py
+    column.addWidget(text)
+    return column
 
 
 class _NoWheel:

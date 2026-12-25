@@ -1,10 +1,10 @@
-"""The sound part of the sidebar, on every page: the guitar on this computer, everything the app plays itself, and the pedal's own volume."""
+"""The volumes in the bar below every page: the guitar on this computer, everything the app plays itself, and the pedal's own."""
 from __future__ import annotations
 
 import time
 
 from PySide6.QtCore import QTimer, Qt, Signal
-from PySide6.QtWidgets import QGridLayout, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from gp100mods.i18n import tr
 
@@ -23,35 +23,20 @@ class VolumePanel(QWidget):
     def __init__(self, studio):
         super().__init__()
         self.studio, self.computer = studio, studio.computer
-        grid = QGridLayout(self)
-        grid.setContentsMargins(0, 0, 0, 0)                             # its buttons are as wide as those of the menu
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(0)
-        self.title = label(tr("SOUND"), role="caps", wrap=False)
-        self.title.setIndent(12)
-        grid.addWidget(self.title, 0, 0, 1, 2)
-        self.here = QPushButton()
-        self.here.setCheckable(True)
-        self.here.setProperty("side", True)
-        self.here.setCursor(Qt.PointingHandCursor)
-        self.here.clicked.connect(self._switch)
-        grid.addWidget(self.here, 2, 0, 1, 2)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(5)
         self.guitar = self._slider(tr("Volume of the guitar on this computer"), self.computer.volume, self.computer.set_volume)
-        self.music = self._slider(tr("Volume of tabs, practice and examples. The drums and the metronome above the effects have a volume of their own."), studio.percent(), studio.set_volume)
-        self.guitar_name = label(tr("Guitar"), role="small", wrap=False)
-        for row, (left, right) in enumerate(((self.guitar_name, self.guitar), (label(tr("Music"), role="small", wrap=False), self.music)), 6):
-            left.setIndent(12)
-            grid.addWidget(left, row, 0)
-            grid.addWidget(right, row, 1)
+        self.music = self._slider(tr("Volume of tabs, practice and examples. The metronome and the drums have a volume of their own, in their list."),
+                                  studio.percent(), studio.set_volume)
+        self.guitar_name, self.music_name = (label(t, role="small", wrap=False) for t in (tr("Guitar"), tr("Music")))
         self.master = self._slider(tr("Master"), 0, self._master_moved)
         self.master.setRange(0, 99)
         self.master_name = label("", role="small", wrap=False)
-        self.master_name.setIndent(12)
+        self.master_name.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.phones = True
         width = self.master_name.fontMetrics().horizontalAdvance
-        grid.setColumnMinimumWidth(0, 12 + max(width(tr("Master")), width(tr("Phones"))))       # no jump when the pedal changes between them
-        grid.addWidget(self.master_name, 8, 0)
-        grid.addWidget(self.master, 8, 1)
+        self.master_name.setMinimumWidth(max(width(tr("Master")), width(tr("Phones"))) + 2)     # no jump when the pedal changes between them
         self.master_at = 0.0
         self.master_timer = QTimer(self)
         self.master_timer.setSingleShot(True)
@@ -59,16 +44,24 @@ class VolumePanel(QWidget):
         self.master_timer.timeout.connect(lambda: self.masterMoved.emit(self.master.value()))
         self.show_phones(False)
         self.show_master(None)
-        self.more = QPushButton(tr("Delay and buffers…") if self.computer.POSSIBLE else tr("Sound on this computer…"))
+        self.here = QPushButton()
+        self.here.setCheckable(True)
+        self.here.setProperty("side", True)
+        self.here.setCursor(Qt.PointingHandCursor)
+        self.here.clicked.connect(self._switch)
+        self.more = QPushButton("…")
         self.more.setProperty("link", True)
-        self.more.setToolTip(tr("How the guitar gets to this computer's headphones: how long it takes, and what you can change"))
+        self.more.setAccessibleName(tr("Delay and buffers…") if self.computer.POSSIBLE else tr("Sound on this computer…"))
         self.more.clicked.connect(self._open)
         self.more.setCursor(Qt.PointingHandCursor)
-        self.more.setStyleSheet("padding: 4px 0 4px 12px;")             # close to its button, apart from the sliders
-        grid.addWidget(self.more, 3, 0, 1, 2)
-        grid.setColumnStretch(1, 1)
-        self.grid = grid
-        self.set_tight(False)
+        self.more.setStyleSheet("padding: 0; text-align: center;")
+        self.more.setFixedWidth(width("000 ms") + 8)
+        for w in (self.guitar_name, self.guitar, self.music_name, self.music, self.master_name, self.master, self.here, self.more):
+            row.addWidget(w)
+            if w in (self.guitar, self.music, self.master):
+                row.addSpacing(7)                             # a name belongs to the slider behind it
+        self.wordless = None
+        self.set_narrow(False, False)
         for w in (self.here, self.guitar_name, self.guitar):
             w.setVisible(self.computer.POSSIBLE)
         self.computer.changed.connect(self._show)
@@ -76,21 +69,23 @@ class VolumePanel(QWidget):
         studio.volumeChanged.connect(self._show)
         self._show()
 
-    def set_tight(self, tight: bool):
-        """In a low window: no heading and smaller distances, or the buttons would be squeezed."""
-        self.title.setVisible(not tight)
-        for row, height in {1: 0 if tight else 4, 4: 0 if tight else 6, **dict.fromkeys((6, 7, 8), 20 if tight else 24), 9: 4 if tight else 10}.items():
-            self.grid.setRowMinimumHeight(row, height)
-
-    def add_button(self, button):
-        """A button of the same kind below the sliders."""
-        self.grid.addWidget(button, 10, 0, 1, 2)
+    def set_narrow(self, thin: bool, wordless: bool, tight: bool = False):
+        """In a narrow window: shorter sliders, then the switch as an icon only."""
+        for s in (self.guitar, self.music, self.master):
+            s.setFixedWidth(46 if tight else 52 if thin else 70)
+        if wordless != self.wordless:
+            self.wordless = wordless
+            sizes = []
+            for text in (tr("Sound did not start"), tr("Sound on computer")):       # as wide for both: nothing beside it moves
+                self.here.setText("" if wordless else text)
+                sizes.append(self.here.sizeHint().width())
+            self.here.setFixedWidth(max(sizes) + (24 if self.here.icon().isNull() else 0))         # and its icon, which comes later
+            self.here.setStyleSheet("text-align: center;" if wordless else "")
 
     @staticmethod
     def _slider(name, value, moved):
         s = NoWheelSlider(Qt.Horizontal)
         s.setRange(0, 100)
-        s.setMinimumWidth(60)
         s.setValue(value)
         s.setAccessibleName(name)
         s.setToolTip(name)
@@ -105,7 +100,7 @@ class VolumePanel(QWidget):
 
     def _master_tip(self, value):
         if value is None:
-            return tr("The pedal's own volume. It can be moved while the pedal is connected on the Effects page.")
+            return tr("The pedal's own volume. It can be moved while the pedal is connected.")
         if self.phones:
             return tr("Phones on the pedal's screen: {value}. The volume of its headphone settings, which play now. The guitar on this computer has a "
                       "slider of its own.", value=value)
@@ -150,16 +145,18 @@ class VolumePanel(QWidget):
     def _show(self):
         on, error = self.computer.on, "" if self.computer.on else self.computer.error
         self.here.setChecked(on)
-        self.here.setText(tr("Sound did not start") if error else tr("Sound on computer"))
+        text = tr("Sound did not start") if error else tr("Sound on computer")
+        self.here.setText("" if self.wordless else text)
+        self.here.setAccessibleName(text)
         ms = self.computer.delay()
         if ms is not None:
-            self.more.setText(tr("Delay: about {ms} ms…", ms=ms + PEDAL_MS))
+            self.more.setText(tr("{ms} ms", ms=ms + PEDAL_MS))
             self.more.setToolTip(tr("From the string to this computer's output: about {pedal} ms in the pedal and the cable (computed) and {here} ms in this "
                                     "computer (as its sound system reports it). Wireless headphones add their own delay, which no program can see.",
                                     pedal=PEDAL_MS, here=ms))
-        elif self.computer.POSSIBLE:
-            self.more.setText(tr("Delay and buffers…"))
-            self.more.setToolTip(tr("How the guitar gets to this computer's headphones: how long it takes, and what you can change"))
+        else:
+            self.more.setText("…")
+            self.more.setToolTip(tr("Delay and buffers: how the guitar gets to this computer's headphones, how long it takes, and what you can change"))
         self.here.setToolTip(error or tr("Hear the guitar and everything else on this computer's headphones or speakers: on or off"))
         self.guitar.setEnabled(on)
         self.guitar_name.setEnabled(on)

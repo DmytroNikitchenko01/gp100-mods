@@ -5,9 +5,12 @@ the pedal's sound card directly and writes to the system's default output, the o
 PipeWire or PulseAudio answers; Windows: WASAPI, gp100mods.wasapi). Two sound cards never run equally fast, so it resamples a little: the buffer stays as short as it can be.
 
 With `--tap PATH` it also hands on what it records, unchanged, to whoever has a datagram socket there (gp100mods.music.audio.SharedRecorder):
-only one program can read the pedal's sound card. Windows gives the sound to everybody who asks, so nobody needs it there.
+only one program can read the pedal's sound card.
 
-Lines on stdin: `volume 0.8` (0 to 1), `sides both|left|right` (which recorded side is heard; one side is heard in both ears). The end of stdin (the app is gone) ends it. Every line on stdout is a JSON object: {"playing": true,
+Windows only: `--fast` goes around the system's mixer and brings the other programs' sound along itself (gp100mods.fast_windows).
+
+Lines on stdin: `volume 0.8` (0 to 1), `sides both|left|right` (which recorded side is heard; one side is heard in both ears), `feeding 1|0` (the app plays
+into the pedal's effects: not to be heard a second time, only for `--fast`), `others 2` (the other programs twice as loud, only for `--fast`). The end of stdin (the app is gone) ends it. Every line on stdout is a JSON object: {"playing": true,
 "delay_ms", "peak", "gaps"} twice a second, or {"error": text} before it ends. Linux and Windows.
 """
 from __future__ import annotations
@@ -26,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -43,6 +47,7 @@ BUFFERS = (16, 32, 64, 128, 256, 512, 1024)                          # what can 
 RESERVES = (32, 48, 64, 96, 128, 192, 256, 384, 512)                 # ... and for SPARE
 if WINDOWS:                     # its usual period is 10 ms; not every output takes a shorter one, and virtual ones (SteelSeries Sonar) break up with it
     PERIOD, SHORTEST, BUFFERS = 441, (128, 48), (32, 64, 128, 256, 441)
+FAST_SPARE = 128                # with --fast: Python is late by up to 2 ms now and then
 NODE = "gp100-listen"           # its name in PipeWire
 CALM, CALM_MAX = 10.0, 640.0    # seconds without a gap before it tries with less again: longer every time that was too early
 WINDOW = 64                     # blocks over which the emptiest moment is looked for (46 ms)
@@ -254,12 +259,21 @@ if WINDOWS:
     from .wasapi import PEDAL, Pcm                                    # noqa: F811
 
 
+def tap_socket() -> socket.socket:
+    return socket.socket(socket.AF_INET if WINDOWS else socket.AF_UNIX, socket.SOCK_DGRAM)
+
+
+def tap_address(path: str):
+    """A path in the file system; on Windows, whose Python has no such sockets, the number of a port only this computer reaches."""
+    return ("127.0.0.1", int(path)) if WINDOWS else path
+
+
 class Tap:
     """Hands the recorded sound on. Never waits: when nobody listens, or not fast enough, the datagram is dropped."""
 
     def __init__(self, path: str):
-        self.path, self.frames, self.parts = path, 0, []
-        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.path, self.frames, self.parts = tap_address(path), 0, []
+        self.socket = tap_socket()
         self.socket.setblocking(False)
 
     def add(self, block: np.ndarray):
@@ -330,10 +344,11 @@ def explain(error: OSError, name: str) -> str:
 
 
 def listen(capture: str, playback: str, volume: list, say, stop: threading.Event, period: int = PERIOD, tap=None, sides=None,
-           spare: int = 0, fixed: bool = False):
-    source = Pcm(capture, CAPTURE_STREAM, (S32, S16), BLOCK, 32 * BLOCK)
+           spare: int = 0, fixed: bool = False, fast=None, more=None):
+    """`fast`: a fast_windows.Fast, which has streams of its own and adds the other programs. `more`: goes into every line that is said."""
+    source = fast.source(capture, BLOCK, 32 * BLOCK) if fast else Pcm(capture, CAPTURE_STREAM, (S32, S16), BLOCK, 32 * BLOCK)
     try:
-        sink = Pcm(playback, PLAYBACK_STREAM, (FLOAT,), period, QUEUE, nonblock=True)
+        sink = fast.sink(QUEUE) if fast else Pcm(playback, PLAYBACK_STREAM, (FLOAT,), period, QUEUE, nonblock=True)
     except Exception:
         source.close()
         raise
@@ -341,17 +356,20 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
         kind, scale = SAMPLES[source.format]
         raw, scale = np.zeros((BLOCK, CHANNELS), kind), np.float32(scale)
         source.beside = sink
-        more = {"system": [sink.period, RATE]} if WINDOWS else {}     # on Linux PipeWire is asked (app/sound_buffers.py)
+        more = {**(more or {}), **({"system": [sink.period, RATE]} if WINDOWS else {})}          # on Linux PipeWire is asked (app/sound_buffers.py)
         ramp = (np.arange(1, 4 * BLOCK + 1, dtype=np.float32) / BLOCK).clip(0, 1)[:, None]
         resampler, pace = Resampler(), Pace(spare, fixed)
         gain, gaps, peak, told = 0.0, 0, 0.0, time.perf_counter()
-        start = 2 * sink.period + 2 * source.at_once
+        start = sink.period + source.at_once if fast else 2 * sink.period + 2 * source.at_once
+        if fast:
+            fast.begin()
+            more["fast"] = "all" if fast.alone else "shared" if fast.share else "output"
         sink.begin(pace.spare + start)
         before, late = time.perf_counter(), 0.0
         while not stop.is_set():
             got = source.read(raw)
             if not got:
-                gaps += 1
+                gaps += pace.windows >= START                         # before that nothing is heard
                 if tap:
                     tap.lost()
                 continue
@@ -360,9 +378,11 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
                 tap.add(heard)
             if sides and sides[0] != "both":
                 heard = heard[:, SIDES[sides[0]]]
+            if fast:
+                heard = fast.mix(heard, volume[0])
             queued = sink.queued()
             frames = resampler.run(heard, pace.look(max(0, queued)) * RATE / sink.rate)
-            wanted = np.float32(volume[0] if pace.windows >= START else 0)
+            wanted = np.float32((fast.gain * fast.sides if fast else volume[0]) if pace.windows >= START else 0)
             if pace.leave_out:
                 left, frames = min(pace.leave_out, len(frames)), frames[min(pace.leave_out, len(frames)):]
                 pace.leave_out -= left
@@ -371,19 +391,45 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
                 gain = wanted
                 peak = max(peak, float(np.abs(frames).max()))
             if queued < 0 or not sink.write(frames):
-                gaps += pace.windows >= START                         # before that nothing is heard
+                gaps += pace.windows >= START
                 pace.gap()
                 sink.begin(pace.spare + start)
                 sink.write(frames)
             now = time.perf_counter()
             late, before = max(late, now - before), now
             if now - told >= 0.5:
+                if fast:
+                    more["filters"] = fast.filters
                 say(playing=True, delay_ms=round((sink.delay() + source.waiting() + TAPS // 2) / RATE * 1000, 1), peak=round(peak, 4), gaps=gaps,
                     block=source.at_once, spare=pace.spare, least=pace.least, drift_ppm=round((pace.step - 1) * 1e6), late_ms=round(late * 1000, 1), **more)
                 told, peak, late = now, 0.0, 0.0
     finally:
         source.close()
         sink.close()
+        if fast:
+            fast.close()
+
+
+def listen_fast(a, volume, sides, feeding, others, say, stop, tap):
+    """The headphones for this program alone, and all the others with it. What cannot be done falls back to the usual way, and says so."""
+    from . import fast_windows
+    note = Path(a.note) if a.note else None
+    if note:
+        fast_windows.put_back(note)
+    device, pedal = fast_windows.headphones(a.headphones), wasapi.pedal_output()
+    if device is None:
+        raise SoundError("There are no headphones or speakers to play on.")
+    if note and pedal:
+        fast_windows.take_over(device, pedal, note)
+    try:
+        listen(a.capture, device, volume, say, stop, tap=tap, sides=sides, spare=a.reserve or FAST_SPARE, fast=fast_windows.Fast(device, pedal, feeding, others, a.share))
+        return
+    except fast_windows.Refused as e:
+        why = str(e)
+    finally:
+        if note:
+            fast_windows.put_back(note)
+    listen(a.capture, device, volume, say, stop, tap=tap, sides=sides, more={"fast": "no", "why": why})
 
 
 def main(argv=None) -> int:
@@ -394,13 +440,20 @@ def main(argv=None) -> int:
     ap.add_argument("--buffer", type=int, choices=BUFFERS, help="by hand: the system's buffer for all programs while this one plays")
     ap.add_argument("--reserve", type=int, choices=RESERVES, help="by hand: frames kept in reserve, also after gaps")
     ap.add_argument("--sides", choices=SIDES, default="both")
+    if WINDOWS:
+        ap.add_argument("--fast", action="store_true", help="12 to 16 ms instead of 30: the headphones for this program alone, which plays the others' sound too")
+        ap.add_argument("--headphones", help="with --fast: the output's id; the system's choice without it")
+        ap.add_argument("--others", type=float, default=1.0, help="with --fast: so much louder the other programs")
+        ap.add_argument("--share", action="store_true", help="with --fast: other programs may record the pedal meanwhile, for some ms more")
+        ap.add_argument("--note", help=argparse.SUPPRESS)             # with --fast: may change the default output, and writes the old one here
     ap.add_argument("--tap", help=argparse.SUPPRESS)
     ap.add_argument("--from", dest="capture", default=PEDAL, help=argparse.SUPPRESS)
     ap.add_argument("--to", dest="playback", default="default", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     period, spare = SHORTEST if a.shortest else (PERIOD, SPARE)
     period, spare = a.buffer or a.period or period, a.reserve or spare
-    volume, sides, stop = [max(0.0, min(1.0, a.volume))], [a.sides], threading.Event()
+    volume, sides, feeding, stop = [max(0.0, min(1.0, a.volume))], [a.sides], [False], threading.Event()
+    others = [getattr(a, "others", 1.0)]
 
     def say(**line):
         try:
@@ -418,6 +471,13 @@ def main(argv=None) -> int:
                     pass
             elif word == "sides" and value in SIDES:
                 sides[0] = value
+            elif word == "others":
+                try:
+                    others[0] = max(0.0, min(4.0, float(value)))
+                except ValueError:
+                    pass
+            elif word == "feeding":
+                feeding[0] = value == "1"
         stop.set()
 
     if not POSSIBLE:
@@ -434,6 +494,9 @@ def main(argv=None) -> int:
     gc.collect()
     gc.disable()
     try:
+        if WINDOWS and a.fast:
+            listen_fast(a, volume, sides, feeding, others, say, stop, Tap(a.tap) if a.tap else None)
+            return 0
         if a.playback == "default" and plays_on_the_pedal():
             raise SoundError("The computer's own sound goes to the pedal. Choose other headphones or speakers in the sound settings first.")
         listen(a.capture, a.playback, volume, say, stop, period, Tap(a.tap) if a.tap else None, sides, spare, bool(a.reserve))

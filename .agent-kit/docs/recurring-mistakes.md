@@ -445,9 +445,12 @@ port never returns, and then every program hangs in Windows' MIDI until the USB 
 
 **Rule:** Keep the isochronous IN endpoints on numbers that no other device uses (0x86, 0x87). NXP erratum ERR050101: an IN token to the
 same number of another device on the bus disarms any OUT endpoint of ours, unseen by software. Hubs, mice and keyboards use 0x81. An empty hub
-inside the computer is enough: look at the controller's whole tree, not at the plug.
+inside the computer is enough: look at the controller's whole tree, not at the plug. No number is safe for ever (a headset may use 0x86 too), so since
+0.19.0 `GP100_USB_KeepArmed()` arms quiet OUT endpoints again. NXP's text says software cannot detect the fault; it can still undo it.
 
 **Evidence:** 2026-12-23: 0.15.0 (feedback on 0x81) lost MIDI after 8 questions; with 0x86/0x87 `midiload.py both 180` answered 30,876 in 201 streams.
+2026-12-25 (issue 39), recording put back on 0x81 on purpose: lost after 8 answers, back 5.04 to 5.08 s later when armed again after 5 s; armed after
+10 ms of silence: 11,748 answers in 82 streams, none lost.
 
 ### 3.15 The install stops with "Save or discard preset edits before backing up user data"
 
@@ -463,6 +466,26 @@ Check `python -m gp100mods edit status` (`modified`) before you announce an inst
 * **Rule:** newlib-nano has no float printf unless `_printf_float` is linked. `board/snprintf.c` prints `%.1f` to `%.6f`; a format it does not list
   in its first lines needs to be added there. Check what is linked: `arm-none-eabi-nm gp100_stock_slot.elf | grep printf`.
 * **Evidence:** 0.17.0 and the 0.18.0 candidate had `_svfprintf_r` without `_printf_float`: Rate, Ratio and user effects were blank.
+
+### 3.17 Exclusive sound on Windows runs dry every 6 seconds, although nothing is late
+
+**Looks like:** `listen --fast` counts a gap every 5 to 7 s, `late_ms` stays at 3, and the delay falls evenly from 23 to 8 ms before each one.
+
+**Rule:** Count the frames a second against the clock before you raise the reserve. USB counts in milliseconds: an exclusive recording of the pedal with 132
+frames (3 ms at 44.1 kHz) gives 44,000 a second instead of 44,114. The rest is lost without `DISCONTINUITY` and without a jump in the device position,
+so "no flags" proves nothing. From 176 frames (4 ms) on it is right.
+
+**Evidence:** 2026-12-25, Windows 11: 3, 4, 5, 6, 7 and 10 ms measured for 7 s each; then 45 s with 0 gaps instead of 6 in 40 s. `wasapi.Exclusive.LEAST_UNEVEN`.
+
+### 3.18 Other programs are far too soft in the fast way on Windows
+
+**Looks like:** `listen --fast` runs without gaps, but Spotify is hardly heard, on a virtual mixer (SteelSeries Sonar) and not on the pedal.
+
+**Rule:** Measure a loopback against what was played on every kind of output, one is not enough. Where the device does its volume (`QueryHardwareSupport`), the
+recording is from before it; where Windows does, from after it. Asked for stereo, Windows makes 8 channels 13.5 dB softer: take all and fold them
+(`wasapi.fold`). Sonar itself ignores Windows' dB and plays by the slider's place, plus about 13 dB with its spatial sound.
+
+**Evidence:** 2026-12-25: 16 tones into Sonar Gaming at a slider of 0.35 came out at -45 dB, now at -9; Chat at -1.4.
 
 ## 4. App, tests, update files
 
@@ -633,6 +656,43 @@ the pedal was missing with nobody recording, right after an install: why is not 
 * **Rule:** a fixed wait does not prove that something else is still going on. Look at both in one place, again and again, until the other thing has
   ended: `if page.busy: seen.append(editor.connected_ok)`. To prove the fix, stall the main thread for a second in a copy of the old and the new test.
 * **Evidence:** the fake update ends 0.8 to 1.0 s after recovery starts; with a stall of 1.2 s the old test fails, the new one passes.
+
+### 4.18 A script that shows the app's window wipes the user's own settings
+
+* **Looks like:** nothing at all. The script takes its pictures; afterwards the real app starts with the default theme, no tags, no favorites.
+* **Rule:** `app_settings()` is the real registry (Linux: `~/.config`) unless pytest's fixture runs. Before a script outside pytest makes a window or calls
+  `clear()`, it calls `conftest.themed_app()` and checks `app_settings().fileName()` against the temp folder. Export the branch first
+  (`reg export HKCU\Software\gp100-mods FILE`). There is no undo: Windows keeps no copy.
+* **Evidence:** 2026-12-25, a screenshot script with `app_settings().clear()`; since then `themed_app()` sets a folder of its own (`settings_of_their_own`).
+
+### 4.22 All tests pass and the app does not start
+
+* **Looks like:** exit code -1073740791 (0xc0000409) in `Qt6Core.dll`. That is only how it ends; the Python error is in `errors.log` of the user data folder.
+* **Rule:** the app makes every page at its start (`MainWindow.prepare`), the tests' window makes none until one is shown. After a change of the pages
+  start the app itself once, not only the tests and pictures of some pages.
+* **Evidence:** 2026-12-25, a missing import in `app_settings_page.py`; now `test_every_page_can_be_made` and `tests/test_names.py`.
+
+### 4.21 Text looks tall and narrow on Windows, at some sizes only
+
+* **Looks like:** a font without Cyrillic, or a wrong fallback. `QRawFont.supportsCharacter("Ж")` even says False: it wants a number (`0x416`).
+* **Rule:** it is hinting. `font.setHintingPreference(PreferNoHinting)`, and again for lists, menus, tables and tooltips (`app.setFont(font, "QMenu")`): Windows
+  has a font of its own for them and sets it anew with every stylesheet, so do it after `setStyleSheet`. Tests draw offscreen and do not see it: take
+  pictures with `QT_QPA_PLATFORM=windows` and `WA_DontShowOnScreen`.
+* **Evidence:** 2026-12-25, `theme._dress`, `test_lists_and_menus_have_the_same_letters_as_the_rest`.
+
+### 4.20 A script that borrows from tests/conftest.py sees no pedal
+
+* **Looks like:** `No pedal found. Connect the powered GP-100 by USB.` from the script, while `python -m gp100mods edit status` answers.
+* **Rule:** importing `conftest` replaces `portable._system`, so that tests never touch a real pedal. Keep the old one and put it back after the import;
+  take only `settings_of_their_own()` from there.
+* **Evidence:** 2026-12-25, the test of *Equal loudness* on the pedal.
+
+### 4.19 The fake pedal takes a command that the real one ignores
+
+* **Looks like:** all tests pass; on the pedal `set_...` changes nothing and a read says `Pedal did not reply`.
+* **Rule:** before you use one of Valeton's commands, read `gp100_sysex_live_handle`: for OpenGP100's presets it refuses the effect, preset and control
+  domains. Try it on the pedal without saving (set, `read_patch`, `recall`) before you teach it to `tests/fake_og.py`.
+* **Evidence:** 0x1009 and 0x100A, the volume range of the expression pedal: 0.19.0 has a command of its own for it (`SET_PEDAL_VOLUME`, protocol 16).
 
 ## 5. Git, PRs and the fork
 

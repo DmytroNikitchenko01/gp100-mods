@@ -23,13 +23,16 @@ bundled OpenGP100 section 0 (bundle.py) + option switches
 
 PySide6 with one stylesheet (`app/theme.py`, which holds the six themes and the colours of the effect groups; everything that draws looks a
 colour up in `C` while it draws, so a theme can change while the app runs) and the bundled Inter
-font, so the app looks the same on every system: a sidebar to switch pages, cards, one primary button per page. Shared
+font, so the app looks the same on every system: a sidebar to switch pages (`app/sidebar_motion.py`), a bar with the sound controls below every page (`app/sound_bar.py`), cards, one primary button per page. Shared
 pieces (switch rows, folding cards, step numbers) are in `app/look.py`; the Editor draws its own knobs and chain tiles
 (`app/editor_widgets.py`). Everything has to fit the smallest window size without sideways scrolling. Pages live in
 `app/pages.py`, `app/update_page.py`, `app/editor_page.py` and one file each for the learning pages, which are built when first shown; the shared animation picker (`MediaCard`) converts in a background job.
 
 **Languages.** English is written in the code and is the key: `tr("Save")` (`i18n.py`). Russian is in `data/i18n/ru/*.json`; three tests
 (`tests/test_i18n_*.py`) fail when a text has no translation.
+
+**Who has the pedal.** Its MIDI port has one owner. The Editor's worker holds it on every page, since the bar needs the tuner, the drums and the pedal's volume;
+it lets go for the Firmware pages and while an exercise borrows the recording side (`MainWindow._share_pedal`, `DryGuitar.busy`).
 
 ## Practice
 
@@ -58,6 +61,11 @@ several programs can record at once, so everyone opens the pedal itself.
 **The last minutes** (`music/takes.py`, `app/last_minutes.py`) are one more listener of `Studio`, with `whole=` and without pitch. Off by default:
 a pedal that sends its sound has less power for effects. It looks for the pedal again every 5 seconds and lets go of it during an update.
 
+**Equal loudness** (`app/level_dialog.py`, `editor/loudness.py`): the preset's level first, 100 at most; what is missing comes from volume knobs of its effects, from the end of the
+chain, and only from those with nothing behind them that hears the difference. `data/volume_knobs.json` knows which: measured with `.agent-kit/tools/render/levels.py`.
+Is that not enough, `EditorWorker.try_knobs` turns up the other volume knobs without saving, listens (`loudness.explore`) and keeps what is louder and has the same character
+(`riff.difference`, 1 dB at most): a clean amplifier takes 6 dB more from a compressor, a distorted one only distorts more, and that differs from preset to preset.
+
 **The computer instead of the guitar** (live-edit protocol 15, `SET_INPUT`). The firmware takes the left side of what the computer plays as the guitar,
 before the looper, the volume pedal and the dry recording, and does not mix it to the outputs then. It lasts ten seconds unless it is asked for again,
 and is never stored. `app/through.py` plays a sound that way and records the answer; the volume of the system and of the pedal's USB settings are unknown,
@@ -66,7 +74,10 @@ so it first plays a second of it, looks at the dry side how loud it came in, and
 goes through the effects as well while it is on.
 
 **The sound card** is ALSA on Linux (`listen.Pcm`) and WASAPI in shared mode on Windows (`wasapi.Pcm`), both through `ctypes` and with the same
-methods, so the resampler, the pace control, the recorder and the player are the same code.
+methods, so the resampler, the pace control, the recorder and the player are the same code. The fast way on Windows (`listen --fast`, `fast_windows.py`) has
+the headphones exclusively (`wasapi.Exclusive`), the pedal's recording only when the player does not want to share it (`--share`), and is the mixer itself: it records what other programs play into the default
+output and adds it before the resampler, because the pedal is that output then and has the guitar's clock. `ComputerSound` passes a file for the old
+default output, so that it can be put back after a crash.
 
 **Songsterr** has no way for other programs to read its tabs, and its terms forbid automated downloads. So `SongsterrCard` opens the browser and
 waits for the file the player downloads there; the app itself sends nothing.

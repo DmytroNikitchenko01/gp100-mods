@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.18.0",
+      "id": "opengp100-0.19.0",
       "label": "OpenGP100",
-      "version": "0.18.0",
-      "file": "opengp100-0.18.0.sec0",
-      "sha256": "5837dee242fec28c655686e85049d61eabcd150e922d724553ce877e8b70c0be",
-      "notes": "16 slots for effects of your own, made in the app. Effects named after real gear, or classic names. Room for many more effects.",
+      "version": "0.19.0",
+      "file": "opengp100-0.19.0.sec0",
+      "sha256": "2674d4fa773ef8bcb4db8399921b3a52eef2ffce73779303f633957555ac8ccb",
+      "notes": "The expression pedal can leave the volume of a preset alone. The pedal goes on answering beside any other USB device. Every effect sounds as in 0.18.0.",
       "features": [],
       "fills": [
         {

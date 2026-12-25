@@ -109,6 +109,7 @@ static size_t s_midiResponseSize;
 GP100_SDRAM_BSS_SECTION_ALIGN(
     static gp100_sysex_live_session_t s_sysexSession, 32);
 static uint32_t s_sysexUiUpdates;
+static bool s_sysexPedalVolumeChanged;
 static uint16_t s_sysexSaveUserIndex;
 static bool s_sysexSavePending;
 static bool s_sysexSaveCopy;                          /* save under another name, leave the edit state alone */
@@ -642,6 +643,7 @@ static bool GP100_ApplicationHandleSysEx(
     {
         s_midiResponseSize = responseSize;
         ++s_status.sysex_reads;
+        s_sysexPedalVolumeChanged |= result.pedal_volume_changed;
         if (result.save_user_preset_requested)
         {
             s_sysexSaveUserIndex = result.save_user_preset_index;
@@ -1652,6 +1654,36 @@ static bool GP100_ApplicationApplyCurrentExpression(void)
                 &s_runtime, expression.volume_percent, expression.volume_position));
 }
 
+/* The volume where the expression pedal stands, by the range of the preset. A new preset keeps the volume of the last one until the pedal moves,
+ * so one whose pedal leaves the volume alone would be silent after a heel that is down, and the next one too loud. Only then, or when the
+ * range itself was `changed`: a volume that came by MIDI stays otherwise. */
+static void GP100_ApplicationFollowPedalVolume(bool changed)
+{
+    static bool wasFixed;
+    gp100_volume_pedal_position_t volumePosition;
+    uint16_t position;
+    float percent;
+    bool fixed;
+
+    if (!s_status.analog_running || s_status.analog_pairs == 0u ||
+        !gp100_expression_runtime_normalize_adc(
+            s_expressionValue, s_runtime.calibration_heel, s_runtime.calibration_toe, &position) ||
+        !gp100_preset_volume_pedal_position(&s_runtime.preset, &volumePosition))
+    {
+        return;
+    }
+    if (!gp100_expression_runtime_volume(&s_runtime.preset, position, 255u, &percent, &fixed))
+    {
+        wasFixed = false;
+        return;
+    }
+    if (changed || fixed || wasFixed)
+    {
+        (void)gp100_firmware_runtime_set_volume_pedal(&s_runtime, percent, volumePosition);
+    }
+    wasFixed = fixed;
+}
+
 bool GP100_ApplicationStartAudio(void)
 {
     if (!s_status.initialized ||
@@ -2017,6 +2049,7 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     if (result.live.preset_loaded)
     {
         ++s_status.preset_loads;
+        GP100_ApplicationFollowPedalVolume(false);
     }
     if (result.settings_changed)
     {
@@ -2142,6 +2175,11 @@ static void GP100_ApplicationApplyMidiResult(
              volumePosition)))
     {
         ++s_status.audio_sync_errors;
+    }
+    if ((updates & GP100_UI_UPDATE_PRESET_LOAD) != 0u || s_sysexPedalVolumeChanged)
+    {
+        GP100_ApplicationFollowPedalVolume(s_sysexPedalVolumeChanged);
+        s_sysexPedalVolumeChanged = false;
     }
     s_status.last_ui_updates = updates;
     if ((updates & GP100_UI_UPDATE_SETTINGS) != 0u ||

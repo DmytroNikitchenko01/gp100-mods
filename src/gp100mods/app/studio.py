@@ -44,6 +44,7 @@ class Studio(QObject):
     historyChanged = Signal()
     volumeChanged = Signal()
     practise = Signal(str, str)            # exercise id, root: another page asks the Practice page to open it
+    performs = Signal()                                    # a song or an exercise begins: it has a beat of its own
     showScale = Signal(str, str)           # scale id, root: the same for the Fretboard page
 
     _failed = Signal(str)
