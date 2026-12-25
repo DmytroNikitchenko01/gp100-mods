@@ -665,6 +665,13 @@ the pedal was missing with nobody recording, right after an install: why is not 
   (`reg export HKCU\Software\gp100-mods FILE`). There is no undo: Windows keeps no copy.
 * **Evidence:** 2026-12-25, a screenshot script with `app_settings().clear()`; since then `themed_app()` sets a folder of its own (`settings_of_their_own`).
 
+### 4.22 All tests pass and the app does not start
+
+* **Looks like:** exit code -1073740791 (0xc0000409) in `Qt6Core.dll`. That is only how it ends; the Python error is in `errors.log` of the user data folder.
+* **Rule:** the app makes every page at its start (`MainWindow.prepare`), the tests' window makes none until one is shown. After a change of the pages
+  start the app itself once, not only the tests and pictures of some pages.
+* **Evidence:** 2026-12-25, a missing import in `app_settings_page.py`; now `test_every_page_can_be_made` and `tests/test_names.py`.
+
 ### 4.21 Text looks tall and narrow on Windows, at some sizes only
 
 * **Looks like:** a font without Cyrillic, or a wrong fallback. `QRawFont.supportsCharacter("Ж")` even says False: it wants a number (`0x416`).
