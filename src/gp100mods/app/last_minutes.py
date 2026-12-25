@@ -1,11 +1,11 @@
-"""Remembers the last minutes the player played, and saves them when they were good. The button is in the sidebar, on every page."""
+"""Remembers the last minutes the player played, and saves them when they were good. The button is in the bar below every page."""
 from __future__ import annotations
 
 import re
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QPoint, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMenu, QPushButton
 
@@ -110,7 +110,7 @@ class LastMinutes(QObject):
 
 
 class LastMinutesButton(QPushButton):
-    """One button, because the sidebar has no room for two: off, it switches the memory on; then it saves, and its menu switches it off."""
+    """One button, because the bar has no room for two: off, it switches the memory on; then it saves, and its menu switches it off."""
 
     def __init__(self, last: LastMinutes, preset=lambda: ""):
         super().__init__()
@@ -131,7 +131,27 @@ class LastMinutesButton(QPushButton):
         last.saved.connect(lambda files: self._say(tr("Saved"), "\n".join(map(str, files))))
         last.failed.connect(lambda text: self._say(tr("Could not save"), text))
         self.setVisible(listen.POSSIBLE)
+        self.short = None
+        self.set_short(False)
+
+    def set_short(self, short: bool):
+        """In a narrow window: the icon, and how much there is to save."""
+        if short == self.short:
+            return
+        self.short = short
+        sizes = []
+        for text in ("15:00",) if short else (tr("Remember my playing"), tr("Save {time}…", time="15:00"), tr("Just play…"), tr("Waiting for the pedal"),
+                                              tr("Could not save")):
+            self.setText(text)
+            sizes.append(self.sizeHint().width())
+        self.setFixedWidth(max(sizes) + (24 if self.icon().isNull() else 0))              # nothing beside it moves
+        self.setStyleSheet("text-align: center;" if short else "")
+        self.said.stop()
         self._show()
+
+    def _write(self, text, short=""):
+        self.setText(short if self.short else text)
+        self.setAccessibleName(text)
 
     def _show(self):
         last = self.last
@@ -140,12 +160,15 @@ class LastMinutesButton(QPushButton):
             return
         seconds = last.memory.seconds
         if not last.on:
-            self.setText(tr("Remember my playing"))
-            self.setToolTip(tr("Keeps the last {n} minutes you played in memory, without pauses, so that a good idea is not lost. Nothing is "
+            self._write(tr("Remember my playing"))
+            self.setToolTip(tr("Remember my playing") + ". " + tr("Keeps the last {n} minutes you played in memory, without pauses, so that a good idea is not lost. Nothing is "
                                "written to the disk until you save it. While it is on the pedal has a little less power for effects, as always "
                                "when it sends its sound to the computer.", n=takes.MINUTES))
             return
-        self.setText(tr("Save {time}…", time=clock(seconds)) if seconds else tr("Just play…") if last.listening else tr("Waiting for the pedal"))
+        if seconds:
+            self._write(tr("Save {time}…", time=clock(seconds)), clock(seconds))
+        else:
+            self._write(tr("Just play…") if last.listening else tr("Waiting for the pedal"), "…")
         self.setToolTip(tr("Saves what you just played as a sound file (WAV)") if last.listening else last.studio.error)
 
     def _pressed(self):
@@ -155,7 +178,7 @@ class LastMinutesButton(QPushButton):
         self._show()
         menu = QMenu(self)
         self.fill(menu)
-        menu.exec(self.mapToGlobal(self.rect().bottomLeft()))
+        menu.exec(self.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 4)))
         menu.deleteLater()
 
     def fill(self, menu: QMenu):
@@ -173,6 +196,6 @@ class LastMinutesButton(QPushButton):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last.folder)))
 
     def _say(self, text, tip):
-        self.setText(text)
-        self.setToolTip(tip)
+        self._write(text, "✓" if text == tr("Saved") else "!")
+        self.setToolTip(text + "\n" + tip)
         self.said.start()

@@ -335,7 +335,7 @@
 "Redo": "Повторить",
 "Redo what was undone (Ctrl+Shift+Z)": "Повторить отменённое (Ctrl+Shift+Z)",
 "Compare with the saved version": "Сравнить с сохранённым",
-"Hear the preset as it is saved (A), press again for your changes (B). Nothing is lost": "Послушать сохранённый пресет (A), ещё раз – ваш вариант (B). Ничего не потеряется",
+"Hear the preset as it is saved (A), press again for your changes (B). Nothing is lost (Ctrl+Shift+B)": "Послушать сохранённый пресет (A), ещё раз – ваш вариант (B). Ничего не потеряется (Ctrl+Shift+B)",
 "Shown: {what}": "Показано: {what}",
 "The saved version plays (A). Your changes are kept: press A/B again to go back to them.": "Играет сохранённая версия (A). Ваши правки целы: нажмите A/B ещё раз, чтобы вернуться к ним.",
 "Keep saved (A)": "Оставить A",

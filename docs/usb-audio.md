@@ -5,7 +5,7 @@ through it, so you hear the program in the pedal's headphones.
 
 ## Only listening: the pedal on the computer's headphones
 
-On Linux and Windows the app can do this by itself: **Sound on computer** in the sidebar; **Delay and buffers…** below it opens the window. It plays what the pedal records over USB, with the effects,
+On Linux and Windows the app can do this by itself: **Sound on computer** in the bar below every page; the button right of it (**…**, later the delay in ms) opens **Delay and buffers**. It plays what the pedal records over USB, with the effects,
 on the output chosen in the system's sound settings, together with everything else that plays there. The numbers and the buffers
 below are those of Linux; [Windows](#windows) has its own. Both recording sides must be
 **Effect** (Global > USB Audio, the default); with one side **Dry** the app plays the other one in both ears. The volume there and in the system's mixer change only the computer's side.

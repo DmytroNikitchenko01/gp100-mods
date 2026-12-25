@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("PySide6")
 from test_studio import card, studio, wait                                          # noqa: E402, F401
 
-from gp100mods.app.last_minutes import ON, LastMinutes, LastMinutesButton           # noqa: E402
+from gp100mods.app.last_minutes import ON, LastMinutes, LastMinutesButton, clock           # noqa: E402
 from gp100mods.app.widgets import app_settings                                     # noqa: E402
 from gp100mods.music import takes                                                  # noqa: E402
 from gp100mods.music.fretboard import TUNINGS, Instrument                          # noqa: E402
@@ -178,19 +178,18 @@ def test_the_pitch_tracker_follows_the_instrument_while_somebody_listens(last, s
     assert studio._tracker is not during
 
 
-def test_the_texts_fit_the_sidebar():
-    from PySide6.QtWidgets import QPushButton
+def test_nothing_moves_when_the_button_changes_its_text(last):
     from conftest import themed_app
-    from gp100mods import i18n
     from gp100mods.app.look import nav_icon
     themed_app()
-    russian, b = i18n.load("ru"), QPushButton()
-    b.setProperty("side", True)
+    b = LastMinutesButton(last)
     b.setIcon(nav_icon("record"))
-    for english in ("Remember my playing", "Save {time}…", "Just play…", "Waiting for the pedal", "Saved", "Could not save"):
-        for text in (english, russian[english]):
-            b.setText(text.replace("{time}", "5:00"))
-            assert b.sizeHint().width() <= 196 - 24, text
+    for short in (False, True):
+        b.short = None
+        b.set_short(short)
+        for seconds in (0, 5, 300):
+            b._write(*(("Remember my playing", "") if not seconds else (f"Save {clock(seconds)}…", clock(seconds))))
+            assert b.sizeHint().width() <= b.width() == b.minimumWidth(), b.text()
 
 
 def test_the_sidebar_fits_the_smallest_window():

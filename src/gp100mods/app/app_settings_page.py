@@ -16,6 +16,8 @@ from .studio import TO_PEDAL, TO_SYSTEM
 from .theme import C
 from .widgets import Card, app_settings, label
 
+HOME_ALWAYS = "home/always"          # setting: start on Home, not on the page used last
+
 
 class ThemeTile(QWidget):
     """A small picture of the window in the colours of a theme."""
@@ -117,6 +119,14 @@ class AppSettingsPage(QWidget):
         self.size_note = label(tr("The size changes when you open the app the next time."), role="small")
         self.size_note.hide()
         card.body.addWidget(self.size_note)
+        v.addWidget(card)
+
+        card = Card(tr("When the app opens"))
+        self.home = QCheckBox(tr("Start on Home every time"))
+        self.home.setChecked(s.value(HOME_ALWAYS, False, type=bool))
+        self.home.toggled.connect(lambda on: app_settings().setValue(HOME_ALWAYS, on))
+        card.body.addWidget(self.home)
+        card.body.addWidget(label(tr("Otherwise it opens on the page you used last."), role="small"))
         v.addWidget(card)
 
         card = Card(tr("Effect builder"))

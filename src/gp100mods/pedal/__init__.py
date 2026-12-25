@@ -94,6 +94,15 @@ def _opengp100_state(u, device):
     return state
 
 
+def kind() -> str:
+    """What is on the cable, only by its USB name: no port is opened, so it may be asked while the app itself uses the pedal."""
+    devices = updater().discover()
+    if not devices:
+        return NONE
+    d = devices[0]
+    return OTHER if len(devices) > 1 else RECOVERY if d.is_recovery else OPENGP100 if d.is_opengp100 else STOCK if d.is_stock else OTHER
+
+
 def _simulator_system():
     """Dev only: with GP100_EDITOR_CONNECTOR=module:function set and that module offering system() (the PC simulator), the updater
     talks to the simulated pedal's USB identity instead of real USB."""

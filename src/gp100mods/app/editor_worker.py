@@ -425,6 +425,19 @@ class EditorWorker(QObject):
         if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:
             self.masterLoaded.emit(round(self.client.output()["values"][protocol.OUT_VOLUME]))
 
+    @Slot()
+    def poll_master(self):
+        """Only the volume, while another page than the Effects is shown. Quiet, like poll_state."""
+        if self.client is None:
+            return
+        try:
+            if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:
+                self.outputLoaded.emit(self.client.output(), 0)           # also which of the two volumes plays
+        except protocol.PedalError:
+            pass
+        except (TimeoutError, OSError, RuntimeError) as e:
+            self._lost(e)
+
     @Slot(int)
     def set_master(self, value):
         def go():
