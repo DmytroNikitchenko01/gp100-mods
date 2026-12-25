@@ -35,6 +35,7 @@ class SoundingPedal(FakeOg):
         super().__init__([make_record(n, [(1, muff.id, True, {0: 50, 1: 50, 2: 50})]) for n in names] + [bytes(model.RECORD_BYTES)] * (198 - len(names)))
         self.protocol, self.load, self.shed, self.heard, self.inputs = 15, (100, 100), set(), [], []
         self.limits, self.recorder = (76, 65), None
+        self.in_front = lambda patch, sound: sound             # what the volume knobs before an amplifier do
         for i in range(len(names)):
             self.set_level(i, 50)
         self.record = bytearray(self.stored[0])
@@ -69,7 +70,7 @@ class SoundingPedal(FakeOg):
         came = np.asarray(sound).clip(-1, 1) * SYSTEM * self.computer_plays
         self.heard.append((self.name(), came))
         level = struct.unpack_from("<H", self.record, 0x274)[0]
-        effects = came * LOUD.get(self.name(), 1) * level / 100 * self.by_knob(self.record)
+        effects = self.in_front(model.parse_record(bytes(self.record)), came) * LOUD.get(self.name(), 1) * level / 100 * self.by_knob(self.record)
         if self.recorder is not None:
             self.recorder.whole(np.stack([came if self.settings[s] == P.DRY else effects for s in ("usb_left", "usb_right")], axis=1))
 
@@ -243,6 +244,75 @@ def test_the_table_of_volume_knobs_fits_the_effects():
                 assert e.params[entry["knob"]].name in ("VOL", "Volume", "Output", "Master")
                 assert len(entry["gain"]) == 21 and entry["gain"] == sorted(entry["gain"])
     assert table["4"]["gain"][-1] == pytest.approx(99 / 50) and not table["0:21"]["linear"]
+
+
+def output(patch):
+    block = patch.blocks[0]
+    return next(block.value(p) for p in block.effect.params if p.name == "Output") / 50
+
+
+def treble(sound, much):
+    return sound + much * np.diff(sound, prepend=0)
+
+
+def heard(sound):
+    stereo = np.stack([sound, sound], axis=1)
+    return loudness.Heard(riff.loudness(stereo), float(np.abs(sound).max()), riff.character(stereo))
+
+
+def test_what_a_sound_is_like_does_not_depend_on_its_loudness():
+    x = riff.built_in()
+    like = lambda y: riff.difference(riff.character(x), riff.character(y))     # noqa: E731
+    assert like(x * 3) < .01 and like(treble(x, 3)) > 3 and like(np.tanh(x * 30)) > 3
+
+
+def test_every_other_volume_knob_is_a_candidate():
+    known = lambda *c, **k: [(b.effect.name, p.name) for b, p in loudness.candidates(chain(*c, **k))]      # noqa: E731
+    comp, drive = ("Ross Compressor", "Output"), ("Tube Screamer", "VOL")
+    pedals = (COMP, (1, "Tube Screamer", True, {}))
+    assert known(*pedals, AMP, CAB) == [drive, comp]
+    assert known(*pedals, (2, "Mesa Dual Rectifier V", True, {}), CAB) == [("Mesa Dual Rectifier V", "Master"), drive, comp]
+    assert known(*pedals, AMP, CAB, footswitch=0) == [drive] and known((*COMP[:2], False, {}), AMP, CAB) == []
+    assert known((*COMP[:3], {1: 99}), AMP, CAB) == []                         # nothing left to turn
+    assert known(*pedals, AMP, CAB, link=(1, 2)) == [comp]
+
+
+@pytest.mark.parametrize("effect, wanted, kept, tries", [
+    (lambda k, x: x * k, 5, [99], 1),                                          # a clean amplifier: louder, the same sound
+    (lambda k, x: x * (1 + (k - 1) * .02), 5, [], 1),                          # a distorted one: no use, and one try says so
+    (lambda k, x: treble(x * k, max(0, k - 1.6) * 9), 5, [75], 2),             # clean up to a point
+    (lambda k, x: treble(x * k, (k - 1) * 9), 5, [], 2)])                      # another sound at once
+def test_a_knob_stays_up_only_if_the_sound_stays_the_same(effect, wanted, kept, tries):
+    patch, x, asked = chain(COMP, AMP, CAB), riff.built_in() * .5, []
+
+    def hear(raises):
+        asked.append(raises)
+        return heard(effect(raises[0].value / 50, x))
+    found = loudness.explore(patch, heard(x), wanted, hear)
+    assert [f.knobs[0].value for f in found] == pytest.approx(kept, abs=1) and len(asked) == tries
+
+
+def test_the_pedal_tries_the_knobs_before_the_amplifier(world):
+    page, pedal = world, world.pedal
+    cab = (4, "Marshall 1960AV 4x12", True, {0: 99})
+    loudest = next(p.index for p in chain(AMP).blocks[0].effect.params if p.name == "Master")
+    patch = chain(COMP, (*AMP[:3], {loudest: 99}), cab)
+    pedal.stored[0] = bytes(make_record("QUIET", [(b.effect.family, b.effect.id, True, {p.slot: b.value(p) for p in b.effect.params}) for b in patch.blocks]))
+    pedal.set_level(0, 100)
+    pedal.set_level(2, 60)
+    pedal.in_front = lambda patch, sound: sound * output(patch) if len(patch.blocks) == 3 else sound
+    before = bytes(pedal.stored[0])
+    page._equal_loudness([0, 2])
+    d = page._levels
+    d.like.setCurrentIndex(2)
+    d.go_btn.click()
+    assert page.wait(lambda: d.state == level_dialog.RESULT, 15), d.text.text()
+    assert pedal.stored[0] == before and pedal.position == 0 and not pedal.computer_plays and pedal.settings["usb_left"] == P.EFFECT
+    assert "Ross Compressor: Output 50 → " in d.table.item(0, 3).text() and d.go_btn.text() == "Save", d.table.item(0, 3).text()
+    knobs = d.new[0].knobs
+    d.go_btn.click()
+    assert page.wait(lambda: d.state == level_dialog.DONE, 10)
+    assert output(model.parse_record(pedal.stored[0])) == knobs[0].value / 50 > 1
 
 
 # ---- the riff card

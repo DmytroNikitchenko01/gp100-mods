@@ -2,7 +2,10 @@
 
 data/volume_knobs.json was measured for every effect (.agent-kit/tools/render/levels.py): does its volume knob only make it louder, whatever the other
 knobs say, and does the effect treat a loud and a soft sound alike? A knob may be raised if everything behind it does: an amplifier, a compressor or
-a tape echo would get more to chew on, and that is another sound."""
+a tape echo would get more to chew on, and that is another sound.
+
+Whether it really is one depends on the preset: a clean amplifier may take 6 dB more and sound the same, a distorted one only distorts more. So where
+these knobs are not enough, `explore` turns up all others on the pedal, listens, and keeps what makes it louder and leaves its character alone."""
 from __future__ import annotations
 
 import json
@@ -15,6 +18,10 @@ from ..music import riff
 from . import model
 
 CABINET = 4
+NAMES = ("VOL", "Volume", "Output", "Master")
+SAME = 1.0                          # dB: a preset that differs less than this from itself (riff.difference) has kept its character
+WORTH = .5                          # dB: no knob is turned for less
+CLIPPED = .99                       # peaks up here: the output cuts them off
 SMALLEST = .05                      # a knob that is nearly closed says little about how far it can be opened
 
 
@@ -98,6 +105,80 @@ class Knobs:
         return out, done
 
 
+def candidates(patch) -> list:
+    """[(block, param)]: every other volume knob, those at the end of the chain first. What it does in this preset, only the pedal knows."""
+    sure = {(k.block.id, k.param.index) for k in Knobs(patch).knobs}
+    link, out = patch.expression, []
+    for block in reversed(patch.blocks):
+        if not block.enabled or not block.effect or block.footswitch != model.FS_NONE:
+            continue
+        e = _entry(block)
+        wanted = {e.get("knob"), *e["try"]} if "try" in e else {p.index for p in block.effect.params if p.name in NAMES}
+        for p in block.effect.params:
+            low, now = p.min + SMALLEST * (p.max - p.min), block.value(p)
+            if p.index in wanted and (block.id, p.index) not in sure and low < now < p.max and not (
+                    link and (link.block_id, link.parameter) == (block.id, p.index)):
+                out.append((block, p))
+    return out
+
+
+@dataclass(frozen=True)
+class Heard:
+    loud: float
+    peak: float
+    character: object               # riff.Character
+
+
+@dataclass(frozen=True)
+class Found:
+    """Knobs that were tried together on the pedal, and what came of it."""
+    knobs: tuple                    # Raise
+    louder: float                   # dB
+    peak: float
+
+
+def explore(patch, before: Heard, want: float, hear) -> list:
+    """hear([Raise]) -> Heard or None: the preset with these knobs turned. -> [Found], from the softest to the loudest, at most `want` dB if one
+    of them is enough. All at once first: before a distorted amplifier none of them does anything, and one try says so."""
+    knobs, found, held, best = candidates(patch), [], [], 0.0
+
+    def turned(block, p, part=1.0):
+        now = block.value(p)
+        return Raise(block.id, p.index, now, round(now + round((p.max - now) * part / p.step) * p.step, 4), block.effect, p.name)
+
+    def try_it(raises):
+        h = hear(raises)
+        if h is None or h.loud - before.loud < best + WORTH:
+            return 0.0, None                                   # no use, half of it neither
+        good = h.peak < CLIPPED and riff.difference(before.character, h.character) <= SAME
+        return h.loud - before.loud, Found(tuple(raises), h.loud - before.loud, h.peak) if good else None
+
+    if not knobs:
+        return []
+    together = [turned(*k) for k in knobs]
+    louder, all_ = try_it(together)
+    if not louder:
+        return []
+    if all_ and len(knobs) == 1:
+        return [all_]
+    for k in knobs:
+        for part in (1.0, .5):
+            if len(knobs) == 1 and part == 1:
+                continue                                       # that was all of them
+            louder, one = try_it([*held, turned(*k, part)])
+            if one:
+                held.append(one.knobs[-1])
+                best = louder
+                found.append(one)
+            if one or not louder:
+                break
+        if best >= want:
+            break
+    if all_ and best < min(want, all_.louder - WORTH):          # else one by one, so that a knob that does nothing stays where it is
+        found.append(all_)
+    return found
+
+
 @dataclass(frozen=True)
 class Change:
     level: int
@@ -105,16 +186,46 @@ class Change:
     knobs: tuple = ()               # Raise
 
 
-def equal(measured: dict, like=None) -> tuple[dict, float]:
-    """measured: {slot: (loudness, level, peak, Patch)} -> {slot: Change}, the aim. The preset's own level first; the knobs for what is missing then."""
-    knobs = {slot: Knobs(m[3]) for slot, m in measured.items()}
-    levels, aim = riff.new_levels({slot: m[:3] for slot, m in measured.items()}, like, {slot: k.room for slot, k in knobs.items()})
+def _limits(m, found) -> tuple:
+    """How many times louder the knobs can make it, and how many times louder its peaks allow."""
+    loud, level, peak, patch = m
+    return Knobs(patch).room * 10 ** (max((f.louder for f in found), default=0) / 20), riff.TOP / peak if peak > 0 else math.inf
+
+
+def missing(measured: dict, like=None, found=None) -> dict:
+    """{slot: dB}: the presets that cannot be as loud as is wished for by what is known already, and that have knobs nobody tried yet."""
+    aim, out = measured[like][0] if like is not None else sum(m[0] for m in measured.values()) / len(measured), {}
+    for slot, m in measured.items():
+        if slot in (found or {}) or slot == like:
+            continue
+        room, peaks = _limits(m, ())
+        reach, most = m[0] + 20 * math.log10(100 / m[1] * room), m[0] + 20 * math.log10(max(1, peaks))
+        if min(aim, most) - reach > WORTH and candidates(m[3]):
+            out[slot] = min(aim, most) - reach
+    return out
+
+
+def equal(measured: dict, like=None, found=None) -> tuple[dict, float]:
+    """measured: {slot: (loudness, level, peak, Patch)}, found: {slot: [Found]} -> {slot: Change}, the aim. The preset's own level first; then the
+    knobs that are sure to change nothing else, then those that were tried."""
+    found = found or {}
+    levels, aim = riff.new_levels({slot: m[:3] for slot, m in measured.items()}, like, {slot: _limits(m, found.get(slot, ()))[0] for slot, m in measured.items()})
     out = {}
     for slot, (level, more, away) in levels.items():
-        raised, real = knobs[slot].louder(more) if more > 1 else ((), 1)
+        _, before, peak, patch = measured[slot]
+        raised = ()
+        if more > 1:
+            knobs, tried, times = Knobs(patch), (), 1.0
+            for f in found.get(slot, ()):
+                if knobs.room * times >= more * .9995:
+                    break
+                tried, times, peak = f.knobs, 10 ** (f.louder / 20), f.peak
+            sure, real = knobs.louder(more / times)
+            raised, real = (*tried, *sure), real * times
         if raised:
             exact = 100 * more / real                              # the knobs have steps: the level takes back what they gave too much
-            level = min(100, round(exact))
+            most = riff.TOP / (peak * real / times) * before if peak > 0 else 100
+            level = max(1, min(100, round(exact), int(most)))
             away += 20 * math.log10(level / exact)
         out[slot] = Change(level, away, tuple(raised))
     return out, aim
