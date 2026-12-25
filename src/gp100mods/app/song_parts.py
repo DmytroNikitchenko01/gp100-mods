@@ -181,7 +181,7 @@ class TrackPanel(QWidget):
         outer.setSpacing(6)
         self.inside = QWidget()
         self.list = QVBoxLayout(self.inside)
-        self.list.setContentsMargins(0, 0, 6, 0)
+        self.list.setContentsMargins(0, 0, 0, 0)
         self.list.setSpacing(6)
         outer.addWidget(scrolled(self.inside), 1)
         self.sound = QPushButton()

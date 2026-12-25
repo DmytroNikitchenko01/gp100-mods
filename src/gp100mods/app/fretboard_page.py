@@ -10,8 +10,9 @@ from gp100mods.music.fretboard import CAGED_SCALES, Shape, boxes, caged, caged_s
 from gp100mods.music.theory import CHORDS, INTERVAL_NAMES, INTERVALS, SCALES, NoteSet, identify, note_name, pitch_class
 
 from .learn_widgets import InstrumentBox, Needle, RootBox, Segments, button, heading, scrolled
+from .look import help_button
 from .neck import DEGREES, INTERVALS as BY_INTERVAL, NOTES, NOTHING, Neck, interval_color, scale_marks
-from .theme import changed
+from .theme import C, changed
 from .widgets import Card, NoWheelComboBox, app_settings, label
 
 SCALE, CHORD, INTERVAL, ALL = "scale", "chord", "interval", "all"
@@ -32,6 +33,13 @@ CAGED, PER_STRING = "caged", "3nps"                      # the two ways to cut a
 def system_box() -> Segments:
     """The choice between them; Scales & chords and the fretboard share it (show_system reads it again when a page comes up)."""
     box = Segments([(CAGED, "CAGED"), (PER_STRING, tr("3 notes per string"))])
+    box.row.addSpacing(3)
+    box.row.addWidget(help_button(
+        tr("CAGED divides the neck into five areas. Each is named after the open chord whose shape lies in it: C, A, G, E or D. “E shape” means that the "
+           "scale lies around a chord you grip like an open E (or Em), only higher up the neck. The letter names the shape, not the key: all five "
+           "shapes hold the same scale.") + "<br><br>" +
+        tr("“3 notes per string” divides the neck into seven positions with three notes on every string. The fingers stretch further, but the picking "
+           "stays the same on every string.")))
     box.changed.connect(lambda v: app_settings().setValue("scales/system", v))
     show_system(box)
     return box
@@ -65,7 +73,7 @@ class FretboardPage(QWidget):
         self.studio, s = studio, app_settings()
         inner = QWidget()
         v = QVBoxLayout(inner)
-        v.setContentsMargins(0, 0, 6, 0)
+        v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(14)
         v.addLayout(heading(tr("Fretboard"), InstrumentBox(studio)))
 
@@ -240,7 +248,8 @@ class FretboardPage(QWidget):
         self.strum.setEnabled(bool(pitches))
         self.clear.setEnabled(bool(pitches))
         if not pitches:
-            self.picked.setText(tr("Click places on the neck, one on a string. Here you see which chord they make."))
+            hint = tr("Click places on the neck, one on a string. Here you see which chord they make.")
+            self.picked.setText(f"<span style='color:{C['muted']}; font-size:12px'>{hint}</span>")
             return
         text = " ".join(note_name(p) for p in pitches)
         if len({p % 12 for p in pitches}) == 2 and len(pitches) == 2:

@@ -150,7 +150,7 @@ class BendPage(QWidget):
         self.watch, self.shift, self.results, self.began = None, 0, [], 0.0
         inner = QWidget()
         v = QVBoxLayout(inner)
-        v.setContentsMargins(0, 0, 6, 0)
+        v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(14)
         top = QHBoxLayout()
         top.setSpacing(10)

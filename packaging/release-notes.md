@@ -11,13 +11,15 @@ App and firmware are new. **Every effect sounds exactly as in 0.18.0.** For the 
 * **The pedal no longer goes silent for the app when *Sound on computer* is switched on** beside certain USB devices (firmware). It turns its USB inputs
   on again by itself.
 * **The expression pedal can leave the volume of a preset alone** (firmware): in the Editor, *Expression pedal → Pedal changes the volume of this preset*.
-* **Equal loudness goes on where a preset's own level ends:** it raises volume knobs of its effects, only those that change nothing but the volume, and
-  shows them before you save.
+* **Equal loudness goes on where a preset's own level ends:** it tries the volume knobs of all its effects on the pedal, uses only those that leave the
+  sound as it is, and shows them before you save.
 * **A Home page:** what the app can do, where you left off, and your pedal. The app starts there the first time, afterwards on the page used last.
 * **One bar below every page:** metronome and drums, tuner, *Remember my playing*, all volumes. The pedal stays connected on every page but Firmware.
+  The metronome's volume is a slider right beside the rhythm.
 * **A shorter menu:** the pages for learning are together under Learn; the narrow menu (Ctrl+B) has a word below each icon. The Effect builder is in it again.
 * **Windows: about half the delay** on the computer's headphones (16 ms instead of 30 on the PC we measured), together with Discord and all other sound.
   Other programs can record the pedal at the same time.
+* **Windows:** evenly shaped letters, tidier gaps and heights on all pages.
 * **Windows:** the app no longer freezes when the pedal stops answering over USB.
 * **CAGED scales** in five positions or three notes per string, on the neck and as exercises. By JonSnow1337.
 * **Practice marks more fairly:** small noises while a note rings are no extra notes.

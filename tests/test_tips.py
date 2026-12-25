@@ -41,6 +41,7 @@ def shown():
         QCursor.setPos(widget.mapToGlobal(at))
         QApplication.sendEvent(widget, QHelpEvent(QEvent.ToolTip, at, widget.mapToGlobal(at)))
         QTest.qWait(30)
+        QTest.qWaitFor(lambda: not t.rest.isActive(), 2000)      # a busy computer is late
     w.hover = hover
     yield w, t
     t.eyes.stop()
