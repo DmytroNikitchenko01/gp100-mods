@@ -1,6 +1,6 @@
 """More volume than a preset's own level can give: the effects' volume knobs that change nothing else. No Qt.
 
-data/volume_knobs.json was measured for every effect (.agent-kit/tools/render/levels.py): does its volume knob only make it louder, whatever the other
+data/volume_knobs.json was measured by running a riff through every effect on a PC: does its volume knob only make it louder, whatever the other
 knobs say, and does the effect treat a loud and a soft sound alike? A knob may be raised if everything behind it does: an amplifier, a compressor or
 a tape echo would get more to chew on, and that is another sound.
 

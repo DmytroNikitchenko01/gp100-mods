@@ -82,7 +82,7 @@ reserve, so that it does not happen again. macOS was not measured.
 **Use a firmware newer than 0.5.5.** With an older one the pedal could stop answering the app the moment the computer played
 something to it, until the USB cable was unplugged; Windows' own MIDI service then hung for every program. The cause is a fault of the pedal's processor (NXP's
 erratum ERR050101): while the pedal took sound, a request to a USB hub, mouse or keyboard on the same controller could switch off its MIDI input. The
-sound uses endpoint numbers since then that such devices do not have. A headset or another sound card can have them, so since 0.19.0 the pedal also turns its
+sound uses endpoint numbers since then that such devices do not have. A headset or another sound card can have them, so firmware newer than 0.6.0 also turns its
 inputs on again by itself, 100 times a second, whatever else is plugged in.
 
 **Delay and buffers…** offers two ways. The computer's side of the delay, as the app shows it (Windows 11, 2026-12-25, a USB headset and a monitor):

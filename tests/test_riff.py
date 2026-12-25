@@ -239,7 +239,7 @@ def test_the_table_of_volume_knobs_fits_the_effects():
         for e in cat.effects(family):
             if family == loudness.CABINET or family == model.MODULATION_FAMILY and e.index >= model.USER_FX_FIRST:
                 continue
-            entry = table[f"{family}:{e.index}"]                               # a new effect: run .agent-kit/tools/render/levels.py
+            entry = table[f"{family}:{e.index}"]                               # a new effect: {"linear": false} if you did not measure it
             if "knob" in entry:
                 assert e.params[entry["knob"]].name in ("VOL", "Volume", "Output", "Master")
                 assert len(entry["gain"]) == 21 and entry["gain"] == sorted(entry["gain"])

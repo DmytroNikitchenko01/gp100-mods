@@ -4,16 +4,44 @@
   "date": "",
   "app": [
    {
+    "en": "Equal loudness goes on where a preset's own level ends: it tries the volume knobs of all its effects on the pedal, uses only those that leave the sound as it is, and shows them before you save",
+    "ru": "«Выровнять громкость» работает и там, где громкости пресета уже не хватает: пробует на педали ручки громкости всех его эффектов, берёт только те, что не меняют характер звука, и показывает их до сохранения"
+   },
+   {
+    "en": "Expression pedal → “Pedal changes the volume of this preset”: switch it off for swells, or when the pedal only turns a knob (needs the new firmware)",
+    "ru": "«Педаль экспрессии → Педаль меняет громкость этого пресета»: выключите, если педаль должна крутить только ручку эффекта (нужна новая прошивка)"
+   },
+   {
+    "en": "A Home page: what the app can do, where you left off, and your pedal. The app starts there the first time, afterwards on the page used last (App settings can make it always Home)",
+    "ru": "Главная страница: что умеет приложение, на чём вы остановились и состояние педали. Первый раз приложение открывается на ней, потом на последней странице (в настройках приложения можно открывать её всегда)"
+   },
+   {
+    "en": "The metronome and drums, the tuner, “Remember my playing” and the volumes are in one bar below every page, and the pedal stays connected on every page but Firmware",
+    "ru": "Метроном и барабаны, тюнер, «Запоминать игру» и громкости собраны в одной панели внизу каждой страницы, а педаль остаётся на связи везде, кроме страницы «Прошивка»"
+   },
+   {
+    "en": "The volume of the metronome and drums has a slider in the bar, right beside the rhythm",
+    "ru": "Громкость метронома и барабанов теперь на виду: ползунок в нижней панели, рядом с ритмом"
+   },
+   {
+    "en": "Windows: evenly shaped letters, and tidier gaps and heights on all pages. A “?” explains CAGED",
+    "ru": "В Windows буквы стали ровными, а отступы и высота кнопок одинаковыми на всех страницах. Что такое CAGED, объясняет «?»"
+   },
+   {
+    "en": "The menu on the left is shorter: the pages for learning are together under Learn, and the narrow menu (Ctrl+B) has a word below each icon",
+    "ru": "Меню слева стало короче: учебные страницы собраны в разделе «Учёба», а в узком меню (Ctrl+B) под каждым значком есть подпись"
+   },
+   {
+    "en": "Windows: the guitar on the computer's headphones with about half the delay, together with Discord and all other sound (the fast way, on from the start)",
+    "ru": "Windows: гитара в наушниках компьютера с задержкой примерно вдвое меньше прежней, вместе с Discord и всем остальным звуком (быстрый режим, включён сразу)"
+   },
+   {
     "en": "A metronome and the pedal's 90 drum rhythms in one line above the effects: Space plays and stops, the knobs stay where they are, and you hear them where you hear the guitar",
     "ru": "Метроном и 90 ритмов барабанов педали одной строкой над эффектами: пробел включает и выключает, ручки остаются на месте, а слышно их там же, где гитару"
    },
    {
     "en": "Tooltips no longer get in the way: they stand beside the control, let clicks through and go when the mouse moves on",
     "ru": "Подсказки больше не мешают: они появляются рядом, пропускают клики и исчезают, как только мышь пошла дальше"
-   },
-   {
-    "en": "MASTER of the pedal in the sidebar, while the pedal is connected on the Effects page",
-    "ru": "MASTER педали слева на панели, пока педаль подключена на странице «Эффекты»"
    },
    {
     "en": "Several presets at once: choose them with Ctrl or Shift, then right click to delete, copy, save to files or mark them",
@@ -46,17 +74,17 @@
    {
     "en": "The Effect builder is in Russian too, and also opens from the window that adds an effect",
     "ru": "Конструктор эффектов теперь и на русском и открывается также из окна добавления эффекта"
-   },
-   {
-    "en": "A narrow sidebar with Ctrl+B that glides open and closed, with the names beside its icons at once; and the window opens as you closed it",
-    "ru": "Узкая боковая панель по Ctrl+B: плавно сворачивается, а названия у значков появляются сразу. Окно открывается таким, каким вы его закрыли"
-   },
-   {
-    "en": "The sound block on the left is easier to read: real buttons, and the pedal's volume is called Master or Phones as on its screen",
-    "ru": "Блок звука слева стал понятнее: кнопки выглядят как кнопки, а громкость педали называется «Мастер» или «Наушники», как на её экране"
    }
   ],
   "firmware": [
+   {
+    "en": "The expression pedal can leave the volume of a preset alone, set with one click in the app. Such a preset is at full volume at once, also with the heel down",
+    "ru": "Педаль экспрессии может не трогать громкость пресета, это включается одним кликом в приложении. Такой пресет сразу звучит в полную громкость, даже если пятка опущена"
+   },
+   {
+    "en": "The pedal no longer goes silent for the app when the sound on the computer is switched on beside certain USB devices: it turns its USB inputs on again by itself",
+    "ru": "Педаль больше не пропадает из приложения, когда рядом с некоторыми USB-устройствами включают звук в компьютере: она сама снова включает свои USB-входы"
+   },
    {
     "en": "New noise gates: no flutter when a note dies, muted strings are cut off at once, long notes fade out naturally",
     "ru": "Новые нойз-гейты: не дребезжат на затухающей ноте, заглушённые струны обрывают сразу, а длинным нотам дают спокойно затихнуть"
