@@ -1,5 +1,28 @@
 [
  {
+  "version": "0.18.0.1",
+  "date": "",
+  "app": [
+   {
+    "en": "Windows: the app no longer freezes when the pedal stops answering over USB",
+    "ru": "Windows: приложение больше не зависает, если педаль перестала отвечать по USB"
+   },
+   {
+    "en": "Scales in CAGED shapes: every seven-note scale in five positions, or with three notes per string, on Scales & chords, on the Fretboard and as exercises; boxes for the major pentatonic and both blues scales",
+    "ru": "Гаммы по системе CAGED: каждая семиступенная гамма в пяти позициях или по три ноты на струну, в «Гаммах и аккордах», на грифе и в упражнениях; боксы для мажорной пентатоники и обеих блюзовых гамм"
+   },
+   {
+    "en": "Practice marks more fairly: small noises while a note rings are no extra notes, and a string stopped just before the next note is not taken for that note",
+    "ru": "Оценка игры стала справедливее: мелкие шумы, пока звучит нота, не считаются лишними нотами, а струна, заглушённая перед следующей нотой, не принимается за неё"
+   },
+   {
+    "en": "The Effect builder is in the menu on the left again (App settings can take it out)",
+    "ru": "Конструктор эффектов снова в меню слева (убрать его можно в настройках приложения)"
+   }
+  ],
+  "firmware": []
+ },
+ {
   "version": "0.18.0",
   "date": "2026-12-24",
   "app": [

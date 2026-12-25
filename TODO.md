@@ -214,9 +214,9 @@ there.
 
 ### T37 The author's repository and this fork stay one project M
 * **Why:** players of both get everything, and nobody has to choose.
-* **How:** merge `upstream/main` into our `main`, solve the conflicts, test, then one PR from our `main` to his, with the documents, plans and the agent kit
-  (the human's decision, 2026-12-24). After each release of either side. What a merge quietly takes back: recurring-mistakes §5.4.
-* **Left:** answer his reviews.
+* **How:** his `dev` into our `main`, and each topic as a PR to his `dev`, without the agent kit, plans and version numbers (AGENTS.md, *Between the
+  fork and the author*; the human's decision, 2026-12-25). What a merge quietly takes back: recurring-mistakes §5.4, §5.8.
+* **Left:** answer his mockups of a new menu in PR #38 (a bar with the sound controls below every page, a narrow menu of icons, a home page).
 * **Proof:** host tests, pytest, a firmware build, emubench against our last tag, and a round on the pedal.
 
 ### T38 Old branches and one sentence ❓ S

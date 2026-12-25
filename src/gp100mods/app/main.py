@@ -40,7 +40,7 @@ STOCK_PAGE = 1
 UPDATE_PAGE, EDITOR_PAGE = 2, 3
 FRETBOARD_PAGE, THEORY_PAGE, PRACTICE_PAGE, TABS_PAGE, PROGRESS_PAGE, PEDAL_PAGE, SETTINGS_PAGE, FX_PAGE = range(4, 12)
 PAGE_COUNT = 12
-FX_IN_MENU = "menu/effect_builder"       # setting: few players need the builder; without it the way in is the window that adds an effect
+FX_IN_MENU = "menu/effect_builder"       # setting, on by default; the window that adds an effect opens the builder too
 FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
@@ -235,7 +235,7 @@ class MainWindow(QMainWindow):
 
         heading(tr("PLAY"))
         add(EDITOR_PAGE, tr("Effects"), "edit")
-        add(FX_PAGE, tr("Effect builder"), "fx").setVisible(self.settings.value(FX_IN_MENU, False, type=bool))
+        add(FX_PAGE, tr("Effect builder"), "fx").setVisible(self.settings.value(FX_IN_MENU, True, type=bool))
         add(TABS_PAGE, tr("Tabs"), "tabs")
         heading(tr("LEARN"))
         add(PRACTICE_PAGE, tr("Practice"), "practice")
