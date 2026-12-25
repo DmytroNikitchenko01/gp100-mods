@@ -83,5 +83,26 @@ int main(void)
             &preset, &effects, 256u, 255u, &result)) {
         return 6;
     }
+
+    /* The volume of a new preset where the pedal stands: a range, the pedal on a knob, and the same volume at both ends. */
+    {
+        static const struct { float heel, toe; gp100_expression_pedal_target_t target; bool known, fixed; float at_heel; } cases[] = {
+            {10.0f, 90.0f, GP100_EXPRESSION_PEDAL_VOLUME, true, false, 10.0f * 100.0f / 99.0f},
+            {10.0f, 90.0f, GP100_EXPRESSION_PEDAL_EFFECT, false, false, 0.0f},
+            {99.0f, 99.0f, GP100_EXPRESSION_PEDAL_VOLUME, true, true, 100.0f},
+            {99.0f, 99.0f, GP100_EXPRESSION_PEDAL_EFFECT, true, true, 100.0f},
+            {0.0f, 0.0f, GP100_EXPRESSION_PEDAL_EFFECT, false, false, 0.0f}};
+        for (index = 0u; index < sizeof(cases) / sizeof(cases[0]); ++index) {
+            float percent = -1.0f;
+            bool fixed = !cases[index].fixed;
+            if (!gp100_preset_set_control_range(&preset, GP100_CONTROL_RANGE_VOLUME, cases[index].heel, cases[index].toe) ||
+                !gp100_preset_set_expression_pedal_target(&preset, cases[index].target) ||
+                gp100_expression_runtime_volume(&preset, 0u, 255u, &percent, &fixed) != cases[index].known ||
+                fixed != cases[index].fixed ||
+                (cases[index].known && fabsf(percent - cases[index].at_heel) > 0.001f)) {
+                return 7 + (int)index;
+            }
+        }
+    }
     return 0;
 }

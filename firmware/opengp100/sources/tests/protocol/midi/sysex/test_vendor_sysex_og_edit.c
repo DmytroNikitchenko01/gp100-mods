@@ -847,6 +847,31 @@ int main(void)
         assert(strcmp(name, "My Tone") == 0);
     }
 
+    /* SET_PEDAL_VOLUME: the volume at both ends of the expression pedal, in the edit buffer only */
+    {
+        const struct { float heel, toe; uint8_t status; } tries[] = {
+            {99.0f, 99.0f, GP100_OG_EDIT_OK}, {30.0f, 80.0f, GP100_OG_EDIT_OK}, {-1.0f, 99.0f, GP100_OG_EDIT_BAD_PARAMETER},
+            {0.0f, 99.5f, GP100_OG_EDIT_BAD_PARAMETER}, {NAN, 99.0f, GP100_OG_EDIT_BAD_PARAMETER}, {0.0f, 99.0f, GP100_OG_EDIT_OK}};
+        float want[2] = {0.0f, 99.0f}, low, high;
+        for (size_t i = 0u; i < sizeof(tries) / sizeof(tries[0]); ++i) {
+            const uint32_t h = f2u(tries[i].heel), t = f2u(tries[i].toe);
+            const uint8_t v[8] = {(uint8_t)h, (uint8_t)(h >> 8), (uint8_t)(h >> 16), (uint8_t)(h >> 24),
+                                  (uint8_t)t, (uint8_t)(t >> 8), (uint8_t)(t >> 16), (uint8_t)(t >> 24)};
+            const bool good = tries[i].status == GP100_OG_EDIT_OK;
+            assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_PEDAL_VOLUME, v, 8u, reply, &len, &res) ==
+                   GP100_SYSEX_LIVE_RESPONSE && reply[0] == tries[i].status);
+            assert(res.pedal_volume_changed == good && res.preset_changed == good);
+            if (good) {
+                want[0] = tries[i].heel;
+                want[1] = tries[i].toe;
+            }
+            assert(gp100_preset_control_range(&rt.preset, GP100_CONTROL_RANGE_VOLUME, &low, &high) && low == want[0] && high == want[1]);
+        }
+        const uint8_t none[7] = {0u};
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_PEDAL_VOLUME, none, 7u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST && !res.pedal_volume_changed);
+    }
+
     /* SAVE asks the application to save the current slot (no flash write here) */
     assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SAVE, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);

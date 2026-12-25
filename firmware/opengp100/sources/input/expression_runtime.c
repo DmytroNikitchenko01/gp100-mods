@@ -25,6 +25,38 @@ bool gp100_expression_runtime_normalize_adc(
     return true;
 }
 
+static float volume_percent(float minimum, float maximum, float normalized)
+{
+    const float percent = (minimum + (maximum - minimum) * normalized) * 100.0f / 99.0f;
+    return percent > 100.0f ? 100.0f : percent;
+}
+
+bool gp100_expression_runtime_volume(
+    const gp100_preset_record_t *preset,
+    uint16_t position,
+    uint16_t full_scale,
+    float *percent,
+    bool *fixed)
+{
+    gp100_expression_pedal_target_t target;
+    float minimum;
+    float maximum;
+
+    if (preset == NULL || percent == NULL || fixed == NULL ||
+        full_scale == 0u || position > full_scale ||
+        !gp100_preset_expression_pedal_target(preset, &target) ||
+        !gp100_preset_control_range(preset, GP100_CONTROL_RANGE_VOLUME, &minimum, &maximum)) {
+        return false;
+    }
+    *fixed = minimum == maximum && minimum > 0.0f;
+    if (!*fixed && target != GP100_EXPRESSION_PEDAL_VOLUME &&
+        !(gp100_patch_is_native(preset) && !gp100_patch_expression_get(preset, NULL, NULL))) {
+        return false;
+    }
+    *percent = volume_percent(minimum, maximum, (float)position / (float)full_scale);
+    return true;
+}
+
 bool gp100_expression_runtime_apply_adc(
     const gp100_preset_record_t *preset,
     gp100_effect_runtime_t *effects,
@@ -79,9 +111,7 @@ bool gp100_expression_runtime_apply(
                 preset, &next.volume_position)) {
             return false;
         }
-        next.volume_percent =
-            (minimum + (maximum - minimum) * normalized) * 100.0f / 99.0f;
-        if (next.volume_percent > 100.0f) next.volume_percent = 100.0f;
+        next.volume_percent = volume_percent(minimum, maximum, normalized);
         next.volume_changed = true;
         if (assigned) {
             /* Restore the knob and any parameters affected by its selector. */
