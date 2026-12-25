@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.19.0",
+  "date": "",
+  "app": [
+   {
+    "en": "Windows: the guitar on the computer's headphones with about half the delay, together with Discord and all other sound (the fast way, on from the start)",
+    "ru": "Windows: гитара в наушниках компьютера с задержкой примерно вдвое меньше прежней, вместе с Discord и всем остальным звуком (быстрый режим, включён сразу)"
+   }
+  ],
+  "firmware": []
+ },
+ {
   "version": "0.18.0",
   "date": "2026-12-24",
   "app": [

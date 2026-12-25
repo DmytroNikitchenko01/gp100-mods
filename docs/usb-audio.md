@@ -84,15 +84,34 @@ something to it, until the USB cable was unplugged; Windows' own MIDI service th
 erratum ERR050101): while the pedal took sound, a request to a USB hub, mouse or keyboard on the same controller could switch off its MIDI input. The
 sound now uses endpoint numbers that such devices do not have.
 
-Measured on Windows 11 (2026-12-23), the computer's side of the way from the pedal to the output, as the app shows it:
+**Delay and buffers…** offers two ways. The computer's side of the delay, as the app shows it (Windows 11, 2026-12-25, a USB headset and a monitor):
 
-| Output | Automatic | Shortest delay |
-|---|---|---|
-| USB headset, monitor | about 30 ms | about 29 ms, 1 gap in 20 s |
-| SteelSeries Sonar (a virtual mixer) | 28-43 ms | breaks up: stay with Automatic |
+| Way | Delay |
+|---|---|
+| **Fast** (from the start) | about 16 ms (monitor); 14 (headset) without *Other programs may record the pedal* |
+| **Usual**, through Windows' mixer | about 30 ms |
 
-Most of it is Windows: it hands over the pedal's sound every 7 ms and takes the output's every 10 ms, so a smaller buffer saves little. For an amp program use its
-own ASIO or exclusive mode. If the app hears nothing, look at Settings > Privacy & security > Microphone: desktop apps must be allowed, the pedal counts as one.
+What the radio of a wireless headset adds comes on top. Smaller buffers do not help the usual way: Windows hands over the pedal's sound every 7 ms and takes the
+output's every 10 ms. Shortest delay and By hand are therefore only there on Linux.
+
+### Fast
+
+It goes around Windows' mixer. The app then has the headphones for itself, so it plays the sound of Discord, the browser and everything else too, some
+20 ms later than usual. No driver is needed.
+
+* If the headphones are Windows' default output, the pedal takes their place while the sound is on, and the app puts the old choice back when it is switched off.
+  After a crash it does that at its next start. The computer's sound then comes out of the pedal's own jacks as well (*Computer sound in the pedal*).
+  A virtual mixer as the default (SteelSeries Sonar) stays, but its own effects and its other channels are not heard. With its spatial sound on, music was 13 dB
+  louder through Sonar than without it: move **Other programs** below the buffers to the right.
+* A program in which you chose the headphones by name is silent meanwhile: set it to the default output.
+* Windows' volume keys change the other programs. The guitar has its slider in the app.
+* Effects that Windows or other programs add to the headphones are not heard. The balance and volume of Equalizer APO and Peace (`Preamp`) are taken over, also when
+  you change them meanwhile; their filters are not.
+* **Other programs may record the pedal** is on from the start: a voice message in Telegram or a call in Discord can use the pedal as its microphone. Switched
+  off, the app has the pedal's recording for itself, which saves some ms, and Windows refuses it to every other program. One that recorded before keeps it.
+* Headphones that do not allow it (*Advanced > Allow applications to take exclusive control*) play the usual way, and the window says so.
+
+For an amp program use its own ASIO or exclusive mode. If the app hears nothing, look at Settings > Privacy & security > Microphone: desktop apps must be allowed, the pedal counts as one.
 
 ## Linux: PipeWire
 

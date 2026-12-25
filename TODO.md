@@ -14,6 +14,9 @@ there.
 
 * **T3** 🎧 Playing through an amp program (AmpliTube), with Global > USB Audio on **Dry** for both sides. The short way is off until then.
 * **T5** 🎧 The app with a pedal on macOS.
+* **T60** 🎧 The fast way on Windows (`docs/usb-audio.md`, *Fast*) with a guitar and Discord: is it free of clicks for an hour, does Discord follow when the default
+  output changes, is the loudness right with the volume keys, and does a call go on when the guitar is recorded there. Also a voice message in Telegram while playing (*Other programs may record the pedal*).
+  Measured 2026-12-25: a second recording opened and closed 3 times in 55 s, 0 gaps in both.
 
 ## Sound
 

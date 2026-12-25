@@ -36,9 +36,15 @@ class Through:
         self.studio.listen(self, whole=self._take, pitch=False)
         self.player = self.studio.player_class(failed=self._failed, to=to)
         self.player.start()
+        self._feeding(True)
+
+    def _feeding(self, on: bool):
+        if self.studio.computer is not None:
+            self.studio.computer.set_feeding(on)
 
     def close(self):
         self.cancelled.set()
+        self._feeding(False)
         self.studio.release(self)
         if self.player is not None:
             self.player.stop()
