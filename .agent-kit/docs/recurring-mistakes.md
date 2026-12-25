@@ -464,6 +464,26 @@ Check `python -m gp100mods edit status` (`modified`) before you announce an inst
   in its first lines needs to be added there. Check what is linked: `arm-none-eabi-nm gp100_stock_slot.elf | grep printf`.
 * **Evidence:** 0.17.0 and the 0.18.0 candidate had `_svfprintf_r` without `_printf_float`: Rate, Ratio and user effects were blank.
 
+### 3.17 Exclusive sound on Windows runs dry every 6 seconds, although nothing is late
+
+**Looks like:** `listen --fast` counts a gap every 5 to 7 s, `late_ms` stays at 3, and the delay falls evenly from 23 to 8 ms before each one.
+
+**Rule:** Count the frames a second against the clock before you raise the reserve. USB counts in milliseconds: an exclusive recording of the pedal with 132
+frames (3 ms at 44.1 kHz) gives 44,000 a second instead of 44,114. The rest is lost without `DISCONTINUITY` and without a jump in the device position,
+so "no flags" proves nothing. From 176 frames (4 ms) on it is right.
+
+**Evidence:** 2026-12-25, Windows 11: 3, 4, 5, 6, 7 and 10 ms measured for 7 s each; then 45 s with 0 gaps instead of 6 in 40 s. `wasapi.Exclusive.LEAST_UNEVEN`.
+
+### 3.18 Other programs are far too soft in the fast way on Windows
+
+**Looks like:** `listen --fast` runs without gaps, but Spotify is hardly heard, on a virtual mixer (SteelSeries Sonar) and not on the pedal.
+
+**Rule:** Measure a loopback against what was played on every kind of output, one is not enough. Where the device does its volume (`QueryHardwareSupport`), the
+recording is from before it; where Windows does, from after it. Asked for stereo, Windows makes 8 channels 13.5 dB softer: take all and fold them
+(`wasapi.fold`). Sonar itself ignores Windows' dB and plays by the slider's place, plus about 13 dB with its spatial sound.
+
+**Evidence:** 2026-12-25: 16 tones into Sonar Gaming at a slider of 0.35 came out at -45 dB, now at -9; Chat at -1.4.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
