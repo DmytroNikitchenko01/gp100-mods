@@ -1,10 +1,12 @@
-"""Make presets equally loud: every one gets the same riff through its effects, as it is saved, and its Level is calculated from what comes out."""
+"""Make presets equally loud: every one gets the same riff through its effects, as it is saved, and its Level is calculated from what comes out.
+Where the Level is not enough, volume knobs of its effects go up, those that change nothing else (editor/loudness.py)."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QGridLayout, QHBoxLayout, QHeaderView, QProgressBar, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
+from gp100mods.editor import loudness, model
 from gp100mods.i18n import tr
 from gp100mods.music import riff
 from gp100mods.music.audio import RATE
@@ -19,7 +21,7 @@ CLOSE_DB = .7                                                 # a step of the Le
 
 class LevelDialog(QDialog):
     measure = Signal(object, object, object)                  # EditorWorker.measure_presets: slots, sound, Through
-    write = Signal(object)                                    # EditorWorker.write_levels: [(slot, name, level before, new level)]
+    write = Signal(object)                                    # EditorWorker.write_levels: [(slot, name, level before, new level, (loudness.Raise, ...))]
 
     def __init__(self, presets, studio, own_riff=None, parent=None):
         """presets: [(slot, name)]."""
@@ -33,7 +35,8 @@ class LevelDialog(QDialog):
         box = QVBoxLayout(self)
         box.setSpacing(12)
         box.addWidget(label(tr("The same riff plays through every chosen preset, exactly as it is saved: effects that are switched off stay off. "
-                               "You will hear it. Nothing is changed until you press Save.")))
+                               "You will hear it. Nothing is changed until you press Save.") + " " +
+                            tr("If a preset's own level is not enough, volume knobs of its effects go up: only those that change nothing but the volume.")))
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         self.source, self.like = QComboBox(), QComboBox()
@@ -105,7 +108,8 @@ class LevelDialog(QDialog):
         self.text.setText(text)
 
     def changes(self) -> list:
-        return [(slot, self.names[slot], self.measured[slot][1], level) for slot, (level, _) in self.new.items() if level != self.measured[slot][1]]
+        return [(slot, self.names[slot], self.measured[slot][1], new.level, new.knobs) for slot, new in self.new.items()
+                if new.level != self.measured[slot][1] or new.knobs]
 
     def _go(self):
         if self.state == RESULT and self.changes():
@@ -131,7 +135,7 @@ class LevelDialog(QDialog):
         self.measure.emit([slot for slot, _ in self.presets], riff.busiest(sound, riff.MEASURE_S), self.through)
 
     def preset_measured(self, slot, result, note: str):
-        """result: (loudness, level, peak) or None, with the reason in `note`."""
+        """result: (loudness, level, peak, Patch) or None, with the reason in `note`."""
         if result is not None:
             self.measured[slot] = result
         self.notes[slot] = note
@@ -155,7 +159,7 @@ class LevelDialog(QDialog):
         if like is not None and like not in self.measured:
             text = text or tr("That preset could not be measured. Choose another one.")
         elif len(self.measured) > 1:
-            self.new, self.aim = riff.new_levels(self.measured, like)
+            self.new, self.aim = loudness.equal(self.measured, like)
             text = text or (tr("Press Save to store the new levels on the pedal.") if self.changes() else tr("They are equally loud already."))
         else:
             text = text or tr("Fewer than two presets could be measured.")
@@ -167,11 +171,13 @@ class LevelDialog(QDialog):
             now = level = ""
             note = self.notes.get(slot, "")
             if slot in self.new:
-                loud, before, _ = self.measured[slot]
-                new, away = self.new[slot]
+                loud, before = self.measured[slot][:2]
+                new, away = self.new[slot].level, self.new[slot].away
                 now, level = tr("{db} dB", db=f"{round(loud - self.aim, 1) + 0.0:+.1f}"), f"{before} → {new}" if new != before else str(before)
+                turned = [f"{model.catalog().label(k.effect)}: {k.name} {k.before:g} → {k.value:g}" for k in self.new[slot].knobs]
+                note = "\n".join(x for x in (note, *turned) if x)
                 if away < -CLOSE_DB:
-                    note = " ".join(x for x in (note, tr("As loud as it gets, still {db} dB softer.", db=f"{-away:.1f}")) if x)
+                    note = "\n".join(x for x in (note, tr("As loud as it gets, still {db} dB softer.", db=f"{-away:.1f}")) if x)
             for column, text in ((1, now), (2, level), (3, note)):
                 self.table.item(row, column).setText(text)
                 self.table.item(row, column).setToolTip(text if column == 3 else "")

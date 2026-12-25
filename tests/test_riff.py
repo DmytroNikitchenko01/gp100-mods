@@ -19,7 +19,7 @@ from gp100mods.app.editor_page import EditorPage  # noqa: E402
 from gp100mods.app.sides import BORROWED  # noqa: E402
 from gp100mods.app.studio import Studio  # noqa: E402
 from gp100mods.app.widgets import app_settings  # noqa: E402
-from gp100mods.editor import model, protocol as P  # noqa: E402
+from gp100mods.editor import loudness, model, protocol as P  # noqa: E402
 from gp100mods.music import riff  # noqa: E402
 from gp100mods.music.audio import RATE  # noqa: E402
 
@@ -47,6 +47,12 @@ class SoundingPedal(FakeOg):
     def level(self, slot):
         return struct.unpack_from("<H", self.stored[slot], 0x274)[0]
 
+    @staticmethod
+    def by_knob(record):
+        """How much louder its volume knob makes it than at 50."""
+        knob = loudness.Knobs(model.parse_record(bytes(record))).knobs[0]
+        return knob.at(knob.now) / knob.at(50)
+
     def name(self, record=None):
         return bytes((record or self.record)[2:14]).split(b"\0")[0].decode()
 
@@ -63,7 +69,7 @@ class SoundingPedal(FakeOg):
         came = np.asarray(sound).clip(-1, 1) * SYSTEM * self.computer_plays
         self.heard.append((self.name(), came))
         level = struct.unpack_from("<H", self.record, 0x274)[0]
-        effects = came * LOUD.get(self.name(), 1) * level / 100
+        effects = came * LOUD.get(self.name(), 1) * level / 100 * self.by_knob(self.record)
         if self.recorder is not None:
             self.recorder.whole(np.stack([came if self.settings[s] == P.DRY else effects for s in ("usb_left", "usb_right")], axis=1))
 
@@ -162,13 +168,81 @@ def test_loudness_is_that_of_the_standard():
 
 def test_new_levels():
     levels, aim = riff.new_levels({0: (-20, 50, .1), 1: (-14, 50, .1), 2: (-26, 50, .1)})
-    assert aim == pytest.approx(-20) and [levels[i][0] for i in range(3)] == [50, 25, 100]
+    assert aim == pytest.approx(-20) and [levels[i][0] for i in range(3)] == [50, 25, 100] and all(more == 1 for _, more, _ in levels.values())
     levels, aim = riff.new_levels({0: (-10, 50, .1), 1: (-20, 100, .1)})           # the second cannot be louder: the first comes down
-    assert aim == pytest.approx(-20) and levels[0][0] == 16 and levels[1] == (100, 0)
+    assert aim == pytest.approx(-20) and levels[0][0] == 16 and levels[1] == (100, 1, 0)
     levels, aim = riff.new_levels({0: (-10, 50, .1), 1: (-50, 100, .1)})           # but not without an end
-    assert aim == pytest.approx(-36) and levels[1][1] == pytest.approx(-14)
+    assert aim == pytest.approx(-36) and levels[1][2] == pytest.approx(-14)
     levels, _ = riff.new_levels({0: (-10, 50, .1), 1: (-22, 50, .9)}, like=0)       # peaks stay below the end
-    assert levels == {0: (50, 0), 1: (53, pytest.approx(-11.5, abs=.1))}
+    assert levels == {0: (50, 1, 0), 1: (53, 1, pytest.approx(-11.5, abs=.1))}
+    three = {0: (-10, 50, .1), 1: (-20, 100, .1), 2: (-20, 100, .9)}
+    levels, aim = riff.new_levels(three, room={1: 4, 2: 4})                        # the knobs of 1 can, those of 2 would clip: 2 decides
+    assert aim == pytest.approx(-20 + 20 * np.log10(riff.TOP / .9)) and levels[1][:2] == (100, pytest.approx(riff.TOP / .9))
+    levels, _ = riff.new_levels(three, like=0, room={1: 4, 2: 4})
+    assert levels[1] == (100, pytest.approx(10 ** .5), pytest.approx(0)) and levels[2][:2] == (100, pytest.approx(riff.TOP / .9, abs=.01))
+    levels, _ = riff.new_levels(three, like=0, room={1: 2})
+    assert levels[1][:2] == (100, 2) and levels[1][2] == pytest.approx(-3.98, abs=.01)
+
+
+# ---- the knobs that change nothing but the volume
+def chain(*blocks, link=None, footswitch=None):
+    """blocks: (family, name, on, {index: value}) in signal order; the other knobs are at their defaults."""
+    effects = [next(e for e in model.catalog().effects(f) if e.name == n) for f, n, _, _ in blocks]
+    patch = model.parse_record(make_record("X", [(e.family, e.id, on, {p.slot: values.get(p.index, p.default) for p in e.params})
+                                                 for e, (_, _, on, values) in zip(effects, blocks)]))
+    if link is not None:
+        patch.expression = model.Expression(patch.blocks[link[0]].id, link[1], 0, 99)
+    if footswitch is not None:
+        patch.blocks[footswitch].footswitch = 1
+    return patch
+
+
+AMP, CAB = (2, "Marshall JCM800", True, {}), (4, "Marshall 1960AV 4x12", True, {0: 50})
+EQ, ROOM, TAPE = (5, "Guitar EQ 1", True, {}), (8, "Room", True, {}), (7, "Tube Tape Echo", True, {})
+COMP = (0, "Ross Compressor", True, {})
+
+
+def names(patch):
+    return [(k.block.effect.name, k.param.name) for k in loudness.Knobs(patch).knobs]
+
+
+def test_only_knobs_with_nothing_behind_them_that_hears_the_difference():
+    amp, cab, eq = ("Marshall JCM800", "Master"), ("Marshall 1960AV 4x12", "VOL"), ("Guitar EQ 1", "VOL")
+    assert names(chain(AMP, CAB, ROOM)) == [cab, amp]                        # not the drive before the amplifier, not its gain
+    assert names(chain((1, "Tube Screamer", True, {}), AMP, CAB)) == [cab, amp]
+    assert names(chain(AMP, CAB, TAPE, EQ)) == [eq]                           # the tape would saturate more
+    assert names(chain(AMP, CAB, (*TAPE[:2], False, {}))) == []               # a footswitch may bring it back
+    assert names(chain(AMP, CAB, COMP)) == [("Ross Compressor", "Output")]
+    assert names(chain(AMP, (*CAB[:2], False, {0: 50}), ROOM)) == [amp]       # what is off makes nothing louder
+    assert names(chain(AMP, CAB, link=(1, 0))) == [amp]                       # the foot is on that knob
+    assert names(chain(AMP, CAB, EQ, footswitch=2)) == [cab, amp, eq]
+    unknown = chain(AMP, CAB, ROOM)
+    unknown.blocks[2].effect = None
+    assert names(unknown) == []
+
+
+def test_as_few_knobs_as_possible_and_in_whole_steps():
+    knobs = loudness.Knobs(chain(AMP, CAB, ROOM))
+    raised, real = knobs.louder(1.41)
+    assert [(k.effect.name, k.before, k.value) for k in raised] == [("Marshall 1960AV 4x12", 50, 71)] and real == pytest.approx(1.42)
+    raised, real = knobs.louder(3)
+    assert [k.value for k in raised][0] == 99 and len(raised) == 2 and 3 <= real < 3.1
+    assert knobs.louder(100)[1] == pytest.approx(knobs.room)
+    shut = loudness.Knobs(chain(AMP, (*CAB[:2], True, {0: 0})))
+    assert shut.louder(2)[0][0].effect.name == "Marshall JCM800"              # a cabinet that is shut is meant to be
+
+
+def test_the_table_of_volume_knobs_fits_the_effects():
+    cat, table = model.catalog(), loudness._table()
+    for family in range(9):
+        for e in cat.effects(family):
+            if family == loudness.CABINET or family == model.MODULATION_FAMILY and e.index >= model.USER_FX_FIRST:
+                continue
+            entry = table[f"{family}:{e.index}"]                               # a new effect: run .agent-kit/tools/render/levels.py
+            if "knob" in entry:
+                assert e.params[entry["knob"]].name in ("VOL", "Volume", "Output", "Master")
+                assert len(entry["gain"]) == 21 and entry["gain"] == sorted(entry["gain"])
+    assert table["4"]["gain"][-1] == pytest.approx(99 / 50) and not table["0:21"]["linear"]
 
 
 # ---- the riff card
@@ -288,7 +362,7 @@ def test_presets_get_equally_loud(world):
     assert d.go_btn.text() == "Save"
     d.go_btn.click()
     assert page.wait(lambda: d.state == level_dialog.DONE, 10) and "equally loud" in d.text.text()
-    loud = [pedal.level(i) * LOUD[n] for i, n in enumerate(("QUIET", "MIDDLE", "LOUD"))]
+    loud = [pedal.level(i) * LOUD[n] * pedal.by_knob(pedal.stored[i]) for i, n in enumerate(("QUIET", "MIDDLE", "LOUD"))]
     assert max(loud) / min(loud) < 1.06 and pedal.position == 0
     d.reject()
     assert page._levels is None and page.wait(lambda: page.patch.level == pedal.level(0)) and not page.history.undo and not page.modified
@@ -297,7 +371,34 @@ def test_presets_get_equally_loud(world):
 def test_as_loud_as_one_of_them(world):
     d = measured(world)
     d.like.setCurrentIndex(2)                                # slot 1
-    assert d.new[1][0] == 50 and d.new[0][0] == 100 and d.new[2][0] == 20
+    assert d.new[1].level == 50 and d.new[0].level == 100 and d.new[2].level == 20 and not any(c.knobs for c in d.new.values())
+
+
+def test_where_the_level_ends_the_volume_knobs_go_on(world):
+    page, pedal = world, world.pedal
+    pedal.set_level(1, 90)                                   # MIDDLE: 1.8 times as loud as QUIET can be by its level
+    d = measured(page)
+    d.like.setCurrentIndex(2)
+    assert "EHX Big Muff '74: Volume 50 → " in d.table.item(0, 3).text() and len(d.changes()) == 2
+    before = [bytes(r) for r in pedal.stored[:3]]
+    d.go_btn.click()
+    assert page.wait(lambda: d.state == level_dialog.DONE, 10) and "equally loud" in d.text.text()
+    loud = [pedal.level(i) * LOUD[n] * pedal.by_knob(pedal.stored[i]) for i, n in enumerate(("QUIET", "MIDDLE", "LOUD"))]
+    assert max(loud) / min(loud) < 1.03 and pedal.stored[1] == before[1]
+    was, now = (model.parse_record(r).blocks[0].values for r in (before[0], pedal.stored[0]))
+    assert was[:2] == now[:2] and now[2] > was[2] and model.parse_record(pedal.stored[2]).blocks[0].values[2] == 50
+
+
+def test_a_knob_that_was_turned_meanwhile_is_left_alone(world):
+    page, pedal = world, world.pedal
+    pedal.set_level(1, 90)
+    d = measured(page)
+    d.like.setCurrentIndex(2)
+    record = bytearray(pedal.stored[0])
+    struct.pack_into("<f", record, model.BLOCK_START + 8 + 4 * 2, 30)
+    pedal.stored[0] = bytes(record)
+    d.go_btn.click()
+    assert page.wait(lambda: d.state == level_dialog.DONE, 10) and "another preset" in d.text.text() and pedal.stored[0] == bytes(record)
 
 
 def test_what_cannot_be_measured_is_told_and_left_alone(world):
@@ -324,7 +425,7 @@ def test_stopping_puts_everything_back(world):
 
 def test_a_preset_that_changed_meanwhile_is_not_overwritten(world):
     d = measured(world)
-    assert [c[0] for c in d.changes()] == [0, 2]
+    assert [c[0] for c in d.changes()] == [0, 1, 2]
     world.pedal.set_level(2, 33)
     d.go_btn.click()
     assert world.wait(lambda: d.state == level_dialog.DONE, 10) and world.pedal.level(2) == 33 and "another preset" in d.text.text()

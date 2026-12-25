@@ -61,6 +61,9 @@ several programs can record at once, so everyone opens the pedal itself.
 **The last minutes** (`music/takes.py`, `app/last_minutes.py`) are one more listener of `Studio`, with `whole=` and without pitch. Off by default:
 a pedal that sends its sound has less power for effects. It looks for the pedal again every 5 seconds and lets go of it during an update.
 
+**Equal loudness** (`app/level_dialog.py`, `editor/loudness.py`): the preset's level first, 100 at most; what is missing comes from volume knobs of its effects, from the end of the
+chain, and only from those with nothing behind them that hears the difference. `data/volume_knobs.json` knows which: measured with `.agent-kit/tools/render/levels.py`.
+
 **The computer instead of the guitar** (live-edit protocol 15, `SET_INPUT`). The firmware takes the left side of what the computer plays as the guitar,
 before the looper, the volume pedal and the dry recording, and does not mix it to the outputs then. It lasts ten seconds unless it is asked for again,
 and is never stored. `app/through.py` plays a sound that way and records the answer; the volume of the system and of the pedal's USB settings are unknown,
