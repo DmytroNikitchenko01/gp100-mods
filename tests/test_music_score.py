@@ -102,6 +102,18 @@ def test_small_noises_while_a_note_rings_are_no_extra_notes(kind, bpm, per_beat)
     assert r.count(S.HIT) == len(targets) and r.extras == []
 
 
+def test_a_string_stopped_just_before_the_next_note_is_not_taken_for_it():
+    targets = scale_targets(70)
+    x = play([[t.time + .05, t.pitches, t.length - .09] for t in targets], targets[-1].time + 1.5)
+    rng, q = np.random.default_rng(3), np.arange(1500) / S.RATE
+    for t in targets[1:]:                                     # 70 ms before the stroke, and nearer to the beat than it
+        at = int((t.time - .02) * S.RATE)
+        x[at - 200:at + 1430] *= .05
+        x[at:at + len(q)] += .25 * np.exp(-q * 40) * (np.sin(2 * np.pi * 48 * q) + .5 * rng.normal(0, 1, len(q)))
+    r = S.evaluate(x, targets, delay=0)
+    assert [v.result for v in r.verdicts] == [S.HIT] * len(targets) and r.extras == []
+
+
 @pytest.mark.parametrize("step", [0, 1, 3, 7, -5])
 @pytest.mark.parametrize("gain", [1, .6])
 def test_real_extra_notes_are_found_also_softer_ones(step, gain):

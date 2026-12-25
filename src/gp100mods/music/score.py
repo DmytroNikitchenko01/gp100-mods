@@ -424,6 +424,15 @@ def evaluate(x: np.ndarray, targets, *, rate: int = RATE, delay: float | None = 
         a, b = int((at + late) * rate), int((end + late) * rate)
         piece = x[max(0, a):max(0, b)]
         v = _judge(piece, target, i in pairs, rate)
+        after = pairs[i] + 1 if i in pairs else len(shifted)
+        if v.result != HIT and v.confidence < .7 and len(target.pitches) == 1 and after < len(shifted) and after not in used \
+                and shifted[after][0] - at < .12:                 # a string that is stopped just before the stroke: the note is the next one
+            start = shifted[after][0]
+            stop = min([t for t, _ in shifted if t > start + .05][:1] + [start + max(target.length, .12) + .1])
+            second = x[max(0, int((start + late) * rate)):max(0, int((stop + late) * rate))]
+            if (w := _judge(second, target, True, rate)).result == HIT:
+                used = used - {pairs[i]} | {after}
+                pairs[i], v, at, a, piece = after, w, start, int((start + late) * rate), second
         if level_held and v.result == WRONG:
             v = Verdict(target, UNSURE, distorted=True)           # distortion adds notes of its own
         if i in pairs:
