@@ -2,8 +2,8 @@
 
 gp100-mods is a desktop app (Python, PySide6) that builds and installs **OpenGP100**, a community firmware for the Valeton
 GP-100 guitar pedal, and live-edits presets on the pedal. Two repositories work on it like two branches of one project: the author's,
-JonSnow1337/gp100-mods, and the fork DmytroNikitchenko01/gp100-mods. Both hold everything, this file and `.agent-kit/` (lesson files, bench
-tools, a Bash hook: the **agent kit**) included. In the fork, "the human" is its owner.
+JonSnow1337/gp100-mods, and the fork DmytroNikitchenko01/gp100-mods. The fork has everything of his and, only here, this file, `.agent-kit/`
+(lesson files, bench tools, a Bash hook: the **agent kit**), `TODO.md` and the big documents. "The human" is the fork's owner.
 Paths below are from the repository root.
 
 ## Before you change anything
@@ -95,11 +95,12 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 
 ## Git, PRs and data
 
-* In a clone of the fork `origin` is the fork, `upstream` the author's repository (push disabled). The two are kept together with real merges, both
-  ways (the human's decision, 2026-12-24): `git fetch upstream && git merge upstream/main` on a branch from `origin/main`, conflicts solved, both
-  sides' tests run; then a PR from the fork's `main` to the author's `main` with all there is. Nothing is left out of it, no cherry-picked copies.
-  Work goes on branches from `origin/main`, one topic each. Commit subjects: `OpenGP100: ...` for firmware, `App: ...` for the app (the author's own commits are named
-  after releases); the body says why, what was measured, and that the output is bit-identical (or how it changes).
+* In a clone of the fork `origin` is the fork, `upstream` the author's repository (push disabled: `git remote add --no-tags upstream
+  https://github.com/JonSnow1337/gp100-mods.git && git remote set-url --push upstream DISABLED-use-a-pull-request`).
+* **The fork** releases from its own `main`, with its own version numbers, as *With every release* says. Work goes on branches from `origin/main`,
+  one topic each; what the author should get too starts from `upstream/dev` instead (next section).
+* Commit subjects: `OpenGP100: ...` for firmware, `App: ...` for the app (the author's own commits are named after releases); the body says why,
+  what was measured, and that the output is bit-identical (or how it changes).
 * Commit with the repository-local identity (the fork account's GitHub noreply address); the hook refuses a commit when
   `git config --local user.email` is empty.
 * No trace of an AI in commits, tags, PRs and releases: no `Co-Authored-By`, no session links, no "generated with" (the human's decision, 2026-12-23;
@@ -108,6 +109,25 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 * Never commit Valeton's data or user data: `*.bin`, `*.frmw`, `*.ogpbackup`, `sources/assets/cabinets|rhythm/*.wav`,
   flash dumps. They are git-ignored; never `git add -f` them.
 * Kit changes (`AGENTS.md`, `.agent-kit/`) are commits of their own, `Kit: ...`.
+
+### Between the fork and the author (the human's decision, 2026-12-25)
+
+His rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md); they hold for what goes to him, not for the fork. His `main` has released versions only.
+
+**To him: a PR to `dev`, never to `main`.**
+* Start the topic's branch from `upstream/dev`, open the PR with base `dev`, and merge the same branch into our `main`: one set of commits, no copies.
+  A PR from our `main` would bring him everything he leaves out.
+* **His version number stays as it is** in `dev`: `VERSION`, `pyproject.toml`, `__init__.py`, the firmware's `manifest.json` and `.sec0`. He sets it at his
+  release; if one is needed, raise only the last number (0.6.0 -> 0.6.0.1). The fork's numbers (0.18.0 ...) never go to him. New lines of
+  `whats_new.json` go into his newest entry without a date.
+* Not in it: `AGENTS.md`, `CLAUDE.md`, `.agent-kit/`, `TODO.md`, `docs/memory.md`, `docs/effects-review.*`, `docs/compared-to-valeton.md` and their tests.
+  Before the PR: `git diff --stat upstream/dev...HEAD`.
+* Do not hide, move or turn off a feature that is there (the Effect builder stays in the menu). Docs short, no measurement tables.
+  Say what was tested and on what: a real pedal, Windows or Linux.
+
+**From him:** `git fetch upstream && git merge --no-ff --no-commit upstream/dev` on a branch from `origin/main`. What stays ours, whatever he did to it: the
+files of the list above, the version and the firmware package, `README.md`, `packaging/release-notes.md`, the versions in `whats_new.json` (his news go into
+our next one). Then read what the merge took back (recurring-mistakes §5.4, §5.8) and run the tests.
 
 ## What is left, what is done
 
