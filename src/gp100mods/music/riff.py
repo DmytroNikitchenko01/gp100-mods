@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -85,6 +86,39 @@ def loudness(sound: np.ndarray) -> float | None:
         return None
     blocks = blocks[blocks > blocks.mean() / 10]
     return -.691 + 10 * math.log10(blocks.mean())
+
+
+THIRDS = 80 * 2 ** (np.arange(20) / 3)          # Hz: a guitar's sound in thirds of an octave
+WINDOW, FRAME = 8192, int(.05 * RATE)
+
+
+@dataclass(frozen=True)
+class Character:
+    """What a sound is like apart from its loudness."""
+    bands: tuple                               # dB in each third of an octave
+    spread: float                              # dB between its loud and its soft moments: what a compressor or an overdriven amplifier makes smaller
+
+
+def character(sound: np.ndarray) -> Character | None:
+    x = np.asarray(sound, np.float64).reshape(len(sound), -1).mean(axis=1)
+    if len(x) < 2 * WINDOW or not np.any(x):
+        return None
+    hann = np.hanning(WINDOW)
+    power = sum(np.abs(np.fft.rfft(x[i:i + WINDOW] * hann)) ** 2 for i in range(0, len(x) - WINDOW + 1, WINDOW // 2))
+    f = np.fft.rfftfreq(WINDOW, 1 / RATE)
+    bands = [10 * math.log10(power[(f >= c / 2 ** (1 / 6)) & (f < c * 2 ** (1 / 6))].sum() + 1e-12) for c in THIRDS]
+    n = len(x) // FRAME
+    level = 10 * np.log10((x[:n * FRAME].reshape(n, FRAME) ** 2).mean(axis=1) + 1e-14)
+    level = level[level > level.max() - 30]
+    return Character(tuple(bands), float(np.percentile(level, 90) - np.percentile(level, 25)))
+
+
+def difference(a: Character, b: Character) -> float:
+    """How different two sounds are when both are equally loud, in dB: the third of an octave that changed most, or the spread."""
+    one, two = np.array(a.bands), np.array(b.bands)
+    heard = np.maximum(one - one.max(), two - two.max()) > -35
+    change = (two - one)[heard]
+    return float(max(np.abs(change - change.mean()).max(), abs(a.spread - b.spread)))
 
 
 def new_levels(measured: dict, like=None, room=None) -> tuple[dict, float]:

@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QItemSelectionModel, QSize, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
@@ -115,6 +115,7 @@ class EditorPage(QWidget):
     _tuner = Signal(int, object)
     _loadTunings = Signal()
     _measurePresets = Signal(object, object, object)
+    _tryKnobs = Signal(object, object, object)
     _writeLevels = Signal(object)
     _stop = Signal()
     updateRequested = Signal()              # the user wants the Update pedal page
@@ -203,7 +204,7 @@ class EditorPage(QWidget):
                           (self._loadOutput, self.worker.load_output), (self._setOutput, self.worker.set_output), (self._pollMaster, self.worker.poll_master),
                           (self._setMaster, self.worker.set_master),
                           (self._selectOutput, self.worker.select_output), (self._tuner, self.worker.tuner),
-                          (self._loadTunings, self.worker.load_tunings), (self._measurePresets, self.worker.measure_presets),
+                          (self._loadTunings, self.worker.load_tunings), (self._measurePresets, self.worker.measure_presets), (self._tryKnobs, self.worker.try_knobs),
                           (self._writeLevels, self.worker.write_levels), (self._setSettings, self.worker.set_settings)):
             sig.connect(slot)
         w = self.worker
@@ -320,13 +321,13 @@ class EditorPage(QWidget):
         self.riff_btn = QPushButton(tr("Riff"))
         self.riff_btn.setCheckable(True)
         self.riff_btn.setProperty("chip", True)
-        self.riff_btn.setFixedHeight(36)
+        self.riff_btn.setFixedHeight(37)
         self.riff_btn.hide()
         head.addWidget(self.riff_btn)
         self.spectrum_btn = QPushButton(tr("Spectrum"))
         self.spectrum_btn.setCheckable(True)
         self.spectrum_btn.setProperty("chip", True)
-        self.spectrum_btn.setFixedHeight(36)
+        self.spectrum_btn.setFixedHeight(37)
         self.spectrum_btn.setToolTip(tr("Shows live how loud the sound is from bass to treble, behind all effects. The pedal sends its sound to the computer "
                                         "for it, which leaves less power for effects"))
         self.spectrum_btn.hide()
@@ -407,9 +408,12 @@ class EditorPage(QWidget):
         body.setSpacing(14)
         presets = Card(tr("Presets"))
         presets.setFixedWidth(168)
-        presets.layout().setContentsMargins(10, 14, 6, 10)
+        presets.layout().setContentsMargins(10, 12, 6, 10)
         self.preset_list = QListWidget()
         self.preset_list.setAccessibleName(tr("Presets"))
+        digits = QFont(self.preset_list.font())
+        digits.setFeature(QFont.Tag("tnum"), 1)              # all as wide as each other: the names stand in one line
+        self.preset_list.setFont(digits)
         self.preset_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.preset_list.setSelectionMode(QAbstractItemView.ExtendedSelection)      # Ctrl and Shift: several, for the menu
         self.preset_list.currentItemChanged.connect(self._preset_chosen)
@@ -427,7 +431,7 @@ class EditorPage(QWidget):
         find.addWidget(self.preset_search, 1)
         self.only_btn = QPushButton(STAR)
         self.only_btn.setProperty("chip", True)
-        self.only_btn.setFixedWidth(38)
+        self.only_btn.setFixedSize(38, 32)
         self.only_btn.setAccessibleName(tr("Show favorites or a tag"))
         self.only_btn.clicked.connect(self._filter_menu)
         find.addWidget(self.only_btn)
@@ -1323,8 +1327,10 @@ class EditorPage(QWidget):
         self.history.start(None)                             # every preset is loaded as it is saved
         dialog = self._levels = LevelDialog([(i, self._preset_name(i)) for i in slots], self.riff.studio, self.riff.sound, self)
         dialog.measure.connect(self._measurePresets)
+        dialog.try_knobs.connect(self._tryKnobs)
         dialog.write.connect(self._write_levels)
         for signal, slot in ((self.worker.presetMeasured, dialog.preset_measured), (self.worker.measuringEnded, dialog.measuring_ended),
+                             (self.worker.knobsTried, dialog.knobs_tried), (self.worker.tryingEnded, dialog.trying_ended),
                              (self.worker.presetWritten, dialog.preset_written), (self.worker.writingEnded, dialog.writing_ended)):
             signal.connect(slot)
         self.state_timer.stop()                              # the pedal goes from preset to preset meanwhile

@@ -63,6 +63,8 @@ a pedal that sends its sound has less power for effects. It looks for the pedal 
 
 **Equal loudness** (`app/level_dialog.py`, `editor/loudness.py`): the preset's level first, 100 at most; what is missing comes from volume knobs of its effects, from the end of the
 chain, and only from those with nothing behind them that hears the difference. `data/volume_knobs.json` knows which: measured with `.agent-kit/tools/render/levels.py`.
+Is that not enough, `EditorWorker.try_knobs` turns up the other volume knobs without saving, listens (`loudness.explore`) and keeps what is louder and has the same character
+(`riff.difference`, 1 dB at most): a clean amplifier takes 6 dB more from a compressor, a distorted one only distorts more, and that differs from preset to preset.
 
 **The computer instead of the guitar** (live-edit protocol 15, `SET_INPUT`). The firmware takes the left side of what the computer plays as the guitar,
 before the looper, the volume pedal and the dry recording, and does not mix it to the outputs then. It lasts ten seconds unless it is asked for again,
