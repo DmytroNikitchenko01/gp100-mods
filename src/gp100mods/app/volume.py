@@ -25,7 +25,7 @@ class VolumePanel(QWidget):
         self.studio, self.computer = studio, studio.computer
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
+        row.setSpacing(5)
         self.guitar = self._slider(tr("Volume of the guitar on this computer"), self.computer.volume, self.computer.set_volume)
         self.music = self._slider(tr("Volume of tabs, practice and examples. The metronome and the drums have a volume of their own, in their list."),
                                   studio.percent(), studio.set_volume)
@@ -54,10 +54,12 @@ class VolumePanel(QWidget):
         self.more.setAccessibleName(tr("Delay and buffers…") if self.computer.POSSIBLE else tr("Sound on this computer…"))
         self.more.clicked.connect(self._open)
         self.more.setCursor(Qt.PointingHandCursor)
-        self.more.setStyleSheet("padding: 4px 0; text-align: center;")
+        self.more.setStyleSheet("padding: 0; text-align: center;")
         self.more.setFixedWidth(width("000 ms") + 8)
         for w in (self.guitar_name, self.guitar, self.music_name, self.music, self.master_name, self.master, self.here, self.more):
             row.addWidget(w)
+            if w in (self.guitar, self.music, self.master):
+                row.addSpacing(7)                             # a name belongs to the slider behind it
         self.wordless = None
         self.set_narrow(False, False)
         for w in (self.here, self.guitar_name, self.guitar):
@@ -67,10 +69,10 @@ class VolumePanel(QWidget):
         studio.volumeChanged.connect(self._show)
         self._show()
 
-    def set_narrow(self, thin: bool, wordless: bool):
+    def set_narrow(self, thin: bool, wordless: bool, tight: bool = False):
         """In a narrow window: shorter sliders, then the switch as an icon only."""
         for s in (self.guitar, self.music, self.master):
-            s.setFixedWidth(52 if thin else 70)
+            s.setFixedWidth(46 if tight else 52 if thin else 70)
         if wordless != self.wordless:
             self.wordless = wordless
             sizes = []

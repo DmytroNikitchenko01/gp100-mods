@@ -69,7 +69,7 @@ class PlayButton(QPushButton):
         on = self.isChecked()
         p.setPen(QColor(C["text"] if self.hasFocus() else C["accent"]))
         p.setBrush(QColor(C["accent"] if on else C["accent_hover"] if self.underMouse() else C["soft"]))
-        p.drawRoundedRect(self.rect().adjusted(1, 1, -2, -2), 9, 9)
+        p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 9, 9)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(C["on_accent"] if on or self.underMouse() else C["accent"]))
         x, y = self.width() // 2, self.height() // 2
@@ -88,7 +88,7 @@ def _chip(text, tip, width=0, checkable=False):
     b.setAccessibleName(tip)
     if width:
         b.setFixedWidth(width)
-        b.setStyleSheet(f"padding: 5px 2px; border-radius: {min(12, width // 2 - 1)}px;")
+        b.setStyleSheet("padding: 0 2px;")
     return b
 
 
@@ -122,7 +122,7 @@ class BeatBar(QWidget):
         self.bpm = QSpinBox()
         self.bpm.setRange(SLOWEST, FASTEST)
         self.bpm.setSuffix(tr(" BPM"))
-        self.bpm.setFixedWidth(100)
+        self.bpm.setFixedWidth(96)
         self.bpm.lineEdit().setTextMargins(8, 0, 0, 0)
         self.bpm.setValue(read("bpm", 120, SLOWEST, FASTEST))
         self.bpm.setAccessibleName(tr("Tempo of the metronome and drums"))
@@ -139,12 +139,13 @@ class BeatBar(QWidget):
         self.after = _chip("›", tr("The next rhythm (Ctrl+PgDn)"), 24)
         self.before.clicked.connect(lambda: self.step(-1))
         self.after.clicked.connect(lambda: self.step(1))
-        self.volume = NoWheelSlider(Qt.Horizontal)
-        self.volume.setRange(0, 100)
-        self.volume.setAccessibleName(tr("Volume of the metronome and drums"))
-        self.volume.setToolTip(tr("Volume of the metronome and drums"))
-        self.volume.valueChanged.connect(self._volume_changed)
-        for w in (self.play, self.bpm, self.tap, self.before, self.name, self.after):
+        self.volume, self.loud = NoWheelSlider(Qt.Horizontal), NoWheelSlider(Qt.Horizontal)       # in the list, and always in sight in the bar
+        for s_ in (self.volume, self.loud):
+            s_.setRange(0, 100)
+            s_.setAccessibleName(tr("Volume of the metronome and drums"))
+            s_.setToolTip(tr("Volume of the metronome and drums"))
+            s_.valueChanged.connect(self._volume_changed)
+        for w in (self.play, self.bpm, self.tap, self.before, self.name, self.after, self.loud):
             row.addWidget(w)
         self.problem = OutputProblem()                        # the bar shows it above the line
         self.problem.changed.connect(lambda good: good and self._update())
@@ -160,8 +161,9 @@ class BeatBar(QWidget):
         if studio.computer is not None:
             studio.computer.changed.connect(self._update)     # the guitar is heard somewhere else now: so is the beat
 
-    def set_narrow(self, on: bool):
-        self.name.setFixedWidth(104 if on else 132)
+    def set_narrow(self, on: bool, tight: bool = False):
+        self.name.setFixedWidth(96 if tight else 104 if on else 132)
+        self.loud.setFixedWidth(46 if tight else 52 if on else 70)
         self._show()
 
     # ---- on and off
@@ -445,8 +447,9 @@ class BeatBar(QWidget):
         self.name.setText(self.name.fontMetrics().elidedText(text, Qt.ElideRight, self.name.width() - 14))
         self.name.setToolTip(text + "\n" + tr("Choose a click or a rhythm"))
         self._setting = True
-        if not self.volume.isSliderDown():
-            self.volume.setValue(self.volumes[self.source == CLICK])
+        for s in (self.volume, self.loud):
+            if not s.isSliderDown():
+                s.setValue(self.volumes[self.source == CLICK])
         self._setting = False
         if getattr(self, "panel", None) is not None:
             self.panel.show_choice()
