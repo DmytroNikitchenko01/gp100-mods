@@ -180,7 +180,9 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Undo and redo | every change of a preset, up to 200 steps: Ctrl+Z, Ctrl+Shift+Z; only what differs is sent, so the rest goes on sounding; Discard can be undone too | 0.15.0 |
 | What is new | a list by version, for the app and the pedal; opens once after an update | 0.15.0 |
 | Compare (A/B) | one button plays the preset as it is saved, then your changes again; nothing is lost. While the saved one plays, two buttons say what happens: keep the saved one, or back to your changes | 0.15.0, the buttons 0.17.0 |
-| Metronome and drums above the effects | one line that never moves the knobs: Space or Ctrl+M plays; clicks with accents, or the pedal's 90 rhythms; the preset's tempo or your own, tap; goes on through other presets and A/B; heard where the guitar is heard, on the computer too | 0.17.0 |
+| Metronome and drums on every page | one line in the bar below the page: Space or Ctrl+M plays; clicks with accents, or the pedal's 90 rhythms; the preset's tempo or your own, tap; goes on through other presets and A/B; heard where the guitar is heard, on the computer too | 0.17.0, on every page 0.18.0.1 |
+| Sound controls below every page | metronome, tuner, the last minutes, all volumes and the sound on the computer in one bar; it gets shorter in a narrow window and hides nothing | 0.18.0.1 |
+| Home page | what the app can do, the last preset, exercise and effect of your own, and the pedal's state; a pedal without OpenGP100 gets the button that installs it | 0.18.0.1 |
 | Tooltips | stand beside the control, let clicks through, go when the mouse moves on, and do not come back for what you used already | 0.17.0 |
 | Favorites and tags | mark presets and show only those; kept in the app, they follow a preset that was moved on the pedal | 0.15.0 |
 | Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |

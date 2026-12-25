@@ -1,8 +1,22 @@
-GP-100 Firmware Builder for **Windows** and **Linux** with OpenGP100 **0.18.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder **0.18.0.1** for **Windows** and **Linux** with OpenGP100 **0.18.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 One project in two repositories: [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods) and
 [DmytroNikitchenko01/gp100-mods](https://github.com/DmytroNikitchenko01/gp100-mods). This version has everything of both.
+
+## New in 0.18.0.1
+
+Only the app is new. **The firmware is still 0.18.0: a pedal that has it needs no update.**
+
+* **A Home page:** what the app can do, where you left off, and your pedal. The app starts there the first time, afterwards on the page used last.
+* **One bar below every page:** metronome and drums, tuner, *Remember my playing*, all volumes. The pedal stays connected on every page but Firmware.
+* **A shorter menu:** the pages for learning are together under Learn; the narrow menu (Ctrl+B) has a word below each icon. The Effect builder is in it again.
+* **Windows: about half the delay** on the computer's headphones (16 ms instead of 30 on the PC we measured), together with Discord and all other sound.
+  Other programs can record the pedal at the same time.
+* **Windows:** the app no longer freezes when the pedal stops answering over USB.
+* **CAGED scales** in five positions or three notes per string, on the neck and as exercises. By JonSnow1337.
+* **Practice marks more fairly:** small noises while a note rings are no extra notes.
+* A/B in the Editor is Ctrl+Shift+B now; Ctrl+B is the menu everywhere.
 
 ## New in 0.18.0
 

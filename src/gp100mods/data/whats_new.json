@@ -1,8 +1,20 @@
 [
  {
   "version": "0.18.0.1",
-  "date": "",
+  "date": "2026-12-25",
   "app": [
+   {
+    "en": "A Home page: what the app can do, where you left off, and your pedal. The app starts there the first time, afterwards on the page used last (App settings can make it always Home)",
+    "ru": "Главная страница: что умеет приложение, на чём вы остановились и состояние педали. Первый раз приложение открывается на ней, потом на последней странице (в настройках приложения можно открывать её всегда)"
+   },
+   {
+    "en": "The metronome and drums, the tuner, “Remember my playing” and the volumes are in one bar below every page, and the pedal stays connected on every page but Firmware",
+    "ru": "Метроном и барабаны, тюнер, «Запоминать игру» и громкости собраны в одной панели внизу каждой страницы, а педаль остаётся на связи везде, кроме страницы «Прошивка»"
+   },
+   {
+    "en": "The menu on the left is shorter: the pages for learning are together under Learn, and the narrow menu (Ctrl+B) has a word below each icon",
+    "ru": "Меню слева стало короче: учебные страницы собраны в разделе «Учёба», а в узком меню (Ctrl+B) под каждым значком есть подпись"
+   },
    {
     "en": "Windows: the guitar on the computer's headphones with about half the delay, together with Discord and all other sound (the fast way, on from the start)",
     "ru": "Windows: гитара в наушниках компьютера с задержкой примерно вдвое меньше прежней, вместе с Discord и всем остальным звуком (быстрый режим, включён сразу)"
