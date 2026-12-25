@@ -104,15 +104,6 @@ there.
   `editor/model.py`, the Editor's expression box, `presets.py` (converts one of three today).
 * **Proof:** an old preset reads as one link; host tests, `test_long_chain.py`, a converted `.prst` with three targets.
 
-### T60 The expression pedal leaves the volume alone, one click in the app ❓ S
-* **Why:** issue #40 of the author's repository: swells and a pedal that turns a knob are hard to play when the volume falls with the heel. Today it takes
-  Global > EXP Setting > VOL Range, Min and Max 99, in every preset.
-* **How:** the range is at 0x29E of the preset, two floats (`gp100_preset_set_control_range`). Valeton's commands 0x1009 and 0x100A set it, but
-  `gp100_sysex_live_handle` refuses the whole control domain for OpenGP100's presets (tried on the pedal, 2026-12-25: no answer). Let these two
-  addresses through, or add a command and a protocol version ❓. Then the app: a switch in the Editor's menu *Expression pedal*, `Patch.pedal_volume`,
-  undo, A/B and `.ogpreset`. With the heel already down the volume comes back only when the pedal moves next: evaluate the position again after the change.
-* **Proof:** `test_vendor_sysex_live.c` for a native preset, `fake_og.py` with the same rule, and on the pedal: set 99/99, read the preset back, recall it.
-
 ### T19 Notice which jack is plugged in 🎧 M
 * **Why:** Jacks and Phones would switch by themselves.
 * **How:** first find out whether a pin follows the jacks: `.agent-kit/tools/hwbench/pins.py` while someone plugs in and out. If yes, debounce it in the
@@ -228,7 +219,7 @@ there.
 * **Why:** players of both get everything, and nobody has to choose.
 * **How:** his `dev` into our `main`, and each topic as a PR to his `dev`, without the agent kit, plans and version numbers (AGENTS.md, *Between the
   fork and the author*; the human's decision, 2026-12-25). What a merge quietly takes back: recurring-mistakes §5.4, §5.8.
-* **Left:** offer him the new menu, the bar below every page and the Home page (0.18.0.1) as a PR to his `dev`; it is what was agreed on in PR #38.
+* **Left:** offer him the new menu, the bar below every page and the Home page (0.19.0) as a PR to his `dev`; it is what was agreed on in PR #38.
 * **Proof:** host tests, pytest, a firmware build, emubench against our last tag, and a round on the pedal.
 
 ### T38 Old branches and one sentence ❓ S

@@ -13,6 +13,7 @@ def make_record(name, blocks, cat=None):
                                       model.catalog().by_id(family, algorithm_id))
                           for i, (family, algorithm_id, enabled, values) in enumerate(blocks)])
     struct.pack_into("<HH", r, 0x272, 120, 50)
+    struct.pack_into("<ff", r, model.PEDAL_VOLUME_AT, *model.PEDAL_MOVES_VOLUME)
     r[0x308:0x30A] = b"OG"
     return bytes(r)
 
@@ -419,6 +420,14 @@ class FakeOg:
                 return bytes([3])
             blocks.insert(raw[1], blocks.pop(raw[0]))
             return self._store(blocks)
+        if address == P.SET_PEDAL_VOLUME:
+            if self.protocol < P.PEDAL_VOLUME_PROTOCOL or len(raw) != 8:
+                return bytes([1])
+            if not all(0 <= v <= 99 for v in struct.unpack("<ff", raw)):
+                return bytes([4])
+            self.record[model.PEDAL_VOLUME_AT:model.PEDAL_VOLUME_AT + 8] = raw
+            self.modified = True
+            return bytes([0])
         if address == P.SET_EXPRESSION:
             e = model.EXP_START
             if raw == b"\xff":

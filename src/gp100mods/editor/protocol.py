@@ -22,7 +22,7 @@ DIAGNOSTICS = BASE + 0x02
 SET_PARAM, SET_ENABLED, REPLACE_BLOCK = BASE + 0x20, BASE + 0x21, BASE + 0x30
 SET_FOOTSWITCH = BASE + 0x22
 INSERT_BLOCK, REMOVE_BLOCK, MOVE_BLOCK, NEW_PATCH = BASE + 0x31, BASE + 0x32, BASE + 0x33, BASE + 0x34
-SET_EXPRESSION, SET_FIELDS = BASE + 0x40, BASE + 0x41
+SET_EXPRESSION, SET_FIELDS, SET_PEDAL_VOLUME = BASE + 0x40, BASE + 0x41, BASE + 0x42
 SET_USB_AUDIO, SET_DSP_LIMIT = BASE + 0x50, BASE + 0x51
 READ_OUTPUT, SET_OUTPUT, SELECT_OUTPUT = BASE + 0x52, BASE + 0x53, BASE + 0x54
 SAVE, SAVE_AS, RECALL = BASE + 0x60, BASE + 0x61, BASE + 0x62
@@ -49,9 +49,10 @@ TUNER_PROTOCOL = 12                        # the first protocol that opens and r
 SETTINGS_PROTOCOL = 13                     # the first protocol that changes the settings of the Global menu
 MORE_PRESETS_PROTOCOL = 14                 # the first protocol with 198 presets instead of 99
 INPUT_PROTOCOL = 15                        # the first protocol that lets the computer play through the effects
+PEDAL_VOLUME_PROTOCOL = 16                 # the first protocol that changes what the expression pedal does to the volume
 INPUT_S = 10                               # after so many seconds the guitar is back, unless it is asked for again
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 15         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 16         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ user effect slots, up to 32 effects), 11 (+ output settings), 12 (+ tuner),
                               # 13 (+ the settings of the Global menu), 14 (198 presets) or 15 (+ the computer as input)
@@ -378,6 +379,12 @@ class Client:
 
     def clear_expression(self):
         self._call(SET_EXPRESSION, WRITE, [0xFF])
+
+    def set_pedal_volume(self, heel: float, toe: float):
+        """The volume of this preset with the expression pedal's heel down, and with its toe down (0-99); twice 99 = the pedal leaves it alone.
+        Older firmware cannot: nothing happens."""
+        if self.hello(cached=True)["protocol"] >= PEDAL_VOLUME_PROTOCOL:
+            self._call(SET_PEDAL_VOLUME, WRITE, struct.pack("<ff", heel, toe))
 
     def set_fields(self, name: str, level: int, tempo: int):
         """Name (at most 11 printable ASCII characters), level 0-100, tempo 40-250."""

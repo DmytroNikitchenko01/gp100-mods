@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication,
 
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, key
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
 from . import effect_icons
@@ -79,6 +79,7 @@ class EditorPage(QWidget):
     _addBlocks = Signal(int, object)
     _loadPatch = Signal(int, object)
     _applyPatch = Signal(int, object)
+    _setPedalVolume = Signal(int, object)
     _sync = Signal()
     _move = Signal(int, int, int)
     _newPatch = Signal(int)
@@ -191,6 +192,7 @@ class EditorPage(QWidget):
                           (self._copyPresets, self.worker.copy_presets), (self._readPresets, self.worker.read_presets),
                           (self._insert, self.worker.insert_block), (self._remove, self.worker.remove_blocks),
                           (self._addBlocks, self.worker.add_blocks), (self._loadPatch, self.worker.load_patch), (self._applyPatch, self.worker.apply_patch), (self._sync, self.worker.sync), (self._stop, self.worker.stop),
+                          (self._setPedalVolume, self.worker.set_pedal_volume),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
                           (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
@@ -543,7 +545,7 @@ class EditorPage(QWidget):
         self.fs_btn.clicked.connect(self._footswitch_button)
         top.addWidget(self.fs_btn, 0, Qt.AlignBottom)
         self.exp_btn = QPushButton(tr("Expression pedal ▾"))
-        self.exp_btn.setToolTip(tr("Let the expression pedal move one of this effect's knobs"))
+        self.exp_btn.setToolTip(tr("Let the expression pedal move one of this effect's knobs, or leave the volume alone"))
         self.exp_btn.clicked.connect(self._exp_menu)
         top.addWidget(self.exp_btn, 0, Qt.AlignBottom)
         self.panel.body.addLayout(top)
@@ -1146,7 +1148,7 @@ class EditorPage(QWidget):
                 tile.switch.setChecked(new.enabled)
                 tile.switch.blockSignals(False)
                 tile.update()
-        self.patch.name, self.patch.level, self.patch.tempo = now.name, now.level, now.tempo
+        self.patch.name, self.patch.level, self.patch.tempo, self.patch.pedal_volume = now.name, now.level, now.tempo, now.pedal_volume
         if now.expression and not self.pending_exp:
             self.patch.expression.heel, self.patch.expression.toe = now.expression.heel, now.expression.toe
         self._show_fields()
@@ -2588,7 +2590,25 @@ class EditorPage(QWidget):
         menu.addSeparator()
         menu.addAction(tr("Remove the expression link"), lambda: self._expression_toggled(block, block.effect.params[0], False)
                        ).setEnabled(exp is not None)
+        menu.addSeparator()
+        self._pedal_volume_action(menu)
         menu.exec(self.exp_btn.mapToGlobal(self.exp_btn.rect().bottomLeft()))
+
+    def _pedal_volume_action(self, menu):
+        """For swells and for a pedal that only turns a knob: without this the volume falls when the heel goes down."""
+        act = menu.addAction(tr("Pedal changes the volume of this preset"))
+        act.setCheckable(True)
+        act.setChecked(self.patch.pedal_moves_volume)
+        if self.protocol < PEDAL_VOLUME_PROTOCOL:
+            act.setEnabled(False)
+            menu.addAction(self.TOO_OLD).setEnabled(False)
+        act.triggered.connect(self._pedal_volume_toggled)
+
+    def _pedal_volume_toggled(self, on):
+        if not self._need_chain():
+            return
+        self._finish_edits()
+        self._setPedalVolume.emit(self.position, model.PEDAL_MOVES_VOLUME if on else model.PEDAL_LEAVES_VOLUME)
 
     def _expression_toggled(self, block, param, on):
         if not self._need_chain():

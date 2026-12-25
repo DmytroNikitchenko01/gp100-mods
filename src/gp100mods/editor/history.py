@@ -26,7 +26,7 @@ def key(patch) -> tuple:
         values = ([(p.slot, _number(b.value(p))) for p in b.effect.params if not (i == at and p.index == link.parameter)] if b.effect
                   else [_number(v) for v in b.values])
         blocks.append((b.family, b.algorithm_id, b.enabled, b.footswitch, tuple(values)))
-    return patch.name, patch.level, patch.tempo, tuple(blocks), at is not None and (at, link.parameter, _number(link.heel), _number(link.toe))
+    return patch.name, patch.level, patch.tempo, tuple(patch.pedal_volume), tuple(blocks), at is not None and (at, link.parameter, _number(link.heel), _number(link.toe))
 
 
 class History:
@@ -56,7 +56,7 @@ class History:
         if old is None or len(old.blocks) != len(patch.blocks):
             return
         states = self.undo + self.redo
-        for name in ("name", "level", "tempo"):
+        for name in ("name", "level", "tempo", "pedal_volume"):
             if getattr(old, name) != getattr(patch, name):
                 for s in states:
                     setattr(s, name, getattr(patch, name))

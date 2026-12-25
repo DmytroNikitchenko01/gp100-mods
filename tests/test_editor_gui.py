@@ -1232,3 +1232,39 @@ def test_198_presets(qapp):
     finally:
         p.shutdown()
         p.close()
+
+
+def test_the_expression_pedal_can_leave_the_volume_alone(page, qapp):
+    """Issue 40 of the author's repository: swells and a pedal that only turns a knob."""
+    from PySide6.QtWidgets import QMenu
+
+    def action():
+        menu = QMenu(page)
+        page._pedal_volume_action(menu)
+        return menu, menu.actions()[0]
+    assert not action()[1].isEnabled()                                      # firmware 0.18 cannot
+    page.fake.protocol = 16
+    page.hide()
+    page.show()
+    assert wait_for(lambda: page.protocol == 16 and page.patch is not None, qapp)
+    menu, act = action()
+    assert act.isChecked() and page.patch.pedal_volume == (0, 99)
+    act.trigger()
+    assert wait_for(lambda: page.patch.pedal_volume == (99, 99) and page.modified, qapp)
+    assert struct.unpack_from("<ff", page.fake.record, 0x29E) == (99, 99) and not action()[1].isChecked()
+    page._undo()
+    assert wait_for(lambda: page.patch.pedal_volume == (0, 99) and action()[1].isChecked(), qapp)
+    page._redo()
+    assert wait_for(lambda: page.patch.pedal_volume == (99, 99), qapp)
+
+
+def test_the_pedals_volume_is_in_a_preset_file():
+    from dataclasses import replace
+    from gp100mods.editor import preset_file
+    patch = model.parse_record(FakeOg().stored[0])
+    assert "pedal_volume" not in preset_file.dump(patch)                    # the usual one: the file stays as it was
+    for volume in ((99.0, 99.0), (30.0, 80.0)):
+        assert preset_file.load(preset_file.dump(replace(patch, pedal_volume=volume)))[0].pedal_volume == volume
+    for bad in ('[1]', '[0, "x"]', 'null'):
+        with pytest.raises(preset_file.PresetFileError):
+            preset_file.load(preset_file.dump(replace(patch, pedal_volume=(1.0, 2.0))).replace("[\n  1.0,\n  2.0\n ]", bad))
