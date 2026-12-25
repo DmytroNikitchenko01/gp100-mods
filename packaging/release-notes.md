@@ -6,6 +6,8 @@ Standalone GP-100 Firmware Builder for Windows and Linux. Unzip and run. You nee
   at once, "Remember my playing"
 * The firmware takes much less room in the pedal, so there is space for new effects
 
+**Fixed:** on Windows the app froze when the pedal stopped answering over USB (#39)
+
 **Your presets can sound a little different:** some dB louder or quieter, brighter or darker. Back them up first. Afterwards you can choose
 presets, right click, **Equal loudness**.
 
