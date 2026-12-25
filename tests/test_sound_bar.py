@@ -248,3 +248,11 @@ def test_lists_and_menus_have_the_same_letters_as_the_rest():
     themed_app()
     kinds = {(x.font().family(), x.font().hintingPreference()) for x in (QLabel(), QListWidget(), QMenu())}
     assert len(kinds) == 1
+
+
+def test_every_page_can_be_made(w):
+    """The app makes them all at its start: an error in one of them and it does not start at all."""
+    for page in range(main.FRETBOARD_PAGE, main.PAGE_COUNT):
+        w.show_page(page)
+        assert w.stack.currentIndex() == page
+    assert set(w.made) >= set(range(main.FRETBOARD_PAGE, main.PAGE_COUNT))

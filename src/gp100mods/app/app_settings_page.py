@@ -14,7 +14,7 @@ from .learn_widgets import InstrumentBox, Segments, button, heading, scrolled
 from .pedal_page import SliderRow
 from .studio import TO_PEDAL, TO_SYSTEM
 from .theme import C
-from .widgets import Card, app_settings, label
+from .widgets import Card, app_settings, label, option
 
 HOME_ALWAYS = "home/always"          # setting: start on Home, not on the page used last
 
