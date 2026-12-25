@@ -112,7 +112,7 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         row.setSpacing(12)
         texts = QVBoxLayout()
-        texts.setSpacing(1)
+        texts.setSpacing(3)
         texts.addWidget(label(tr("Add the official Valeton firmware to start (only once)"), role="strong"))
         self.banner_text = label("", role="small")
         texts.addWidget(self.banner_text)

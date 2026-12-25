@@ -101,7 +101,7 @@ class Library(QWidget):
         v.addWidget(self.level, 0, Qt.AlignLeft)
         self.inside = QWidget()
         self.list = QVBoxLayout(self.inside)
-        self.list.setContentsMargins(0, 0, 6, 0)
+        self.list.setContentsMargins(0, 0, 0, 0)
         self.list.setSpacing(8)
         v.addWidget(scrolled(self.inside), 1)
         self.refresh()
@@ -136,7 +136,7 @@ class Library(QWidget):
         self.list.addWidget(label(title.upper(), role="caps"))
         box = QWidget()
         grid = QGridLayout(box)
-        grid.setContentsMargins(0, 0, 0, 8)
+        grid.setContentsMargins(0, 0, 0, 18)
         grid.setSpacing(10)
         for i in range(3):
             grid.setColumnStretch(i, 1)
@@ -161,7 +161,7 @@ class ExercisePlayer(QWidget):
         self.studio, self.exercise, self.steps, self.quiz = studio, None, [], None
         inner = QWidget()
         v = QVBoxLayout(inner)
-        v.setContentsMargins(0, 0, 6, 0)
+        v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(14)
         top = QHBoxLayout()
         top.setSpacing(10)

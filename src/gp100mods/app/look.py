@@ -73,7 +73,7 @@ class ToggleRow(QWidget):
         row.setContentsMargins(0, 2, 0, 2)
         row.setSpacing(10)
         text = QVBoxLayout()
-        text.setSpacing(1)
+        text.setSpacing(3)
         text.addWidget(label(title, role="strong"))
         if short:
             text.addWidget(label(short, role="small"))

@@ -91,7 +91,7 @@ class BlockPalette(QScrollArea):
             color = theme.family_color(family)
             names = [n for n in block_names() if CATEGORY.get(n) == family]
             head = label(tr(group).upper(), role="caps", wrap=False)
-            head.setStyleSheet(f"color:{color}; font-size: 10px; margin-top: 4px;")
+            head.setStyleSheet(f"color:{color}; margin-top: 4px;")
             v.addWidget(head)
             grid = QGridLayout()
             grid.setSpacing(4)

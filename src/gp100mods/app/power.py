@@ -198,8 +198,8 @@ class LoadGraph(QWidget):
             p.drawText(QRectF(0, y(v) - 7, left - 6, 14), Qt.AlignRight | Qt.AlignVCenter, f"{v}%")
         p.setPen(QColor(C["muted"]))
         p.drawText(QRectF(left, y(100) - 14, 160, 12), Qt.AlignLeft, tr("pedal full"))
-        for secs, text in ((self.WINDOW - 1, tr("1 min")), (30, tr("30 s")), (0, tr("now"))):
-            p.drawText(QRectF(x(secs) - 30, bottom + 3, 60, 13), Qt.AlignCenter, text)
+        for at, side, text in ((left, Qt.AlignLeft, tr("1 min")), (x(30) - 30, Qt.AlignHCenter, tr("30 s")), (right - 60, Qt.AlignRight, tr("now"))):
+            p.drawText(QRectF(at, bottom + 3, 60, 13), side | Qt.AlignVCenter, text)
         if n:
             pts = [QPointF(x(n - 1 - i), y(v)) for i, (v, _u) in enumerate(self.samples)]
             if n > 1:

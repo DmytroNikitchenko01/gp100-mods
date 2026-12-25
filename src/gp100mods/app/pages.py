@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QSettings, QTimer, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QFileDialog, QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QPushButton,
-                               QScrollArea, QVBoxLayout, QWidget)
+                               QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from gp100mods import drums, features, frmw, presets as presets_mod, update_file
 from gp100mods.bundle import latest
@@ -19,7 +19,7 @@ from gp100mods.stock import about_text, boot_gif, master_volume, wah_in_mod
 from .widgets import (Card, NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSlider, PreviewScreen, ask_save_path, centred, form_row, label)
 from .look import FoldCard, ToggleRow, help_button
 from .screen_theme_card import ScreenThemeCard
-from .learn_widgets import Segments
+from .learn_widgets import Segments, bar_with_gap
 from .workers import Job
 
 MEDIA_FILTER = (tr("Animations, videos and images") + " (*.gif *.apng *.webp *.png *.jpg *.jpeg *.bmp "
@@ -41,9 +41,15 @@ OPENGP100_HELP = (tr("1. Click Generate and save the file.\n"
 
 
 # --------------------------------------------------------------------------------------------- preview column
+class _AsHighAsItsWidget(QScrollArea):
+    def sizeHint(self):
+        return self.widget().sizeHint()
+
+
 class PreviewPanel(Card):
     def __init__(self):
         super().__init__()
+        self.layout().setContentsMargins(11, 16, 11, 18)       # leaves room for a scroll bar beside it
         self.screen = PreviewScreen()
         self.body.addWidget(self.screen, 0, Qt.AlignHCenter)
         self.progress = QProgressBar()
@@ -452,7 +458,13 @@ class BasePage(QWidget):
         rv.setSpacing(14)
         self.panel = PreviewPanel()
         self.screen = self.panel.screen
-        rv.addWidget(self.panel)
+        view = _AsHighAsItsWidget()                           # a small window has no room for the whole picture and what is said about it
+        view.setWidgetResizable(True)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        view.setWidget(self.panel)
+        bar_with_gap(view)
+        view.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        rv.addWidget(view)
         self.generate = QPushButton(tr("Generate firmware"))
         self.generate.setProperty("primary", True)
         self.generate.clicked.connect(self.generate_file)

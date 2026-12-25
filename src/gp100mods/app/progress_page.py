@@ -144,7 +144,7 @@ class ResultsChart(Chart):
             font.setBold(True)
             p.setFont(font)
             p.setPen(QColor(C["text"]))
-            below = dots[-1].y() < 28
+            below = dots[-1].y() < 36
             p.drawText(QRectF(dots[-1].x() - 60, dots[-1].y() + (8 if below else -24), 66, 16), Qt.AlignRight, percent(self.points[-1][1]))
 
 
@@ -187,7 +187,7 @@ class Tile(QFrame):
         super().__init__()
         self.setObjectName("card")
         v = QVBoxLayout(self)
-        v.setContentsMargins(16, 12, 16, 12)
+        v.setContentsMargins(18, 12, 18, 12)
         v.setSpacing(2)
         v.addWidget(label(title, role="small", wrap=False))
         self.value = label("", role="number", wrap=False)
@@ -219,7 +219,8 @@ class SessionRow(QWidget):
             details.append(f"{entry['bpm']} BPM")
         if entry.get("worst"):
             details.append(tr("hardest: {bars}", bars=bars_text(*entry["worst"])))
-        text.addWidget(label("  ·  ".join(details), role="small"))
+        if details:
+            text.addWidget(label("  ·  ".join(details), role="small"))
         row.addLayout(text, 1)
         row.addWidget(label(percent(entry.get("overall")), role="strong", wrap=False))
         row.addWidget(button(tr("Again"), lambda: self.repeat.emit(entry)))
@@ -235,7 +236,7 @@ class ProgressPage(QWidget):
         self.studio = studio
         inner = QWidget()
         v = QVBoxLayout(inner)
-        v.setContentsMargins(0, 0, 6, 0)
+        v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(14)
         v.addLayout(heading(tr("My progress")))
         self.empty = Card()
@@ -258,6 +259,7 @@ class ProgressPage(QWidget):
         pair.setSpacing(14)
         card = Card(tr("Minutes per day"))
         self.days = DaysChart(tr("Minutes per day"))
+        self.days.setFixedHeight(174)                         # with the list above the results beside it both end at the same line
         card.body.addWidget(self.days)
         pair.addWidget(card, 1)
         card = Card(tr("Results"))
@@ -300,7 +302,7 @@ class ProgressPage(QWidget):
         self.week.set(duration(sum(h.get("seconds", 0) for h in week)), tr("last week {time}", time=duration(sum(h.get("seconds", 0) for h in before))))
         self.row_.set(str(streak(history, today)), "" if any(day_of(h) == today for h in history) else tr("nothing yet today"))
         mean = lambda hs: (lambda r: sum(r) / len(r) if r else None)([h["overall"] for h in hs if h.get("overall") is not None])     # noqa: E731
-        self.result.set(percent(mean(week)), tr("last week {result}", result=percent(mean(before))))
+        self.result.set(percent(mean(week)), tr("last week {result}", result=percent(mean(before))) if mean(before) is not None else "")
         minutes = Counter()
         for h in history:
             minutes[day_of(h)] += h.get("seconds", 0) / 60

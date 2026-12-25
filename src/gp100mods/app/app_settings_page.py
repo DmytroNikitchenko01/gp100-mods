@@ -14,7 +14,7 @@ from .learn_widgets import InstrumentBox, Segments, button, heading, scrolled
 from .pedal_page import SliderRow
 from .studio import TO_PEDAL, TO_SYSTEM
 from .theme import C
-from .widgets import Card, app_settings, label
+from .widgets import Card, app_settings, label, option
 
 HOME_ALWAYS = "home/always"          # setting: start on Home, not on the page used last
 
@@ -82,7 +82,7 @@ class AppSettingsPage(QWidget):
         self.studio, s = studio, app_settings()
         inner = QWidget()
         v = QVBoxLayout(inner)
-        v.setContentsMargins(0, 0, 6, 0)
+        v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(14)
         v.addLayout(heading(tr("App settings")))
         card = Card(tr("Theme"))
@@ -125,17 +125,15 @@ class AppSettingsPage(QWidget):
         self.home = QCheckBox(tr("Start on Home every time"))
         self.home.setChecked(s.value(HOME_ALWAYS, False, type=bool))
         self.home.toggled.connect(lambda on: app_settings().setValue(HOME_ALWAYS, on))
-        card.body.addWidget(self.home)
-        card.body.addWidget(label(tr("Otherwise it opens on the page you used last."), role="small"))
+        card.body.addLayout(option(self.home, tr("Otherwise it opens on the page you used last.")))
         v.addWidget(card)
 
         card = Card(tr("Effect builder"))
         self.builder = QCheckBox(tr("Show it in the menu on the left"))
         self.builder.setChecked(s.value("menu/effect_builder", True, type=bool))
         self.builder.toggled.connect(lambda on: self.studio.window.show_builder_in_menu(on))
-        card.body.addWidget(self.builder)
-        card.body.addWidget(label(tr("Effects of your own, wired from blocks. It also opens from “Make your own effect…” in the window that adds "
-                                     "an effect."), role="small"))
+        card.body.addLayout(option(self.builder, tr("Effects of your own, wired from blocks. It also opens from “Make your own effect…” in the window "
+                                                    "that adds an effect.")))
         v.addWidget(card)
 
         card = Card(tr("Practice"))

@@ -260,7 +260,7 @@ class SongLibrary(QWidget):
         v.addWidget(self.need)
         self.inside = QWidget()
         self.list = QVBoxLayout(self.inside)
-        self.list.setContentsMargins(0, 0, 6, 0)
+        self.list.setContentsMargins(0, 0, 0, 0)
         self.list.setSpacing(8)
         v.addWidget(scrolled(self.inside), 1)
         self.refresh()

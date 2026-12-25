@@ -20,7 +20,9 @@ from .widgets import Card, NoWheelComboBox, label
 def heading(title: str, *right) -> QHBoxLayout:
     row = QHBoxLayout()
     row.setSpacing(10)
-    row.addWidget(label(title, role="h1", wrap=False))
+    name = label(title, role="h1", wrap=False)
+    name.setMinimumHeight(32)                                 # as high as a list to choose from beside it: the page below starts at the same place
+    row.addWidget(name)
     row.addStretch(1)
     for w in right:
         row.addWidget(w)
@@ -33,7 +35,13 @@ def scrolled(widget: QWidget) -> QScrollArea:
     area.setFrameShape(QFrame.NoFrame)
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     area.setWidget(widget)
+    bar_with_gap(area)
     return area
+
+
+def bar_with_gap(area):
+    """The gap beside the cards belongs to the scroll bar: without a bar they reach the edge of the page."""
+    area.verticalScrollBar().setStyleSheet("QScrollBar:vertical { width: 14px; margin: 0 0 0 6px; }")
 
 
 def button(text: str, call=None, primary=False, link=False, tip="") -> QPushButton:
@@ -305,7 +313,7 @@ class Needle(QWidget):
         sounds = h is not None and h.midi
         p.setPen(QColor(C["text"] if sounds else C["off"]))
         p.drawText(QRectF(0, 0, 92, 64), Qt.AlignVCenter | Qt.AlignLeft, note_name(h.note) if sounds else "–")
-        a, b, y = 100.0, w - 12.0, 26.0
+        a, b, y = 100.0, w - 12.0, 32.0
         middle = (a + b) / 2
         p.setPen(QPen(QColor(C["track"]), 4, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(QPointF(a, y), QPointF(b, y))
@@ -321,7 +329,7 @@ class Needle(QWidget):
         font.setBold(False)
         p.setFont(font)
         p.setPen(QColor(C["muted"]))
-        p.drawText(QRectF(a, 40, b - a, 20), Qt.AlignCenter, tr("{cents} cents  ·  {sure}% sure", cents=f"{h.cents:+.0f}", sure=round(100 * h.clarity)))
+        p.drawText(QRectF(a, 44, b - a, 20), Qt.AlignCenter, tr("{cents} cents  ·  {sure}% sure", cents=f"{h.cents:+.0f}", sure=round(100 * h.clarity)))
 
 
 def verdict_color(v) -> str:
