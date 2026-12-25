@@ -228,3 +228,23 @@ def test_home_offers_the_firmware_to_a_pedal_without_it(w, tmp_path):
     (tmp_path / "made.bin").write_bytes(b"x")
     w.settings.setValue("last_package", str(tmp_path / "made.bin"))
     assert w.install_page() == UPDATE_PAGE
+
+
+def test_the_volume_of_the_metronome_is_in_the_bar(w):
+    beat = w.editor_page.beat
+    assert beat.loud.isVisibleTo(w.sound_bar) and beat.loud.value() == beat.volume.value() == beat.volumes[True]
+    beat.loud.setValue(33)
+    assert beat.volumes[True] == 33 and beat.volume.value() == 33
+    beat.source = 20                                                  # drums have a volume of their own
+    beat._show()
+    assert beat.loud.value() == beat.volume.value() == beat.volumes[False] != 33
+    beat.volume.setValue(12)
+    assert beat.loud.value() == 12 and beat.volumes[True] == 33
+
+
+def test_lists_and_menus_have_the_same_letters_as_the_rest():
+    """Windows has a font of its own for them, which it fits to whole pixels: tall and narrow beside the others."""
+    from PySide6.QtWidgets import QLabel, QListWidget, QMenu
+    themed_app()
+    kinds = {(x.font().family(), x.font().hintingPreference()) for x in (QLabel(), QListWidget(), QMenu())}
+    assert len(kinds) == 1

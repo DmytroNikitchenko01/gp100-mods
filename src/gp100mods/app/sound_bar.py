@@ -9,7 +9,7 @@ from .volume import VolumePanel
 from .widgets import label
 
 SAID_MS = 9000
-LEVELS = 4                                                    # how far its parts move together in a narrow window
+LEVELS = 5                                                    # how far its parts move together in a narrow window
 
 
 class SoundBar(QWidget):
@@ -60,8 +60,8 @@ class SoundBar(QWidget):
         for level in range(LEVELS):
             if level != self.level:
                 self.level = level
-                self.beat.set_narrow(level > 0)
-                self.volumes.set_narrow(level > 0, level > 2)
+                self.beat.set_narrow(level > 0, level > 3)
+                self.volumes.set_narrow(level > 0, level > 2, level > 3)
                 self.remember.set_short(level > 1)
                 for w in (self.beat, self.beat.parentWidget(), self.volumes):      # else the row still counts with their sizes from before
                     w.layout().activate()
