@@ -17,7 +17,8 @@ extern "C" {
 
 /* The highest numbers the controller has, for the audio only. Chip erratum ERR050101: while an isochronous IN endpoint is open,
  * a request to the same endpoint number of another device on the bus can silently disarm any of our OUT endpoints, for good.
- * With feedback on 0x81, the number most hubs, mice and keyboards use, MIDI was gone within a second of the first playback. */
+ * With feedback on 0x81, the number most hubs, mice and keyboards use, MIDI was gone within a second of the first playback.
+ * Some device may use these numbers too, so quiet OUT endpoints are armed again: GP100_USB_KeepArmed(). */
 #define GP100_USB_AUDIO_CAPTURE_ENDPOINT UINT8_C(0x86)
 /* A feedback endpoint has the number of its data endpoint (USB 2.0, 9.6.6). */
 #define GP100_USB_AUDIO_PLAYBACK_ENDPOINT UINT8_C(0x07)
