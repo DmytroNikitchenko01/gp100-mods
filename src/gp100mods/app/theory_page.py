@@ -6,10 +6,10 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QListWidget, QListWidget
 
 from gp100mods.i18n import tr
 from gp100mods.music import exercises, synth
-from gp100mods.music.fretboard import grips
+from gp100mods.music.fretboard import CAGED_SCALES, Shape, grips
 from gp100mods.music.theory import INTERVAL_NAMES, pitch_class
 
-from .fretboard_page import CHORD, INTERVAL, LIBRARY, SCALE, swatches
+from .fretboard_page import CAGED, CHORD, INTERVAL, LIBRARY, SCALE, show_system, swatches, system_box
 from .learn_widgets import Grip, InstrumentBox, RootBox, Segments, button, heading, scrolled
 from .neck import NOTES, Neck, scale_marks
 from .theme import changed
@@ -74,6 +74,12 @@ class TheoryPage(QWidget):
         row.addWidget(self.practise)
         row.addStretch(1)
         card.body.addLayout(row)
+        self.system = system_box()
+        self.system.changed.connect(lambda _: self._show())
+        card.body.addWidget(self.system, 0, Qt.AlignLeft)
+        self.positions = Segments([])
+        self.positions.changed.connect(lambda _: self._show())
+        card.body.addWidget(self.positions, 0, Qt.AlignLeft)
         self.neck = Neck(studio.instrument)
         card.body.addWidget(self.neck)
         rv.addWidget(card)
@@ -117,6 +123,11 @@ class TheoryPage(QWidget):
     def notes(self):
         return LIBRARY[self.kind.value()][self.list.currentItem().data(Qt.UserRole)]
 
+    def showEvent(self, e):
+        show_system(self.system)
+        self._show()
+        super().showEvent(e)
+
     def _instrument_changed(self):
         self.neck.set_instrument(self.studio.instrument)
         self._show()
@@ -135,11 +146,32 @@ class TheoryPage(QWidget):
         chords = triads_in(notes, root) if kind == SCALE else []
         self.chords.setText(tr("Its chords: {chords}", chords="  ".join(chords)) if chords else "")
         self.chords.setVisible(bool(chords))
-        self.exercise = next((e for e in exercises.EXERCISES if kind == SCALE and e.scale == notes.id), None)
-        self.practise.setVisible(self.exercise is not None)
         self.shape = None
+        self._choose_exercise(kind, notes, root)
         self._show_grips(grips(self.studio.instrument, root, notes) if kind == CHORD else [], root)
         self._draw()
+
+    def _choose_exercise(self, kind, notes, root):
+        """What "Practise it" opens. A scale that is learned in positions offers them, and the neck shows the chosen one."""
+        scale = {"ionian": "major", "aeolian": "minor"}.get(notes.id, notes.id)          # the same scales under their mode names
+        of_scale = [e for e in exercises.EXERCISES if kind == SCALE and e.scale == scale]
+        built = [(e, e.build(self.studio.instrument, root)) for e in of_scale if e.position]
+        positions = {e.position: (e, steps) for e, steps in built if steps}
+        shaped = {p: v for p, v in positions.items() if p.isalpha()}                       # CAGED letters
+        numbered = dict(sorted((p, v) for p, v in positions.items() if not p.isalpha()))   # boxes, or three notes per string
+        self.system.setVisible(bool(shaped and numbered))
+        positions = shaped if shaped and (self.system.value() == CAGED or not numbered) else numbered
+        chosen = self.positions.value()
+        self.positions.set_choices([(p, tr("{letter} shape", letter=p) if p.isalpha() else
+                                     tr("Position {name}", name=p) if scale in CAGED_SCALES else tr("Box {number}", number=p)) for p in positions]
+                                   if len(positions) > 1 else [], chosen)
+        self.positions.setVisible(len(positions) > 1)
+        self.exercise = next(iter(of_scale), None)
+        if positions:
+            self.exercise, steps = positions.get(self.positions.value()) or next(iter(positions.values()))
+            if len(positions) > 1:
+                self.shape = Shape(self.exercise.position, tuple(dict.fromkeys(p for s in steps for p in s.places)))
+        self.practise.setVisible(self.exercise is not None)
 
     def _show_grips(self, shapes, root):
         for w in self.cards:

@@ -156,7 +156,7 @@ The headphones and the jacks share one converter, so only one set of output sett
 | Round trip, dry guitar for an amp program | the same | 3.6 to 4.0 ms; 2.4 ms with 32-frame periods | 0.8.0 |
 | Knob turned while the computer plays | the sound broke up (33 late blocks in 6 s) | none | 0.9.0 |
 | The pedal on the computer's headphones | | one switch in the app (Linux) | 0.10.0 |
-| The same on Windows, with Discord and all other sound | | about 16 ms in the computer instead of 30 (2026-12-25; 14 without sharing the pedal's recording): **Fast** in the app | 0.19.0 |
+| The same on Windows, with Discord and all other sound | | about 16 ms in the computer instead of 30 (2026-12-25; 14 without sharing the pedal's recording): **Fast** in the app | 0.18.0.1 |
 
 Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows and macOS were not measured.
 [Playing through a computer](usb-audio.md) has the settings and the whole way.

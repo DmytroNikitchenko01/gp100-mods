@@ -395,6 +395,14 @@ def _curve(x, target, rate) -> np.ndarray:
     return np.array(out)
 
 
+def _around(x, at, end, rate) -> tuple[float, float]:
+    """The level just before an attack, and after it when the noise of the pick is over."""
+    def level(a, b):
+        part = x[max(0, int(a * rate)):max(0, int(b * rate))]
+        return float(np.sqrt(np.mean(part * part))) if len(part) else 0.0
+    return level(at - .06, at - .01), level(min(at + .04, end - .03), min(at + .1, end))
+
+
 def evaluate(x: np.ndarray, targets, *, rate: int = RATE, delay: float | None = None, tolerance: float = .06) -> Report:
     """`x`: the recording, starting at time 0 of the piece. `delay`: how late the sound arrives if that was measured before; only a small
     rest is then looked for. `tolerance`: seconds that count as in time."""
@@ -416,6 +424,15 @@ def evaluate(x: np.ndarray, targets, *, rate: int = RATE, delay: float | None = 
         a, b = int((at + late) * rate), int((end + late) * rate)
         piece = x[max(0, a):max(0, b)]
         v = _judge(piece, target, i in pairs, rate)
+        after = pairs[i] + 1 if i in pairs else len(shifted)
+        if v.result != HIT and v.confidence < .7 and len(target.pitches) == 1 and after < len(shifted) and after not in used \
+                and shifted[after][0] - at < .12:                 # a string that is stopped just before the stroke: the note is the next one
+            start = shifted[after][0]
+            stop = min([t for t, _ in shifted if t > start + .05][:1] + [start + max(target.length, .12) + .1])
+            second = x[max(0, int((start + late) * rate)):max(0, int((stop + late) * rate))]
+            if (w := _judge(second, target, True, rate)).result == HIT:
+                used = used - {pairs[i]} | {after}
+                pairs[i], v, at, a, piece = after, w, start, int((start + late) * rate), second
         if level_held and v.result == WRONG:
             v = Verdict(target, UNSURE, distorted=True)           # distortion adds notes of its own
         if i in pairs:
@@ -450,11 +467,13 @@ def evaluate(x: np.ndarray, targets, *, rate: int = RATE, delay: float | None = 
         verdicts.append(v)
     first, last = (targets[0].time - .2, targets[-1].time + targets[-1].length + .2) if targets else (0, 0)
     extras = []
+    usual_strength = float(np.median([shifted[k][1] for k in used])) if used else 0.0
+    usual_level = float(np.median([_around(x, shifted[k][0] + late, shifted[k][0] + late + .3, rate)[1] for k in used])) if used else 0.0
     for j, (t, strength) in enumerate(shifted):
         if j in used or not first <= t <= last:
             continue
         near = min((abs(t - shifted[k][0]) for k in used), default=9)
-        if near < .09 or strength < .18:
+        if near < .09 or strength < max(.18, .35 * usual_strength):
             continue                                              # the second stroke of a strum, a finger that lifts
         end = min([u for u, _ in shifted if u > t + .05][:1] + [t + .3])
         piece = x[int((t + late + .012) * rate):int((end + late) * rate)]
@@ -467,8 +486,15 @@ def evaluate(x: np.ndarray, targets, *, rate: int = RATE, delay: float | None = 
         strengths = explain(piece[:int(.25 * rate)], sounding)
         new = [n for n in strengths if n not in sounding and not _overtone(n, sounding)]
         midi = max(new, key=strengths.get, default=None)
-        if midi is None or strengths[midi] < .45:
-            if strength < .5 or not sounding or any(tg.bend or len(tg.pitches) > 1 for tg in around):
+        # Fingers and the pick make small noises while the right note rings on: only a sound as loud as a stroke is one.
+        before, after = _around(x, t + late, end + late, rate)
+        rise = np.sqrt(max(after ** 2 - before ** 2, 0.0))
+        if midi is not None and strengths[midi] >= .45:
+            hz, clear = pitch(piece[-int(.12 * rate):], rate, 75.0 if midi > 40 else 30.0)
+            if after < .3 * usual_level or not (clear > .75 and abs(midi_of(hz) - midi) < .8) and rise < .2 * usual_level:
+                continue
+        else:
+            if strength < .5 or rise < .2 * usual_level or not sounding or any(tg.bend or len(tg.pitches) > 1 for tg in around):
                 continue                                          # the same note goes on: vibrato, a bend, or a chord that beats
             midi = max(sounding, key=lambda n: strengths.get(n, 0))                             # struck once more
         extras.append((t, midi))

@@ -463,7 +463,8 @@ def test_the_effect_builder_opens_from_the_window_that_adds_an_effect(qapp, monk
     w = MainWindow()
     try:
         w.show_page(EDITOR_PAGE)
-        assert w.nav_buttons[FX_PAGE].isHidden()                       # few players need it
+        assert not w.nav_buttons[FX_PAGE].isHidden()                   # in the menu unless one takes it out
+        w.show_builder_in_menu(False)
         d = AddEffectDialog(w.editor_page.cat)
         d.build_btn.click()
         assert d.build and d.choice is None

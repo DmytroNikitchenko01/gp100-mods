@@ -725,6 +725,16 @@ files, so the login needs `gh auth refresh -h github.com -s workflow` (the human
 
 **Evidence:** PRs #10 to #21 (2026-12-23).
 
+### 5.8 A merge with the author's `dev` deletes the agent kit
+
+**Looks like:** `Automatic merge went well`, no conflict, and `.agent-kit/`, `AGENTS.md`, `TODO.md`, `docs/memory.md` are gone, the version is 0.6.0 again.
+
+**Rule:** Merge with `--no-ff --no-commit` and look at `git diff --cached --stat --diff-filter=DR HEAD` before the commit. He takes our work without those
+files, so his deletion wins wherever we did not touch the file since; a plain `git merge` may even fast-forward. Bring them back with
+`git checkout origin/main -- <paths>` (the list: AGENTS.md, *Between the fork and the author*).
+
+**Evidence:** `ca92299`, `4cebb81` in his `dev` (2026-12-24): 52 of our files deleted, our `main` was their ancestor.
+
 ## How to add an entry
 
 Add an entry, in the same session as the change, when you made a mistake whose symptom pointed somewhere other than its

@@ -121,11 +121,11 @@ class AppSettingsPage(QWidget):
 
         card = Card(tr("Effect builder"))
         self.builder = QCheckBox(tr("Show it in the menu on the left"))
-        self.builder.setChecked(s.value("menu/effect_builder", False, type=bool))
+        self.builder.setChecked(s.value("menu/effect_builder", True, type=bool))
         self.builder.toggled.connect(lambda on: self.studio.window.show_builder_in_menu(on))
         card.body.addWidget(self.builder)
-        card.body.addWidget(label(tr("Effects of your own, wired from blocks: for those who like to tinker. Without the entry it opens from "
-                                     "“Make your own effect…” in the window that adds an effect."), role="small"))
+        card.body.addWidget(label(tr("Effects of your own, wired from blocks. It also opens from “Make your own effect…” in the window that adds "
+                                     "an effect."), role="small"))
         v.addWidget(card)
 
         card = Card(tr("Practice"))

@@ -1,4 +1,4 @@
-"""The pedal's USB side for ALL platforms (Windows, macOS, Linux): finding the pedal, MIDI input/output (python-rtmidi on Windows/macOS, the kernel's raw MIDI files on Linux), safe file writes.
+"""The pedal's USB side for ALL platforms (Windows, macOS, Linux): finding the pedal, MIDI input/output (winmidi on Windows, python-rtmidi on macOS, the kernel's raw MIDI files on Linux), safe file writes.
 
 The updater decides what it may send from the pedal's USB product ID and product name (for example, the message that makes
 Valeton's firmware enter recovery means "factory reset" to OpenGP100). So both are read from the operating system's USB
@@ -215,7 +215,10 @@ class _System:
     @property
     def rtmidi(self):
         if self._rtmidi is None:
-            import rtmidi
+            if sys.platform == "win32":
+                from . import winmidi as rtmidi          # python-rtmidi freezes the app when the pedal takes no data
+            else:
+                import rtmidi
             self._rtmidi = rtmidi
         return self._rtmidi
 

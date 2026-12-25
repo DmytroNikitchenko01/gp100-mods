@@ -125,7 +125,7 @@ class Library(QWidget):
             self._group(tr("Next for you"), suggest(self.studio.history, level or 3, 3), liked)
             self._group(tr("Bends and vibrato"), [e for e in EXERCISES if e.bends], liked)      # for every level: it was not found below
         for topic in TOPICS:
-            self._group(tr(topic), [e for e in EXERCISES if e.topic == topic and (level == FAVOURITES or not e.bends) and (level == ANY_LEVEL or e.level == level or level == FAVOURITES and e.id in liked)], liked)
+            self._group(tr(topic), [e for e in EXERCISES if e.topic == topic and (level == FAVOURITES or e.listed and not e.bends) and (level == ANY_LEVEL or e.level == level or level == FAVOURITES and e.id in liked)], liked)
         if level == FAVOURITES and not liked:
             self.list.addWidget(label(tr("Open an exercise and click the star to find it here."), muted=True))
         self.list.addStretch(1)

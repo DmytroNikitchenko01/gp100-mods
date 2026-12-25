@@ -93,7 +93,8 @@ class LastMinutes(QObject):
         if heard is None or self.saving:
             return
         self.saving = True
-        name = " ".join(f"{time.strftime('%Y-%m-%d %H-%M-%S')} {re.sub(r'[^\w +#&-]', ' ', preset)}".split())
+        plain = re.sub(r"[^\w +#&-]", " ", preset)                         # not inside the f-string: Python 3.10 refuses a backslash there
+        name = " ".join(f"{time.strftime('%Y-%m-%d %H-%M-%S')} {plain}".split())
         job = Job(0, lambda _progress: takes.save(self.folder, name, heard, dry), self)
         job.signals.done.connect(self._saved)
         job.signals.failed.connect(self._not_saved)

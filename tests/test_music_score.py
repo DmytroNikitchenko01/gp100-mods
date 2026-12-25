@@ -84,6 +84,46 @@ def test_every_mistake_is_found_where_it_was_made():
     assert dict(r.mistakes()) == {"a fret beside": 1, "missed": 1, "late": 1, "early": 1, "extra": 1}
 
 
+@pytest.mark.parametrize("kind", ["pick", "finger", "open string"])
+@pytest.mark.parametrize("bpm, per_beat", [(60, 1), (80, 2)])
+def test_small_noises_while_a_note_rings_are_no_extra_notes(kind, bpm, per_beat):
+    targets = scale_targets(bpm, per_beat)
+    x, rng, q = play(as_played(targets, .012), targets[-1].time + 1.5), np.random.default_rng(3), np.arange(2600) / S.RATE
+    for t in targets[:-1]:
+        at = int((t.time + t.length * .6) * S.RATE)
+        if kind == "pick":
+            noise = .1 * rng.normal(0, .6, len(q)) * np.exp(-q * 30)
+        elif kind == "finger":
+            noise = .1 * (np.sin(2 * np.pi * 55 * q) * np.exp(-q * 25) + .3 * rng.normal(0, 1, len(q)) * np.exp(-q * 90))
+        else:                                                 # the string that a finger leaves
+            noise = .05 * pluck([40, 45, 50, 55, 59, 64][t.places[0][0]], .3)[::2][:len(q)]
+        x[at:at + len(noise)] += noise
+    r = S.evaluate(x, targets)
+    assert r.count(S.HIT) == len(targets) and r.extras == []
+
+
+def test_a_string_stopped_just_before_the_next_note_is_not_taken_for_it():
+    targets = scale_targets(70)
+    x = play([[t.time + .05, t.pitches, t.length - .09] for t in targets], targets[-1].time + 1.5)
+    rng, q = np.random.default_rng(3), np.arange(1500) / S.RATE
+    for t in targets[1:]:                                     # 70 ms before the stroke, and nearer to the beat than it
+        at = int((t.time - .02) * S.RATE)
+        x[at - 200:at + 1430] *= .05
+        x[at:at + len(q)] += .25 * np.exp(-q * 40) * (np.sin(2 * np.pi * 48 * q) + .5 * rng.normal(0, 1, len(q)))
+    r = S.evaluate(x, targets, delay=0)
+    assert [v.result for v in r.verdicts] == [S.HIT] * len(targets) and r.extras == []
+
+
+@pytest.mark.parametrize("step", [0, 1, 3, 7, -5])
+@pytest.mark.parametrize("gain", [1, .6])
+def test_real_extra_notes_are_found_also_softer_ones(step, gain):
+    targets = scale_targets(60, 1)
+    seconds = targets[-1].time + 1.5
+    more = [(t.time + t.length * .55, (t.pitches[0] + step,), t.length * .45) for t in targets[1:-1:3]]
+    x = play(as_played(targets, .012), seconds) + gain * play(more, seconds, noise=0)
+    assert [m for _, m in S.evaluate(x, targets).extras] == [p[0] for _, p, _ in more]
+
+
 def test_a_shared_delay_is_not_the_players_mistake():
     targets = scale_targets(100)
     late = [[t + .13, p, n] for t, p, n in as_played(targets, .01)]
