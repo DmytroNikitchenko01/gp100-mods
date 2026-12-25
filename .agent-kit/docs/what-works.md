@@ -187,6 +187,15 @@ Pitch effects, wahs and the ring modulator show "ALIAS": they make new tones on 
 
 **Evidence:** 2026-12-24: after five agents had been through the effects it still found the Supro's rumble, aliasing at high Gain in 14 clean amps, a dead fifth of the Grind.
 
+### 1.20 Try a change of sound on real chains before you make a rule of it
+
+**Use when:** a rule says "this knob never helps" or "always changes the sound", for a whole kind of effects.
+
+**Do:** run the chain through `libgp100_core.a` (levels.c shows how to set up an effect; call them one after the other), once as it is and once changed,
+and compare `riff.loudness` and `riff.difference`. All 46 amplifiers with a compressor and a drive before them take 10 s.
+
+**Evidence:** 2026-12-25: the rule "nothing before an amplifier" was right for 25 amplifiers (< 0.5 dB) and gave away 2 to 19 dB on 15 others.
+
 ### 1.19 Ask every effect which knob changes only the volume, and whether it hears loud and soft alike
 
 **Use when:** something shall change a preset's loudness but not its sound, or you add or change a volume knob or a clipping stage.

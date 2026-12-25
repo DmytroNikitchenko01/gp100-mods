@@ -19,6 +19,7 @@ sys.path.insert(0, str(REPO / "src"))
 SOURCES, TARGET = REPO / "firmware/opengp100/sources", REPO / "src/gp100mods/data/volume_knobs.json"
 NAMES = ("VOL", "Volume", "Output", "Master")       # a "Gain" is not looked for here, even where it only makes louder
 PURE, SPREAD, LINEAR = -50, .1, -40                 # dB: rest beside the louder sound; how much other knobs change the factor; loud against soft
+BOOSTER = -20                                       # dB: rest of a "Gain" that does more for the volume than for the sound
 PARTS = 8
 GATE, CABINET, NAM = 3, 4, (0, 21)
 
@@ -49,6 +50,9 @@ def table(rows: list) -> dict:
         for k in r.get("knobs", ()):
             if e.params[k["knob"]].name in NAMES and "gain" in k and k["rest"] < PURE and k["spread"] < SPREAD:
                 entry.update(knob=k["knob"], gain=[round(g, 4) for g in k["gain"]])
+        # What else may give volume, as the pedal shall find out for each preset: named after it, or a booster's Gain
+        entry["try"] = [p.index for p in e.params if p.index != entry.get("knob") and (p.name in NAMES or p.name == "Gain" and any(
+            k["knob"] == p.index and k["rest"] < BOOSTER and k["end"] > 1.1 for k in r.get("knobs", ())))]
         out[f"{e.family}:{e.index}"] = entry
     # What the PC build cannot run, read in the code: the gates listen to the input of the chain (audio_binding.c, s_gateDetector); a cabinet is a
     # convolution times VOL / 100 (cabinet.c, one entry for all); a capture's Output is in dB behind everything else (nam.c).

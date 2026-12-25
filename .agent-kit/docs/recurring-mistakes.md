@@ -665,6 +665,14 @@ the pedal was missing with nobody recording, right after an install: why is not 
   (`reg export HKCU\Software\gp100-mods FILE`). There is no undo: Windows keeps no copy.
 * **Evidence:** 2026-12-25, a screenshot script with `app_settings().clear()`; since then `themed_app()` sets a folder of its own (`settings_of_their_own`).
 
+### 4.21 Text looks tall and narrow on Windows, at some sizes only
+
+* **Looks like:** a font without Cyrillic, or a wrong fallback. `QRawFont.supportsCharacter("Ж")` even says False: it wants a number (`0x416`).
+* **Rule:** it is hinting. `font.setHintingPreference(PreferNoHinting)`, and again for lists, menus, tables and tooltips (`app.setFont(font, "QMenu")`): Windows
+  has a font of its own for them and sets it anew with every stylesheet, so do it after `setStyleSheet`. Tests draw offscreen and do not see it: take
+  pictures with `QT_QPA_PLATFORM=windows` and `WA_DontShowOnScreen`.
+* **Evidence:** 2026-12-25, `theme._dress`, `test_lists_and_menus_have_the_same_letters_as_the_rest`.
+
 ### 4.20 A script that borrows from tests/conftest.py sees no pedal
 
 * **Looks like:** `No pedal found. Connect the powered GP-100 by USB.` from the script, while `python -m gp100mods edit status` answers.
