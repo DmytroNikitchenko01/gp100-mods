@@ -23,13 +23,16 @@ bundled OpenGP100 section 0 (bundle.py) + option switches
 
 PySide6 with one stylesheet (`app/theme.py`, which holds the six themes and the colours of the effect groups; everything that draws looks a
 colour up in `C` while it draws, so a theme can change while the app runs) and the bundled Inter
-font, so the app looks the same on every system: a sidebar to switch pages, cards, one primary button per page. Shared
+font, so the app looks the same on every system: a sidebar to switch pages (`app/sidebar_motion.py`), a bar with the sound controls below every page (`app/sound_bar.py`), cards, one primary button per page. Shared
 pieces (switch rows, folding cards, step numbers) are in `app/look.py`; the Editor draws its own knobs and chain tiles
 (`app/editor_widgets.py`). Everything has to fit the smallest window size without sideways scrolling. Pages live in
 `app/pages.py`, `app/update_page.py`, `app/editor_page.py` and one file each for the learning pages, which are built when first shown; the shared animation picker (`MediaCard`) converts in a background job.
 
 **Languages.** English is written in the code and is the key: `tr("Save")` (`i18n.py`). Russian is in `data/i18n/ru/*.json`; three tests
 (`tests/test_i18n_*.py`) fail when a text has no translation.
+
+**Who has the pedal.** Its MIDI port has one owner. The Editor's worker holds it on every page, since the bar needs the tuner, the drums and the pedal's volume;
+it lets go for the Firmware pages and while an exercise borrows the recording side (`MainWindow._share_pedal`, `DryGuitar.busy`).
 
 ## Practice
 

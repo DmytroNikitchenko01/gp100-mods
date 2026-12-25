@@ -838,6 +838,7 @@ class SongPlayer(QWidget):
             self.view.call("pause")
         else:
             self._make_clock()
+            self.studio.performs.emit()
             self.view.call("play")
             self.frame.start()
 

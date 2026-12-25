@@ -14,7 +14,7 @@ from .editor_worker import NotReady, real_connector
 from .sides import BORROWED, SETTLE_S, dry_side, give_back
 from .widgets import app_settings
 
-PATIENCE_S = 2.5                              # the Editor lets go of the pedal a moment after its page was left
+PATIENCE_S = 2.5                              # the Editor lets go of the pedal a moment after it was asked to
 
 
 def pitch_shift(patch) -> int:
@@ -32,6 +32,7 @@ def pitch_shift(patch) -> int:
 
 
 class DryGuitar(QObject):
+    busy = Signal(bool)                       # True: it needs the pedal's MIDI port for itself; False: it has let go
     ready = Signal(int, object, int)          # number of the request, the dry side (0 left, 1 right, None = effects on both), pitch_shift
 
     def __init__(self, studio, connector=real_connector):
@@ -45,6 +46,7 @@ class DryGuitar(QObject):
         """`then(side, shift)` is called in the window's thread, after a moment, also if there is no pedal."""
         self.release()
         self.number, self.then, self.done = self.number + 1, then, threading.Event()
+        self.busy.emit(True)
         self.thread = threading.Thread(target=self._run, args=(self.number, self.done, self.before), daemon=True)
         self.thread.start()
 
@@ -104,3 +106,8 @@ class DryGuitar(QObject):
         finally:
             if close:
                 close()
+            try:
+                if number == self.number:                     # else the next one waits already
+                    self.busy.emit(False)
+            except RuntimeError:                              # the window is gone
+                pass

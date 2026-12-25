@@ -180,6 +180,8 @@ def test_drums_are_heard_where_the_guitar_is(world, m, monkeypatch):            
     class Computer:
         on = True
     monkeypatch.setattr(m.studio, "computer", Computer)
+    said = []
+    m.say.connect(said.append)
     monkeypatch.setattr(beat_bar.audio, "default_output", lambda: "pedal")                          # the only one the fake player knows
     m.choose(20)
     assert m.where == beat_bar.HERE and m.player is not None
@@ -189,7 +191,7 @@ def test_drums_are_heard_where_the_guitar_is(world, m, monkeypatch):            
     m.parts_of_valeton, m._patterns, Computer.on = lambda: None, None, True
     m.stop()
     m.choose(20)
-    assert m.where == beat_bar.PEDAL and "own outputs" in world.message.text()
+    assert m.where == beat_bar.PEDAL and any("own outputs" in text for text in said)
 
 
 def test_drums_started_with_the_foot_show_up_and_stay(world, m):                                    # noqa: F811

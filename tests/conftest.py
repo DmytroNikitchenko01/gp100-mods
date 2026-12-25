@@ -153,12 +153,22 @@ def boxes(monkeypatch):
     return seen
 
 
+def settings_of_their_own():
+    """Also for a script outside pytest that only borrows `themed_app`: there the fixture above does not run, and the app's settings would be the
+    real ones of whoever works on this computer."""
+    from PySide6.QtCore import QSettings
+    if QSettings.defaultFormat() != QSettings.IniFormat:
+        QSettings.setDefaultFormat(QSettings.IniFormat)
+        QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, tempfile.mkdtemp(prefix="gp100mods-settings-"))
+
+
 def themed_app():
     """The application as the user sees it, with its own theme and font. The style and the font of the system have other sizes on every
     system: without the theme the layout tests passed on Linux and failed on Windows."""
     from PySide6.QtWidgets import QApplication
     from gp100mods.app import theme
     from gp100mods.app.workers import collect_garbage_here
+    settings_of_their_own()
     app = QApplication.instance() or QApplication([])
     collect_garbage_here(app)
     if not app.styleSheet():

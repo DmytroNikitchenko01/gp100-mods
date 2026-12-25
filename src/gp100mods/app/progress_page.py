@@ -10,7 +10,6 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QToolTip, QVBoxLayout, QWidget
 
 from gp100mods.i18n import language, tr
-from gp100mods.music.exercises import BY_ID
 
 from .learn_widgets import MISTAKES, bars_text, button, heading, percent, scrolled
 from .theme import C, changed
@@ -344,9 +343,4 @@ class ProgressPage(QWidget):
         self.studio.window.show_page(getattr(main, page))
 
     def _repeat(self, entry):
-        if entry.get("kind") == "exercise" and entry["id"] in BY_ID:
-            self._go("PRACTICE_PAGE")
-            self.studio.practise.emit(entry["id"], entry.get("root", ""))
-        else:
-            self._go("TABS_PAGE")
-            self.studio.window.made[self.studio.window.stack.currentIndex()].open_again(entry)
+        self.studio.window.practise_again(entry)

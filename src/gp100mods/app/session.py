@@ -83,6 +83,7 @@ class Session(QObject):
     def start(self, plan: Plan, then=None):
         """`then()` is called when it really begins: before that the pedal is asked for the guitar without its effects."""
         self.stop(mark=False)
+        self.studio.performs.emit()
         self.ready, self.shift = False, 0
         self.plan, self.zero, self._clock = plan, None, deque(maxlen=15)
         self.take, self.next, self.busy = Take(), 0, False

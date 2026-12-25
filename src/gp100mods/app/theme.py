@@ -131,13 +131,12 @@ QLabel[role="strong"] {{ font-weight: 600; }}
 QLabel[role="small"] {{ color: {C['muted']}; font-size: 12px; }}
 QLabel[role="caps"] {{ color: {C['muted']}; font-size: 11px; font-weight: 700; letter-spacing: 1px; }}
 
-QWidget#sidebar {{ background: {C['sidebar']}; }}
+QWidget#sidebar, QWidget#soundbar {{ background: {C['sidebar']}; }}
 QLabel#brand {{ font-size: 15px; font-weight: 700; }}
-QPushButton[nav="true"] {{ background: transparent; border: none; border-left: 3px solid transparent; border-radius: 8px; padding: 5px 9px; text-align: left; color: {C['muted']}; font-weight: 600; }}
-QPushButton[nav="true"]:hover {{ background: {C['card']}; color: {C['text']}; }}
-QPushButton[nav="true"]:checked {{ background: {C['raised']}; border-left-color: {C['accent']}; color: {C['text']}; }}
 
 QFrame#card {{ background: {C['card']}; border: 1px solid {C['border']}; border-radius: 12px; }}
+QFrame#card[choice="true"]:hover, QFrame#card[choice="true"]:focus {{ background: {C['raised']}; border-color: {C['edge_hover']}; }}
+QFrame#card[choice="main"] {{ background: {C['soft']}; border-color: {C['accent']}; }}
 QFrame#card[warn="true"] {{ border-color: {C['warn_edge']}; background: {C['warn_soft']}; }}
 QLabel#cardTitle {{ font-size: 11px; font-weight: 700; color: {C['muted']}; letter-spacing: 1px; }}
 QFrame#expBox {{ background: {C['input']}; border: 1px solid {C['border']}; border-radius: 10px; }}
@@ -166,8 +165,6 @@ QPushButton[side="true"]:checked:hover {{ background: {C['raised']}; }}
 QPushButton[side="true"]:focus {{ border: 1px solid {C['text']}; padding: 6px 7px; }}
 QLabel[role="number"] {{ font-size: 24px; font-weight: 700; }}
 QLabel[role="ask"] {{ font-size: 44px; font-weight: 700; color: {C['accent']}; }}
-QPushButton[nav="true"]:disabled {{ background: transparent; border-color: transparent; color: {C['disabled']}; }}
-QPushButton[nav="true"]:focus {{ border: 2px solid {C['accent']}; border-left-width: 3px; padding: 3px 7px 3px 9px; }}
 QPushButton[link="true"] {{ background: transparent; border: none; color: {C['accent']}; padding: 2px 0; text-align: left; }}
 QPushButton#updateLink {{ background: {C['raised']}; border: 1px solid {C['ok']}; border-radius: 8px; color: {C['ok']}; padding: 6px 8px; text-align: left; font-weight: 600; }}
 QPushButton#updateLink:hover {{ background: {C['button_hover']}; }}
