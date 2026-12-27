@@ -43,7 +43,7 @@ extern "C" {
 #define GP100_SETTINGS_OUTPUTS_OFFSET GP100_SETTINGS_BALANCE_RECORD_SIZE
 #define GP100_SETTINGS_OUTPUTS_BYTES (8u * 2u + GP100_SYSEX_GLOBAL_PARAMETER_COUNT * 4u)
 #define GP100_SETTINGS_OUTPUTS_RECORD_SIZE (GP100_SETTINGS_OUTPUTS_OFFSET + GP100_SETTINGS_OUTPUTS_BYTES)
-/* OGS8 appends what the tuner has more than Valeton's: capo (frets, 0..12), a byte that is always 0 and the player's own two tunings,
+/* OGS8 appends what the tuner has more than Valeton's: capo (frets, 0..12), view (gp100_tuner_view_t) and the player's own two tunings,
  * each a number of strings (0 = never set) and 7 notes (0 = E0). */
 #define GP100_SETTINGS_TUNER_OFFSET GP100_SETTINGS_OUTPUTS_RECORD_SIZE
 #define GP100_SETTINGS_TUNER_BYTES (2u + GP100_TUNER_OWN_COUNT * (1u + GP100_TUNER_MAX_STRINGS))

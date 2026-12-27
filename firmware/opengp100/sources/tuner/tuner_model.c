@@ -127,6 +127,10 @@ static void show_pitch(gp100_tuner_model_t *model, float pitch, bool new_note, u
     r->pitch_cents = pitch;
     r->cents = pitch - (float)r->stable_note_index * 100.0f;
     update_target(model, elapsed_ms);
+    float speed = r->target_cents * GP100_TUNER_STROBE_SPEED;
+    speed = fminf(fmaxf(speed, -GP100_TUNER_STROBE_FASTEST), GP100_TUNER_STROBE_FASTEST);
+    model->strobe += speed * (float)elapsed_ms * 0.001f;
+    model->strobe -= floorf(model->strobe);
 }
 
 const gp100_tuner_tuning_t *gp100_tuner_tuning(uint8_t index)
@@ -162,6 +166,15 @@ bool gp100_tuner_set_capo(gp100_tuner_model_t *model, uint8_t frets)
         model->capo = frets;
         targets_changed(model);
     }
+    return true;
+}
+
+bool gp100_tuner_set_view(gp100_tuner_model_t *model, uint8_t view)
+{
+    if (model == NULL || view >= GP100_TUNER_VIEW_COUNT) {
+        return false;
+    }
+    model->view = view;
     return true;
 }
 

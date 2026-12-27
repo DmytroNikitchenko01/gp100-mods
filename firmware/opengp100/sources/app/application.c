@@ -2443,6 +2443,7 @@ static bool GP100_ApplicationServiceTuner(void)
     gp100_tuner_reading_t previous;
     gp100_tuner_pitch_result_t result;
     uint8_t previousTuned;
+    float previousStrobe;
     float hz = 0.0f;
     bool attack;
 
@@ -2463,6 +2464,7 @@ static bool GP100_ApplicationServiceTuner(void)
     }
     previous = model->reading;
     previousTuned = model->tuned_mask;
+    previousStrobe = model->strobe;
     result = gp100_tuner_pitch_read(&s_tunerPitch, &hz, &attack);
     (void)gp100_tuner_track(model, result, hz, attack, now);
     if (previous.valid != model->reading.valid ||
@@ -2471,7 +2473,8 @@ static bool GP100_ApplicationServiceTuner(void)
         previous.target_string != model->reading.target_string ||
         GP100_TunerRoundedCents(previous.target_cents) !=
             GP100_TunerRoundedCents(model->reading.target_cents) ||
-        previousTuned != model->tuned_mask)
+        previousTuned != model->tuned_mask ||
+        (model->view == GP100_TUNER_VIEW_STROBE && previousStrobe != model->strobe))
     {
         s_tunerRenderPending = true;
     }

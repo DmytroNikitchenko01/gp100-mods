@@ -21,14 +21,14 @@ static bool save_tuner_word(const gp100_tuner_model_t *model,
     return true;
 }
 
-/* Capo and the player's own tunings: the extension OGS8 of the settings (storage/settings_record.h). */
+/* Capo, view and the player's own tunings: the extension OGS8 of the settings (storage/settings_record.h). */
 static bool save_tuner_extension(const gp100_tuner_model_t *model,
                                  gp100_settings_record_t *settings)
 {
     uint8_t *data = settings->bytes + GP100_SETTINGS_TUNER_OFFSET;
 
     data[0] = model->capo;
-    data[1] = 0u;
+    data[1] = model->view;
     if (model->tuning >= GP100_TUNER_OWN_FIRST) {
         const gp100_tuner_tuning_t *tuning = gp100_tuner_tuning(model->tuning);
         data += 2u + (model->tuning - GP100_TUNER_OWN_FIRST) * (1u + GP100_TUNER_MAX_STRINGS);
@@ -45,6 +45,7 @@ static void load_tuner_extension(gp100_tuner_model_t *model,
     const uint8_t *data = settings->bytes + GP100_SETTINGS_TUNER_OFFSET;
 
     model->capo = data[0] <= GP100_TUNER_CAPO_MAX ? data[0] : 0u;
+    model->view = data[1] < GP100_TUNER_VIEW_COUNT ? data[1] : 0u;
     for (uint8_t own = 0u; own < GP100_TUNER_OWN_COUNT; ++own) {
         const uint8_t *tuning = data + 2u + own * (1u + GP100_TUNER_MAX_STRINGS);
         if (!gp100_tuner_set_own(own, tuning[0], tuning + 1)) {
@@ -113,6 +114,9 @@ bool gp100_tuner_screen_set(
         return true;
     case GP100_TUNER_SCREEN_SET_CAPO:
         return value <= GP100_TUNER_CAPO_MAX && gp100_tuner_set_capo(model, (uint8_t)value) &&
+               save_tuner_extension(model, settings);
+    case GP100_TUNER_SCREEN_SET_VIEW:
+        return value < GP100_TUNER_VIEW_COUNT && gp100_tuner_set_view(model, (uint8_t)value) &&
                save_tuner_extension(model, settings);
     case GP100_TUNER_SCREEN_SET_OWN_NOTE:
         return gp100_tuner_set_own_note(model, (uint8_t)(value >> 8), (uint8_t)(value & 0xffu)) &&
@@ -236,6 +240,14 @@ static gp100_tuner_screen_event_result_t change_menu_row(
             ? GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED
             : GP100_TUNER_SCREEN_EVENT_INVALID;
     case 3u:
+        value = step_value(model->view, (int)GP100_TUNER_VIEW_COUNT, direction, wrap);
+        if (value == model->view) {
+            return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
+        }
+        return gp100_tuner_screen_set(model, settings, GP100_TUNER_SCREEN_SET_VIEW, (uint16_t)value)
+            ? GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED
+            : GP100_TUNER_SCREEN_EVENT_INVALID;
+    case 4u:
         value = step_value((int)model->output_mode, 3, direction, wrap);
         if (value == (int)model->output_mode) {
             return GP100_TUNER_SCREEN_EVENT_UNHANDLED;
@@ -399,6 +411,7 @@ static bool draw_text(gp100_display_canvas_t *canvas,
 /* GP100_UI_ASSET_REPLACEMENT: tuner geometry and colours. */
 #define TUNER_METER_PIXELS_PER_CENT 1.4f
 #define TUNER_NOTE_SCALE 3
+#define TUNER_STROBE_PERIOD 28      /* a bar and the gap after it, in pixels */
 
 static float magnitude(float value)
 {
@@ -505,17 +518,46 @@ static void draw_meter(gp100_display_canvas_t *canvas,
     }
 }
 
+/* Two rows of bars that drift to the right when the string is too high, to the left when it is too low, and stand still in tune. The
+ * lower row is GP100_TUNER_STROBE_FINE times as fast: a tenth of a cent is one bar in five seconds. Far off it would only flicker. */
+static void draw_strobe(gp100_display_canvas_t *canvas,
+                        const gp100_tuner_screen_theme_t *theme,
+                        int32_t y, bool sounds, float phase, float cents)
+{
+    for (int32_t row = 0; row < 2; ++row) {
+        const int32_t top = y - 3 + row * 13;
+        const float speed = row == 0 ? 1.0f : (float)GP100_TUNER_STROBE_FINE;
+        const bool moving = sounds && (row == 0 || magnitude(cents) * speed * GP100_TUNER_STROBE_SPEED <=
+                                                       GP100_TUNER_STROBE_FASTEST);
+        const float turned = phase * speed;
+        const int32_t shift = moving ? (int32_t)((turned - (float)(int32_t)turned) * (float)TUNER_STROBE_PERIOD) : 0;
+
+        (void)gp100_display_fill_rect(canvas, 10, top, 141u, 11u, theme->status_background_rgb565);
+        for (int32_t x = 10 - TUNER_STROBE_PERIOD + shift; x < 151; x += TUNER_STROBE_PERIOD) {
+            const int32_t left = x < 10 ? 10 : x;
+            const int32_t right = x + TUNER_STROBE_PERIOD / 2 > 151 ? 151 : x + TUNER_STROBE_PERIOD / 2;
+            if (right > left) {
+                (void)gp100_display_fill_rect(canvas, left, top, (uint16_t)(right - left), 11u,
+                                              moving ? cents_colour(theme, cents) : theme->control_background_rgb565);
+            }
+        }
+    }
+}
+
 static int rounded(float value)
 {
     return (int)(value < 0.0f ? value - 0.5f : value + 0.5f);
 }
 
-/* "-12 cents", "0 cents". */
-static void format_cents(char *text, size_t size, float cents)
+/* "-12 cents", "0 cents"; with the strobe "-1.2 cents". */
+static void format_cents(char *text, size_t size, float cents, bool tenths)
 {
-    const int value = rounded(cents);
+    const int value = rounded(tenths ? cents * 10.0f : cents);
 
-    if (value == 0) {
+    if (tenths) {
+        const int absolute = value < 0 ? -value : value;
+        (void)snprintf(text, size, "%s%d.%d cents", value < 0 ? "-" : value > 0 ? "+" : "", absolute / 10, absolute % 10);
+    } else if (value == 0) {
         (void)snprintf(text, size, "0 cents");
     } else {
         (void)snprintf(text, size, "%+d cents", value);
@@ -566,7 +608,7 @@ static bool draw_menu(gp100_display_canvas_t *canvas,
                       const gp100_tuner_model_t *model,
                       const gp100_tuner_screen_theme_t *theme)
 {
-    static const char *const names[GP100_TUNER_MENU_ROWS] = {"Tuning", "String", "Capo", "Output", "Reference"};
+    static const char *const names[GP100_TUNER_MENU_ROWS] = {"Tuning", "String", "Capo", "View", "Output", "Reference"};
     static const char *const output_help[3] = {
         "No sound while tuning", "Effects stay on", "Dry guitar passes"};
     const gp100_tuner_tuning_t *tuning = gp100_tuner_tuning(model->tuning);
@@ -583,8 +625,9 @@ static bool draw_menu(gp100_display_canvas_t *canvas,
     values[0] = tuning != NULL ? tuning->name : "?";
     values[1] = chromatic ? "-" : model->string_manual ? "Manual" : "Auto";
     values[2] = chromatic ? "-" : model->capo == 0u ? "Off" : capo;
-    values[3] = output_mode_name(model->output_mode);
-    values[4] = reference;
+    values[3] = model->view == GP100_TUNER_VIEW_STROBE ? "Peterson Strobe" : "Needle";
+    values[4] = output_mode_name(model->output_mode);
+    values[5] = reference;
     strings[0] = '\0';
     if (!chromatic) {
         size_t length = 0u;
@@ -601,7 +644,8 @@ static bool draw_menu(gp100_display_canvas_t *canvas,
                   : model->string_manual ? "FS - and + pick it" : "Nearest string";
         break;
     case 2u: help = chromatic ? "Pick a tuning first" : "Strings sound higher"; break;
-    case 3u: help = output_help[model->output_mode <= GP100_TUNER_OUTPUT_BYPASS ? model->output_mode : 0]; break;
+    case 3u: help = model->view == GP100_TUNER_VIEW_STROBE ? "Bars stand still in tune" : "50 cents either way"; break;
+    case 4u: help = output_help[model->output_mode <= GP100_TUNER_OUTPUT_BYPASS ? model->output_mode : 0]; break;
     default: help = "Pitch of A"; break;
     }
 
@@ -660,6 +704,7 @@ bool gp100_tuner_screen_render(
     strings = tuning->string_count != 0u;
     note_y = strings ? 14 : 16;
     meter_y = strings ? 72 : 86;
+    const bool strobe = model->view == GP100_TUNER_VIEW_STROBE;
 
     (void)gp100_display_fill_rect(canvas, 0, 0, GP100_UI_LOGICAL_WIDTH,
                                   GP100_UI_LOGICAL_HEIGHT, theme->background_rgb565);
@@ -695,7 +740,11 @@ bool gp100_tuner_screen_render(
         }
         (void)draw_text(canvas, theme->regular_font, 80, meter_y - 13, "Play a string",
                         GP100_TEXT_ALIGN_CENTER, GP100_UI_MUTED, theme->background_rgb565);
-        draw_meter(canvas, theme, meter_y, false, 0.0f);
+        if (strobe) {
+            draw_strobe(canvas, theme, meter_y, false, 0.0f, 0.0f);
+        } else {
+            draw_meter(canvas, theme, meter_y, false, 0.0f);
+        }
     } else {
         const float cents = reading->target_cents;
         const bool far = magnitude(cents) > 50.0f;
@@ -710,12 +759,16 @@ bool gp100_tuner_screen_render(
             (void)snprintf(line, sizeof(line), "Playing %s - tune %s", playing,
                            cents > 0.0f ? "down" : "up");
         } else {
-            format_cents(line, sizeof(line), cents);
+            format_cents(line, sizeof(line), cents, strobe);
         }
         (void)draw_text(canvas, theme->regular_font, 80, strings ? 57 : 62, line, GP100_TEXT_ALIGN_CENTER,
                         far ? theme->far_marker_rgb565 : cents_colour(theme, cents),
                         theme->background_rgb565);
-        draw_meter(canvas, theme, meter_y, true, cents);
+        if (strobe) {
+            draw_strobe(canvas, theme, meter_y, true, model->strobe, cents);
+        } else {
+            draw_meter(canvas, theme, meter_y, true, cents);
+        }
     }
 
     if (strings) {

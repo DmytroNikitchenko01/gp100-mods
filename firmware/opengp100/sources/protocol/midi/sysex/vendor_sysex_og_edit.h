@@ -22,7 +22,7 @@ extern "C" {
 #endif
 
 /* 20: READ_PEDAL, SET_CALIBRATION, READ_LOOPER, LOOPER_BUTTON, MOVE_PRESET, and the settings of the Looper and its menu */
-/* 19: SET_EXPRESSION for three links, CABINET_DELETE, HELLO ends with the firmware's version, tuner: capo and own tunings */
+/* 19: SET_EXPRESSION for three links, CABINET_DELETE, HELLO ends with the firmware's version, tuner: capo, view and own tunings */
 /* 18: cabinets have more knobs than VOL (cab/cabinet_shape.h) */
 /* 17: READ_EFFECTS */
 /* 16: SET_PEDAL_VOLUME */
@@ -148,7 +148,7 @@ extern "C" {
 /* The tuner (protocol 12): the computer opens the pedal's own tuner and shows what it hears. */
 /* read, no payload: [OK, open, a note sounds, note, target note, target string, chosen string or 0xff = the nearest, tuning,
  * output mode, tuned strings (bits), reference Hz u16 le, cents from the note f32 le, cents from the target f32 le].
- * With the payload [1] (protocol 19) two more: capo, 0.
+ * With the payload [1] (protocol 19) two more: capo, view.
  * Notes: 0 = E0, 53 = A4. The rest is only meaningful while the tuner is open. */
 #define GP100_OG_EDIT_READ_TUNER UINT32_C(0x4f470055)
 /* write, raw [what (gp100_og_edit_tuner_value_t), value u16 le]. All but OPEN are REJECTED while the tuner is closed.
@@ -167,7 +167,7 @@ typedef enum gp100_og_edit_tuner_value {
     GP100_OG_EDIT_TUNER_STRING = 4,  /* 0 = the lowest, GP100_OG_EDIT_TUNER_NEAREST = follow the played string */
     /* From protocol 19: */
     GP100_OG_EDIT_TUNER_CAPO = 5,    /* frets, 0 to 12 */
-    GP100_OG_EDIT_TUNER_GONE = 6,    /* was a strobe: refused */
+    GP100_OG_EDIT_TUNER_VIEW = 6,    /* gp100_tuner_view_t: what the pedal's screen shows */
     GP100_OG_EDIT_TUNER_OWN_NOTE = 7,    /* string << 8 | note, of the chosen tuning, which must be one of the player's own */
     GP100_OG_EDIT_TUNER_OWN_STRINGS = 8  /* its number of strings, 4 to 7 */
 } gp100_og_edit_tuner_value_t;

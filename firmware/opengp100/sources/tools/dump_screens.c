@@ -105,11 +105,12 @@ int main(int argc, char **argv)
     runtime.ui.tuner.menu_open = false;
     (void)gp100_tuner_set_tuning(&runtime.ui.tuner, GP100_TUNER_OWN_FIRST);
     (void)gp100_tuner_set_capo(&runtime.ui.tuner, 2u);
-    shot("tuner-own-silent");
+    (void)gp100_tuner_set_view(&runtime.ui.tuner, GP100_TUNER_VIEW_STROBE);
+    shot("tuner-own-strobe-silent");
     for (uint32_t ms = 1000u; ms < 1600u; ms += 20u) {
         gp100_tuner_track(&runtime.ui.tuner, GP100_TUNER_PITCH_FOUND, 123.6f, ms == 1000u, ms);
     }
-    shot("tuner-own");
+    shot("tuner-own-strobe");
     runtime.ui.tuner.menu_open = true;
     shot("tuner-own-menu");
     runtime.ui.tuner.menu_open = false;

@@ -337,7 +337,7 @@ static void test_tuner(void)
     assert(set_tuner(&rt, TUNING, 0x0101u, false) == GP100_OG_EDIT_BAD_PARAMETER);
     assert(set_tuner(&rt, OUTPUT, 3u, false) == GP100_OG_EDIT_BAD_PARAMETER);
     assert(set_tuner(&rt, STRING + 1u, 13u, false) == GP100_OG_EDIT_BAD_PARAMETER);
-    assert(set_tuner(&rt, STRING + 1u, 2u, true) == GP100_OG_EDIT_OK);
+    assert(set_tuner(&rt, STRING + 1u, 2u, true) == GP100_OG_EDIT_OK && set_tuner(&rt, STRING + 2u, 1u, true) == GP100_OG_EDIT_OK);
     assert(gp100_tuner_string_note(&rt.ui.tuner, 0u) == 24u);       /* Drop D with a capo on the 2nd fret */
     {
         uint8_t reply[64];
@@ -345,13 +345,12 @@ static void test_tuner(void)
         gp100_sysex_live_result_t res;
         const uint8_t longer = 1u, wrong = 2u;
         assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &longer, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
-        assert(len == 22u && reply[0] == GP100_OG_EDIT_OK && reply[20] == 2u && reply[21] == 0u);
+        assert(len == 22u && reply[0] == GP100_OG_EDIT_OK && reply[20] == 2u && reply[21] == GP100_TUNER_VIEW_STROBE);
         assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &wrong, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
         assert(reply[0] == GP100_OG_EDIT_BAD_REQUEST);
     }
     assert(set_tuner(&rt, STRING + 3u, 0x0117u, false) == GP100_OG_EDIT_BAD_PARAMETER);     /* not a tuning of one's own */
     assert(set_tuner(&rt, STRING + 1u, 0u, true) == GP100_OG_EDIT_OK);
-    assert(set_tuner(&rt, STRING + 2u, 0u, false) == GP100_OG_EDIT_BAD_PARAMETER);       /* the strobe is gone */
     assert(set_tuner(&rt, STRING + 5u, 0u, false) == GP100_OG_EDIT_BAD_REQUEST);
     now = read_tuner(&rt, &cents, &target);
     assert(now[7] == 3u && now[8] == 2u && now[10] + 256u * now[11] == 442u);

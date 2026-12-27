@@ -416,7 +416,7 @@ static bool repair_tuner_extension(uint8_t *bytes)
         data[0] = 0u;
         changed = true;
     }
-    if (data[1] != 0u) {
+    if (data[1] >= GP100_TUNER_VIEW_COUNT) {
         data[1] = 0u;
         changed = true;
     }
