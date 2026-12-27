@@ -76,13 +76,13 @@ static uint64_t render(const uint8_t *blob, size_t length, const float *controls
 
 int main(void)
 {
-    static const float harm_knobs[10] = {4, 60, 50, 50}, harm_knobs2[10] = {0.5f, 50, 99, 0}, chorus_knobs[10] = {3, 40, 50, 0};
+    static const float harm_knobs[10] = {4, 60, 50, 50}, harm_knobs2[10] = {0.5f, 50, 99, 0};
 
     CHECK(render(HARM, sizeof(HARM), NULL) == UINT64_C(0xca2c27555bfbcd99), "harm trem (round-1 blob) changed its sound");
     CHECK(render(HARM, sizeof(HARM), harm_knobs) == UINT64_C(0x7b002d4ceddcd782), "harm trem with knobs changed its sound");
     CHECK(render(HARM, sizeof(HARM), harm_knobs2) == UINT64_C(0x5dcd5330b26605e3), "harm trem with other knobs changed its sound");
     CHECK(render(CHORUS, sizeof(CHORUS), NULL) == UINT64_C(0xaec386c54cd3d596), "chorus (round-1 blob, delay) changed its sound");
-    CHECK(render(CHORUS, sizeof(CHORUS), chorus_knobs) == UINT64_C(0x1108c114d71c4fe8), "chorus with knobs changed its sound");
+    /* The chorus with moving knobs has no hash: since 0.21.0 a delay's time and depth glide (tests/test_audition.py looks at the steps). */
     /* today's compile leaves defaults out: same recipe, same sound */
     CHECK(render(GP100_FXB_BLOB_HARM_TREM, GP100_FXB_BLOB_HARM_TREM_SIZE, NULL) == UINT64_C(0xca2c27555bfbcd99), "harm trem (new blob) differs");
     CHECK(render(GP100_FXB_BLOB_HARM_TREM, GP100_FXB_BLOB_HARM_TREM_SIZE, harm_knobs) == UINT64_C(0x7b002d4ceddcd782), "harm trem (new blob) knobs differ");

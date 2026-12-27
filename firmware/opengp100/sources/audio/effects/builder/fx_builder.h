@@ -216,7 +216,8 @@ typedef struct gp100_fxb_delay_state {
     uint32_t mask;
     uint32_t write;
     uint32_t filled;
-    float time;        /* applied time in frames (smoothed) */
+    float time;        /* applied time in frames: glides to a new one */
+    float mod;         /* applied reach of the control input in frames (smoothed) */
     float level;
     float damp_state[2];
     float hp_lp[2];    /* low cut in the feedback path */
@@ -225,6 +226,7 @@ typedef struct gp100_fxb_delay_state {
 typedef struct gp100_fxb_shaper_state {
     float drive;   /* applied linear drive (smoothed) */
     float level;
+    float last[2]; /* the driven sample before */
     float dc_x[2], dc_y[2];
 } gp100_fxb_shaper_state_t;
 
@@ -242,6 +244,7 @@ typedef struct gp100_fxb_allpass_state {
 typedef struct gp100_fxb_diffuse_state {
     float *line;
     uint32_t mask, write, filled;
+    float time, mod;   /* applied, in frames, as in DELAY */
 } gp100_fxb_diffuse_state_t;
 
 typedef struct gp100_fxb_osc_state {

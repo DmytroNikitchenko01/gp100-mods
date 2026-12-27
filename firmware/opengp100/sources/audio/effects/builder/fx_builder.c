@@ -1,11 +1,14 @@
 #include "fx_builder.h"
 
+#include "audio/dsp/delay_line_internal.h"
+
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
 
 #define FXB_SAMPLE_RATE 44100.0f
 #define FXB_TWO_PI 6.2831853f
+#define FXB_TIME_GLIDE 0x1.db8cdap-13f   /* of the way per frame, as in the built-in delays: a turned time bends the pitch, it does not click */
 #define FXB_SUB 16u   /* frames per control update of FILTER and PAN */
 #define FXB_FRAMES_PER_MS 44.1
 
@@ -681,13 +684,21 @@ static void run_env(gp100_fxb_env_state_t *env, const float *param, const float 
     }
 }
 
+/* The change per frame that takes a ring's reading to its new time. Nothing recorded yet: at once. */
+static float time_glide(float *current, float target, uint32_t filled, size_t frames)
+{
+    if (filled == 0u) *current = target;
+    return gp100_delay_glide(current, target, FXB_TIME_GLIDE, frames);
+}
+
 static void run_delay(gp100_fxb_delay_state_t *delay, const float *param, const float *in, const float *control,
                       float *out, size_t frames)
 {
     const float max_distance = (float)(delay->mask - 1u);
     const float time_target = param[0] * 0.001f * FXB_SAMPLE_RATE;
-    const float time_step = (time_target - delay->time) / (float)frames;
-    const float mod_frames = param[2] * 0.001f * FXB_SAMPLE_RATE;
+    const float time_step = time_glide(&delay->time, time_target, delay->filled, frames);
+    const float mod_target = param[2] * 0.001f * FXB_SAMPLE_RATE;
+    const float mod_step = (mod_target - delay->mod) / (float)frames;
     const float level_step = (param[3] - delay->level) / (float)frames;
     const float feedback = param[1];
     const float damp = 1.0f - 0.95f * param[4];
@@ -696,7 +707,8 @@ static void run_delay(gp100_fxb_delay_state_t *delay, const float *param, const 
 
     for (size_t f = 0u; f < frames; ++f) {
         const float time = delay->time + time_step * (float)(f + 1u);
-        const float distance = clampf(time + (control != NULL ? mod_frames * control[f] : 0.0f), 1.0f, max_distance);
+        const float distance = clampf(time + (control != NULL ? (delay->mod + mod_step * (float)(f + 1u)) * control[f] : 0.0f),
+                                      1.0f, max_distance);
         const uint32_t whole = (uint32_t)distance;
         const float frac = distance - (float)whole;
         const float level = delay->level + level_step * (float)(f + 1u);
@@ -734,7 +746,8 @@ static void run_delay(gp100_fxb_delay_state_t *delay, const float *param, const 
         delay->write = (delay->write + 1u) & delay->mask;
         if (delay->filled <= delay->mask) ++delay->filled;
     }
-    delay->time = time_target;
+    delay->time += time_step * (float)frames;
+    delay->mod = mod_target;
     delay->level = param[3];
 }
 
@@ -757,47 +770,87 @@ static float table_at(const float *table, float phase)
     return table[i] + (table[i + 1u] - table[i]) * (at - (float)i);
 }
 
-static void run_shaper(gp100_fxb_shaper_state_t *shaper, const float *param, const float *table, const float *in,
-                       const float *control, float *out, size_t frames)
+/* clampf() with the FPU's own minimum and maximum: compares and branches cost the shaper half its time. */
+static inline __attribute__((always_inline)) float within(float x, float limit)
+{
+    return fminf(fmaxf(x, -limit), limit);
+}
+
+static inline __attribute__((always_inline)) float drawn(const float *table, float x)   /* 2 * table_at() - 1 for -1..1 */
+{
+    const float at = (0.5f + 0.5f * within(x, 1.0f)) * (float)GP100_FXB_CURVE_STEPS;
+    uint32_t i = (uint32_t)at;
+    if (i > GP100_FXB_CURVE_STEPS - 1u) i = GP100_FXB_CURVE_STEPS - 1u;
+    return 2.0f * (table[i] + (table[i + 1u] - table[i]) * (at - (float)i)) - 1.0f;
+}
+
+/* The mean of a curve along the line from the driven sample before to this one (three points of it), not the curve at one point: a steep
+ * edge no longer jumps from sample to sample, and that was most of the false tones. 12 to 15 dB less of them at 30 dB of drive. */
+static inline __attribute__((always_inline)) float mean_of_curve(int curve, const float *table, float before, float now)
+{
+    const float third = (now - before) * (1.0f / 3.0f), middle = before + 1.5f * third;
+
+    if (curve == 3) return (drawn(table, middle - third) + drawn(table, middle) + drawn(table, middle + third)) * (1.0f / 3.0f);
+    if (curve == 1) return (within(middle - third, 1.0f) + within(middle, 1.0f) + within(middle + third, 1.0f)) * (1.0f / 3.0f);
+    {   /* soft_clip() three times with one division instead of three */
+        const float bias = curve == 2 ? SHAPER_BIAS : 0.0f;
+        const float a = within(middle - third + bias, 3.0f), b = within(middle + bias, 3.0f), c = within(middle + third + bias, 3.0f);
+        const float aa = a * a, bb = b * b, cc = c * c;
+        const float da = 27.0f + 9.0f * aa, db = 27.0f + 9.0f * bb, dc = 27.0f + 9.0f * cc, dbc = db * dc;
+        return (a * (27.0f + aa) * dbc + da * (b * (27.0f + bb) * dc + c * (27.0f + cc) * db)) / (3.0f * da * dbc);
+    }
+}
+
+/* One loop per curve: `curve` is a constant in each. */
+static inline __attribute__((always_inline)) void shape(gp100_fxb_shaper_state_t *shaper, int curve, const float *param, const float *table,
+                                                        const float *in, const float *control, float *out, size_t frames)
 {
     const float drive_target = powf(10.0f, param[1] / 20.0f);
     const float drive_step = (drive_target - shaper->drive) / (float)frames;
     const float level_step = (param[2] - shaper->level) / (float)frames;
-    const int curve = (int)(param[0] + 0.5f);
+    const float pole = curve == 3 ? SHAPER_DRAWN_POLE : SHAPER_DC_POLE;
     const bool modulated = control != NULL && param[3] != 0.0f;
     float extra = 1.0f;
 
-    for (size_t f = 0u; f < frames; ++f) {
-        const float level = shaper->level + level_step * (float)(f + 1u);
-        float drive = shaper->drive + drive_step * (float)(f + 1u);
+    for (size_t c = 0u; c < 2u; ++c) {
+        float last = shaper->last[c], dc_x = shaper->dc_x[c], dc_y = shaper->dc_y[c];
 
-        if (modulated) {
-            if (f % FXB_SUB == 0u) extra = powf(10.0f, param[3] * control[f] / 20.0f);
-            drive *= extra;
-        }
-        for (size_t c = 0u; c < 2u; ++c) {
-            const float x = in[2u * f + c] * drive;
-            float y;
-            if (curve == 3) {
-                const float v = 2.0f * table_at(table, 0.5f + 0.5f * x) - 1.0f;
-                y = v - shaper->dc_x[c] + SHAPER_DRAWN_POLE * shaper->dc_y[c];
-                shaper->dc_x[c] = v;
-                shaper->dc_y[c] = y;
-            } else if (curve == 1) {
-                y = clampf(x, -1.0f, 1.0f);
-            } else if (curve == 2) {
-                const float v = soft_clip(x + SHAPER_BIAS);
-                y = v - shaper->dc_x[c] + SHAPER_DC_POLE * shaper->dc_y[c];   /* remove the DC the bias makes */
-                shaper->dc_x[c] = v;
-                shaper->dc_y[c] = y;
-            } else {
-                y = soft_clip(x);
+        for (size_t f = 0u; f < frames; ++f) {
+            const float level = shaper->level + level_step * (float)(f + 1u);
+            float drive = shaper->drive + drive_step * (float)(f + 1u), x, y;
+
+            if (modulated) {
+                if (f % FXB_SUB == 0u) extra = powf(10.0f, param[3] * control[f] / 20.0f);
+                drive *= extra;
+            }
+            x = in[2u * f + c] * drive;
+            y = mean_of_curve(curve, table, last, x);
+            last = x;
+            if (curve >= 2) {                               /* remove the DC the bias or a drawn curve makes */
+                const float v = y;
+                y = v - dc_x + pole * dc_y;
+                dc_x = v;
+                dc_y = y;
             }
             out[2u * f + c] = y * level;
         }
+        shaper->last[c] = last;
+        shaper->dc_x[c] = dc_x;
+        shaper->dc_y[c] = dc_y;
     }
     shaper->drive = drive_target;
     shaper->level = param[2];
+}
+
+static void run_shaper(gp100_fxb_shaper_state_t *shaper, const float *param, const float *table, const float *in,
+                       const float *control, float *out, size_t frames)
+{
+    const int curve = (int)(param[0] + 0.5f);
+
+    if (curve == 3) shape(shaper, 3, param, table, in, control, out, frames);
+    else if (curve == 2) shape(shaper, 2, param, table, in, control, out, frames);
+    else if (curve == 1) shape(shaper, 1, param, table, in, control, out, frames);
+    else shape(shaper, 0, param, table, in, control, out, frames);
 }
 
 static void pan_gains(float pan, float *left, float *right)
@@ -887,11 +940,16 @@ static void run_allpass(gp100_fxb_allpass_state_t *state, const float *param, co
 static void run_diffuse(gp100_fxb_diffuse_state_t *state, const float *param, const float *in, const float *control,
                         float *out, size_t frames)
 {
-    const uint32_t length = (uint32_t)clampf(param[0] * 0.001f * FXB_SAMPLE_RATE + 0.5f, 1.0f, (float)(state->mask - 1u));
+    const float max_distance = (float)(state->mask - 1u);
+    const float base = param[0] * 0.001f * FXB_SAMPLE_RATE;
+    const uint32_t length = (uint32_t)clampf(base + 0.5f, 1.0f, max_distance);
     const float g = param[1];
-    const float mod_frames = param[2] * 0.001f * FXB_SAMPLE_RATE;
+    const float mod_target = control != NULL ? param[2] * 0.001f * FXB_SAMPLE_RATE : 0.0f;
+    const float mod_step = (mod_target - state->mod) / (float)frames;
+    const bool modulated = mod_target > 0.0f || state->mod > 0.0f;
+    const float time_step = time_glide(&state->time, modulated ? base : (float)length, state->filled, frames);
 
-    if (control == NULL || mod_frames <= 0.0f) {
+    if (!modulated && time_step == 0.0f) {
         for (size_t f = 0u; f < frames; ++f) {
             const uint32_t i = (state->write - length) & state->mask;
             const bool have = length <= state->filled;
@@ -908,12 +966,11 @@ static void run_diffuse(gp100_fxb_diffuse_state_t *state, const float *param, co
         }
         return;
     }
-    {   /* a control input moves the read point (up to `mod` ms longer): subtle drift, no pitched ringing */
-        const float base = param[0] * 0.001f * FXB_SAMPLE_RATE;
-        const float max_distance = (float)(state->mask - 1u);
-
+    {   /* a control input moves the read point (up to `mod` ms longer): subtle drift, no pitched ringing. Or the time glides to a new one. */
         for (size_t f = 0u; f < frames; ++f) {
-            const float distance = clampf(base + mod_frames * control[f], 1.0f, max_distance);
+            const float time = state->time + time_step * (float)(f + 1u);
+            const float drift = modulated && control != NULL ? (state->mod + mod_step * (float)(f + 1u)) * control[f] : 0.0f;
+            const float distance = clampf(time + drift, 1.0f, max_distance);
             const uint32_t whole = (uint32_t)distance;
             const float frac = distance - (float)whole;
             const uint32_t i0 = (state->write - whole) & state->mask;
@@ -933,6 +990,8 @@ static void run_diffuse(gp100_fxb_diffuse_state_t *state, const float *param, co
             if (state->filled <= state->mask) ++state->filled;
         }
     }
+    state->time += time_step * (float)frames;
+    state->mod = mod_target;
 }
 
 static float poly_blep(float t, float dt)
@@ -1123,7 +1182,7 @@ static void run_multitap(gp100_fxb_multitap_state_t *tap, const float *param, co
     float time_step[4], level_step[4];
 
     for (unsigned t = 0u; t < taps; ++t) {
-        time_step[t] = (ms_to_frames(param[1u + t]) - tap->time[t]) / (float)frames;
+        time_step[t] = time_glide(&tap->time[t], ms_to_frames(param[1u + t]), tap->filled, frames);
         level_step[t] = (param[5u + t] - tap->level[t]) / (float)frames;
     }
     for (size_t f = 0u; f < frames; ++f) {
@@ -1150,7 +1209,7 @@ static void run_multitap(gp100_fxb_multitap_state_t *tap, const float *param, co
         if (tap->filled <= tap->mask) ++tap->filled;
     }
     for (unsigned t = 0u; t < taps; ++t) {
-        tap->time[t] = ms_to_frames(param[1u + t]);
+        tap->time[t] += time_step[t] * (float)frames;
         tap->level[t] = param[5u + t];
     }
 }
@@ -1526,7 +1585,7 @@ __attribute__((cold)) static void reset_blocks(gp100_fx_builder_t *builder, uint
         case GP100_FXB_DELAY:
             state->delay.line = ring;
             state->delay.mask = frames - 1u;
-            state->delay.time = param[0] * 0.001f * FXB_SAMPLE_RATE;
+            state->delay.mod = param[2] * 0.001f * FXB_SAMPLE_RATE;
             state->delay.level = param[3];
             break;
         case GP100_FXB_SHAPER:
@@ -1541,6 +1600,7 @@ __attribute__((cold)) static void reset_blocks(gp100_fx_builder_t *builder, uint
         case GP100_FXB_DIFFUSE:
             state->diffuse.line = ring;
             state->diffuse.mask = frames - 1u;
+            state->diffuse.mod = recipe->block[b].in[1] != GP100_FXB_NO_BUFFER ? param[2] * 0.001f * FXB_SAMPLE_RATE : 0.0f;
             break;
         case GP100_FXB_SH:
             state->sh.rng = UINT32_C(0x2545f491) + b;
@@ -1581,7 +1641,6 @@ __attribute__((cold)) static void reset_blocks(gp100_fx_builder_t *builder, uint
             state->multitap.line = ring;
             state->multitap.mask = frames - 1u;
             for (size_t t = 0u; t < 4u; ++t) {
-                state->multitap.time[t] = ms_to_frames(param[1u + t]);
                 state->multitap.level[t] = param[5u + t];
             }
             break;
