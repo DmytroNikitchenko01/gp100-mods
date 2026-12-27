@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
+from . import theme
 from .last_minutes import LastMinutes, LastMinutesButton
+from .look import nav_icon
 from .volume import VolumePanel
 from .widgets import label
 
 SAID_MS = 9000
-LEVELS = 5                                                    # how far its parts move together in a narrow window
+LEVELS = 6                                                    # how far its parts move together in a narrow window
 
 
 class SoundBar(QWidget):
@@ -20,6 +23,11 @@ class SoundBar(QWidget):
         self.setObjectName("soundbar")
         self.setAttribute(Qt.WA_StyledBackground)
         self.beat, self.beat_panel, self.level = editor.beat, editor.beat_panel, None
+        self.tools = editor.tools.layout()
+        self.windows = [(b, b.text(), kind) for b, kind in ((editor.tuner_btn, "tuner"), (editor.looper_btn, "looper"))]
+        for b, text, kind in self.windows:
+            b.setAccessibleName(text)
+        theme.changed.signal.connect(self._name_windows)
         self.volumes = VolumePanel(studio)
         self.volumes.masterMoved.connect(editor.set_master)
         editor.phonesPlay.connect(self.volumes.show_phones)
@@ -57,19 +65,28 @@ class SoundBar(QWidget):
         return QSize(0, super().minimumSizeHint().height())    # it makes itself smaller, see _fit
 
     def _fit(self):
-        """The first of a few sizes that has room: thinner sliders, a shorter name of the rhythm, then buttons without words."""
+        """The first of a few sizes that has room: thinner sliders, a shorter name of the rhythm, then buttons without words or with less around them."""
         for level in range(LEVELS):
             if level != self.level:
                 self.level = level
                 self.beat.set_narrow(level > 0, level > 3)
                 self.volumes.set_narrow(level > 0, level > 2, level > 3)
                 self.remember.set_short(level > 1)
+                self.tools.setSpacing(8 if level > 3 else 12)
+                self._name_windows()
                 for w in (self.beat, self.beat.parentWidget(), self.volumes):      # else the row still counts with their sizes from before
                     w.layout().activate()
                     w.updateGeometry()
                 self.row.invalidate()
             if self.row.minimumSize().width() + 32 <= self.width():
                 break
+
+    def _name_windows(self):
+        """The buttons for the tuner and the Looper: their words, or an icon where there is no room for words."""
+        for b, text, kind in self.windows:
+            b.setText("" if self.level > 4 else text)
+            b.setIcon(nav_icon(kind) if self.level > 4 else QIcon())
+            b.setStyleSheet("padding-left: 6px; padding-right: 6px;" if self.level > 3 else "")
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

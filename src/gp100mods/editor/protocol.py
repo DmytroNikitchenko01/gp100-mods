@@ -55,16 +55,19 @@ EFFECTS_PROTOCOL = 17                      # the first protocol that says which 
 EXPRESSION_PROTOCOL = 19                   # the first protocol whose expression pedal moves up to three knobs ...
 CAB_DELETE_PROTOCOL = 19                   # ... that can empty a user cab slot ...
 TUNER_MORE_PROTOCOL = 19                   # ... and whose tuner has a capo, a strobe and tunings of one's own
+REMOTE_PROTOCOL = 20                       # the first protocol that calibrates the expression pedal, runs the Looper and moves presets
 CABINET_PROTOCOL = model.CABINET_PROTOCOL    # the first protocol whose cabinets have more knobs than VOL
 INPUT_S = 10                               # after so many seconds the guitar is back, unless it is asked for again
 READ, WRITE = 0x11, 0x12
 CABINET_DELETE = BASE + 0x75
-PROTOCOL_VERSION = 19         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+READ_PEDAL, SET_CALIBRATION, READ_LOOPER, LOOPER_BUTTON, MOVE_PRESET = (BASE + n for n in (0x5B, 0x5C, 0x5D, 0x5E, 0x63))
+PROTOCOL_VERSION = 20         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ user effect slots, up to 32 effects), 11 (+ output settings), 12 (+ tuner),
                               # 13 (+ the settings of the Global menu), 14 (198 presets), 15 (+ the computer as input),
-                              # 16 (+ pedal volume), 17 (+ which effects the firmware has), 18 (+ the cabinets' new knobs) or
-                              # 19 (+ three expression links, empty a cab slot, version of the firmware, capo, strobe and own tunings)
+                              # 16 (+ pedal volume), 17 (+ which effects the firmware has), 18 (+ the cabinets' new knobs),
+                              # 19 (+ three expression links, empty a cab slot, version of the firmware, capo, strobe and own tunings) or
+                              # 20 (+ calibrate the expression pedal, the Looper, move a preset)
 NAME_BYTES, NAMES_MAX = 12, 8
 SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
@@ -86,7 +89,16 @@ SETTINGS = {"usb_left": (0, 1, 0x24), "usb_right": (0, 1, 0x26), "usb_record_db"
             "input_db": (-20, 20, 0x20), "stomp": (0, 1, 0x02), "tap_pre": (0, 1, 0x2E), "tap_mod": (0, 1, 0x3A),
             "tap_delay": (0, 1, 0x3C), "global_tempo": (0, 1, None), "global_bpm": (40, 250, None), "limiter": (0, 1, None),
             "limiter_threshold": (-60, 12, None), "limiter_ceiling": (-60, 0, None), "limiter_release": (1, 120, None),
-            "quick_remove": (0, 1, 0x16), "no_unsaved_warning": (0, 1, 0x18)}
+            "quick_remove": (0, 1, 0x16), "no_unsaved_warning": (0, 1, 0x18),
+            "loop_record": (0, 99, None), "loop_play": (0, 99, None), "loop_before": (0, 1, None), "loop_sync": (0, 3, None),
+            "loop_dub": (0, 1, None), "loop_no_drums": (0, 1, None), "loop_bar": (0, 2, None), "count_in": (0, 1, None),
+            "drums_follow": (0, 1, None)}      # from "loop_record" on: REMOTE_PROTOCOL
+PEDAL_RANGE, PEDAL_LEAST_WAY = 255, 4      # the expression pedal's positions; heel and toe are at least so far apart
+LOOP_PRESS, LOOP_STOP, LOOP_CLEAR = range(3)                                 # the Looper's footswitches: -, +, hold +
+LOOP_IDLE, LOOP_RECORD, LOOP_PLAY, LOOP_OVERDUB, LOOP_STOPPED = range(5)
+LOOP_RATE = 44100
+VOLUME_POSITION_CC = 69
+FACTORY_RESET = 0x12002000                 # Valeton's own command, without an answer
 DRY, EFFECT = 0, 1                         # "usb_left" and "usb_right": what the computer records on this side
 SETTINGS_SNAPSHOT = 0x13000000             # Valeton's own command, read only
 # The drum machine, by Valeton's own commands: every OpenGP100 has them. The names are those on the pedal's screen (drum_screen.c)
@@ -322,6 +334,54 @@ class Client:
         """Returns what the pedal stored (it keeps the value in its range)."""
         return struct.unpack("<h", self._call(SET_SETTING, WRITE, struct.pack("<Bh", list(SETTINGS).index(name), value))[:2])[0]
 
+    # -- the expression pedal, the Looper and the order of the presets (protocol 20)
+    def pedal(self) -> dict:
+        """Where the expression pedal stands ("now"), the highest position since the last question ("peak"), and its calibration."""
+        r = self._call(READ_PEDAL, READ)
+        if len(r) != 10:
+            raise PedalError(1)
+        return dict(zip(("now", "peak", "heel", "toe", "switch"), struct.unpack("<5H", r)))
+
+    def calibrate(self, heel: int, toe: int, pressed: int):
+        """The positions with the heel down, the toe down, and the toe pressed so hard that the switch clicks. Stored on the pedal."""
+        self._call(SET_CALIBRATION, WRITE, struct.pack("<3H", heel, toe, pressed))
+        wanted = heel, toe, (toe + pressed + 1) // 2
+        self._until(lambda: tuple(self.pedal()[k] for k in ("heel", "toe", "switch")) == wanted)
+
+    def _until(self, there, seconds=3.0):
+        """The pedal stores after its answer: ask until it is done."""
+        end = time.monotonic() + seconds
+        while not there():
+            if time.monotonic() > end:
+                raise PedalError(NOT_STORED)
+            time.sleep(0.03)
+
+    def looper(self) -> dict:
+        """"state" (LOOP_...), "waits" = the take waits for the count-in or the drums, "drums" play, "beat" of "beats" of the count-in, and in
+        frames (LOOP_RATE a second) the "length" of the loop, where it is ("at") and the "room"."""
+        r = self._call(READ_LOOPER, READ)
+        if len(r) != 16:
+            raise PedalError(1)
+        state, flags, beat, beats, length, at, room = struct.unpack("<4B3I", r)
+        return {"state": state, "waits": bool(flags & 1), "drums": bool(flags & 2), "beat": beat, "beats": beats, "length": length, "at": at,
+                "room": room}
+
+    def looper_press(self, button: int):
+        self._call(LOOPER_BUTTON, WRITE, [button])
+
+    def move_preset(self, source: int, target: int):
+        """The preset at position `source` goes to `target`, those between move up by one. Only the order is written, and in one piece."""
+        first, count = min(source, target), abs(source - target) + 1
+        names = self.names(first, count)
+        wanted = list(names)
+        wanted.insert(target - first, wanted.pop(source - first))
+        self._call(MOVE_PRESET, WRITE, [source, target])
+        self._until(lambda: self.names(first, count) == wanted)
+
+    def factory_reset(self):
+        """Erases the player's presets, cabinets and settings; the pedal restarts. It does not answer."""
+        self.t.raw_exchange(FACTORY_RESET, WRITE, b"", reply=False)
+
     def set_input(self, computer: bool):
         """Protocol 15. True: what the computer plays goes through the effects instead of the guitar, for INPUT_S seconds."""
         self._call(SET_INPUT, WRITE, [int(computer)])
@@ -417,6 +477,10 @@ class Client:
         Older firmware cannot: nothing happens."""
         if self.hello(cached=True)["protocol"] >= PEDAL_VOLUME_PROTOCOL:
             self._call(SET_PEDAL_VOLUME, WRITE, struct.pack("<ff", heel, toe))
+
+    def set_volume_before(self, on: bool):
+        """Where the expression pedal's volume sits: before the effects or behind them. Valeton's own MIDI message, without an answer."""
+        self.t.control_change(VOLUME_POSITION_CC, 0 if on else 127)
 
     def set_fields(self, name: str, level: int, tempo: int):
         """Name (at most 11 printable ASCII characters), level 0-100, tempo 40-250."""

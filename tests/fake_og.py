@@ -44,6 +44,9 @@ class FakeOg:
                       "tuned": 0, "reference": 440, "note_cents": 0.0, "cents": 0.0, "capo": 0, "view": 0}
         self.own_tunings = [[24, 29, 34, 39, 43, 48], [24, 29, 34, 39, 43, 48]]
         self.version = "0.20.0"
+        self.pedal = [90, 0, 10, 200, 215]       # position, highest since asked, heel, toe, where the switch acts
+        self.loop = {"state": 0, "flags": 0, "beat": 0, "beats": 4, "length": 0, "at": 0, "room": 44100 * 60}
+        self.erased = False
         self.drums = {"on": False, "style": 11, "tempo": 120, "volume": 50, "from_preset": 1}
         self.captures = [None] * 10          # slot -> capture file bytes
         self._stage = None                   # (slot, length, bytearray)
@@ -205,6 +208,9 @@ class FakeOg:
             for name, at in P.RHYTHM_AT.items():
                 struct.pack_into("<h", data, at, self.drums[name])
             return bytes(n for b in data for n in (b >> 4, b & 15))
+        if address == P.FACTORY_RESET and cls == P.WRITE:
+            self.erased = True
+            return b""
         if address == P.RUNTIME_STATUS and cls == P.READ:
             return P.nibble(struct.pack("<5H", self.drums["on"], 0, self.drums["volume"], self.modified, 0x12)) + bytes(8)
         for name, at, low, high in (("style", P.RHYTHM_STYLE, 0, 99), ("tempo", P.RHYTHM_TEMPO, 10, 250), ("volume", P.RHYTHM_VOLUME, 0, 100)):
@@ -250,6 +256,9 @@ class FakeOg:
         self.calls.append(("cc", number, value))
         if number == P.RHYTHM_ENABLE_CC:
             self.drums["on"] = value < 64
+        if number == P.VOLUME_POSITION_CC:
+            struct.pack_into("<H", self.record, model.VOLUME_BEFORE_AT, int(value < 64))
+            self.modified = True
 
     def _output(self, address, raw):
         """The two sets of output settings of protocol 11 (settings_record.c)."""
@@ -324,15 +333,46 @@ class FakeOg:
         """The settings of the Global menu of protocol 13 (vendor_sysex_og_edit.c)."""
         if self.protocol < P.SETTINGS_PROTOCOL:
             return bytes([1])
+        known = len(P.SETTINGS) if self.protocol >= P.REMOTE_PROTOCOL else list(P.SETTINGS).index("loop_record")
         if address == P.READ_SETTINGS:
-            return bytes([0, len(self.settings)]) + struct.pack(f"<{len(self.settings)}h", *self.settings.values())
+            return bytes([0, known]) + struct.pack(f"<{known}h", *list(self.settings.values())[:known])
         number, value = struct.unpack("<Bh", raw)
-        if number >= len(P.SETTINGS):
+        if number >= known:
             return bytes([4])
         name = list(P.SETTINGS)[number]
         low, high, _ = P.SETTINGS[name]
         self.settings[name] = max(low, min(high, value))
         return bytes([0]) + struct.pack("<h", self.settings[name])
+
+    def _remote(self, address, raw):
+        """Protocol 20: the expression pedal, the Looper, the order of the presets."""
+        if address == P.READ_PEDAL:
+            now, peak = self.pedal[:2]
+            self.pedal[1] = now
+            return bytes([0]) + struct.pack("<5H", now, max(now, peak), *self.pedal[2:])
+        if address == P.SET_CALIBRATION:
+            heel, toe, pressed = struct.unpack("<3H", raw)
+            if not (heel + 3 < toe < pressed <= 255):
+                return bytes([4])
+            self.pedal[2:] = heel, toe, (toe + pressed + 1) // 2
+            return bytes([0])
+        loop = self.loop
+        if address == P.READ_LOOPER:
+            return bytes([0]) + struct.pack("<4B3I", *loop.values())
+        if address == P.LOOPER_BUTTON:
+            if raw[0] == P.LOOP_CLEAR:
+                loop.update(state=P.LOOP_IDLE, length=0, at=0)
+            elif raw[0] == P.LOOP_STOP:
+                loop["state"] = P.LOOP_STOPPED if loop["state"] != P.LOOP_IDLE else P.LOOP_IDLE
+            else:
+                loop["state"] = {P.LOOP_IDLE: P.LOOP_RECORD, P.LOOP_PLAY: P.LOOP_OVERDUB}.get(loop["state"], P.LOOP_PLAY)
+            return bytes([0])
+        source, target = raw
+        if max(source, target) >= len(self.stored):
+            return bytes([1])
+        self.stored.insert(target, self.stored.pop(source))
+        self.position = model.moved_position(self.position, source, target)
+        return bytes([0])
 
     def exchange(self, address, cls, raw):
         self.calls.append((address, cls, bytes(raw)))
@@ -353,6 +393,8 @@ class FakeOg:
             if self.protocol >= P.EXPRESSION_PROTOCOL:
                 hello += b"\0" + self.version.encode()       # which effect names it shows, then the firmware's version
             return hello
+        if address in (P.READ_PEDAL, P.SET_CALIBRATION, P.READ_LOOPER, P.LOOPER_BUTTON, P.MOVE_PRESET):
+            return self._remote(address, bytes(raw)) if self.protocol >= P.REMOTE_PROTOCOL else bytes([1])
         if address == P.CABINET_DELETE:
             if self.protocol < P.CAB_DELETE_PROTOCOL or len(raw) != 1 or raw[0] >= P.CAB_SLOTS:
                 return bytes([1])

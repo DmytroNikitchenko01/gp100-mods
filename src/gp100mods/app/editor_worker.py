@@ -111,6 +111,9 @@ class EditorWorker(QObject):
     drumsLoaded = Signal(object)          # Client.drums()
     masterLoaded = Signal(int)            # MASTER, 0..99, of the output settings that play
     settingsLoaded = Signal(object, str)  # Client.settings() after a question or a change (None = it did not work), and what the pedal refused
+    pedalLoaded = Signal(object, int)     # Client.pedal() after a question or a calibration with this number; None = it did not work
+    looperLoaded = Signal(object, int)    # Client.looper() after a question or a button with this number; None = it did not work
+    presetMoved = Signal(int, int)        # from, to: those between moved up by one
     failed = Signal(str)
 
     def __init__(self, connector=real_connector):
@@ -617,6 +620,30 @@ class EditorWorker(QObject):
             return
         self.settingsLoaded.emit(now, refused)
 
+    @Slot(int, object)
+    def expression(self, number, values):
+        """values: (heel, toe, pressed) to calibrate the expression pedal, None to only read it."""
+        self._answer(self.pedalLoaded, number, lambda: values and self.client.calibrate(*values), lambda client: client.pedal())
+
+    @Slot(int, object)
+    def looper(self, number, button):
+        """button: protocol.LOOP_PRESS, LOOP_STOP or LOOP_CLEAR, None to only read the Looper."""
+        self._answer(self.looperLoaded, number, lambda: button is not None and self.client.looper_press(button), lambda client: client.looper())
+
+    @Slot(int, int)
+    def move_preset(self, source, target):
+        def go():
+            self.client.move_preset(source, target)
+            self._position = self.client.status()["position"]        # the same preset under another number
+            self.presetMoved.emit(source, target)
+        self._run(go)
+
+    @Slot()
+    def factory_reset(self):
+        if self._run(lambda: self.client.factory_reset()):
+            self._drop()
+            self.disconnected.emit(tr("The pedal erases its memory and restarts. Do not unplug it."))
+
     # -- the output settings: the window numbers its questions, so it can tell which answer is older than its last change
     def _answer(self, signal, number, change, read):
         state = None
@@ -1013,6 +1040,8 @@ class EditorWorker(QObject):
                 self.client.set_enabled(block.id, want.enabled)
         if patch.pedal_volume != now.pedal_volume:
             self.client.set_pedal_volume(*patch.pedal_volume)
+        if patch.volume_before != now.volume_before:
+            self.client.set_volume_before(patch.volume_before)
         if (patch.name, patch.level, patch.tempo) != (now.name, now.level, now.tempo):
             self.client.set_fields(patch.name, min(patch.level, 100), min(max(patch.tempo, 40), 250))
 
@@ -1032,6 +1061,7 @@ class EditorWorker(QObject):
                     used += len(links)
                     self._put_block(position, block, links)
                 self.client.set_pedal_volume(*patch.pedal_volume)
+                self.client.set_volume_before(patch.volume_before)
                 self.client.set_fields(patch.name, patch.level, patch.tempo)
             except protocol.PedalError:
                 self.client.recall(preset)
@@ -1064,6 +1094,10 @@ class EditorWorker(QObject):
     @Slot(int, object)
     def set_pedal_volume(self, preset, volume):
         self._edit(lambda: self.client.set_pedal_volume(*volume), preset)
+
+    @Slot(int, bool)
+    def set_volume_before(self, preset, on):
+        self._edit(lambda: self.client.set_volume_before(on), preset)
 
     @Slot(int, str, int, int)
     def set_fields(self, preset, name, level, tempo):

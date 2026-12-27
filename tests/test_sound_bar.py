@@ -167,6 +167,23 @@ def test_the_bar_and_the_menu_fit_the_smallest_window(w, collapsed):
         assert b.width() >= b.sizeHint().width(), b.text()
 
 
+def test_the_bar_fits_in_russian_too(request):
+    from gp100mods import i18n
+    i18n.use("ru")
+    try:
+        w = request.getfixturevalue("w")
+        w.resize(MIN_SIZE)
+        w.until(lambda: False, .1)
+        bar, tuner = w.sound_bar, w.editor_page.tuner_btn
+        assert bar.row.minimumSize().width() + 32 <= bar.width() == MIN_SIZE.width()
+        assert tuner.text() or not tuner.icon().isNull() and tuner.accessibleName() == "Тюнер"
+        w.resize(1600, 820)
+        w.until(lambda: False, .05)
+        assert tuner.text() == "Тюнер" and tuner.icon().isNull()
+    finally:
+        i18n.use("en")
+
+
 def test_the_bar_gets_its_words_back_in_a_wide_window(w):
     bar = w.sound_bar
     w.resize(MIN_SIZE)

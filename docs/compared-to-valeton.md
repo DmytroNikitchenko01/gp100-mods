@@ -223,6 +223,10 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | The presets of an update file as a list | drag them into order, take single ones out, see how many of the 99 places are used; the bar of the memory counts them together with the boot animation and says what is too much before the file is made | 0.20.0 |
 | Your own cabinets as loud as the built-in ones | matched by loudness instead of by their peak. 40 built-in ones, taken out and imported again: 26 within 1 dB, the worst that was too loud 5.2 dB → 0; 14 with a sharp peak stay 1.1 to 3.6 dB quieter | 0.20.0 |
 | Which version the pedal has | beside the version in the file, before the install | 0.20.0 |
+| Calibrate the expression pedal | on the computer in three steps, with the position as a bar; nothing is saved unless each step went further than the one before | 0.20.0 |
+| The Looper on the computer | record, overdub, stop, clear, volumes, before or after the effects, sync, count-in, drums; the footswitches work beside it | 0.20.0 |
+| Presets into another order | drag them, or Alt with the arrow keys; stars, tags and the preset that plays go along, and nothing is written but the order | 0.20.0 |
+| Factory reset, volume before the effects, drums at the preset's tempo | also on the computer; the reset offers a backup first | 0.20.0 |
 | Bends and vibrato | the pitch of the string as a line, how many cents a bend is off, how fast, wide and even a vibrato is. On made-up strings: bends within 0.3 cents, the width of a vibrato within 2 % in half of the cases, 19 % at worst. Not yet tried by a player | 0.17.0 |
 | Exercises | computed for your tuning, with metronome, marks and a record of your progress | 0.13.0 |
 | Six color themes, English and Russian | changed in the running app; the language with the next start | 0.13.0 |

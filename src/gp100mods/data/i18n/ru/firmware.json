@@ -541,7 +541,7 @@
  "unexpected v2.1 section {number} layout": "раздел {number} файла устроен не так, как в v2.1",
  "package length disagrees with section table": "длина файла не совпадает с таблицей разделов",
  "OpenGP100 package is missing valid user-data schema metadata. Rebuild the package.": "В файле OpenGP100 нет сведений о формате данных. Создайте прошивку заново.",
- "31 new effects and a choice of which go on the pedal, two cabinets in one, three knobs on the expression pedal, a strobe tuner. Presets sound as in 0.19.0.": "31 новый эффект и выбор, какие из них ставить на педаль, два кабинета в одном, три ручки на педали экспрессии, стробоскоп в тюнере. Пресеты звучат как в 0.19.0.",
+ "31 new effects and a choice of which go on the pedal, two cabinets in one, three knobs on the expression pedal, a strobe tuner, the Looper and the pedal's calibration from the computer. Presets sound as in 0.19.0.": "31 новый эффект и выбор, какие из них ставить на педаль, два кабинета в одном, три ручки на педали экспрессии, стробоскоп в тюнере, лупер и калибровка педали с компьютера. Пресеты звучат как в 0.19.0.",
 "Effect names": "Названия эффектов",
 "On the pedal's screen and in the app. To change them later, generate and install the firmware again.": "На экране педали и в приложении. Чтобы поменять их позже, создайте и установите прошивку заново.",
 "Real gear": "Как у приборов",

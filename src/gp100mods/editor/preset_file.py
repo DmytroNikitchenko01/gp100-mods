@@ -59,6 +59,8 @@ def dump(patch: model.Patch, captures=None, cabs=None) -> str:
         out["expression_more"] = links[1:]
     if patch.pedal_volume != model.PEDAL_MOVES_VOLUME:
         out["pedal_volume"] = [round(v, 4) for v in patch.pedal_volume]
+    if patch.volume_before:
+        out["pedal_volume_before"] = True
     return json.dumps(out, ensure_ascii=False, indent=1) + "\n"
 
 
@@ -109,6 +111,7 @@ def load(text: str, cat: model.Catalog | None = None) -> tuple:
                                                     float(_number(x["toe"], view.min, view.max))))
         heel, toe = d.get("pedal_volume", model.PEDAL_MOVES_VOLUME)
         patch.pedal_volume = float(_number(heel, 0, 99)), float(_number(toe, 0, 99))
+        patch.volume_before = d.get("pedal_volume_before") is True
         return patch, uses
     except PresetFileError:
         raise

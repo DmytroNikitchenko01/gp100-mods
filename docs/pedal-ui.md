@@ -62,8 +62,15 @@ Press **EDIT** for the menu. What you set there is remembered:
 * **Own 1** and **Own 2** at the end of the tunings are yours: choose a string and turn **Q2** for its note. 4, 5 or 7 strings: in the app's tuner window.
 * String, output and reference pitch.
 
-The **Tuner** button on the app's Effects page opens the pedal's tuner and shows it on the computer, with the same settings. Closing the window
+The **Tuner** button at the bottom of the app opens the pedal's tuner and shows it on the computer, with the same settings. Closing the window
 ends the tuner; leaving the tuner on the pedal closes the window.
+
+## From the computer
+
+* **Looper** at the bottom of the app: record, overdub, stop, clear, the volumes, before or after the effects, sync, count-in, drums. The footswitches go on working beside it.
+* **Pedal settings > Calibrate…:** heel down, toe down, press the toe switch. The same as GLOBAL > EXP Setting > Calibrate; nothing is changed before the last step.
+* **Effects, list of presets:** drag a preset, or Alt with the arrow keys, or right click > *Move to slot…*. The presets in between move by one; the sound does not change.
+* **Pedal settings > Factory reset…:** as GLOBAL > Factory Reset, after a warning.
 
 ## Presets and outputs (GLOBAL)
 

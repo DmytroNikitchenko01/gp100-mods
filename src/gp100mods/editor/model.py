@@ -33,6 +33,13 @@ KNOB_FLOAT = 0xE000                 # packed knob: the exact float follows
 FS_NONE, FS_MINUS, FS_PLUS, FS_BOTH, FS_TOE = 0, 1, 2, 3, 4
 
 
+def moved_position(position: int, source: int, target: int) -> int:
+    """Where the preset at `position` is after the one at `source` was moved to `target`."""
+    if position == source:
+        return target
+    return position - (source < position <= target) + (target <= position < source)
+
+
 def is_empty_name(name: str) -> bool:
     """Does a slot with this name look unused? The pedal sends "" for a slot without a stored preset."""
     return name in ("", EMPTY_NAME)
@@ -486,6 +493,7 @@ class Expression:
 
 
 PEDAL_VOLUME_AT, PEDAL_MOVES_VOLUME, PEDAL_LEAVES_VOLUME = 0x29E, (0.0, 99.0), (99.0, 99.0)       # Global > EXP Setting > VOL Range
+VOLUME_BEFORE_AT = 0x284                            # Global > EXP Setting > Position: 1 = Pre
 
 
 @dataclass
@@ -496,6 +504,7 @@ class Patch:
     blocks: list = field(default_factory=list)      # in signal order
     links: list = field(default_factory=list)       # Expression: the knobs the expression pedal moves
     pedal_volume: tuple = (0.0, 99.0)               # the volume with the expression pedal's heel down, and with its toe down
+    volume_before: bool = False                     # that volume is before the effects, like the guitar's own, not behind them
 
     @property
     def expression(self) -> Expression | None:
@@ -552,6 +561,7 @@ def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
     blocks = read_chain(record)
     patch = Patch(record[2:14].split(b"\0")[0].decode("ascii", "replace"), *struct.unpack_from("<HH", record, 0x272))
     patch.pedal_volume = struct.unpack_from("<ff", record, PEDAL_VOLUME_AT)
+    patch.volume_before = struct.unpack_from("<H", record, VOLUME_BEFORE_AT)[0] == 1
     patch.links = read_links(record)
     switched = record[EXP_START + EXP_TOE_SWITCH]
     toe_block = patch.links[switched - 1].block_id if 0 < switched <= len(patch.links) else None

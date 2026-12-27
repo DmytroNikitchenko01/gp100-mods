@@ -572,7 +572,6 @@
  "The drums play from the pedal's own outputs only. To hear them on this computer too, choose Valeton's official update file under Firmware: the rhythms are in it.": "Барабаны слышно только с выходов самой педали. Чтобы слышать их и на компьютере, выберите официальный файл прошивки Valeton в разделе «Прошивка»: ритмы берутся из него.",
  "Effect builder": "Конструктор",
  "Narrow this bar (Ctrl+B)": "Сузить панель (Ctrl+B)",
- "Cancel": "Отмена",
  "Pedal memory": "Память педали",
  "Save a copy of the pedal's memory to a file, for example to send with a bug report. It only reads: nothing on the pedal changes.": "Сохранить копию памяти педали в файл, например чтобы приложить к сообщению об ошибке. Только чтение: на педали ничего не меняется.",
  "This pedal's firmware does not have these settings. Update it on Firmware → Update pedal.": "В прошивке этой педали нет таких настроек. Обновите её на странице «Обновить педаль».",
@@ -785,5 +784,16 @@
  "Volume of tabs, practice and examples. The metronome and the drums have a volume of their own, in their list.": "Громкость табов, занятий и примеров. У метронома и барабанов своя громкость, в их списке.",
  "The pedal's own volume. It can be moved while the pedal is connected.": "Громкость самой педали. Её можно менять, пока педаль подключена.",
  "The preset's tempo": "Темп пресета",
- "The pedal plays this rhythm: connect it first. To hear the rhythms from this computer, choose Valeton's official update file under Firmware: they are in it.": "Этот ритм играет педаль: сначала подключите её. Чтобы слышать ритмы с компьютера, выберите официальный файл обновления Valeton в разделе «Прошивка»: они в нём."
+ "The pedal plays this rhythm: connect it first. To hear the rhythms from this computer, choose Valeton's official update file under Firmware: they are in it.": "Этот ритм играет педаль: сначала подключите её. Чтобы слышать ритмы с компьютера, выберите официальный файл обновления Valeton в разделе «Прошивка»: они в нём.",
+ "Drums play at the preset's tempo": "Барабаны играют в темпе пресета",
+ "Off: the drums keep a tempo of their own": "Выкл: у барабанов свой темп",
+ "Factory reset": "Заводской сброс",
+ "Erase everything you have on the pedal?": "Стереть всё ваше на педали?",
+ "Your presets, cabinets and settings are gone afterwards. Only a backup brings them back. The firmware stays, and the pedal restarts: do not unplug it until it plays again.": "Ваши пресеты, кабинеты и настройки исчезнут. Вернуть их сможет только резервная копия. Прошивка останется, педаль перезапустится: не отключайте её, пока она снова не заиграет.",
+ "Back up first…": "Сначала сделать копию…",
+ "Erase everything": "Стереть всё",
+ "When it does not reach both ends, or the toe switch acts too early or too late": "Если она не доходит до краёв или переключатель под носком срабатывает слишком рано или поздно",
+ "Calibrate…": "Откалибровать…",
+ "Erases your presets, cabinets and settings on the pedal, as Global > Factory Reset does there.": "Стирает на педали ваши пресеты, кабинеты и настройки, как Global > Factory Reset на ней самой.",
+ "Factory reset…": "Сбросить к заводским…"
 }

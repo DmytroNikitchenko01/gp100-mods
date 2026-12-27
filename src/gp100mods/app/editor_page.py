@@ -8,12 +8,12 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QItemSelectionModel, QSize, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, key
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, REMOTE_PROTOCOL, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
 from . import effect_icons
@@ -30,6 +30,7 @@ from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainSc
                              KnobGrid, NoWheelComboBox, Tile, make_control, release_focus)
 from .editor_worker import NO_PEDAL, EditorWorker, real_connector
 from .power import PowerCard
+from .pedal_presets import PedalPresets
 from .preset_marks import Nameless, PresetMarks, clean_tag
 from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog
 from .widgets import PEDAL_TEXT_HINT, Card, app_settings, ask_save_path, label, pedal_name_box
@@ -80,6 +81,11 @@ class EditorPage(QWidget):
     _loadPatch = Signal(int, object)
     _applyPatch = Signal(int, object)
     _setPedalVolume = Signal(int, object)
+    _setVolumeBefore = Signal(int, bool)
+    _expression = Signal(int, object)
+    _looper = Signal(int, object)
+    _movePreset = Signal(int, int)
+    _factoryReset = Signal()
     _sync = Signal()
     _move = Signal(int, int, int)
     _newPatch = Signal(int)
@@ -195,7 +201,9 @@ class EditorPage(QWidget):
                           (self._copyPresets, self.worker.copy_presets), (self._readPresets, self.worker.read_presets),
                           (self._insert, self.worker.insert_block), (self._remove, self.worker.remove_blocks),
                           (self._addBlocks, self.worker.add_blocks), (self._loadPatch, self.worker.load_patch), (self._applyPatch, self.worker.apply_patch), (self._sync, self.worker.sync), (self._stop, self.worker.stop),
-                          (self._setPedalVolume, self.worker.set_pedal_volume),
+                          (self._setPedalVolume, self.worker.set_pedal_volume), (self._setVolumeBefore, self.worker.set_volume_before),
+                          (self._expression, self.worker.expression), (self._looper, self.worker.looper),
+                          (self._movePreset, self.worker.move_preset), (self._factoryReset, self.worker.factory_reset),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
                           (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
@@ -239,6 +247,7 @@ class EditorPage(QWidget):
         w.saved.connect(self._on_saved)                      # methods, not lambdas: a lambda would run in the worker's thread
         w.savedAs.connect(self._on_saved_as)
         w.presetDeleted.connect(self._on_preset_deleted)
+        w.presetMoved.connect(self._on_preset_moved)
         w.presetCopied.connect(self._on_preset_copied)
         w.presetsDone.connect(self._on_presets_done)
         w.presetsRead.connect(self._on_presets_read)
@@ -338,12 +347,16 @@ class EditorPage(QWidget):
         self.beat = BeatBar()                                # they need this page's connection to the pedal; the window shows them below every page
         self.tuner_btn = QPushButton(tr("Tuner"))
         self.tuner_btn.clicked.connect(self._open_tuner)
+        self.looper_btn = QPushButton(tr("Looper"))
+        self.looper_btn.clicked.connect(self._open_looper)
+        self._looper_window = None
         self.tools = QWidget()
         tools = QHBoxLayout(self.tools)
         tools.setContentsMargins(0, 0, 0, 0)
         tools.setSpacing(12)
         tools.addWidget(self.beat)
         tools.addWidget(self.tuner_btn)
+        tools.addWidget(self.looper_btn)
         tools.addStretch(1)
         self.live = QLabel("")
         self.live.setObjectName("pill")
@@ -412,7 +425,8 @@ class EditorPage(QWidget):
         presets = Card(tr("Presets"))
         presets.setFixedWidth(168)
         presets.layout().setContentsMargins(10, 12, 6, 10)
-        self.preset_list = QListWidget()
+        self.preset_list = PedalPresets()
+        self.preset_list.moveAsked.connect(self._move_preset)
         self.preset_list.setAccessibleName(tr("Presets"))
         digits = QFont(self.preset_list.font())
         digits.setFeature(QFont.Tag("tnum"), 1)              # all as wide as each other: the names stand in one line
@@ -774,8 +788,11 @@ class EditorPage(QWidget):
             self.masterChanged.emit(None)
         self.connect_btn.setVisible(not ok)
         self.tuner_btn.setEnabled(ok)
+        self.looper_btn.setEnabled(ok)
         if not ok:
-            self.tuner_btn.setToolTip(tr("Connect the pedal first."))
+            self.preset_list.may_move = False
+            for b in (self.tuner_btn, self.looper_btn):
+                b.setToolTip(tr("Connect the pedal first."))
         self.spectrum_btn.setVisible(ok and self.computer.POSSIBLE)
         self.riff_btn.setVisible(ok and self.computer.POSSIBLE)
         self.beat.set_connected(ok)
@@ -839,6 +856,9 @@ class EditorPage(QWidget):
         self.output_btn.setToolTip(self.OUTPUT_TIP if self.protocol >= OUTPUTS_PROTOCOL else self.TOO_OLD)
         self.tuner_btn.setEnabled(self.protocol >= TUNER_PROTOCOL)
         self.tuner_btn.setToolTip(self.TUNER_TIP if self.protocol >= TUNER_PROTOCOL else self.TOO_OLD)
+        self.looper_btn.setEnabled(self.protocol >= REMOTE_PROTOCOL)
+        self.looper_btn.setToolTip(self.LOOPER_TIP if self.protocol >= REMOTE_PROTOCOL else self.TOO_OLD)
+        self.preset_list.may_move = self.protocol >= REMOTE_PROTOCOL
         self.riff_btn.setEnabled(self.protocol >= INPUT_PROTOCOL)
         self.riff_btn.setToolTip(self.RIFF_TIP if self.protocol >= INPUT_PROTOCOL else self.TOO_OLD)
         self._pedal_config = hello.get("saved_limits")
@@ -1038,6 +1058,27 @@ class EditorPage(QWidget):
         from .tuner_dialog import TunerDialog
         TunerDialog(self, self.window()).exec()
 
+    LOOPER_TIP = tr("The pedal's Looper: record, overdub, stop, volumes and options")
+
+    def _open_looper(self):
+        """It stays open beside the Editor, so one can change the sound under the loop."""
+        from .looper_dialog import LooperDialog
+        if self._looper_window is None:
+            self._looper_window = LooperDialog(self, self.window())
+            self._looper_window.finished.connect(self._looper_closed)
+            self._looper_window.show()
+        self._looper_window.raise_()
+        self._looper_window.activateWindow()
+
+    def _looper_closed(self):
+        self._looper_window.deleteLater()
+        self._looper_window = None
+
+    def factory_reset(self):
+        """The Pedal settings page has asked already. The pedal restarts and is found again."""
+        self.beat.leave()
+        self._factoryReset.emit()
+
     def _show_output(self, status):
         """The button names the output settings that play: they change on the pedal too (hold EXIT)."""
         name = {None: tr("Output…"), PHONES: tr("Output: Phones…")}.get(status.get("output"), tr("Output: Jacks…"))
@@ -1161,6 +1202,7 @@ class EditorPage(QWidget):
                 tile.switch.blockSignals(False)
                 tile.update()
         self.patch.name, self.patch.level, self.patch.tempo, self.patch.pedal_volume = now.name, now.level, now.tempo, now.pedal_volume
+        self.patch.volume_before = now.volume_before
         if not self.pending_exp:
             for mine, new in zip(self.patch.links, now.links):
                 mine.heel, mine.toe = new.heel, new.toe
@@ -1310,6 +1352,30 @@ class EditorPage(QWidget):
         number = f"{slot + 1:02d}"
         self._say(tr("Deleted \u201c{name}\u201d. Slot {slot} is empty now.", name=name, slot=number) if name
                   else tr("Slot {slot} is empty now.", slot=number))
+
+    # ---- the order of the presets
+    def _move_preset(self, source, target):
+        if self.connected_ok and self.protocol >= REMOTE_PROTOCOL and self.names:
+            self._movePreset.emit(source, target)
+
+    def _ask_slot(self, slot):
+        number, ok = QInputDialog.getInt(self, tr("Move preset"), tr("Slot for “{name}” (the presets in between move by one):",
+                                                                     name=self._preset_name(slot)), slot + 1, 1, len(self.names))
+        if ok and number - 1 != slot:
+            self._move_preset(slot, number - 1)
+
+    def _on_preset_moved(self, source, target):
+        """The same preset plays on, with its unsaved changes; only the numbers are others."""
+        name = self._preset_name(source)
+        self.names.insert(target, self.names.pop(source))
+        self.labels.moved(source, target)
+        self.nameless.moved(source, target)
+        self.position = model.moved_position(self.position, source, target)
+        self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
+        self._remember_preset()
+        self._fill_presets()
+        self._update_state()
+        self._say(tr("“{name}” is in slot {slot} now.", name=name, slot=f"{target + 1:02d}"))
 
     def _restore_selection(self):
         if 0 <= self.position < self.preset_list.count():
@@ -1949,6 +2015,8 @@ class EditorPage(QWidget):
                              and self.riff.studio is not None)
             if self.protocol < INPUT_PROTOCOL:
                 level.setText(tr("Equal loudness… (needs the newest firmware)"))
+            move = menu.addAction(tr("Move to slot…"), lambda: self._ask_slot(slot))
+            move.setEnabled(self.connected_ok and self.protocol >= REMOTE_PROTOCOL)
             menu.addSeparator()
             delete = menu.addAction(trn(n, "Delete {n} preset…", "Delete {n} presets…") if n > 1 else
                                     tr("Delete \u201c{name}\u201d\u2026", name=name) if name else
@@ -2649,12 +2717,22 @@ class EditorPage(QWidget):
             act.setEnabled(False)
             menu.addAction(self.TOO_OLD).setEnabled(False)
         act.triggered.connect(self._pedal_volume_toggled)
+        act = menu.addAction(tr("That volume comes before the effects"))
+        act.setToolTip(tr("Like the volume knob of the guitar: less drive with the heel down, and echoes ring out"))
+        act.setCheckable(True)
+        act.setChecked(self.patch.volume_before)
+        act.triggered.connect(self._volume_before_toggled)
 
     def _pedal_volume_toggled(self, on):
         if not self._need_chain():
             return
         self._finish_edits()
         self._setPedalVolume.emit(self.position, model.PEDAL_MOVES_VOLUME if on else model.PEDAL_LEAVES_VOLUME)
+
+    def _volume_before_toggled(self, on):
+        if self._need_chain():
+            self._finish_edits()
+            self._setVolumeBefore.emit(self.position, on)
 
     def _expression_toggled(self, block, param, on):
         if not self._need_chain():

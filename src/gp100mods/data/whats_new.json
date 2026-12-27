@@ -28,6 +28,22 @@
     "ru": "Окно тюнера: стробоскоп, каподастр и два собственных строя, от 4 до 7 струн"
    },
    {
+    "en": "The expression pedal is calibrated on the computer, in three steps: heel, toe, a press on the switch (Pedal settings, needs firmware 0.20.0)",
+    "ru": "Педаль экспрессии калибруется с компьютера в три шага: пятка, носок, нажатие на переключатель («Настройки педали», нужна прошивка 0.20.0)"
+   },
+   {
+    "en": "Looper button beside the tuner: record, overdub, stop, clear, both volumes, before or after the effects, sync, count-in and drums",
+    "ru": "Кнопка «Лупер» рядом с тюнером: запись, наложение, стоп, очистка, обе громкости, до или после эффектов, синхронизация, отсчёт и барабаны"
+   },
+   {
+    "en": "Drag a preset in the Editor's list to another slot, or press Alt with the arrow keys. Its star and tags go with it",
+    "ru": "Перетащите пресет в списке редактора в другую ячейку или нажмите Alt со стрелками. Звёздочка и метки переедут вместе с ним"
+   },
+   {
+    "en": "Expression pedal button: the volume can come before the effects, like the volume knob of a guitar. Pedal settings: drums at the preset's tempo, and a factory reset that offers a backup first",
+    "ru": "Кнопка «Педаль экспрессии»: громкость можно поставить до эффектов, как ручку громкости на гитаре. «Настройки педали»: барабаны в темпе пресета и сброс к заводским, который сначала предлагает сделать копию"
+   },
+   {
     "en": "The presets for the update file are a real list now: drag them into order, remove single ones, and see how many of the 99 slots are used",
     "ru": "Пресеты для файла обновления теперь настоящий список: их можно перетаскивать, убирать по одному и видеть, сколько из 99 мест занято"
    },
@@ -80,6 +96,10 @@
    {
     "en": "Tuner: a strobe view, a capo and two tunings of your own (EDIT in the tuner; Q2 changes the note of the chosen string)",
     "ru": "Тюнер: стробоскоп, каподастр и два собственных строя (EDIT в тюнере; Q2 меняет ноту выбранной струны)"
+   },
+   {
+    "en": "The computer can calibrate the expression pedal, run the Looper and change the order of the presets (live-edit protocol 20)",
+    "ru": "С компьютера можно калибровать педаль экспрессии, управлять лупером и менять порядок пресетов (протокол 20)"
    },
    {
     "en": "A press no longer waits until the picture is on the screen, and the screen is drawn half as fast again",

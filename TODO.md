@@ -163,10 +163,6 @@ there.
 
 ## The app
 
-### T27 Sort the pedal's presets by dragging M
-* **How:** the pedal can reorder (Global > Presets), the live-edit protocol cannot: a new command ❓ or a chain of `SAVE_AS` with a free slot. First
-  a backup, then nothing that can lose a preset when the cable comes out.
-
 ### T31 Remember the folder of .nam and .wav files, take several at once S
 * **How:** `SlotDialog._add` in `app/slot_dialog.py`: start folder from `app_settings()`, `getOpenFileNames`, fill the next empty slots.
 
@@ -174,15 +170,11 @@ there.
 * **How:** a `Pcm` for Core Audio with the methods of `listen.Pcm` (ALSA) and `wasapi.Pcm` (Windows), through `ctypes` like those, so without a new
   dependency. The resampler and the pace control stay. Needs a Mac to try it.
 
-### T45 Everything on the pedal also from the computer ❓ L
-* **Why:** the owner wants to do on the computer all that the pedal can do.
-* **Done:** presets and effects (Effects page), outputs and Global EQ, tuner, the Global menu's switches (Pedal settings page, protocol 13), drums
-  (`app/beat_bar.py`).
-* **How:** what is left: looper (record, play, undo, volume; Valeton's own command for the
-  volume is in `sources/protocol/midi/sysex/vendor_sysex_performance.c`), "drums at the preset's tempo" off and on from the app, tap tempo as a button, expression pedal calibration, order of
-  the presets (T27), language, factory reset. The pedal already takes record, play, stop and clear of the looper as MIDI CC
-  (`sources/protocol/midi/midi_cc.c`), so those buttons may need no new command. New commands go into `vendor_sysex_og_edit.c` like `SET_SETTING` ❓.
-* **Proof:** a C host test per command, `tests/fake_og.py`, then on the pedal: change it here, see it there.
+### T45 The last things only the pedal can do ❓ S
+* **Why:** the owner wants to do on the computer all that the pedal can do. Since 0.20.0 only these are left:
+* **How:** undo of the last overdub (the pedal has no such button either: `s_monoOverdubBackup` in `application.c` is used while overdubbing only, so
+  First find out whether it still holds the take before after the overdub ends); the language of the pedal's screen, if it gets one.
+* **Proof:** a C host test per command, `tests/fake_og.py`, then on the pedal.
 
 ### T47 Practice on macOS ❓ M
 * **Why:** listening to the guitar, the metronome, marking, the pedal on the computer and the frequency display work on Linux and Windows only.

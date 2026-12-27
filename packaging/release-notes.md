@@ -25,6 +25,9 @@ App and firmware are new, and the new parts need both. **Every older effect and 
 * What each knob does, and what it costs: [cabinets](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/cabinets.md).
 * **The expression pedal moves up to three knobs**, also of different effects; presets of Valeton's bring all three along.
 * **Tuner:** a strobe, a capo and two tunings of your own, on the pedal and in the app.
+* **More of the pedal from the computer:** calibrate the expression pedal in three steps, run the Looper with all its settings, drag presets into another
+  order, put the pedal's volume before the effects, let the drums follow the preset's tempo, reset to factory settings (after a warning that offers a backup).
+* **Fretboard:** *Practise it* opens the exercise of the shape you see. **Bends** in a fast lick are followed and judged. By JonSnow1337.
 * **Faster to play:** a press no longer waits for the screen, and changing presets no longer makes the sound skip now and then.
 * **Making the update file:** the presets are a list to drag and to tidy, and the space bar counts them together with the boot animation.
 * **Your own cabinets** are as loud as the built-in ones, and a slot can be emptied. A `.nam` file that does not work is explained in plain words.
