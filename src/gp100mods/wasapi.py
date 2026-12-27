@@ -300,6 +300,14 @@ def before_other_programs() -> bool:
         return False
 
 
+def whole_program_first():
+    """The thread that plays comes first already, but it waits for Python's lock while another thread of its program holds that, and those had to wait
+    for every busy program of the computer."""
+    kernel.GetCurrentProcess.restype = c_void_p
+    kernel.SetPriorityClass.argtypes = (c_void_p, c_uint32)
+    kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x80)         # HIGH_PRIORITY_CLASS
+
+
 # ---- a stream
 def stereo(channels: int = 2, mask: int = 3) -> Format:
     return Format(0xFFFE, channels, RATE, RATE * 4 * channels, 4 * channels, 32, 22, 32, mask, FLOAT_SAMPLES)

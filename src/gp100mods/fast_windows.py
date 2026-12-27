@@ -152,6 +152,8 @@ class Fast:
     """What gp100mods.listen.listen needs from here: both streams, the other programs' sound, and the volume of the headphones. `watch` runs in a thread
     of its own, everything else in the one that plays."""
 
+    refused = Refused
+
     def __init__(self, device: str, pedal: str | None, feeding: list | None = None, others: list | None = None, share: bool = False):
         self.device, self.pedal, self.feeding = device, pedal, feeding or [False]
         self.gain, self.volumes, self.first = 0.0, {}, None           # of the headphones; of the others' outputs; the pedal's when this began

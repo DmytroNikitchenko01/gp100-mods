@@ -55,6 +55,9 @@ WINDOW = 64                     # blocks over which the emptiest moment is looke
 MAX_DRIFT = 0.004               # how much faster or slower it plays to correct the buffer: 7 cents, and only for a moment
 START = 7                       # windows of silence at the start: the system's output takes a while to run evenly
 SURPLUS = 1024                  # with so many frames too many (23 ms) it does not wait for the drift, it leaves them out
+STUCK = 3                       # so many times soon after each other: the output takes less than it should, until it is opened anew
+TRIES, TRIES_S = 3, 60.0        # opened anew so often within so many seconds: that does not help either
+SLOW = "the headphones take the sound too slowly"
 MAX_CLOCKS = 0.0005              # how far apart the two sound cards' clocks can be
 PROPORTIONAL, INTEGRAL = 0.3, 0.001                                  # of the control: settles in about ten seconds
 PEDAL = "hw:CARD=OpenGP100"
@@ -116,6 +119,7 @@ class Pace:
         self._drift, self._low, self._seen = 0.0, None, 0
         self.windows = 0
         self.leave_out = 0                                            # frames not to write: read it and set it back to 0
+        self.piles = 0.0                                              # how often too much waited lately: STUCK is too often
 
     def look(self, queued: int) -> float:
         """`queued` = frames waiting in the output, asked just before every write. Returns the step for the resampler."""
@@ -127,13 +131,19 @@ class Pace:
             surplus, self._low, self._seen = self._low - self.spare, None, 0
             if surplus > (0 if self.windows == START else SURPLUS):
                 self.leave_out = surplus
+                self.piles += self.windows > START
                 return self.step
+            self.piles = max(0.0, self.piles - .25)
             if self.windows < START:
                 return self.step
             off = surplus / RATE                                      # seconds too many (+) or too few (-)
             self._drift = max(-MAX_CLOCKS, min(MAX_CLOCKS, self._drift + off * INTEGRAL))
             self.step = 1.0 + max(-MAX_DRIFT, min(MAX_DRIFT, self._drift + off * PROPORTIONAL))
         return self.step
+
+    def again(self):
+        """Another output, or the same one opened anew: it takes a while to run evenly, as at the start."""
+        self.windows, self.leave_out, self.piles, self._low, self._seen = 0, 0, 0.0, None, 0
 
     def _lower(self, seconds: float):
         """A busy moment must not leave a longer delay for good: after a calm while it goes back, a little at a time."""
@@ -348,8 +358,11 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
            spare: int = 0, fixed: bool = False, fast=None, more=None):
     """`fast`: a fast_windows.Fast, which has streams of its own and adds the other programs. `more`: goes into every line that is said."""
     source = fast.source(capture, BLOCK, 32 * BLOCK) if fast else Pcm(capture, CAPTURE_STREAM, (S32, S16), BLOCK, 32 * BLOCK)
+
+    def output():
+        return fast.sink(QUEUE) if fast else Pcm(playback, PLAYBACK_STREAM, (FLOAT,), period, QUEUE, nonblock=True)
     try:
-        sink = fast.sink(QUEUE) if fast else Pcm(playback, PLAYBACK_STREAM, (FLOAT,), period, QUEUE, nonblock=True)
+        sink = output()
     except Exception:
         source.close()
         raise
@@ -362,6 +375,7 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
         resampler, pace = Resampler(), Pace(spare, fixed)
         gain, gaps, peak, told = 0.0, 0, 0.0, time.perf_counter()
         level, level_told = 0.0, told
+        opened = []                                                   # when the output was opened anew
         start = sink.period + source.at_once if fast else 2 * sink.period + 2 * source.at_once
         if fast:
             fast.begin()
@@ -399,6 +413,18 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
                 sink.begin(pace.spare + start)
                 sink.write(frames)
             now = time.perf_counter()
+            if pace.piles >= STUCK:
+                # Headphones that missed a moment may go on slowly for good: what they do not take is left out again and again, a loud crackle.
+                pace.piles, opened = 0.0, [t for t in opened if now - t < TRIES_S]
+                gaps += 1
+                if len(opened) < TRIES:
+                    opened.append(now)
+                    sink.close()
+                    sink = source.beside = output()
+                    pace.again()
+                    sink.begin(pace.spare + start)
+                elif fast:
+                    raise fast.refused(SLOW)
             late, before = max(late, now - before), now
             if now - level_told >= LEVEL_S:
                 say(level=round(level, 4))
@@ -492,6 +518,8 @@ def main(argv=None) -> int:
     os.environ.setdefault("PIPEWIRE_ALSA", '{ application.name = "GP-100" node.name = "%s" media.name = "Guitar"%s }'
                           % (NODE, f" node.force-quantum = {a.buffer}" if a.buffer else ""))
     threading.Thread(target=commands, daemon=True).start()
+    if WINDOWS:
+        wasapi.whole_program_first()
     if not realtime() and not WINDOWS:
         try:
             os.nice(-10)                                              # the next best; without it a busy computer makes gaps
