@@ -75,6 +75,36 @@ def test_a_move_the_pedal_did_not_store_is_told(monkeypatch):
         P.Client(f).move_preset(0, 3)
 
 
+def test_several_go_together_with_as_few_moves_as_possible():
+    import random
+    dice = random.Random(1)
+    for _ in range(300):
+        n = dice.randint(1, 12)
+        rows = sorted(dice.sample(range(n), dice.randint(1, n)))
+        start = dice.randint(0, n - len(rows))
+        now = list(range(n))
+        moves = model.moves_together(n, rows, start)
+        for source, target in moves:
+            now.insert(target, now.pop(source))
+        assert now[start:start + len(rows)] == rows and [x for x in now if x not in rows] == [x for x in range(n) if x not in rows]
+        assert len(moves) <= min(len(rows), n - len(rows))
+    assert model.moves_together(198, range(10, 40), 9) == [(9, 39)]                                 # thirty go up by one: one move
+    assert model.moves_together(5, [1, 2], 1) == []
+
+
+def test_a_refusal_in_the_middle_tells_what_was_moved(monkeypatch):
+    f, done = fake(), []
+    real, calls = f._remote, []
+
+    def remote(address, raw):
+        calls.append(raw)
+        return real(address, raw) if len(calls) < 2 else bytes([1])
+    monkeypatch.setattr(f, "_remote", remote)
+    with pytest.raises(P.PedalError):
+        P.Client(f).move_presets([(4, 0), (3, 1)], done.append)
+    assert done == [(4, 0)] and P.Client(f).names(0, 5) == [NAMES[4], *NAMES[:4]]
+
+
 def test_older_firmware_tells_the_settings_it_has():
     old, new = P.Client(fake(19)).settings(), P.Client(fake()).settings()
     assert "loop_record" not in old and len(old) == 17 and len(new) == len(P.SETTINGS)
@@ -174,11 +204,11 @@ def test_looper_window(opened, qapp):                                           
 
 def test_dragging_a_preset_moves_it(opened, qapp):                                                  # noqa: F811
     f, page = opened
-    page.preset_list.dropped(0, 0)                                    # onto itself: nothing
-    page.preset_list.dropped(0, 1)
+    page.preset_list.dropped([0], 0)                                    # onto itself: nothing
+    page.preset_list.dropped([0], 1)
     assert not [c for c in f.calls if c[0] == P.MOVE_PRESET]
     page.labels.set_star(3, "FOUR", True)
-    page.preset_list.dropped(3, 0)
+    page.preset_list.dropped([3], 0)
     assert wait_for(lambda: page.names[:5] == ["FOUR", "ONE", "TWO", "THREE", "FIVE"], qapp)
     assert page.position == 1 and page.preset_list.currentRow() == 1 and page.patch.name == "ONE"
     assert page.labels.star(0) and not page.labels.star(3)
@@ -210,6 +240,33 @@ def test_volume_before_the_effects_and_back(opened, qapp):                      
     assert wait_for(lambda: not page.patch.volume_before and model.parse_record(bytes(f.record)).volume_before is False, qapp)
 
 
+def test_chosen_presets_move_together(opened, qapp, monkeypatch):                                    # noqa: F811
+    f, page = opened
+    box, before = page.preset_list, list(page.names)
+    n, playing = len(before), page.position
+    choose = lambda *rows: [box.item(r).setSelected(r in rows) for r in range(n)]
+    order = lambda *rows: [before[r] for r in rows]
+    choose(1, 3)
+    assert box.together(3) == [1, 3] and box.together(2) == [2]                                      # another one goes alone
+    picture = box._picture(box.visualItemRect(box.item(1)), 2)
+    assert not picture.isNull()
+    box.dropped(box.together(3), 0)
+    assert not box.may_move                                                                         # not again before the pedal is done
+    rest = [r for r in range(n) if r not in (1, 3)]
+    assert wait_for(lambda: page.names == order(1, 3, *rest), qapp) and box.may_move
+    assert P.Client(f).names() == page.names and sorted(box.row(i) for i in box.selectedItems()) == [0, 1]
+    assert page.position == f.position == [1, 3, *rest].index(playing)
+    sent = len([c for c in f.calls if c[0] == P.MOVE_PRESET])
+    box.dropped(box.together(0), 1)                                                                 # onto themselves: nothing
+    assert box.may_move and len([c for c in f.calls if c[0] == P.MOVE_PRESET]) == sent
+    monkeypatch.setattr("gp100mods.app.editor_page.QInputDialog.getInt", lambda *a: (n - 1, True))    # the menu: the last two slots
+    page._ask_slot(0)
+    assert wait_for(lambda: page.names == order(*rest, 1, 3), qapp)
+    page.preset_list.item(0).setHidden(True)
+    choose(0, 1, 2)
+    assert box.together(1) == [1, 2]                                                                # what is not shown stays
+
+
 def test_older_firmware_has_none_of_it(qapp):                                                       # noqa: F811
     f = Pedal(presets(), protocol=19)
     f.saved_limits = (76, 65, True)
@@ -217,7 +274,7 @@ def test_older_firmware_has_none_of_it(qapp):                                   
     page.show()
     assert wait_for(lambda: page.patch is not None and page.names, qapp)
     assert not page.looper_btn.isEnabled() and not page.preset_list.may_move
-    page._move_preset(0, 1)
+    page._move_presets([0], 1)
     qapp.processEvents()
     assert not [c for c in f.calls if c[0] == P.MOVE_PRESET]
     page.shutdown()

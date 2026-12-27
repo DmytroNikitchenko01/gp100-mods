@@ -40,6 +40,30 @@ def moved_position(position: int, source: int, target: int) -> int:
     return position - (source < position <= target) + (target <= position < source)
 
 
+def moves_together(count: int, rows, start: int) -> list:
+    """The presets at `rows` go to `start` and the places after it, in the order they have. As few single moves (from, to) as possible: the pedal
+    writes its flash for each, and where 30 presets go up by one, moving the other one does the same."""
+    rows = sorted(set(rows))
+    others = [i for i in range(count) if i not in set(rows)]
+    wanted = others[:start] + rows + others[start:]
+    best = []                                            # for each: (how many up to it can stay where they are, which one is before it)
+    for i, x in enumerate(wanted):
+        best.append(max(((best[j][0] + 1, j) for j in range(i) if wanted[j] < x), default=(1, None)))
+    at, stay = max(range(count), key=lambda i: best[i][0], default=None), set()
+    while at is not None:
+        stay.add(wanted[at])
+        at = best[at][1]
+    now, moves = list(range(count)), []
+    for before, x in zip([None, *wanted], wanted):
+        if x not in stay:
+            source = now.index(x)
+            now.pop(source)
+            target = now.index(before) + 1 if before is not None else 0
+            now.insert(target, x)
+            moves.append((source, target))
+    return moves
+
+
 def is_empty_name(name: str) -> bool:
     """Does a slot with this name look unused? The pedal sends "" for a slot without a stored preset."""
     return name in ("", EMPTY_NAME)

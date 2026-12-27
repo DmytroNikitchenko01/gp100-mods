@@ -36,8 +36,8 @@
     "ru": "Кнопка «Лупер» рядом с тюнером: запись, наложение, стоп, очистка, обе громкости, до или после эффектов, синхронизация, отсчёт и барабаны"
    },
    {
-    "en": "Drag a preset in the Editor's list to another slot, or press Alt with the arrow keys. Its star and tags go with it",
-    "ru": "Перетащите пресет в списке редактора в другую ячейку или нажмите Alt со стрелками. Звёздочка и метки переедут вместе с ним"
+    "en": "Drag a preset in the Editor's list to another slot, or press Alt with the arrow keys. Choose several with Ctrl or Shift and they move together. Stars and tags go with them",
+    "ru": "Перетащите пресет в списке редактора в другую ячейку или нажмите Alt со стрелками. Несколько пресетов, выбранных с Ctrl или Shift, переезжают вместе. Звёздочки и метки едут с ними"
    },
    {
     "en": "Expression pedal button: choose what the pedal does with the volume: nothing, just quieter, or like the volume knob of a guitar. Pedal settings: drums at the preset's tempo, and a factory reset that offers a backup first",
@@ -58,6 +58,10 @@
    {
     "en": "When a .nam file does not work, the app says why in plain words and what to look for instead",
     "ru": "Если файл .nam не подходит, приложение простыми словами объясняет почему и что искать вместо него"
+   },
+   {
+    "en": "Tooltips come in half the time",
+    "ru": "Подсказки появляются вдвое быстрее"
    },
    {
     "en": "A/B stays where it is when you press it, and changes the sound without a click when only knobs differ",

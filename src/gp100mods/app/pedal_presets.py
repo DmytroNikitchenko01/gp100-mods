@@ -1,7 +1,10 @@
-"""The Editor's list of the presets on the pedal. A click loads a preset; dragging one moves it to another slot."""
+"""The Editor's list of the presets on the pedal. A click loads a preset; dragging one moves it to another slot, together with
+the others that are chosen."""
 from __future__ import annotations
 
-from PySide6.QtCore import QMimeData, QPoint, Qt, Signal
+import json
+
+from PySide6.QtCore import QMimeData, QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QPainter
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QListWidget
 
@@ -11,7 +14,7 @@ KIND = "application/x-gp100-preset"
 
 
 class PedalPresets(QListWidget):
-    moveAsked = Signal(int, int)                              # from, to
+    moveAsked = Signal(list, int)                             # these rows, to this place and those after it
 
     def __init__(self):
         super().__init__()
@@ -47,17 +50,37 @@ class PedalPresets(QListWidget):
         (item, _), self.pressed = self.pressed, None
         self.setCurrentItem(item, self.selectionModel().SelectionFlag.ClearAndSelect)
 
+    def together(self, row: int) -> list:
+        """The chosen rows if this one is among them, or it alone. Hidden rows stay where they are."""
+        rows = sorted(self.row(i) for i in self.selectedItems() if not i.isHidden())
+        return rows if row in rows else [row]
+
     # ---- the drag
     def _drag(self, item, start):
-        row = self.visualItemRect(item)
+        row, rows = self.visualItemRect(item), self.together(self.row(item))
         data = QMimeData()
-        data.setData(KIND, str(self.row(item)).encode())
+        data.setData(KIND, json.dumps(rows).encode())
         drag = QDrag(self)
         drag.setMimeData(data)
-        drag.setPixmap(self.viewport().grab(row))
+        drag.setPixmap(self._picture(row, len(rows)))
         drag.setHotSpot(start - row.topLeft())
         drag.exec(Qt.MoveAction)
         self._show_gap(None)
+
+    def _picture(self, row, many: int):
+        """What hangs on the mouse: the row, with the number of presets if there are several."""
+        picture = self.viewport().grab(row)
+        if many > 1:
+            p = QPainter(picture)
+            p.setRenderHint(QPainter.Antialiasing)
+            badge = QRectF(row.width() - 38, (row.height() - 20) / 2, 32, 20)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(C["accent"]))
+            p.drawRoundedRect(badge, 10, 10)
+            p.setPen(QColor(C["on_accent"]))
+            p.drawText(badge, Qt.AlignCenter, str(many))
+            p.end()
+        return picture
 
     def gap_at(self, spot: QPoint) -> int:
         index = self.indexAt(spot)
@@ -93,12 +116,12 @@ class PedalPresets(QListWidget):
             return
         event.setDropAction(Qt.IgnoreAction)                  # the page shows the new order when the pedal has it
         event.accept()
-        self.dropped(int(bytes(event.mimeData().data(KIND))), self.gap_at(event.position().toPoint()))
+        self.dropped(json.loads(bytes(event.mimeData().data(KIND))), self.gap_at(event.position().toPoint()))
 
-    def dropped(self, source: int, gap: int):
-        target = gap - (gap > source)
-        if target != source:
-            self.moveAsked.emit(source, target)
+    def dropped(self, rows: list, gap: int):
+        start = gap - sum(row < gap for row in rows)
+        if rows != list(range(start, start + len(rows))):
+            self.moveAsked.emit(rows, start)
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -110,12 +133,12 @@ class PedalPresets(QListWidget):
         QPainter(self.viewport()).fillRect(4, max(0, y - 1), self.viewport().width() - 8, 2, QColor(C["accent"]))
 
     def keyPressEvent(self, event):
-        """Alt + up or down: the preset that plays goes one slot up or down."""
+        """Alt + up or down: the preset that plays goes one slot up or down, with the others that are chosen."""
         step = {Qt.Key_Up: -1, Qt.Key_Down: 1}.get(event.key())
         row = self.currentRow()
         if self.may_move and step and event.modifiers() & Qt.AltModifier and row >= 0:
-            if 0 <= row + step < self.count():
-                self.moveAsked.emit(row, row + step)
+            rows = self.together(row)
+            self.dropped(rows, max(0, rows[0] - 1) if step < 0 else min(self.count(), rows[-1] + 2))
             event.accept()
             return
         super().keyPressEvent(event)

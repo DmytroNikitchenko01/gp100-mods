@@ -371,12 +371,23 @@ class Client:
 
     def move_preset(self, source: int, target: int):
         """The preset at position `source` goes to `target`, those between move up by one. Only the order is written, and in one piece."""
-        first, count = min(source, target), abs(source - target) + 1
-        names = self.names(first, count)
-        wanted = list(names)
-        wanted.insert(target - first, wanted.pop(source - first))
-        self._call(MOVE_PRESET, WRITE, [source, target])
-        self._until(lambda: self.names(first, count) == wanted)
+        self.move_presets([(source, target)])
+
+    def move_presets(self, moves, done=lambda move: None):
+        """One after the other; `done` hears of each that is stored."""
+        if not moves:
+            return
+        first = min(map(min, moves))
+        names = self.names(first, max(map(max, moves)) + 1 - first)
+        for source, target in moves:
+            before = list(names)
+            names.insert(target - first, names.pop(source - first))
+            self._call(MOVE_PRESET, WRITE, [source, target])
+            other = next((i for i, name in enumerate(names) if name != before[i]), None)      # the order is stored in one piece: one place tells
+            if other is not None:
+                self._until(lambda: self.names(first + other, 1) == [names[other]])
+            done((source, target))
+        self._until(lambda: self.names(first, len(names)) == names)
 
     def factory_reset(self):
         """Erases the player's presets, cabinets and settings; the pedal restarts. It does not answer."""

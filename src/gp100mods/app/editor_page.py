@@ -84,7 +84,7 @@ class EditorPage(QWidget):
     _setVolumeBefore = Signal(int, bool)
     _expression = Signal(int, object)
     _looper = Signal(int, object)
-    _movePreset = Signal(int, int)
+    _movePresets = Signal(list, list)
     _factoryReset = Signal()
     _sync = Signal()
     _move = Signal(int, int, int)
@@ -204,7 +204,7 @@ class EditorPage(QWidget):
                           (self._addBlocks, self.worker.add_blocks), (self._loadPatch, self.worker.load_patch), (self._applyPatch, self.worker.apply_patch), (self._sync, self.worker.sync), (self._stop, self.worker.stop),
                           (self._setPedalVolume, self.worker.set_pedal_volume), (self._setVolumeBefore, self.worker.set_volume_before),
                           (self._expression, self.worker.expression), (self._looper, self.worker.looper),
-                          (self._movePreset, self.worker.move_preset), (self._factoryReset, self.worker.factory_reset),
+                          (self._movePresets, self.worker.move_presets), (self._factoryReset, self.worker.factory_reset),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
                           (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
@@ -248,7 +248,7 @@ class EditorPage(QWidget):
         w.saved.connect(self._on_saved)                      # methods, not lambdas: a lambda would run in the worker's thread
         w.savedAs.connect(self._on_saved_as)
         w.presetDeleted.connect(self._on_preset_deleted)
-        w.presetMoved.connect(self._on_preset_moved)
+        w.presetsMoved.connect(self._on_presets_moved)
         w.presetCopied.connect(self._on_preset_copied)
         w.presetsDone.connect(self._on_presets_done)
         w.presetsRead.connect(self._on_presets_read)
@@ -427,7 +427,7 @@ class EditorPage(QWidget):
         presets.setFixedWidth(168)
         presets.layout().setContentsMargins(10, 12, 6, 10)
         self.preset_list = PedalPresets()
-        self.preset_list.moveAsked.connect(self._move_preset)
+        self.preset_list.moveAsked.connect(self._move_presets)
         self.preset_list.setAccessibleName(tr("Presets"))
         digits = QFont(self.preset_list.font())
         digits.setFeature(QFont.Tag("tnum"), 1)              # all as wide as each other: the names stand in one line
@@ -1360,28 +1360,60 @@ class EditorPage(QWidget):
                   else tr("Slot {slot} is empty now.", slot=number))
 
     # ---- the order of the presets
-    def _move_preset(self, source, target):
-        if self.connected_ok and self.protocol >= REMOTE_PROTOCOL and self.names:
-            self._movePreset.emit(source, target)
+    def _move_presets(self, rows, start):
+        """The presets of these rows go to `start` and the slots after it."""
+        if not (self.connected_ok and self.protocol >= REMOTE_PROTOCOL and self.names and self.preset_list.may_move):
+            return
+        moves = model.moves_together(len(self.names), rows, start)
+        if moves:
+            self.preset_list.may_move = False                # until the pedal has the new order: the numbers are not right before
+            if len(moves) > 3:
+                self._say(tr("Moving the presets…"))
+            self._movePresets.emit(moves, rows)
 
     def _ask_slot(self, slot):
+        rows = self.preset_list.together(slot)
+        if len(rows) > 1:
+            number, ok = QInputDialog.getInt(self, tr("Move presets"), trn(
+                len(rows), "First slot for the {n} preset:", "First slot for the {n} presets, which then stand one after the other:"),
+                rows[0] + 1, 1, len(self.names) - len(rows) + 1)
+            if ok:
+                self._move_presets(rows, number - 1)
+            return
         number, ok = QInputDialog.getInt(self, tr("Move preset"), tr("Slot for “{name}” (the presets in between move by one):",
                                                                      name=self._preset_name(slot)), slot + 1, 1, len(self.names))
         if ok and number - 1 != slot:
-            self._move_preset(slot, number - 1)
+            self._move_presets([slot], number - 1)
 
-    def _on_preset_moved(self, source, target):
+    def _on_presets_moved(self, moves, rows):
         """The same preset plays on, with its unsaved changes; only the numbers are others."""
-        name = self._preset_name(source)
-        self.names.insert(target, self.names.pop(source))
-        self.labels.moved(source, target)
-        self.nameless.moved(source, target)
-        self.position = model.moved_position(self.position, source, target)
+        self.preset_list.may_move = self.connected_ok and self.protocol >= REMOTE_PROTOCOL
+        if not moves or not self.names:
+            return
+        name, now = self._preset_name(rows[0]), list(rows)
+        for source, target in moves:
+            self.names.insert(target, self.names.pop(source))
+            self.labels.moved(source, target)
+            self.nameless.moved(source, target)
+            self.position = model.moved_position(self.position, source, target)
+            now = [model.moved_position(row, source, target) for row in now]
         self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
         self._remember_preset()
         self._fill_presets()
+        self._choose_rows(now if len(now) > 1 else [self.position])
         self._update_state()
-        self._say(tr("“{name}” is in slot {slot} now.", name=name, slot=f"{target + 1:02d}"))
+        if len(now) == 1:
+            self._say(tr("“{name}” is in slot {slot} now.", name=name, slot=f"{now[0] + 1:02d}"))
+        elif max(now) - min(now) == len(now) - 1:            # not if the pedal refused in the middle: that is what it says then
+            self._say(trn(len(now), "{n} preset moved: slots {first} to {last}.", "{n} presets moved: slots {first} to {last}.",
+                          first=f"{min(now) + 1:02d}", last=f"{max(now) + 1:02d}"))
+
+    def _choose_rows(self, rows):
+        self.preset_list.blockSignals(True)
+        for i in range(self.preset_list.count()):
+            self.preset_list.item(i).setSelected(i in rows)
+        self.preset_list.setCurrentRow(self.position, QItemSelectionModel.NoUpdate)
+        self.preset_list.blockSignals(False)
 
     def _restore_selection(self):
         if 0 <= self.position < self.preset_list.count():
@@ -2023,7 +2055,9 @@ class EditorPage(QWidget):
                              and self.riff.studio is not None)
             if self.protocol < INPUT_PROTOCOL:
                 level.setText(tr("Equal loudness… (needs the newest firmware)"))
-            move = menu.addAction(tr("Move to slot…"), lambda: self._ask_slot(slot))
+            many = len(self.preset_list.together(slot))
+            move = menu.addAction(trn(many, "Move {n} preset to slot…", "Move {n} presets to slot…") if many > 1 else
+                                  tr("Move to slot… (or drag; choose several with Ctrl or Shift)"), lambda: self._ask_slot(slot))
             move.setEnabled(self.connected_ok and self.protocol >= REMOTE_PROTOCOL)
             menu.addSeparator()
             delete = menu.addAction(trn(n, "Delete {n} preset…", "Delete {n} presets…") if n > 1 else
@@ -2199,6 +2233,9 @@ class EditorPage(QWidget):
             return
         position = item.data(Qt.UserRole)
         if position == self.position:
+            return
+        if self.protocol >= REMOTE_PROTOCOL and not self.preset_list.may_move:      # presets are moving: this number is another preset's soon
+            QTimer.singleShot(0, self._restore_selection)
             return
         if not self._confirm_discard():
             # Qt finishes applying the mouse selection after currentItemChanged.

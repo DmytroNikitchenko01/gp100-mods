@@ -114,7 +114,7 @@ class EditorWorker(QObject):
     settingsLoaded = Signal(object, str)  # Client.settings() after a question or a change (None = it did not work), and what the pedal refused
     pedalLoaded = Signal(object, int)     # Client.pedal() after a question or a calibration with this number; None = it did not work
     looperLoaded = Signal(object, int)    # Client.looper() after a question or a button with this number; None = it did not work
-    presetMoved = Signal(int, int)        # from, to: those between moved up by one
+    presetsMoved = Signal(list, list)     # [(from, to)] as they were stored, one after the other; the presets that were to move
     failed = Signal(str)
 
     def __init__(self, connector=real_connector):
@@ -631,13 +631,18 @@ class EditorWorker(QObject):
         """button: protocol.LOOP_PRESS, LOOP_STOP or LOOP_CLEAR, None to only read the Looper."""
         self._answer(self.looperLoaded, number, lambda: button is not None and self.client.looper_press(button), lambda client: client.looper())
 
-    @Slot(int, int)
-    def move_preset(self, source, target):
+    @Slot(list, list)
+    def move_presets(self, moves, rows):
+        """The page hears what was moved also when the pedal refused in the middle: the list must show the order there is."""
+        done = []
+
         def go():
-            self.client.move_preset(source, target)
+            self.client.move_presets(moves, done.append)
             self._position = self.client.status()["position"]        # the same preset under another number
-            self.presetMoved.emit(source, target)
-        self._run(go)
+        if self.client is not None and not self._run(go) and self._position is not None:
+            for source, target in done:
+                self._position = model.moved_position(self._position, source, target)
+        self.presetsMoved.emit(done, rows)
 
     @Slot()
     def factory_reset(self):

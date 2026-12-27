@@ -145,7 +145,7 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | Effect list | | plays the effect while you scroll; Remove has an undo | 0.3 |
 | Help | | on the pedal: hold GLOBAL | 0.3 |
 | Tuner | chromatic, 435 to 445 Hz | also 12 tunings; the note shows 33 to 56 ms after the pick (89 ms for a low B) and is exact to 0.25 cents | 0.5.2, 0.8.0 |
-| Peterson Strobe, capo, own tunings | | bars that stand still when the string is in tune, a capo up to fret 12, two tunings of your own with 4 to 7 strings. Tested with computed tones, not yet with a guitar | 0.20.0 |
+| Peterson Strobe, capo, own tunings | | bars that stand still when the string is in tune, a capo up to fret 12, two tunings of your own with 4 to 7 strings. Tested with computed tones and on a guitar | 0.20.0 |
 | Expression pedal | three knobs | three knobs too, one until 0.19.0. On the pedal: three level knobs moved alone −4.3, −3.0 and −1.9 dB, together −9.3 | 0.20.0 |
 | Looper with drums | separate | count-in, loop starts the drums, stays in time with them | 0.5.2, 0.5.3 |
 | Drum sounds | Valeton's | a sampled acoustic kit, or Valeton's: [drums](drums.md) | 0.3 |
@@ -194,7 +194,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Metronome and drums on every page | one line in the bar below the page: Space or Ctrl+M plays; clicks with accents, or the pedal's 90 rhythms; the preset's tempo or your own, tap; goes on through other presets and A/B; heard where the guitar is heard, on the computer too | 0.17.0, on every page 0.19.0 |
 | Sound controls below every page | metronome, tuner, the last minutes, all volumes and the sound on the computer in one bar; it gets shorter in a narrow window and hides nothing | 0.19.0 |
 | Home page | what the app can do, the last preset, exercise and effect of your own, and the pedal's state; a pedal without OpenGP100 gets the button that installs it | 0.19.0 |
-| Tooltips | stand beside the control, let clicks through, go when the mouse moves on, and do not come back for what you used already | 0.17.0 |
+| Tooltips | stand beside the control, let clicks through, go when the mouse moves on, and do not come back for what you used already. They come 0.6 to 0.7 s after the mouse stopped, before 0.20.0 after 1.6 s | 0.17.0, sooner 0.20.0 |
 | Favorites and tags | mark presets and show only those; kept in the app, they follow a preset that was moved on the pedal | 0.15.0 |
 | Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |
 | Output window | everything for jacks and headphones, Global EQ included | 0.9.0 |
@@ -225,7 +225,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Which version the pedal has | beside the version in the file, before the install | 0.20.0 |
 | Calibrate the expression pedal | on the computer in three steps, with the position as a bar; nothing is saved unless each step went further than the one before | 0.20.0 |
 | The Looper on the computer | record, overdub, stop, clear, volumes, before or after the effects, sync, count-in, drums; the footswitches work beside it | 0.20.0 |
-| Presets into another order | drag them, or Alt with the arrow keys; stars, tags and the preset that plays go along, and nothing is written but the order | 0.20.0 |
+| Presets into another order | drag them, one or several chosen with Ctrl or Shift, or Alt with the arrow keys; stars, tags and the preset that plays go along, and nothing is written but the order | 0.20.0 |
 | Factory reset, volume before the effects, drums at the preset's tempo | also on the computer; the reset offers a backup first | 0.20.0 |
 | The guitar's level below its volume | a bar with a lamp for cut-off tops, on every page. Korn with the pedal down, 5.4 s of a riff: the lamp in 86 of 105 parts, with the pedal at a third in none | 0.20.0 |
 | Headphones that got stuck (Windows) | after a busy moment the fast output could go on slowly for good, a loud crackle until it was switched off and on; it is opened anew now, and takes the usual way if that does not help | 0.20.0 |

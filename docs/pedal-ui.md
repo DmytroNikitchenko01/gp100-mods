@@ -69,7 +69,7 @@ ends the tuner; leaving the tuner on the pedal closes the window.
 
 * **Looper** at the bottom of the app: record, overdub, stop, clear, the volumes, before or after the effects, sync, count-in, drums. The footswitches go on working beside it.
 * **Pedal settings > Calibrate…:** heel down, toe down, press the toe switch. The same as GLOBAL > EXP Setting > Calibrate; nothing is changed before the last step.
-* **Effects, list of presets:** drag a preset, or Alt with the arrow keys, or right click > *Move to slot…*. The presets in between move by one; the sound does not change.
+* **Effects, list of presets:** drag a preset (several chosen with Ctrl or Shift go together), or Alt with the arrow keys, or right click > *Move to slot…*. The presets in between move by one; the sound does not change.
 * **Pedal settings > Factory reset…:** as GLOBAL > Factory Reset, after a warning.
 
 ## Presets and outputs (GLOBAL)
