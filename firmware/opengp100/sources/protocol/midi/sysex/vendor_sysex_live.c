@@ -9,6 +9,7 @@
 #include "vendor_sysex_genre.h"
 #include "vendor_sysex_global.h"
 #include "vendor_sysex_og_edit.h"
+#include "ui/screens/looper_screen.h"
 #include "vendor_sysex_performance.h"
 #include "vendor_sysex_preset.h"
 #include "vendor_sysex_settings.h"
@@ -379,6 +380,11 @@ static gp100_sysex_live_status_t handle_read(
             return gp100_og_edit_read_tuner(
                        request, &runtime->ui.tuner, runtime->ui.mode == GP100_UI_MODE_TUNER,
                        response, response_capacity, response_length) == GP100_OG_EDIT_RESPONSE
+                ? GP100_SYSEX_LIVE_RESPONSE : GP100_SYSEX_LIVE_UNHANDLED;
+        }
+        if (request->address == GP100_OG_EDIT_READ_LOOPER) {
+            return gp100_og_edit_read_looper(request, &runtime->looper, runtime->ui.drum_enabled,
+                                             response, response_capacity, response_length) == GP100_OG_EDIT_RESPONSE
                 ? GP100_SYSEX_LIVE_RESPONSE : GP100_SYSEX_LIVE_UNHANDLED;
         }
         if (request->address == GP100_OG_EDIT_READ_NAMES) {
@@ -806,6 +812,27 @@ static gp100_sysex_live_status_t handle_write(
         return GP100_SYSEX_LIVE_RESPONSE;
     }
 
+    if (domain == GP100_SYSEX_DOMAIN_OG_EDIT && request->address == GP100_OG_EDIT_LOOPER_BUTTON) {
+        uint8_t raw[1];
+        size_t raw_length;
+        bool cleared = false;
+        const bool good = gp100_sysex_nibble_decode(request->payload, request->payload_length, raw, sizeof(raw), &raw_length) &&
+            raw_length == 1u && raw[0] <= GP100_LOOPER_BUTTON_CLEAR;
+        const bool pressed = good && gp100_looper_screen_press(
+            &next.looper, &next.settings, (gp100_looper_button_t)raw[0], &cleared);
+
+        if (!gp100_og_edit_build_status(request->address, pressed ? GP100_OG_EDIT_OK
+                    : good ? GP100_OG_EDIT_REJECTED : GP100_OG_EDIT_BAD_REQUEST,
+                response, response_capacity, response_length))
+            return GP100_SYSEX_LIVE_UNHANDLED;
+        if (pressed) {
+            next.ui.looper_clear_feedback = cleared;
+            *runtime = next;
+            result->looper_changed = true;
+        }
+        return GP100_SYSEX_LIVE_RESPONSE;
+    }
+
     if (domain == GP100_SYSEX_DOMAIN_OG_EDIT) {
         gp100_og_edit_effect_t effect;
 
@@ -826,6 +853,9 @@ static gp100_sysex_live_status_t handle_write(
             return GP100_SYSEX_LIVE_RESPONSE;
         }
         if (effect.outputs_changed) {
+            if (request->address == GP100_OG_EDIT_SET_SETTING)
+                (void)gp100_looper_screen_take_settings(&runtime->looper, &runtime->settings, &effect.settings,
+                                                        &runtime->ui.drum_enabled);
             runtime->settings = effect.settings;
             runtime->settings_dirty = true;
             result->settings_changed = true;

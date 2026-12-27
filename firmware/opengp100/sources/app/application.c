@@ -102,6 +102,7 @@ static uint32_t s_renderHeldAtMs;
 static gp100_analog_control_t s_analogControl;
 static gp100_event_router_t s_eventRouter;
 static volatile uint16_t s_expressionValue;
+static volatile uint16_t s_expressionPeak;      /* the highest since the computer asked last */
 static volatile uint16_t s_hardwareTestTunerValue;
 static gp100_midi_stream_t s_midiStream;
 static gp100_midi_runtime_t s_midiRuntime;
@@ -673,6 +674,10 @@ static bool GP100_ApplicationHandleSysEx(
         {
             s_sysexUiUpdates |= GP100_UI_UPDATE_REDRAW;
         }
+        if (result.looper_changed)
+        {
+            s_sysexUiUpdates |= GP100_UI_UPDATE_LOOPER | GP100_UI_UPDATE_REDRAW;
+        }
         if (result.tuner_changed)
         {
             s_sysexUiUpdates |= GP100_UI_UPDATE_MODE | GP100_UI_UPDATE_REDRAW;
@@ -912,6 +917,47 @@ static void GP100_ApplicationServiceCabinetDelete(void)
     }
 }
 
+static void GP100_ApplicationReadPedal(uint16_t values[5])
+{
+    values[0] = s_expressionValue;
+    values[1] = s_expressionPeak;
+    values[2] = s_runtime.calibration_heel;
+    values[3] = s_runtime.calibration_toe;
+    values[4] = s_eventRouter.expression_activation_threshold;
+    s_expressionPeak = s_expressionValue;
+}
+
+static bool GP100_ApplicationSaveCalibration(const gp100_expression_calibration_values_t *values);
+static void GP100_ApplicationQueueSettings(bool presetLoaded);
+
+/* A calibration or a new order of the presets from the computer. */
+static void GP100_ApplicationServiceCalibrationAndOrder(void)
+{
+    gp100_expression_calibration_values_t values;
+    uint8_t from;
+    uint8_t to;
+
+    if (gp100_og_edit_take_calibration(&values) && GP100_ApplicationSaveCalibration(&values))
+    {
+        ++s_status.sysex_writes;
+    }
+    if (gp100_og_edit_take_preset_move(&from, &to))
+    {
+        const gp100_preset_reorder_t move = {.cursor = to, .from = from, .moving = true};
+        /* Somebody carries a preset on the pedal right now: the positions there would not be right any more. */
+        if (!s_runtime.ui.global.reorder.moving && GP100_ApplicationCommitPresetOrder(&move))
+        {
+            ++s_status.sysex_writes;
+            GP100_ApplicationQueueSettings(false);
+            s_sysexUiUpdates |= GP100_UI_UPDATE_REDRAW;      /* the number of the preset that plays */
+        }
+        else
+        {
+            ++s_status.persistence_errors;
+        }
+    }
+}
+
 /* The user effect slots (effect builder recipes) sit in flash and are read in place. */
 static const uint8_t *GP100_FxSlotReader(uint8_t slot, size_t *size)
 {
@@ -980,6 +1026,7 @@ bool GP100_ApplicationInitialize(void)
     gp100_og_edit_set_diagnostics_reader(GP100_ApplicationReadDiagnostics);
     gp100_og_edit_set_usb_audio_handler(GP100_ApplicationSetUsbAudioAllowed);
     gp100_og_edit_set_input_handler(GP100_AudioBindingSetComputerInput);
+    gp100_og_edit_set_pedal_reader(GP100_ApplicationReadPedal);
     gp100_og_edit_set_capture_reader(GP100_CaptureSlotReader);
     gp100_fx_slots_set_reader(GP100_FxSlotReader);
     gp100_og_edit_set_fx_usage_reader(GP100_FxSlotUsage);
@@ -1516,6 +1563,10 @@ static void GP100_ApplicationAnalogPair(
         samples[GP100_ANALOG_HARDWARE_TEST_TUNER];
     s_expressionValue = gp100_analog_control_process(
         &s_analogControl, samples);
+    if (s_expressionValue > s_expressionPeak)
+    {
+        s_expressionPeak = s_expressionValue;
+    }
     s_status.analog_pairs = completedPairs;
 }
 
@@ -1851,35 +1902,31 @@ static bool GP100_ApplicationSavePreset(
     return true;
 }
 
-static bool GP100_ApplicationSaveCalibration(void)
+static bool GP100_ApplicationSaveCalibration(const gp100_expression_calibration_values_t *values)
 {
-    gp100_expression_calibration_values_t values;
     gp100_expression_calibration_writer_hooks_t hooks = {
         NULL, GP100_ApplicationEraseSector, GP100_ApplicationAppendCalibration
     };
 
-    values.heel = s_runtime.ui.global.expression_calibration.heel;
-    values.toe = s_runtime.ui.global.expression_calibration.toe;
-    values.trigger = s_runtime.ui.global.expression_calibration.trigger;
     if (!s_persistenceConfigured ||
-        !gp100_expression_calibration_values_are_usable(&values) ||
+        !gp100_expression_calibration_values_are_usable(values) ||
         gp100_expression_calibration_writer_append(
-            &s_calibrationWriter, &values, &hooks) !=
+            &s_calibrationWriter, values, &hooks) !=
         GP100_EXPRESSION_CALIBRATION_WRITER_WRITTEN)
     {
         ++s_status.persistence_errors;
         return false;
     }
-    s_runtime.calibration_heel = values.heel;
-    s_runtime.calibration_toe = values.toe;
-    s_eventRouter.expression_toe = values.toe;
+    s_runtime.calibration_heel = values->heel;
+    s_runtime.calibration_toe = values->toe;
+    s_eventRouter.expression_toe = values->toe;
     s_eventRouter.expression_activation_threshold =
-        gp100_expression_calibration_switch_threshold(&values);
+        gp100_expression_calibration_switch_threshold(values);
     s_eventRouter.previous_expression_value = UINT16_MAX;
     s_eventRouter.expression_activation_pending = false;
-    s_eventRouter.expression_activation_latched = s_expressionValue > values.toe;
-    s_status.expression_calibration_heel = values.heel;
-    s_status.expression_calibration_toe = values.toe;
+    s_eventRouter.expression_activation_latched = s_expressionValue > values->toe;
+    s_status.expression_calibration_heel = values->heel;
+    s_status.expression_calibration_toe = values->toe;
     s_status.expression_activation_threshold =
         s_eventRouter.expression_activation_threshold;
     s_status.expression_calibration_source = kGP100_ApplicationSourceFlash;
@@ -2139,8 +2186,10 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     if ((result.live.ui_updates &
          GP100_UI_UPDATE_CALIBRATION_COMMIT) != 0u)
     {
+        const gp100_expression_calibration_t *taken = &s_runtime.ui.global.expression_calibration;
+        const gp100_expression_calibration_values_t values = {taken->heel, taken->toe, taken->trigger};
         s_runtime.ui.global.expression_calibration.step =
-            GP100_ApplicationSaveCalibration()
+            GP100_ApplicationSaveCalibration(&values)
                 ? GP100_EXPRESSION_CALIBRATE_COMPLETE
                 : GP100_EXPRESSION_CALIBRATE_SAVE_FAILED;
     }
@@ -2312,6 +2361,7 @@ static bool GP100_ApplicationServiceMidi(void)
             EnableGlobalIRQ(interruptMask);
             GP100_ApplicationServiceCaptureJob();
             GP100_ApplicationServiceCabinetDelete();
+            GP100_ApplicationServiceCalibrationAndOrder();
             GP100_ApplicationServiceFxSlotJob();
             if (handled && s_sysexSavePending)
             {

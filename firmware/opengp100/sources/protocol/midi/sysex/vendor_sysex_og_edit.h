@@ -10,6 +10,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "looper/looper_engine.h"
+#include "storage/expression_calibration_record.h"
 #include "storage/preset_record.h"
 #include "storage/settings_record.h"
 #include "tuner/tuner_model.h"
@@ -19,6 +21,7 @@
 extern "C" {
 #endif
 
+/* 20: READ_PEDAL, SET_CALIBRATION, READ_LOOPER, LOOPER_BUTTON, MOVE_PRESET, and the settings of the Looper and its menu */
 /* 19: SET_EXPRESSION for three links, CABINET_DELETE, HELLO ends with the firmware's version, tuner: capo, view and own tunings */
 /* 18: cabinets have more knobs than VOL (cab/cabinet_shape.h) */
 /* 17: READ_EFFECTS */
@@ -26,7 +29,7 @@ extern "C" {
 /* 15: SET_INPUT */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 19u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 20u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -78,11 +81,27 @@ extern "C" {
 /* write, raw [0 guitar, 1 computer] (protocol 15): what the computer plays runs through the effects in place of the guitar. 1 lasts
  * ten seconds (GP100_COMPUTER_INPUT_SECONDS) and must be sent again before they are over. Never stored. */
 #define GP100_OG_EDIT_SET_INPUT UINT32_C(0x4f47005a)
+/* The built-in expression pedal (protocol 20). Positions are those of its calibration, 0 to 255. */
+/* read, no payload: [OK, position now, highest position since the last READ_PEDAL, heel, toe, where the toe switch acts], all u16 le */
+#define GP100_OG_EDIT_READ_PEDAL UINT32_C(0x4f47005b)
+/* write, raw [heel, toe, pressed hard], u16 le each: BAD_PARAMETER if gp100_expression_calibration_values_are_usable says no. The main
+ * loop stores it after the reply; READ_PEDAL shows the result. */
+#define GP100_OG_EDIT_SET_CALIBRATION UINT32_C(0x4f47005c)
+/* The Looper (protocol 20), on whatever screen the pedal is. Its volumes and options are settings (SET_SETTING). */
+/* read, no payload: [OK, state (gp100_looper_state_t), flags (1 a new take waits for the count-in or the drums, 2 the drums play), beat of
+ * the count-in or 0, beats of the count-in, then frames u32 le: length of the loop, position, room] */
+#define GP100_OG_EDIT_READ_LOOPER UINT32_C(0x4f47005d)
+/* write, raw [gp100_looper_button_t]: what the Looper screen's footswitches do */
+#define GP100_OG_EDIT_LOOPER_BUTTON UINT32_C(0x4f47005e)
 #define GP100_OG_EDIT_SAVE UINT32_C(0x4f470060)         /* write, no payload: save current preset in place */
 /* write, raw [slot, name 12 bytes NUL padded]: store a COPY of the edit buffer under that name in another slot; the edit
  * buffer, its name and its unsaved mark are left as they are (protocol 5) */
 #define GP100_OG_EDIT_SAVE_AS UINT32_C(0x4f470061)
 #define GP100_OG_EDIT_RECALL UINT32_C(0x4f470062)       /* write, raw [position]: load stored preset (also "discard") */
+
+/* write, raw [from, to] (protocol 20): the preset at position `from` goes to `to`, those between move up by one, as in Global > Presets. Only
+ * the order is written, in one piece, no preset. The main loop does it after the reply; STATUS and READ_NAMES show the result. */
+#define GP100_OG_EDIT_MOVE_PRESET UINT32_C(0x4f470063)
 
 /* NAM capture store (protocol 6). A capture file (a2f_blob.h) is sent in pieces into a staging buffer, then committed
  * into one of GP100_CAPTURE_SLOT_COUNT flash slots; slot numbers are 0-based here (the NAM block's Capture control
@@ -171,6 +190,16 @@ typedef enum gp100_og_edit_setting {
     GP100_OG_EDIT_SETTING_LIMITER_RELEASE,
     GP100_OG_EDIT_SETTING_QUICK_REMOVE,
     GP100_OG_EDIT_SETTING_NO_UNSAVED_WARNING,
+    /* From protocol 20, the Looper and its LOOP + DRUMS menu: */
+    GP100_OG_EDIT_SETTING_LOOPER_RECORD_LEVEL,  /* 0 to 99 */
+    GP100_OG_EDIT_SETTING_LOOPER_PLAY_LEVEL,    /* 0 to 99 */
+    GP100_OG_EDIT_SETTING_LOOPER_POSITION,      /* gp100_looper_position_t: 0 after, 1 before the effects. A change clears the loop. */
+    GP100_OG_EDIT_SETTING_LOOPER_SYNC,          /* 0 off, 1 to 3 = 1/4, 1/8, 1/16 */
+    GP100_OG_EDIT_SETTING_LOOPER_DUB_AFTER_REC, /* 0 play, 1 overdub */
+    GP100_OG_EDIT_SETTING_LOOPER_DRUMS_OUT,     /* 1 = the drums do not play with the loop */
+    GP100_OG_EDIT_SETTING_LOOPER_DRUM_BAR,      /* 0 and 1 show, 2 hide */
+    GP100_OG_EDIT_SETTING_DRUM_COUNT_IN,
+    GP100_OG_EDIT_SETTING_DRUM_FROM_PRESET,     /* 1 = the drums have the preset's tempo */
     GP100_OG_EDIT_SETTING_COUNT
 } gp100_og_edit_setting_t;
 
@@ -236,6 +265,23 @@ typedef struct gp100_og_edit_capture_job {
 bool gp100_og_edit_take_capture_job(gp100_og_edit_capture_job_t *job);
 /* The same for CABINET_DELETE: true once per request, with the user slot. */
 bool gp100_og_edit_take_cabinet_delete(uint8_t *slot);
+
+/* The same for SET_CALIBRATION and MOVE_PRESET. */
+bool gp100_og_edit_take_calibration(gp100_expression_calibration_values_t *values);
+bool gp100_og_edit_take_preset_move(uint8_t *from, uint8_t *to);
+
+/* The five numbers of READ_PEDAL; set by the application. */
+typedef void (*gp100_og_edit_pedal_reader_t)(uint16_t values[5]);
+void gp100_og_edit_set_pedal_reader(gp100_og_edit_pedal_reader_t reader);
+
+/* READ_LOOPER. */
+gp100_og_edit_result_t gp100_og_edit_read_looper(
+    const gp100_sysex_view_t *request,
+    const gp100_looper_engine_t *looper,
+    bool drums_play,
+    uint8_t *response,
+    size_t capacity,
+    size_t *length);
 
 /* Which stored presets use user effect slot `slot`: fills positions (at most capacity), returns the count; set by the application. */
 typedef size_t (*gp100_og_edit_fx_usage_reader_t)(uint8_t slot, uint16_t *positions, size_t capacity);
