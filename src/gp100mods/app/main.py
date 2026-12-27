@@ -43,7 +43,9 @@ UPDATE_PAGE, EDITOR_PAGE = 2, 3
 FRETBOARD_PAGE, THEORY_PAGE, PRACTICE_PAGE, TABS_PAGE, PROGRESS_PAGE, PEDAL_PAGE, SETTINGS_PAGE, FX_PAGE, HOME_PAGE = range(4, 13)
 PAGE_COUNT = 13            # the numbers are in people's settings: new ones go at the end
 LEARN_PAGES = (PRACTICE_PAGE, FRETBOARD_PAGE, THEORY_PAGE, PROGRESS_PAGE)      # one entry of the menu
-FX_IN_MENU = "menu/effect_builder"       # setting, on by default; the window that adds an effect opens the builder too
+# The entries of the menu one can take out: a setting each, on by default. Their pages still open from Home and wherever else is a way to them.
+FX_IN_MENU = "menu/effect_builder"       # the window that adds an effect opens the builder too
+MENU_CHOICES = ("menu/effects", "menu/tabs", "menu/learn", FX_IN_MENU, "menu/pedal_settings")
 FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
@@ -225,12 +227,15 @@ class MainWindow(QMainWindow):
 
         sv.addSpacing(8)
         add(HOME_PAGE, tr("Home"), "home")
-        add(EDITOR_PAGE, tr("Effects"), "edit")
-        add(TABS_PAGE, tr("Tabs"), "tabs")
+        effects = add(EDITOR_PAGE, tr("Effects"), "edit")
+        tabs = add(TABS_PAGE, tr("Tabs"), "tabs")
         self.learn_btn = add(None, tr("Learn"), "practice")
-        add(FX_PAGE, tr("Effect builder"), "fx", tr("Builder")).setVisible(self.settings.value(FX_IN_MENU, True, type=bool))
+        builder = add(FX_PAGE, tr("Effect builder"), "fx", tr("Builder"))
         sv.addStretch(1)
-        add(PEDAL_PAGE, tr("Pedal settings"), "pedal", tr("Pedal"))
+        pedal_settings = add(PEDAL_PAGE, tr("Pedal settings"), "pedal", tr("Pedal"))
+        self.menu_choices = dict(zip(MENU_CHOICES, (effects, tabs, self.learn_btn, builder, pedal_settings)))
+        for key, b in self.menu_choices.items():
+            b.setVisible(self.settings.value(key, True, type=bool))
         self.firmware_btn = add(None, tr("Firmware"), "build")
         add(SETTINGS_PAGE, tr("App settings"), "settings", tr("Settings"))
         sv.addItem(QSpacerItem(0, 12, QSizePolicy.Minimum, QSizePolicy.Preferred))    # the version is no place to go to; gives way in a low window
@@ -442,18 +447,22 @@ class MainWindow(QMainWindow):
         self.learn_bar.setVisible(i in LEARN_PAGES)
         if i in LEARN_PAGES:
             self.learn_page = i
-            self.learn_btn.setChecked(True)
             self.settings.setValue("learn_page", i)
         firmware = i in FIRMWARE_PAGES
         self.firmware_bar.setVisible(firmware)
         if firmware:
             self.firmware_page = i
-            self.firmware_btn.setChecked(True)
             self.settings.setValue("firmware_page", i)
         self.banner.setVisible(self.valeton_parts is None and i in BUILD_PAGES)
-        apart = i == FX_PAGE and self.nav_buttons[i].isHidden()
-        self.nav_buttons[EDITOR_PAGE if apart else i].setChecked(True)       # the builder belongs to the effects then
+        self._mark_menu(i)
         self.settings.setValue("page", i)
+
+    def _mark_menu(self, i):
+        """Lights the menu's entry of page `i`, Home's if that entry was taken out. A page that shares an entry is marked above it too."""
+        entry = self.learn_btn if i in LEARN_PAGES else self.firmware_btn if i in FIRMWARE_PAGES else self.nav_buttons[i]
+        (self.nav_buttons[HOME_PAGE] if entry.isHidden() else entry).setChecked(True)
+        if i in LEARN_PAGES or i in FIRMWARE_PAGES:
+            self.nav_buttons[i].setChecked(True)
 
     # ---- where other pages send the player
     def show_effects(self):
@@ -492,13 +501,13 @@ class MainWindow(QMainWindow):
             self.show_page(TABS_PAGE)
             self.made[TABS_PAGE].open_again(entry)
 
-    def show_builder_in_menu(self, on: bool):
-        self.settings.setValue(FX_IN_MENU, on)
-        self.nav_buttons[FX_PAGE].setVisible(on)
-        if FX_PAGE in self.made:
+    def show_in_menu(self, key: str, on: bool):
+        """One of MENU_CHOICES put into the menu or taken out."""
+        self.settings.setValue(key, on)
+        self.menu_choices[key].setVisible(on)
+        if key == FX_IN_MENU and FX_PAGE in self.made:
             self.made[FX_PAGE].set_in_menu(on)
-        if self.stack.currentIndex() == FX_PAGE:
-            self.nav_buttons[FX_PAGE if on else EDITOR_PAGE].setChecked(True)
+        self._mark_menu(self.stack.currentIndex())
 
     # ---- the user's own official Valeton firmware
     def _refresh_valeton(self):

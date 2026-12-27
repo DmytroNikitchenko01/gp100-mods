@@ -425,10 +425,10 @@ def test_opengp100_global_bpm_checkbox_sets_the_flag(qapp, tmp_path, dialogs, mo
 
 
 def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
-    from gp100mods.app.main import FX_PAGE, MainWindow, SIDEBAR_NARROW, SIDEBAR_WIDTH
+    from gp100mods.app.main import FX_IN_MENU, FX_PAGE, MainWindow, SIDEBAR_NARROW, SIDEBAR_WIDTH
     w = MainWindow()
     try:
-        w.show_builder_in_menu(True)
+        w.show_in_menu(FX_IN_MENU, True)
         w.set_collapsed(False)
         w.show()
         w.set_collapsed(True)
@@ -457,14 +457,14 @@ def test_the_left_bar_narrows_and_the_window_comes_back_as_it_was(qapp):
 def test_the_effect_builder_opens_from_the_window_that_adds_an_effect(qapp, monkeypatch):
     from gp100mods.app import editor_page
     from gp100mods.app.add_effect_dialog import AddEffectDialog
-    from gp100mods.app.main import EDITOR_PAGE, FX_PAGE, MainWindow
+    from gp100mods.app.main import EDITOR_PAGE, FX_IN_MENU, FX_PAGE, HOME_PAGE, MainWindow
     from gp100mods.app.widgets import app_settings
     app_settings().remove("menu/effect_builder")
     w = MainWindow()
     try:
         w.show_page(EDITOR_PAGE)
         assert not w.nav_buttons[FX_PAGE].isHidden()                   # in the menu unless one takes it out
-        w.show_builder_in_menu(False)
+        w.show_in_menu(FX_IN_MENU, False)
         d = AddEffectDialog(w.editor_page.cat)
         d.build_btn.click()
         assert d.build and d.choice is None
@@ -473,15 +473,15 @@ def test_the_effect_builder_opens_from_the_window_that_adds_an_effect(qapp, monk
         monkeypatch.setattr(w.editor_page, "patch", type("P", (), {"blocks": []})())
         w.editor_page._add_menu(0)
         page = w.stack.currentWidget()
-        assert w.stack.currentIndex() == FX_PAGE and w.nav_buttons[EDITOR_PAGE].isChecked() and not page.back_btn.isHidden()
+        assert w.stack.currentIndex() == FX_PAGE and w.nav_buttons[HOME_PAGE].isChecked() and not page.back_btn.isHidden()
         page.back_btn.click()
         assert w.stack.currentIndex() == EDITOR_PAGE
-        w.show_builder_in_menu(True)
+        w.show_in_menu(FX_IN_MENU, True)
         assert not w.nav_buttons[FX_PAGE].isHidden() and page.back_btn.isHidden()
         w.show_page(FX_PAGE)
         assert w.nav_buttons[FX_PAGE].isChecked()
-        w.show_builder_in_menu(False)
-        assert w.nav_buttons[FX_PAGE].isHidden() and w.nav_buttons[EDITOR_PAGE].isChecked() and not page.back_btn.isHidden()
+        w.show_in_menu(FX_IN_MENU, False)
+        assert w.nav_buttons[FX_PAGE].isHidden() and w.nav_buttons[HOME_PAGE].isChecked() and not page.back_btn.isHidden()
     finally:
         monkeypatch.undo()
         app_settings().remove("menu/effect_builder")
@@ -520,3 +520,114 @@ def test_the_left_bar_glides_and_can_be_turned_round(qapp):
         w.set_collapsed(False)
         w.close()
         QThreadPool.globalInstance().waitForDone(10000)
+
+
+@pytest.fixture
+def menu_window(qapp):
+    """Main windows with no choice about the menu made yet, and none left behind."""
+    from gp100mods.app.main import MENU_CHOICES, MainWindow
+    from gp100mods.app.widgets import app_settings
+    keys = (*MENU_CHOICES, "page", "learn_page", "sidebar/collapsed")
+    made = []
+
+    def clear():
+        for key in keys:
+            app_settings().remove(key)
+
+    def window():
+        made.append(MainWindow())
+        return made[-1]
+
+    clear()
+    yield window
+    for w in made:
+        w.close()
+    QThreadPool.globalInstance().waitForDone(10000)
+    clear()
+
+
+def settings_page(w):
+    from gp100mods.app.main import SETTINGS_PAGE
+    w.show_page(SETTINGS_PAGE)
+    return w.made[SETTINGS_PAGE]
+
+
+def lit(w):
+    """The entry of the menu that is marked."""
+    return w.nav.checkedButton()
+
+
+def test_menu_shows_every_page_until_one_is_taken_out(menu_window):
+    from gp100mods.app.main import MENU_CHOICES
+    w = menu_window()
+    boxes = settings_page(w).menu_boxes
+    assert [b.text() for b in boxes.values()] == ["Effects", "Tabs", "Learn", "Effect builder", "Pedal settings"]
+    assert list(boxes) == list(MENU_CHOICES) == list(w.menu_choices)
+    assert all(b.isChecked() for b in boxes.values()) and not any(e.isHidden() for e in w.menu_choices.values())
+
+
+@pytest.mark.parametrize("narrow", (False, True))
+def test_menu_follows_the_boxes_at_once_and_after_a_restart(menu_window, narrow):
+    from gp100mods.app.main import HOME_PAGE, SETTINGS_PAGE
+    w = menu_window()
+    w.set_collapsed(narrow)
+    w.show()
+    boxes = settings_page(w).menu_boxes
+    for key, box in boxes.items():
+        box.click()
+        assert not w.menu_choices[key].isVisible(), key
+        assert lit(w) is w.nav_buttons[SETTINGS_PAGE]
+    for page in (HOME_PAGE, SETTINGS_PAGE):
+        assert w.nav_buttons[page].isVisible()
+    assert w.firmware_btn.isVisible()
+    boxes["menu/tabs"].click()
+    assert w.menu_choices["menu/tabs"].isVisible()
+
+    again = menu_window()
+    hidden = [key for key, e in again.menu_choices.items() if e.isHidden()]
+    assert hidden == ["menu/effects", "menu/learn", "menu/effect_builder", "menu/pedal_settings"]
+    assert [key for key, box in settings_page(again).menu_boxes.items() if not box.isChecked()] == hidden
+
+
+def test_menu_keeps_an_earlier_choice_about_the_effect_builder(menu_window):
+    from gp100mods.app.main import FX_PAGE
+    from gp100mods.app.widgets import app_settings
+    app_settings().setValue("menu/effect_builder", False)            # as 0.6.0 stored it
+    w = menu_window()
+    assert w.nav_buttons[FX_PAGE].isHidden() and not settings_page(w).menu_boxes["menu/effect_builder"].isChecked()
+    assert [e.isHidden() for e in w.menu_choices.values()] == [False, False, False, True, False]
+
+
+def test_hidden_pages_still_open_from_home_with_home_marked(menu_window):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from gp100mods.app import main as M
+    w = menu_window()
+    for key in M.MENU_CHOICES:
+        w.show_in_menu(key, False)
+    w.show()
+    w.show_page(M.HOME_PAGE)
+    home = w.made[M.HOME_PAGE]
+    ways = [(home.choices[0], M.EDITOR_PAGE), (home.choices[1], M.TABS_PAGE), (home.choices[2], M.PRACTICE_PAGE),
+            (home.choices[3], M.FX_PAGE), (home.pedal_btn, M.PEDAL_PAGE)]
+    for button, page in ways:
+        w.show_page(M.HOME_PAGE)
+        home.pedal_btn.setEnabled(True)                              # as with a pedal connected
+        QTest.mouseClick(button, Qt.LeftButton)
+        assert w.stack.currentIndex() == page and lit(w) is w.nav_buttons[M.HOME_PAGE], page
+    w.show_page(M.THEORY_PAGE)                                       # a link from one learning page to another
+    assert lit(w) is w.nav_buttons[M.HOME_PAGE] and w.nav_buttons[M.THEORY_PAGE].isChecked() and not w.learn_bar.isHidden()
+    w.show_in_menu("menu/learn", True)
+    assert lit(w) is w.learn_btn and w.nav_buttons[M.THEORY_PAGE].isChecked()
+
+
+@pytest.mark.parametrize("page", ("EDITOR_PAGE", "TABS_PAGE", "THEORY_PAGE", "FX_PAGE", "PEDAL_PAGE"))
+def test_the_app_still_opens_on_a_hidden_page_used_last(menu_window, page):
+    from gp100mods.app import main as M
+    page = getattr(M, page)
+    w = menu_window()
+    for key in M.MENU_CHOICES:
+        w.show_in_menu(key, False)
+    w.show_page(page)
+    again = menu_window()
+    assert again.stack.currentIndex() == page and lit(again) is again.nav_buttons[M.HOME_PAGE]

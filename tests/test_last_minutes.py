@@ -196,11 +196,11 @@ def test_the_sidebar_fits_the_smallest_window():
     from PySide6.QtWidgets import QWidget
     from conftest import themed_app
     themed_app()
-    from gp100mods.app.main import MIN_SIZE, MainWindow
+    from gp100mods.app.main import FX_IN_MENU, MIN_SIZE, MainWindow
     w = MainWindow()
     w.resize(MIN_SIZE)
     w.show()
     for builder in (False, True):
-        w.show_builder_in_menu(builder)
+        w.show_in_menu(FX_IN_MENU, builder)
         assert w.findChild(QWidget, "sidebar").minimumSizeHint().height() <= MIN_SIZE.height()
     w.close()

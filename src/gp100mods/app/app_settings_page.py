@@ -126,12 +126,17 @@ class AppSettingsPage(QWidget):
         card.body.addLayout(option(self.home, tr("Otherwise it opens on the page you used last.")))
         v.addWidget(card)
 
-        card = Card(tr("Effect builder"))
-        self.builder = QCheckBox(tr("Show it in the menu on the left"))
-        self.builder.setChecked(s.value("menu/effect_builder", True, type=bool))
-        self.builder.toggled.connect(lambda on: self.studio.window.show_builder_in_menu(on))
-        card.body.addLayout(option(self.builder, tr("Effects of your own, wired from blocks. It also opens from “Make your own effect…” in the window "
-                                                    "that adds an effect.")))
+        card = Card(tr("Menu on the left"))
+        card.body.addWidget(label(tr("Untick the pages you do not use. Home, Firmware and App settings are always there, and a page that is not in "
+                                     "the menu still opens from Home."), role="small"))
+        self.menu_boxes = {}
+        names = (tr("Effects"), tr("Tabs"), tr("Learn"), tr("Effect builder"), tr("Pedal settings"))
+        from .main import MENU_CHOICES             # main imports this module
+        for key, name in zip(MENU_CHOICES, names):
+            box = self.menu_boxes[key] = QCheckBox(name)
+            box.setChecked(s.value(key, True, type=bool))
+            box.toggled.connect(lambda on, key=key: self.studio.window.show_in_menu(key, on))
+            card.body.addWidget(box, 0, Qt.AlignLeft)          # only the box and its name take a click
         v.addWidget(card)
 
         card = Card(tr("Practice"))
