@@ -18,7 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.20.0 | 270 | 20.3 | 6.6 | 44.4 | 59.4 | 557 |
+| 0.20.0 | 271 | 20.3 | 6.6 | 44.4 | 59.4 | 558 |
 | 0.19.0 | 322 | 27.1 | 6.9 | 77.2 | 59.4 | 644 |
 | 0.18.0 | 323 | 27.5 | 6.9 | 77.2 | 59.4 | 645 |
 | 0.17.0 | 35.6 | 26.5 | 8.9 | 77.2 | 59.4 | 636 |
@@ -69,11 +69,11 @@ What the big steps were:
 <!-- newest -->
 ## What fills them (0.20.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 449 of 719 KB used, **270 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 449 of 719 KB used, **271 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
-| 388 | code for the SDRAM (581 KB) and the ITCM (108 KB), compressed |  |
+| 387 | code for the SDRAM (580 KB) and the ITCM (108 KB), compressed |  |
 | 47.0 | code that runs from the flash |  |
 | 14.7 | everything smaller | |
 
@@ -123,14 +123,14 @@ What the big steps were:
 | 1.0 | `s_rxSaiWords` | `audio_transport.c` |
 | 1.1 | everything smaller | |
 
-**SDRAM**: everything else. 32,211 of 32,768 KB used, **557 KB free**.
+**SDRAM**: everything else. 32,210 of 32,768 KB used, **558 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 15,676 | `s_looperStorage`: the looper's recording | `application.c` |
 | 14,336 | effect state: pool for the effects of the current preset |  |
 | 912 | `s_image`: a backup or restore of the user data on its way | `user_data_transfer.c` |
-| 581 | code of the effects and the core: unpacked from the flash at the start; all effects, played or not |  |
+| 580 | code of the effects and the core: unpacked from the flash at the start; all effects, played or not |  |
 | 390 | `s_effectProcessors`: one processor for each of the 32 places of a chain | `audio_binding.c` |
 | 85.0 | `s_monoOverdubBackup`: the looper's undo while overdubbing | `application.c` |
 | 40.0 | `s_transferPixels`: a picture on its way to the panel | `display_transport.c` |
