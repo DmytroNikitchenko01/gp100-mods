@@ -588,6 +588,15 @@ bool gp100_edit_screen_fill_parameter(
             sizeof(slot->value)) < 0) {
         return false;
     }
+    if (family == GP100_EFFECT_CABINET && parameter_index == GP100_CABINET_SECOND) {
+        /* A cabinet of the player's own has its name in the flash, which the effects do not know. */
+        const unsigned choice = gp100_cabinet_second_choice(stored[storage_slot]);
+        char user_name[GP100_EDIT_SCREEN_USER_NAME_BYTES];
+        if (choice > GP100_CABINET_FACTORY_COUNT) {
+            (void)copy_text(slot->value, sizeof(slot->value),
+                            gp100_edit_screen_model_name(family, choice - 1u, user_name));
+        }
+    }
     slot->kind = GP100_EDIT_SLOT_PARAMETER;
     slot->raw_value = stored[storage_slot];
     slot->minimum = rule.minimum;

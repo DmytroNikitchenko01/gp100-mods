@@ -1,4 +1,5 @@
 #include "feature_flags.h"
+#include "gp100_version.h"
 
 #include <string.h>
 
@@ -13,6 +14,9 @@ __attribute__((used)) const char gp100_global_bpm_marker[] = "GP100-GLOBAL-BPM-D
 
 /* The app looks for this string to know the build has the classic effect names (bit 5). */
 __attribute__((used)) const char gp100_classic_names_marker[] = "GP100-CLASSIC-NAMES-1";
+
+/* The app reads the version of an update file here. */
+__attribute__((used)) const char gp100_version_marker[] = "GP100-VERSION-" GP100_FIRMWARE_VERSION;
 
 static uint32_t rd32(const uint8_t *p)
 {
@@ -34,7 +38,8 @@ uint32_t gp100_feature_flags(void)
     if (*(const volatile char *)gp100_live_preview_marker != 'G' ||
         *(const volatile char *)gp100_left_hold_tap_marker != 'G' ||
         *(const volatile char *)gp100_global_bpm_marker != 'G' ||
-        *(const volatile char *)gp100_classic_names_marker != 'G') { return 0u; }   /* a real read keeps the markers in the image */
+        *(const volatile char *)gp100_classic_names_marker != 'G' ||
+        *(const volatile char *)gp100_version_marker != 'G') { return 0u; }   /* a real read keeps the markers in the image */
     return gp100_feature_flags_parse((const uint8_t *)(uintptr_t)(0x60000000u + GP100_FEATURE_FLAGS_FLASH_OFFSET),
                                      GP100_FEATURE_FLAGS_BYTES);
 }

@@ -201,7 +201,7 @@ void GP100_InitPanelSpi(void)
 
     LPSPI_MasterGetDefaultConfig(&config);
     /* V2's 28-byte lpspi_master_config_t is recovered field-for-field:
-     * 10 MHz, 8-bit, Mode 3, MSB first, 60/40/50 ns delays, PCS0 active low,
+     * 10 MHz (here 15: peripherals.h), 8-bit, Mode 3, MSB first, 60/40/50 ns delays, PCS0 active low,
      * and SDO used for both the input/output pin selection. There is no panel
      * MISO pad, but RX DMA is used to drain the full-duplex receive side.
      *

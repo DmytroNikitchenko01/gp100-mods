@@ -151,7 +151,7 @@ bool gp100_settings_equal(const gp100_settings_record_t *left,
     return memcmp(left->bytes, right->bytes, GP100_SETTINGS_PAYLOAD_SIZE) == 0 &&
            memcmp(left->bytes + GP100_SETTINGS_RECORD_SIZE,
                   right->bytes + GP100_SETTINGS_RECORD_SIZE,
-                  GP100_SETTINGS_OUTPUTS_RECORD_SIZE - GP100_SETTINGS_RECORD_SIZE) == 0;
+                  GP100_SETTINGS_TUNER_RECORD_SIZE - GP100_SETTINGS_RECORD_SIZE) == 0;
 }
 
 /* The words of an output set, in the order they wait in the record's extension. */
@@ -406,6 +406,35 @@ static bool repair_tuner_mode(uint8_t *bytes)
     return replace_i16(bytes, GP100_SETTINGS_TUNER_MODE, (int16_t)(mode | (tuning << 8)));
 }
 
+/* The tuner's extension: a value out of range becomes "not set". */
+static bool repair_tuner_extension(uint8_t *bytes)
+{
+    uint8_t *data = bytes + GP100_SETTINGS_TUNER_OFFSET;
+    bool changed = false;
+
+    if (data[0] > GP100_TUNER_CAPO_MAX) {
+        data[0] = 0u;
+        changed = true;
+    }
+    if (data[1] >= GP100_TUNER_VIEW_COUNT) {
+        data[1] = 0u;
+        changed = true;
+    }
+    for (size_t own = 0u; own < GP100_TUNER_OWN_COUNT; ++own) {
+        uint8_t *tuning = data + 2u + own * (1u + GP100_TUNER_MAX_STRINGS);
+        bool good = tuning[0] == 0u ||
+            (tuning[0] >= GP100_TUNER_OWN_MIN_STRINGS && tuning[0] <= GP100_TUNER_MAX_STRINGS);
+        for (size_t string = 0u; good && string < tuning[0]; ++string) {
+            good = tuning[1u + string] >= GP100_TUNER_OWN_LOWEST && tuning[1u + string] <= GP100_TUNER_OWN_HIGHEST;
+        }
+        if (!good) {
+            memset(tuning, 0, 1u + GP100_TUNER_MAX_STRINGS);
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 static bool repair_i16_above(uint8_t *bytes, size_t offset,
                              int16_t maximum, int16_t replacement)
 {
@@ -591,6 +620,7 @@ uint32_t gp100_settings_normalize(
         record->bytes, GP100_SETTINGS_TUNER_REFERENCE_HZ,
         432u, 447u, 440);
     changed |= repair_tuner_mode(record->bytes);
+    changed |= repair_tuner_extension(record->bytes);
     if (changed) {
         repairs |= GP100_SETTINGS_REPAIR_TUNER;
     }

@@ -54,6 +54,8 @@ static bool s_cabinetReloadPending;   /* a rewritten cabinet waits for GP100_Aud
 /* The state of the chain's first cabinet, in DTCM (.bss). A cabinet reads nearly all of it in every block: from SDRAM
  * that takes three to four times as long whenever the other blocks have used the data cache. */
 static gp100_cabinet_t s_firstCabinet __attribute__((aligned(GP100_PATCH_DSP_ALIGNMENT)));
+/* Its second impulse and its room: too much for the DTCM. */
+static gp100_cabinet_extras_t s_firstCabinetExtras __attribute__((section(".ocram_cached"), aligned(32)));
 static gp100_effect_chain_ops_t s_effectOps;
 static gp100_global_equalizer_t s_globalEqualizer;
 static gp100_audio_master_level_t s_masterLevel;
@@ -134,7 +136,9 @@ static bool GP100_AudioBindingModelsChanged(
         if (next->algorithm_loaded != current->algorithm_loaded ||
             (next->algorithm_loaded &&
              (next->family != current->family ||
-              next->algorithm_index != current->algorithm_index)))
+              next->algorithm_index != current->algorithm_index ||
+              (next->family == GP100_EFFECT_CABINET &&
+               gp100_patch_second_cabinet(next) != gp100_patch_second_cabinet(current)))))
         {
             return true;
         }
@@ -212,6 +216,8 @@ static bool GP100_AudioBindingPrepareEffects(void)
                     return false;
                 }
                 memset(&s_firstCabinet, 0, sizeof(s_firstCabinet));
+                gp100_effect_processor_set_cabinet_extras(processor, &s_firstCabinetExtras);
+                memset(&s_firstCabinetExtras, 0, sizeof(s_firstCabinetExtras));
             }
             else
             {

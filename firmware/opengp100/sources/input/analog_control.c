@@ -90,7 +90,11 @@ uint16_t gp100_analog_control_process(
         uint16_t value = filter_sample(&control->filter[channel],
                                        dma_samples[channel]);
         if (channel == GP100_ANALOG_EXPRESSION_PEDAL) {
-            value = gp100_expression_curve(value);
+            if (value != control->curve_input) {
+                control->curve_input = value;
+                control->curve_output = gp100_expression_curve(value);      /* 0 for 0, as after the start */
+            }
+            value = control->curve_output;
         }
         control->sum[channel] -=
             control->history[channel][control->history_index];

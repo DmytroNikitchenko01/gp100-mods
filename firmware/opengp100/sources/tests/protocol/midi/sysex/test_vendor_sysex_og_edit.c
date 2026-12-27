@@ -1,4 +1,5 @@
 #define TEST_CAPTURE_SCALE 0.15f
+#include "gp100_version.h"
 #include "../../../audio/effects/nam/test_capture.h"
 #include "audio/effects/builder/fx_recipes.h"
 #include "audio/effects/builder/fx_slots.h"
@@ -335,7 +336,22 @@ static void test_tuner(void)
     assert(set_tuner(&rt, TUNING, GP100_TUNER_TUNING_COUNT, false) == GP100_OG_EDIT_BAD_PARAMETER);
     assert(set_tuner(&rt, TUNING, 0x0101u, false) == GP100_OG_EDIT_BAD_PARAMETER);
     assert(set_tuner(&rt, OUTPUT, 3u, false) == GP100_OG_EDIT_BAD_PARAMETER);
-    assert(set_tuner(&rt, STRING + 1u, 0u, false) == GP100_OG_EDIT_BAD_REQUEST);
+    assert(set_tuner(&rt, STRING + 1u, 13u, false) == GP100_OG_EDIT_BAD_PARAMETER);
+    assert(set_tuner(&rt, STRING + 1u, 2u, true) == GP100_OG_EDIT_OK && set_tuner(&rt, STRING + 2u, 1u, true) == GP100_OG_EDIT_OK);
+    assert(gp100_tuner_string_note(&rt.ui.tuner, 0u) == 24u);       /* Drop D with a capo on the 2nd fret */
+    {
+        uint8_t reply[64];
+        size_t len = 0u;
+        gp100_sysex_live_result_t res;
+        const uint8_t longer = 1u, wrong = 2u;
+        assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &longer, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+        assert(len == 22u && reply[0] == GP100_OG_EDIT_OK && reply[20] == 2u && reply[21] == GP100_TUNER_VIEW_STROBE);
+        assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &wrong, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+        assert(reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+    }
+    assert(set_tuner(&rt, STRING + 3u, 0x0117u, false) == GP100_OG_EDIT_BAD_PARAMETER);     /* not a tuning of one's own */
+    assert(set_tuner(&rt, STRING + 1u, 0u, true) == GP100_OG_EDIT_OK);
+    assert(set_tuner(&rt, STRING + 5u, 0u, false) == GP100_OG_EDIT_BAD_REQUEST);
     now = read_tuner(&rt, &cents, &target);
     assert(now[7] == 3u && now[8] == 2u && now[10] + 256u * now[11] == 442u);
 
@@ -613,6 +629,124 @@ static bool load_factory(void *context, uint16_t slot, gp100_preset_record_t *pr
     return slot <= 2u && gp100_make_development_preset(preset, "Factory");
 }
 
+/* The expression pedal and the order of the presets (protocol 20): both only leave a job for the main loop. */
+static void fake_pedal(uint16_t values[5])
+{
+    for (size_t i = 0u; i < 5u; ++i) values[i] = (uint16_t)(300u + i);
+}
+
+static void test_pedal_and_order(void)
+{
+    static gp100_firmware_runtime_t rt;
+    uint8_t reply[256];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+    gp100_expression_calibration_values_t values;
+    uint8_t from, to;
+
+    init(&rt);
+    assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_PEDAL, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_BAD_REQUEST);          /* no reader yet */
+    gp100_og_edit_set_pedal_reader(fake_pedal);
+    assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_PEDAL, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(len == 11u && reply[0] == GP100_OG_EDIT_OK);
+    for (size_t i = 0u; i < 5u; ++i) assert((reply[1u + 2u * i] | reply[2u + 2u * i] << 8) == (int)(300u + i));
+
+    static const uint8_t good[6] = {10u, 0u, 200u, 0u, 230u, 0u};
+    static const uint8_t bad[][6] = {{200u, 0u, 10u, 0u, 230u, 0u}, {10u, 0u, 200u, 0u, 200u, 0u},
+                                     {10u, 0u, 13u, 0u, 230u, 0u}, {10u, 0u, 200u, 0u, 0u, 1u}};
+    for (size_t i = 0u; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_CALIBRATION, bad[i], 6u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+        assert(reply[0] == GP100_OG_EDIT_BAD_PARAMETER && !gp100_og_edit_take_calibration(&values));
+    }
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_CALIBRATION, good, 5u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_BAD_REQUEST && !gp100_og_edit_take_calibration(&values));
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_CALIBRATION, good, 6u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_OK && !res.preset_changed && !res.settings_changed);
+    assert(gp100_og_edit_take_calibration(&values) && values.heel == 10u && values.toe == 200u && values.trigger == 230u);
+    assert(!gp100_og_edit_take_calibration(&values));
+
+    uint8_t move[2] = {3u, GP100_USER_PRESETS};
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_MOVE_PRESET, move, 2u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_BAD_REQUEST && !gp100_og_edit_take_preset_move(&from, &to));
+    move[1] = 3u;                                                    /* where it is: nothing to write */
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_MOVE_PRESET, move, 2u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_OK && !gp100_og_edit_take_preset_move(&from, &to));
+    move[1] = 0u;
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_MOVE_PRESET, move, 2u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_OK);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_MOVE_PRESET, move, 2u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_BAD_REQUEST);                  /* the first one is not done yet */
+    assert(gp100_og_edit_take_preset_move(&from, &to) && from == 3u && to == 0u && !gp100_og_edit_take_preset_move(&from, &to));
+}
+
+/* The Looper from the computer (protocol 20). */
+static uint8_t press(gp100_firmware_runtime_t *rt, uint8_t button, bool changes)
+{
+    uint8_t reply[256];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+
+    assert(send(rt, NULL, 0x12, GP100_OG_EDIT_LOOPER_BUTTON, &button, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(len == 1u && res.looper_changed == changes && !res.preset_changed && !res.settings_changed);
+    return reply[0];
+}
+
+static void test_looper(void)
+{
+    static gp100_firmware_runtime_t rt;
+    uint8_t reply[256];
+    size_t len = 0u;
+    gp100_sysex_live_result_t res;
+    uint32_t frames[3];
+
+    init(&rt);
+    (void)gp100_settings_normalize(&rt.settings, 9u);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DRUMS_OUT, 1, read_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DRUMS_OUT) != 1);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_DRUM_COUNT_IN, 0, read_setting(&rt, GP100_OG_EDIT_SETTING_DRUM_COUNT_IN) != 0);
+    assert(press(&rt, 3u, false) == GP100_OG_EDIT_BAD_REQUEST);
+
+    /* No drums, no count-in: it records at once; the second press plays, stop stops, clear clears. */
+    assert(press(&rt, GP100_LOOPER_BUTTON_RECORD_PLAY, true) == GP100_OG_EDIT_OK);
+    assert(rt.looper.state == GP100_LOOPER_RECORDING && !rt.looper.count_in_wait);
+    rt.looper.recorded_samples = 64u;
+    assert(press(&rt, GP100_LOOPER_BUTTON_RECORD_PLAY, true) == GP100_OG_EDIT_OK && rt.looper.state == GP100_LOOPER_PLAYING);
+    assert(!rt.looper.dub_at_end);
+    assert(press(&rt, GP100_LOOPER_BUTTON_STOP, true) == GP100_OG_EDIT_OK && rt.looper.state == GP100_LOOPER_STOPPED);
+    rt.ui.drum_enabled = true;
+    assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_LOOPER, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    memcpy(frames, reply + 5, sizeof(frames));
+    const uint32_t samples = rt.looper.position == GP100_LOOPER_POST_EFFECTS ? 2u : 1u;
+    assert(len == 17u && reply[0] == GP100_OG_EDIT_OK && reply[1] == GP100_LOOPER_STOPPED && reply[2] == 2u);
+    assert(frames[0] == rt.looper.recorded_samples / samples && frames[0] != 0u && frames[2] == 128u / samples);
+
+    /* Volumes and options reach the engine; a setting of something else leaves the loop alone; the position clears it. */
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_RECORD_LEVEL, 41, true);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_PLAY_LEVEL, 42, true);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_SYNC, 2, true);
+    assert(rt.looper.record_level_target == 41u && rt.looper.playback_level_target == 42u && rt.looper.sync_grid == 2u);
+    rt.looper.position = rt.looper.position == GP100_LOOPER_POST_EFFECTS ? GP100_LOOPER_PRE_EFFECTS : GP100_LOOPER_POST_EFFECTS;
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_GLOBAL_BPM, 97, true);     /* the engine was set another way (MIDI) */
+    assert(rt.looper.recorded_samples != 0u);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_POSITION, read_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_POSITION) == 1 ? 0 : 1, true);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_POSITION, read_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_POSITION) == 1 ? 0 : 1, true);
+    assert(rt.looper.recorded_samples == 0u);
+    assert((int)rt.looper.position == read_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_POSITION));
+
+    /* Count-in and "After rec: overdub", as with the footswitch. */
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_SYNC, 0, true);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_DRUM_COUNT_IN, 1, read_setting(&rt, GP100_OG_EDIT_SETTING_DRUM_COUNT_IN) != 1);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DUB_AFTER_REC, 1, read_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DUB_AFTER_REC) != 1);
+    assert(press(&rt, GP100_LOOPER_BUTTON_RECORD_PLAY, true) == GP100_OG_EDIT_OK && rt.looper.count_in_wait);
+    assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_LOOPER, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[1] == GP100_LOOPER_RECORDING && (reply[2] & 1u) == 1u);
+    gp100_looper_count_in_done(&rt.looper, false);
+    rt.looper.recorded_samples = 64u;
+    assert(press(&rt, GP100_LOOPER_BUTTON_RECORD_PLAY, true) == GP100_OG_EDIT_OK && rt.looper.dub_at_end);
+    assert(press(&rt, GP100_LOOPER_BUTTON_CLEAR, true) == GP100_OG_EDIT_OK);
+    assert(rt.looper.state == GP100_LOOPER_IDLE && rt.looper.recorded_samples == 0u && rt.ui.looper_clear_feedback);
+}
+
 int main(void)
 {
     static gp100_firmware_runtime_t rt;
@@ -643,7 +777,8 @@ int main(void)
     /* HELLO + STATUS */
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE);
-    assert(len == 11u && reply[10] == 0u && reply[7] == 0u && reply[0] == 0u && reply[1] == GP100_OG_EDIT_PROTOCOL_VERSION &&
+    assert(len == 11u + strlen(GP100_FIRMWARE_VERSION) && memcmp(&reply[11], GP100_FIRMWARE_VERSION, len - 11u) == 0);
+    assert(reply[10] == 0u && reply[7] == 0u && reply[0] == 0u && reply[1] == GP100_OG_EDIT_PROTOCOL_VERSION &&
            reply[2] == GP100_PATCH_MAX_BLOCKS && reply[4] == GP100_OG_EDIT_CHUNK_COUNT);
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_STATUS, NULL, 0u, reply, &len, &res) ==
            GP100_SYSEX_LIVE_RESPONSE);
@@ -809,6 +944,40 @@ int main(void)
         assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_EXPRESSION, clear, 1u, reply, &len, &res) ==
                GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);
         assert(!gp100_patch_expression_get(&rt.preset, &link, NULL));
+        /* The last byte says which of the three links; [0xff, link] takes one off. */
+        uint8_t more[11];
+        memcpy(more, ex, sizeof(ex));
+        more[10] = 2u;                              /* the first free one */
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_EXPRESSION, more, 11u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);
+        more[0] = first.id;
+        more[10] = 1u;
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_EXPRESSION, more, 11u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);
+        assert(gp100_patch_expression_at(&rt.preset, 0u, &link, NULL) && link.block_id == second.id);
+        assert(gp100_patch_expression_at(&rt.preset, 1u, &link, NULL) && link.block_id == first.id);
+        more[10] = GP100_PATCH_EXPRESSION_LINKS;
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_EXPRESSION, more, 11u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+        const uint8_t clear_one[2] = {0xffu, 0u};
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_EXPRESSION, clear_one, 2u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);
+        assert(gp100_patch_expression_at(&rt.preset, 0u, &link, NULL) && link.block_id == first.id);
+        assert(!gp100_patch_expression_at(&rt.preset, 1u, NULL, NULL));
+        assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_EXPRESSION, clear, 1u, reply, &len, &res) ==
+               GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u && !gp100_patch_expression_get(&rt.preset, NULL, NULL));
+        /* CABINET_DELETE only leaves a job for the main loop. */
+        {
+            uint8_t slot = GP100_CABINET_USER_COUNT;
+            assert(!gp100_og_edit_take_cabinet_delete(&slot));
+            assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_CABINET_DELETE, &slot, 1u, reply, &len, &res) ==
+                   GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_REQUEST && !gp100_og_edit_take_cabinet_delete(&slot));
+            slot = 7u;
+            assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_CABINET_DELETE, &slot, 1u, reply, &len, &res) ==
+                   GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u && !res.preset_changed);
+            slot = 0u;
+            assert(gp100_og_edit_take_cabinet_delete(&slot) && slot == 7u && !gp100_og_edit_take_cabinet_delete(&slot));
+        }
         const uint8_t rm[1] = {0u};
         assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_REMOVE_BLOCK, rm, 1u, reply, &len, &res) ==
                GP100_SYSEX_LIVE_RESPONSE && reply[0] == 0u);
@@ -999,7 +1168,7 @@ int main(void)
                    GP100_SYSEX_LIVE_RESPONSE && reply[0] == GP100_OG_EDIT_BAD_PARAMETER && !res.settings_changed);
         }
         assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
-               GP100_SYSEX_LIVE_RESPONSE && len == 11u && memcmp(reply + 7, full, 3u) == 0);
+               GP100_SYSEX_LIVE_RESPONSE && memcmp(reply + 7, full, 3u) == 0);
         /* The last byte: which effect names the pedal shows. */
         gp100_effect_names_set_classic(true);
         assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_HELLO, NULL, 0u, reply, &len, &res) ==
@@ -1011,6 +1180,8 @@ int main(void)
         assert(gp100_patch_set_budgets(standalone, usb));
     }
     test_settings();
+    test_pedal_and_order();
+    test_looper();
     test_outputs();
     test_tuner();
     puts("og edit ok");

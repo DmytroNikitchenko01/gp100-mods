@@ -1,6 +1,7 @@
 #include "effect_catalog.h"
 
 #include "audio/effects/builder/fx_slots.h"
+#include "audio/effects/cab/cabinet.h"
 
 #include "audio/effects/dynamics/output_limiter.h"
 #include "audio/effects/dynamics/studio_comp.h"
@@ -79,7 +80,8 @@ static const parameter_range_t parameter_ranges[] = {
     {10.0f, 2000.0f, 400.0f},                                          /* 45 Psyche time */
     {-12.0f, 12.0f, 0.0f},                                             /* 46 Psyche pitch */
     {0.0f, 3.0f, 0.0f},                                                /* 47 Psyche stereo */
-    {0.0f, 99.0f, 45.0f}                                               /* 48 Rotary drum fast */
+    {0.0f, 99.0f, 45.0f},                                              /* 48 Rotary drum fast */
+    {0.0f, (float)GP100_CABINET_COUNT, 0.0f}                           /* 49 second cabinet */
 };
 
 static const uint8_t pre_fx_rule_codes[] = {
@@ -191,12 +193,7 @@ static const uint8_t noise_reduction_rule_codes[] = {
 };
 
 static const uint8_t cabinet_rule_codes[] = {
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+    1, 15, 15, 19, 15, 49, 19, 15, 15 /* every cabinet: cab/cabinet_shape.h */
 };
 
 static const uint8_t equalizer_rule_codes[] = {
@@ -269,7 +266,7 @@ static const uint8_t reverb_rule_codes[] = {
 
 #define ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
-_Static_assert(ARRAY_COUNT(parameter_ranges) == 49u,
+_Static_assert(ARRAY_COUNT(parameter_ranges) == 50u,
                "parameter range dictionary must be complete");
 _Static_assert(ARRAY_COUNT(pre_fx_rule_codes) == 87u,
                "Pre FX rule table must be complete");
@@ -279,7 +276,7 @@ _Static_assert(ARRAY_COUNT(amplifier_rule_codes) == 281u,
                "amplifier rule table must be complete");
 _Static_assert(ARRAY_COUNT(noise_reduction_rule_codes) == 4u,
                "noise reduction rule table must be complete");
-_Static_assert(ARRAY_COUNT(cabinet_rule_codes) == 60u,
+_Static_assert(ARRAY_COUNT(cabinet_rule_codes) == GP100_CABINET_PARAMETER_COUNT,
                "cabinet rule table must be complete");
 _Static_assert(ARRAY_COUNT(equalizer_rule_codes) == 17u,
                "equalizer rule table must be complete");
@@ -289,8 +286,8 @@ _Static_assert(ARRAY_COUNT(delay_rule_codes) == 79u,
                "delay rule table must be complete");
 _Static_assert(ARRAY_COUNT(reverb_rule_codes) == 41u,
                "reverb rule table must be complete");
-_Static_assert(87u + 64u + 281u + 4u + 60u + 17u + 214u + 79u + 41u ==
-                   GP100_TOTAL_EFFECT_PARAMETERS,
+_Static_assert(87u + 64u + 281u + 4u + 60u * GP100_CABINET_PARAMETER_COUNT + 17u + 214u + 79u + 41u ==
+                   GP100_BASE_EFFECT_PARAMETERS,
                "all logical parameters must have a rule");
 
 static const uint8_t *const family_rule_codes[] = {
@@ -386,6 +383,10 @@ static int tempo_sync_selector_slot(gp100_effect_family_t family,
 {
     size_t index;
 
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm_index);
+    if (extra != NULL) {
+        return (int)extra->parameters[parameter_index].sync - 1;
+    }
     for (index = 0u; index < ARRAY_COUNT(tempo_sync_rules); ++index) {
         const tempo_sync_rule_t *candidate = &tempo_sync_rules[index];
         if (candidate->family == (uint8_t)family &&
@@ -406,6 +407,14 @@ uint16_t gp100_effect_tempo_sync_selector_slots(
 
     if (algorithm_index >= gp100_effect_algorithm_count(family)) {
         return 0u;
+    }
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm_index);
+    if (extra != NULL) {
+        for (index = 0u; index < extra->parameter_count; ++index) {
+            const uint8_t sync = extra->parameters[index].sync;
+            slots |= sync != 0u ? (uint16_t)(UINT16_C(1) << (sync - 1u)) : 0u;
+        }
+        return slots;
     }
     for (index = 0u; index < ARRAY_COUNT(tempo_sync_rules); ++index) {
         const tempo_sync_rule_t *sync = &tempo_sync_rules[index];
@@ -446,12 +455,20 @@ bool gp100_effect_parameter_rule(
         return gp100_fx_slot_parameter_range(user_slot, parameter_index, &rule->minimum, &rule->maximum,
                                              &rule->default_value);
     }
-    const size_t offset = gp100_effect_parameter_offset(family, algorithm_index) + parameter_index;
-    rule_code = family_rule_codes[(size_t)family][offset];
     rule->storage_slot = storage_slot;
-    rule->minimum = parameter_ranges[rule_code].minimum;
-    rule->maximum = parameter_ranges[rule_code].maximum;
-    rule->default_value = parameter_ranges[rule_code].default_value;
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm_index);
+    if (extra != NULL) {
+        rule->step = extra->parameters[parameter_index].step;
+        rule->minimum = extra->parameters[parameter_index].minimum;
+        rule->maximum = extra->parameters[parameter_index].maximum;
+        rule->default_value = extra->parameters[parameter_index].default_value;
+    } else {
+        const size_t offset = gp100_effect_parameter_offset(family, algorithm_index) + parameter_index;
+        rule_code = family_rule_codes[(size_t)family][offset];
+        rule->minimum = parameter_ranges[rule_code].minimum;
+        rule->maximum = parameter_ranges[rule_code].maximum;
+        rule->default_value = parameter_ranges[rule_code].default_value;
+    }
 
     sync_selector_slot = tempo_sync_selector_slot(family, algorithm_index,
                                                    parameter_index);
@@ -460,6 +477,7 @@ bool gp100_effect_parameter_rule(
         rule->minimum = 0.0f;
         rule->maximum = 10.0f;
         rule->default_value = 4.0f;
+        rule->step = 0.0f;
     }
     return true;
 }
@@ -489,16 +507,14 @@ bool gp100_effect_apply_parameter_change(
         changes |= (uint16_t)(UINT16_C(1) << changed_rule.storage_slot);
     }
 
-    for (index = 0u; index < ARRAY_COUNT(tempo_sync_rules); ++index) {
-        const tempo_sync_rule_t *sync = &tempo_sync_rules[index];
+    /* What follows a Sync switch that was turned starts from its new scale's default. */
+    const bool selector = (gp100_effect_tempo_sync_selector_slots(family, algorithm_index) >> changed_rule.storage_slot & 1u) != 0u;
+    const size_t parameter_count = selector ? gp100_effect_parameter_count(family, algorithm_index) : 0u;
+    for (index = 0u; index < parameter_count; ++index) {
         gp100_parameter_rule_t dependent_rule;
 
-        if (sync->family != (uint8_t)family ||
-            sync->algorithm_index != algorithm_index ||
-            sync->selector_slot != changed_rule.storage_slot ||
-            !gp100_effect_parameter_rule(
-                family, algorithm_index, sync->parameter_index,
-                stored_parameters, &dependent_rule)) {
+        if (tempo_sync_selector_slot(family, algorithm_index, index) != (int)changed_rule.storage_slot ||
+            !gp100_effect_parameter_rule(family, algorithm_index, index, stored_parameters, &dependent_rule)) {
             continue;
         }
         if (stored_parameters[dependent_rule.storage_slot] !=

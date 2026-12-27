@@ -103,8 +103,10 @@ static bool apply_action_to_staged_state(
                 (gp100_expression_pedal_target_t)action->value)) {
             return false;
         }
-        if (gp100_patch_expression_get(preset, NULL, &block)) {
-            effects->slots[block.id].enabled = block.enabled;
+        for (size_t i = 0u; i < GP100_PATCH_EXPRESSION_LINKS; ++i) {
+            if (gp100_patch_expression_at(preset, i, NULL, &block)) {
+                effects->slots[block.id].enabled = block.enabled;
+            }
         }
         gp100_preset_update_crc(preset);
         result->ui_updates |= GP100_UI_UPDATE_PRESET |

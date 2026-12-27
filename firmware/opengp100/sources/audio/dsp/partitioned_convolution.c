@@ -77,6 +77,36 @@ static void fft_real_block(const gp100_partitioned_convolution_t *state,
     fft_butterflies(state, values, false, 4u);
 }
 
+/* The spectra of the impulse's partitions. Returns the partitions up to the last one with a nonzero tap, at least 1. */
+static size_t transform_impulse(gp100_partitioned_convolution_t *state, const float *impulse,
+                                gp100_complex_t *impulse_spectra)
+{
+    const size_t block = GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES;
+    const size_t fft_count = GP100_PARTITIONED_CONVOLUTION_FFT_SAMPLES;
+    const size_t real_bins = fft_count / 2u + 1u;
+    size_t index;
+    size_t partition;
+
+    for (partition = 0u; partition < state->partition_count; ++partition) {
+        gp100_complex_t *spectrum =
+            &impulse_spectra[partition * real_bins];
+
+        fft_real_block(state, &impulse[partition * block], state->fft_work);
+        /* The inverse FFT's 1/128 is folded in here: scaling by a power of two is exact, so every later product,
+         * sum and butterfly gives the scaled value of the old one, and the output is the same bit for bit. */
+        for (index = 0u; index < real_bins; ++index) {
+            spectrum[index].real = state->fft_work[index].real * (1.0f / (float)fft_count);
+            spectrum[index].imaginary = state->fft_work[index].imaginary * (1.0f / (float)fft_count);
+        }
+    }
+    for (index = state->partition_count * block; index > 0u; --index) {
+        if (impulse[index - 1u] != 0.0f) {
+            return (index - 1u) / block + 1u;
+        }
+    }
+    return 1u;
+}
+
 bool gp100_partitioned_convolution_initialize(
     gp100_partitioned_convolution_t *state,
     const float *impulse,
@@ -93,7 +123,6 @@ bool gp100_partitioned_convolution_initialize(
     size_t required_spectra;
     size_t partition_count;
     size_t index;
-    size_t partition;
 
     if (state == NULL || impulse == NULL || impulse_spectra == NULL ||
         input_spectra == NULL || tap_count == 0u || tap_count % block != 0u) {
@@ -124,30 +153,25 @@ bool gp100_partitioned_convolution_initialize(
         state->twiddle[index].real = cosf(angle);
         state->twiddle[index].imaginary = sinf(angle);
     }
-    for (partition = 0u; partition < partition_count; ++partition) {
-        gp100_complex_t *spectrum =
-            &impulse_spectra[partition * real_bins];
-
-        fft_real_block(state, &impulse[partition * block], state->fft_work);
-        /* The inverse FFT's 1/128 is folded in here: scaling by a power of two is exact, so every later product,
-         * sum and butterfly gives the scaled value of the old one, and the output is the same bit for bit. */
-        for (index = 0u; index < real_bins; ++index) {
-            spectrum[index].real = state->fft_work[index].real * (1.0f / (float)fft_count);
-            spectrum[index].imaginary = state->fft_work[index].imaginary * (1.0f / (float)fft_count);
-        }
-    }
-    state->active_partitions = 1u;
-    for (index = tap_count; index > 0u; --index) {
-        if (impulse[index - 1u] != 0.0f) {
-            state->active_partitions = (index - 1u) / block + 1u;
-            break;
-        }
-    }
+    state->active_partitions = transform_impulse(state, impulse, impulse_spectra);
     /* Last: the caller may have built the impulse in this array. */
     memset(input_spectra, 0,
            required_spectra * sizeof(input_spectra[0]));
     state->configured = true;
     return true;
+}
+
+size_t gp100_partitioned_convolution_transform(
+    gp100_partitioned_convolution_t *state,
+    const float *impulse,
+    gp100_complex_t *spectra)
+{
+    for (size_t index = 0u; index < state->partition_count * GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES; ++index) {
+        if (!isfinite(impulse[index])) {
+            return 0u;
+        }
+    }
+    return transform_impulse(state, impulse, spectra);
 }
 
 void gp100_partitioned_convolution_clear_history(
@@ -250,4 +274,68 @@ bool gp100_partitioned_convolution_process(
         state->spectrum_position = position + 1u == partitions ? 0u : position + 1u;
     }
     return true;
+}
+
+void gp100_partitioned_convolution_process_pair(
+    gp100_partitioned_convolution_t *state,
+    const gp100_complex_t *second_spectra,
+    size_t second_active,
+    float *second_overlap,
+    float *samples,
+    float *second)
+{
+    const size_t block = GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES;
+    const size_t fft_count = GP100_PARTITIONED_CONVOLUTION_FFT_SAMPLES;
+    const size_t real_bins = fft_count / 2u + 1u;
+    const size_t partitions = state->partition_count;
+    const size_t active = state->active_partitions > second_active ? state->active_partitions : second_active;
+    const size_t position = state->spectrum_position;
+    const size_t first_end = position < active ? position + 1u : active;
+    gp100_complex_t *const input_spectrum = &state->input_spectra[position * real_bins];
+    gp100_complex_t *const output = state->fft_accumulator;
+
+    fft_real_block(state, samples, state->fft_work);
+    for (size_t bin = 0u; bin < real_bins; ++bin) {
+        const gp100_complex_t *first_spectrum = &state->impulse_spectra[bin];
+        const gp100_complex_t *other_spectrum = &second_spectra[bin];
+        const gp100_complex_t *history = input_spectrum + bin;
+        float first_real = 0.0f;
+        float first_imaginary = 0.0f;
+        float other_real = 0.0f;
+        float other_imaginary = 0.0f;
+
+        input_spectrum[bin] = state->fft_work[bin];
+        for (size_t partition = 0u; partition < active; ++partition) {
+            if (partition == first_end) {
+                history += partitions * real_bins;      /* round the ring */
+            }
+            const float real = history->real;
+            const float imaginary = history->imaginary;
+            first_real += first_spectrum->real * real - first_spectrum->imaginary * imaginary;
+            first_imaginary += first_spectrum->real * imaginary + first_spectrum->imaginary * real;
+            other_real += other_spectrum->real * real - other_spectrum->imaginary * imaginary;
+            other_imaginary += other_spectrum->real * imaginary + other_spectrum->imaginary * real;
+            first_spectrum += real_bins;
+            other_spectrum += real_bins;
+            history -= real_bins;
+        }
+        /* first + i * other: both outputs are real, so the inverse transform gives them apart. */
+        output[s_bit_reverse[bin]].real = first_real - other_imaginary;
+        output[s_bit_reverse[bin]].imaginary = first_imaginary + other_real;
+        if (bin == 0u || bin == fft_count / 2u) {
+            output[s_bit_reverse[bin]].real = first_real;
+            output[s_bit_reverse[bin]].imaginary = other_real;
+        } else {
+            output[s_bit_reverse[fft_count - bin]].real = first_real + other_imaginary;
+            output[s_bit_reverse[fft_count - bin]].imaginary = other_real - first_imaginary;
+        }
+    }
+    fft_butterflies(state, output, true, 2u);
+    for (size_t index = 0u; index < block; ++index) {
+        samples[index] = output[index].real + state->overlap[index];
+        state->overlap[index] = output[index + block].real;
+        second[index] = output[index].imaginary + second_overlap[index];
+        second_overlap[index] = output[index + block].imaginary;
+    }
+    state->spectrum_position = position + 1u == partitions ? 0u : position + 1u;
 }

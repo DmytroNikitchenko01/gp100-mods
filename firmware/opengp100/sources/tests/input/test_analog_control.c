@@ -57,6 +57,24 @@ static int test_window_and_deadband(void)
     return 0;
 }
 
+/* The remembered result is the curve's own for every input, moving and resting. */
+static int test_curve_is_remembered(void)
+{
+    gp100_analog_control_t control;
+
+    gp100_analog_control_init(&control);
+    make_filters_passthrough(&control);
+    for (uint32_t step = 0u; step < 3u * 4097u; ++step) {
+        const uint16_t samples[2] = {0u, (uint16_t)(step / 3u)};
+
+        (void)gp100_analog_control_process(&control, samples);
+        if (control.filtered[1] != gp100_expression_curve(samples[1])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int main(void)
 {
     int result = test_expression_curve();
@@ -67,6 +85,10 @@ int main(void)
     result = test_window_and_deadband();
     if (result != 0) {
         fprintf(stderr, "window/deadband test failed: %d\n", result);
+        return 1;
+    }
+    if (test_curve_is_remembered() != 0) {
+        fprintf(stderr, "remembered curve test failed\n");
         return 1;
     }
     puts("analog control tests passed");

@@ -14,7 +14,7 @@
 #define SMOOTH_CENTS 2.0f           /* ... this; it follows a bigger move that much faster */
 
 /* E0 = 0: C2 20, D2 22, E2 24, G2 27, A2 29, D3 34, G3 39, B3 43, E4 48; bass E1 12, B0 7. */
-static const gp100_tuner_tuning_t tunings[GP100_TUNER_TUNING_COUNT] = {
+static const gp100_tuner_tuning_t tunings[GP100_TUNER_OWN_FIRST] = {
     {"Chromatic", 0u, {0u}},
     {"Standard", 6u, {24u, 29u, 34u, 39u, 43u, 48u}},
     {"Half down", 6u, {23u, 28u, 33u, 38u, 42u, 47u}},
@@ -27,6 +27,11 @@ static const gp100_tuner_tuning_t tunings[GP100_TUNER_TUNING_COUNT] = {
     {"7-string", 7u, {19u, 24u, 29u, 34u, 39u, 43u, 48u}},
     {"Bass 4", 4u, {12u, 17u, 22u, 27u}},
     {"Bass 5", 5u, {7u, 12u, 17u, 22u, 27u}},
+};
+
+static gp100_tuner_tuning_t own_tunings[GP100_TUNER_OWN_COUNT] = {
+    {"Own 1", 6u, {24u, 29u, 34u, 39u, 43u, 48u}},
+    {"Own 2", 6u, {24u, 29u, 34u, 39u, 43u, 48u}},
 };
 
 static bool reference_is_valid(uint16_t reference_hz)
@@ -84,7 +89,7 @@ static void update_target(gp100_tuner_model_t *model, uint32_t elapsed_ms)
     } else {
         float best = 1.0e9f;
         for (index = 0u; index < tuning->string_count; ++index) {
-            float distance = fabsf(r->pitch_cents - (float)tuning->notes[index] * 100.0f);
+            float distance = fabsf(r->pitch_cents - (float)gp100_tuner_string_note(model, index) * 100.0f);
             if (distance < best) {
                 best = distance;
                 string = index;
@@ -95,7 +100,7 @@ static void update_target(gp100_tuner_model_t *model, uint32_t elapsed_ms)
         model->in_tune_ms = 0u;
     }
     r->target_string = string;
-    r->target_note_index = tuning->notes[string];
+    r->target_note_index = gp100_tuner_string_note(model, string);
     r->target_cents = r->pitch_cents - (float)r->target_note_index * 100.0f;
     if (fabsf(r->target_cents) <= GP100_TUNER_IN_TUNE_CENTS) {
         elapsed_ms += model->in_tune_ms;
@@ -122,11 +127,120 @@ static void show_pitch(gp100_tuner_model_t *model, float pitch, bool new_note, u
     r->pitch_cents = pitch;
     r->cents = pitch - (float)r->stable_note_index * 100.0f;
     update_target(model, elapsed_ms);
+    float speed = r->target_cents * GP100_TUNER_STROBE_SPEED;
+    speed = fminf(fmaxf(speed, -GP100_TUNER_STROBE_FASTEST), GP100_TUNER_STROBE_FASTEST);
+    model->strobe += speed * (float)elapsed_ms * 0.001f;
+    model->strobe -= floorf(model->strobe);
 }
 
 const gp100_tuner_tuning_t *gp100_tuner_tuning(uint8_t index)
 {
-    return index < GP100_TUNER_TUNING_COUNT ? &tunings[index] : NULL;
+    return index < GP100_TUNER_OWN_FIRST ? &tunings[index]
+         : index < GP100_TUNER_TUNING_COUNT ? &own_tunings[index - GP100_TUNER_OWN_FIRST] : NULL;
+}
+
+uint8_t gp100_tuner_string_note(const gp100_tuner_model_t *model, uint8_t string)
+{
+    const gp100_tuner_tuning_t *tuning = gp100_tuner_tuning(model->tuning);
+    return (uint8_t)(tuning != NULL && string < tuning->string_count ? tuning->notes[string] + model->capo : 0u);
+}
+
+/* The targets are other notes now: nothing is tuned yet, and what sounds is looked at anew. */
+static void targets_changed(gp100_tuner_model_t *model)
+{
+    model->tuned_mask = 0u;
+    model->in_tune_ms = 0u;
+    if (model->reading.valid) {
+        update_target(model, 0u);
+    } else if (gp100_tuner_tuning(model->tuning)->string_count != 0u) {
+        model->reading.target_note_index = gp100_tuner_string_note(model, model->reading.target_string);
+    }
+}
+
+bool gp100_tuner_set_capo(gp100_tuner_model_t *model, uint8_t frets)
+{
+    if (model == NULL || frets > GP100_TUNER_CAPO_MAX) {
+        return false;
+    }
+    if (model->capo != frets) {
+        model->capo = frets;
+        targets_changed(model);
+    }
+    return true;
+}
+
+bool gp100_tuner_set_view(gp100_tuner_model_t *model, uint8_t view)
+{
+    if (model == NULL || view >= GP100_TUNER_VIEW_COUNT) {
+        return false;
+    }
+    model->view = view;
+    return true;
+}
+
+bool gp100_tuner_set_own(uint8_t own, uint8_t string_count, const uint8_t *notes)
+{
+    if (own >= GP100_TUNER_OWN_COUNT) {
+        return false;
+    }
+    if (string_count == 0u) {
+        string_count = tunings[1].string_count;
+        notes = tunings[1].notes;
+    }
+    if (string_count < GP100_TUNER_OWN_MIN_STRINGS || string_count > GP100_TUNER_MAX_STRINGS) {
+        return false;
+    }
+    for (uint8_t string = 0u; string < string_count; ++string) {
+        if (notes[string] < GP100_TUNER_OWN_LOWEST || notes[string] > GP100_TUNER_OWN_HIGHEST) {
+            return false;
+        }
+    }
+    memset(own_tunings[own].notes, 0, sizeof(own_tunings[own].notes));
+    memcpy(own_tunings[own].notes, notes, string_count);
+    own_tunings[own].string_count = string_count;
+    return true;
+}
+
+bool gp100_tuner_set_own_note(gp100_tuner_model_t *model, uint8_t string, uint8_t note)
+{
+    if (model == NULL || model->tuning < GP100_TUNER_OWN_FIRST || model->tuning >= GP100_TUNER_TUNING_COUNT) {
+        return false;
+    }
+    const uint8_t own = (uint8_t)(model->tuning - GP100_TUNER_OWN_FIRST);
+    gp100_tuner_tuning_t next = own_tunings[own];
+    if (string >= next.string_count) {
+        return false;
+    }
+    next.notes[string] = note;
+    if (!gp100_tuner_set_own(own, next.string_count, next.notes)) {
+        return false;
+    }
+    targets_changed(model);
+    return true;
+}
+
+bool gp100_tuner_set_own_strings(gp100_tuner_model_t *model, uint8_t string_count)
+{
+    if (model == NULL || model->tuning < GP100_TUNER_OWN_FIRST || model->tuning >= GP100_TUNER_TUNING_COUNT ||
+        string_count < GP100_TUNER_OWN_MIN_STRINGS || string_count > GP100_TUNER_MAX_STRINGS) {
+        return false;
+    }
+    const uint8_t own = (uint8_t)(model->tuning - GP100_TUNER_OWN_FIRST);
+    gp100_tuner_tuning_t next = own_tunings[own];
+    for (uint8_t string = next.string_count; string < string_count; ++string) {
+        const unsigned note = next.notes[string - 1u] + 5u;
+        next.notes[string] = (uint8_t)(note < GP100_TUNER_OWN_HIGHEST ? note : GP100_TUNER_OWN_HIGHEST);
+    }
+    (void)gp100_tuner_set_own(own, string_count, next.notes);
+    if (model->manual_string >= string_count) {
+        model->string_manual = false;
+        model->manual_string = 0u;
+    }
+    if (model->reading.target_string >= string_count) {
+        model->reading.target_string = 0u;
+    }
+    targets_changed(model);
+    return true;
 }
 
 bool gp100_tuner_set_tuning(gp100_tuner_model_t *model, uint8_t index)
@@ -141,8 +255,8 @@ bool gp100_tuner_set_tuning(gp100_tuner_model_t *model, uint8_t index)
     model->in_tune_ms = 0u;
     gp100_tuner_clear_history(model);
     model->reading.target_string = 0u;
-    if (tunings[index].string_count != 0u) {
-        model->reading.target_note_index = tunings[index].notes[0];
+    if (gp100_tuner_tuning(index)->string_count != 0u) {
+        model->reading.target_note_index = gp100_tuner_string_note(model, 0u);
     }
     return true;
 }
@@ -181,7 +295,7 @@ bool gp100_tuner_set_string(gp100_tuner_model_t *model, uint8_t string)
         update_target(model, 0u);
     } else {
         model->reading.target_string = model->manual_string;
-        model->reading.target_note_index = tuning->notes[model->manual_string];
+        model->reading.target_note_index = gp100_tuner_string_note(model, model->manual_string);
     }
     return true;
 }

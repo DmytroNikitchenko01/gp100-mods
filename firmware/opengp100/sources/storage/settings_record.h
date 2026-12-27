@@ -3,6 +3,8 @@
 
 #include "protocol/midi/sysex/vendor_sysex_global.h"
 
+#include "tuner/tuner_model.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -41,6 +43,11 @@ extern "C" {
 #define GP100_SETTINGS_OUTPUTS_OFFSET GP100_SETTINGS_BALANCE_RECORD_SIZE
 #define GP100_SETTINGS_OUTPUTS_BYTES (8u * 2u + GP100_SYSEX_GLOBAL_PARAMETER_COUNT * 4u)
 #define GP100_SETTINGS_OUTPUTS_RECORD_SIZE (GP100_SETTINGS_OUTPUTS_OFFSET + GP100_SETTINGS_OUTPUTS_BYTES)
+/* OGS8 appends what the tuner has more than Valeton's: capo (frets, 0..12), view (gp100_tuner_view_t) and the player's own two tunings,
+ * each a number of strings (0 = never set) and 7 notes (0 = E0). */
+#define GP100_SETTINGS_TUNER_OFFSET GP100_SETTINGS_OUTPUTS_RECORD_SIZE
+#define GP100_SETTINGS_TUNER_BYTES (2u + GP100_TUNER_OWN_COUNT * (1u + GP100_TUNER_MAX_STRINGS))
+#define GP100_SETTINGS_TUNER_RECORD_SIZE (GP100_SETTINGS_TUNER_OFFSET + GP100_SETTINGS_TUNER_BYTES)
 #define GP100_SETTINGS_PAYLOAD_SIZE 0x80u
 #define GP100_SETTINGS_CRC_OFFSET 0x80u
 #define GP100_SETTINGS_SLOT_COUNT 279u
@@ -76,7 +83,7 @@ typedef enum gp100_settings_format {
 } gp100_settings_format_t;
 
 typedef struct gp100_settings_record {
-    uint8_t bytes[GP100_SETTINGS_OUTPUTS_RECORD_SIZE];
+    uint8_t bytes[GP100_SETTINGS_TUNER_RECORD_SIZE];
 } gp100_settings_record_t;
 
 typedef enum gp100_settings_field {
