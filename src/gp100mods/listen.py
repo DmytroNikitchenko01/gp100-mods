@@ -11,7 +11,7 @@ Windows only: `--fast` goes around the system's mixer and brings the other progr
 
 Lines on stdin: `volume 0.8` (0 to 1), `sides both|left|right` (which recorded side is heard; one side is heard in both ears), `feeding 1|0` (the app plays
 into the pedal's effects: not to be heard a second time, only for `--fast`), `others 2` (the other programs twice as loud, only for `--fast`). The end of stdin (the app is gone) ends it. Every line on stdout is a JSON object: {"playing": true,
-"delay_ms", "peak", "gaps"} twice a second, or {"error": text} before it ends. Linux and Windows.
+"delay_ms", "peak", "gaps"} twice a second, {"level": the guitar's loudest sample} 20 times a second, or {"error": text} before it ends. Linux and Windows.
 """
 from __future__ import annotations
 
@@ -49,6 +49,7 @@ if WINDOWS:                     # its usual period is 10 ms; not every output ta
     PERIOD, SHORTEST, BUFFERS = 441, (128, 48), (32, 64, 128, 256, 441)
 FAST_SPARE = 128                # with --fast: Python is late by up to 2 ms now and then
 NODE = "gp100-listen"           # its name in PipeWire
+LEVEL_S = .05                    # how often the level of the guitar is said
 CALM, CALM_MAX = 10.0, 640.0    # seconds without a gap before it tries with less again: longer every time that was too early
 WINDOW = 64                     # blocks over which the emptiest moment is looked for (46 ms)
 MAX_DRIFT = 0.004               # how much faster or slower it plays to correct the buffer: 7 cents, and only for a moment
@@ -360,6 +361,7 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
         ramp = (np.arange(1, 4 * BLOCK + 1, dtype=np.float32) / BLOCK).clip(0, 1)[:, None]
         resampler, pace = Resampler(), Pace(spare, fixed)
         gain, gaps, peak, told = 0.0, 0, 0.0, time.perf_counter()
+        level, level_told = 0.0, told
         start = sink.period + source.at_once if fast else 2 * sink.period + 2 * source.at_once
         if fast:
             fast.begin()
@@ -378,6 +380,7 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
                 tap.add(heard)
             if sides and sides[0] != "both":
                 heard = heard[:, SIDES[sides[0]]]
+            level = max(level, float(np.abs(heard).max()))                # as the pedal sends it, before every volume here
             if fast:
                 heard = fast.mix(heard, volume[0])
             queued = sink.queued()
@@ -397,6 +400,9 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
                 sink.write(frames)
             now = time.perf_counter()
             late, before = max(late, now - before), now
+            if now - level_told >= LEVEL_S:
+                say(level=round(level, 4))
+                level, level_told = 0.0, now
             if now - told >= 0.5:
                 if fast:
                     more["filters"] = fast.filters

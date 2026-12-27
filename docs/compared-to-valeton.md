@@ -227,6 +227,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | The Looper on the computer | record, overdub, stop, clear, volumes, before or after the effects, sync, count-in, drums; the footswitches work beside it | 0.20.0 |
 | Presets into another order | drag them, or Alt with the arrow keys; stars, tags and the preset that plays go along, and nothing is written but the order | 0.20.0 |
 | Factory reset, volume before the effects, drums at the preset's tempo | also on the computer; the reset offers a backup first | 0.20.0 |
+| The guitar's level below its volume | a bar with a lamp for cut-off tops, on every page. Korn with the pedal down, 5.4 s of a riff: the lamp in 86 of 105 parts, with the pedal at a third in none | 0.20.0 |
 | Bends and vibrato | the pitch of the string as a line, how many cents a bend is off, how fast, wide and even a vibrato is. On made-up strings: bends within 0.3 cents, the width of a vibrato within 2 % in half of the cases, 19 % at worst. Not yet tried by a player | 0.17.0 |
 | Exercises | computed for your tuning, with metronome, marks and a record of your progress | 0.13.0 |
 | Six color themes, English and Russian | changed in the running app; the language with the next start | 0.13.0 |

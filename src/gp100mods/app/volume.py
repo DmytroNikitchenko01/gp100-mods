@@ -4,10 +4,12 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QTimer, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from gp100mods.i18n import tr
 
+from .level_meter import LevelMeter
+from .theme import C
 from .widgets import NoWheelSlider, label
 
 PEDAL_MS = 4            # from the string to the USB cable: converter, two blocks of 64 samples, the USB buffer. Computed, not measured
@@ -56,13 +58,29 @@ class VolumePanel(QWidget):
         self.more.setCursor(Qt.PointingHandCursor)
         self.more.setStyleSheet("padding: 0; text-align: center;")
         self.more.setFixedWidth(width("000 ms") + 8)
-        for w in (self.guitar_name, self.guitar, self.music_name, self.music, self.master_name, self.master, self.here, self.more):
+        self.guitar_name.setMinimumWidth(max(width(tr("Guitar")), width(tr("CLIP"))))
+        self.meter = LevelMeter()
+        self.meter.cutChanged.connect(self._show_cut)
+        self.computer.level.connect(self.meter.show_level)
+        guitar = QVBoxLayout()                                # the level below the name and the slider: no wider than they are
+        guitar.setSpacing(2)
+        above = QHBoxLayout()
+        above.setSpacing(5)
+        above.addWidget(self.guitar_name)
+        above.addWidget(self.guitar)
+        guitar.addStretch(1)
+        guitar.addLayout(above)
+        guitar.addWidget(self.meter)
+        guitar.addStretch(1)
+        row.addLayout(guitar)
+        row.addSpacing(5)
+        for w in (self.music_name, self.music, self.master_name, self.master, self.here, self.more):
             row.addWidget(w)
-            if w in (self.guitar, self.music, self.master):
+            if w in (self.music, self.master):
                 row.addSpacing(7)                             # a name belongs to the slider behind it
         self.wordless = None
         self.set_narrow(False, False)
-        for w in (self.here, self.guitar_name, self.guitar):
+        for w in (self.here, self.guitar_name, self.guitar, self.meter):
             w.setVisible(self.computer.POSSIBLE)
         self.computer.changed.connect(self._show)
         self.computer.volumeChanged.connect(self._show)
@@ -91,6 +109,10 @@ class VolumePanel(QWidget):
         s.setToolTip(name)
         s.valueChanged.connect(moved)
         return s
+
+    def _show_cut(self, cut: bool):
+        self.guitar_name.setText(tr("CLIP") if cut else tr("Guitar"))
+        self.guitar_name.setStyleSheet(f"color:{C['danger']}" if cut else "")
 
     def _master_moved(self, value):
         self.master_at = time.monotonic()
@@ -160,6 +182,8 @@ class VolumePanel(QWidget):
         self.here.setToolTip(error or tr("Hear the guitar and everything else on this computer's headphones or speakers: on or off"))
         self.guitar.setEnabled(on)
         self.guitar_name.setEnabled(on)
+        if not on:
+            self.meter.clear()
         for slider, value in ((self.guitar, self.computer.volume), (self.music, self.studio.percent())):
             if slider.value() != value and not slider.isSliderDown():
                 slider.blockSignals(True)

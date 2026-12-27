@@ -10,6 +10,7 @@ from gp100mods.i18n import tr
 from gp100mods.music import spectrum
 from gp100mods.music.spectrum import CENTRES, HIGH, LOW, ZONES, Spectrum, decibels
 
+from .level_meter import CUT
 from .theme import C
 from .widgets import Card, app_settings, label
 
@@ -225,9 +226,9 @@ class SpectrumCard(Card):
         self.hold.setEnabled(self.held is not None or s.average is not None)
         self.text.setText(self.studio.error if bad else self.words())
         self.text.setStyleSheet(f"color:{C['danger']}" if bad else "")
-        peak = float(20 * np.log10(max(s.peak, 1e-4)))
-        self.level.setText(tr("Too loud: turn the preset volume down") if s.peak >= .99 else tr("Peak {n} dB", n=round(peak)) if s.peak > .001 else "")
-        self.level.setStyleSheet(f"color:{C['danger']}" if s.peak >= .99 else "")
+        peak, cut = float(20 * np.log10(max(s.peak / self.sound.ceiling, 1e-4))), s.peak / self.sound.ceiling >= CUT
+        self.level.setText(tr("Too loud: turn the preset volume down") if cut else tr("Peak {n} dB", n=round(peak)) if s.peak > .001 else "")
+        self.level.setStyleSheet(f"color:{C['danger']}" if cut else "")
 
     def words(self) -> str:
         s = self.spectrum
