@@ -92,12 +92,6 @@ there.
 * **Proof:** the light versions keep their emubench hashes; the heavy ones against the circuit solved offline (frequency response, harmonics, false tones);
   load on the pedal with `hwtest.py`; the owner's blind choice.
 
-### T13 More effects L
-* **Why:** say which ones you miss.
-* **How:** one file with one descriptor in `sources/audio/effects/extra/` (name, knobs, charge, shelf, functions), a line in `extra_effects.h` and in
-  `cmake/core.cmake`; add it behind the last one of its family, stored presets count on the numbers. Then the catalog JSON and the pictures (what-works §3.2), its
-  gear in `data/effect_origins.json`, a section in `docs/new-effects.md`. `tests/test_power_groups.py` finds what was forgotten. 279 KB of flash are free, an effect takes about 1.4.
-
 ## Speed and memory
 
 ### T14 NAM's buffers in fast memory ❓ M
@@ -269,11 +263,6 @@ there.
   automated downloads are forbidden.
 * **How:** first find out what `/mcp/server-card` offers and in which format; OAuth with a local address for the answer; keep the token in the system's
   keyring. The public search (`/api/search`) could list songs in the app instead of the browser.
-
-### T52 A target curve for your sound 🎧 M
-* **Why:** the frequency display shows what stands out and compares with a held curve; it does not know how a Korn or a blues guitar should look.
-* **How:** `music/spectrum.py`, `app/spectrum_card.py`: a list of targets drawn like the held curve, or "Hold" from a sound file. First find out: openly
-  licensed recordings of guitars alone; whole mixes, as measured for `band.js`, have bass and drums in them and would mislead.
 
 ## Project
 
