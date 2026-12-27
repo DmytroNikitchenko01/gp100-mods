@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QListWidget, Q
 from gp100mods.i18n import tr
 
 from .theme import C
-from .widgets import ask_pedal_name, label, pedal_text
+from .widgets import app_settings, ask_pedal_name, label, pedal_text
 
 
 class SlotDialog(QDialog):
@@ -51,6 +51,8 @@ class SlotDialog(QDialog):
         row.addWidget(self.close_btn)
         lay.addLayout(row)
         self.slots = [None] * self.SLOTS
+        self.several = ""                                   # the file that is being sent, one of several
+        self.queue, self.sent, self.wrong = [], 0, []       # (slot, path) still to send, how many arrived, what went wrong
         self.busy = False
         self.pedal_ok = page.connected_ok
         self._fill()
@@ -134,18 +136,23 @@ class SlotDialog(QDialog):
     def _finished(self, ok):
         self.busy = False
         self.bar.hide()
-        if ok:
+        if self.several and self.pedal_ok:
+            self.sent += bool(ok)
+            self._next()
+        elif ok:
             self._show(tr("Done."))                               # otherwise _failed or _lost has said why
         self._enable()
 
     def _failed(self, text):
+        if self.several and self.busy:
+            self.wrong.append(f"{self.several}: {text}")
         self._show(text, bad=True)
 
     def _lost(self, _why):
         self.pedal_ok = False
         self._show(tr("The pedal was disconnected, so this did not finish. Connect it again and check the slot.") if self.busy else
                    tr("The pedal was disconnected. Connect it again."), bad=True)
-        self.busy = False
+        self.busy, self.several, self.queue = False, "", []
         self.bar.hide()
         self._enable()
 
@@ -160,9 +167,16 @@ class SlotDialog(QDialog):
     def _add(self, path=None):
         if self.busy or not self.pedal_ok:
             return
-        path = path or QFileDialog.getOpenFileName(self, self.CHOOSE, "", self.FILTER)[0]
-        if not path:
-            return
+        if path is None:
+            key = f"folders/{type(self).__name__}"
+            paths = QFileDialog.getOpenFileNames(self, self.CHOOSE, app_settings().value(key, "", str), self.FILTER)[0]
+            if not paths:
+                return
+            app_settings().setValue(key, str(Path(paths[0]).parent))
+            if len(paths) > 1:
+                self._add_several(paths)
+                return
+            path = paths[0]
         row = self.list.currentRow()
         if row < 0:
             row = next((i for i, s in enumerate(self.slots) if s is None), 0)
@@ -175,3 +189,28 @@ class SlotDialog(QDialog):
         if self.pedal_ok:                                    # it may have been unplugged while the questions were open
             self._start(tr("Reading the file..."))
             self.send(row, path, name)
+
+    # ---- several files at once
+    def _add_several(self, paths):
+        """Into the empty slots, from the selected one on, under the names of the files."""
+        first = max(0, self.list.currentRow())
+        empty = [i for i, s in enumerate(self.slots) if s is None]
+        empty = [i for i in empty if i >= first] + [i for i in empty if i < first]
+        self.queue, self.sent, self.wrong = list(zip(empty, sorted(paths, key=lambda p: Path(p).name.lower()))), 0, []
+        self.asked, self.left = len(paths), len(paths) - len(self.queue)
+        self._next()
+
+    def _next(self):
+        """The next file, or how it went."""
+        if self.queue:
+            row, path = self.queue.pop(0)
+            self.several = Path(path).name
+            name = pedal_text(Path(path).stem)[:self.NAME_LENGTH].strip() or self.NAME_DEFAULT
+            self._start(tr("Reading the file..."))
+            self.send(row, path, name)
+            return
+        self.several = ""
+        lines = [tr("{n} of {total} files are on the pedal.", n=self.sent, total=self.asked)] + self.wrong
+        if self.left:
+            lines.append(tr("No empty slot was left for {n} of them.", n=self.left))
+        self._show("\n".join(lines), bad=self.sent < self.asked)

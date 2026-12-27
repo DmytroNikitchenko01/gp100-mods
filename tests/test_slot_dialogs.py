@@ -123,6 +123,47 @@ def test_a_file_dropped_on_the_editor_opens_its_window(page, qapp, tmp_path, mon
     assert not page.drop_file(tmp_path / "a.gif")
 
 
+@pytest.mark.parametrize("taken,full", [((1,), False), (range(17), True)])
+def test_several_files_go_to_the_empty_slots(page, qapp, tmp_path, monkeypatch, taken, full):       # noqa: F811
+    from PySide6.QtWidgets import QFileDialog
+
+    from gp100mods.cab import convert as cab_convert
+    from gp100mods.app.widgets import app_settings
+    record = cab_convert.convert_wav(open(cab(tmp_path), "rb").read(), "Old")
+    page.fake._cab_setup()
+    for slot in taken:
+        page.fake.cab_records[slot] = record
+    folder = tmp_path / "irs"
+    folder.mkdir()
+    data = open(cab(tmp_path), "rb").read()
+    for name in ("b.wav", "A.wav", "d.wav", "e.wav"):
+        (folder / name).write_bytes(data)
+    (folder / "c.wav").write_bytes(b"not a sound")
+    folders = []
+
+    def choose(_parent, _title, start, _filter):
+        folders.append(start)
+        return [str(folder / f"{n}.wav") for n in "bAcde"], ""
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", staticmethod(choose))
+    app_settings().remove("folders/CabsDialog")
+    d = opened(CabsDialog, page, qapp)
+    d._add()
+    assert d.busy
+    assert wait_for(lambda: not d.busy and "are on the pedal" in d.status.text(), qapp)
+    text = d.status.text()
+    if full:                                                  # slots 18, 19 and 20: A, b, and the broken one
+        assert [d.slots[i] and d.slots[i]["name"] for i in (17, 18, 19)] == ["A", "b", None]
+        assert text.startswith("2 of 5 files") and "for 2 of them" in text
+    else:
+        assert [s and s["name"] for s in d.slots[:6]] == ["A", "Old", "b", None, "d", "e"]
+        assert text.startswith("4 of 5 files") and "empty slot" not in text
+    assert "c.wav: That is not a WAV file." in text and d.add_btn.isEnabled()
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", staticmethod(lambda _p, _t, start, _f: (folders.append(start), ([], ""))[1]))
+    d._add()
+    assert folders[0] == "" and folders[1] == str(folder) and not d.busy
+    d.accept()
+
+
 def test_a_name_the_pedal_cannot_show_is_asked_again(page, qapp, tmp_path, monkeypatch):             # noqa: F811
     asked, answers = [], iter(["Мій кабінет", "   ", "x" * 17, "My cab"])
 
