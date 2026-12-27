@@ -520,3 +520,29 @@ def test_the_left_bar_glides_and_can_be_turned_round(qapp):
         w.set_collapsed(False)
         w.close()
         QThreadPool.globalInstance().waitForDone(10000)
+
+
+@needs_official
+def test_a_file_without_some_effects(qapp, tmp_path, dialogs, monkeypatch):
+    """The page, the bundled firmware and the choice together: the file has the usual size and layout, and lacks just those effects."""
+    from gp100mods import bundle, effect_choice, frmw, update_file
+    fw = bundle.latest(bundle.load_manifest())
+    if fw.effect_map() is None:
+        pytest.skip("the bundled firmware has no effect map")
+    w = MainWindow(valeton_dir=tmp_path / "v")
+    try:
+        w.settings.clear()
+        w.set_valeton(V21_FILE)
+        default_ready(w)
+        assert not w.og.effects_card.isHidden()
+        full = w.og.build_bytes()
+        w.og.effects_card.set_left_out({"2:3", "0:21", "8:9"})
+        less = w.og.build_bytes()
+    finally:
+        w.close()
+    sec0 = [data[s["file_offset"]:s["file_end"]] for data in (full, less) for s in frmw.parse(data)["sections"][:1]]
+    assert len(full) == len(less)
+    assert effect_choice.installed(sec0[0], fw.effect_map()) - effect_choice.installed(sec0[1], fw.effect_map()) == {"2:3", "0:21", "8:9"}
+    out = tmp_path / "less.bin"
+    out.write_bytes(less)
+    assert update_file.inspect(out).ok

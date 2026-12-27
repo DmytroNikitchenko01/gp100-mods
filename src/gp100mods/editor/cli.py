@@ -59,7 +59,7 @@ def main(argv=None):
     f = sub.add_parser("fields", help="rename / set level and tempo: NAME LEVEL TEMPO")
     f.add_argument("name"); f.add_argument("level", type=int); f.add_argument("tempo", type=int)
     sub.add_parser("new", help="make the current slot an empty OpenGP100 patch")
-    x = sub.add_parser("exp", help="link the expression pedal: BLOCK_ID INDEX HEEL TOE, or 'clear'")
+    x = sub.add_parser("exp", help="link the expression pedal: BLOCK_ID INDEX HEEL TOE [NUMBER of the link, 1-3], or 'clear' [NUMBER]")
     x.add_argument("args", nargs="+")
     sub.add_parser("save", help="save the current preset in its own slot (WRITES FLASH)")
     c = sub.add_parser("recall", help="load a stored preset (discards unsaved edits)"); c.add_argument("position", type=int)
@@ -74,8 +74,9 @@ def main(argv=None):
     ca.add_argument("slot", type=int); ca.add_argument("file"); ca.add_argument("--name")
     cr = sub.add_parser("cab-rename", help="rename a user cab: SLOT(1-20) NAME")
     cr.add_argument("slot", type=int); cr.add_argument("name")
+    cd = sub.add_parser("cab-delete", help="empty a user cab slot: SLOT(1-20)"); cd.add_argument("slot", type=int)
     a = p.parse_args(argv)
-    if a.cmd in ("cab-add", "cab-rename") and not 1 <= a.slot <= 20:
+    if a.cmd in ("cab-add", "cab-rename", "cab-delete") and not 1 <= a.slot <= 20:
         print("Cab slots are 1 to 20.", file=sys.stderr)
         return 1
 
@@ -100,8 +101,8 @@ def main(argv=None):
             elif a.cmd == "fields": client.set_fields(a.name, a.level, a.tempo)
             elif a.cmd == "new": client.new_patch()
             elif a.cmd == "exp":
-                if a.args == ["clear"]: client.clear_expression()
-                else: client.set_expression(int(a.args[0]), int(a.args[1]), float(a.args[2]), float(a.args[3]))
+                if a.args[0] == "clear": client.clear_expression(int(a.args[1]) - 1 if a.args[1:] else None)
+                else: client.set_expression(int(a.args[0]), int(a.args[1]), float(a.args[2]), float(a.args[3]), *(int(n) - 1 for n in a.args[4:5]))
             elif a.cmd == "save": client.save()
             elif a.cmd == "recall": client.recall(a.position)
             elif a.cmd == "output":
@@ -138,6 +139,7 @@ def main(argv=None):
                     return 1
                 client.cab_upload(a.slot - 1, record, lambda sent, total: print(f"\rsent {sent}/{total}", end="", flush=True))
                 print("\nstored")
+            elif a.cmd == "cab-delete": client.cab_delete(a.slot - 1)
             elif a.cmd == "cab-rename": client.cab_rename(a.slot - 1, a.name)
         except ValueError as error:
             print(f"Not sent: {error}", file=sys.stderr)

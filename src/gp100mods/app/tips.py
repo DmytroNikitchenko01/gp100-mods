@@ -6,6 +6,8 @@ beside the control instead of on it, let every click through, go away as soon as
 the mouse has left the control."""
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QWidget
@@ -13,7 +15,7 @@ from shiboken6 import isValid
 
 from .theme import C
 
-REST_MS, STAY_MS = 900, 9000                                  # Qt already waited .7 s once, but not when it follows another tip
+REST_MS, STAY_MS = 600, 9000                                  # since the mouse stopped. Qt asks after 700, or at once when it follows another tip
 MOVED, GAP, WIDEST = 10, 8, 360                               # pixels
 USES = (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick, QEvent.Wheel)
 LOOK_MS = 60
@@ -42,7 +44,8 @@ class Tips(QObject):
         self.label.setObjectName("tip")
         self.owner = self.area = self.at = None               # the widget, its part with this tip (global), where the mouse was
         self.text, self.used, self.used_area = "", set(), QRect()       # used: what was clicked, until the mouse leaves used_area
-        self.rest = QTimer(self, singleShot=True, interval=REST_MS)
+        self.rest = QTimer(self, singleShot=True)
+        self.after, self.stopped = REST_MS, 0.0               # when the mouse was last seen somewhere else
         self.rest.timeout.connect(self.show)
         self.stay = QTimer(self, singleShot=True, interval=STAY_MS)
         self.stay.timeout.connect(self.hide)
@@ -62,7 +65,7 @@ class Tips(QObject):
             self.used.clear()
         if at == self.last:
             return
-        self.last = at
+        self.last, self.stopped = at, time.monotonic()
         w = QApplication.widgetAt(at)
         if w is None or w is self.under:
             return
@@ -107,8 +110,12 @@ class Tips(QObject):
         if (self.owner is not w or self.text != text) and (w.isEnabled() is False or text not in self.used):
             self.hide()
             self.owner, self.text, self.area, self.at = w, text, area, e.globalPos()
-            self.rest.start()
+            self.wait()
         return True
+
+    def wait(self):
+        """Show it when the mouse has rested long enough, counted from when it stopped and not from when Qt asked."""
+        self.rest.start(max(1, round(self.after - (time.monotonic() - self.stopped) * 1000)))
 
     def show(self):
         w = self.owner

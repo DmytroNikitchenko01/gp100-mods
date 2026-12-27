@@ -15,7 +15,7 @@ def test_the_sound_switch_shows_its_whole_text(monkeypatch, language):
     texts = i18n.load("ru") if language == "ru" else {}
     monkeypatch.setattr(volume, "tr", lambda text, **values: texts.get(text, text).format(**values))
     signal = SimpleNamespace(connect=lambda f: None)
-    sound = SimpleNamespace(POSSIBLE=True, on=False, error="", volume=40, set_volume=lambda v: None, delay=lambda: None, changed=signal, volumeChanged=signal)
+    sound = SimpleNamespace(POSSIBLE=True, on=False, error="", volume=40, set_volume=lambda v: None, delay=lambda: None, changed=signal, volumeChanged=signal, level=signal)
     panel = volume.VolumePanel(SimpleNamespace(computer=sound, percent=lambda: 40, set_volume=lambda v: None, volumeChanged=signal))
     panel.here.setIcon(nav_icon("sound"))
     widths = set()

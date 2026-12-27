@@ -275,15 +275,16 @@ class PowerCard(QFrame):
         self.highest = 0.0
         self.mode = "auto"
         self._blocks = self._cat = None
+        self._links = ()
 
-    def set_chain(self, blocks, cat):
-        """`blocks`: the patch's blocks (Block objects)."""
-        costs = cat.block_costs([b.effect for b in blocks])
+    def set_chain(self, blocks, cat, links=()):
+        """`blocks`: the patch's blocks (Block objects), `links`: its expression links."""
+        costs = cat.block_costs(blocks, links)
         segments = [((cat.label(b.effect), cat.short_label(b.effect)) if b.effect else ("?",), c, family_color(b.family)) for b, c in zip(blocks, costs)]
         cost = sum(costs)
         percent = cat.percent(cost)
         self.percent_used = percent                    # shown by the bar ("this preset: NN%")
-        self._blocks, self._cat = blocks, cat
+        self._blocks, self._cat, self._links = blocks, cat, links
         usb_line = cat.cpu_budget_usb if self.mode == "auto" else None          # the line is only meaningful in Auto
         self.bar.set_segments(segments, cat.cpu_budget, usb_line, cat.cpu_ref)
         self.cost, self.usb_limit = cost, (cat.cpu_budget_usb if self.mode == "auto" else 0)
@@ -293,7 +294,7 @@ class PowerCard(QFrame):
         """auto / fullpower (the settings window): what the bar and the notes say about USB audio."""
         self.mode = mode
         if self._blocks is not None:
-            self.set_chain(self._blocks, self._cat)
+            self.set_chain(self._blocks, self._cat, self._links)
         self._usb_note()
 
     def _usb_note(self):

@@ -24,13 +24,14 @@ def cat():
 def test_group_is_the_pedals_group(cat):
     og = cat.og_effects()
     assert [n for n, _ in cat.groups].count("OG100") == 1
-    assert {e.name for e in og} == EXTRAS | {"NAM"} and len(og) == 10
+    assert {e.name for e in og if not e.extra} == EXTRAS | {"NAM"}
+    assert {e for e in og if e.extra} == {e for f in range(9) for e in cat.effects(f) if e.extra} and len(og) >= 41
 
 
 def test_nam_only_in_opengp100_extras_also_elsewhere(cat):
     others = {m for name, members in cat.groups if name != "OG100" for m in members}
     for e in cat.og_effects():
-        assert ((e.family, e.index) in others) == (e.name in EXTRAS), e.name
+        assert ((e.family, e.index) in others) == (e.name in EXTRAS or e.extra), e.name
     assert "NAM" not in [e.name for e in cat.family_effects(0)]
     assert EXTRAS & {e.name for e in cat.family_effects(0)}          # the Pre FX extras stay there
 
@@ -51,10 +52,11 @@ def test_costs_and_budget(cat):
 def test_add_dialog_lists_opengp100(qapp, cat):
     d = AddEffectDialog(cat)
     texts = [d.groups.item(i).text() for i in range(d.groups.count())]
-    assert "OpenGP100  (10)" in texts and "Drive  (21)" in texts
-    d.groups.setCurrentRow(texts.index("OpenGP100  (10)"))
-    assert d.effects.count() == 10
-    names = [d.effects.item(i).text() for i in range(10)]
+    own = len(cat.og_effects())
+    assert f"OpenGP100  ({own})" in texts and "Drive  (27)" in texts
+    d.groups.setCurrentRow(texts.index(f"OpenGP100  ({own})"))
+    assert d.effects.count() == own
+    names = [d.effects.item(i).text() for i in range(own)]
     assert names == sorted(names, key=str.lower)                # the pedal lists them by name too
     d.effects.setCurrentRow(names.index("NAM"))
     d._accept()

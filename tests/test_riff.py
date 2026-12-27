@@ -192,7 +192,7 @@ def chain(*blocks, link=None, footswitch=None):
     patch = model.parse_record(make_record("X", [(e.family, e.id, on, {p.slot: values.get(p.index, p.default) for p in e.params})
                                                  for e, (_, _, on, values) in zip(effects, blocks)]))
     if link is not None:
-        patch.expression = model.Expression(patch.blocks[link[0]].id, link[1], 0, 99)
+        patch.links = [model.Expression(patch.blocks[link[0]].id, link[1], 0, 99)]
     if footswitch is not None:
         patch.blocks[footswitch].footswitch = 1
     return patch
@@ -237,11 +237,11 @@ def test_the_table_of_volume_knobs_fits_the_effects():
     cat, table = model.catalog(), loudness._table()
     for family in range(9):
         for e in cat.effects(family):
-            if family == loudness.CABINET or family == model.MODULATION_FAMILY and e.index >= model.USER_FX_FIRST:
+            if family == loudness.CABINET or model.is_user_fx(e):
                 continue
             entry = table[f"{family}:{e.index}"]                               # a new effect: {"linear": false} if you did not measure it
             if "knob" in entry:
-                assert e.params[entry["knob"]].name in ("VOL", "Volume", "Output", "Master")
+                assert e.params[entry["knob"]].name in ("VOL", "Volume", "Output", "Master") + ("Level",) * e.extra
                 assert len(entry["gain"]) == 21 and entry["gain"] == sorted(entry["gain"])
     assert table["4"]["gain"][-1] == pytest.approx(99 / 50) and not table["0:21"]["linear"]
 

@@ -33,6 +33,12 @@ def own_sound(block, captures, cabs) -> dict | None:
     return None
 
 
+def own_second(block, cabs) -> dict | None:
+    """The user's cabinet that is the second one of a cabinet block."""
+    slot = model.second_cabinet(block) - model.FACTORY_CABINETS
+    return {"kind": "cabinet", "slot": slot, "name": (cabs or {}).get(slot, "")} if slot > 0 else None
+
+
 def dump(patch: model.Patch, captures=None, cabs=None) -> str:
     if any(b.effect is None for b in patch.blocks):
         raise PresetFileError(tr("This preset has an effect that this app does not know. Update the app first."))
@@ -41,14 +47,20 @@ def dump(patch: model.Patch, captures=None, cabs=None) -> str:
         e = {"effect": b.effect.name, "family": b.family, "id": b.algorithm_id, "on": b.enabled, "footswitch": b.footswitch,
              "settings": [{"slot": p.slot, "name": p.name, "value": round(b.value(p), 4)} for p in b.effect.params]}
         own = own_sound(b, captures, cabs)
-        effects.append({**e, "uses": own} if own else e)
+        second = own_second(b, cabs)
+        effects.append({**e, **({"uses": own} if own else {}), **({"uses_second": second} if second else {})})
     out = {"format": FORMAT, "version": VERSION, "name": patch.name, "volume": patch.level, "tempo": patch.tempo, "effects": effects}
-    link = patch.expression
-    at = next((i for i, b in enumerate(patch.blocks) if link and b.id == link.block_id), None)
-    if at is not None:
-        out["expression"] = {"effect": at, "parameter": link.parameter, "heel": round(link.heel, 4), "toe": round(link.toe, 4)}
+    at = {b.id: i for i, b in enumerate(patch.blocks)}
+    links = [{"effect": at[x.block_id], "parameter": x.parameter, "heel": round(x.heel, 4), "toe": round(x.toe, 4)}
+             for x in patch.links if x.block_id in at]
+    if links:
+        out["expression"] = links[0]
+    if links[1:]:                                    # apart from the first: an older app reads that one and leaves these out
+        out["expression_more"] = links[1:]
     if patch.pedal_volume != model.PEDAL_MOVES_VOLUME:
         out["pedal_volume"] = [round(v, 4) for v in patch.pedal_volume]
+    if patch.volume_before:
+        out["pedal_volume_before"] = True
     return json.dumps(out, ensure_ascii=False, indent=1) + "\n"
 
 
@@ -85,18 +97,21 @@ def load(text: str, cat: model.Catalog | None = None) -> tuple:
                 view = block.view(p)
                 values[p.slot] = max(float(view.min), min(float(view.max), values[p.slot]))
             patch.blocks.append(block)
-            own = e.get("uses")
-            if own and own["kind"] in ("capture", "cabinet") and own["name"]:
-                uses.append({"kind": own["kind"], "slot": int(own["slot"]), "name": str(own["name"])[:40]})
-        x = d.get("expression")
-        if x:
+            for own in (e.get("uses"), e.get("uses_second")):
+                if own and own["kind"] in ("capture", "cabinet") and own["name"]:
+                    uses.append({"kind": own["kind"], "slot": int(own["slot"]), "name": str(own["name"])[:40]})
+        links = [d["expression"]] if d.get("expression") else []
+        for x in (links + list(d.get("expression_more") or []))[:model.EXPRESSION_LINKS]:
             at = int(x["effect"])
             block = patch.blocks[at] if at >= 0 else None
             param = next(p for p in block.effect.params if p.index == int(x["parameter"]))
             view = block.view(param)
-            patch.expression = model.Expression(at, param.index, float(_number(x["heel"], view.min, view.max)), float(_number(x["toe"], view.min, view.max)))
+            if patch.link_number(at, param.index) is None:
+                patch.links.append(model.Expression(at, param.index, float(_number(x["heel"], view.min, view.max)),
+                                                    float(_number(x["toe"], view.min, view.max))))
         heel, toe = d.get("pedal_volume", model.PEDAL_MOVES_VOLUME)
         patch.pedal_volume = float(_number(heel, 0, 99)), float(_number(toe, 0, 99))
+        patch.volume_before = d.get("pedal_volume_before") is True
         return patch, uses
     except PresetFileError:
         raise

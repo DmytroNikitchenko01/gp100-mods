@@ -13,7 +13,7 @@ from PySide6.QtCore import QSettings, QTimer, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
-from gp100mods import pedal
+from gp100mods import pedal, update_file
 from gp100mods.i18n import tr
 from gp100mods.pedal import portable
 
@@ -84,6 +84,7 @@ class UpdatePage(QWidget):
         self.busy = False
         self.state, self.state_text = pedal.NONE, ""
         self._job_id = 0
+        self.pedal_version = self.file_version = None        # of the firmware, None = not known
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -134,12 +135,16 @@ class UpdatePage(QWidget):
         row = QHBoxLayout()
         self.package = QLineEdit()
         self.package.setPlaceholderText(tr("Made on Firmware → Build (.bin, 0.3.3 or newer)"))
+        self.package.textChanged.connect(self._read_file_version)
         self.package.textChanged.connect(self._update_buttons)
         self.browse_btn = QPushButton(tr("Choose file…"))
         self.browse_btn.clicked.connect(self.pick_package)
         row.addWidget(self.package, 1)
         row.addWidget(self.browse_btn)
         self.step_file.body.addLayout(row)
+        self.version_note = label("", role="small")
+        self.version_note.hide()
+        self.step_file.body.addWidget(self.version_note)
         c.body.addWidget(self.step_file)
         self.step_install = Step(3, tr("Install"))
         self.step_install.body.addWidget(label(tr("Presets and settings on the pedal are kept."), role="small"))
@@ -236,8 +241,10 @@ class UpdatePage(QWidget):
         def ask():
             try:
                 result = pedal.status()
+                version = pedal.version() if result[0] == pedal.OPENGP100 else None
             except Exception as e:                            # noqa: BLE001 - e.g. the MIDI library is missing
-                result = (pedal.OTHER, tr("USB updating is not available: {error}", error=e))
+                result, version = (pedal.OTHER, tr("USB updating is not available: {error}", error=e)), None
+            result = *result, version
             self._polled.emit(result)
         threading.Thread(target=ask, daemon=True).start()
 
@@ -245,7 +252,8 @@ class UpdatePage(QWidget):
         self._polling = False
         if self.busy or not self.isVisible():
             return
-        self.state, self.state_text = result
+        self.state, self.state_text, self.pedal_version = result
+        self._show_versions()
         self.status.setText(tr("No pedal found") if self.state == pedal.NONE else self.state_text)
         self.status_note.setText({
             pedal.NONE: tr("Connect the GP-100 by USB and switch it on. This page notices it by itself."),
@@ -260,6 +268,21 @@ class UpdatePage(QWidget):
                                "leave it."),
         }.get(self.state, ""))
         self._update_buttons()
+
+    def _read_file_version(self):
+        self.file_version = None
+        try:
+            self.file_version = update_file.inspect(Path(self.package.text().strip()).expanduser()).version
+        except (OSError, ValueError):                        # half a name while it is typed, or no file at all
+            pass
+        self._show_versions()
+
+    def _show_versions(self):
+        """What is on the pedal and what the file would put there."""
+        mine, new = self.pedal_version, self.file_version
+        self.version_note.setText(tr("Pedal: {pedal}, this file: {file}", pedal=mine, file=new) if mine and new else
+                                  tr("Pedal: {pedal}", pedal=mine) if mine else tr("This file: {file}", file=new) if new else "")
+        self.version_note.setVisible(bool(mine or new))
 
     def refresh(self):
         """The official file was added or changed."""

@@ -9,6 +9,7 @@ import struct
 import numpy as np
 
 from ..i18n import tr
+from ..music.riff import WEIGHTS
 
 RATE = 44100
 TAPS = 1024
@@ -16,6 +17,7 @@ NAME_BYTES = 16
 RECORD_BYTES = 32 + 4 * TAPS
 FADE = 64                    # taps faded out at the end
 PEAK = 0.988                 # the factory cabs are normalised to this peak (read from the 40 factory records)
+LOUDNESS = 15.37             # dB: loudness() of the middle factory cab with its trim (factory_trims in cabinet.c); all 40 are within 0.4 dB of it
 Q23 = 1 << 23
 MAX_SECONDS = 30             # refuse silly files early
 
@@ -92,7 +94,32 @@ def metadata(name: str) -> bytes:
     return raw.ljust(32, b"\0")
 
 
+def _taps_loudness(taps: np.ndarray) -> float:
+    """How loud a guitar is through these taps, in dB: K-weighted, for a sound that is strongest between 200 and 700 Hz and falls off on both
+    sides, like a riff through the amps the factory trims were measured with (0.2 dB rms from those)."""
+    size = 8 * TAPS
+    f = np.fft.rfftfreq(size, 1 / RATE)[1:]
+    guitar = (f / 200) ** 2 / (1 + (f / 200) ** 2) / (1 + (f / 700) ** 2) / np.sqrt(f)
+    z = np.exp(-2j * np.pi * f / 48000)
+    ear = np.ones(len(f))
+    for b0, b1, b2, a1, a2 in WEIGHTS:
+        ear = ear * np.abs((b0 + b1 * z + b2 * z * z) / (1 + a1 * z + a2 * z * z)) ** 2
+    power = np.abs(np.fft.rfft(taps, size)[1:]) ** 2
+    return float(10 * np.log10(max((power * guitar * ear).sum() / guitar.sum(), 1e-12)))
+
+
+def loudness(record: bytes) -> float:
+    """How loud a guitar is through a cab record, in dB (the factory cabs with their trims: LOUDNESS)."""
+    return _taps_loudness(np.frombuffer(record[32:], dtype="<i4") / Q23)
+
+
+def quieter_by(record: bytes) -> float:
+    """How many dB a converted cab stays below the factory cabs, because its highest peak is at the top already. 0 = as loud as they are."""
+    return max(0.0, LOUDNESS - loudness(record))
+
+
 def convert_wav(data: bytes, name: str) -> bytes:
+    """A WAV file -> the pedal's cab record, as loud as the factory cabs, or as near to that as its highest peak allows (see quieter_by)."""
     x, rate = read_wav(data)
     x = resample(x, rate)
     peak = float(np.abs(x).max())
@@ -103,6 +130,7 @@ def convert_wav(data: bytes, name: str) -> bytes:
     x = np.concatenate([x, np.zeros(TAPS - len(x))])
     x[-FADE:] *= 0.5 * (1 + np.cos(np.pi * np.arange(1, FADE + 1) / FADE))
     x *= PEAK / max(float(np.abs(x).max()), 1e-12)
+    x *= min(1.0, 10 ** ((LOUDNESS - _taps_loudness(x)) / 20))              # only ever down from the peak
     taps = np.clip(np.round(x * Q23), -Q23, Q23 - 1).astype("<i4")
     return metadata(cab_name_from_file(name)) + taps.tobytes()
 

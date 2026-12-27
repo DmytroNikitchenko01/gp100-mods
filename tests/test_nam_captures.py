@@ -88,9 +88,49 @@ def test_names_and_messages():
     assert convert.capture_name_from_file("My Amp é crunch very very long name here") == "My Amp _ crunch very ver"
     assert convert.capture_name_from_file("   ") == "Capture"
     for bad, text in ((b"not json", "not a .nam"), (b"{}", "not a NAM"), (b'{"architecture": "LSTM"}', "LSTM"),
-                      (b'{"architecture": "WaveNet", "config": {}}', "A2")):
+                      (b'{"architecture": "WaveNet", "config": {}}', "damaged or incomplete")):
         with pytest.raises(ValueError, match=text):
             convert.convert_nam(bad, "x")
+
+
+def refused(nam) -> str:
+    with pytest.raises(ValueError) as error:
+        convert.convert_nam(nam, "x")
+    assert type(error.value) is ValueError                     # the app shows only these word for word (editor_worker._cannot_convert)
+    return str(error.value)
+
+
+def old_nam(sizes=((16, 8), (8, 1))) -> dict:
+    """The layout of a capture of the older kind (A1): two layer arrays with Tanh."""
+    layers = [{"input_size": 1, "condition_size": 1, "head_size": head, "channels": channels, "kernel_size": 3, "dilations": [1, 2, 4, 8],
+               "activation": "Tanh", "gated": False, "head_bias": False} for channels, head in sizes]
+    return {"version": "0.5.2", "architecture": "WaveNet", "config": {"layers": layers, "head": None, "head_scale": 0.02}, "weights": [0.1] * 50}
+
+
+def test_a_capture_of_another_kind_says_what_to_look_for():
+    look = "The pedal plays only the small A2 kind (A2-Lite). Look for an A2 capture of this amp."
+    full = a2_lite_nam(channels=8)
+    for nam, what in ((old_nam(), "This is an older NAM capture (A1, for example a standard one)."),
+                      (old_nam(((16, 1),)), "This is an older NAM capture (A1"),
+                      ({"architecture": "LSTM", "config": {}, "weights": []}, "This is another kind of NAM capture (LSTM)."),
+                      (full, "This NAM capture has another size than the pedal can play (8 channels instead of 3)."),
+                      ({"architecture": "SlimmableContainer", "config": {"submodels": [{"max_value": 1.0, "model": full}]}},
+                       "This A2 capture does not have the small part"),
+                      (a2_lite_nam() | {"sample_rate": 96000}, "made for another sample rate (96000 Hz")):
+        said = refused(nam)
+        assert what in said and said.endswith(" " + look), said
+    small = {"architecture": "SlimmableContainer", "config": {"submodels": [{"model": a2_lite_nam()}, {"model": full}]}}
+    assert convert.convert_nam(small, "Made up") == convert.convert_nam(a2_lite_nam(), "Made up")       # the usual A2 file: both sizes in one
+
+
+def test_a_damaged_capture_says_so():
+    good = a2_lite_nam()
+    for nam in (good | {"weights": good["weights"][:-5]}, good | {"weights": [float("nan"), *good["weights"][1:]]},
+                good | {"weights": ["x", *good["weights"][1:]]}, good | {"weights": [1e99, *good["weights"][1:]]},
+                {k: v for k, v in good.items() if k != "weights"}, good | {"config": None}, good | {"config": {"layers": []}},
+                a2_lite_nam() | {"config": {"layers": [None]}}):
+        said = refused(nam)
+        assert said.startswith("This .nam file is damaged or incomplete (") and said.endswith("Download it again, or choose another capture."), said
 
 
 @pytest.mark.skipif(not EXAMPLE.exists(), reason="needs the NeuralAmpModelerCore example model in scratch")
@@ -114,7 +154,7 @@ def a2_lite_nam(**layer_changes) -> dict:
              "head": {"out_channels": 1, "kernel_size": convert.PEDAL_HEAD_KERNEL, "bias": True},
              "layer1x1": {"active": True}, "head1x1": {"active": False}}
     layer.update(layer_changes)
-    ks, ds, kh = layer["kernel_sizes"], layer["dilations"], layer["head"]["kernel_size"]
+    C, ks, ds, kh = layer["channels"], layer["kernel_sizes"], layer["dilations"], layer["head"]["kernel_size"]
     n = C + sum(C * C * k + C + C + C * C + C for k in ks) + C * kh + 1 + 1
     rng = random.Random(2)
     weights = [rng.uniform(-0.05, 0.05) for _ in range(n - 1)] + [1.0]

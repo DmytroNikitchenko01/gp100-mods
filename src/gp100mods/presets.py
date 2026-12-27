@@ -131,17 +131,14 @@ def convert_preset(el: ET.Element) -> Preset:
         if 0 <= v < 9:
             fs_of[int(v)] = fs_of.get(int(v), 0) | FOOTSWITCH_BITS[i // 3]
     exp = el.find("ppEXP1")
-    exp_target = None                                                      # first expression-controlled parameter
+    exp_targets = []                                                       # the parameters the expression pedal moves: up to three
     if exp is not None and _num(exp, "expTarget") == 1:
         for t in range(3):
             node = exp.find(f"ppEXP1_{t}")
             if node is not None and 0 <= _num(node, "expMId", NONE) < 9:
-                if exp_target is None:
-                    exp_target = (int(_num(node, "expMId")), int(_num(node, "expIndex")),
-                                  _num(node, "expMin", 0), _num(node, "expMax", 99))
-                else:
-                    warnings.append(tr("only one expression-pedal target is supported; the others were dropped"))
-                break
+                target = (int(_num(node, "expMId")), int(_num(node, "expIndex")), _num(node, "expMin", 0), _num(node, "expMax", 99))
+                if target[:2] not in [t[:2] for t in exp_targets]:
+                    exp_targets.append(target)
 
     blocks, seen = [], set()
     for e in el.findall("Effect"):
@@ -156,7 +153,7 @@ def convert_preset(el: ET.Element) -> Preset:
         code = int(_num(e, "effectCode"))
         alg = next((i for i, a in enumerate(cat["families"][fam]) if a["id"] == code), None)
         on = bool(_num(e, "effectState"))
-        linked = exp_target is not None and exp_target[0] == fam
+        linked = any(target[0] == fam for target in exp_targets)
         if not (on or fs_of.get(fam) or linked):
             continue                                                       # a switched-off block nobody can turn on adds nothing
         if alg is None:
@@ -170,7 +167,7 @@ def convert_preset(el: ET.Element) -> Preset:
     for fam in _DROP_ORDER:
         if _fits(blocks):
             break
-        drop = [b for b in blocks if b["fam"] == fam and not (exp_target and exp_target[0] == fam)]
+        drop = [b for b in blocks if b["fam"] == fam and not any(target[0] == fam for target in exp_targets)]
         if drop:
             blocks.remove(drop[0])
             warnings.append(tr("too much for the pedal's processor: {effect} left out",
@@ -182,20 +179,22 @@ def convert_preset(el: ET.Element) -> Preset:
     rec[CHAIN_HEADER:COMMON_START] = bytes(COMMON_START - CHAIN_HEADER)
     model.write_chain(rec, [model.Block(i, b["fam"], cat["families"][b["fam"]][b["alg"]]["id"], b["on"], b["params"],
                                         footswitch=b["fs"]) for i, b in enumerate(blocks)])
-    if exp_target and any(b["fam"] == exp_target[0] for b in blocks):
-        fam, slot, lo, hi = exp_target
-        bi = next(i for i, b in enumerate(blocks) if b["fam"] == fam)
+    links = []
+    for fam, slot, lo, hi in exp_targets:
+        bi = next((i for i, b in enumerate(blocks) if b["fam"] == fam), None)
+        if bi is None:
+            continue
         params = cat["families"][fam][blocks[bi]["alg"]]["params"]
         idx = next((i for i, p in enumerate(params) if p[0] == slot), None)
         if idx is None:
-            warnings.append(tr("the expression-pedal parameter does not exist in OpenGP100; pedal set to volume"))
-        else:
-            _, pmin, pmax = params[idx]
-            rec[EXP_START:EXP_START + 12] = bytes(12)
-            rec[EXP_START], rec[EXP_START + 1], rec[EXP_START + 2] = 0xA1, bi, idx
-            wf(EXP_START + 4, pmin + min(99, max(0, lo)) * (pmax - pmin) / 99)
-            wf(EXP_START + 8, pmin + min(99, max(0, hi)) * (pmax - pmin) / 99)
-            w16(0x282, 1)
+            warnings.append(tr("the expression-pedal parameter does not exist in OpenGP100; pedal set to volume") if len(exp_targets) == 1
+                            else tr("one of the expression-pedal parameters does not exist in OpenGP100; left out"))
+            continue
+        _, pmin, pmax = params[idx]
+        links.append(model.Expression(bi, idx, *(pmin + min(99, max(0, v)) * (pmax - pmin) / 99 for v in (lo, hi))))
+    if links:
+        model.write_links(rec, links)
+        w16(0x282, 1)
     w16(0x272, min(250, max(40, _num(el, "ppBPM", 120))))
     w16(0x274, min(100, max(0, _num(el, "ppVolume", 50))))
     if rec[EXP_START] != 0xA1:

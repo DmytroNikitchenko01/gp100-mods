@@ -123,10 +123,23 @@ class Knob(Control):
     def __init__(self, name: str, minimum: float, maximum: float, step: float, decimals: int, default: float):
         super().__init__(name, minimum, maximum, step, decimals, default)
         self.accent = C["accent"]          # the editor sets the colour of the effect's group
+        self.texts = ()                    # what the pedal shows for min, min + 1 ... instead of the number
         self._drag = None
         self._edit = None
         self.setCursor(Qt.SizeVerCursor)
         self.setToolTip(tr("Drag up/down (Shift = fine)  ·  scroll  ·  double-click to type  ·  right-click to reset"))
+
+    def text(self, value: float | None = None) -> str:
+        if not self.texts:
+            return super().text(value)
+        return self.texts[self._at(value)]
+
+    def _at(self, value: float | None = None) -> int:
+        return int(round((self._value if value is None else value) - self.min))
+
+    def _hertz(self) -> list:
+        """The knob's texts as numbers: "Off" 0, "80Hz" 80, "4.4kHz" 4400."""
+        return [float(t[:-3]) * 1000 if t.endswith("kHz") else float(t[:-2]) if t.endswith("Hz") else 0.0 for t in self.texts]
 
     # -- mouse / keyboard
     def mousePressEvent(self, e):
@@ -179,8 +192,8 @@ class Knob(Control):
     def start_typing(self):
         if self._edit:
             return
-        edit = self._edit = QLineEdit(Control.text(self), self)          # the number, also where the knob shows words
-        v = QDoubleValidator(self.min, self.max, self.decimals, edit)
+        edit = self._edit = QLineEdit(f"{self._hertz()[self._at()]:g}" if self.texts else Control.text(self), self)      # the number, also where the knob shows words
+        v = QDoubleValidator(*((0, 20000, 1) if self.texts else (self.min, self.max, self.decimals)), edit)
         v.setNotation(QDoubleValidator.StandardNotation)
         edit.setValidator(v)
         edit.setAlignment(Qt.AlignCenter)
@@ -220,7 +233,11 @@ class Knob(Control):
         edit.deleteLater()
         if apply:
             try:
-                self._user_set(float(text))
+                number = float(text)
+                if self.texts:                                   # 80 = 80 Hz: the step that is nearest
+                    steps = self._hertz()
+                    number = self.min + min(range(len(steps)), key=lambda i: abs(steps[i] - number))
+                self._user_set(number)
             except ValueError:
                 pass
         if refocus:
@@ -252,6 +269,8 @@ class Knob(Control):
         p.drawLine(QPointF(cx + 22 * dx, cy + 22 * dy), QPointF(cx + 28 * dx, cy + 28 * dy))
         f = QFont(self.font()); f.setPixelSize(18); f.setBold(True); p.setFont(f)
         p.setPen(QColor(C["text"]))
+        if len(self.text()) > 5:                                 # 10.9kHz
+            f.setPixelSize(14); p.setFont(f)
         p.drawText(cap, Qt.AlignCenter, self.text())
         self._paint_label(p)
 
@@ -366,14 +385,17 @@ class ButtonsControl(ChoiceControl):
 
 class ListControl(ChoiceControl):
     """Three or more named values: a drop-down list."""
+    WIDE = 220
 
     def __init__(self, name: str, choices: tuple, minimum: float, default: float):
         super().__init__(name, choices, minimum, default)
         self.box = NoWheelComboBox(self)
         self.box.addItems(list(self.choices))
-        self.box.setMaxVisibleItems(len(self.choices))
+        self.box.setMaxVisibleItems(min(len(self.choices), 20))
         self.box.setContextMenuPolicy(Qt.NoContextMenu)          # right-click reaches this control's menu
-        self.box.setGeometry(4, 36, 104, 32)
+        if len(self.choices) > 20:                               # every cabinet: names, not single words
+            self.setFixedSize(self.WIDE, self.H)
+        self.box.setGeometry(4, 36, self.width() - 8, 32)
         self.box.activated.connect(lambda i: self._user_set(self.min + i))
         self.setFocusProxy(self.box)
 
@@ -392,7 +414,9 @@ def make_control(param, name: str | None = None, default: float | None = None) -
     name = param.name if name is None else name
     default = param.default if default is None else default
     if not param.choices:
-        return Knob(name, param.min, param.max, param.step, param.decimals, default)
+        knob = Knob(name, param.min, param.max, param.step, param.decimals, default)
+        knob.texts = param.texts
+        return knob
     kind = SwitchControl if param.choices == ("Off", "On") else ButtonsControl if len(param.choices) == 2 else ListControl
     control = kind(name, param.choices, param.min, default)
     control.set_value(param.min)          # shows the first choice until the real value is set
@@ -872,21 +896,21 @@ class KnobGrid(QWidget):
     def relayout(self):
         if not self.knobs:
             return
-        w = max(k.width() for k in self.knobs)
         h = max(k.height() for k in self.knobs)
         count = len(self.knobs)
-        per_row = max(1, (self.width() + self.GAP) // (w + self.GAP))
-        if count > per_row:                                   # even rows: 4 + 4 rather than 7 + 1
-            rows = -(-count // per_row)
-            per_row = -(-count // rows)
-        rows = -(-count // per_row)
-        total = rows * h + (rows - 1) * self.GAP
+        wide = lambda row: sum(k.width() for k in row) + (len(row) - 1) * self.GAP
+        for number in range(1, count + 1):                    # the fewest rows that fit, and even ones: 4 + 4 rather than 7 + 1
+            per_row = -(-count // number)
+            rows = [self.knobs[i:i + per_row] for i in range(0, count, per_row)]
+            if max(map(wide, rows)) <= self.width():
+                break
+        total = len(rows) * h + (len(rows) - 1) * self.GAP
         top = max(0, (self.height() - total) // 2)
-        for n, k in enumerate(self.knobs):
-            r, c = divmod(n, per_row)
-            in_row = min(per_row, count - r * per_row)
-            left = (self.width() - (in_row * w + (in_row - 1) * self.GAP)) // 2
-            k.move(left + c * (w + self.GAP) + (w - k.width()) // 2, top + r * (h + self.GAP))
+        for r, row in enumerate(rows):
+            left = (self.width() - wide(row)) // 2
+            for k in row:
+                k.move(left, top + r * (h + self.GAP))
+                left += k.width() + self.GAP
         self.setMinimumHeight(total)
 
     def resizeEvent(self, e):

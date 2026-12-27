@@ -13,6 +13,8 @@ from pathlib import Path
 from gp100mods.fxbuilder.compile import block_by_name
 from gp100mods.i18n import tr
 
+CABINET_FAMILY, FACTORY_CABINETS, SECOND_CABINET = 4, 40, 5     # its knob "Cab 2": 0 = off, 1..40 factory, 41..60 the user's
+CABINET_PROTOCOL = 18        # the first protocol whose cabinets have more knobs than VOL
 USER_FX_FIRST, USER_FX_COUNT, MODULATION_FAMILY = 13, 16, 6     # user effects (effect builder): Modulation algorithms 13..28
 RECORD_BYTES = 0x30E
 EMPTY_NAME = "Empty"                # what the pedal calls a slot nobody has used, and what a deleted preset leaves behind
@@ -29,6 +31,37 @@ KNOB_FLOAT = 0xE000                 # packed knob: the exact float follows
 
 # what switches a block on and off: bits for the two footswitches, or (only for the expression pedal's block) its toe switch
 FS_NONE, FS_MINUS, FS_PLUS, FS_BOTH, FS_TOE = 0, 1, 2, 3, 4
+
+
+def moved_position(position: int, source: int, target: int) -> int:
+    """Where the preset at `position` is after the one at `source` was moved to `target`."""
+    if position == source:
+        return target
+    return position - (source < position <= target) + (target <= position < source)
+
+
+def moves_together(count: int, rows, start: int) -> list:
+    """The presets at `rows` go to `start` and the places after it, in the order they have. As few single moves (from, to) as possible: the pedal
+    writes its flash for each, and where 30 presets go up by one, moving the other one does the same."""
+    rows = sorted(set(rows))
+    others = [i for i in range(count) if i not in set(rows)]
+    wanted = others[:start] + rows + others[start:]
+    best = []                                            # for each: (how many up to it can stay where they are, which one is before it)
+    for i, x in enumerate(wanted):
+        best.append(max(((best[j][0] + 1, j) for j in range(i) if wanted[j] < x), default=(1, None)))
+    at, stay = max(range(count), key=lambda i: best[i][0], default=None), set()
+    while at is not None:
+        stay.add(wanted[at])
+        at = best[at][1]
+    now, moves = list(range(count)), []
+    for before, x in zip([None, *wanted], wanted):
+        if x not in stay:
+            source = now.index(x)
+            now.pop(source)
+            target = now.index(before) + 1 if before is not None else 0
+            now.insert(target, x)
+            moves.append((source, target))
+    return moves
 
 
 def is_empty_name(name: str) -> bool:
@@ -49,6 +82,8 @@ class Param:
     sync_choices: tuple = ()
     sync_default: float = 0.0
     fixed_step: float = 0.0          # user effect knobs: knob_step()
+    texts: tuple = ()                # a knob whose number says little: what the pedal shows for min, min+1, ... max
+    linkable: bool = True            # the expression pedal may move it
 
     def synced(self) -> "Param":
         """This parameter while its Sync switch is on: a list of note values."""
@@ -79,6 +114,7 @@ class Effect:
     gear: str = ""       # the device it is modelled on, in full
     described: bool = False     # that device is not named in Valeton's manual, only described
     old_name: str = ""   # what it was called until 0.5.5: Valeton's name for Valeton's effects
+    extra: bool = False  # one of our own effects that firmware older than protocol 17 does not have
 
 
 def knob_step(recipe: dict, index: int) -> float:
@@ -99,11 +135,38 @@ def _param(p: dict) -> Param:
     extra = {} if sync is None else {"sync_slot": sync["slot"], "sync_choices": tuple(sync["choices"]),
                                      "sync_default": sync["default"]}
     return Param(p["index"], p["slot"], p["name"] or f"Param {p['index']}", p["min"], p["max"], p["default"],
-                 tuple(p.get("choices", ())), **extra)
+                 tuple(p.get("choices", ())), texts=tuple(p.get("texts", ())), **extra)
+
+
+# Knob -> hertz, from 1 to 99 (cabinet_shape.c: gp100_cabinet_low_cut_hz, gp100_cabinet_high_cut_hz)
+CABINET_CUTS = {"Low Cut": lambda knob: 20 * 25 ** (knob / 99), "Hi Cut": lambda knob: 20000 * .05 ** (knob / 99)}
+
+
+def cabinet_cuts(blocks) -> list:
+    """[(knob's name, hertz, what the knob shows)] of the cabinets that are on, each once."""
+    found = {}
+    for b in blocks:
+        if b.family == CABINET_FAMILY and b.enabled and b.effect:
+            for p in b.effect.params:
+                if p.name in CABINET_CUTS and b.value(p) > 0:
+                    found[p.name, CABINET_CUTS[p.name](b.value(p)), p.texts[min(len(p.texts) - 1, round(b.value(p)))] if p.texts else ""] = True
+    return list(found)
+
+
+def second_cabinet(block) -> int:
+    """What a cabinet block has under Cab 2 (0 = nothing, or no cabinet)."""
+    if block.effect is None or block.family != CABINET_FAMILY or len(block.effect.params) <= SECOND_CABINET:
+        return 0
+    return round(block.value(block.effect.params[SECOND_CABINET]))
 
 
 def _squeeze(text: str) -> str:
     return "".join(c for c in text.lower() if c.isalnum())
+
+
+def is_user_fx(effect) -> bool:
+    """One of the 16 places for effects from the Effect builder. Our own effects come behind them."""
+    return effect.family == MODULATION_FAMILY and USER_FX_FIRST <= effect.index < USER_FX_FIRST + USER_FX_COUNT
 
 
 class Catalog:
@@ -113,11 +176,13 @@ class Catalog:
         self.cpu_budget_usb = data.get("cpu_budget_usb", self.cpu_budget)   # the lower limit while the computer streams audio
         self.default_limits = (self.cpu_budget, self.cpu_budget_usb)
         self.cpu_next_cabinet = data["cpu_next_cabinet"]        # every cabinet after a chain's first one
+        self.cpu_cabinet_knobs = [(tuple(k["slots"]), k["cost"]) for k in data.get("cpu_cabinet_knobs", ())]    # see block_costs()
         self.cpu_ref = self.cpu_budget     # 100 % in every percentage shown to people: the recommended limit, fixed even if the user lowers the limits
         self.groups = [(g["name"], [(e["family"], e["index"]) for e in g["effects"]]) for g in data.get("groups", [])]
         self._by_index, self._by_id = {}, {}
         self._group_names = {}           # (family, index) -> the groups it is in, squeezed: "amp"
         self.cab_names = {}              # user cab slot (1-20) -> name stored on the pedal; see label()
+        self.on_pedal = None             # {(family, index)} of the effects in the connected pedal's firmware, None = not known
         self.classic = False             # the pedal shows the names until 0.5.5: so does label()
         for f in data["families"]:
             first_user = None
@@ -128,12 +193,15 @@ class Catalog:
                 if a["user_slot"]:       # user cab slot: "User 01".."User 20", like the pedal
                     first_user = a["index"] if first_user is None else first_user
                     name = f"User {a['index'] - first_user + 1:02d}"
-                params = tuple(_param(p) for p in a["params"])
+                params = tuple(_param(p) for p in (f["algorithms"][0] if f["id"] == CABINET_FAMILY else a)["params"])
+                if f["id"] == CABINET_FAMILY:      # each step of Cab 2 loads another cabinet: the pedal does not link it
+                    params = tuple(replace(p, linkable=False) if p.index == SECOND_CABINET else p for p in params)
                 origin = (origins or {}).get(f"{f['id']}:{a['index']}", {})
                 e = Effect(f["id"], a["index"], a["id"], name, params, a.get("cost", 0), a.get("short") or name,
-                           origin.get("gear", ""), origin.get("described", False), origin.get("stock", ""))
+                           origin.get("gear", ""), origin.get("described", False), origin.get("stock", ""), a.get("extra", False))
                 self._by_index[(f["id"], a["index"])] = e
                 self._by_id[(f["id"], a["id"])] = e
+        self._cabinets = {place: e for place, e in self._by_index.items() if e.family == CABINET_FAMILY}
         for title, members in self.shelves():
             for e in members:
                 self._group_names[(e.family, e.index)] = self._group_names.get((e.family, e.index), "") + " " + _squeeze(title)
@@ -162,12 +230,28 @@ class Catalog:
             self._by_index[(e.family, e.index)] = e
             self._by_id[(e.family, e.id)] = e
 
+    def set_pedal(self, present, protocol: int):
+        """What the connected pedal has: its answer (protocol 17), or everything but the effects that came with that protocol."""
+        self.on_pedal = set(present) if present is not None else None if protocol >= 17 else \
+            {place for place, e in self._by_index.items() if not e.extra}
+        self._cabinet_knobs(protocol >= CABINET_PROTOCOL)
+
+    def _cabinet_knobs(self, all_of_them: bool):
+        """Before protocol 18 a cabinet had VOL alone."""
+        for place, full in self._cabinets.items():
+            e = full if all_of_them else replace(full, params=full.params[:1])
+            self._by_index[place] = self._by_id[(e.family, e.id)] = e
+
+    def missing(self, effect) -> bool:
+        """The connected pedal's firmware was made without this effect: a block with it lets the sound through."""
+        return effect is not None and self.on_pedal is not None and (effect.family, effect.index) not in self.on_pedal
+
     def user_fx_effects(self) -> list:
         """The user effects (effect builder) stored on the pedal, filled slots only: they are Modulation algorithms 13..28."""
-        return [e for e in self.effects(MODULATION_FAMILY) if e.index >= USER_FX_FIRST and not self.is_free_user_fx(e)]
+        return [e for e in self.effects(MODULATION_FAMILY) if is_user_fx(e) and not self.is_free_user_fx(e)]
 
     def is_free_user_fx(self, effect) -> bool:
-        return effect.family == MODULATION_FAMILY and effect.index >= USER_FX_FIRST and effect.name in ("(empty)", "(bad FX)", "Newer FW", "Bad FX")
+        return is_user_fx(effect) and effect.name in ("(empty)", "(bad FX)", "Newer FW", "Bad FX")
 
     def label(self, effect) -> str:
         """What to show for an effect: a user cab slot shows the name of the impulse response stored in it."""
@@ -250,23 +334,32 @@ class Catalog:
         """A cost as a share of the recommended limit, for people (100 = full at the recommended limit; stays put when the user lowers the limits)."""
         return round(100 * cost / self.cpu_ref) if self.cpu_ref else 0
 
-    def block_costs(self, effects) -> list:
-        """What the pedal charges for each effect of a chain (None = an unknown effect, charged nothing here).
+    def cabinet_knobs_cost(self, block, links=()) -> int:
+        """What a cabinet costs more with its other knobs in use. A knob on the expression pedal counts also while it is at 0."""
+        moved = {p.slot for p in block.effect.params for link in links if (link.block_id, link.parameter) == (block.id, p.index)}
+        return sum(cost for slots, cost in self.cpu_cabinet_knobs if any(block.values[s] or s in moved for s in slots))
+
+    def block_costs(self, chain, links=()) -> list:
+        """What the pedal charges for each effect of a chain (None = an unknown effect, charged nothing here). `chain`: effects, or
+        Blocks: then the knobs of their cabinets count too. `links`: the preset's expression links.
         A second NAM is charged the whole budget, like the firmware does: only one NAM can run. Only the first cabinet
         runs from the pedal's fast memory, the next ones cost more."""
         costs, nam_seen, cabinet_seen = [], False, False
-        for e in effects:
+        for item in chain:
+            e = item.effect if isinstance(item, Block) else item
             is_nam = e is not None and e.family == 0 and e.name == "NAM"
             is_cabinet = e is not None and e.family == 4
-            costs.append(0 if e is None else self.cpu_budget if is_nam and nam_seen
+            costs.append(0 if e is None or self.missing(e) else self.cpu_budget if is_nam and nam_seen
                          else self.cpu_next_cabinet if is_cabinet and cabinet_seen else e.cost)
+            if is_cabinet and costs[-1] and isinstance(item, Block):
+                costs[-1] += self.cabinet_knobs_cost(item, links)
             nam_seen |= is_nam
             cabinet_seen |= is_cabinet
         return costs
 
-    def chain_cost(self, effects) -> int:
-        """What the pedal charges for a chain of these effects."""
-        return sum(self.block_costs(effects))
+    def chain_cost(self, chain, links=()) -> int:
+        """What the pedal charges for a chain of these effects or Blocks."""
+        return sum(self.block_costs(chain, links))
 
 
 @lru_cache(maxsize=1)
@@ -424,7 +517,10 @@ def write_chain(record: bytearray, blocks) -> dict:
 
 EXP_START = CHAIN_END
 EXP_TAG = 0xA1
-EXP_TOE_SWITCH = 3          # in the expression record: 1 = the toe switch also switches the linked effect on and off
+EXP_BYTES = 12
+EXP_TOE_SWITCH = 3          # in the expression record: number + 1 of the link whose effect the toe switch also switches on and off, 0 = none
+EXPRESSION_LINKS = 3        # knobs the pedal can move at once (protocol 19; before that 1)
+EXP_MORE_START, EXP_MORE_BYTES, EXP_MORE_LINKED = EXP_START + EXP_BYTES, 10, 0x80      # the other links: block id | 0x80, knob, heel, toe
 
 
 @dataclass
@@ -436,6 +532,7 @@ class Expression:
 
 
 PEDAL_VOLUME_AT, PEDAL_MOVES_VOLUME, PEDAL_LEAVES_VOLUME = 0x29E, (0.0, 99.0), (99.0, 99.0)       # Global > EXP Setting > VOL Range
+VOLUME_BEFORE_AT = 0x284                            # Global > EXP Setting > Position: 1 = Pre
 
 
 @dataclass
@@ -444,8 +541,21 @@ class Patch:
     tempo: int
     level: int
     blocks: list = field(default_factory=list)      # in signal order
-    expression: Expression | None = None
+    links: list = field(default_factory=list)       # Expression: the knobs the expression pedal moves
     pedal_volume: tuple = (0.0, 99.0)               # the volume with the expression pedal's heel down, and with its toe down
+    volume_before: bool = False                     # that volume is before the effects, like the guitar's own, not behind them
+
+    @property
+    def expression(self) -> Expression | None:
+        """The first link, for what knows only one."""
+        return self.links[0] if self.links else None
+
+    def links_of(self, block_id: int) -> list:
+        return [x for x in self.links if x.block_id == block_id]
+
+    def link_number(self, block_id: int, parameter: int) -> int | None:
+        """Which link moves this knob, None = no one."""
+        return next((i for i, x in enumerate(self.links) if (x.block_id, x.parameter) == (block_id, parameter)), None)
 
     @property
     def pedal_moves_volume(self) -> bool:
@@ -454,6 +564,31 @@ class Patch:
 
 class NotNative(ValueError):
     pass
+
+
+def read_links(record) -> list:
+    """The Expression links of a record, like the firmware's gp100_patch_expression_at()."""
+    if record[EXP_START] != EXP_TAG:
+        return []
+    links = [Expression(record[EXP_START + 1], record[EXP_START + 2], *struct.unpack_from("<ff", record, EXP_START + 4))]
+    for o in range(EXP_MORE_START, EXP_MORE_START + EXP_MORE_BYTES * (EXPRESSION_LINKS - 1), EXP_MORE_BYTES):
+        if not record[o] & EXP_MORE_LINKED:
+            break
+        links.append(Expression(record[o] & ~EXP_MORE_LINKED, record[o + 1], *struct.unpack_from("<ff", record, o + 2)))
+    return links
+
+
+def write_links(record: bytearray, links, toe_block=None):
+    """Store up to EXPRESSION_LINKS links. `toe_block`: the id of the effect that the toe switch switches, None = none."""
+    if len(links) > EXPRESSION_LINKS:
+        raise ValueError("too many expression links")
+    record[EXP_START:EXP_MORE_START + EXP_MORE_BYTES * (EXPRESSION_LINKS - 1)] = bytes(EXP_BYTES + EXP_MORE_BYTES * (EXPRESSION_LINKS - 1))
+    for i, x in enumerate(links):
+        if i == 0:
+            struct.pack_into("<4B2f", record, EXP_START, EXP_TAG, x.block_id, x.parameter, 0, x.heel, x.toe)
+        else:
+            struct.pack_into("<2B2f", record, EXP_MORE_START + EXP_MORE_BYTES * (i - 1), x.block_id | EXP_MORE_LINKED, x.parameter, x.heel, x.toe)
+    record[EXP_START + EXP_TOE_SWITCH] = next((i + 1 for i, x in enumerate(links) if x.block_id == toe_block), 0)
 
 
 def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
@@ -465,13 +600,13 @@ def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
     blocks = read_chain(record)
     patch = Patch(record[2:14].split(b"\0")[0].decode("ascii", "replace"), *struct.unpack_from("<HH", record, 0x272))
     patch.pedal_volume = struct.unpack_from("<ff", record, PEDAL_VOLUME_AT)
+    patch.volume_before = struct.unpack_from("<H", record, VOLUME_BEFORE_AT)[0] == 1
+    patch.links = read_links(record)
+    switched = record[EXP_START + EXP_TOE_SWITCH]
+    toe_block = patch.links[switched - 1].block_id if 0 < switched <= len(patch.links) else None
     for block in blocks:
         block.effect = cat.by_id(block.family, block.algorithm_id)
-        if (block.footswitch == FS_NONE and record[EXP_START] == EXP_TAG and record[EXP_START + 1] == block.id
-                and record[EXP_START + EXP_TOE_SWITCH] == 1):
+        if block.footswitch == FS_NONE and block.id == toe_block:
             block.footswitch = FS_TOE                    # the same rule as the firmware's read_block()
         patch.blocks.append(block)
-    if record[EXP_START] == EXP_TAG:
-        heel, toe = struct.unpack_from("<ff", record, EXP_START + 4)
-        patch.expression = Expression(record[EXP_START + 1], record[EXP_START + 2], heel, toe)
     return patch

@@ -17,6 +17,7 @@ import sys
 import time
 from pathlib import Path
 
+from ..editor.protocol import HELLO
 from ..i18n import tr
 
 _updater = None
@@ -65,6 +66,7 @@ def state_dir() -> Path:
 NONE, OPENGP100, OPENGP100_OLD, STOCK, RECOVERY, OTHER = "none", "opengp100", "opengp100-old", "stock", "recovery", "other"
 OPENGP100_NO_RECOVERY = "opengp100-no-recovery"    # 0.3.3+, but it cannot hand out its record or enter recovery by itself
 
+_firmware = {}                 # (port, connection) -> the version the firmware told, or None
 _versions = {}                 # (port, connection) -> (a state or the number of unanswered questions, when it was last asked)
 OLD_RECHECK_S = 5              # a pedal that did not answer is asked again this often: it may only have been slow to start
 
@@ -92,6 +94,24 @@ def _opengp100_state(u, device):
     state = OPENGP100 if reply[:1] == b"\x01" else OPENGP100_NO_RECOVERY
     _versions[key] = (state, time.monotonic())
     return state
+
+
+def version() -> str | None:
+    """The version of the OpenGP100 on the pedal that is connected ("0.6.0"), None = there is none, or it is too old to tell."""
+    u = updater()
+    devices = u.discover()
+    if len(devices) != 1 or not devices[0].is_opengp100:
+        return None
+    key = (devices[0].port, devices[0].number)
+    if key not in _firmware:
+        try:
+            with u.Midi(devices[0]) as midi:
+                hello = u.decode(u.vendor_reply(midi, HELLO, 0x11, timeout=0.5))
+        except (OSError, ValueError, RuntimeError):         # busy, or it does not know the question
+            return None
+        text = hello[11:].split(b"\0")[0].decode("ascii", "replace")        # behind protocol, sizes, limits and names (protocol 19)
+        _firmware[key] = text or None
+    return _firmware[key]
 
 
 def kind() -> str:

@@ -25,7 +25,7 @@ def test_never_on_the_control_and_inside_the_window(control, size):
 def shown():
     app = themed_app()
     t = tips.Tips(app)
-    t.rest.setInterval(1)
+    t.after = 1
     w = QWidget()
     w.resize(600, 300)
     w.button, w.other = QPushButton("Play", w), QPushButton("Under it", w)
@@ -83,6 +83,18 @@ def test_it_goes_when_the_hand_moves_and_after_use(shown):
     w.button.setToolTip("Why it is off")
     w.hover(w.button)
     assert t.label.isVisible()
+
+
+def test_the_wait_counts_from_when_the_mouse_stopped(shown):
+    """Asked for on 27 Dec 2026: Qt's 0.7 s and then 0.9 s more were too long."""
+    w, t = shown
+    t.after = tips.REST_MS
+    for rested, least, most in ((700, 0, 5), (100, 450, 500)):       # Qt's first question comes after 700 ms, the next ones almost at once
+        t.hide()
+        t.stopped = tips.time.monotonic() - rested / 1000
+        t.owner, t.text = w.button, "x"
+        t.wait()
+        assert least <= t.rest.interval() <= most
 
 
 def test_a_short_tip_after_a_long_one_is_small(shown):

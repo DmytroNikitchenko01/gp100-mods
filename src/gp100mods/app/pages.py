@@ -17,7 +17,10 @@ from gp100mods.i18n import tr, trn
 from gp100mods.stock import about_text, boot_gif, master_volume, wah_in_mod
 
 from .widgets import (Card, NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSlider, PreviewScreen, ask_save_path, centred, form_row, label)
+from .preset_list import PresetList
+from .theme import C
 from .look import FoldCard, ToggleRow, help_button
+from .effect_choice_card import EffectChoiceCard
 from .screen_theme_card import ScreenThemeCard
 from .learn_widgets import Segments, bar_with_gap
 from .workers import Job
@@ -64,6 +67,16 @@ class PreviewPanel(Card):
         self.space.setRange(0, 1000)
         self.space.setTextVisible(False)
         self.body.addWidget(self.space)
+        self.space_text = label("", role="small")
+        self.body.addWidget(self.space_text)
+        self.space_text.hide()
+
+    def show_space(self, used: int, room: int, text: str):
+        """How full the space in the update file is, in bytes. More than there is: the bar is full and the text red."""
+        self.space.setValue(min(1000, 1000 * used // room))
+        self.space_text.setText(text)
+        self.space_text.setStyleSheet(f"color:{C['danger']}" if used > room else "")
+        self.space_text.setVisible(bool(text))
 
     def set_progress(self, v):
         self.progress.setValue(v)
@@ -83,7 +96,7 @@ class MediaCard(Card):
     stateChanged = Signal()
     previewReady = Signal(bytes)
     previewCleared = Signal()
-    infoChanged = Signal(str, int)        # text, permille of the space used (-1 = none)
+    infoChanged = Signal(str, int)        # text, permille of the space used (-1 = none, or the page counts it with its presets)
     progressChanged = Signal(int)
     failed = Signal(str)
 
@@ -301,6 +314,11 @@ class MediaCard(Card):
         return r["anim"] if r and self.kind == "gpba" else None
 
     @property
+    def animation_bytes(self) -> int:                  # gpba: what it takes in the update file
+        r = self.active_result
+        return r["report"].bytes_used if r and self.kind == "gpba" else 0
+
+    @property
     def gif(self):                                     # stock
         r = self.active_result
         return r["gif"] if r and self.kind == "gif" else None
@@ -314,9 +332,7 @@ class MediaCard(Card):
             rep = res["report"]
             note = ("\n" + "; ".join(rep.notes)) if rep.notes else ""
             return (" · ".join((trn(rep.frames, "{n} frames", "{n} frames"), trn(rep.colors, "{n} colors", "{n} colors"),
-                                tr("{seconds} s", seconds=f"{rep.total_ms / 1000:.2f}"))) + "\n"
-                    + tr("{used} KB of {room} KB used", used=f"{rep.bytes_used / 1024:.0f}", room=F.AREA_BYTES // 1024) + note,
-                    int(1000 * rep.bytes_used / F.AREA_BYTES))
+                                tr("{seconds} s", seconds=f"{rep.total_ms / 1000:.2f}"))) + note, -1)
         i = res["info"]
         colours = [trn(i["colors"], "{n} colors", "{n} colors")] if i.get("colors") else []
         return (" · ".join((trn(i["frames"], "{n} frames", "{n} frames"), *colours, tr("{seconds} s", seconds=f"{i['ms'] / 1000:.1f}")))
@@ -542,13 +558,15 @@ class OpenGP100Page(BasePage):
         self.firmwares = firmwares
         self.feature_boxes = {}
         self.presets = []                 # converted presets (presets.Preset), slot P01 first
-        self.preset_files = []
+        self.takes_presets = False        # can the firmware carry any?
         c1 = Card(tr("Firmware"))                              # always the newest bundled build, so there is no version picker
         self.version_label = label("", role="h2")
         c1.body.addWidget(self.version_label)
         self.notes = label("", role="small")
         c1.body.addWidget(self.notes)
         self.left.addWidget(c1)
+        self.effects_card = EffectChoiceCard(settings)
+        self.left.addWidget(self.effects_card)
 
         self.options_card = Card(tr("Options"))
         self.left.addWidget(self.options_card)
@@ -599,7 +617,8 @@ class OpenGP100Page(BasePage):
         top.addWidget(label(tr("Put Valeton .prst presets in slots P01, P02, …"), role="small"), 1)
         top.addWidget(help_button(
             tr("Add presets from the Valeton editor (.prst files). They are converted to OpenGP100 presets and installed in "
-               "slots P01, P02, ... in the order you add them (up to 99). A slot shows its installed preset until you save "
+               "slots P01, P02, ... in the order of the list (up to 99). Drag them to change the order, or press Alt+Up and Alt+Down; "
+               "Delete removes the selected ones. A slot shows its installed preset until you save "
                "something else there; a factory reset brings them back. With none added, every slot starts empty.")))
         self.presets_card.body.addLayout(top)
         row = QWidget()
@@ -609,14 +628,23 @@ class OpenGP100Page(BasePage):
         self.add_presets_btn.clicked.connect(self.choose_preset_files)
         self.clear_presets_btn = QPushButton(tr("Clear"))
         self.clear_presets_btn.clicked.connect(self.clear_presets)
+        self.remove_presets_btn = QPushButton(tr("Remove"))
+        self.remove_presets_btn.clicked.connect(lambda: self.remove_presets(self.preset_list.rows()))
         rl.addWidget(self.add_presets_btn)
+        rl.addWidget(self.remove_presets_btn)
         rl.addWidget(self.clear_presets_btn)
-        rl.addSpacing(6)
-        self.presets_info = label("", role="small")
-        rl.addWidget(self.presets_info, 1)
+        rl.addStretch(1)
         self.presets_card.body.addWidget(row)
+        self.preset_list = PresetList()
+        self.preset_list.setAccessibleName(tr("Presets"))
+        self.preset_list.moveAsked.connect(self.move_presets)
+        self.preset_list.removeAsked.connect(self.remove_presets)
+        self.preset_list.itemSelectionChanged.connect(self._enable_preset_buttons)
+        self.presets_card.body.addWidget(self.preset_list)
+        self.presets_info = label("", role="small")
+        self.presets_card.body.addWidget(self.presets_info)
         self.left.addWidget(self.presets_card)
-        self._update_presets_info()
+        self._show_presets()
 
         self.wire_media(MediaCard("gpba", settings))
         self.left.addWidget(self.media)
@@ -629,6 +657,7 @@ class OpenGP100Page(BasePage):
         if not self.current:
             self.notes.setText(tr("No firmware is installed in this copy of the app. Reinstall the app."))
             self.options_card.hide()
+            self.effects_card.hide()
             self.theme_card.hide()
             return
         self._version_changed()
@@ -642,6 +671,7 @@ class OpenGP100Page(BasePage):
             return
         self.version_label.setText(f"{fw.label}  v{fw.version}")
         self.notes.setText(tr(fw.notes or ""))
+        self.effects_card.set_firmware(fw)
         has_drums = "drum samples" in {f.name for f in fw.fills}     # only builds that have the drum-sample region
         self.new_drums.setEnabled(has_drums)
         self.new_drums.setVisible(has_drums)
@@ -669,7 +699,8 @@ class OpenGP100Page(BasePage):
         self.options_card.setVisible(bool(fw.features) or has_fine or has_preview or has_left_hold or has_global_bpm)
         self.names_card.setVisible(features.supports_classic_names(fw.load()))
         self.theme_card.setVisible(features.supports_screen_theme(fw.load()))
-        self.presets_card.setVisible(features.supports_presets(fw.load()))
+        self.takes_presets = features.supports_presets(fw.load())
+        self.presets_card.setVisible(self.takes_presets)
         self.refresh()
 
     # -- options: the switches start as they were last time
@@ -720,8 +751,7 @@ class OpenGP100Page(BasePage):
                 new = new[:room]
             self.presets += new
             added += new
-            self.preset_files.append(Path(path).name)
-        self._update_presets_info()
+        self._presets_changed()
         if errors:
             QMessageBox.warning(self, tr("Some presets were not added"), "\n".join(errors))
         notes = [f"{p.name}: {w}" for p in added for w in p.warnings]
@@ -734,26 +764,80 @@ class OpenGP100Page(BasePage):
         return "\n".join(errors)
 
     def clear_presets(self):
-        self.presets, self.preset_files = [], []
-        self._update_presets_info()
+        self.presets = []
+        self._presets_changed()
 
-    def _update_presets_info(self):
+    def remove_presets(self, rows):
+        if not rows:
+            return
+        gone = set(rows)
+        self.presets = [p for i, p in enumerate(self.presets) if i not in gone]
+        self._presets_changed([min(rows[0], len(self.presets) - 1)] if self.presets else [])
+
+    def move_presets(self, rows, to):
+        """Put the presets of these rows, in their order, in front of row `to` (as it is now)."""
+        if not rows:
+            return
+        moved = set(rows)
+        above = [p for i, p in enumerate(self.presets) if i < to and i not in moved]
+        below = [p for i, p in enumerate(self.presets) if i >= to and i not in moved]
+        self.presets = above + [self.presets[i] for i in rows] + below
+        self._presets_changed(list(range(len(above), len(above) + len(rows))))
+
+    def _presets_changed(self, selected=()):
+        self._show_presets(selected)
+        self.refresh()                                     # they share their space with the animation
+
+    def _enable_preset_buttons(self):
         self.clear_presets_btn.setEnabled(bool(self.presets))
+        self.remove_presets_btn.setEnabled(bool(self.preset_list.rows()))
+
+    def _show_presets(self, selected=()):
+        self.preset_list.show_names([p.name for p in self.presets], selected)
+        self._enable_preset_buttons()
+        self.effects_card.set_presets([p.record for p in self.presets])
         if not self.presets:
             self.presets_info.setText(tr("No presets added."))
             return
         notes = [f"{p.name}: {w}" for p in self.presets for w in p.warnings]
-        text = trn(len(self.presets), "{n} preset(s) from {files}: P01 {first}", "{n} preset(s) from {files}: P01 {first}",
-                   files=", ".join(self.preset_files), first=self.presets[0].name) \
-               + (f" ... P{len(self.presets):02d} {self.presets[-1].name}" if len(self.presets) > 1 else "")
+        text = tr("{used} of {total} slots used", used=len(self.presets), total=presets_mod.MAX_PRESETS)
         if notes:
             text += "\n\n" + trn(len(notes), "{n} adjustment(s):", "{n} adjustment(s):") + "\n" + "\n".join(notes)
         self.presets_info.setText(text)
 
     # -- state
     def refresh(self):
-        self.generate.setEnabled(bool(self.current_firmware()) and self.get_parts() is not None and self.media.ready)
-        self.why.setText(self.hint_text(tr("Ready. {note}", note=self.erase_note)))
+        too_big = self._show_space()
+        can = bool(self.current_firmware()) and self.get_parts() is not None and self.media.ready
+        self.generate.setEnabled(can and not too_big)
+        self.why.setText(too_big if can and too_big else self.hint_text(tr("Ready. {note}", note=self.erase_note)))
+
+    def _info(self, text, _permille):
+        self.panel.info.setText(text)
+
+    def _presets_in_file(self) -> list:
+        return [p.record for p in self.presets] if self.takes_presets else []
+
+    def _show_space(self) -> str:
+        """The bar below the preview: animation and presets lie in the same part of the update file. -> what to do if they do not fit, or ""."""
+        if not self.media.ready:
+            self.panel.show_space(0, F.AREA_BYTES, "")
+            return ""
+        presets, room = len(self._presets_in_file()), F.AREA_BYTES
+        used = update_file.area_needed(self.media.animation_bytes, presets)
+        values = {"used": -(-used // 1024), "room": room // 1024}
+        if not presets:
+            text = tr("{used} KB of {room} KB used", **values)
+        elif self.media.uses_animation:
+            text = trn(presets, "{used} KB of {room} KB used: animation and {n} preset", "{used} KB of {room} KB used: animation and {n} presets", **values)
+        else:
+            text = trn(presets, "{used} KB of {room} KB used: {n} preset", "{used} KB of {room} KB used: {n} presets", **values)
+        self.panel.show_space(used, room, text)
+        if used <= room:
+            return ""
+        over = -((room - used) // 1024)
+        return tr("Too big by {over} KB: remove presets or make the animation shorter.", over=over) if presets else \
+            tr("Too big by {over} KB: make the animation shorter.", over=over)
 
     def selected_patches(self):
         fw = self.current_firmware()
@@ -762,8 +846,8 @@ class OpenGP100Page(BasePage):
 
     def build_bytes(self) -> bytes:
         fw = self.current_firmware()
-        recs = [p.record for p in self.presets] if features.supports_presets(fw.load()) else ()
-        sec0 = fw.load()
+        recs = self._presets_in_file()
+        sec0 = self.effects_card.section0(fw.load())
         flags = None
         if features.supports(sec0):
             flags = features.read(sec0) or 0

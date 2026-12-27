@@ -7,7 +7,7 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QVBoxLayout)
 
-from gp100mods.i18n import tr
+from gp100mods.i18n import tr, trn
 
 from . import effect_icons
 from .power import usage_pixmap
@@ -60,6 +60,10 @@ class AddEffectDialog(QDialog):
         top.addWidget(self.build_btn)
         outer.addLayout(top)
         free = tr("{percent} % of the pedal's power is free.", percent=max(0, catalog.percent(self.free)))
+        absent = sum(catalog.missing(e) for e in catalog._by_index.values() if catalog.listed(e))
+        if absent:
+            free += " " + trn(absent, "{n} effect is not in the pedal's firmware: Firmware → Build adds it.",
+                              "{n} effects are not in the pedal's firmware: Firmware → Build adds them.")
         outer.addWidget(label(f"{position_text} {free}".strip(), role="small"))
 
         tools = QHBoxLayout()
@@ -151,8 +155,8 @@ class AddEffectDialog(QDialog):
         return self.settings.value(f"effects/{key}", default)
 
     def _members(self, name) -> list:
-        """The effects of a group. "All effects" has each one once, and only the user cabs that hold an impulse response."""
-        shelves = self.cat.shelves()
+        """The effects of a group that the pedal has. "All effects" has each one once, and only the user cabs that hold an impulse response."""
+        shelves = [(title, [e for e in members if e == self.current or not self.cat.missing(e)]) for title, members in self.cat.shelves()]
         if name not in (ALL, FAVORITES):
             return next((members for title, members in shelves if title == name), [])
         every = list({(e.family, e.index): e for _, members in shelves for e in members}.values())
