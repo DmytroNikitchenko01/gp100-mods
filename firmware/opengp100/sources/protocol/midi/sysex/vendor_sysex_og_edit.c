@@ -573,7 +573,7 @@ gp100_og_edit_result_t gp100_og_edit_handle(
                 memcpy(out + 7, limits, GP100_SETTINGS_DSP_BYTES);
             }
             out[7u + GP100_SETTINGS_DSP_BYTES] = gp100_effect_names_classic() ? 1u : 0u;   /* the app shows the same names */
-            /* From protocol 19: the version of the firmware, e.g. "0.22.0", up to the end of the answer. */
+            /* From protocol 19: the version of the firmware, e.g. "0.20.0", up to the end of the answer. */
             memcpy(&out[8u + GP100_SETTINGS_DSP_BYTES], GP100_FIRMWARE_VERSION, sizeof(GP100_FIRMWARE_VERSION) - 1u);
             return reply(address, out, 8u + GP100_SETTINGS_DSP_BYTES + sizeof(GP100_FIRMWARE_VERSION) - 1u, response, capacity, length)
                 ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;

@@ -43,7 +43,7 @@ class FakeOg:
         self.tuner = {"open": 0, "sounds": 0, "note": 0, "target": 0, "string": 0, "chosen": 255, "tuning": 0, "output": 0,
                       "tuned": 0, "reference": 440, "note_cents": 0.0, "cents": 0.0, "capo": 0, "view": 0}
         self.own_tunings = [[24, 29, 34, 39, 43, 48], [24, 29, 34, 39, 43, 48]]
-        self.version = "0.22.0"
+        self.version = "0.20.0"
         self.drums = {"on": False, "style": 11, "tempo": 120, "volume": 50, "from_preset": 1}
         self.captures = [None] * 10          # slot -> capture file bytes
         self._stage = None                   # (slot, length, bytearray)

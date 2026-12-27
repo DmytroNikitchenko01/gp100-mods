@@ -178,7 +178,7 @@ class Client:
             self._hello["saved_limits"] = (r[6], r[7], bool(r[8]))
         if len(r) >= 10:                               # which effect names the pedal shows (a choice made when it was built)
             self._hello["classic_names"] = bool(r[9])
-        if len(r) > 10:                                # the firmware's own version, "0.22.0" (protocol 19)
+        if len(r) > 10:                                # the firmware's own version, "0.20.0" (protocol 19)
             self._hello["firmware"] = r[10:].split(b"\0")[0].decode("ascii", "replace")
         return self._hello
 

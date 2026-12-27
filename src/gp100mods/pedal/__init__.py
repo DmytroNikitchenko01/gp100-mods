@@ -97,7 +97,7 @@ def _opengp100_state(u, device):
 
 
 def version() -> str | None:
-    """The version of the OpenGP100 on the pedal that is connected ("0.22.0"), None = there is none, or it is too old to tell."""
+    """The version of the OpenGP100 on the pedal that is connected ("0.20.0"), None = there is none, or it is too old to tell."""
     u = updater()
     devices = u.discover()
     if len(devices) != 1 or not devices[0].is_opengp100:

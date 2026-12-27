@@ -1,8 +1,24 @@
 [
  {
-  "version": "0.22.0",
+  "version": "0.20.0",
   "date": "2026-12-27",
   "app": [
+   {
+    "en": "Firmware → Build → Effects: untick the effects you do not need, Valeton's too, and see at once how much of the pedal's memory gets free. To bring one back, tick it, build the file again and install it",
+    "ru": "«Прошивка → Сборка → Эффекты»: снимите галочки с эффектов, которые вам не нужны, в том числе с родных эффектов Valeton, и сразу видно, сколько памяти педали освободится. Чтобы вернуть эффект, поставьте галочку, соберите файл заново и установите его"
+   },
+   {
+    "en": "The Editor offers only the effects your pedal has. A block whose effect is not in the firmware is marked and keeps its settings",
+    "ru": "В редакторе есть только те эффекты, которые есть в вашей педали. Блок, эффекта которого нет в прошивке, отмечен, а его настройки сохраняются"
+   },
+   {
+    "en": "The Editor has the eight new knobs of a cabinet. Low Cut and Hi Cut show hertz, and you can type them: 80, 6000. Cab 2 lists your own cabinets by name",
+    "ru": "В редакторе есть восемь новых ручек кабинета. Low Cut и Hi Cut показывают герцы, их можно и ввести: 80, 6000. В списке Cab 2 ваши собственные кабинеты названы по именам"
+   },
+   {
+    "en": "Pedal power counts what a second cabinet and a room need",
+    "ru": "Шкала мощности педали учитывает второй кабинет и комнату"
+   },
    {
     "en": "The expression pedal can move up to three knobs of a preset, also of different effects, each with its own heel and toe. Click a name in the box beside the knobs to see its range",
     "ru": "Педаль экспрессии может двигать до трёх ручек пресета, в том числе у разных эффектов, у каждой свои значения пятки и носка. Диапазон ручки открывается щелчком по её названию в блоке рядом с ручками"
@@ -34,6 +50,22 @@
   ],
   "firmware": [
    {
+    "en": "31 new effects. Dynamics and tone: Opto Comp, Slow Swell, Parametric EQ, Tilt EQ. Wah and pitch: Mu-Tron III, Talk Box, Key Harmony, Mono Synth. Drive: Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2, Boss MT-2",
+    "ru": "31 новый эффект. Динамика и тембр: Opto Comp, Slow Swell, Parametric EQ, Tilt EQ. Вау и высота тона: Mu-Tron III, Talk Box, Key Harmony, Mono Synth. Перегруз: Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2, Boss MT-2"
+   },
+   {
+    "en": "Modulation: Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player. Delay: Lo-Fi, Ducking, EHX Memory Man, Roland RE-201, Grain. Reverb: Gated, Ambience, Swell, Bloom, EHX Freeze",
+    "ru": "Модуляция: Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player. Дилей: Lo-Fi, Ducking, EHX Memory Man, Roland RE-201, Grain. Реверб: Gated, Ambience, Swell, Bloom, EHX Freeze"
+   },
+   {
+    "en": "Two cabinets in one: Cab 2 adds a second one, the built-in or your own, in phase with the first and as loud. Blend mixes them, Spread moves them apart in stereo",
+    "ru": "Два кабинета в одном: Cab 2 добавляет второй, встроенный или ваш собственный, в фазе с первым и той же громкости. Blend смешивает их, Spread разводит в стерео"
+   },
+   {
+    "en": "Every cabinet can be shaped: Low Cut, Hi Cut, Mic (from the edge of the speaker to its middle), Distance, and Room, a small studio in stereo",
+    "ru": "Любой кабинет можно подстроить: Low Cut, Hi Cut, Mic (от края динамика к центру), Distance (расстояние до микрофона) и Room, небольшая студийная комната в стерео"
+   },
+   {
     "en": "The expression pedal moves up to three knobs",
     "ru": "Педаль экспрессии двигает до трёх ручек"
    },
@@ -52,62 +84,10 @@
    {
     "en": "The effect list goes in the order of a chain, as in the app: Dynamics, Wah, Pitch, Drive, Amp, Cab, Tone, Modulation, Delay, Reverb",
     "ru": "Список эффектов идёт в порядке цепочки, как в приложении: Dynamics, Wah, Pitch, Drive, Amp, Cab, Tone, Modulation, Delay, Reverb"
-   }
-  ]
- },
- {
-  "version": "0.21.0",
-  "date": "2026-12-27",
-  "app": [
-   {
-    "en": "The Editor has the eight new knobs of a cabinet. Low Cut and Hi Cut show hertz, and you can type them: 80, 6000. Cab 2 lists your own cabinets by name",
-    "ru": "В редакторе есть восемь новых ручек кабинета. Low Cut и Hi Cut показывают герцы, их можно и ввести: 80, 6000. В списке Cab 2 ваши собственные кабинеты названы по именам"
    },
    {
-    "en": "Pedal power counts what a second cabinet and a room need",
-    "ru": "Шкала мощности педали учитывает второй кабинет и комнату"
-   }
-  ],
-  "firmware": [
-   {
-    "en": "Two cabinets in one: Cab 2 adds a second one, the built-in or your own, in phase with the first and as loud. Blend mixes them, Spread moves them apart in stereo",
-    "ru": "Два кабинета в одном: Cab 2 добавляет второй, встроенный или ваш собственный, в фазе с первым и той же громкости. Blend смешивает их, Spread разводит в стерео"
-   },
-   {
-    "en": "Every cabinet can be shaped: Low Cut, Hi Cut, Mic (from the edge of the speaker to its middle), Distance, and Room, a small studio in stereo",
-    "ru": "Любой кабинет можно подстроить: Low Cut, Hi Cut, Mic (от края динамика к центру), Distance (расстояние до микрофона) и Room, небольшая студийная комната в стерео"
-   },
-   {
-    "en": "All of them are off in your presets, so everything sounds exactly as in 0.20.0 until you turn one",
-    "ru": "В ваших пресетах всё это выключено: пока вы не повернёте ручку, всё звучит точно как в 0.20.0"
-   }
-  ]
- },
- {
-  "version": "0.20.0",
-  "date": "2026-12-27",
-  "app": [
-   {
-    "en": "Firmware → Build → Effects: untick the effects you do not need, Valeton's too, and see at once how much of the pedal's memory gets free. To bring one back, tick it, build the file again and install it",
-    "ru": "«Прошивка → Сборка → Эффекты»: снимите галочки с эффектов, которые вам не нужны, в том числе с родных эффектов Valeton, и сразу видно, сколько памяти педали освободится. Чтобы вернуть эффект, поставьте галочку, соберите файл заново и установите его"
-   },
-   {
-    "en": "The Editor offers only the effects your pedal has. A block whose effect is not in the firmware is marked and keeps its settings",
-    "ru": "В редакторе есть только те эффекты, которые есть в вашей педали. Блок, эффекта которого нет в прошивке, отмечен, а его настройки сохраняются"
-   }
-  ],
-  "firmware": [
-   {
-    "en": "31 new effects. Dynamics and tone: Opto Comp, Slow Swell, Parametric EQ, Tilt EQ. Wah and pitch: Mu-Tron III, Talk Box, Key Harmony, Mono Synth. Drive: Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2, Boss MT-2",
-    "ru": "31 новый эффект. Динамика и тембр: Opto Comp, Slow Swell, Parametric EQ, Tilt EQ. Вау и высота тона: Mu-Tron III, Talk Box, Key Harmony, Mono Synth. Перегруз: Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2, Boss MT-2"
-   },
-   {
-    "en": "Modulation: Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player. Delay: Lo-Fi, Ducking, EHX Memory Man, Roland RE-201, Grain. Reverb: Gated, Ambience, Swell, Bloom, EHX Freeze",
-    "ru": "Модуляция: Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player. Дилей: Lo-Fi, Ducking, EHX Memory Man, Roland RE-201, Grain. Реверб: Gated, Ambience, Swell, Bloom, EHX Freeze"
-   },
-   {
-    "en": "Every older effect sounds exactly as in 0.19.0",
-    "ru": "Все прежние эффекты звучат точно как в 0.19.0"
+    "en": "Every older effect and every preset sounds exactly as in 0.19.0",
+    "ru": "Все прежние эффекты и все пресеты звучат точно как в 0.19.0"
    }
   ]
  },

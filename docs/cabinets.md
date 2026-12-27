@@ -1,7 +1,7 @@
 # Cabinets
 
 A cabinet shapes a guitar sound more than any other effect. Every cabinet, the built-in ones and [your own](user-irs.md), has these knobs
-since 0.21.0. All of them are off in older presets, which sound exactly as before.
+since 0.20.0. All of them are off in older presets, which sound exactly as before.
 
 | Knob | Off at | What it does |
 | --- | --- | --- |

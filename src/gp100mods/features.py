@@ -61,7 +61,7 @@ def supports_presets(section0: bytes) -> bool:
 
 
 def firmware_version(section0: bytes) -> str | None:
-    """The version of this OpenGP100 build (app/feature_flags.c carries it from 0.22.0 on), None = it does not say."""
+    """The version of this OpenGP100 build (app/feature_flags.c carries it from 0.20.0 on), None = it does not say."""
     found = re.search(rb"GP100-VERSION-(\d+(?:\.\d+){1,3})\0", section0[:REL])
     return found[1].decode("ascii") if found else None
 

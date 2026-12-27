@@ -116,8 +116,8 @@ The pedal has 1.45 ms for each block of 64 samples. A chain that needs longer cr
 | Effects with USB audio running (Auto) | 45 units | 65 | 0.8.0 |
 | Preset change | the screen was drawn first | the sound comes first: about 27 ms less silence | 0.6.0 |
 | Screen | 33 ms for every change | only what changed: 6 to 15 ms for the tuner | 0.8.0 |
-| The longest a press waits for the screen | 33 ms, a whole picture | 2.4 ms while a knob turns (measured): the picture goes out in eight strips, and the controls are looked at in between | 0.22.0 |
-| Preset changes that make the sound skip | 7 to 9 in 198 (0.19.0 to 0.21.0) | 0 in 396, 0.12 and 0.25 s apart | 0.22.0 |
+| The longest a press waits for the screen | 33 ms, a whole picture | 2.4 ms while a knob turns (measured): the picture goes out in eight strips, and the controls are looked at in between | 0.20.0 |
+| Preset changes that make the sound skip | 7 to 9 in 198 (0.19.0) | 0 in 396, 0.12 and 0.25 s apart | 0.20.0 |
 | Drawing for a knob step | 1.16 million instructions | 0.19 million; steps that wait are heard first and drawn once (emulator, against 0.11.0) | 0.12.0 |
 
 The second and third row compare with 0.5.4 plus the first two speed-ups (its own numbers are higher). The units are what the pedal charges an
@@ -139,14 +139,14 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | 31 more effects | | Drives after the Bluesbreaker, OCD, Rangemaster, HM-2, MT-2 and Tone Machine, Mu-Tron III, Talk Box, harmonies in a key, a synth, RE-201, Memory Man, Small Stone, Electric Mistress, Dimension D, Freeze and more: [new effects](new-effects.md). Load of each measured on the pedal: 2 to 19 of its 76 units. Not yet played by a person | 0.20.0 |
 | Which effects are on the pedal | all | your choice when the update file is made. On the pedal: with 51 of 201 left out it starts, the presets stay, and a block without its effect passes the sound on | 0.20.0 |
 | NAM captures | | ten slots for real amps recorded by others or you: [NAM](nam.md) | 0.5.0 |
-| Two cabinets in one | | the second one is put in phase and made as loud as the first; Blend, Spread. 1,600 pairs through six amps: bands more than 6 dB down from cancelling 10.9 % (just added) → 0.4 %; loudness 0.8 dB rms from the first alone (render) | 0.21.0 |
-| A cabinet that can be shaped | VOL | also Low Cut, Hi Cut, Mic, Distance, Room. How near one cabinet gets to each of the 39 others, thirds from 80 Hz to 8 kHz, median: 2.1 dB by choosing → 1.4 dB with the knobs and a second one (computed) | 0.21.0 |
+| Two cabinets in one | | the second one is put in phase and made as loud as the first; Blend, Spread. 1,600 pairs through six amps: bands more than 6 dB down from cancelling 10.9 % (just added) → 0.4 %; loudness 0.8 dB rms from the first alone (render) | 0.20.0 |
+| A cabinet that can be shaped | VOL | also Low Cut, Hi Cut, Mic, Distance, Room. How near one cabinet gets to each of the 39 others, thirds from 80 Hz to 8 kHz, median: 2.1 dB by choosing → 1.4 dB with the knobs and a second one (computed) | 0.20.0 |
 | Your own cabinets | through Valeton's app | 20 slots, any sample rate, with names: [cab IRs](user-irs.md) | 0.5.0 |
 | Effect list | | plays the effect while you scroll; Remove has an undo | 0.3 |
 | Help | | on the pedal: hold GLOBAL | 0.3 |
 | Tuner | chromatic, 435 to 445 Hz | also 12 tunings; the note shows 33 to 56 ms after the pick (89 ms for a low B) and is exact to 0.25 cents | 0.5.2, 0.8.0 |
-| Strobe, capo, own tunings | | bars that stand still when the string is in tune, a capo up to fret 12, two tunings of your own with 4 to 7 strings. Tested with computed tones, not yet with a guitar | 0.22.0 |
-| Expression pedal | three knobs | three knobs too, one until 0.21.0. On the pedal: three level knobs moved alone −4.3, −3.0 and −1.9 dB, together −9.3 | 0.22.0 |
+| Strobe, capo, own tunings | | bars that stand still when the string is in tune, a capo up to fret 12, two tunings of your own with 4 to 7 strings. Tested with computed tones, not yet with a guitar | 0.20.0 |
+| Expression pedal | three knobs | three knobs too, one until 0.19.0. On the pedal: three level knobs moved alone −4.3, −3.0 and −1.9 dB, together −9.3 | 0.20.0 |
 | Looper with drums | separate | count-in, loop starts the drums, stays in time with them | 0.5.2, 0.5.3 |
 | Drum sounds | Valeton's | a sampled acoustic kit, or Valeton's: [drums](drums.md) | 0.3 |
 | Tempo | per preset | also one BPM for everything | 0.5.4 |
@@ -220,9 +220,9 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | A riff that repeats while you turn knobs | play it once, the computer plays it through the pedal's effects again and again, as loud as you played it. Needs firmware 0.17.0: a switch that puts the computer in place of the guitar, for ten seconds at a time, so the guitar always comes back. Tested on a pretended pedal, not yet on a real one | 0.17.0 |
 | Presets equally loud | choose presets with Ctrl or Shift, right click, *Equal loudness*: the same riff plays through each one as it is saved, its loudness is measured like in broadcasting (BS.1770) and the preset's level follows. You see the numbers before anything is saved. Where the level is at its end, volume knobs of the effects go on (0.19.0): 67 effects have one that changes nothing but the volume, measured for each, and one is used if nothing behind it hears the difference. All others (a compressor or a drive before the amp, the Master of an amp) are tried on the pedal and kept only if no third of an octave and no dynamics change by more than 1 dB | 0.17.0 |
 | The expression pedal leaves the volume alone | one click for a preset, for swells and for a pedal that only turns a knob; it was VOL Range 99 to 99 in Global > EXP Setting, in every preset. Such a preset is at full volume at once, also with the heel down | 0.19.0 |
-| The presets of an update file as a list | drag them into order, take single ones out, see how many of the 99 places are used; the bar of the memory counts them together with the boot animation and says what is too much before the file is made | 0.22.0 |
-| Your own cabinets as loud as the built-in ones | matched by loudness instead of by their peak. 40 built-in ones, taken out and imported again: 26 within 1 dB, the worst that was too loud 5.2 dB → 0; 14 with a sharp peak stay 1.1 to 3.6 dB quieter | 0.22.0 |
-| Which version the pedal has | beside the version in the file, before the install | 0.22.0 |
+| The presets of an update file as a list | drag them into order, take single ones out, see how many of the 99 places are used; the bar of the memory counts them together with the boot animation and says what is too much before the file is made | 0.20.0 |
+| Your own cabinets as loud as the built-in ones | matched by loudness instead of by their peak. 40 built-in ones, taken out and imported again: 26 within 1 dB, the worst that was too loud 5.2 dB → 0; 14 with a sharp peak stay 1.1 to 3.6 dB quieter | 0.20.0 |
+| Which version the pedal has | beside the version in the file, before the install | 0.20.0 |
 | Bends and vibrato | the pitch of the string as a line, how many cents a bend is off, how fast, wide and even a vibrato is. On made-up strings: bends within 0.3 cents, the width of a vibrato within 2 % in half of the cases, 19 % at worst. Not yet tried by a player | 0.17.0 |
 | Exercises | computed for your tuning, with metronome, marks and a record of your progress | 0.13.0 |
 | Six color themes, English and Russian | changed in the running app; the language with the next start | 0.13.0 |

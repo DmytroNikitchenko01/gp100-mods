@@ -18,9 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.22.0 | 271 | 20.3 | 6.6 | 44.4 | 59.4 | 558 |
-| 0.21.0 | 275 | 20.4 | 6.7 | 44.4 | 59.4 | 563 |
-| 0.20.0 | 279 | 26.9 | 6.7 | 77.2 | 59.4 | 564 |
+| 0.20.0 | 271 | 20.3 | 6.6 | 44.4 | 59.4 | 558 |
 | 0.19.0 | 322 | 27.1 | 6.9 | 77.2 | 59.4 | 644 |
 | 0.18.0 | 323 | 27.5 | 6.9 | 77.2 | 59.4 | 645 |
 | 0.17.0 | 35.6 | 26.5 | 8.9 | 77.2 | 59.4 | 636 |
@@ -53,8 +51,8 @@ What the big steps were:
 * 0.20.0, flash for code: 31 new effects take 43 KB, about 1.4 KB each; SDRAM: 80 KB for the same code unpacked. Since then effects can be left out when the
   update file is made: without all amps but one and six other effects the code is 84 KB smaller. What that frees lies in the flash only; the SDRAM
   stays as it is, the places of the missing effects are just empty.
-* 0.21.0, cached OCRAM: 33 KB for the second cabinet, the filters and the room of the first cabinet of a chain. ITCM: 6.5 KB for the code that plays them.
-* 0.22.0, DTCM: 96 new bytes took 2 KB, because the USB's queue heads lie on a 2 KB boundary and left a hole before them. They are the first thing in `.bss` now
+* 0.20.0, cached OCRAM: 33 KB for the second cabinet, the filters and the room of the first cabinet of a chain. ITCM: 6.5 KB for the code that plays them.
+* 0.20.0, DTCM: 96 new bytes took 2 KB, because the USB's queue heads lie on a 2 KB boundary and left a hole before them. They are the first thing in `.bss` now
   (`linker/gp100_flexspi.ld`).
 * Every other release: 1 to 5 KB of the flash for code.
 
@@ -69,7 +67,7 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.22.0)
+## What fills them (0.20.0)
 
 **Flash for code**: the firmware itself, up to Valeton's drum samples. 448 of 719 KB used, **271 KB free**.
 
@@ -187,7 +185,6 @@ Empty preset: the peak that `edit diag` shows on the pedal.
 
 | Release | Empty preset | The most expensive effects, in units | Full presets at the limit |
 | --- | --- | --- | --- |
-| 0.22.0 | 4.3 % | as in 0.21.0: every effect computes the same, instruction for instruction (emulator) | not measured again |
-| 0.21.0 | 4.3 % | a cabinet 4, with all four filters +1, a second cabinet +1, the room +3 (measured alone and in chains of 4 and 6) | not measured again |
+| 0.20.0 | 4.3 % | a cabinet 4, with all four filters +1, a second cabinet +1, the room +3 (measured alone and in chains of 4 and 6) | not measured again |
 | 0.17.0 | not measured again | NAM 37, Psyche 16, Marshall JMP50 Jumped 16, EHX Big Muff '74 15; a reverb 4, a typical clean amp 8 instead of 10 | not measured again |
 | 0.12.0 | 4.2 %, with USB audio 6.5 % | NAM 37, Klon Centaur 19, Psyche 16, Marshall JMP50 Jumped 16 | with USB audio: 12 random ones, peak 89.9 %, no late block |

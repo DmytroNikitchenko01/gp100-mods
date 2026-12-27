@@ -296,17 +296,17 @@ def test_the_versions_of_the_pedal_and_of_the_file(page, fake, qapp, tmp_path, m
     from gp100mods import update_file
     assert page.pedal_version is None and page.version_note.isHidden()                       # this pedal is too old to tell
     fake.og.protocol = 19
-    fake.og.version = "0.20.0"
+    fake.og.version = "0.19.5"
     pedal._firmware.clear()
     page.poll()
-    assert wait_for(lambda: page.version_note.text() == "Pedal: 0.20.0", qapp)
-    monkeypatch.setattr(update_file, "inspect", lambda path: update_file.Info(True, "ready", version="0.22.0"))
+    assert wait_for(lambda: page.version_note.text() == "Pedal: 0.19.5", qapp)
+    monkeypatch.setattr(update_file, "inspect", lambda path: update_file.Info(True, "ready", version="0.20.0"))
     page.set_package(tmp_path / "new.bin")
-    assert page.version_note.text() == "Pedal: 0.20.0, this file: 0.22.0" and not page.version_note.isHidden()
+    assert page.version_note.text() == "Pedal: 0.19.5, this file: 0.20.0" and not page.version_note.isHidden()
     pedal._firmware.clear()
 
 
 def test_the_version_in_a_firmware():
     from gp100mods import features
-    assert features.firmware_version(b"xx GP100-VERSION-0.22.0\0yy") == "0.22.0"
+    assert features.firmware_version(b"xx GP100-VERSION-0.20.0\0yy") == "0.20.0"
     assert features.firmware_version(b"GP100-VERSION-") is None and features.firmware_version(b"") is None

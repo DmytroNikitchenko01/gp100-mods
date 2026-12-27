@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.22.0",
+      "id": "opengp100-0.20.0",
       "label": "OpenGP100",
-      "version": "0.22.0",
-      "file": "opengp100-0.22.0.sec0",
-      "sha256": "867b509881489b8a1899f69abb3ebf947cbeba9b9711c5d4308c83456c5cdc07",
-      "notes": "The expression pedal moves up to three knobs. The tuner has a capo, a strobe and two tunings of your own. All presets sound as in 0.21.0.",
+      "version": "0.20.0",
+      "file": "opengp100-0.20.0.sec0",
+      "sha256": "e124fd2e99d4cfe694731d9a737cf27e9af2edd7b89cb1d0cf238e87edbdbe19",
+      "notes": "31 new effects and a choice of which go on the pedal, two cabinets in one, three knobs on the expression pedal, a strobe tuner. Presets sound as in 0.19.0.",
       "features": [],
       "fills": [
         {
@@ -95,7 +95,7 @@
           ]
         }
       ],
-      "effects": "opengp100-0.22.0.effects.json"
+      "effects": "opengp100-0.20.0.effects.json"
     }
   ]
 }

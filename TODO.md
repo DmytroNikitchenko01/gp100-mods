@@ -22,7 +22,7 @@ there.
   softer on dull notes; Slow Swell, Swell and Freeze find about 82 % of made-up notes; Freeze wants 0.3 s of the chord before the switch; Key Harmony starts 10 to 30 ms
   late; Foxx Tone Machine has the most false tones of the drives (-44 dB); Rangemaster has little second harmonic at normal level.
 
-* **T68** 🎧 The new knobs of the cabinets (0.21.0, `docs/cabinets.md`) on a guitar: is Mic natural at both ends, does Room sound like a room and not like a box, which pairs under Cab 2
+* **T68** 🎧 The new knobs of the cabinets (0.20.0, `docs/cabinets.md`) on a guitar: is Mic natural at both ends, does Room sound like a room and not like a box, which pairs under Cab 2
   are good enough to become a list of suggestions. Recordings before and after: `$GP100_DEPS/listen/0.21`.
 
 ## Sound
@@ -41,7 +41,7 @@ there.
 ### T65 Two ways through a preset: two amps at once, split and mixed ❓ 🎧 L
 * **Why:** (the owner, 2026-12-27: "maybe later branch even more, amps and so on") two amps side by side, a clean one under a distorted one, a dry middle with
   wet sides: what players of amp programs build big sounds from. AmpliTube 5 has four such layouts: one line, two ways, three ways (wet/dry/wet) and
-  parallel stereo, with up to three amps with their cabinets, and a mixer for two microphones, room and DI. The second cabinet of 0.21.0 is the first step.
+  parallel stereo, with up to three amps with their cabinets, and a mixer for two microphones, room and DI. The second cabinet of 0.20.0 is the first step.
 * **How:** two block types, **Split** and **Mix**. Between them the chain has a lane A and a lane B; Mix has the level of each, Spread and polarity. One lane pair at a time,
   no nesting: that covers three of the four layouts, and lane A empty is the wet/dry one.
   * First find out how a preset stores the lane. A third marker block, "B starts here", needs no new record format: the chain stays one list, old presets do not change,
@@ -64,13 +64,13 @@ there.
 
 ### T67 Cabinets a step nearer to an amp program 🎧 M
 * **Why:** AmpliTube has two microphones per cabinet at positions that were really recorded, about 600 impulses for every speaker. Ours has one recording, and Mic, Distance and Room
-  imitate the rest (0.21.0).
+  imitate the rest (0.20.0).
 * **How:** first the owner listens whether Mic and Distance are good enough. Then: **Pan** for each of the two cabinets, a switch that turns the second one's phase over (a wanted
   hollow sound), and longer impulses: 23 ms cut off lows below about 45 Hz and every room. What 46 ms cost has to be measured first.
-* **Proof:** as for 0.21.0: `emubench.py --cabinets`, load on the pedal, renders.
+* **Proof:** as for 0.20.0: `emubench.py --cabinets`, load on the pedal, renders.
 
 ### T63 Heavier, more exact versions of drives and amps, chosen when the firmware is built ❓ 🎧 L
-* **Waits** (the owner, 2026-12-27): cabinets change the sound more (done in 0.21.0), and two versions of every effect are more to look after. If it comes, then
+* **Waits** (the owner, 2026-12-27): cabinets change the sound more (done in 0.20.0), and two versions of every effect are more to look after. If it comes, then
   better one good version that replaces the old one than two side by side.
 * **Why:** (the owner, 2026-12-27) a ready preset leaves much of the pedal's power unused: the Korn preset takes 39 of 76 units. Who wants can spend it on a
   model that follows the real circuit; who does not keeps the light one.
@@ -141,7 +141,7 @@ there.
   main loop and call the switch that holding EXIT calls; an off switch in Global > I/O.
 
 ### T20 Tuner: all strings at once ❓ L
-* **Why:** one strum shows which string is off. The strobe, the capo and two tunings of your own are there since 0.22.0.
+* **Why:** one strum shows which string is off. The strobe, the capo and two tunings of your own are there since 0.20.0.
 * **How:** `sources/tuner/tuner_pitch.c` follows one string. Several at once need another detector: first try one on the computer with recordings of
   strums, among them octaves (E2 and E4 share most of their partials). Only then the pedal.
 * **Proof:** recorded strums with one string detuned by 5, 10 and 20 cents: the right string is named, none of the others.
@@ -152,7 +152,7 @@ there.
   with Q2. The app's favorites could be sent over.
 
 ### T42 The pedal's screen at 15 MHz: look at it 🎧 S
-* **Why:** since 0.22.0 the panel bus runs at 15 MHz instead of 10; a whole picture needs 22 ms instead of 33 (computed). The panel cannot be read back, so only
+* **Why:** since 0.20.0 the panel bus runs at 15 MHz instead of 10; a whole picture needs 22 ms instead of 33 (computed). The panel cannot be read back, so only
   eyes can tell whether every pixel arrives.
 * **How:** change presets, open the effect list, let the strobe tuner run: no wrong dots, no shifted lines, also after half an hour. If there are any:
   `GP100_PANEL_SPI_BAUD_HZ` in `sources/board/peripherals.h` back to 10000000.
@@ -213,7 +213,7 @@ there.
   fork and the author*; the human's decision, 2026-12-25). What a merge quietly takes back: recurring-mistakes §5.4, §5.8.
 * **Done:** everything up to 0.19.0 is in his `dev` (PR #38 and #41, the last one merged 2026-12-26).
 * **Left:** his two commits of 2026-12-26 into our `main` (f9eecae: drums and riff output on the Fretboard page, f0edb84: fast bends in a lick); the choice of
-  effects, the 31 effects and the cabinets (0.20.0, 0.21.0) as PRs to his `dev`, when the owner says so.
+  effects, the 31 effects and the cabinets (0.20.0) as PRs to his `dev`, when the owner says so.
 * **Proof:** host tests, pytest, a firmware build, emubench against our last tag, and a round on the pedal.
 
 ### T38 Old branches and one sentence ❓ S
