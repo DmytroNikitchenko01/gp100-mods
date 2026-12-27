@@ -271,6 +271,23 @@ def test_older_firmware_is_shown_but_not_changed(pedal_page):
     assert page.usb.picker.isEnabled() and page.usb_old.isHidden() and page.memory.save_btn.isEnabled()
 
 
+def test_the_drums_and_looper_are_set_from_the_app(pedal_page):
+    page, fake = pedal_page(17)
+    assert page.drums.isEnabled() and page.drums_old.isHidden()
+    box = page.rows["click_other"].choice
+    assert page.rows["click_first"].choice.currentText() == "12  ·  Ride bell" and box.currentText() == "7  ·  Closed hi-hat"
+    box.activated.emit(11)                                         # as a click on the twelfth entry
+    page.rows["click_volume"].slider.setValue(180)
+    page.rows["loop_sync"].choice.buttons[3].click()
+    wait(lambda: fake.settings["click_other"] == 12 and fake.settings["click_volume"] == 180 and fake.settings["loop_sync"] == 3)
+
+
+def test_firmware_without_the_drum_settings_says_so(pedal_page):
+    page, fake = pedal_page(16)
+    assert not page.drums.isEnabled() and not page.drums_old.isHidden() and not page.rows["click_first"].isHidden()
+    assert all(card.isEnabled() for card in page.menu) and "count_in" not in page.values
+
+
 def test_firmware_without_usb_audio_settings(pedal_page):
     page, fake = pedal_page(5, None)
     assert not page.usb.picker.isEnabled() and not page.usb.advanced.isEnabled() and not page.usb_old.isHidden()

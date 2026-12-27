@@ -19,11 +19,12 @@
 extern "C" {
 #endif
 
+/* 17: settings for the drums and looper (SET_SETTING) */
 /* 16: SET_PEDAL_VOLUME */
 /* 15: SET_INPUT */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 16u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 17u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -154,6 +155,12 @@ typedef enum gp100_og_edit_setting {
     GP100_OG_EDIT_SETTING_LIMITER_RELEASE,
     GP100_OG_EDIT_SETTING_QUICK_REMOVE,
     GP100_OG_EDIT_SETTING_NO_UNSAVED_WARNING,
+    GP100_OG_EDIT_SETTING_COUNT_IN,             /* protocol 17 from here: 0 off, 1 one bar */
+    GP100_OG_EDIT_SETTING_AFTER_REC,            /* 0 play, 1 overdub */
+    GP100_OG_EDIT_SETTING_LOOP_SYNC,            /* 0 off, 1..3 = 1/4, 1/8, 1/16 */
+    GP100_OG_EDIT_SETTING_CLICK_FIRST,          /* count-in sounds, 1..13 */
+    GP100_OG_EDIT_SETTING_CLICK_OTHER,
+    GP100_OG_EDIT_SETTING_CLICK_VOLUME,         /* percent, 25..200 */
     GP100_OG_EDIT_SETTING_COUNT
 } gp100_og_edit_setting_t;
 

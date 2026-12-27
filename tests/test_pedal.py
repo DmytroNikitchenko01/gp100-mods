@@ -824,3 +824,28 @@ def test_opengp100_that_restarts_before_its_enter_recovery_reply(u, tmp_path, mo
     error["errno"] = errno.EIO
     with pytest.raises(OSError):
         u.start_recovery(device, tmp_path / "state", record, lambda _: None)
+
+
+def test_backup_keeps_the_count_in_sounds(monkeypatch):
+    """OGS8, with and without a second output set; a record from before has no such key and is written as it was."""
+    monkeypatch.syspath_prepend(str(TOOLS))
+    ud = importlib.import_module("user_data_v1")
+    settings = {name: 0 for name in ud.SETTINGS_FIELDS.values() if name}
+    settings.update(limiter_release_db_per_sec=15, global_eq={name: 0.0 for name in ud.EQ_FIELDS}, dsp_limits=[76, 45, 1], tempo=[1, 133])
+    other = dict(no_cab_left=1, no_cab_right=0, output_left=0, output_right=2, balance=12, master_volume=64, is_jacks=True,
+                 global_eq={name: float(i) for i, name in enumerate(ud.EQ_FIELDS)})
+    image = bytearray(b"\xff" * ud.IMAGE_BYTES)
+
+    def round_trip(extra):
+        image[:] = b"\xff" * ud.IMAGE_BYTES
+        ud.write(image, ud.SETTINGS_STORE, ud.encode_settings({**settings, **extra}))
+        return ud.decode_settings(bytes(image))
+
+    assert "count_in_clicks" not in round_trip({})
+    back = round_trip({"count_in_clicks": [3, 0, 180]})
+    assert back["count_in_clicks"] == [3, 0, 180] and "other_output" not in back and back["tempo"] == [1, 133]
+    back = round_trip({"count_in_clicks": [0, 13, 0], "other_output": other})
+    assert back["count_in_clicks"] == [0, 13, 0] and back["other_output"] == other
+    for wrong in ([14, 0, 0], [0, 0, 24], [0, 0, 201], [1, 2]):
+        with pytest.raises(ValueError):
+            round_trip({"count_in_clicks": wrong})

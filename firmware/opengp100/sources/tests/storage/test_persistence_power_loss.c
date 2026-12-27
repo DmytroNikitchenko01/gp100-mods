@@ -675,6 +675,40 @@ static void test_device_backup(const char *path)
     puts("Verified saved preset from device backup and simulated its first save.");
 }
 
+/* OGS8: the count-in's clicks. Untouched or default values are written in the older format; a wrong value is repaired. */
+static void test_click_settings(void)
+{
+    gp100_settings_record_t record = {0};
+    int16_t word = 0;
+
+    memset(flash.bytes, 0xff, sizeof(flash.bytes));
+    reset_controller(0u, CUT_BEFORE);
+    assert(gp100_settings_set_i16(&record, GP100_SETTINGS_MASTER_VOLUME, 70));
+    assert(gp100_settings_set_i16(&record, GP100_SETTINGS_CLICK_FIRST, GP100_SETTINGS_CLICK_FIRST_DEFAULT));
+    assert(gp100_settings_set_i16(&record, GP100_SETTINGS_CLICK_VOLUME, 100));
+    gp100_settings_update_crc(&record);
+    assert(write_settings(&record) == GP100_SETTINGS_WRITER_WRITTEN);
+    expect_settings(&record);
+    for (size_t i = 0u; i < GP100_SETTINGS_CLICK_BYTES; ++i) assert(record.bytes[GP100_SETTINGS_CLICK_OFFSET + i] == 0u);
+    assert(gp100_settings_get_i16(&record, GP100_SETTINGS_CLICK_OTHER, &word) && word == GP100_SETTINGS_CLICK_OTHER_DEFAULT);
+
+    const gp100_settings_record_t before = record;
+    assert(gp100_settings_set_i16(&record, GP100_SETTINGS_CLICK_OTHER, 3));
+    assert(gp100_settings_set_i16(&record, GP100_SETTINGS_CLICK_VOLUME, 180));
+    gp100_settings_update_crc(&record);
+    assert(!gp100_settings_equal(&record, &before));
+    cut_settings_save(&before, &record, 0u);
+    assert(gp100_settings_get_i16(&record, GP100_SETTINGS_CLICK_VOLUME, &word) && word == 180);
+
+    (void)gp100_settings_normalize(&record, 9u);
+    assert(gp100_settings_set_i16(&record, GP100_SETTINGS_CLICK_FIRST, 14));
+    assert(gp100_settings_set_i16(&record, GP100_SETTINGS_CLICK_VOLUME, 201));
+    assert(gp100_settings_normalize(&record, 9u) == GP100_SETTINGS_REPAIR_RHYTHM);
+    assert(gp100_settings_get_i16(&record, GP100_SETTINGS_CLICK_FIRST, &word) && word == GP100_SETTINGS_CLICK_FIRST_DEFAULT);
+    assert(gp100_settings_get_i16(&record, GP100_SETTINGS_CLICK_VOLUME, &word) && word == GP100_SETTINGS_CLICK_VOLUME_DEFAULT);
+    assert(gp100_settings_get_i16(&record, GP100_SETTINGS_CLICK_OTHER, &word) && word == 3);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 1 || argc == 2);
@@ -682,6 +716,7 @@ int main(int argc, char **argv)
     test_more_presets();
     test_settings();
     test_settings_wait_for_rest();
+    test_click_settings();
     test_preset_order();
     test_drum_settings_checkpoint();
     if (argc == 2) {

@@ -28,7 +28,7 @@ AMP_BLOB_STORE = 0x6c1000
 AMP_BLOB_BYTES = 0x2000
 DEFAULT_ORDER = list(range(PRESET_COUNT))
 SETTINGS_FORMATS = ((b"OGS1", 0x84), (b"OGS2", 0x8c), (b"OGS3", 0x90), (b"OGS4", 0x93), (b"OGS5", 0x97),
-                    (b"OGS6", 0x99), (b"OGS7", 0xe5))
+                    (b"OGS6", 0x99), (b"OGS7", 0xe5), (b"OGS8", 0xeb))
 LEGACY_EQ_DEFAULTS = (
     0, 0x41980000, 0x469c4200, 0x42c80000, 0x3f35c28f, 0, 0x43fa0000,
     0x3f35c28f, 0, 0x447a0000, 0x3f35c28f, 0, 0x459c4000, 0x3f35c28f, 0,
@@ -373,11 +373,13 @@ def decode_settings(image):
         settings["tempo"] = list(struct.unpack_from("<2H", record, 0x93))     # tempo source (0 patch, 1 global), global BPM
     if len(record) >= 0x99:
         settings["balance"] = struct.unpack_from("<h", record, 0x97)[0]        # half dB, positive = right louder
-    if len(record) >= 0xe5:                                                     # the other output's settings (phones or jacks)
+    if len(record) >= 0xe5 and struct.unpack_from("<H", record, 0x9b)[0]:       # the other output's settings, if it has any
         phones, _, *values = struct.unpack_from("<2H6h", record, 0x99)
         settings["other_output"] = {**dict(zip(OTHER_OUTPUT_FIELDS, values)), "is_jacks": bool(phones),
                                     "global_eq": {name: float_value(record, 0xa9 + 4 * index)
                                                   for index, name in enumerate(EQ_FIELDS)}}
+    if len(record) >= 0xeb:                                                     # count-in: first sound, other sound, volume; 0 = usual
+        settings["count_in_clicks"] = list(struct.unpack_from("<3H", record, 0xe5))
     return settings
 
 
@@ -393,26 +395,35 @@ def encode_settings(settings):
     struct.pack_into("<H", record, 0x2c, 0x0012)
     struct.pack_into("<15I", record, 0x44, *(float_word(settings["global_eq"][name]) for name in EQ_FIELDS))
     struct.pack_into("<I", record, 0x80, crc32(record[:0x80]))
-    if any(name in settings for name in ("dsp_limits", "tempo", "balance", "other_output")):
+    clicks = settings.get("count_in_clicks")
+    if clicks is not None and not (len(clicks) == 3 and all(0 <= v <= 13 for v in clicks[:2]) and (clicks[2] == 0 or 25 <= clicks[2] <= 200)):
+        raise ValueError("Invalid count-in settings")
+    if any(name in settings for name in ("dsp_limits", "tempo", "balance", "other_output", "count_in_clicks")):
         normal, usb, full = settings.get("dsp_limits", (0, 0, 0))                 # all zero = not configured yet
         if (normal, usb, full) != (0, 0, 0) and not (8 <= usb <= normal <= 76 and full in (0, 1)):
             raise ValueError("Invalid DSP limits")
         record += bytes((normal, usb, full))
-        if any(name in settings for name in ("tempo", "balance", "other_output")):
+        if any(name in settings for name in ("tempo", "balance", "other_output", "count_in_clicks")):
             source, bpm = settings.get("tempo", (0, 0))
             if source not in (0, 1) or not (bpm == 0 or 40 <= bpm <= 250):
                 raise ValueError("Invalid global tempo")
             record += struct.pack("<2H", source, bpm)
-            if "balance" in settings or "other_output" in settings:
+            if "balance" in settings or "other_output" in settings or clicks is not None:
                 other = settings.get("other_output")
                 if not all(-40 <= values.get("balance", 0) <= 40 for values in (settings, other or {})):
                     raise ValueError("Invalid output balance")
                 record += struct.pack("<h", settings.get("balance", 0))
-                if other is None:
+                if other is None and clicks is None:
                     return committed(record, b"OGS6")
-                record += struct.pack("<2H6h", other["is_jacks"], 1, *(other[name] for name in OTHER_OUTPUT_FIELDS))
-                record += struct.pack("<15I", *(float_word(other["global_eq"][name]) for name in EQ_FIELDS))
-                return committed(record, b"OGS7")
+                if other is None:
+                    record += bytes(0xe5 - len(record))                         # no second output set
+                else:
+                    record += struct.pack("<2H6h", other["is_jacks"], 1, *(other[name] for name in OTHER_OUTPUT_FIELDS))
+                    record += struct.pack("<15I", *(float_word(other["global_eq"][name]) for name in EQ_FIELDS))
+                if clicks is None:
+                    return committed(record, b"OGS7")
+                record += struct.pack("<3H", *clicks)
+                return committed(record, b"OGS8")
             return committed(record, b"OGS5")
         return committed(record, b"OGS4")
     return committed(record, b"OGS3")

@@ -166,6 +166,13 @@ static void test_settings(void)
             assert(i == number || read_setting(&rt, i) == before[i]);
     }
 
+    /* The looper keeps Sync itself: a change from the computer reaches it at once. */
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOP_SYNC, 2, true);
+    assert(rt.looper.sync_grid == 2u);
+    /* A default count-in sound is stored as 0, so an untouched record keeps its older format. */
+    assert(write_setting(&rt, GP100_OG_EDIT_SETTING_CLICK_FIRST, 12, true) == 12);
+    assert(rt.settings.bytes[GP100_SETTINGS_CLICK_FIRST] == 0u);
+
     /* Unknown number, wrong length. */
     const uint8_t unknown[3] = {GP100_OG_EDIT_SETTING_COUNT, 0u, 0u};
     assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_SETTING, unknown, 3u, reply, &len, &res) ==

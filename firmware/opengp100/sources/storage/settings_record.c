@@ -109,6 +109,9 @@ static bool field_is_known(gp100_settings_field_t field)
     case GP100_SETTINGS_TEMPO_SOURCE:
     case GP100_SETTINGS_GLOBAL_BPM:
     case GP100_SETTINGS_OUTPUT_BALANCE:
+    case GP100_SETTINGS_CLICK_FIRST:
+    case GP100_SETTINGS_CLICK_OTHER:
+    case GP100_SETTINGS_CLICK_VOLUME:
         return true;
     default:
         return false;
@@ -151,7 +154,7 @@ bool gp100_settings_equal(const gp100_settings_record_t *left,
     return memcmp(left->bytes, right->bytes, GP100_SETTINGS_PAYLOAD_SIZE) == 0 &&
            memcmp(left->bytes + GP100_SETTINGS_RECORD_SIZE,
                   right->bytes + GP100_SETTINGS_RECORD_SIZE,
-                  GP100_SETTINGS_OUTPUTS_RECORD_SIZE - GP100_SETTINGS_RECORD_SIZE) == 0;
+                  GP100_SETTINGS_CLICK_RECORD_SIZE - GP100_SETTINGS_RECORD_SIZE) == 0;
 }
 
 /* The words of an output set, in the order they wait in the record's extension. */
@@ -279,6 +282,18 @@ bool gp100_settings_set_output_value(gp100_settings_record_t *record, bool phone
     return true;
 }
 
+/* The value a stored 0 stands for, 0 for the fields where 0 is a value of its own. */
+static int16_t zero_means(gp100_settings_field_t field)
+{
+    switch (field) {
+    case GP100_SETTINGS_LIMITER_RELEASE_DB_PER_SEC: return GP100_LIMITER_DEFAULT_RELEASE_DB_PER_SEC;
+    case GP100_SETTINGS_CLICK_FIRST: return GP100_SETTINGS_CLICK_FIRST_DEFAULT;
+    case GP100_SETTINGS_CLICK_OTHER: return GP100_SETTINGS_CLICK_OTHER_DEFAULT;
+    case GP100_SETTINGS_CLICK_VOLUME: return GP100_SETTINGS_CLICK_VOLUME_DEFAULT;
+    default: return 0;
+    }
+}
+
 bool gp100_settings_get_i16(
     const gp100_settings_record_t *record,
     gp100_settings_field_t field,
@@ -288,9 +303,9 @@ bool gp100_settings_get_i16(
         return false;
     }
     *value = (int16_t)read_u16_le(record->bytes + (size_t)field);
-    /* A zeroed extension represents the factory limiter defaults. */
-    if (field == GP100_SETTINGS_LIMITER_RELEASE_DB_PER_SEC && *value == 0) {
-        *value = GP100_LIMITER_DEFAULT_RELEASE_DB_PER_SEC;
+    /* A zeroed extension represents the factory defaults. */
+    if (*value == 0) {
+        *value = zero_means(field);
     }
     return true;
 }
@@ -303,9 +318,8 @@ bool gp100_settings_set_i16(
     if (record == NULL || !field_is_known(field)) {
         return false;
     }
-    if (field == GP100_SETTINGS_LIMITER_RELEASE_DB_PER_SEC &&
-        value == GP100_LIMITER_DEFAULT_RELEASE_DB_PER_SEC) {
-        value = 0;
+    if (value == zero_means(field)) {
+        value = 0;                              /* an untouched record stays in the older format */
     }
     write_u16_le(record->bytes + (size_t)field, (uint16_t)value);
     return true;
@@ -638,6 +652,21 @@ uint32_t gp100_settings_normalize(
         }
     }
     repairs |= repair_output_set(record) | repair_waiting_output_set(record);
+    {   /* count-in clicks: a sound the kit does not have or a volume out of range is the default again */
+        bool wrong = false;
+        for (offset = GP100_SETTINGS_CLICK_FIRST; offset <= GP100_SETTINGS_CLICK_OTHER; offset += 2u) {
+            if (read_u16_le(record->bytes + offset) > GP100_SETTINGS_CLICK_SOUNDS) {
+                wrong |= replace_i16(record->bytes, offset, 0);
+            }
+        }
+        const uint16_t volume = read_u16_le(record->bytes + GP100_SETTINGS_CLICK_VOLUME);
+        if (volume != 0u && (volume < GP100_SETTINGS_CLICK_VOLUME_MIN || volume > GP100_SETTINGS_CLICK_VOLUME_MAX)) {
+            wrong |= replace_i16(record->bytes, GP100_SETTINGS_CLICK_VOLUME, 0);
+        }
+        if (wrong) {
+            repairs |= GP100_SETTINGS_REPAIR_RHYTHM;
+        }
+    }
     if (replace_i16(record->bytes, GP100_SETTINGS_DATA_REVISION,
                     (int16_t)GP100_SETTINGS_V210_DATA_REVISION)) {
         repairs |= GP100_SETTINGS_REPAIR_REVISION;

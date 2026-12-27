@@ -13,6 +13,7 @@
 #include "vendor_sysex_preset.h"
 #include "vendor_sysex_settings.h"
 #include "vendor_sysex_system.h"
+#include "ui/screens/looper_screen.h"
 #include "ui/screens/tuner_screen.h"
 
 #include <string.h>
@@ -823,6 +824,7 @@ static gp100_sysex_live_status_t handle_write(
         }
         if (effect.outputs_changed) {
             runtime->settings = effect.settings;
+            gp100_looper_screen_apply_settings(&runtime->looper, &runtime->settings);   /* Sync is kept in the looper */
             runtime->settings_dirty = true;
             result->settings_changed = true;
             result->outputs_changed = true;

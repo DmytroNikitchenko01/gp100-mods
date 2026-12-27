@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QRadioButton, QVBoxLayout, QWidget
 
-from gp100mods.editor.protocol import DRY, EFFECT, SETTINGS, SETTINGS_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import DRUMS_PROTOCOL, DRY, EFFECT, SETTINGS, SETTINGS_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr
 
 from .editor_page import PEDAL_SETTINGS
@@ -14,9 +14,27 @@ from .look import Dot, ToggleRow
 from .memory_page import MemoryPage
 from .settings_dialog import UsbAudioCard
 from .theme import C
-from .widgets import Card, NoWheelSlider, label, option
+from .widgets import Card, NoWheelComboBox, NoWheelSlider, label, option
 
 RECORDING = {"effects": (EFFECT, EFFECT), "dry": (DRY, DRY), "practice": (DRY, EFFECT)}
+# The kit's sounds by their slot, as in data/drums/kit. Someone's own kit may hold other sounds there, so the number is shown too.
+DRUM_SOUNDS = ("Kick (electronic)", "Kick", "Snare (electronic)", "High tom", "Mid tom", "Snare", "Closed hi-hat", "Hi-hat, other",
+               "Open hi-hat", "Crash", "Ride", "Ride bell", "Side stick")
+
+
+class SoundBox(NoWheelComboBox):
+    """One of the drum kit's sounds; its value is the slot, 1 to 13."""
+    changed = Signal(int)
+
+    def __init__(self, value: int):
+        super().__init__()
+        self.addItems([f"{i + 1}  ·  {tr(name)}" for i, name in enumerate(DRUM_SOUNDS)])
+        self.setFixedWidth(230)
+        self.set_value(value)
+        self.activated.connect(lambda i: self.changed.emit(i + 1))
+
+    def set_value(self, value: int):
+        self.setCurrentIndex(value - 1)
 
 
 class SliderRow(QWidget):
@@ -119,6 +137,26 @@ class PedalPage(QWidget):
         self._toggle(card, "tap_delay", tr("Tap tempo sets delay"))
         self._menu_card(v, card)
 
+        card = Card(tr("Drums and looper"))
+        self.drums_old = label(tr("This pedal's firmware does not have these settings. Update it on Firmware → Update pedal."))
+        self.drums_old.setStyleSheet(f"color:{C['warn']}")
+        self.drums_old.hide()
+        card.body.addWidget(self.drums_old)
+        self.drums = QWidget()                           # greyed on its own, so that the note above it stays readable
+        rows = QVBoxLayout(self.drums)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(card.body.spacing())
+        card.body.addWidget(self.drums)
+        self._choice(rows, "count_in", tr("Count-in"), ((0, tr("Off")), (1, tr("1 bar"))), 1)
+        self._sound(rows, "click_first", tr("Count-in: first beat"), 12)
+        self._sound(rows, "click_other", tr("Count-in: other beats"), 7)
+        self._slider(rows, "click_volume", tr("Click volume"), "%", tr("How loud the count-in is beside the drums"))
+        self.rows["click_volume"].set(100)
+        rows.addSpacing(6)
+        self._choice(rows, "after_rec", tr("After recording"), ((0, tr("Play")), (1, tr("Overdub"))), 0)
+        self._choice(rows, "loop_sync", tr("Sync the loop to the beat"), ((0, tr("Off")), (1, "1/4"), (2, "1/8"), (3, "1/16")), 1)
+        v.addWidget(card)
+
         card = Card(tr("Output limiter"))
         self._toggle(card, "limiter", tr("Limiter"), tr("Keeps sudden peaks away from the outputs"))
         self._slider(card, "limiter_threshold", tr("Threshold"), tr("dB"))
@@ -157,7 +195,7 @@ class PedalPage(QWidget):
     def _add(self, card, name, widget):
         assert name in SETTINGS
         self.rows[name] = widget
-        card.body.addWidget(widget)
+        getattr(card, "body", card).addWidget(widget)     # a card, or the layout of a part of one
 
     def _slider(self, card, name, title, unit, about=""):
         low, high, _ = SETTINGS[name]
@@ -170,13 +208,19 @@ class PedalPage(QWidget):
         w.toggle.clicked.connect(lambda on: self._send(**{name: int(on)}))
         self._add(card, name, w)
 
-    def _choice(self, card, name, title, choices):
+    def _choice(self, card, name, title, choices, current=None):
+        self._picker(card, name, title, Segments(choices, current))
+
+    def _sound(self, card, name, title, usual):
+        self._picker(card, name, title, SoundBox(usual))
+
+    def _picker(self, card, name, title, choice):
         w = QWidget()
         row = QHBoxLayout(w)
         row.setContentsMargins(0, 2, 0, 2)
         row.addWidget(label(title, role="strong", wrap=False))
         row.addStretch(1)
-        w.choice = Segments(choices)
+        w.choice = choice
         w.choice.changed.connect(lambda v: self._send(**{name: v}))
         row.addWidget(w.choice)
         self._add(card, name, w)
@@ -205,6 +249,7 @@ class PedalPage(QWidget):
         self.state.setText(tr("Connected") if connected else why or tr("Looking for the pedal…"))
         self.old.setVisible(connected and self.editor.protocol < SETTINGS_PROTOCOL)
         self.usb_old.setVisible(connected and self.editor.protocol < USB_AUDIO_PROTOCOL)
+        self.drums_old.setVisible(connected and self.editor.protocol < DRUMS_PROTOCOL)
         if connected and self.isVisible():
             self.usb.show_values(self.editor.usb_mode(), self.editor.saved_limits())
             self.asked = True
@@ -216,6 +261,7 @@ class PedalPage(QWidget):
         free = self.connected and not self.editor.dumping
         for card in self.menu:
             card.setEnabled(free and bool(self.values) and self.editor.protocol >= SETTINGS_PROTOCOL)
+        self.drums.setEnabled(free and bool(self.values) and self.editor.protocol >= DRUMS_PROTOCOL)
         for w in (self.usb.picker, self.usb.advanced):
             w.setEnabled(free and self.editor.protocol >= USB_AUDIO_PROTOCOL)
 
@@ -244,7 +290,8 @@ class PedalPage(QWidget):
             b.setChecked(RECORDING[id_] == sides)
             b.setAutoExclusive(True)
         for name, w in self.rows.items():
-            w.setVisible(name in shown)                    # older firmware does not tell all of them
+            if not self.drums.isAncestorOf(w):             # that card stays whole and says why it is greyed
+                w.setVisible(name in shown)                # older firmware does not tell all of them
             if name not in shown:
                 continue
             if isinstance(w, SliderRow):

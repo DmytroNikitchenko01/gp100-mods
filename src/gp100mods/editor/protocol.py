@@ -50,12 +50,14 @@ SETTINGS_PROTOCOL = 13                     # the first protocol that changes the
 MORE_PRESETS_PROTOCOL = 14                 # the first protocol with 198 presets instead of 99
 INPUT_PROTOCOL = 15                        # the first protocol that lets the computer play through the effects
 PEDAL_VOLUME_PROTOCOL = 16                 # the first protocol that changes what the expression pedal does to the volume
+DRUMS_PROTOCOL = 17                        # the first protocol with the drum and looper settings: count-in, its sounds, ...
 INPUT_S = 10                               # after so many seconds the guitar is back, unless it is asked for again
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 16         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 17         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ user effect slots, up to 32 effects), 11 (+ output settings), 12 (+ tuner),
-                              # 13 (+ the settings of the Global menu), 14 (198 presets) or 15 (+ the computer as input)
+                              # 13 (+ the settings of the Global menu), 14 (198 presets), 15 (+ the computer as input),
+                              # 16 (+ the volume pedal) or 17 (+ the drum and looper settings)
 NAME_BYTES, NAMES_MAX = 12, 8
 SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
@@ -74,7 +76,10 @@ SETTINGS = {"usb_left": (0, 1, 0x24), "usb_right": (0, 1, 0x26), "usb_record_db"
             "input_db": (-20, 20, 0x20), "stomp": (0, 1, 0x02), "tap_pre": (0, 1, 0x2E), "tap_mod": (0, 1, 0x3A),
             "tap_delay": (0, 1, 0x3C), "global_tempo": (0, 1, None), "global_bpm": (40, 250, None), "limiter": (0, 1, None),
             "limiter_threshold": (-60, 12, None), "limiter_ceiling": (-60, 0, None), "limiter_release": (1, 120, None),
-            "quick_remove": (0, 1, 0x16), "no_unsaved_warning": (0, 1, 0x18)}
+            "quick_remove": (0, 1, 0x16), "no_unsaved_warning": (0, 1, 0x18),
+            # protocol 17: the pedal's Drum & Loop menu (count-in, after recording, sync) and the count-in's sounds and volume in percent
+            "count_in": (0, 1, None), "after_rec": (0, 1, None), "loop_sync": (0, 3, None),
+            "click_first": (1, 13, None), "click_other": (1, 13, None), "click_volume": (25, 200, None)}
 DRY, EFFECT = 0, 1                         # "usb_left" and "usb_right": what the computer records on this side
 SETTINGS_SNAPSHOT = 0x13000000             # Valeton's own command, read only
 # The drum machine, by Valeton's own commands: every OpenGP100 has them. The names are those on the pedal's screen (drum_screen.c)

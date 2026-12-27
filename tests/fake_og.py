@@ -37,6 +37,7 @@ class FakeOg:
         self.saved_limits = None
         self.load = None                         # (last, peak) cycles out of a budget of 1000, or None = no diagnostics
         self.settings = {name: 1 if name in ("usb_left", "usb_right") else max(0, low) for name, (low, _, _) in P.SETTINGS.items()}
+        self.settings.update(count_in=1, after_rec=0, loop_sync=1, click_first=12, click_other=7, click_volume=100)
         self.outputs, self.output = [list(self.OUTPUT), None], P.JACKS       # both sets of output settings, the one that plays
         self.tuner = {"open": 0, "sounds": 0, "note": 0, "target": 0, "string": 0, "chosen": 255, "tuning": 0, "output": 0,
                       "tuned": 0, "reference": 440, "note_cents": 0.0, "cents": 0.0}
@@ -301,10 +302,11 @@ class FakeOg:
         """The settings of the Global menu of protocol 13 (vendor_sysex_og_edit.c)."""
         if self.protocol < P.SETTINGS_PROTOCOL:
             return bytes([1])
+        known = len(P.SETTINGS) if self.protocol >= P.DRUMS_PROTOCOL else list(P.SETTINGS).index("count_in")
         if address == P.READ_SETTINGS:
-            return bytes([0, len(self.settings)]) + struct.pack(f"<{len(self.settings)}h", *self.settings.values())
+            return bytes([0, known]) + struct.pack(f"<{known}h", *list(self.settings.values())[:known])
         number, value = struct.unpack("<Bh", raw)
-        if number >= len(P.SETTINGS):
+        if number >= known:
             return bytes([4])
         name = list(P.SETTINGS)[number]
         low, high, _ = P.SETTINGS[name]

@@ -40,6 +40,7 @@ typedef struct gp100_rhythm_voice {
     uint16_t blocks_remaining;
     const int16_t *next_block;
     int16_t block[GP100_RHYTHM_BLOCK_SAMPLES];
+    uint16_t gain;              /* the trigger's, a count-in click also with the click volume */
 } gp100_rhythm_voice_t;
 
 typedef struct gp100_rhythm_player {
@@ -66,6 +67,10 @@ typedef struct gp100_rhythm_player {
     bool count_in_then_pattern; /* the pattern follows the count-in (else the player goes quiet) */
     bool count_in_done;         /* four clicks completed; reset on the next start */
     bool pattern_is_count_in;   /* pattern[] holds the count-in, not the selected pattern */
+    uint8_t click_first;        /* count-in sounds, 1..13 (0 = as before: ride bell, closed hi-hat) */
+    uint8_t click_other;
+    uint8_t click_volume;       /* percent, 0 = 100 */
+    uint16_t silent_samples;    /* bit n: the kit's sound n has nothing to hear */
 
     uint16_t trigger_queue[GP100_RHYTHM_TRIGGER_QUEUE_LENGTH];
     uint8_t trigger_read;
@@ -110,6 +115,10 @@ void gp100_rhythm_frame_clock_bind(gp100_rhythm_frame_clock_t *frame_clock,
 extern const uint8_t gp100_rhythm_factory_meters[100];
 /* First style of the metronome genre: these get a sharp accent on beat 1. */
 #define GP100_RHYTHM_FIRST_METRONOME_STYLE 90u
+
+/* The count-in's sounds (1..13) and volume (percent), 0 for the usual ones. A sound the kit leaves empty or silent gives
+ * the usual one. The sounds count from the next count-in, the volume from the next click. */
+void gp100_rhythm_player_set_count_in(gp100_rhythm_player_t *player, uint8_t first, uint8_t other, uint8_t volume);
 
 /* Request a count-in in the block that starts playback. During an active
  * count-in this changes what follows the clicks without restarting them. */

@@ -22,7 +22,8 @@ This is an inference, not documentation:
 | 04, 05 | toms (fills) | 06 | snare (beats 2 and 4) |
 | 07 | closed hi-hat | | |
 
-The metronome rhythms (91-100) and the looper count-in use the ride bell (slot 12) for beat 1 and slot 07 for the tick.
+The metronome rhythms (91-100) and the looper count-in use the ride bell (slot 12) for beat 1 and slot 07 for the tick. The count-in's two sounds
+and its volume (25-200 %) can be changed in the app under **Pedal settings → Drums and looper**; a sound the kit leaves empty falls back to these.
 
 The app plays the same rhythms on the computer (`music/beats.py`): the pedal's drums are not in the sound it sends over USB, and by default they
 take the preset's tempo. The patterns come from the user's official file, the sounds from this kit. `app/beat_bar.py` chooses who plays.
