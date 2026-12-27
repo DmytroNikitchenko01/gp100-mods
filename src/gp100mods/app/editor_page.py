@@ -1072,7 +1072,15 @@ class EditorPage(QWidget):
 
     def fx_changed(self, slots):
         """The pedal's user effects were read: they get their own names and knobs."""
+        same = self.comparing and self.patch is not None and key(self.patch) == self.saved_key
         self.cat.set_user_fx(slots)
+        # A block holds the effect it was read with: every kept one (the page, its Undo steps, the clipboard) gets the new one
+        states = [p for p in (self.patch, self.history.now, *self.history.undo, *self.history.redo) if p]
+        for b in [*(b for p in states for b in p.blocks), *(b for b, _ in self.clipboard)]:
+            if b.effect and b.effect.family == 6 and b.effect.index >= model.USER_FX_FIRST:
+                b.effect = self.cat.by_id(b.family, b.algorithm_id)
+        if same:                                            # an effect with other knobs is no edit of the saved version
+            self.saved_key = key(self.patch)
         if self.patch and any(b.effect and b.effect.family == 6 and b.effect.index >= model.USER_FX_FIRST for b in self.patch.blocks):
             self._rebuild()
             self._show_block()
