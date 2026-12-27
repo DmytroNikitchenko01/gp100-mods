@@ -26,7 +26,12 @@ App and firmware are new, and the new parts need both. **Every older effect and 
 * **The expression pedal moves up to three knobs**, also of different effects; presets of Valeton's bring all three along.
 * **Tuner:** a Peterson Strobe, a capo and two tunings of your own, on the pedal and in the app.
 * **More of the pedal from the computer:** calibrate the expression pedal in three steps, run the Looper with all its settings, drag presets into another
-  order, put the pedal's volume before the effects, let the drums follow the preset's tempo, reset to factory settings (after a warning that offers a backup).
+  order, several at once too, put the pedal's volume before the effects, let the drums follow the preset's tempo, reset to factory settings (after a warning that offers a backup).
+* **Is it too loud?** The level of the guitar stands below its volume on every page, with a red CLIP lamp when the tops of the sound are cut off.
+* **A/B** no longer clicks when only knobs differ, and the button stays under the mouse.
+* **Frequencies** show where a cabinet's *Low Cut* and *Hi Cut* begin.
+* **Windows:** headphones that got stuck after a busy moment and crackled from then on are opened again by themselves.
+* **Tooltips** come in half the time.
 * **Fretboard:** *Practise it* opens the exercise of the shape you see. **Bends** in a fast lick are followed and judged. By JonSnow1337.
 * **Faster to play:** a press no longer waits for the screen, and changing presets no longer makes the sound skip now and then.
 * **Making the update file:** the presets are a list to drag and to tidy, and the space bar counts them together with the boot animation.
@@ -191,9 +196,9 @@ Give the app Valeton's V2.1 file, choose your options on the **OpenGP100** tab, 
 Read [docs/recovery.md](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/recovery.md) before flashing.
 
 **Tested:** installed on one pedal from Windows, with all effects and with 51 of them left out; presets and settings stayed as they were. The load of all
-161 effects was measured on the pedal, and the output of the 130 older ones there is the same as in 0.19.0. The Windows and Linux packages pass the
-automatic tests but were not used with a pedal.
-**Not tested:** nobody has played a guitar through the 31 new effects yet, they were tuned by measurement; macOS (no download; build it from source, see
+161 effects was measured on the pedal, and the output of the 130 older ones there is the same as in 0.19.0. The new effects, the cabinets,
+the Looper and the tuner were played with a guitar. All automatic tests passed on Windows; the packages were started, but not used with a pedal.
+**Not tested:** the automatic tests did not run on Linux for this version; moving several presets at once was tried only without a pedal; macOS (no download; build it from source, see
 the README), other pedals.
 
 **Disclaimer:** unofficial, not affiliated with Valeton, provided as is without warranty. Flashing can leave the pedal unusable, and a
