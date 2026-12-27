@@ -1276,19 +1276,19 @@ def test_the_expression_pedal_can_leave_the_volume_alone(page, qapp):
     def action():
         menu = QMenu(page)
         page._pedal_volume_action(menu)
-        return menu, menu.actions()[0]
+        return menu, menu.actions()[1]                                      # "Nothing: always full"
     assert not action()[1].isEnabled()                                      # firmware 0.18 cannot
     page.fake.protocol = 16
     page.hide()
     page.show()
     assert wait_for(lambda: page.protocol == 16 and page.patch is not None, qapp)
     menu, act = action()
-    assert act.isChecked() and page.patch.pedal_volume == (0, 99)
+    assert [a.isChecked() for a in menu.actions()[1:]] == [False, True, False] and page.patch.pedal_volume == (0, 99)
     act.trigger()
     assert wait_for(lambda: page.patch.pedal_volume == (99, 99) and page.modified, qapp)
-    assert struct.unpack_from("<ff", page.fake.record, 0x29E) == (99, 99) and not action()[1].isChecked()
+    assert struct.unpack_from("<ff", page.fake.record, 0x29E) == (99, 99) and action()[1].isChecked()
     page._undo()
-    assert wait_for(lambda: page.patch.pedal_volume == (0, 99) and action()[1].isChecked(), qapp)
+    assert wait_for(lambda: page.patch.pedal_volume == (0, 99) and not action()[1].isChecked(), qapp)
     page._redo()
     assert wait_for(lambda: page.patch.pedal_volume == (99, 99), qapp)
 

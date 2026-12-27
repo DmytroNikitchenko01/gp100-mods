@@ -5,11 +5,11 @@
   "app": [
    {
     "en": "Firmware → Build → Effects: untick the effects you do not need, Valeton's too, and see at once how much of the pedal's memory gets free. To bring one back, tick it, build the file again and install it",
-    "ru": "«Прошивка → Сборка → Эффекты»: снимите галочки с эффектов, которые вам не нужны, в том числе с родных эффектов Valeton, и сразу видно, сколько памяти педали освободится. Чтобы вернуть эффект, поставьте галочку, соберите файл заново и установите его"
+    "ru": "«Прошивка → Сборка → Эффекты»: снимите галочки с эффектов, которые вам не нужны, в том числе с родных эффектов Valeton, и сразу видно, сколько памяти процессора освободится. Чтобы вернуть эффект, поставьте галочку, соберите файл заново и установите его"
    },
    {
     "en": "The Editor offers only the effects your pedal has. A block whose effect is not in the firmware is marked and keeps its settings",
-    "ru": "В редакторе есть только те эффекты, которые есть в вашей педали. Блок, эффекта которого нет в прошивке, отмечен, а его настройки сохраняются"
+    "ru": "В редакторе есть только те эффекты, которые есть в вашем процессоре. Блок, эффекта которого нет в прошивке, отмечен, а его настройки сохраняются"
    },
    {
     "en": "The Editor has the eight new knobs of a cabinet. Low Cut and Hi Cut show hertz, and you can type them: 80, 6000. Cab 2 lists your own cabinets by name",
@@ -17,7 +17,7 @@
    },
    {
     "en": "Pedal power counts what a second cabinet and a room need",
-    "ru": "Шкала мощности педали учитывает второй кабинет и комнату"
+    "ru": "Шкала мощности процессора учитывает второй кабинет и комнату"
    },
    {
     "en": "The expression pedal can move up to three knobs of a preset, also of different effects, each with its own heel and toe. Click a name in the box beside the knobs to see its range",
@@ -29,7 +29,7 @@
    },
    {
     "en": "The expression pedal is calibrated on the computer, in three steps: heel, toe, a press on the switch (Pedal settings, needs firmware 0.20.0)",
-    "ru": "Педаль экспрессии калибруется с компьютера в три шага: пятка, носок, нажатие на переключатель («Настройки педали», нужна прошивка 0.20.0)"
+    "ru": "Педаль экспрессии калибруется с компьютера в три шага: пятка, носок, нажатие на переключатель (страница «Процессор», нужна прошивка 0.20.0)"
    },
    {
     "en": "Looper button beside the tuner: record, overdub, stop, clear, both volumes, before or after the effects, sync, count-in and drums",
@@ -40,8 +40,8 @@
     "ru": "Перетащите пресет в списке редактора в другую ячейку или нажмите Alt со стрелками. Звёздочка и метки переедут вместе с ним"
    },
    {
-    "en": "Expression pedal button: the volume can come before the effects, like the volume knob of a guitar. Pedal settings: drums at the preset's tempo, and a factory reset that offers a backup first",
-    "ru": "Кнопка «Педаль экспрессии»: громкость можно поставить до эффектов, как ручку громкости на гитаре. «Настройки педали»: барабаны в темпе пресета и сброс к заводским, который сначала предлагает сделать копию"
+    "en": "Expression pedal button: choose what the pedal does with the volume: nothing, just quieter, or like the volume knob of a guitar. Pedal settings: drums at the preset's tempo, and a factory reset that offers a backup first",
+    "ru": "Кнопка «Педаль экспрессии»: выберите, что педаль делает с громкостью: ничего, просто тише или как ручка громкости на гитаре. Весь прибор в приложении теперь называется процессором, а педаль — только та, что под ногой. Страница «Процессор»: барабаны в темпе пресета и сброс к заводским, который сначала предлагает сделать копию"
    },
    {
     "en": "The presets for the update file are a real list now: drag them into order, remove single ones, and see how many of the 99 slots are used",
@@ -61,7 +61,7 @@
    },
    {
     "en": "The Firmware page shows the version on the pedal beside the version in the file",
-    "ru": "На странице прошивки видно, какая версия стоит на педали и какая в файле"
+    "ru": "На странице прошивки видно, какая версия стоит на процессоре и какая в файле"
    },
    {
     "en": "Bends and vibrato: fast bends in a lick are followed and judged too, and the line no longer breaks up",
@@ -69,7 +69,7 @@
    },
    {
     "en": "Fretboard: Practise it opens the exercise of the shape you see. Drums that you started on the pedal go on there while the guitar is heard on the computer, and a note says where they play. The riff of the Effect builder moves to the output you choose",
-    "ru": "Гриф: «Тренировать» открывает упражнение на ту аппликатуру, которую вы видите. Барабаны, включённые на педали, продолжают играть там, пока гитара звучит на компьютере, и надпись говорит, где они играют. Рифф конструктора эффектов переходит на выбранный выход"
+    "ru": "Гриф: «Тренировать» открывает упражнение на ту аппликатуру, которую вы видите. Барабаны, включённые на процессоре, продолжают играть там, пока гитара звучит на компьютере, и надпись говорит, где они играют. Рифф конструктора эффектов переходит на выбранный выход"
    }
   ],
   "firmware": [
@@ -125,19 +125,19 @@
   "app": [
    {
     "en": "Equal loudness goes on where a preset's own level ends: it tries the volume knobs of all its effects on the pedal, uses only those that leave the sound as it is, and shows them before you save",
-    "ru": "«Выровнять громкость» работает и там, где громкости пресета уже не хватает: пробует на педали ручки громкости всех его эффектов, берёт только те, что не меняют характер звука, и показывает их до сохранения"
+    "ru": "«Выровнять громкость» работает и там, где громкости пресета уже не хватает: пробует на процессоре ручки громкости всех его эффектов, берёт только те, что не меняют характер звука, и показывает их до сохранения"
    },
    {
-    "en": "Expression pedal → “Pedal changes the volume of this preset”: switch it off for swells, or when the pedal only turns a knob (needs the new firmware)",
-    "ru": "«Педаль экспрессии → Педаль меняет громкость этого пресета»: выключите, если педаль должна крутить только ручку эффекта (нужна новая прошивка)"
+    "en": "Expression pedal button: choose “Nothing: always full” when the pedal only turns a knob (needs the new firmware)",
+    "ru": "Кнопка «Педаль экспрессии»: выберите «Ничего: всегда полная», если педаль должна крутить только ручку эффекта (нужна новая прошивка)"
    },
    {
     "en": "A Home page: what the app can do, where you left off, and your pedal. The app starts there the first time, afterwards on the page used last (App settings can make it always Home)",
-    "ru": "Главная страница: что умеет приложение, на чём вы остановились и состояние педали. Первый раз приложение открывается на ней, потом на последней странице (в настройках приложения можно открывать её всегда)"
+    "ru": "Главная страница: что умеет приложение, на чём вы остановились и состояние процессора. Первый раз приложение открывается на ней, потом на последней странице (в настройках приложения можно открывать её всегда)"
    },
    {
     "en": "The metronome and drums, the tuner, “Remember my playing” and the volumes are in one bar below every page, and the pedal stays connected on every page but Firmware",
-    "ru": "Метроном и барабаны, тюнер, «Запоминать игру» и громкости собраны в одной панели внизу каждой страницы, а педаль остаётся на связи везде, кроме страницы «Прошивка»"
+    "ru": "Метроном и барабаны, тюнер, «Запоминать игру» и громкости собраны в одной панели внизу каждой страницы, а процессор остаётся на связи везде, кроме страницы «Прошивка»"
    },
    {
     "en": "The volume of the metronome and drums has a slider in the bar, right beside the rhythm",
@@ -157,7 +157,7 @@
    },
    {
     "en": "Windows: the app no longer freezes when the pedal stops answering over USB",
-    "ru": "Windows: приложение больше не зависает, если педаль перестала отвечать по USB"
+    "ru": "Windows: приложение больше не зависает, если процессор перестал отвечать по USB"
    },
    {
     "en": "Scales in CAGED shapes: every seven-note scale in five positions, or with three notes per string, on Scales & chords, on the Fretboard and as exercises; boxes for the major pentatonic and both blues scales",
@@ -179,7 +179,7 @@
    },
    {
     "en": "The pedal no longer goes silent for the app when the sound on the computer is switched on beside certain USB devices: it turns its USB inputs on again by itself",
-    "ru": "Педаль больше не пропадает из приложения, когда рядом с некоторыми USB-устройствами включают звук в компьютере: она сама снова включает свои USB-входы"
+    "ru": "Процессор больше не пропадает из приложения, когда рядом с некоторыми USB-устройствами включают звук в компьютере: он сам снова включает свои USB-входы"
    }
   ]
  },
@@ -189,7 +189,7 @@
   "app": [
    {
     "en": "Effect builder: wire blocks into an effect of your own, hear it on a riff and send it to the pedal. Now in Russian too, and opened from the window that adds an effect (App settings puts it back into the menu)",
-    "ru": "Конструктор эффектов: соедините блоки в свой эффект, послушайте его на риффе и отправьте в педаль. Теперь и на русском, а открывается из окна добавления эффекта (вернуть в меню можно в настройках приложения)"
+    "ru": "Конструктор эффектов: соедините блоки в свой эффект, послушайте его на риффе и отправьте в процессор. Теперь и на русском, а открывается из окна добавления эффекта (вернуть в меню можно в настройках приложения)"
    },
    {
     "en": "Effect names: real gear or the classic ones, chosen on Firmware → Build",
@@ -205,7 +205,7 @@
    },
    {
     "en": "The sound block on the left is easier to read: real buttons, and the pedal's volume is called Master or Phones as on its screen",
-    "ru": "Блок звука слева стал понятнее: кнопки выглядят как кнопки, а громкость педали называется «Мастер» или «Наушники», как на её экране"
+    "ru": "Блок звука слева стал понятнее: кнопки выглядят как кнопки, а громкость процессора называется «Мастер» или «Наушники», как на его экране"
    }
   ],
   "firmware": [
@@ -215,11 +215,11 @@
    },
    {
     "en": "The firmware takes over 40 % less room in the pedal, so there is space for many new effects. Every effect that was there sounds the same",
-    "ru": "Прошивка занимает в педали больше чем на 40 % меньше места, и хватит на много новых эффектов. Все прежние эффекты звучат так же"
+    "ru": "Прошивка занимает в процессоре больше чем на 40 % меньше места, и хватит на много новых эффектов. Все прежние эффекты звучат так же"
    },
    {
     "en": "The pedal's screen shows values with a decimal point: Rate in Hz, the Ratio of Studio Comp and values of your own effects were blank",
-    "ru": "Экран педали показывает дробные значения: Rate в герцах, Ratio у Studio Comp и ручки своих эффектов были без чисел"
+    "ru": "Экран процессора показывает дробные значения: Rate в герцах, Ratio у Studio Comp и ручки своих эффектов были без чисел"
    },
    {
     "en": "Holding EDIT opens the menu of the chain at once; tempo knobs speed up when you turn them fast; GLOBAL also closes its menu",
@@ -233,7 +233,7 @@
   "app": [
    {
     "en": "A metronome and the pedal's 90 drum rhythms in one line above the effects: Space plays and stops, the knobs stay where they are, and you hear them where you hear the guitar",
-    "ru": "Метроном и 90 ритмов барабанов педали одной строкой над эффектами: пробел включает и выключает, ручки остаются на месте, а слышно их там же, где гитару"
+    "ru": "Метроном и 90 ритмов барабанов процессора одной строкой над эффектами: пробел включает и выключает, ручки остаются на месте, а слышно их там же, где гитару"
    },
    {
     "en": "Tooltips no longer get in the way: they stand beside the control, let clicks through and go when the mouse moves on",
@@ -241,7 +241,7 @@
    },
    {
     "en": "MASTER of the pedal in the sidebar, while the pedal is connected on the Effects page",
-    "ru": "MASTER педали слева на панели, пока педаль подключена на странице «Эффекты»"
+    "ru": "MASTER процессора слева на панели, пока процессор подключён на странице «Эффекты»"
    },
    {
     "en": "Several presets at once: choose them with Ctrl or Shift, then right click to delete, copy, save to files or mark them",
@@ -315,7 +315,7 @@
    },
    {
     "en": "The knobs of the pedal go one step per click, however fast you turn them. Times and frequencies go in round steps",
-    "ru": "Ручки педали меняют значение на один шаг за щелчок, как быстро ни крути. Время и частоты идут круглыми шагами"
+    "ru": "Ручки процессора меняют значение на один шаг за щелчок, как быстро ни крути. Время и частоты идут круглыми шагами"
    },
    {
     "en": "The first note after a preset change is there at full level, and slow volume swells do not buzz",
@@ -337,13 +337,13 @@
   "app": [
    {
     "en": "Windows: hear the pedal on the computer, practise, be marked, play tabs through the pedal and see the frequencies",
-    "ru": "Windows: звук педали на компьютере, упражнения, оценка игры, табы через педаль и график частот"
+    "ru": "Windows: звук процессора на компьютере, упражнения, оценка игры, табы через процессор и график частот"
    }
   ],
   "firmware": [
    {
     "en": "The pedal no longer stops answering the app when the computer plays through it (seen on Windows)",
-    "ru": "Педаль больше не перестаёт отвечать приложению, когда компьютер играет через неё (замечено на Windows)"
+    "ru": "Процессор больше не перестаёт отвечать приложению, когда компьютер играет через него (замечено на Windows)"
    }
   ]
  },
@@ -405,7 +405,7 @@
   "app": [
    {
     "en": "The pedal's sound on the computer comes with less delay (Linux)",
-    "ru": "Звук педали на компьютере идёт с меньшей задержкой (Linux)"
+    "ru": "Звук процессора на компьютере идёт с меньшей задержкой (Linux)"
    }
   ],
   "firmware": [
@@ -444,7 +444,7 @@
    },
    {
     "en": "The pedal's Global menu on the computer",
-    "ru": "Глобальное меню педали на компьютере"
+    "ru": "Глобальное меню процессора на компьютере"
    },
    {
     "en": "The frequencies of your sound, live beside the knobs (Linux)",
@@ -520,13 +520,13 @@
    },
    {
     "en": "The pedal's sound on the computer's headphones with one switch (Linux)",
-    "ru": "Звук педали в наушниках компьютера одним переключателем (Linux)"
+    "ru": "Звук процессора в наушниках компьютера одним переключателем (Linux)"
    }
   ],
   "firmware": [
    {
     "en": "After erasing the user data the pedal starts again by itself",
-    "ru": "После стирания данных педаль сама запускается снова"
+    "ru": "После стирания данных процессор сам запускается снова"
    }
   ]
  },
@@ -552,7 +552,7 @@
   "app": [
    {
     "en": "The Editor follows changes made on the pedal",
-    "ru": "Редактор повторяет изменения, сделанные на педали"
+    "ru": "Редактор повторяет изменения, сделанные на процессоре"
    },
    {
     "en": "Nothing is lost by accident: the app asks before unsaved changes go",
@@ -627,7 +627,7 @@
   "app": [
    {
     "en": "The effect builder: wire blocks into an effect of your own, hear it on a guitar riff and send it to the pedal",
-    "ru": "Конструктор эффектов: соедините блоки в свой эффект, послушайте его на гитарном риффе и отправьте в педаль"
+    "ru": "Конструктор эффектов: соедините блоки в свой эффект, послушайте его на гитарном риффе и отправьте в процессор"
    }
   ],
   "firmware": [

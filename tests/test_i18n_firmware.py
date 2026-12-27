@@ -105,7 +105,7 @@ def test_english_only_texts_are_translated_on_arrival(russian):
     assert tr_foreign("something else {x}", FROM_UPDATER) == "something else {x}"
     lost = explain("Pedal disconnected")
     assert lost != "Pedal disconnected" and explain("[Errno 19] " + i18n.tr("Pedal disconnected")) == lost
-    assert explain("No backup response. Install a current OpenGP100 build and try again.").startswith("Педаль не ответила")
+    assert explain("No backup response. Install a current OpenGP100 build and try again.").startswith("Процессор не ответил")
 
 
 def test_a_cut_can_be_typed_in_both_languages(russian):

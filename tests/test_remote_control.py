@@ -6,7 +6,7 @@ import pytest
 pytest.importorskip("PySide6")
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QMenu, QMessageBox  # noqa: E402
 
 from fake_og import FakeOg, make_record  # noqa: E402
 from gp100mods.app import expression_dialog as X  # noqa: E402
@@ -199,7 +199,10 @@ def test_a_click_still_loads_a_preset(opened, qapp):                            
 
 def test_volume_before_the_effects_and_back(opened, qapp):                                          # noqa: F811
     f, page = opened
-    page._volume_before_toggled(True)
+    menu = QMenu(page)
+    page._pedal_volume_action(menu)
+    assert [a.isChecked() for a in menu.actions()[1:]] == [False, True, False]
+    menu.actions()[3].trigger()                                                                     # like the guitar's knob
     assert wait_for(lambda: page.patch.volume_before, qapp)
     assert ("cc", 69, 0) in f.calls
     assert wait_for(lambda: page.history.undo, qapp)

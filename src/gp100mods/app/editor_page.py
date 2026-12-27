@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QItemSelectionModel, QSize, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
@@ -2710,29 +2710,37 @@ class EditorPage(QWidget):
 
     def _pedal_volume_action(self, menu):
         """For swells and for a pedal that only turns a knob: without this the volume falls when the heel goes down."""
-        act = menu.addAction(tr("Pedal changes the volume of this preset"))
-        act.setCheckable(True)
-        act.setChecked(self.patch.pedal_moves_volume)
+        menu.addAction(tr("What the pedal does with the volume:")).setEnabled(False)
+        menu.setToolTipsVisible(True)
+        now = (self.patch.pedal_moves_volume, self.patch.pedal_moves_volume and self.patch.volume_before)
+        group = QActionGroup(menu)
+        for text, tip, moves, before in (
+                (tr("Nothing: always full"), "", False, False),
+                (tr("Turns it down, the drive stays"),
+                 tr("The heel is silence, the toe is full volume. The finished sound gets quieter"), True, False),
+                (tr("Like the guitar's knob: quieter and cleaner"),
+                 tr("The heel is silence, the toe is full volume. The guitar gets quieter before the effects: less drive, and echoes ring out"),
+                 True, True)):
+            act = menu.addAction(text)
+            act.setToolTip(tip)
+            act.setCheckable(True)
+            act.setChecked(now == (moves, before))
+            group.addAction(act)
+            if not moves and self.protocol < PEDAL_VOLUME_PROTOCOL:
+                act.setEnabled(False)
+            act.triggered.connect(lambda _checked=False, m=moves, b=before: self._set_pedal_volume(m, b))
         if self.protocol < PEDAL_VOLUME_PROTOCOL:
-            act.setEnabled(False)
             menu.addAction(self.TOO_OLD).setEnabled(False)
-        act.triggered.connect(self._pedal_volume_toggled)
-        act = menu.addAction(tr("That volume comes before the effects"))
-        act.setToolTip(tr("Like the volume knob of the guitar: less drive with the heel down, and echoes ring out"))
-        act.setCheckable(True)
-        act.setChecked(self.patch.volume_before)
-        act.triggered.connect(self._volume_before_toggled)
 
-    def _pedal_volume_toggled(self, on):
+    def _set_pedal_volume(self, moves, before):
+        """A range of the preset's own stays: only what differs is sent."""
         if not self._need_chain():
             return
         self._finish_edits()
-        self._setPedalVolume.emit(self.position, model.PEDAL_MOVES_VOLUME if on else model.PEDAL_LEAVES_VOLUME)
-
-    def _volume_before_toggled(self, on):
-        if self._need_chain():
-            self._finish_edits()
-            self._setVolumeBefore.emit(self.position, on)
+        if moves and before != self.patch.volume_before:
+            self._setVolumeBefore.emit(self.position, before)
+        if moves != self.patch.pedal_moves_volume:
+            self._setPedalVolume.emit(self.position, model.PEDAL_MOVES_VOLUME if moves else model.PEDAL_LEAVES_VOLUME)
 
     def _expression_toggled(self, block, param, on):
         if not self._need_chain():
