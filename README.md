@@ -89,7 +89,7 @@ The official app can erase your presets.
 
 * [App guide: editing presets and practising](docs/app-guide.md)
 * [Effect names](docs/effect-names.md) · [new effects](docs/new-effects.md) · [effect builder](docs/effect-builder.md)
-* [NAM captures](docs/nam.md) · [cabinet IRs](docs/user-irs.md) · [playing through a computer](docs/usb-audio.md)
+* [NAM captures](docs/nam.md) · [cabinets](docs/cabinets.md) · [cabinet IRs](docs/user-irs.md) · [playing through a computer](docs/usb-audio.md)
 * [Pedal screens](docs/pedal-ui.md) · [recovery](docs/recovery.md)
 * [Compared to Valeton's firmware](docs/compared-to-valeton.md) · [the effects one by one](docs/effects-review.md) ·
   [what fills the memory](docs/memory.md) · [ideas and plans](TODO.md)

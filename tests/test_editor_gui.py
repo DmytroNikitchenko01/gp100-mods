@@ -420,6 +420,8 @@ def page_with(qapp, blocks, size=None, protocol=None):
     """A page on a fake pedal whose preset holds `blocks`: (family, effect name, {parameter name: value})."""
     fake = FakeOg()
     fake.protocol = protocol or fake.protocol
+    if fake.protocol >= 14:                          # 198 presets
+        fake.stored += [bytes(model.RECORD_BYTES)] * (198 - len(fake.stored))
     record = []
     for family, effect, values in blocks:
         e = next(e for e in fake.cat.effects(family) if e.name == effect)

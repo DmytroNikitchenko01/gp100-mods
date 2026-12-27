@@ -52,9 +52,10 @@ MORE_PRESETS_PROTOCOL = 14                 # the first protocol with 198 presets
 INPUT_PROTOCOL = 15                        # the first protocol that lets the computer play through the effects
 PEDAL_VOLUME_PROTOCOL = 16                 # the first protocol that changes what the expression pedal does to the volume
 EFFECTS_PROTOCOL = 17                      # the first protocol that says which effects the firmware has
+CABINET_PROTOCOL = model.CABINET_PROTOCOL    # the first protocol whose cabinets have more knobs than VOL
 INPUT_S = 10                               # after so many seconds the guitar is back, unless it is asked for again
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 17         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 18         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ user effect slots, up to 32 effects), 11 (+ output settings), 12 (+ tuner),
                               # 13 (+ the settings of the Global menu), 14 (198 presets), 15 (+ the computer as input),

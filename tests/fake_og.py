@@ -358,8 +358,10 @@ class FakeOg:
                 return bytes([4])
             rule = block.view(param)
             v = max(rule.min, min(rule.max, struct.unpack("<f", raw[2:])[0]))
-            changed = block.values[param.slot] != v
+            changed, before = block.values[param.slot] != v, self.cat.chain_cost(blocks)
             block.values[param.slot] = v
+            if self.power is not None and self.cat.chain_cost(blocks) > max(self.power, before):
+                return bytes([5])
             if changed:                                      # a Sync switch restarts what it re-purposes
                 for p in block.synced_by(param):
                     block.values[p.slot] = block.view(p).default
@@ -410,7 +412,7 @@ class FakeOg:
             if len(blocks) >= self.max_blocks:
                 return bytes([7])
             if (self.cpu_limit is not None and len(blocks) >= self.cpu_limit
-                    or self.power is not None and self.cat.chain_cost([b.effect for b in blocks] + [effect]) > self.power):
+                    or self.power is not None and self.cat.chain_cost(blocks + [effect]) > self.power):
                 return bytes([5])
             block_id = next(i for i in range(32) if i not in {b.id for b in blocks})
             blocks.insert(position, model.Block(block_id, family, effect.id, True, self._defaults(effect), effect))

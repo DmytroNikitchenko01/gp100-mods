@@ -13,6 +13,8 @@ The pedal has 20 user cab slots, **User 01** to **User 20**, in every Cabinet ef
 Any sample rate and mono or stereo files work (16, 24 and 32-bit, integer or float). The pedal uses the first 23 ms of the IR and
 sets its level like the built-in cabs.
 
+Your cabinets have the same knobs as the built-in ones and can be the second one of a pair: [cabinets](cabinets.md).
+
 An empty slot is silent. A factory reset erases your IRs. Backups (`.ogpbackup`) keep them.
 
 ## Command line

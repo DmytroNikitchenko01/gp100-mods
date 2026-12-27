@@ -33,6 +33,12 @@ def own_sound(block, captures, cabs) -> dict | None:
     return None
 
 
+def own_second(block, cabs) -> dict | None:
+    """The user's cabinet that is the second one of a cabinet block."""
+    slot = model.second_cabinet(block) - model.FACTORY_CABINETS
+    return {"kind": "cabinet", "slot": slot, "name": (cabs or {}).get(slot, "")} if slot > 0 else None
+
+
 def dump(patch: model.Patch, captures=None, cabs=None) -> str:
     if any(b.effect is None for b in patch.blocks):
         raise PresetFileError(tr("This preset has an effect that this app does not know. Update the app first."))
@@ -41,7 +47,8 @@ def dump(patch: model.Patch, captures=None, cabs=None) -> str:
         e = {"effect": b.effect.name, "family": b.family, "id": b.algorithm_id, "on": b.enabled, "footswitch": b.footswitch,
              "settings": [{"slot": p.slot, "name": p.name, "value": round(b.value(p), 4)} for p in b.effect.params]}
         own = own_sound(b, captures, cabs)
-        effects.append({**e, "uses": own} if own else e)
+        second = own_second(b, cabs)
+        effects.append({**e, **({"uses": own} if own else {}), **({"uses_second": second} if second else {})})
     out = {"format": FORMAT, "version": VERSION, "name": patch.name, "volume": patch.level, "tempo": patch.tempo, "effects": effects}
     link = patch.expression
     at = next((i for i, b in enumerate(patch.blocks) if link and b.id == link.block_id), None)
@@ -85,9 +92,9 @@ def load(text: str, cat: model.Catalog | None = None) -> tuple:
                 view = block.view(p)
                 values[p.slot] = max(float(view.min), min(float(view.max), values[p.slot]))
             patch.blocks.append(block)
-            own = e.get("uses")
-            if own and own["kind"] in ("capture", "cabinet") and own["name"]:
-                uses.append({"kind": own["kind"], "slot": int(own["slot"]), "name": str(own["name"])[:40]})
+            for own in (e.get("uses"), e.get("uses_second")):
+                if own and own["kind"] in ("capture", "cabinet") and own["name"]:
+                    uses.append({"kind": own["kind"], "slot": int(own["slot"]), "name": str(own["name"])[:40]})
         x = d.get("expression")
         if x:
             at = int(x["effect"])

@@ -433,5 +433,13 @@
 "No effects of your own on the pedal yet. “Make your own effect…” opens the Effect builder.": "На педали ещё нет своих эффектов. «Собрать свой эффект…» открывает конструктор.",
  "{n} effects are not in the pedal's firmware: Firmware → Build adds them.": "{n} эффекта нет в прошивке педали: его можно добавить в разделе «Прошивка → Сборка».|{n} эффектов нет в прошивке педали: их можно добавить в разделе «Прошивка → Сборка».|{n} эффектов нет в прошивке педали: их можно добавить в разделе «Прошивка → Сборка».",
  "not in the pedal's firmware": "нет в прошивке педали",
- "The pedal's firmware was made without this effect, so the block lets the sound through. Its settings are kept. Firmware → Build puts the effect back.": "Прошивка педали собрана без этого эффекта, поэтому блок просто пропускает звук. Его настройки сохраняются. Вернуть эффект можно в разделе «Прошивка → Сборка»."
+ "The pedal's firmware was made without this effect, so the block lets the sound through. Its settings are kept. Firmware → Build puts the effect back.": "Прошивка педали собрана без этого эффекта, поэтому блок просто пропускает звук. Его настройки сохраняются. Вернуть эффект можно в разделе «Прошивка → Сборка».",
+ "Takes away the bass below this frequency: less boom, more room for the bass guitar": "Убирает низ ниже этой частоты: меньше гула, больше места бас-гитаре",
+ "Takes away the treble above this frequency: less fizz": "Убирает верх выше этой частоты: меньше песка",
+ "Where the microphone looks: at the edge of the speaker (darker), as recorded (0), at its middle (brighter)": "Куда смотрит микрофон: в край динамика (темнее), как записано (0), в его центр (ярче)",
+ "Moves the microphone away from the speaker: the extra bass of a close microphone goes": "Отодвигает микрофон от динамика: уходит лишний низ, который бывает вблизи",
+ "A second cabinet that plays together with this one. The pedal puts both in phase and makes them equally loud": "Второй кабинет, который играет вместе с этим. Педаль сводит их по фазе и выравнивает по громкости",
+ "How much of each cabinet: -50 is the first alone, 0 both alike, 50 the second alone": "Сколько какого кабинета: −50 — только первый, 0 — поровну, 50 — только второй",
+ "Moves the two cabinets apart in stereo: the first to the left, the second to the right": "Разводит два кабинета в стерео: первый влево, второй вправо",
+ "Puts a studio room around the cabinets, in stereo": "Добавляет вокруг кабинетов студийную комнату, в стерео"
 }

@@ -900,7 +900,7 @@ class EditorPage(QWidget):
                 self._setLimits.emit(active)
         self.cat.cpu_budget, self.cat.cpu_budget_usb = active
         if self.patch is not None:
-            self.power.set_chain(self.patch.blocks, self.cat)
+            self.power.set_chain(self.patch.blocks, self.cat, self.patch.expression)
 
     def _ask_usb_mode(self):
         self._ask_mode = False
@@ -1085,7 +1085,7 @@ class EditorPage(QWidget):
         """The pedal's user cab slots were read: "User 01".. show the stored names."""
         names = {i: s["name"] for i, s in enumerate(slots, 1) if s}
         changed, self.cat.cab_names = names != self.cat.cab_names, names
-        if changed and self.patch and any(b.effect and b.family == 4 and b.effect.name.startswith("User ") for b in self.patch.blocks):
+        if changed and self.patch and any(b.effect and b.family == 4 and (b.effect.name.startswith("User ") or model.second_cabinet(b) or len(b.effect.params) > 1) for b in self.patch.blocks):
             self._rebuild()
             self._show_block()
 
@@ -1232,11 +1232,22 @@ class EditorPage(QWidget):
         if info and "limit_standalone" in info and (info["limit_standalone"], info["limit_usb"]) != (self.cat.cpu_budget, self.cat.cpu_budget_usb):
             self.cat.cpu_budget, self.cat.cpu_budget_usb = info["limit_standalone"], info["limit_usb"]     # what the pedal really uses now
             if self.patch is not None:
-                self.power.set_chain(self.patch.blocks, self.cat)
+                self.power.set_chain(self.patch.blocks, self.cat, self.patch.expression)
         ids = set(info.get("usb_shed_ids", ())) if info and info.get("usb_audio") else set()
         if ids != self.usb_off_ids:
             self.usb_off_ids = ids
             self._mark_usb_off()
+
+    CABINET_TIPS = {
+        "Low Cut": tr("Takes away the bass below this frequency: less boom, more room for the bass guitar"),
+        "Hi Cut": tr("Takes away the treble above this frequency: less fizz"),
+        "Mic": tr("Where the microphone looks: at the edge of the speaker (darker), as recorded (0), at its middle (brighter)"),
+        "Distance": tr("Moves the microphone away from the speaker: the extra bass of a close microphone goes"),
+        "Cab 2": tr("A second cabinet that plays together with this one. The pedal puts both in phase and makes them equally loud"),
+        "Blend": tr("How much of each cabinet: -50 is the first alone, 0 both alike, 50 the second alone"),
+        "Spread": tr("Moves the two cabinets apart in stereo: the first to the left, the second to the right"),
+        "Room": tr("Puts a studio room around the cabinets, in stereo"),
+    }
 
     def captures_changed(self, slots):
         """The pedal's capture slots were read: the NAM block's Capture knob shows their names."""
@@ -1245,7 +1256,11 @@ class EditorPage(QWidget):
             self._show_block()
 
     def _capture_view(self, block, view):
-        """The NAM effect's Capture knob lists the stored capture names (slots 1 to 10) instead of the built-in generic labels."""
+        """The NAM effect's Capture knob lists the stored capture names (slots 1 to 10) instead of the built-in generic labels, and
+        a cabinet's Cab 2 the names of the user's cabinets."""
+        if block.family == model.CABINET_FAMILY and view.index == model.SECOND_CABINET and self.cat.cab_names:
+            first = model.FACTORY_CABINETS
+            return replace(view, choices=tuple(self.cat.cab_names.get(i - first) or text for i, text in enumerate(view.choices)))
         if self.capture_names is None or block.effect is None or block.effect.name != "NAM" or view.index != 0:
             return view
         labels = tuple(n if n else tr("Empty {n}", n=i) for i, n in enumerate(self.capture_names, 1))
@@ -1515,7 +1530,7 @@ class EditorPage(QWidget):
             self.panel.setEnabled(False)
             return
         self.panel.setEnabled(self.connected_ok)
-        self.power.set_chain(self.patch.blocks, self.cat)
+        self.power.set_chain(self.patch.blocks, self.cat, self.patch.expression)
         exp = self.patch.expression
         for i, b in enumerate(self.patch.blocks):
             pic = effect_icons.pixmap(b.family, b.effect.index if b.effect else None, 2)
@@ -1692,9 +1707,11 @@ class EditorPage(QWidget):
         for p in block.effect.params:
             k = make_control(self._capture_view(block, block.view(p)))
             k.accent = family_color(block.family)
+            if block.family == model.CABINET_FAMILY and p.name in self.CABINET_TIPS:
+                k.setToolTip(self.CABINET_TIPS[p.name])
             k.set_value(block.value(p))
             k.valueChanged.connect(lambda v, b=block, p=p: self._knob_changed(b, p, v))
-            if self.can_chain:
+            if self.can_chain and p.linkable:
                 k.exp_state = bool(exp and exp.block_id == block.id and exp.parameter == p.index)
                 k.expressionToggled.connect(lambda on, b=block, p=p: self._expression_toggled(b, p, on))
             self.knobs[p.index] = k
@@ -1730,6 +1747,8 @@ class EditorPage(QWidget):
         self.last_knob = block.id, param.index
         self.step_timer.start()
         block.values[param.slot] = value
+        if block.family == model.CABINET_FAMILY:            # its second cabinet and its room cost power
+            self.power.set_chain(self.patch.blocks, self.cat, self.patch.expression)
         self.pending[(block.id, param.index)] = value       # newest value per knob wins
         self.modified = True
         self._update_state()
@@ -1830,7 +1849,7 @@ class EditorPage(QWidget):
         if block is None:
             return
         preset = self.position
-        others = [b.effect for b in self.patch.blocks if b.id != block.id]
+        others = [b for b in self.patch.blocks if b.id != block.id]
         dialog = AddEffectDialog(self.cat, self, tr("The new effect takes position {n}.", n=self.selected + 1), others, block.effect)
         done = dialog.exec()
         if dialog.build:
@@ -2123,7 +2142,7 @@ class EditorPage(QWidget):
             return
         preset = self.position
         dialog = AddEffectDialog(self.cat, self, tr("It goes in position {n} of {count}.", n=position + 1, count=len(self.patch.blocks) + 1),
-                                 [b.effect for b in self.patch.blocks])
+                                 self.patch.blocks)
         done = dialog.exec()
         if dialog.build:
             self.builderRequested.emit()
@@ -2595,7 +2614,7 @@ class EditorPage(QWidget):
         exp = self.patch.expression
         menu = QMenu(self)
         menu.addAction(tr("Pedal moves this knob:")).setEnabled(False)
-        for p in block.effect.params:
+        for p in (p for p in block.effect.params if p.linkable):
             act = menu.addAction(p.name)
             act.setCheckable(True)
             act.setChecked(bool(exp and exp.block_id == block.id and exp.parameter == p.index))

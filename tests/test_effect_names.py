@@ -196,7 +196,7 @@ def test_browse_changes_the_effect_for_one_of_another_family(qapp, monkeypatch):
     try:
         def choose(self):
             assert self.windowTitle() == "Change effect" and self._group() == "Drive" and self._chosen().name == "Klon Centaur"
-            assert [e.name for e in self.chain] == ["Marshall JCM800"]
+            assert [b.effect.name for b in self.chain] == ["Marshall JCM800"]
             self.search.setText("phase 90")
             self._accept()
             return self.result()
