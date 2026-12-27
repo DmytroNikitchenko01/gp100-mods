@@ -18,13 +18,6 @@ there.
   output changes, is the loudness right with the volume keys, and does a call go on when the guitar is recorded there. Also a voice message in Telegram while playing (*Other programs may record the pedal*).
   Measured 2026-12-25: a second recording opened and closed 3 times in 55 s, 0 gaps in both.
 
-* **T61** 🎧 Play the 31 new effects of 0.20.0 on a guitar (`docs/new-effects.md`). They were tuned by measurement only. What to listen for first: Mu-Tron III is about 7 dB
-  softer on dull notes; Slow Swell, Swell and Freeze find about 82 % of made-up notes; Freeze wants 0.3 s of the chord before the switch; Key Harmony starts 10 to 30 ms
-  late; Foxx Tone Machine has the most false tones of the drives (-44 dB); Rangemaster has little second harmonic at normal level.
-
-* **T68** 🎧 The new knobs of the cabinets (0.20.0, `docs/cabinets.md`) on a guitar: is Mic natural at both ends, does Room sound like a room and not like a box, which pairs under Cab 2
-  are good enough to become a list of suggestions. Recordings before and after: `$GP100_DEPS/listen/0.21`.
-
 ## Sound
 
 ### T11 Multi-Tap Echo: is its first echo right? ❓ S
@@ -151,17 +144,21 @@ there.
 * **How:** `sources/ui/screens/effect_picker.c`: a group "Favorites" first, marked with a held button and stored in the settings; jump by first letter
   with Q2. The app's favorites could be sent over.
 
-### T42 The pedal's screen at 15 MHz: look at it 🎧 S
-* **Why:** since 0.20.0 the panel bus runs at 15 MHz instead of 10; a whole picture needs 22 ms instead of 33 (computed). The panel cannot be read back, so only
-  eyes can tell whether every pixel arrives.
-* **How:** change presets, open the effect list, let the strobe tuner run: no wrong dots, no shifted lines, also after half an hour. If there are any:
-  `GP100_PANEL_SPI_BAUD_HZ` in `sources/board/peripherals.h` back to 10000000.
-
 ### T22 Build without drum machine or looper S
 * **Why:** asked for once. Little to win: switched off they cost almost nothing and hold 6 KB of fast memory.
 * **How:** a CMake option around `rhythm/` and `looper/`; the app can only install finished builds, so each option is a second firmware to ship.
 
 ## The app
+
+### T69 The cabinet's Low Cut and Hi Cut as lines in the frequencies ❓ S
+* **Why:** a cut set to 6 kHz does not end the curve there, so it looks as if knob and picture did not agree. They do: a cut is 3 dB down at its frequency
+  and 12 dB more an octave on, and the picture is 60 dB high. A line at the frequency, or the slope itself, would show it.
+* **How:** `Curves.paintEvent` in `src/gp100mods/app/spectrum_card.py`: the page tells it the cuts of every cabinet that is on (`EditorPage`, where the panel is
+  built and where a knob moves). The hertz are in the knob's `texts`; the formulas are in `sources/audio/effects/cab/cabinet_shape.c`.
+  A steeper cut (24 dB) would be another way, but it changes every preset that uses one.
+* **Measured 2026-12-27:** noise through the firmware's own filter, seen by the app's own spectrum, for 7 cuts from 73 Hz to 8 kHz: within 0.1 dB of the
+  theory at the cut and within 0.4 dB an octave on; 2 dB beside it only close to 16 kHz.
+* **Proof:** a test that the line stands at the hertz the knob shows and goes when the cabinet is off.
 
 ### T31 Remember the folder of .nam and .wav files, take several at once S
 * **How:** `SlotDialog._add` in `app/slot_dialog.py`: start folder from `app_settings()`, `getOpenFileNames`, fill the next empty slots.
