@@ -9,7 +9,7 @@
 #define FXB_SUB 16u   /* frames per control update of FILTER and PAN */
 #define FXB_FRAMES_PER_MS 44.1
 
-enum { TAG_META = 1, TAG_CONTROLS = 2, TAG_BLOCKS = 3, TAG_MAPS = 4, TAG_CURVES = 5 };
+enum { TAG_META = 1, TAG_CONTROLS = 2, TAG_BLOCKS = 3, TAG_MAPS = 4, TAG_CURVES = 5, TAG_SWITCHES = 6 };
 #define UNIT_COUNT 6u
 #define GROUP_COUNT 9u
 
@@ -26,6 +26,20 @@ static const gp100_fxb_block_info_t *info_for(unsigned type)
     return type > GP100_FXB_NONE && type < GP100_FXB_TYPE_COUNT ? &GP100_FXB_BLOCK_INFO[type] : NULL;
 }
 
+/* The parameter of a block that takes a note value (resolve_sync), or 0xff. */
+__attribute__((cold)) static unsigned sync_param(unsigned type)
+{
+    switch (type) {
+    case GP100_FXB_LFO: return 3u;
+    case GP100_FXB_SH:
+    case GP100_FXB_STUTTER:
+    case GP100_FXB_STEP: return 1u;
+    case GP100_FXB_CURVE: return 2u;
+    case GP100_FXB_DELAY: return 5u;
+    default: return 0xffu;
+    }
+}
+
 __attribute__((cold)) bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *recipe)
 {
     uint8_t kind[GP100_FXB_MAX_BUFFERS] = {GP100_FXB_KIND_AUDIO};
@@ -39,6 +53,11 @@ __attribute__((cold)) bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *reci
         if (!isfinite(control->min) || !isfinite(control->max) || !isfinite(control->def) ||
             !isfinite(control->max - control->min) || !(control->max > control->min) || control->def < control->min || control->def > control->max ||
             control->unit >= UNIT_COUNT) {
+            return false;
+        }
+        if (control->options != 0u &&   /* a switch: its value is the option's number */
+            (control->options < GP100_FXB_MIN_OPTIONS || control->options > GP100_FXB_MAX_OPTIONS || control->unit != 0u ||
+             control->min != 0.0f || control->max != (float)(control->options - 1u) || control->def != floorf(control->def))) {
             return false;
         }
     }
@@ -75,16 +94,24 @@ __attribute__((cold)) bool gp100_fxb_recipe_valid(const gp100_fxb_recipe_t *reci
             kind[out] = info->out_kind[o];
         }
     }
-    for (size_t k = 0u; k < recipe->map_count; ++k) {
+    for (size_t k = 0u, next = 0u; k < recipe->map_count; ++k) {
         const gp100_fxb_map_t *knob = &recipe->map[k];
         if (knob->control >= recipe->control_count || knob->block >= recipe->block_count ||
             knob->param >= GP100_FXB_BLOCK_PARAMS ||
             knob->param >= info_for(recipe->block[knob->block].type)->param_count ||
-            (info_for(recipe->block[knob->block].type)->fixed_mask >> knob->param & 1u) ||
+            /* a fixed parameter is out of reach, but for a switch setting a note value: the ring holds every option */
+            ((info_for(recipe->block[knob->block].type)->fixed_mask >> knob->param & 1u) &&
+             !(knob->curve == GP100_FXB_STEPS && knob->param == sync_param(recipe->block[knob->block].type))) ||
             !isfinite(knob->min) || !isfinite(knob->max) || !isfinite(knob->max - knob->min)) {
             return false;
         }
-        if (knob->curve == GP100_FXB_EXPONENTIAL) {
+        if ((knob->curve == GP100_FXB_STEPS) != (recipe->control[knob->control].options != 0u)) return false;
+        if (knob->curve == GP100_FXB_STEPS) {
+            const size_t end = next + recipe->control[knob->control].options;   /* at most MAX_MAPS * MAX_OPTIONS */
+            for (; next < end; ++next) {
+                if (!isfinite(recipe->value[next])) return false;
+            }
+        } else if (knob->curve == GP100_FXB_EXPONENTIAL) {
             if (!(knob->min > 0.0f && knob->max > 0.0f)) return false;
         } else if (knob->curve != GP100_FXB_LINEAR && knob->curve != GP100_FXB_DIRECT) {
             return false;
@@ -155,6 +182,25 @@ static unsigned sync_index(float value)
     return (unsigned)n;
 }
 
+/* The values of map `k` if it is a STEPS map (`*count` of them), else NULL. */
+__attribute__((cold)) static const float *steps_of(const gp100_fxb_recipe_t *recipe, size_t k, size_t *count)
+{
+    size_t next = 0u;
+
+    for (size_t i = 0u; i <= k; ++i) {
+        const gp100_fxb_map_t *map = &recipe->map[i];
+        const size_t n = map->curve == GP100_FXB_STEPS && map->control < recipe->control_count
+            ? recipe->control[map->control].options : 0u;
+        if (n > GP100_FXB_MAX_VALUES - next) break;
+        if (i == k) {
+            *count = n;
+            return n != 0u ? &recipe->value[next] : NULL;
+        }
+        next += n;
+    }
+    return NULL;
+}
+
 /* The largest value parameter `p` of block `b` can take: its own value or any knob map on it, within the block's range. */
 __attribute__((cold)) static float param_reach(const gp100_fxb_recipe_t *recipe, size_t b, size_t p)
 {
@@ -164,9 +210,46 @@ __attribute__((cold)) static float param_reach(const gp100_fxb_recipe_t *recipe,
     for (size_t k = 0u; k < recipe->map_count; ++k) {
         const gp100_fxb_map_t *map = &recipe->map[k];
         if (map->block != b || map->param != p || map->control >= recipe->control_count) continue;
-        reach = fmaxf(reach, map->curve == GP100_FXB_DIRECT ? recipe->control[map->control].max : fmaxf(map->min, map->max));
+        if (map->curve == GP100_FXB_STEPS) {
+            size_t count = 0u;
+            const float *values = steps_of(recipe, k, &count);
+            for (size_t i = 0u; values != NULL && i < count; ++i) reach = fmaxf(reach, values[i]);
+        } else {
+            reach = fmaxf(reach, map->curve == GP100_FXB_DIRECT ? recipe->control[map->control].max : fmaxf(map->min, map->max));
+        }
     }
     return clampf(reach, info->param[p].min, info->param[p].max);
+}
+
+/* The longest note (in beats, 0 = none) that the sync parameter `p` of block `b` can ask for. A switch can put a note value
+ * on it that the block's own value does not show; a knob cannot do so here: its ring is sized as before. */
+__attribute__((cold)) static float note_reach(const gp100_fxb_recipe_t *recipe, size_t b, size_t p, bool *free_time)
+{
+    float beats = 0.0f;
+    bool switched = false;
+
+    *free_time = false;
+    for (size_t k = 0u; k < recipe->map_count; ++k) {
+        size_t count = 0u;
+        const float *values;
+        if (recipe->map[k].block != b || recipe->map[k].param != p) continue;
+        values = steps_of(recipe, k, &count);
+        if (values == NULL) continue;
+        switched = true;   /* the last map wins, as in apply_controls */
+        beats = 0.0f;
+        *free_time = false;
+        for (size_t i = 0u; i < count; ++i) {
+            const unsigned sync = sync_index(values[i]);
+            if (sync == 0u) *free_time = true;
+            beats = fmaxf(beats, NOTE_BEATS[sync]);
+        }
+    }
+    if (!switched) {
+        const unsigned sync = sync_index(recipe->block[b].param[p]);
+        *free_time = sync == 0u;
+        beats = NOTE_BEATS[sync];
+    }
+    return beats;
 }
 
 __attribute__((cold)) static uint32_t frames_for_ms(double ms)
@@ -193,14 +276,18 @@ __attribute__((cold)) size_t gp100_fxb_ring_frames(const gp100_fxb_recipe_t *rec
     if (info == NULL) return 0u;
     switch (info->ring) {
     case GP100_FXB_RING_DELAY: {
-        const unsigned sync = sync_index(block->param[5]);
+        bool free_time;
+        const float beats = note_reach(recipe, b, 5, &free_time);
         const uint32_t mod = frames_for_ms((double)param_reach(recipe, b, 2));
-        if (sync != 0u) {
-            need = (uint32_t)ceil((double)NOTE_BEATS[sync] * 44100.0) + mod + 2u;   /* a note value at 60 BPM */
-            return need > GP100_FXB_RING_MAX_FRAMES ? GP100_FXB_RING_MAX_FRAMES : ring_round_up(need);
+        uint32_t synced = 0u;
+        if (beats != 0.0f) {
+            need = (uint32_t)ceil((double)beats * 44100.0) + mod + 2u;   /* a note value at 60 BPM */
+            synced = need > GP100_FXB_RING_MAX_FRAMES ? GP100_FXB_RING_MAX_FRAMES : ring_round_up(need);
         }
+        if (!free_time) return synced;
         need = frames_for_ms((double)param_reach(recipe, b, 0)) + mod + 2u;
-        break;
+        need = ring_round_up(need);
+        return need > synced ? need : synced;
     }
     case GP100_FXB_RING_DIFFUSE:
         need = frames_for_ms((double)param_reach(recipe, b, 0)) + frames_for_ms((double)param_reach(recipe, b, 2)) + 2u;
@@ -218,9 +305,14 @@ __attribute__((cold)) size_t gp100_fxb_ring_frames(const gp100_fxb_recipe_t *rec
     case GP100_FXB_RING_PITCH:
         return GP100_FXB_PITCH_FRAMES;
     case GP100_FXB_RING_STUTTER: {
-        const unsigned sync = sync_index(block->param[1]);
-        need = (sync != 0u ? (uint32_t)ceil((double)NOTE_BEATS[sync] * 44100.0) : frames_for_ms((double)param_reach(recipe, b, 0)))
-               + GP100_FXB_STUTTER_FADE + 2u;
+        bool free_time;
+        const float beats = note_reach(recipe, b, 1, &free_time);
+        need = beats != 0.0f ? (uint32_t)ceil((double)beats * 44100.0) : 0u;
+        if (free_time) {
+            const uint32_t length = frames_for_ms((double)param_reach(recipe, b, 0));
+            if (length > need) need = length;
+        }
+        need += GP100_FXB_STUTTER_FADE + 2u;
         return need > GP100_FXB_RING_MAX_FRAMES ? GP100_FXB_RING_MAX_FRAMES : ring_round_up(need);
     }
     case GP100_FXB_RING_TANK:
@@ -395,10 +487,71 @@ __attribute__((cold)) static bool parse_curves(reader_t r, gp100_fxb_recipe_t *o
     return !r.bad;
 }
 
+/* The names are only checked here (the pedal reads them from flash when it shows one); the values are kept. */
+__attribute__((cold)) static bool parse_switches(reader_t r, gp100_fxb_recipe_t *out)
+{
+    const unsigned count = rd_u8(&r);
+    size_t next = 0u;
+
+    if (count == 0u || count > out->control_count) return false;
+    for (unsigned i = 0u; i < count; ++i) {
+        const unsigned control = rd_u8(&r);
+        const unsigned n = rd_u8(&r);
+        char name[GP100_FXB_MAX_OPTIONS][GP100_FXB_OPTION_NAME_MAX + 1u];
+        if (r.bad || control >= out->control_count || out->control[control].options != 0u ||
+            n < GP100_FXB_MIN_OPTIONS || n > GP100_FXB_MAX_OPTIONS) {
+            return false;
+        }
+        out->control[control].options = (uint8_t)n;
+        for (unsigned o = 0u; o < n; ++o) {
+            if (!rd_text(&r, name[o], GP100_FXB_OPTION_NAME_MAX)) return false;
+            for (unsigned other = 0u; other < o; ++other) {
+                if (strcmp(name[other], name[o]) == 0) return false;
+            }
+        }
+    }
+    for (size_t k = 0u; k < out->map_count; ++k) {
+        const gp100_fxb_map_t *map = &out->map[k];
+        unsigned n;
+        if (map->curve != GP100_FXB_STEPS) continue;
+        if (map->control >= out->control_count) return false;
+        n = out->control[map->control].options;
+        if (n == 0u) return false;
+        for (unsigned o = 0u; o < n; ++o) out->value[next++] = rd_f32(&r);   /* at most MAX_MAPS * MAX_OPTIONS */
+    }
+    return !r.bad && r.left == 0u;
+}
+
+__attribute__((cold)) bool gp100_fxb_option_name(const uint8_t *blob, size_t length, unsigned control, unsigned option,
+                                                char name[GP100_FXB_OPTION_NAME_MAX + 1u])
+{
+    if (blob == NULL || name == NULL || length < 16u) return false;
+    for (size_t pos = 16u; length - pos >= 4u;) {
+        const unsigned tag = blob[pos];
+        const size_t n = (size_t)(blob[pos + 2u] | blob[pos + 3u] << 8);
+        pos += 4u;
+        if (n > length - pos) return false;
+        if (tag == TAG_SWITCHES) {
+            reader_t r = {blob + pos, n, false};
+            for (unsigned i = rd_u8(&r); i != 0u && !r.bad; --i) {
+                const unsigned at = rd_u8(&r);
+                const unsigned count = rd_u8(&r);
+                for (unsigned o = 0u; o < count; ++o) {
+                    if (!rd_text(&r, name, GP100_FXB_OPTION_NAME_MAX)) return false;
+                    if (at == control && o == option) return true;
+                }
+            }
+            return false;
+        }
+        pos += n;
+    }
+    return false;
+}
+
 __attribute__((cold)) gp100_fxb_status_t gp100_fxb_parse(const uint8_t *blob, size_t length, gp100_fxb_recipe_t *recipe)
 {
-    const uint8_t *section[6] = {NULL};
-    size_t section_length[6] = {0};
+    const uint8_t *section[TAG_SWITCHES + 1] = {NULL};
+    size_t section_length[TAG_SWITCHES + 1] = {0};
     gp100_fxb_status_t status;
     size_t pos;
     uint32_t total;
@@ -421,7 +574,7 @@ __attribute__((cold)) gp100_fxb_status_t gp100_fxb_parse(const uint8_t *blob, si
         n = (size_t)(blob[pos + 2u] | blob[pos + 3u] << 8);
         pos += 4u;
         if (n > length - pos) return GP100_FXB_ERR_SECTION;
-        if (tag >= TAG_META && tag <= TAG_CURVES) {
+        if (tag >= TAG_META && tag <= TAG_SWITCHES) {
             if (section[tag] != NULL) return GP100_FXB_ERR_SECTION;
             section[tag] = blob + pos;
             section_length[tag] = n;
@@ -453,6 +606,11 @@ __attribute__((cold)) gp100_fxb_status_t gp100_fxb_parse(const uint8_t *blob, si
         memset(recipe, 0, sizeof(*recipe));
         return GP100_FXB_ERR_SECTION;
     }
+    if (section[TAG_SWITCHES] != NULL &&
+        !parse_switches((reader_t){section[TAG_SWITCHES], section_length[TAG_SWITCHES], false}, recipe)) {
+        memset(recipe, 0, sizeof(*recipe));
+        return GP100_FXB_ERR_SECTION;
+    }
     if (!gp100_fxb_recipe_valid(recipe)) {
         memset(recipe, 0, sizeof(*recipe));
         return GP100_FXB_ERR_INVALID;
@@ -470,12 +628,17 @@ static void apply_controls(gp100_fx_builder_t *builder, const float *controls)
     for (size_t b = 0u; b < recipe->block_count; ++b) {
         memcpy(builder->param[b], recipe->block[b].param, sizeof(builder->param[b]));
     }
-    for (size_t k = 0u; k < recipe->map_count; ++k) {
+    for (size_t k = 0u, next = 0u; k < recipe->map_count; ++k) {
         const gp100_fxb_map_t *knob = &recipe->map[k];
         const gp100_fxb_control_t *control = &recipe->control[knob->control];
         const float value = controls != NULL ? controls[knob->control] : control->def;
         const float raw = clampf(isfinite(value) ? value : control->def, control->min, control->max);
         const float t = (clampf(raw, control->min, control->max) - control->min) / (control->max - control->min);
+        if (knob->curve == GP100_FXB_STEPS) {   /* raw is 0..options - 1: the nearest option */
+            builder->param[knob->block][knob->param] = recipe->value[next + (unsigned)(raw + 0.5f)];
+            next += control->options;
+            continue;
+        }
         builder->param[knob->block][knob->param] = knob->curve == GP100_FXB_DIRECT ? raw
             : knob->curve == GP100_FXB_EXPONENTIAL
             ? knob->min * powf(knob->max / knob->min, t)
@@ -1599,7 +1762,7 @@ __attribute__((cold)) bool gp100_fx_builder_reset(gp100_fx_builder_t *builder, c
         builder->configured = false;
         return false;
     }
-    {   /* everything but the recipe is cleared, so a recipe parsed into the builder itself needs no copy (it is 2 KB) */
+    {   /* everything but the recipe is cleared, so a recipe parsed into the builder itself needs no copy (it is 3 KB) */
         uint8_t *bytes = (uint8_t *)(void *)builder;
         const size_t from = offsetof(gp100_fx_builder_t, recipe), to = from + sizeof(builder->recipe);
         const float bpm = builder->bpm;

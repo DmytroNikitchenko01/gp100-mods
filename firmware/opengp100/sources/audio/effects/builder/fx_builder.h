@@ -21,11 +21,15 @@ extern "C" {
  * audio (interleaved stereo) or control (mono, one value per frame); the first block that writes it decides which.
  * Controls are the effect's pedal knobs (own unit and range). Maps connect a control to a block parameter with a
  * curve; one control can drive several parameters.
+ * A switch (engine 2) is a control with named options: its value is the option's number, and each of its maps (curve
+ * STEPS) holds one parameter value per option. Section 6 of the blob:
+ *   u8 switches; per switch: u8 control, u8 n, n x (u8 length, text)
+ *   then, for every STEPS map in map order: n x f32 (n = its switch's options)
  *
  * The blob format ("Format v1") is in notes/PLAN_fx_builder.md; the block table (ports, parameter ranges and
  * defaults, cost) is generated from src/gp100mods/fxbuilder/blocks.json (fx_block_table.c).
  */
-#define GP100_FXB_ENGINE_VERSION 1u
+#define GP100_FXB_ENGINE_VERSION 2u   /* 2: switches (controls with named options) */
 #define GP100_FXB_CHUNK_FRAMES 64u
 #define GP100_FXB_MAX_BLOCKS 24u
 #define GP100_FXB_MAX_BUFFERS 16u
@@ -40,6 +44,10 @@ extern "C" {
 #define GP100_FXB_NAME_MAX 12u
 #define GP100_FXB_SHORT_MAX 6u
 #define GP100_FXB_CONTROL_NAME_MAX 7u
+#define GP100_FXB_MIN_OPTIONS 2u      /* of a switch */
+#define GP100_FXB_MAX_OPTIONS 8u
+#define GP100_FXB_OPTION_NAME_MAX 7u  /* what the pedal's knob box shows */
+#define GP100_FXB_MAX_VALUES (GP100_FXB_MAX_MAPS * GP100_FXB_MAX_OPTIONS)
 /* Memory a recipe may use for its delay rings (DELAY, DIFFUSE, MULTITAP): every ring is sized from its own longest time, rounded
  * up to a power of two of stereo frames (8 bytes each). The DSP pool is GP100_PATCH_DSP_POOL (12 MB). */
 #define GP100_FXB_MEMORY_BUDGET (512u * 1024u)
@@ -80,7 +88,9 @@ typedef enum gp100_fxb_block_type {
 typedef enum gp100_fxb_curve {
     GP100_FXB_LINEAR = 0,
     GP100_FXB_EXPONENTIAL = 1,  /* min and max must both be > 0; for Hz and similar */
-    GP100_FXB_DIRECT = 2        /* the control is already in the block's unit (e.g. a Rate in Hz); min and max unused */
+    GP100_FXB_DIRECT = 2,       /* the control is already in the block's unit (e.g. a Rate in Hz); min and max unused */
+    GP100_FXB_STEPS = 3         /* of a switch only: one value per option (recipe.value); min and max unused. Unlike a knob it
+                                 * may also set a block's note value (sync); other fixed parameters stay out of reach */
 } gp100_fxb_curve_t;
 
 enum { GP100_FXB_RING_NONE = 0, GP100_FXB_RING_DELAY = 1, GP100_FXB_RING_DIFFUSE = 2, GP100_FXB_RING_MULTITAP = 3, GP100_FXB_RING_TANK = 4,
@@ -134,6 +144,7 @@ typedef struct gp100_fxb_points {
 typedef struct gp100_fxb_control {
     char name[GP100_FXB_CONTROL_NAME_MAX + 1u];
     uint8_t unit;   /* 0 none, 1 Hz, 2 ms, 3 %, 4 dB, 5 x */
+    uint8_t options;   /* 0 = knob, else a switch: unit 0, min 0, max options - 1, def whole */
     float min, max, def;
 } gp100_fxb_control_t;
 
@@ -149,6 +160,7 @@ typedef struct gp100_fxb_recipe {
     gp100_fxb_map_t map[GP100_FXB_MAX_MAPS];
     uint8_t curve_count;
     gp100_fxb_points_t curve[GP100_FXB_MAX_CURVES];
+    float value[GP100_FXB_MAX_VALUES];   /* the STEPS maps' values: one run of `options` values per map, in map order */
 } gp100_fxb_recipe_t;
 
 typedef enum gp100_fxb_status {
@@ -180,6 +192,11 @@ unsigned gp100_fxb_recipe_cost(const gp100_fxb_recipe_t *recipe);
 size_t gp100_fxb_ring_frames(const gp100_fxb_recipe_t *recipe, size_t block);
 /* Bytes of external memory the recipe needs (all rings, 8 bytes per frame). */
 size_t gp100_fxb_recipe_memory(const gp100_fxb_recipe_t *recipe);
+
+/* The name of option `option` of the switch on control `control`, read from the blob. False if the blob has no such name
+ * (any bytes are safe: nothing is read outside `length`). */
+bool gp100_fxb_option_name(const uint8_t *blob, size_t length, unsigned control, unsigned option,
+                           char name[GP100_FXB_OPTION_NAME_MAX + 1u]);
 
 /* Value 0..1 of a drawn curve at x 0..1 (at a jump: the value after it). */
 float gp100_fxb_points_at(const gp100_fxb_points_t *points, float x);

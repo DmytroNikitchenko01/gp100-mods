@@ -43,7 +43,7 @@ class FakeOg:
         self.drums = {"on": False, "style": 11, "tempo": 120, "volume": 50, "from_preset": 1}
         self.captures = [None] * 10          # slot -> capture file bytes
         self._stage = None                   # (slot, length, bytearray)
-        self.fx_engine = 1                   # the recipe engine the fake firmware runs
+        self.fx_engine = 2                   # the recipe engine the fake firmware runs
         self.fx_slots = [None] * 16          # slot -> recipe blob (protocol 10)
         self._fx_stage = None
         self.fx_usage = {}                   # slot -> positions of presets that use it
@@ -144,6 +144,8 @@ class FakeOg:
                 return bytes([1])
             try:
                 fx.parse_blob(bytes(self._fx_stage[2]))
+                if self._fx_stage[2][6] > self.fx_engine:
+                    raise fx.RecipeError("needs newer firmware")
             except fx.RecipeError:
                 return bytes([4])
             self.fx_slots[raw[0]] = bytes(self._fx_stage[2])

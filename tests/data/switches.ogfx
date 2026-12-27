@@ -1,0 +1,21 @@
+{
+  "format": 2,
+  "name": "Switches",
+  "short": "Switch",
+  "group": "modulation",
+  "controls": [
+    {"name": "Voice", "options": ["Clean", "Crunch", "Lead"], "default": 1},
+    {"name": "Echo", "options": ["1/4", "1/8."], "default": 0},
+    {"name": "Repeats", "min": 0, "max": 99, "default": 40}
+  ],
+  "blocks": [
+    {"type": "shaper", "in": [0], "out": [0]},
+    {"type": "delay", "in": [0], "out": [0], "params": {"time": 100}}
+  ],
+  "maps": [
+    {"control": "Voice", "block": 0, "param": "drive", "curve": "steps", "values": [2, 18, 34]},
+    {"control": "Voice", "block": 0, "param": "level", "curve": "steps", "values": [1.0, 0.8, 0.6]},
+    {"control": "Echo", "block": 1, "param": "sync", "curve": "steps", "values": [4, 8]},
+    {"control": "Repeats", "block": 1, "param": "feedback", "curve": "linear", "min": 0, "max": 0.8}
+  ]
+}

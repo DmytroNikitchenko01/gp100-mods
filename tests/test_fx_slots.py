@@ -54,7 +54,7 @@ def test_bad_recipe_and_bad_arguments(pedal, monkeypatch):
 def test_refused_recipes_are_listed_as_such(pedal):
     fake, c = pedal
     blob = bytearray(fx.compile_recipe(fx.load_ogfx(HARM)))
-    blob[6] = 2                              # needs engine 2
+    blob[6] = 3                              # needs engine 3, the pedal has 2
     fake.fx_slots[7] = bytes(blob)
     assert c.fx_slot_info(7)["state"] == 2
 
@@ -96,7 +96,7 @@ def test_backup_skips_empty_corrupt_and_newer_slots(pedal):
     from gp100mods.fxbuilder import slots
     fake, c = pedal
     _fill(fake)
-    bad = bytearray(fake.fx_slots[2]); bad[6] = 2                # needs engine 2: refused
+    bad = bytearray(fake.fx_slots[2]); bad[6] = 3                # needs engine 3: refused
     fake.fx_slots[4] = bytes(bad)
     fake.fx_slots[5] = b"OGFX" + bytes(40)                        # garbage
     assert list(slots.backup(c)["fx_slots"]) == ["2", "9"]
@@ -149,6 +149,7 @@ def test_pedal_reports_its_engine_and_the_app_refuses_a_recipe_it_cannot_run(ped
     import zlib
     from gp100mods.editor.protocol import PedalError
     fake, c = pedal
+    fake.fx_engine = 1                                        # firmware from before switches
     assert c.fx_slot_info(0)["engine"] == 1
     blob = bytearray(fx.compile_recipe(fx.load_ogfx(fx.recipes_dir() / "harm_trem.ogfx")))
     blob[6:8] = struct.pack("<H", 2)                      # needs engine 2

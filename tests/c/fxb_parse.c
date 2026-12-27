@@ -33,6 +33,25 @@ int main(int argc, char **argv)
         for (unsigned p = 0; p < GP100_FXB_BLOCK_PARAMS; ++p) printf(" %.9g", r.block[b].param[p]);
         printf("]");
     }
+    for (unsigned c = 0; c < r.control_count; ++c) {
+        if (r.control[c].options == 0) continue;
+        printf(" switch%u:%g", c, r.control[c].def);
+        for (unsigned o = 0; o < r.control[c].options; ++o) {
+            char name[GP100_FXB_OPTION_NAME_MAX + 1];
+            printf(",%s", gp100_fxb_option_name(blob, n, c, o, name) ? name : "?");
+        }
+    }
+    for (unsigned k = 0, next = 0; k < r.map_count; ++k) {
+        if (r.map[k].curve != GP100_FXB_STEPS) continue;
+        printf(" values%u:", k);
+        for (unsigned o = 0; o < r.control[r.map[k].control].options; ++o, ++next) {   /* as the engine clamps them */
+            const unsigned type = r.block[r.map[k].block].type, param = r.map[k].param;
+            float v = r.value[next];
+            v = v < GP100_FXB_BLOCK_INFO[type].param[param].min ? GP100_FXB_BLOCK_INFO[type].param[param].min
+                : v > GP100_FXB_BLOCK_INFO[type].param[param].max ? GP100_FXB_BLOCK_INFO[type].param[param].max : v;
+            printf(" %.9g", v);
+        }
+    }
     for (unsigned k = 0; k < r.curve_count; ++k) {
         printf(" curve%u", r.curve[k].block);
         for (unsigned p = 0; p < r.curve[k].count; ++p) printf(" %u,%u,%d", r.curve[k].point[p].x, r.curve[k].point[p].y, r.curve[k].point[p].bend);

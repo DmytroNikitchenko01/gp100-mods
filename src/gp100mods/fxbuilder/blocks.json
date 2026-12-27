@@ -1,6 +1,6 @@
 {
   "_comment": "Block set of the effect builder, format v1 (extended in place before the first release: new blocks, params, limits). Single source of truth: the Python compiler/validator and the generated firmware table (fx_block_table.c) both read this file. A shipped block's sound never changes.",
-  "engine_version": 1,
+  "engine_version": 2,
   "kinds": {"audio": 1, "control": 2},
   "blocks": [
     {"type": 1, "name": "split", "version": 1, "cost": 28,

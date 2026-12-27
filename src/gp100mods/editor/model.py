@@ -84,6 +84,8 @@ class Effect:
 def knob_step(recipe: dict, index: int) -> float:
     """One click of a user effect's knob, as on the pedal (fx_slots.c, knob_steps)."""
     c = recipe["controls"][index]
+    if c.get("options"):
+        return 1.0
     for m in recipe.get("maps", ()):
         if m["control"] == index and m["curve"] == "direct":
             block = block_by_name(recipe["blocks"][m["block"]]["type"])
@@ -151,7 +153,8 @@ class Catalog:
             elif "controls" not in rec:
                 params, name = (Param(0, 0, "-", 0, 99, 0),), rec.get("name") or "(bad FX)"
             else:
-                params = tuple(Param(k, k, c["name"], c["min"], c["max"], c["default"], fixed_step=knob_step(rec, k))
+                params = tuple(Param(k, k, c["name"], 0.0, float(len(c["options"]) - 1), c["default"], choices=tuple(c["options"]), fixed_step=1.0)
+                               if c.get("options") else Param(k, k, c["name"], c["min"], c["max"], c["default"], fixed_step=knob_step(rec, k))
                                for k, c in enumerate(rec["controls"]))
                 name = rec["name"]
             cost = old.cost
