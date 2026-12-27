@@ -212,7 +212,6 @@
 "Turns the motion off: no wobbling cables, flowing dots, bursts or shaking.": "Отключает движение: кабели, бегущие точки, вспышки и тряску.",
 "Save sound…": "Сохранить звук…",
 "Render the riff through the effect into a WAV file.": "Записать рифф с эффектом в файл WAV.",
-"Sound": "Звук",
 "{pct}% of the DSP": "{pct}% процессора",
 "{pct}% echo memory": "{pct}% памяти",
 "Delays and diffusers keep their sound in memory: longer times need more. The pedal has a fixed amount for one effect.": "Дилеи и диффузоры держат звук в памяти: чем дольше время, тем её больше нужно. На один эффект педаль даёт ограниченный объём.",
