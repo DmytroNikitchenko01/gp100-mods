@@ -306,7 +306,7 @@ typedef struct gp100_effect_processor_storage {
     gp100_room_reverb_t reverb;
     gp100_noise_gate_t noise_reduction;
     gp100_equalizer_t equalizer;
-    gp100_cabinet_t cabinet;
+    gp100_cabinet_memory_t cabinet;
 } gp100_effect_processor_storage_t;
 
 typedef struct gp100_effect_processor {
@@ -319,6 +319,7 @@ typedef struct gp100_effect_processor {
     gp100_noise_gate_t *noise_reduction;
     gp100_equalizer_t *equalizer;
     gp100_cabinet_t *cabinet;
+    gp100_cabinet_extras_t *cabinet_extras;
     uint16_t bound_families;
     uint8_t cabinet_record[GP100_CABINET_RECORD_SIZE];
     uint8_t user_amp_blob[GP100_SYSEX_USER_AMP_BLOB_BYTES];
@@ -337,6 +338,7 @@ typedef struct gp100_effect_processor {
     uint16_t noise_reduction_algorithm;
     uint16_t equalizer_algorithm;
     uint16_t cabinet_algorithm;
+    uint16_t cabinet_second;       /* the second cabinet's knob when it was loaded: 0 = none */
     bool modulation_loaded;
     bool pre_fx_loaded;
     bool distortion_loaded;
@@ -416,6 +418,8 @@ size_t gp100_effect_processor_state_size_for(gp100_effect_family_t family, size_
 bool gp100_effect_processor_bind(gp100_effect_processor_t *processor,
                                  gp100_effect_family_t family,
                                  void *state);
+/* Puts what a cabinet needs beside its first impulse somewhere else than behind it. After the bind. */
+void gp100_effect_processor_set_cabinet_extras(gp100_effect_processor_t *processor, gp100_cabinet_extras_t *extras);
 bool gp100_effect_processor_prepare_slot(
     gp100_effect_processor_t *processor,
     gp100_effect_family_t family,

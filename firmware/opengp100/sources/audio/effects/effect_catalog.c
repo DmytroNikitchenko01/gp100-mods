@@ -397,12 +397,12 @@ static const uint8_t amplifier_parameter_counts[] = {
 static const uint8_t noise_reduction_parameter_counts[] = {1u, 3u};
 
 static const uint8_t cabinet_parameter_counts[] = {
-    1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u,
-    1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u,
-    1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u,
-    1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u,
-    1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u,
-    1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u
+    9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u,
+    9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u,
+    9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u,
+    9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u,
+    9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u,
+    9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u, 9u
 };
 
 static const uint8_t equalizer_parameter_counts[] = {6u, 6u, 5u};
@@ -794,6 +794,9 @@ size_t gp100_effect_parameter_offset(gp100_effect_family_t family, size_t algori
 {
     const family_descriptor_t *descriptor = family_descriptor(family);
     size_t offset = 0u;
+    if (family == GP100_EFFECT_CABINET) {
+        return 0u;      /* they all have the same knobs, listed once */
+    }
     for (size_t i = 0u; i < algorithm_index; ++i) {
         offset += descriptor->parameter_counts[i];
     }
@@ -825,7 +828,7 @@ bool gp100_effect_parameter_storage_slot(
     }
 
     if (family == GP100_EFFECT_CABINET) {
-        slot = 1u;
+        slot = parameter_index + 1u;     /* VOL has always been in the second place */
     } else if ((family == GP100_EFFECT_PRE_FX &&
                 algorithm_index == 2u && parameter_index == 1u) ||
                (family == GP100_EFFECT_DISTORTION &&

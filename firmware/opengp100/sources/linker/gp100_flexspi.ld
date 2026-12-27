@@ -67,6 +67,7 @@ SECTIONS
         *fsl_edma.c.obj(.text .text.* .rodata .rodata.*)
         *effect_processor.c.obj(.text .text.* .rodata .rodata.*)
         *cabinet.c.obj(.text .text.* .rodata .rodata.*)
+        *cabinet_shape.c.obj(.text .text.* .rodata .rodata.*)
         *partitioned_convolution.c.obj(.text .text.* .rodata .rodata.*)
         *room_reverb.c.obj(.text .text.* .rodata .rodata.*)
         *audio_biquad.c.obj(.text .text.* .rodata .rodata.*)

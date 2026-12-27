@@ -373,6 +373,7 @@ bool gp100_patch_expression_set(gp100_preset_record_t *preset,
     if (!gp100_patch_is_native(preset)) {
         return false;
     }
+    const gp100_preset_record_t before = *preset;
     uint8_t *data = preset->bytes + EXP_START;
     if (assignment == NULL) {
         memset(data, 0, EXP_BYTES);
@@ -386,6 +387,9 @@ bool gp100_patch_expression_set(gp100_preset_record_t *preset,
             !(assignment->heel >= rule.minimum && assignment->heel <= rule.maximum) ||
             !(assignment->toe >= rule.minimum && assignment->toe <= rule.maximum)) {
             return false;
+        }
+        if (block.family == GP100_EFFECT_CABINET && assignment->parameter == GP100_CABINET_SECOND) {
+            return false;       /* every step loads another cabinet with the sound stopped */
         }
         if (data[0] != EXP_TAG) {
             (void)gp100_preset_set_expression_pedal_target(preset, GP100_EXPRESSION_PEDAL_VOLUME);
@@ -402,6 +406,12 @@ bool gp100_patch_expression_set(gp100_preset_record_t *preset,
         data[2] = assignment->parameter;
         write_word(data + EXP_HEEL, heel);
         write_word(data + EXP_TOE, toe);
+        /* A cabinet's knob that the pedal can move is charged also while it is at 0. */
+        const unsigned cpu = gp100_patch_chain_cpu(preset);
+        if (cpu > gp100_patch_cpu_budget() && cpu > gp100_patch_chain_cpu(&before)) {
+            *preset = before;
+            return false;
+        }
     }
     gp100_preset_update_crc(preset);
     return true;
@@ -476,6 +486,13 @@ static size_t encode_fitting(uint8_t out[PACKED_BLOCK_MAX], unsigned family_byte
     size_t length = packed_encode(out, family_byte, flags, id, algorithm, knobs, minimum, true);
     if (length > room) {
         length = packed_encode(out, family_byte, flags, id, algorithm, knobs, minimum, false);
+    }
+    if (length > room) {
+        /* A cabinet stored before it had more knobs: those at 0 at its end stay out. */
+        length = packed_encode(out, family_byte, flags, id, algorithm, knobs, 0u, true);
+    }
+    if (length > room) {
+        length = packed_encode(out, family_byte, flags, id, algorithm, knobs, 0u, false);
     }
     return length <= room ? length : 0u;
 }
@@ -607,7 +624,41 @@ size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm)
  * worst block, in a full chain and with moving knobs. With USB audio 34.8 and 36.1, because the longest effect catches most
  * of the interrupts; charged 37 for that (with 35, one of six random chains at the USB limit reached 96.7 % of a block and
  * was late once). For all others the charge is the standalone cost; the USB audio limit is lower because of the USB interrupts. Only one NAM block per chain: its
- * ring buffers (116 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 74 units. */
+ * ring buffers (116 KB) fill most of the free cacheable OCRAM (192 KB), and two networks would need 74 units.
+ *
+ * A cabinet's other knobs, measured 2026-12-27 on the pedal, alone and in chains of 4 and 6 effects: all four filters 0.9 to 1.3 units, the
+ * second cabinet 0.7 to 1.2, the room 2.2 to 2.9 (3.1 behind another cabinet), everything at once 4.2 to 5.0 (5.5). */
+static const gp100_patch_cabinet_cost_t s_cabinet_costs[] = {
+    {1u << (1u + GP100_CABINET_LOW_CUT) | 1u << (1u + GP100_CABINET_HIGH_CUT) | 1u << (1u + GP100_CABINET_MIC) |
+         1u << (1u + GP100_CABINET_DISTANCE), 1u},
+    {1u << (1u + GP100_CABINET_SECOND), 1u},
+    {1u << (1u + GP100_CABINET_ROOM), 3u},
+};
+
+const gp100_patch_cabinet_cost_t *gp100_patch_cabinet_costs(size_t *count)
+{
+    *count = sizeof(s_cabinet_costs) / sizeof(s_cabinet_costs[0]);
+    return s_cabinet_costs;
+}
+
+static unsigned cabinet_knobs_cost(const float parameters[GP100_PARAMETERS_PER_FAMILY])
+{
+    unsigned cost = 0u;
+    for (size_t i = 0u; i < sizeof(s_cabinet_costs) / sizeof(s_cabinet_costs[0]); ++i) {
+        bool used = false;
+        for (size_t slot = 0u; slot < GP100_PARAMETERS_PER_FAMILY; ++slot) {
+            used |= (s_cabinet_costs[i].slots >> slot & 1u) != 0u && parameters[slot] != 0.0f;
+        }
+        cost += used ? s_cabinet_costs[i].cost : 0u;
+    }
+    return cost;
+}
+
+unsigned gp100_patch_second_cabinet(const gp100_effect_slot_state_t *slot)
+{
+    return gp100_cabinet_second_choice(slot->parameters[1u + GP100_CABINET_SECOND]);
+}
+
 static unsigned cpu_cost(const gp100_patch_block_t *block)
 {
 #if defined(GP100_NAM_UNLIMITED)
@@ -668,7 +719,7 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
     unsigned user_slot;
 
     if (block->family == GP100_EFFECT_CABINET) {
-        return cabinet[0];
+        return cabinet[0] + cabinet_knobs_cost(block->parameters);
     }
     if (block->family == GP100_EFFECT_AMPLIFIER &&
         block->algorithm >= sizeof(amplifier)) {
@@ -769,8 +820,9 @@ size_t gp100_patch_fast_cabinet(const gp100_effect_slot_state_t slots[GP100_PATC
 unsigned gp100_patch_slot_cpu_cost(const gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS], size_t index)
 {
     const gp100_effect_slot_state_t *slot = &slots[index];
-    return slot->family == GP100_EFFECT_CABINET && index != gp100_patch_fast_cabinet(slots)
+    const unsigned cost = slot->family == GP100_EFFECT_CABINET && index != gp100_patch_fast_cabinet(slots)
         ? NEXT_CABINET_COST : gp100_patch_effect_cpu_cost(slot->family, slot->algorithm_index);
+    return slot->family == GP100_EFFECT_CABINET ? cost + cabinet_knobs_cost(slot->parameters) : cost;
 }
 
 static bool is_nam(const gp100_patch_block_t *block)
@@ -784,6 +836,8 @@ static bool is_nam(const gp100_patch_block_t *block)
 unsigned gp100_patch_chain_cpu(const gp100_preset_record_t *preset)
 {
     unsigned cpu = 0;
+    gp100_patch_expression_t link;
+    const bool linked = gp100_patch_expression_get(preset, &link, NULL);
     bool nam_seen = false;
     bool cabinet_seen = false;
     if (!gp100_patch_is_native(preset)) {
@@ -792,11 +846,15 @@ unsigned gp100_patch_chain_cpu(const gp100_preset_record_t *preset)
     for (size_t i = 0; i < gp100_patch_count(preset); ++i) {
         gp100_patch_block_t block;
         if (gp100_patch_block_at(preset, i, &block) && block.algorithm != GP100_PATCH_UNKNOWN_ALGORITHM) {
+            if (linked && link.block_id == block.id && block.family == GP100_EFFECT_CABINET) {
+                block.parameters[link.parameter + 1u] = 1.0f;       /* the pedal turns it up at any time */
+            }
 #if defined(GP100_NAM_UNLIMITED)
             cpu += cpu_cost(&block);
 #else
             cpu += is_nam(&block) && nam_seen ? (unsigned)CPU_NEVER_FITS :
-                block.family == GP100_EFFECT_CABINET && cabinet_seen ? NEXT_CABINET_COST : cpu_cost(&block);
+                block.family == GP100_EFFECT_CABINET && cabinet_seen
+                    ? NEXT_CABINET_COST + cabinet_knobs_cost(block.parameters) : cpu_cost(&block);
 #endif
             nam_seen |= is_nam(&block);
             cabinet_seen |= block.family == GP100_EFFECT_CABINET;
@@ -1241,6 +1299,15 @@ bool gp100_patch_update(gp100_preset_record_t *preset,
     }
     gp100_preset_update_crc(preset);
     return true;
+}
+
+gp100_patch_result_t gp100_patch_turn(gp100_preset_record_t *preset, const gp100_patch_block_t *block)
+{
+    gp100_preset_record_t candidate = *preset;
+    if (!gp100_patch_update(&candidate, block)) {
+        return GP100_PATCH_INVALID;
+    }
+    return commit_candidate(preset, &candidate);
 }
 
 bool gp100_patch_toggle_footswitch(gp100_preset_record_t *preset, size_t footswitch)

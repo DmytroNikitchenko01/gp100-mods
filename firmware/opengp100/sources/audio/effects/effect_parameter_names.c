@@ -1,6 +1,7 @@
 #include "effect_catalog.h"
 
 #include "audio/effects/builder/fx_slots.h"
+#include "audio/effects/cab/cabinet.h"
 
 /* V2.1 display strings followed by the OpenGP100 effect controls. */
 static const char *const parameter_names[] = {
@@ -22,7 +23,7 @@ static const char *const parameter_names[] = {
     "Direct", "Oct 1", "Oct 2", "Volume", "Response", "FX", "Sens",
     "Ratio", "Knee", "Capture", "Input", "Cross", "Pitch", "Reverse",
     "Spread", "Stereo", "Speed", "MicDist", "H-Slow", "H-Fast", "D-Slow",
-    "D-Fast", "Accel"
+    "D-Fast", "Accel", "Low Cut", "Hi Cut", "Mic", "Distance", "Cab 2", "Room"
 };
 
 static const uint8_t pre_fx_parameter_name_codes[] = {
@@ -134,12 +135,7 @@ static const uint8_t noise_reduction_parameter_name_codes[] = {
 };
 
 static const uint8_t cabinet_parameter_name_codes[] = {
-    8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
-    8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
-    8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
-    8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
-    8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
-    8, 8, 8, 8, 8, 8, 8, 8, 8, 8
+    8, 126, 127, 128, 129, 130, 45, 117, 131 /* every cabinet: cab/cabinet_shape.h */
 };
 
 static const uint8_t equalizer_parameter_name_codes[] = {
@@ -212,7 +208,7 @@ static const uint8_t reverb_parameter_name_codes[] = {
 
 #define ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
-_Static_assert(ARRAY_COUNT(parameter_names) == 126u,
+_Static_assert(ARRAY_COUNT(parameter_names) == 132u,
                "parameter name dictionary must be complete");
 _Static_assert(ARRAY_COUNT(pre_fx_parameter_name_codes) == 87u,
                "Pre FX parameter names must be complete");
@@ -222,7 +218,7 @@ _Static_assert(ARRAY_COUNT(amplifier_parameter_name_codes) == 281u,
                "amplifier parameter names must be complete");
 _Static_assert(ARRAY_COUNT(noise_reduction_parameter_name_codes) == 4u,
                "noise-reduction parameter names must be complete");
-_Static_assert(ARRAY_COUNT(cabinet_parameter_name_codes) == 60u,
+_Static_assert(ARRAY_COUNT(cabinet_parameter_name_codes) == GP100_CABINET_PARAMETER_COUNT,
                "cabinet parameter names must be complete");
 _Static_assert(ARRAY_COUNT(equalizer_parameter_name_codes) == 17u,
                "equalizer parameter names must be complete");

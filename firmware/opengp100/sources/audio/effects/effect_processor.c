@@ -41,6 +41,21 @@ static bool load_cabinet(gp100_effect_processor_t *processor,
         sizeof(processor->cabinet_record));
 }
 
+/* The second cabinet of the block. An empty place, or one that cannot be read, is no second cabinet. */
+static void load_second_cabinet(gp100_effect_processor_t *processor, unsigned choice)
+{
+    uint8_t *const record = (uint8_t *)processor->cabinet_extras->tail;
+    uint32_t flash_offset;
+    const bool there = choice != 0u && processor->asset_read != NULL &&
+        gp100_cabinet_flash_offset(choice - 1u, &flash_offset) &&
+        processor->asset_read(processor->asset_context, flash_offset, record, GP100_CABINET_RECORD_SIZE);
+
+    _Static_assert(sizeof(processor->cabinet_extras->tail) >= GP100_CABINET_RECORD_SIZE, "The record is read into the room's memory");
+    gp100_cabinet_load_second(processor->cabinet, processor->cabinet_extras, choice, processor->cabinet_record,
+                              there ? record : NULL);
+    processor->cabinet_second = (uint16_t)choice;
+}
+
 static bool load_user_amp(gp100_effect_processor_t *processor,
                           uint16_t algorithm_index)
 {
@@ -1532,7 +1547,7 @@ size_t gp100_effect_processor_state_size(gp100_effect_family_t family)
         [GP100_EFFECT_REVERB] = sizeof(gp100_room_reverb_t),
         [GP100_EFFECT_NOISE_REDUCTION] = sizeof(gp100_noise_gate_t),
         [GP100_EFFECT_EQUALIZER] = sizeof(gp100_equalizer_t),
-        [GP100_EFFECT_CABINET] = sizeof(gp100_cabinet_t),
+        [GP100_EFFECT_CABINET] = sizeof(gp100_cabinet_memory_t),
     };
     return (unsigned)family < GP100_EFFECT_FAMILY_COUNT ? sizes[family] : 0u;
 }
@@ -1575,11 +1590,19 @@ bool gp100_effect_processor_bind(gp100_effect_processor_t *processor,
     case GP100_EFFECT_REVERB: processor->reverb = state; break;
     case GP100_EFFECT_NOISE_REDUCTION: processor->noise_reduction = state; break;
     case GP100_EFFECT_EQUALIZER: processor->equalizer = state; break;
-    case GP100_EFFECT_CABINET: processor->cabinet = state; break;
+    case GP100_EFFECT_CABINET:
+        processor->cabinet = &((gp100_cabinet_memory_t *)state)->cabinet;
+        processor->cabinet_extras = &((gp100_cabinet_memory_t *)state)->extras;
+        break;
     default: return false;
     }
     processor->bound_families |= (uint16_t)(1u << family);
     return true;
+}
+
+void gp100_effect_processor_set_cabinet_extras(gp100_effect_processor_t *processor, gp100_cabinet_extras_t *extras)
+{
+    processor->cabinet_extras = extras;
 }
 
 bool gp100_effect_processor_set_tempo_bpm(
@@ -1651,7 +1674,7 @@ bool gp100_effect_processor_invalidate_cabinet(
         return false;
     }
     if (processor->cabinet_loaded &&
-        processor->cabinet_algorithm == cabinet_index) {
+        (processor->cabinet_algorithm == cabinet_index || processor->cabinet_second == cabinet_index + 1u)) {
         processor->cabinet_reload_pending = true;
     }
     return true;
@@ -1863,7 +1886,9 @@ static gp100_effect_processor_result_t process_slot(
         /* A rewritten record is read again only by a prepare (main loop). */
         const bool rewritten =
             prepare_only && processor->cabinet_reload_pending;
-        if (reset_required || preset_recalled || rewritten) {
+        const unsigned second = gp100_cabinet_second_choice(parameter[GP100_CABINET_SECOND]);
+        const bool loads = reset_required || preset_recalled || rewritten;
+        if (loads) {
             const bool from_flash =
                 reset_required || rewritten || slot->enabled;
             const bool loaded = !from_flash
@@ -1883,8 +1908,12 @@ static gp100_effect_processor_result_t process_slot(
                 processor->cabinet_reload_pending = false;
             }
         }
-        if (!prepare_only && !gp100_cabinet_process(
-                processor->cabinet, parameter[0], interleaved_stereo,
+        /* It is fitted to the first one, so it comes with it. Another choice alone waits for the next prepare. */
+        if (loads ? second != 0u || processor->cabinet_second != 0u : prepare_only && second != processor->cabinet_second) {
+            load_second_cabinet(processor, second);
+        }
+        if (!prepare_only && !gp100_cabinet_process_shaped(
+                processor->cabinet, processor->cabinet_extras, parameter, interleaved_stereo,
                 frame_count, slot->enabled)) {
             ++processor->processing_errors;
             return GP100_EFFECT_PROCESSOR_ERROR;

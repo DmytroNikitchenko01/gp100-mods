@@ -2,6 +2,7 @@
 
 #include "audio/effects/builder/fx_slots.h"
 
+#include "audio/effects/cab/cabinet.h"
 #include "audio/effects/dynamics/studio_comp.h"
 #include "audio/effects/nam/nam.h"
 #include "gp100_effect_profile.h"
@@ -115,6 +116,36 @@ static int format_studio_comp(size_t parameter, float value,
 }
 #endif
 
+static int format_cabinet(size_t parameter, float value, char *output, size_t output_size)
+{
+    char text[24];
+    const long rounded = round_half_away_from_zero(value);
+    if (parameter == GP100_CABINET_SECOND) {
+        const unsigned choice = gp100_cabinet_second_choice(value);
+        const char *name = choice != 0u ? gp100_effect_algorithm_name(GP100_EFFECT_CABINET, choice - 1u) : "Off";
+        if (name != NULL) {
+            return copy_result(name, output, output_size);
+        }
+        (void)snprintf(text, sizeof(text), "User %02u", choice - GP100_CABINET_FACTORY_COUNT);
+    } else if (parameter == GP100_CABINET_LOW_CUT || parameter == GP100_CABINET_HIGH_CUT) {
+        const bool high = parameter == GP100_CABINET_HIGH_CUT;
+        const float hz = high ? gp100_cabinet_high_cut_hz(value) : gp100_cabinet_low_cut_hz(value);
+        if (hz == 0.0f) {
+            return copy_result("Off", output, output_size);
+        }
+        if (high) {
+            (void)snprintf(text, sizeof(text), "%.1fkHz", (double)(hz * 0.001f));
+        } else {
+            (void)snprintf(text, sizeof(text), "%ldHz", round_half_away_from_zero(hz));
+        }
+    } else if (parameter == GP100_CABINET_MIC || parameter == GP100_CABINET_BLEND) {
+        (void)snprintf(text, sizeof(text), rounded > 0 ? "+%ld" : "%ld", rounded);
+    } else {
+        (void)snprintf(text, sizeof(text), "%ld", rounded);
+    }
+    return copy_result(text, output, output_size);
+}
+
 static int format_extra(const gp100_extra_parameter_t *knob, float value, char *output, size_t output_size)
 {
     char text[24];
@@ -208,6 +239,9 @@ int gp100_effect_format_parameter_value(
         return format_studio_comp(parameter_index, value, output, output_size);
     }
 #endif
+    if (family == GP100_EFFECT_CABINET) {
+        return format_cabinet(parameter_index, value, output, output_size);
+    }
     if (family == GP100_EFFECT_PRE_FX && algorithm_index == GP100_PRE_FX_LIMITTER) {
         rounded = round_half_away_from_zero(value);
         const char *format = parameter_index == 2u ? "%lddB/s"

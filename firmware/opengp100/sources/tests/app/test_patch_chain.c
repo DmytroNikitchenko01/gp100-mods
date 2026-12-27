@@ -1,6 +1,7 @@
 #include "app/firmware_runtime.h"
 #include "assets/ui/development_font.h"
 #include "audio/dsp/audio_pcm.h"
+#include "audio/effects/cab/cabinet.h"
 #include "audio/effects/effect_processor.h"
 #include "audio/effects/extra/extra_effects.h"
 #include "storage/patch_chain.h"
@@ -2181,6 +2182,93 @@ static void test_first_cabinet_is_cheaper(void)
 
 /* The running chain never exceeds the limit of the moment, whatever was stored or switched on afterwards: this is what
  * keeps a heavy standalone preset from freezing the pedal when USB audio starts. */
+/* The other knobs of a cabinet cost power only while they are in use, and no knob takes the chain over the limit. */
+static void test_cabinet_knobs_cost(void)
+{
+    gp100_preset_record_t preset;
+    gp100_patch_block_t block;
+    size_t lines;
+    const gp100_patch_cabinet_cost_t *costs = gp100_patch_cabinet_costs(&lines);
+    const unsigned plain = gp100_patch_effect_cpu_cost(GP100_EFFECT_CABINET, 0u);
+    unsigned all = 0u;
+
+    empty_patch(&preset);
+    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_CABINET, 3u) == GP100_PATCH_OK);
+    assert(gp100_patch_chain_cpu(&preset) == plain);
+    for (size_t i = 0u; i < lines; ++i) {
+        for (unsigned slot = 0u; slot < GP100_PARAMETERS_PER_FAMILY; ++slot) {
+            if ((costs[i].slots >> slot & 1u) == 0u) continue;
+            assert(gp100_patch_block_at(&preset, 0u, &block));
+            block.parameters[slot] = 1.0f;
+            assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK);
+            assert(gp100_patch_chain_cpu(&preset) == plain + costs[i].cost);
+            block.parameters[slot] = 0.0f;
+            assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK);
+        }
+        all += costs[i].cost;
+    }
+    /* Blend and Spread alone do nothing and cost nothing. */
+    block.parameters[1u + GP100_CABINET_BLEND] = 9.0f;
+    assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK && gp100_patch_chain_cpu(&preset) == plain);
+
+    /* No room left: the knob stays where it is, VOL still turns, and so does what costs nothing more. */
+    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_AMPLIFIER, 0u) == GP100_PATCH_OK);
+    const unsigned full = gp100_patch_chain_cpu(&preset) + 1u;
+    assert(gp100_patch_set_budgets(full, full));
+    block.parameters[1u + GP100_CABINET_LOW_CUT] = 30.0f;
+    assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK);
+    block.parameters[1u + GP100_CABINET_ROOM] = 30.0f;
+    assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_CPU_LIMIT);
+    assert(gp100_patch_block_at(&preset, 1u, &block) && block.parameters[1u + GP100_CABINET_ROOM] == 0.0f);
+    block.parameters[1u + GP100_CABINET_HIGH_CUT] = 40.0f;
+    block.parameters[1u + GP100_CABINET_VOL] = 80.0f;
+    assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK);
+
+    /* The expression pedal turns Room up at any time, so linking it costs as much as using it; Cab 2 cannot be linked. */
+    gp100_patch_expression_t link = {.block_id = block.id, .parameter = GP100_CABINET_ROOM, .heel = 0.0f, .toe = 50.0f};
+    assert(!gp100_patch_expression_set(&preset, &link) && !gp100_patch_expression_get(&preset, NULL, NULL));
+    assert(gp100_patch_set_budgets(full + 20u, full + 20u));
+    assert(gp100_patch_expression_set(&preset, &link));
+    assert(gp100_patch_chain_cpu(&preset) > full);
+    link.parameter = GP100_CABINET_SECOND;
+    assert(!gp100_patch_expression_set(&preset, &link));
+    assert(gp100_patch_expression_set(&preset, NULL) && gp100_patch_chain_cpu(&preset) == full);
+
+    /* What the running chain is charged is the same number. */
+    gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS] = {0};
+    set_slot(&slots[2], GP100_EFFECT_CABINET, 5u, true);
+    for (unsigned slot = 2u; slot < 10u; ++slot) slots[2].parameters[slot] = 5.0f;
+    assert(gp100_patch_slot_cpu_cost(slots, 2u) == plain + all);
+    assert(gp100_patch_second_cabinet(&slots[2]) == 5u);
+    assert(gp100_patch_set_budgets(76u, 65u));
+}
+
+/* Long chains are stored packed. A cabinet in one that is full to the last byte was stored with VOL alone: its knob still turns. */
+static void test_cabinet_in_a_full_long_chain(void)
+{
+    gp100_preset_record_t preset;
+    gp100_patch_block_t block;
+    size_t blocks = 0u;
+
+    empty_patch(&preset);
+    assert(gp100_patch_set_budgets(200u, 200u));       /* the room in the record is the limit here, not the power */
+    while (gp100_patch_insert(&preset, blocks, GP100_EFFECT_CABINET, 1u) == GP100_PATCH_OK ||
+           gp100_patch_insert(&preset, blocks, GP100_EFFECT_EQUALIZER, 0u) == GP100_PATCH_OK) {
+        ++blocks;
+    }
+    assert(blocks > 8u);
+    for (size_t i = 0u; i < blocks; ++i) {
+        assert(gp100_patch_block_at(&preset, i, &block));
+        if (block.family != GP100_EFFECT_CABINET) continue;
+        block.parameters[1u + GP100_CABINET_VOL] = 33.3f + (float)i;
+        assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK);
+        gp100_patch_block_t stored;
+        assert(gp100_patch_block_at(&preset, i, &stored) && memcmp(stored.parameters, block.parameters, sizeof(block.parameters)) == 0);
+    }
+    assert(gp100_patch_validate(&preset));
+    assert(gp100_patch_set_budgets(76u, 65u));
+}
+
 static void test_shed_keeps_the_pedal_alive(void)
 {
     gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS];
@@ -2301,6 +2389,8 @@ int main(void)
     test_usb_audio_budget();
     test_experimental_limits();
     test_first_cabinet_is_cheaper();
+    test_cabinet_knobs_cost();
+    test_cabinet_in_a_full_long_chain();
     test_shed_keeps_the_pedal_alive();
     test_independent_processors();
     test_limitter_chain();

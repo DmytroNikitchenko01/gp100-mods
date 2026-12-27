@@ -394,9 +394,12 @@ static gp100_og_edit_status_t set_parameter(
     if (value > rule.maximum) value = rule.maximum;
     if (!gp100_effect_apply_parameter_change(
             block.family, block.algorithm, raw[1], value, block.parameters,
-            &changed) ||
-        !gp100_patch_update(preset, &block)) {
+            &changed)) {
         return GP100_OG_EDIT_REJECTED;
+    }
+    const gp100_patch_result_t result = gp100_patch_turn(preset, &block);
+    if (result != GP100_PATCH_OK) {
+        return from_patch_result(result);
     }
     *applied = value;
     return GP100_OG_EDIT_OK;

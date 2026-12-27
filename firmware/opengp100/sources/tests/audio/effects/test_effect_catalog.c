@@ -542,6 +542,12 @@ static size_t factory_algorithm_count(gp100_effect_family_t family)
     return gp100_effect_algorithm_count(family) - gp100_extra_count(family);
 }
 
+/* The cabinets have more knobs than Valeton's, which have VOL alone. */
+static size_t factory_parameter_count(gp100_effect_family_t family, size_t algorithm_index)
+{
+    return family == GP100_EFFECT_CABINET ? 1u : gp100_effect_parameter_count(family, algorithm_index);
+}
+
 static int test_sdram_tables(const char *path)
 {
     static const uint32_t table_addresses[GP100_EFFECT_FAMILY_COUNT] = {
@@ -620,7 +626,7 @@ static int test_sdram_tables(const char *path)
                 fclose(file);
                 return 6;
             }
-            if (gp100_effect_parameter_count(family, algorithm_index) !=
+            if (factory_parameter_count(family, algorithm_index) !=
                 read_u16(bytes)) {
                 fclose(file);
                 return 7;
@@ -631,8 +637,7 @@ static int test_sdram_tables(const char *path)
              ++algorithm_index) {
             uint8_t pointer_bytes[4];
             uint32_t map_address;
-            size_t parameter_count = gp100_effect_parameter_count(
-                family, algorithm_index);
+            size_t parameter_count = factory_parameter_count(family, algorithm_index);
             size_t parameter_index;
 
             offset = (long)(parameter_map_addresses[family_index] -
@@ -697,8 +702,7 @@ static int test_sdram_tables(const char *path)
 
                 {
                     size_t parameter_count =
-                        gp100_effect_parameter_count(family,
-                                                          algorithm_index);
+                        factory_parameter_count(family, algorithm_index);
                     size_t parameter_index;
                     for (parameter_index = 0u;
                          parameter_index < parameter_count;

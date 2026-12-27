@@ -140,6 +140,29 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
                                size_t frame_count,
                                bool enabled)
 {
+    const float knobs[GP100_CABINET_PARAMETER_COUNT] = {[GP100_CABINET_VOL] = level_parameter};
+
+    return gp100_cabinet_process_shaped(cabinet, NULL, knobs, interleaved_stereo, frame_count, enabled);
+}
+
+void gp100_cabinet_load_second(gp100_cabinet_t *cabinet, gp100_cabinet_extras_t *extras, unsigned choice,
+                               const uint8_t *first_record, const uint8_t *second_record)
+{
+    extras->shape.choice = 0u;
+    if (choice != 0u && second_record != NULL &&
+        gp100_cabinet_shape_load_second(&extras->shape, extras, &cabinet->convolution, first_record, second_record)) {
+        extras->shape.choice = (uint8_t)choice;
+    }
+}
+
+bool gp100_cabinet_process_shaped(gp100_cabinet_t *cabinet,
+                                  gp100_cabinet_extras_t *extras,
+                                  const float *knobs,
+                                  float *interleaved_stereo,
+                                  size_t frame_count,
+                                  bool enabled)
+{
+    const float level_parameter = knobs[GP100_CABINET_VOL];
     float mono[GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES];
     size_t block_start;
     float previous_level;
@@ -167,6 +190,9 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
             /* Forget the signal from before the bypass. Switched on again, the
              * FIR would otherwise replay its last 1024 samples (23 ms). */
             gp100_partitioned_convolution_clear_history(&cabinet->convolution);
+            if (extras != NULL) {
+                gp100_cabinet_shape_clear(&extras->shape, extras);
+            }
             cabinet->running = false;
         }
         return true;
@@ -180,6 +206,7 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
     level_change = cabinet->level - previous_level;
     inverse_frames = 1.0f / (float)frame_count;
     const float output_scale = cabinet->output_scale;
+    const bool shaped = extras != NULL && gp100_cabinet_shape_needed(&extras->shape, knobs);
 
     for (block_start = 0u; block_start < frame_count;
          block_start += GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES) {
@@ -189,6 +216,32 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
              frame < GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES;
              ++frame) {
             mono[frame] = interleaved_stereo[(block_start + frame) * 2u];
+        }
+        if (shaped) {
+            float second[GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES];
+            const bool pair = extras->shape.choice != 0u;
+            float *const output = &interleaved_stereo[block_start * 2u];
+
+            gp100_cabinet_shape_input(&extras->shape, knobs, mono);
+            if (pair) {
+                gp100_partitioned_convolution_process_pair(&cabinet->convolution, extras->second_spectra,
+                                                           extras->shape.second_active, extras->second_overlap, mono, second);
+            } else {
+                (void)gp100_partitioned_convolution_process(&cabinet->convolution, mono,
+                                                            GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES);
+            }
+            gp100_cabinet_shape_output(&extras->shape, extras, knobs, mono, pair ? second : NULL, output);
+            extras->shape.settled = true;
+            for (frame = 0u; frame < GP100_PARTITIONED_CONVOLUTION_BLOCK_SAMPLES; ++frame) {
+                const float remaining = (float)(frame_count - 1u - (block_start + frame));
+                const float gain = (cabinet->level - level_change * (remaining * inverse_frames)) * output_scale;
+                output[2u * frame] *= gain;
+                output[2u * frame + 1u] *= gain;
+            }
+            continue;
+        }
+        if (extras != NULL) {
+            extras->shape.settled = true;
         }
         if (!gp100_partitioned_convolution_process(
                 &cabinet->convolution, mono,

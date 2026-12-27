@@ -26,6 +26,7 @@ add_library(gp100_core STATIC
     audio/effects/amp/bogsv_od_amplifier.c
     audio/effects/drive/booster.c
     audio/effects/cab/cabinet.c
+    audio/effects/cab/cabinet_shape.c
     audio/effects/drive/chief.c
     audio/effects/reverb/church_reverb.c
     audio/effects/reverb/clear_sky_reverb.c

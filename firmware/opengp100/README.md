@@ -68,6 +68,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 | Drives | `audio/dsp/antialias_internal.h`, `audio/effects/drive/` | 6-tap upsampling and antiderivative clipping in thirteen drives, smooth curves (`gp100_smooth_curve_four`) in five of them; Klon as a network solved from its schematic (`penesas.c`); curves of BD-2, RAT, Big Muff, TS Tone corrected |
 | Reverb network | `audio/effects/reverb/room_reverb.[ch]`, `reverb_fdn_internal.h` | all-pass diffusers, moving lines, a gain per line, worked through in chunks of 64; the same SDRAM |
 | Delays, modulations | `audio/dsp/delay_line_internal.h`, `audio/effects/delay/`, `modulation/` | whole-sample times, a loop gain below 1, tape saturation, stereo inputs, level of Rotary and AD900, Bias Trem edges |
+| Cabinets: cuts, microphone, distance, second cabinet, room | `audio/effects/cab/cabinet_shape.[ch]`, `cabinet.[ch]`, `audio/dsp/partitioned_convolution.[ch]`, `effect_processor.c`, `storage/patch_chain.c`, `audio/engine/audio_binding.c` | eight more knobs per cabinet, 0 = off = bit-identical; the second one is lined up by cross-correlation and played with the first in one inverse FFT; charged only while in use |
 | Cabinet trims | `audio/effects/cab/cabinet.[ch]`, `effect_processor.c` | tenths of a dB per factory cabinet; the level starts at VOL after a reset |
 | Gain ramps | `audio/engine/audio_output.c` | volume pedal, preset level, MASTER: a line across the block |
 | Limiter hold | `audio/effects/dynamics/output_limiter.[ch]` | 600 samples before the release |

@@ -91,6 +91,15 @@ size_t gp100_patch_fast_cabinet(const gp100_effect_slot_state_t slots[GP100_PATC
 unsigned gp100_patch_slot_cpu_cost(const gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS], size_t index);
 /* What a chain is charged for each cabinet after the first. */
 unsigned gp100_patch_next_cabinet_cpu_cost(void);
+/* The second cabinet a slot of the family Cabinet asks for: 0 = none. */
+unsigned gp100_patch_second_cabinet(const gp100_effect_slot_state_t *slot);
+/* What a cabinet's other knobs add to its charge while they are not at 0: `count` lines of storage slots (one bit each: any of
+ * them) and what they cost. */
+typedef struct gp100_patch_cabinet_cost {
+    uint16_t slots;
+    uint8_t cost;
+} gp100_patch_cabinet_cost_t;
+const gp100_patch_cabinet_cost_t *gp100_patch_cabinet_costs(size_t *count);
 size_t gp100_patch_state_bytes(gp100_effect_family_t family, size_t algorithm);
 
 gp100_patch_result_t gp100_patch_insert(gp100_preset_record_t *preset,
@@ -103,6 +112,8 @@ gp100_patch_result_t gp100_patch_replace(gp100_preset_record_t *preset,
                                          size_t algorithm);
 bool gp100_patch_remove(gp100_preset_record_t *preset, size_t position);
 bool gp100_patch_move(gp100_preset_record_t *preset, size_t from, size_t to);
+/* gp100_patch_update for turned knobs: a cabinet's can cost more, so it is refused when the chain has no room for that. */
+gp100_patch_result_t gp100_patch_turn(gp100_preset_record_t *preset, const gp100_patch_block_t *block);
 bool gp100_patch_update(gp100_preset_record_t *preset,
                         const gp100_patch_block_t *block);
 bool gp100_patch_toggle_footswitch(gp100_preset_record_t *preset,

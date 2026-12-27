@@ -14,7 +14,7 @@ extern "C" {
 
 /* All but our own effects of audio/effects/extra, which come behind the others of their family (extra_effects.h). */
 #define GP100_BASE_EFFECT_ALGORITHMS 211u
-#define GP100_BASE_EFFECT_PARAMETERS 847u
+#define GP100_BASE_EFFECT_PARAMETERS 1327u
 #define GP100_TOTAL_EFFECT_ALGORITHMS (GP100_BASE_EFFECT_ALGORITHMS + GP100_EXTRA_EFFECT_COUNT)
 /* Most parameters one algorithm has (Psyche: 10). */
 #define GP100_EFFECT_MAX_PARAMETERS 10u

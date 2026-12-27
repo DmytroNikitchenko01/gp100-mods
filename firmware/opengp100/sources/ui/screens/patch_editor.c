@@ -271,8 +271,9 @@ static gp100_edit_event_result_t adjust_block(
             return GP100_EDIT_EVENT_INVALID;
         }
     }
-    return gp100_patch_update(preset, block) ? GP100_EDIT_EVENT_PRESET_CHANGED
-                                            : GP100_EDIT_EVENT_INVALID;
+    editor->result = gp100_patch_turn(preset, block);
+    return editor->result == GP100_PATCH_OK ? GP100_EDIT_EVENT_PRESET_CHANGED
+        : editor->result == GP100_PATCH_CPU_LIMIT ? GP100_EDIT_EVENT_NAVIGATED : GP100_EDIT_EVENT_INVALID;
 }
 
 static gp100_edit_event_result_t construct_adjust(
