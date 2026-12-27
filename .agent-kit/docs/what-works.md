@@ -223,6 +223,15 @@ An update file can lack effects (`effect_choice.py`; the map comes from `sources
 build, for every effect (161 in about a minute). A byte that the map gives to the wrong effect shows as a crash or another hash. On the pedal:
 `hwbench/livecheck.py LEFT_OUT...` after installing a reduced file.
 
+### 1.22 Say by how much a new knob makes a sound more flexible
+
+**Use when:** knobs are added to a sound that already is right, so there is no error to measure.
+
+**Do:** take each of the 40 cabinets as a target and see how near the other 39 come (rms over thirds, level removed), first as they are, then with the best
+setting of the new knobs. Filters add up in dB, so one curve per knob position is enough: 3,168 settings x 39 x 40 in seconds.
+
+**Evidence:** 0.21.0: 2.14 dB by choosing, 1.63 with the filters, 1.62 with a second cabinet, 1.36 with both; the worst tenth 3.53 -> 2.13.
+
 ## 2. The pedal
 
 ### 2.1 Back up the user's data before the first install

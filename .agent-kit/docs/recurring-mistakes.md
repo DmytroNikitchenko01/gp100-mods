@@ -117,7 +117,7 @@ the full route for some blocks more. Test the change of route, not only both rou
 **Looks like:** all hashes equal after a change that should be heard: a cabinet, a delay's feedback, the Shimmer's shifter.
 
 **Rule:** Check that the bench reaches the code. emubench runs 768 samples: no delay echo (the shortest is 882), no Shimmer
-grain (2048 and more), no cabinet, nothing from `board/` or `audio/engine/`. Use a long run (what-works §1.8).
+grain (2048 and more), no cabinet (those: `emubench.py NAME --worktree --cabinets`), nothing from `board/` or `audio/engine/`. Use a long run (what-works §1.8).
 
 **Evidence:** `$GP100_DEPS/audit/phase3/delay/dlong.c` (1,400 blocks), `cabnam/cab_blocks.c`, `reverb.md` (6108fae: equal in
 emubench, 8 of 9 differ after 400 blocks).
@@ -131,6 +131,24 @@ emubench, 8 of 9 differ after 400 blocks).
 $GP100_DEPS/emu/builds/NAME/cmake-build --target gp100_stock_slot`.
 
 **Evidence:** `sincosf` +640 bytes (branch prefx); the merged audit build uses 128,544 of 131,072.
+
+### 1.12 Two impulse responses added together sound hollow
+
+**Looks like:** each cabinet is fine alone; together the middle is missing, differently for every pair.
+
+**Rule:** line them up by the largest cross-correlation within +-64 samples (its sign says whether to turn one over), not by their first peaks. Then match
+loudness with a weighting tried on several amps: high pass 200 Hz with low pass 500 Hz was good for one amp and wrong for bright ones, 2 kHz fits seven.
+
+**Evidence:** `cab/cabinet_shape.c`; 1,600 pairs through six amps: bands below -6 dB 10.9 % just added, 0.4 % lined up; loudness 0.8 dB rms.
+
+### 1.13 A filter knob clicks although its value glides
+
+**Looks like:** a small step in the sound 690 times a second while Low Cut or Mic turns; a render of a still knob is clean.
+
+**Rule:** a glide per block still steps the coefficients once per block. Ramp the coefficients themselves sample by sample while they move, and only then.
+What starts late (an echo network that was off) needs a fade-in as well.
+
+**Evidence:** `cab/cabinet_shape.c`: step 1.3e-2 -> 2.5e-4 of full scale, room switched on 7.4e-2 -> 1.3e-3.
 
 ## 2. Measuring performance
 
@@ -695,6 +713,15 @@ the pedal was missing with nobody recording, right after an install: why is not 
 * **Rule:** importing `conftest` replaces `portable._system`, so that tests never touch a real pedal. Keep the old one and put it back after the import;
   take only `settings_of_their_own()` from there.
 * **Evidence:** 2026-12-25, the test of *Equal loudness* on the pedal.
+
+### 4.24 "Same failing C tests as before", but a new one is among them
+
+**Looks like:** a comparison of `ctest`'s failures with the known list says equal, the total says one more.
+
+**Rule:** a failed `assert` on Windows is listed as `(Exit code 0xc0000409)`, not `(Failed)`. Take every name after `The following tests FAILED`, and compare
+the number of failures too.
+
+**Evidence:** 2026-12-27: `patch_chain` had failed in its own new test and was reported as fine; 20 of 243 instead of 19.
 
 ### 4.23 A new modulation effect is taken for a slot of the player's own effects
 

@@ -3,6 +3,7 @@ No pedal needed. Results: $GP100_DEPS/emu/NAME.json.
 
   python emubench.py main --ref main
   python emubench.py wip --worktree --vs main     # bit-exact? cheaper? (compare.py; exit 1 if any output differs)
+  python emubench.py wip --worktree --cabinets    # the cabinets, which the others leave out: hash and instructions of one block
 
 The core library (gp100_core) is built with the firmware's own toolchain and flags, linked with driver.c and run in
 Unicorn by run.py: 12 blocks x 64 frames per algorithm, default knobs, random knob values at blocks 4 and 8, FNV-1a of the
@@ -69,6 +70,7 @@ def main():
                     help="instead: one algorithm for 200 blocks of a plucked tone, instructions of every block")
     ap.add_argument("--glide", action="store_true",
                     help="with --blocks: the pedal bench's signal and new random knobs every 8 blocks")
+    ap.add_argument("--cabinets", action="store_true", help="instead: the cabinets with made-up impulses (cabinets.c)")
     a = ap.parse_args()
     if not a.worktree and not a.ref:
         a.ref = a.name
@@ -94,6 +96,12 @@ def main():
         print(f"{label} {a.blocks}: {len(counts)} blocks, instructions per block: median {steady[len(steady) // 2]}, "
               f"max {steady[-1]}, 90% {steady[int(0.9 * len(steady))]}; worst blocks: "
               f"{sorted(range(len(counts)), key=lambda i: -counts[i])[:6]}")
+        return
+    if a.cabinets:
+        elf = work / "cabinets.elf"
+        link(tree, build, elf, HERE / "cabinets.c")
+        print(label)
+        subprocess.run([emu_python(), "-I", HERE / "run.py", elf], check=True)
         return
     link(tree, build, elf)
     print(f"built {label} in {time.time() - t0:.0f} s; running the emulator (about a minute)")
