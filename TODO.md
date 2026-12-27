@@ -41,7 +41,24 @@ there.
   level. Changes every preset with a reverb.
 * **Proof:** the render of an impulse starts at the knob's time; loudness of a riff within 0.5 dB.
 
+### T64 Cabinets with cuts, microphone and a second cabinet ❓ 🎧 M
+* **Why:** (the owner, 2026-12-27: first what changes the sound most) a cabinet has one knob, VOL. Players of amp programs shape most of their sound here.
+* **How:** knobs for every cabinet, the built-in and the user's, one version only; stored presets have them off and sound as before.
+  * Step 1: **Low Cut**, **Hi Cut**, **Mic** (centre of the cone to its edge: bright to dark) and **Dist** (close: more lows). They are filters behind the
+    convolution in `sources/audio/effects/cab/cabinet.c`, mono, so about 1 to 2 units on top of 4 (a guess). Mic and Dist imitate a microphone, they are not
+    recordings of one: say so in the docs.
+  * Step 2: a **second cabinet** and **Blend** in the same block. Convolution is linear, so two impulses can be added into one when they are loaded: no
+    extra load while playing. First find out: lining up their first peaks (else a comb), and turning Blend without a click (fade between two sets of
+    spectra; 19 KB more state does not fit the DTCM, 6.7 KB are free).
+  * Step 3: **Room**, a few early reflections in stereo; the cabinet is mono now.
+  * Off means bit-identical. A stored preset has 0 in the new slots, so 0 must mean off. Knobs: `effect_parameter_names.c`, `_rules.c`, `_format.c`, charge in
+    `storage/patch_chain.c`, then the catalog JSON (what-works §3.2).
+* **Proof:** all emubench hashes of the 40 cabinets as before with the knobs at 0; frequency response of each knob in a render; load on the pedal
+  with `hwtest.py`; the owner listens with the Korn preset.
+
 ### T63 Heavier, more exact versions of drives and amps, chosen when the firmware is built ❓ 🎧 L
+* **Waits for T64** (the owner, 2026-12-27): cabinets change the sound more, and two versions of every effect are more to look after. If it comes, then
+  better one good version that replaces the old one than two side by side.
 * **Why:** (the owner, 2026-12-27) a ready preset leaves much of the pedal's power unused: the Korn preset takes 39 of 76 units. Who wants can spend it on a
   model that follows the real circuit; who does not keeps the light one.
 * **How:** in *Firmware > Build > Effects* each such effect gets three positions: out, normal, heavy. One effect, one number, so presets need no change; both
