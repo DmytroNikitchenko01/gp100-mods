@@ -353,6 +353,7 @@ without your change.
 **Do:** `Client.set_input(True)`, a sine through `wasapi.Pcm("pedal", 0)`, the level of `wasapi.Pcm("pedal", 1)`. Repeat `set_input(True)` every few seconds: after ten the
 pedal goes back to the guitar and the level falls to -100 dB. After a `write` that returns False call `begin` again. For the pedal: link the knobs, CC 13 = 127
 (a new link starts in volume mode), then CC 11. First record the level with nothing changing.
+Send the position again every 20 ms while you measure: the pedal input (also an empty socket) takes the knobs back to its own position, after 0.1 to 1 s.
 
 **Evidence:** 2026-12-27: three level knobs alone -4.3, -3.0, -1.9 dB, together -9.3; the first two attempts had shown -193 dB and nonsense for these reasons.
 
