@@ -168,6 +168,10 @@ def main():
     if fast in binding.read_text():
         binding.write_text(binding.read_text().replace(fast, f"{MARK} extern gp100_cabinet_t s_firstCabinet;\n{fast[7:]}"))
         define = "#define HW_BENCH_FAST_CABINET 1\n"
+        extras = "static gp100_cabinet_extras_t s_firstCabinetExtras"
+        if extras in binding.read_text():
+            binding.write_text(binding.read_text().replace(extras, f"{MARK} extern gp100_cabinet_extras_t s_firstCabinetExtras;\n{extras[7:]}"))
+            define += "#define HW_BENCH_CABINET_EXTRAS 1\n"
     app.write_text(app.read_text() + f'\n{MARK}\n{define}#include "app/hw_bench.c"\n')
     insert(binding, "static bool GP100_AudioBindingWriteUsbCapture(", f"{MARK} volatile uint8_t gp100_hw_bench_loopback;\n",
            after=False)

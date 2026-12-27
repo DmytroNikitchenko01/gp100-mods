@@ -514,6 +514,16 @@ recording is from before it; where Windows does, from after it. Asked for stereo
 
 **Evidence:** 2026-12-25: 16 tones into Sonar Gaming at a slider of 0.35 came out at -45 dB, now at -9; Chat at -1.4.
 
+### 3.19 `hwtest.py` ends with "Pedal did not reply" at the first cabinet, and the pedal is dead until it is unplugged
+
+**Looks like:** the install worked, one or two effects are measured, then `TimeoutError: Pedal did not reply`; no program gets an answer any more.
+
+**Rule:** Suspect the bench before the firmware: it puts a cabinet into the engine's own `s_firstCabinet`, so a change of the cabinet's state must be followed in
+`hwbench/firmware/hw_bench.c`. `gp100_effect_processor_state_size_for()` counts the extras too, and those lie in another memory for the first cabinet.
+Before a bench run while nobody is near the pedal, think of the unplugging.
+
+**Evidence:** 2026-12-27: 0.21.0's extras (33 KB) made the bench clear 52 KB of DTCM from a 19 KB object on; fixed in the same session.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
@@ -720,6 +730,8 @@ the pedal was missing with nobody recording, right after an install: why is not 
 
 **Rule:** a failed `assert` on Windows is listed as `(Exit code 0xc0000409)`, not `(Failed)`. Take every name after `The following tests FAILED`, and compare
 the number of failures too.
+
+And look into the build's log first (`-k 0`): a test that no longer compiles leaves its old program there, which passes.
 
 **Evidence:** 2026-12-27: `patch_chain` had failed in its own new test and was reported as fine; 20 of 243 instead of 19.
 

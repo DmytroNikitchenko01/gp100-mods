@@ -66,6 +66,9 @@ extern uint8_t __effect_state_start__[];
 #if defined(HW_BENCH_FAST_CABINET)
 extern gp100_cabinet_t s_firstCabinet;             /* audio_binding.c; patch_tree.py drops its `static` */
 #endif
+#if defined(HW_BENCH_CABINET_EXTRAS)
+extern gp100_cabinet_extras_t s_firstCabinetExtras;     /* 0.21.0 and later: its second cabinet, filters and room, in the OCRAM */
+#endif
 static bool s_hwBenchSdramCabinet;                 /* bit 15 of the algorithm: a cabinet as the second one of a chain */
 
 /* The bench borrows the looper's memory (this file is included at the end of application.c): since 0.11.0 the SDRAM has less
@@ -182,7 +185,7 @@ static void hw_bench_run(void)
         r[HW_R_STATUS] = 1u;
         return;
     }
-    const size_t bytes = gp100_effect_processor_state_size_for(family, algorithm);
+    size_t bytes = gp100_effect_processor_state_size_for(family, algorithm);
     r[HW_R_STATE_BYTES] = (uint32_t)bytes;
     if (bytes > HW_BENCH_ARENA_BYTES) {
         r[HW_R_STATUS] = 2u;
@@ -196,6 +199,9 @@ static void hw_bench_run(void)
     /* A chain's first cabinet lives in DTCM. The bench's chain is empty, so that state is free. */
     if (family == GP100_EFFECT_CABINET && !s_hwBenchSdramCabinet) {
         state = (uint8_t *)&s_firstCabinet;
+        /* state_size_for() counts the extras too, which are elsewhere here: clearing that many bytes from s_firstCabinet on wipes the
+         * USB's and the main loop's memory, and the pedal has to be unplugged. */
+        bytes = sizeof(s_firstCabinet);
     }
 #endif
 
@@ -209,7 +215,14 @@ static void hw_bench_run(void)
     slot.family = family;
     slot.instance_id = 0;
     hw_bench_set_parameters(family, algorithm, &slot, 0);
-    if (!gp100_effect_processor_bind(&s_hwBenchProcessor, family, state) ||
+    const bool bound = gp100_effect_processor_bind(&s_hwBenchProcessor, family, state);
+#if defined(HW_BENCH_CABINET_EXTRAS)
+    if (bound && state == (uint8_t *)&s_firstCabinet) {
+        memset(&s_firstCabinetExtras, 0, sizeof(s_firstCabinetExtras));
+        gp100_effect_processor_set_cabinet_extras(&s_hwBenchProcessor, &s_firstCabinetExtras);
+    }
+#endif
+    if (!bound ||
         (family == GP100_EFFECT_CABINET &&
          !gp100_effect_processor_set_asset_reader(&s_hwBenchProcessor, hw_bench_read_asset, NULL)) ||
         !gp100_effect_processor_set_tempo_bpm(&s_hwBenchProcessor, 120) ||
