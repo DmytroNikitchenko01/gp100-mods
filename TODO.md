@@ -245,7 +245,8 @@ there.
   (`app/beat_bar.py`).
 * **How:** what is left: looper (record, play, undo, volume; Valeton's own command for the
   volume is in `sources/protocol/midi/sysex/vendor_sysex_performance.c`), "drums at the preset's tempo" off and on from the app, tap tempo as a button, expression pedal calibration, order of
-  the presets (T27), language, factory reset. New commands go into `vendor_sysex_og_edit.c` like `SET_SETTING` ❓.
+  the presets (T27), language, factory reset. The pedal already takes record, play, stop and clear of the looper as MIDI CC
+  (`sources/protocol/midi/midi_cc.c`), so those buttons may need no new command. New commands go into `vendor_sysex_og_edit.c` like `SET_SETTING` ❓.
 * **Proof:** a C host test per command, `tests/fake_og.py`, then on the pedal: change it here, see it there.
 
 ### T47 Practice on macOS ❓ M
@@ -280,7 +281,9 @@ there.
 * **Why:** players of both get everything, and nobody has to choose.
 * **How:** his `dev` into our `main`, and each topic as a PR to his `dev`, without the agent kit, plans and version numbers (AGENTS.md, *Between the
   fork and the author*; the human's decision, 2026-12-25). What a merge quietly takes back: recurring-mistakes §5.4, §5.8.
-* **Left:** offer him the new menu, the bar below every page and the Home page (0.19.0) as a PR to his `dev`; it is what was agreed on in PR #38.
+* **Done:** everything up to 0.19.0 is in his `dev` (PR #38 and #41, the last one merged 2026-12-26).
+* **Left:** his two commits of 2026-12-26 into our `main` (f9eecae: drums and riff output on the Fretboard page, f0edb84: fast bends in a lick); the choice of
+  effects, the 31 effects and the cabinets (0.20.0, 0.21.0) as PRs to his `dev`, when the owner says so.
 * **Proof:** host tests, pytest, a firmware build, emubench against our last tag, and a round on the pedal.
 
 ### T38 Old branches and one sentence ❓ S
