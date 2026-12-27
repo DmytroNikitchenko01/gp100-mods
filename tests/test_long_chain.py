@@ -187,7 +187,7 @@ def test_the_tuner_settings_in_a_backup(codec):
         codec.write(image, codec.SETTINGS_STORE, stored)
         return codec.decode_settings(image)
     assert "tuner_more" not in through(settings)
-    settings["tuner_more"] = {"capo": 3, "view": 1, "own_tunings": [[], [24, 28, 34, 39]]}
+    settings["tuner_more"] = {"capo": 3, "view": 2, "own_tunings": [[], [24, 28, 34, 39]]}
     assert through(settings) == settings                              # and no second output set appears out of nothing
     settings["tuner_more"]["capo"] = 13
     with pytest.raises(ValueError):
