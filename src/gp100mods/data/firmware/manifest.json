@@ -5,8 +5,8 @@
       "label": "OpenGP100",
       "version": "0.20.0",
       "file": "opengp100-0.20.0.sec0",
-      "sha256": "6212698dcca37d699d89095d1f5d0a6ed30c568a6fe5941b250f83a0f564680f",
-      "notes": "31 new effects and a choice of which go on the pedal, two cabinets in one, three knobs on the expression pedal, a strobe tuner, the Looper and the pedal's calibration from the computer. Presets sound as in 0.19.0.",
+      "sha256": "80bfcee0fcd98a6b1a4ab8e5c09c6e1fac48e5d939bb6b4f85ab05d3c53a594f",
+      "notes": "31 new effects and a choice of which go on the pedal, two cabinets in one, three knobs on the expression pedal, a tuner with a capo, the Looper and the pedal's calibration from the computer. Presets sound as in 0.19.0.",
       "features": [],
       "fills": [
         {

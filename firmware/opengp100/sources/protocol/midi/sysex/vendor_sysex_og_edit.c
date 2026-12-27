@@ -536,7 +536,7 @@ gp100_og_edit_result_t gp100_og_edit_read_tuner(
     memcpy(out + 12, &tuner->reading.cents, 4u);
     memcpy(out + 16, &tuner->reading.target_cents, 4u);
     out[20] = tuner->capo;
-    out[21] = tuner->view;
+    out[21] = 0u;
     return reply(address, out, raw_length == 0u ? 20u : 22u, response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
 }
 

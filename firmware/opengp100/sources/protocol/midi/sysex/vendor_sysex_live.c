@@ -592,7 +592,6 @@ static gp100_og_edit_status_t set_tuner(gp100_firmware_runtime_t *next, gp100_og
         [GP100_OG_EDIT_TUNER_OUTPUT] = GP100_TUNER_SCREEN_SET_OUTPUT_MODE,
         [GP100_OG_EDIT_TUNER_REFERENCE] = GP100_TUNER_SCREEN_SET_REFERENCE_HZ,
         [GP100_OG_EDIT_TUNER_CAPO] = GP100_TUNER_SCREEN_SET_CAPO,
-        [GP100_OG_EDIT_TUNER_VIEW] = GP100_TUNER_SCREEN_SET_VIEW,
         [GP100_OG_EDIT_TUNER_OWN_NOTE] = GP100_TUNER_SCREEN_SET_OWN_NOTE,
         [GP100_OG_EDIT_TUNER_OWN_STRINGS] = GP100_TUNER_SCREEN_SET_OWN_STRINGS,
     };
@@ -620,7 +619,7 @@ static gp100_og_edit_status_t set_tuner(gp100_firmware_runtime_t *next, gp100_og
         return value < GP100_TUNER_MAX_STRINGS && gp100_tuner_set_string(tuner, (uint8_t)value)
             ? GP100_OG_EDIT_OK : GP100_OG_EDIT_BAD_PARAMETER;
     }
-    return gp100_tuner_screen_set(tuner, &next->settings, setting[what], value)
+    return what != GP100_OG_EDIT_TUNER_GONE && gp100_tuner_screen_set(tuner, &next->settings, setting[what], value)
         ? GP100_OG_EDIT_OK : GP100_OG_EDIT_BAD_PARAMETER;
 }
 

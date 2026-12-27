@@ -37,17 +37,6 @@ typedef enum gp100_tuner_output_mode {
     GP100_TUNER_OUTPUT_BYPASS = 2
 } gp100_tuner_output_mode_t;
 
-typedef enum gp100_tuner_view {
-    GP100_TUNER_VIEW_NEEDLE = 0,
-    GP100_TUNER_VIEW_STROBE = 1,    /* bars that stand still when the string is in tune */
-    GP100_TUNER_VIEW_COUNT
-} gp100_tuner_view_t;
-
-/* The bars of the strobe move by this many widths of a bar pair per second and cent, and four times as fast in the fine row. */
-#define GP100_TUNER_STROBE_SPEED 0.5f
-#define GP100_TUNER_STROBE_FINE 4u
-#define GP100_TUNER_STROBE_FASTEST 7.0f      /* faster ones would seem to stand still or turn round on a screen */
-
 typedef enum gp100_tuner_audio_source {
     GP100_TUNER_AUDIO_DRY,
     GP100_TUNER_AUDIO_EFFECTS,
@@ -93,8 +82,6 @@ typedef struct gp100_tuner_model {
     uint8_t tuned_mask;
     uint16_t in_tune_ms;
     uint8_t capo;               /* frets; the strings of a tuning sound that much higher */
-    uint8_t view;               /* gp100_tuner_view_t */
-    float strobe;               /* 0..1: how far the bars have moved, to the right when too high */
     /* Tuner EDIT menu. */
     bool menu_open;
     uint8_t menu_row;
@@ -112,8 +99,6 @@ bool gp100_tuner_set_tuning(gp100_tuner_model_t *model, uint8_t index);
 uint8_t gp100_tuner_string_note(const gp100_tuner_model_t *model, uint8_t string);
 
 bool gp100_tuner_set_capo(gp100_tuner_model_t *model, uint8_t frets);
-
-bool gp100_tuner_set_view(gp100_tuner_model_t *model, uint8_t view);
 
 /* One of the player's own tunings (0 to GP100_TUNER_OWN_COUNT - 1), strings from the lowest up. 0 strings = Standard again. False,
  * and nothing changed, for another number of strings than 4 to 7 or a note that is out of range. */

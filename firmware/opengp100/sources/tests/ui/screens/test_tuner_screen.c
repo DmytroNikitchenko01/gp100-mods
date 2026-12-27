@@ -173,7 +173,7 @@ int main(void)
     }
     /* Reference row wraps 445 -> 435. */
     model.menu_open = true;
-    model.menu_row = 5u;
+    model.menu_row = 4u;
     model.reference_hz = 445u;
     if (send(&model, &settings, release(GP100_BUTTON_PARA), &next_mode) !=
             GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED ||
@@ -270,34 +270,7 @@ int main(void)
         model.capo != 0u) {
         return 23;
     }
-    /* The strobe: drawn moving and at rest, kept over closing the tuner. */
-    model.menu_row = 3u;
-    if (send(&model, &settings, release(GP100_BUTTON_PARA), &next_mode) !=
-            GP100_TUNER_SCREEN_EVENT_SETTINGS_CHANGED ||
-        model.view != GP100_TUNER_VIEW_STROBE) {
-        return 24;
-    }
     model.menu_open = false;
-    static uint16_t before[sizeof(pixels) / sizeof(pixels[0])];
-    if (!gp100_tuner_screen_render(&canvas, &model, &theme)) {
-        return 25;
-    }
-    model.reading = (gp100_tuner_reading_t){.valid = true, .stable_note_index = 24u, .target_note_index = 24u,
-                                            .target_cents = 1.0f};
-    model.strobe = 0.0f;
-    if (!gp100_tuner_screen_render(&canvas, &model, &theme)) {
-        return 25;
-    }
-    memcpy(before, pixels, sizeof(before));
-    for (float phase = 0.0f; phase < 1.0f; phase += 0.03f) {
-        model.strobe = phase;
-        if (!gp100_tuner_screen_render(&canvas, &model, &theme)) {
-            return 25;
-        }
-    }
-    if (memcmp(before, pixels, sizeof(before)) == 0) {
-        return 26;
-    }
     /* One's own tuning: Quick 2 changes the note of the chosen string, which is saved and comes back. */
     if (!gp100_tuner_screen_set(&model, &settings, GP100_TUNER_SCREEN_SET_TUNING, GP100_TUNER_OWN_FIRST + 1u) ||
         send(&model, &settings, release(GP100_BUTTON_FOOTSWITCH_PLUS), &next_mode) !=
@@ -311,23 +284,23 @@ int main(void)
         gp100_tuner_screen_set(&model, &settings, GP100_TUNER_SCREEN_SET_OWN_NOTE, 6u << 8 | 61u) ||
         gp100_tuner_screen_set(&model, &settings, GP100_TUNER_SCREEN_SET_OWN_STRINGS, 3u) ||
         gp100_tuner_screen_set(&model, &settings, GP100_TUNER_SCREEN_SET_CAPO, 13u) ||
-        gp100_tuner_screen_set(&model, &settings, GP100_TUNER_SCREEN_SET_VIEW, GP100_TUNER_VIEW_COUNT) ||
         !gp100_settings_validate(&settings) || !gp100_tuner_screen_render(&canvas, &model, &theme)) {
         return 27;
     }
     gp100_tuner_reset(&model);
     if (!gp100_tuner_set_own(1u, 0u, NULL) || !gp100_tuner_screen_load_settings(&model, &settings) ||
-        model.view != GP100_TUNER_VIEW_STROBE || gp100_tuner_tuning(13u)->string_count != 7u ||
+        gp100_tuner_tuning(13u)->string_count != 7u ||
         gp100_tuner_tuning(13u)->notes[1] != 28u || gp100_tuner_tuning(13u)->notes[6] != 50u ||
         gp100_tuner_tuning(12u)->notes[1] != 29u) {
         return 28;
     }
     /* Damaged values are repaired one by one; a built-in tuning cannot be changed. */
     settings.bytes[GP100_SETTINGS_TUNER_OFFSET] = 40u;
+    settings.bytes[GP100_SETTINGS_TUNER_OFFSET + 1u] = 1u;      /* the strobe that was there once */
     settings.bytes[GP100_SETTINGS_TUNER_OFFSET + 2u] = 6u;      /* six strings on note 0 */
     if ((gp100_settings_normalize(&settings, 1u) & GP100_SETTINGS_REPAIR_TUNER) == 0u ||
         settings.bytes[GP100_SETTINGS_TUNER_OFFSET] != 0u || settings.bytes[GP100_SETTINGS_TUNER_OFFSET + 2u] != 0u ||
-        settings.bytes[GP100_SETTINGS_TUNER_OFFSET + 1u] != GP100_TUNER_VIEW_STROBE ||
+        settings.bytes[GP100_SETTINGS_TUNER_OFFSET + 1u] != 0u ||
         settings.bytes[GP100_SETTINGS_TUNER_OFFSET + 10u] != 7u ||
         gp100_settings_normalize(&settings, 1u) != GP100_SETTINGS_REPAIR_NONE ||
         !gp100_tuner_set_tuning(&model, 1u) ||
