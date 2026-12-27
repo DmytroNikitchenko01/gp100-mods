@@ -197,8 +197,8 @@ Read [docs/recovery.md](https://github.com/DmytroNikitchenko01/gp100-mods/blob/m
 
 **Tested:** installed on one pedal from Windows, with all effects and with 51 of them left out; presets and settings stayed as they were. The load of all
 161 effects was measured on the pedal, and the output of the 130 older ones there is the same as in 0.19.0. The new effects, the cabinets,
-the Looper and the tuner were played with a guitar. All automatic tests passed on Windows; the packages were started, but not used with a pedal.
-**Not tested:** the automatic tests did not run on Linux for this version; moving several presets at once was tried only without a pedal; macOS (no download; build it from source, see
+the Looper and the tuner were played with a guitar, and presets were moved, also several at once. All automatic tests passed on Windows; the packages were started, but not used with a pedal.
+**Not tested:** the automatic tests did not run on Linux for this version; macOS (no download; build it from source, see
 the README), other pedals.
 
 **Disclaimer:** unofficial, not affiliated with Valeton, provided as is without warranty. Flashing can leave the pedal unusable, and a
