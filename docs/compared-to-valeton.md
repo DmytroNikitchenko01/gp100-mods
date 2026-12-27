@@ -36,7 +36,7 @@ blocks. So:
 | Cabinets | one, with a volume knob | two at once, in phase, with cuts, microphone, distance, stereo width and a room: [cabinets](cabinets.md) |
 | Choice of effects | fixed | untick what you do not need, the memory it frees is shown at once |
 | Output settings | one set | two: jacks and headphones, with left/right balance |
-| Tuner | chromatic | capo, 12 tunings and two of your own; on the computer too |
+| Tuner | chromatic | needle or Peterson Strobe, capo, 12 tunings and two of your own; on the computer too |
 | Looper and drums | separate | start, stop and keep time together |
 | Load of the pedal | hidden | shown for every effect, and live |
 | USB audio | the pedal resamples to the computer's clock | the pedal is the clock, nothing is resampled |
@@ -145,7 +145,7 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | Effect list | | plays the effect while you scroll; Remove has an undo | 0.3 |
 | Help | | on the pedal: hold GLOBAL | 0.3 |
 | Tuner | chromatic, 435 to 445 Hz | also 12 tunings; the note shows 33 to 56 ms after the pick (89 ms for a low B) and is exact to 0.25 cents | 0.5.2, 0.8.0 |
-| Capo, own tunings | | a capo up to fret 12, two tunings of your own with 4 to 7 strings. Tested with computed tones, not yet with a guitar | 0.20.0 |
+| Peterson Strobe, capo, own tunings | | bars that stand still when the string is in tune, a capo up to fret 12, two tunings of your own with 4 to 7 strings. Tested with computed tones, not yet with a guitar | 0.20.0 |
 | Expression pedal | three knobs | three knobs too, one until 0.19.0. On the pedal: three level knobs moved alone −4.3, −3.0 and −1.9 dB, together −9.3 | 0.20.0 |
 | Looper with drums | separate | count-in, loop starts the drums, stays in time with them | 0.5.2, 0.5.3 |
 | Drum sounds | Valeton's | a sampled acoustic kit, or Valeton's: [drums](drums.md) | 0.3 |

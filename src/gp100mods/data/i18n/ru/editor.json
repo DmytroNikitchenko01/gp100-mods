@@ -450,6 +450,8 @@
  "Remove all {n} expression links of this preset": "Убрать с педали {n} ручку|Убрать с педали все {n} ручки|Убрать с педали все {n} ручек",
  "Remove cab IR": "Удалить импульс",
  "Capo": "Каподастр",
+ "Peterson Strobe": "Стробоскоп Peterson",
+ "Bars that stand still when the string is in tune, here and on the pedal": "Полосы, которые замирают, когда струна настроена: и здесь, и на процессоре",
  "The fret the capo is on: every string is tuned that much higher. In Chromatic this chooses Standard, too": "Лад, на котором стоит каподастр: все струны настраиваются на столько же выше. Если выбран хроматический строй, включится стандартный",
  "Strings:": "Струн:",
  "String {n}": "Струна {n}",

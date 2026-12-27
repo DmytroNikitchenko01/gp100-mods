@@ -129,11 +129,10 @@ def test_an_old_firmware_has_no_tuner_window(qapp):                             
     page.close()
 
 
-def test_capo_and_a_tuning_of_ones_own(qapp):                                                # noqa: F811
+def test_capo_strobe_and_a_tuning_of_ones_own(qapp):                                                # noqa: F811
     fake = Pedal(protocol=19)
     fake.stored += [bytes(782)] * 99                         # 198 presets
     fake.saved_limits = (76, 65, True)
-    fake.tuner["view"] = 1
     page = EditorPage(connector=fake.connector)
     page.show()
     assert wait_for(lambda: page.patch is not None and page.names, qapp)
@@ -142,7 +141,6 @@ def test_capo_and_a_tuning_of_ones_own(qapp):                                   
     try:
         assert wait_for(lambda: dialog.state is not None, qapp)
         assert dialog.tuning_box.count() == len(fake.TUNINGS) + 2 and dialog.capo.isEnabled() and not dialog.own_box.isVisible()
-        assert wait_for(lambda: fake.tuner["view"] == 0, qapp)                         # a strobe that was on
         dialog.capo.setValue(1)                                                        # in Chromatic: chooses Standard
         assert wait_for(lambda: [b.text() for b in dialog.strings] == ["F2", "A#2", "D#3", "G#3", "C4", "F4"], qapp)
         assert (fake.tuner["tuning"], fake.tuner["capo"], dialog.capo.value()) == (1, 1, 1)
@@ -151,6 +149,16 @@ def test_capo_and_a_tuning_of_ones_own(qapp):                                   
         dialog.capo.setValue(2)
         assert wait_for(lambda: [b.text() for b in dialog.strings] == ["E2", "B2", "E3", "A3", "C#4", "F#4"], qapp) and fake.tuner["capo"] == 2
         dialog.capo.setValue(0)
+        dialog.strobe.click()
+        assert wait_for(lambda: dialog.meter.strobe, qapp) and fake.tuner["view"] == 1
+        fake.tuner.update(sounds=1, note=22, target=22, string=0, note_cents=2.0, cents=2.0)
+        assert wait_for(lambda: dialog.meter.cents == 2.0, qapp)
+        phase = dialog.meter.phase
+        assert wait_for(lambda: dialog.meter.phase != phase, qapp)                     # too high: the bars move
+        fake.tuner.update(cents=0.0)
+        assert wait_for(lambda: dialog.meter.cents == 0.0, qapp)
+        phase = dialog.meter.phase
+        assert not wait_for(lambda: dialog.meter.phase != phase, qapp, 300)            # in tune: they stand still
         dialog.grab()
         dialog.tuning_box.activated.emit(4)                                            # the first own one: Standard until it is changed
         assert wait_for(lambda: dialog.own_box.isVisible() and len(dialog.own_notes) == 6, qapp)

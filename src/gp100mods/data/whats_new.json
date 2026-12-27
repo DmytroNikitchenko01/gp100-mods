@@ -24,8 +24,8 @@
     "ru": "Педаль экспрессии может двигать до трёх ручек пресета, в том числе у разных эффектов, у каждой свои значения пятки и носка. Диапазон ручки открывается щелчком по её названию в блоке рядом с ручками"
    },
    {
-    "en": "Tuner window: a capo and two tunings of your own, with 4 to 7 strings",
-    "ru": "Окно тюнера: каподастр и два собственных строя, от 4 до 7 струн"
+    "en": "Tuner window: a Peterson Strobe, a capo and two tunings of your own, with 4 to 7 strings",
+    "ru": "Окно тюнера: стробоскоп Peterson, каподастр и два собственных строя, от 4 до 7 струн"
    },
    {
     "en": "The expression pedal is calibrated on the computer, in three steps: heel, toe, a press on the switch (Pedal settings, needs firmware 0.20.0)",
@@ -106,8 +106,8 @@
     "ru": "Педаль экспрессии двигает до трёх ручек"
    },
    {
-    "en": "Tuner: a capo and two tunings of your own (EDIT in the tuner; Q2 changes the note of the chosen string)",
-    "ru": "Тюнер: каподастр и два собственных строя (EDIT в тюнере; Q2 меняет ноту выбранной струны)"
+    "en": "Tuner: a Peterson Strobe view, a capo and two tunings of your own (EDIT in the tuner; Q2 changes the note of the chosen string)",
+    "ru": "Тюнер: стробоскоп Peterson, каподастр и два собственных строя (EDIT в тюнере; Q2 меняет ноту выбранной струны)"
    },
    {
     "en": "The computer can calibrate the expression pedal, run the Looper and change the order of the presets (live-edit protocol 20)",
