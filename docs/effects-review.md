@@ -133,46 +133,46 @@ written anew: 51, fixed: 138, checked, fine: 12.
 
 | | Effect | State | What was done | Open |
 | --- | --- | --- | --- | --- |
-| 4:0 | Fender Custom 2x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:1 | Fender '65 Twin 2x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:2 | Mesa Lone Star 2x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:3 | Two-Rock 2x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:4 | Roland JC-120 2x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:5 | Marshall 2550 2x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:6 | Fryette Deliver. 2x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:7 | Marshall G12T-75 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:8 | Marshall Greenback 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:9 | Marshall 1960AV 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:10 | Marshall '68 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:11 | Marshall Custom 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:12 | Bogner Uber Open 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:13 | Diezel 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:14 | ENGL 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:15 | Peavey 6505 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:16 | Soldano 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:17 | Mesa Road King 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:18 | Mesa Rectifier 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:19 | Bogner Uber Closed 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:20 | Orange PPC412 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:21 | Hiwatt SE4123 4x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:22 | Bogner Shiva 1x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:23 | Fender Vibrolux 1x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:24 | Morgan AC-20 1x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:25 | Bad Cat Hot Cat 1x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:26 | Vox AC15 1x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:27 | Mesa '80s 1x12 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:28 | Supro 1x6 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:29 | Fender Champ 1x8 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:30 | Fender Princeton 1x10 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:31 | Fender '59 Bassman 4x10 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:32 | Mesa Bass 2x10 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:33 | SWR Workingman's 4x10 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:34 | Ampeg SVT-410HE 4x10 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:35 | Ampeg SVT-810E 8x10 | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:36 | Acoustic Dreadnought | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:37 | Acoustic OM | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:38 | Acoustic Jumbo | fixed | 0.17.0: equally loud, level there at once |  |
-| 4:39 | Acoustic GA | fixed | 0.17.0: equally loud, level there at once |  |
+| 4:0 | Fender Custom 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:1 | Fender '65 Twin 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:2 | Mesa Lone Star 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:3 | Two-Rock 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:4 | Roland JC-120 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:5 | Marshall 2550 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:6 | Fryette Deliver. 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:7 | Marshall G12T-75 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:8 | Marshall Greenback 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:9 | Marshall 1960AV 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:10 | Marshall '68 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:11 | Marshall Custom 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:12 | Bogner Uber Open 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:13 | Diezel 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:14 | ENGL 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:15 | Peavey 6505 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:16 | Soldano 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:17 | Mesa Road King 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:18 | Mesa Rectifier 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:19 | Bogner Uber Closed 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:20 | Orange PPC412 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:21 | Hiwatt SE4123 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:22 | Bogner Shiva 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:23 | Fender Vibrolux 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:24 | Morgan AC-20 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:25 | Bad Cat Hot Cat 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:26 | Vox AC15 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:27 | Mesa '80s 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:28 | Supro 1x6 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:29 | Fender Champ 1x8 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:30 | Fender Princeton 1x10 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:31 | Fender '59 Bassman 4x10 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:32 | Mesa Bass 2x10 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:33 | SWR Workingman's 4x10 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:34 | Ampeg SVT-410HE 4x10 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:35 | Ampeg SVT-810E 8x10 | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:36 | Acoustic Dreadnought | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:37 | Acoustic OM | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:38 | Acoustic Jumbo | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:39 | Acoustic GA | fixed | 0.17.0: equally loud, level there at once; 0.21.0: cuts, microphone, second cabinet, room | listen on a guitar |
 
 ## Equalizer
 

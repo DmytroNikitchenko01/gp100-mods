@@ -1,5 +1,33 @@
 [
  {
+  "version": "0.21.0",
+  "date": "2026-12-27",
+  "app": [
+   {
+    "en": "The Editor has the eight new knobs of a cabinet. Low Cut and Hi Cut show hertz, and you can type them: 80, 6000. Cab 2 lists your own cabinets by name",
+    "ru": "В редакторе есть восемь новых ручек кабинета. Low Cut и Hi Cut показывают герцы, их можно и ввести: 80, 6000. В списке Cab 2 ваши собственные кабинеты названы по именам"
+   },
+   {
+    "en": "Pedal power counts what a second cabinet and a room need",
+    "ru": "Шкала мощности педали учитывает второй кабинет и комнату"
+   }
+  ],
+  "firmware": [
+   {
+    "en": "Two cabinets in one: Cab 2 adds a second one, the built-in or your own, in phase with the first and as loud. Blend mixes them, Spread moves them apart in stereo",
+    "ru": "Два кабинета в одном: Cab 2 добавляет второй, встроенный или ваш собственный, в фазе с первым и той же громкости. Blend смешивает их, Spread разводит в стерео"
+   },
+   {
+    "en": "Every cabinet can be shaped: Low Cut, Hi Cut, Mic (from the edge of the speaker to its middle), Distance, and Room, a small studio in stereo",
+    "ru": "Любой кабинет можно подстроить: Low Cut, Hi Cut, Mic (от края динамика к центру), Distance (расстояние до микрофона) и Room, небольшая студийная комната в стерео"
+   },
+   {
+    "en": "All of them are off in your presets, so everything sounds exactly as in 0.20.0 until you turn one",
+    "ru": "В ваших пресетах всё это выключено: пока вы не повернёте ручку, всё звучит точно как в 0.20.0"
+   }
+  ]
+ },
+ {
   "version": "0.20.0",
   "date": "2026-12-27",
   "app": [

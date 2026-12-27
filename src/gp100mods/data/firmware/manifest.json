@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.20.0",
+      "id": "opengp100-0.21.0",
       "label": "OpenGP100",
-      "version": "0.20.0",
-      "file": "opengp100-0.20.0.sec0",
-      "sha256": "efcc8a565c10f959a839d99f225f83fd0f9c2b1c58f8862bcb4311c8c084c8ec",
-      "notes": "31 new effects, and you choose which effects are in the firmware. Every older effect sounds as in 0.19.0.",
+      "version": "0.21.0",
+      "file": "opengp100-0.21.0.sec0",
+      "sha256": "c99bdb95399acb5840bec1f37ee17006008dc73529c6b1b915830da4c7882395",
+      "notes": "Two cabinets in one, and every cabinet with Low Cut, Hi Cut, Mic, Distance and Room. All presets sound as in 0.20.0.",
       "features": [],
       "fills": [
         {
@@ -95,7 +95,7 @@
           ]
         }
       ],
-      "effects": "opengp100-0.20.0.effects.json"
+      "effects": "opengp100-0.21.0.effects.json"
     }
   ]
 }

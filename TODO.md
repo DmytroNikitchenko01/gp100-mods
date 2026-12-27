@@ -22,6 +22,9 @@ there.
   softer on dull notes; Slow Swell, Swell and Freeze find about 82 % of made-up notes; Freeze wants 0.3 s of the chord before the switch; Key Harmony starts 10 to 30 ms
   late; Foxx Tone Machine has the most false tones of the drives (-44 dB); Rangemaster has little second harmonic at normal level.
 
+* **T68** 🎧 The new knobs of the cabinets (0.21.0, `docs/cabinets.md`) on a guitar: is Mic natural at both ends, does Room sound like a room and not like a box, which pairs under Cab 2
+  are good enough to become a list of suggestions. Recordings before and after: `$GP100_DEPS/listen/0.21`.
+
 ## Sound
 
 ### T11 Multi-Tap Echo: is its first echo right? ❓ S
@@ -41,23 +44,39 @@ there.
   level. Changes every preset with a reverb.
 * **Proof:** the render of an impulse starts at the knob's time; loudness of a riff within 0.5 dB.
 
-### T64 Cabinets with cuts, microphone and a second cabinet ❓ 🎧 M
-* **Why:** (the owner, 2026-12-27: first what changes the sound most) a cabinet has one knob, VOL. Players of amp programs shape most of their sound here.
-* **How:** knobs for every cabinet, the built-in and the user's, one version only; stored presets have them off and sound as before.
-  * Step 1: **Low Cut**, **Hi Cut**, **Mic** (centre of the cone to its edge: bright to dark) and **Dist** (close: more lows). They are filters behind the
-    convolution in `sources/audio/effects/cab/cabinet.c`, mono, so about 1 to 2 units on top of 4 (a guess). Mic and Dist imitate a microphone, they are not
-    recordings of one: say so in the docs.
-  * Step 2: a **second cabinet** and **Blend** in the same block. Convolution is linear, so two impulses can be added into one when they are loaded: no
-    extra load while playing. First find out: lining up their first peaks (else a comb), and turning Blend without a click (fade between two sets of
-    spectra; 19 KB more state does not fit the DTCM, 6.7 KB are free).
-  * Step 3: **Room**, a few early reflections in stereo; the cabinet is mono now.
-  * Off means bit-identical. A stored preset has 0 in the new slots, so 0 must mean off. Knobs: `effect_parameter_names.c`, `_rules.c`, `_format.c`, charge in
-    `storage/patch_chain.c`, then the catalog JSON (what-works §3.2).
-* **Proof:** all emubench hashes of the 40 cabinets as before with the knobs at 0; frequency response of each knob in a render; load on the pedal
-  with `hwtest.py`; the owner listens with the Korn preset.
+### T65 Two ways through a preset: two amps at once, split and mixed ❓ 🎧 L
+* **Why:** (the owner, 2026-12-27: "maybe later branch even more, amps and so on") two amps side by side, a clean one under a distorted one, a dry middle with
+  wet sides: what players of amp programs build big sounds from. AmpliTube 5 has four such layouts: one line, two ways, three ways (wet/dry/wet) and
+  parallel stereo, with up to three amps with their cabinets, and a mixer for two microphones, room and DI. The second cabinet of 0.21.0 is the first step.
+* **How:** two block types, **Split** and **Mix**. Between them the chain has a lane A and a lane B; Mix has the level of each, Spread and polarity. One lane pair at a time,
+  no nesting: that covers three of the four layouts, and lane A empty is the wet/dry one.
+  * First find out how a preset stores the lane. A third marker block, "B starts here", needs no new record format: the chain stays one list, old presets do not change,
+    older firmware shows a block it does not know (`storage/patch_chain.c`, packed chains are up to 32 blocks).
+  * Playing: `sources/audio/engine/audio_binding.c` walks the list with one stereo buffer. Split copies it, "B" swaps the buffers, Mix adds them. A second buffer is 512 bytes.
+  * Both lanes must arrive together: effects with a delay of their own (oversampling, NAM's converter, pitch) are late by `gp100_effect_delay_samples()`; the shorter lane
+    waits, or the mix is a comb. The way it is done for two cabinets (correlation, `cab/cabinet_shape.c`) shows how much that matters: 10.9 % of all bands cancelled, then 0.4 %.
+  * Power decides what fits: amps take 8 to 16 of 76 units, the second cabinet block 14 (T16 makes it 4), NAM 37 and only one of it. So two amps with cabinets and a few
+    effects fit, NAM beside an amp fits barely, two NAM never.
+  * Editor: the strip (`ChainStrip` in `app/editor_widgets.py`) gets two rows between Split and Mix. The pedal's screen (`ui/screens/patch_editor.c`) can show an A or B on the tile.
+* **Proof:** a preset without Split has the same hashes in emubench; Split and Mix with two empty lanes give the input back, bit for bit; two equal lanes with a delay in one cancel
+  nothing; load of two amps with cabinets on the pedal; the owner plays it.
+
+### T66 The built-in cabinets equally loud for every amp ❓ S
+* **Why:** the trims of 0.17.0 are right on average. With an amp of little middle or much treble (Twin Reverb, JCM800) some cabinets are still 1.3 to 2.8 dB off (rms over
+  the 40), one of them (Vox AC15 1x12) 3 dB louder.
+* **How:** `factory_trims` in `sources/audio/effects/cab/cabinet.c`. Compute them again with the recorded riff (`data/riff.wav`) through seven amps and the weighting that fits
+  best there (high pass 200 Hz, low pass 2 kHz, as in `cab/cabinet_shape.c`). Changes the level of presets, so it needs a yes.
+* **Proof:** loudness (BS.1770) of 40 cabinets behind seven amps, before and after.
+
+### T67 Cabinets a step nearer to an amp program 🎧 M
+* **Why:** AmpliTube has two microphones per cabinet at positions that were really recorded, about 600 impulses for every speaker. Ours has one recording, and Mic, Distance and Room
+  imitate the rest (0.21.0).
+* **How:** first the owner listens whether Mic and Distance are good enough. Then: **Pan** for each of the two cabinets, a switch that turns the second one's phase over (a wanted
+  hollow sound), and longer impulses: 23 ms cut off lows below about 45 Hz and every room. What 46 ms cost has to be measured first.
+* **Proof:** as for 0.21.0: `emubench.py --cabinets`, load on the pedal, renders.
 
 ### T63 Heavier, more exact versions of drives and amps, chosen when the firmware is built ❓ 🎧 L
-* **Waits for T64** (the owner, 2026-12-27): cabinets change the sound more, and two versions of every effect are more to look after. If it comes, then
+* **Waits** (the owner, 2026-12-27): cabinets change the sound more (done in 0.21.0), and two versions of every effect are more to look after. If it comes, then
   better one good version that replaces the old one than two side by side.
 * **Why:** (the owner, 2026-12-27) a ready preset leaves much of the pedal's power unused: the Korn preset takes 39 of 76 units. Who wants can spend it on a
   model that follows the real circuit; who does not keeps the light one.

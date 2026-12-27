@@ -1,8 +1,17 @@
-GP-100 Firmware Builder **0.20.0** for **Windows** and **Linux** with OpenGP100 **0.20.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder **0.21.0** for **Windows** and **Linux** with OpenGP100 **0.21.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 One project in two repositories: [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods) and
 [DmytroNikitchenko01/gp100-mods](https://github.com/DmytroNikitchenko01/gp100-mods). This version has everything of both.
+
+## New in 0.21.0
+
+App and firmware are new. **Every preset sounds exactly as in 0.20.0** until you turn one of the new knobs.
+
+* **Two cabinets in one block:** *Cab 2* adds a second one, built-in or your own. The pedal puts both in phase and makes them equally loud, so any two can be
+  paired. *Blend* mixes them, *Spread* moves them apart in stereo.
+* **Every cabinet can be shaped:** *Low Cut*, *Hi Cut*, *Mic* (from the edge of the speaker to its middle), *Distance*, and *Room*, a small studio in stereo.
+* What each knob does, and what it costs: [cabinets](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/cabinets.md).
 
 ## New in 0.20.0
 

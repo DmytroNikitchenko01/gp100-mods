@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.21.0 | 275 | 20.4 | 6.7 | 44.4 | 59.4 | 563 |
 | 0.20.0 | 279 | 26.9 | 6.7 | 77.2 | 59.4 | 564 |
 | 0.19.0 | 322 | 27.1 | 6.9 | 77.2 | 59.4 | 644 |
 | 0.18.0 | 323 | 27.5 | 6.9 | 77.2 | 59.4 | 645 |
@@ -51,6 +52,7 @@ What the big steps were:
 * 0.20.0, flash for code: 31 new effects take 43 KB, about 1.4 KB each; SDRAM: 80 KB for the same code unpacked. Since then effects can be left out when the
   update file is made: without all amps but one and six other effects the code is 84 KB smaller. What that frees lies in the flash only; the SDRAM
   stays as it is, the places of the missing effects are just empty.
+* 0.21.0, cached OCRAM: 33 KB for the second cabinet, the filters and the room of the first cabinet of a chain. ITCM: 6.5 KB for the code that plays them.
 * Every other release: 1 to 5 KB of the flash for code.
 
 ## Where something new can go
@@ -64,30 +66,30 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.20.0)
+## What fills them (0.21.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 441 of 719 KB used, **279 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 445 of 719 KB used, **275 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
-| 379 | code for the SDRAM (574 KB) and the ITCM (101 KB), compressed |  |
+| 384 | code for the SDRAM (575 KB) and the ITCM (108 KB), compressed |  |
 | 46.3 | code that runs from the flash |  |
 | 14.7 | everything smaller | |
 
-**ITCM**: code that runs in every audio block. 101 of 128 KB used, **26.9 KB free**.
+**ITCM**: code that runs in every audio block. 108 of 128 KB used, **20.4 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
-| 19.1 | `effect_processor.c` |  |
+| 19.3 | `effect_processor.c` |  |
 | 9.5 | `nam_a2lite.c` |  |
 | 7.9 | `room_reverb.c` |  |
-| 6.7 | `audio_binding.c` |  |
+| 6.8 | `audio_binding.c` |  |
 | 5.8 | `oversample_block.c` |  |
+| 5.4 | `cabinet_shape.c` |  |
 | 3.8 | `usb_device_adapter.c` |  |
 | 3.3 | `usb_device_ehci.c` |  |
 | 2.8 | `rem_pio2f.c` |  |
-| 2.4 | `usb_device_audio.c` |  |
-| 39.8 | everything smaller | |
+| 43.0 | everything smaller | |
 
 **DTCM**: data of the audio engine, stack. 121 of 128 KB used, **6.7 KB free**.
 
@@ -104,11 +106,12 @@ What the big steps were:
 | 3.9 | `s_eventQueue` | `control_input.c` |
 | 40.7 | everything smaller | |
 
-**OCRAM cached**: NAM's network. 115 of 192 KB used, **77.2 KB free**.
+**OCRAM cached**: NAM's network. 148 of 192 KB used, **44.4 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 115 | `s_core`: NAM: ring buffers and the 48 kHz converter | `nam.c` |
+| 32.7 | `s_firstCabinetExtras` | `audio_binding.c` |
 
 **OCRAM for DMA**: audio and USB buffers, no cache. 4.6 of 64.0 KB used, **59.4 KB free**.
 
@@ -119,14 +122,14 @@ What the big steps were:
 | 1.0 | `s_rxSaiWords` | `audio_transport.c` |
 | 1.1 | everything smaller | |
 
-**SDRAM**: everything else. 32,204 of 32,768 KB used, **564 KB free**.
+**SDRAM**: everything else. 32,205 of 32,768 KB used, **563 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 15,676 | `s_looperStorage`: the looper's recording | `application.c` |
 | 14,336 | effect state: pool for the effects of the current preset |  |
 | 912 | `s_image`: a backup or restore of the user data on its way | `user_data_transfer.c` |
-| 574 | code of the effects and the core: unpacked from the flash at the start; all effects, played or not |  |
+| 575 | code of the effects and the core: unpacked from the flash at the start; all effects, played or not |  |
 | 390 | `s_effectProcessors`: one processor for each of the 32 places of a chain | `audio_binding.c` |
 | 85.0 | `s_monoOverdubBackup`: the looper's undo while overdubbing | `application.c` |
 | 40.0 | `s_transferPixels`: a picture on its way to the panel | `display_transport.c` |
@@ -181,5 +184,6 @@ Empty preset: the peak that `edit diag` shows on the pedal.
 
 | Release | Empty preset | The most expensive effects, in units | Full presets at the limit |
 | --- | --- | --- | --- |
+| 0.21.0 | 4.3 % | a cabinet 4, with all four filters +1, a second cabinet +1, the room +3 (measured alone and in chains of 4 and 6) | not measured again |
 | 0.17.0 | not measured again | NAM 37, Psyche 16, Marshall JMP50 Jumped 16, EHX Big Muff '74 15; a reverb 4, a typical clean amp 8 instead of 10 | not measured again |
 | 0.12.0 | 4.2 %, with USB audio 6.5 % | NAM 37, Klon Centaur 19, Psyche 16, Marshall JMP50 Jumped 16 | with USB audio: 12 random ones, peak 89.9 %, no late block |

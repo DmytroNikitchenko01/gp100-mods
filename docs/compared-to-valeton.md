@@ -33,6 +33,7 @@ blocks. So:
 | Effect names | made up ("Penesas", "UK 50JP") | the gear they are modelled on ("Klon Centaur") |
 | Your own amps | none | 10 NAM captures |
 | Your own effects | none | 16, wired from blocks in the app |
+| Cabinets | one, with a volume knob | two at once, in phase, with cuts, microphone, distance, stereo width and a room: [cabinets](cabinets.md) |
 | Choice of effects | fixed | untick what you do not need, the memory it frees is shown at once |
 | Output settings | one set | two: jacks and headphones, with left/right balance |
 | Tuner | chromatic | 12 tunings with their strings; on the computer too |
@@ -136,6 +137,8 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | 31 more effects | | Drives after the Bluesbreaker, OCD, Rangemaster, HM-2, MT-2 and Tone Machine, Mu-Tron III, Talk Box, harmonies in a key, a synth, RE-201, Memory Man, Small Stone, Electric Mistress, Dimension D, Freeze and more: [new effects](new-effects.md). Load of each measured on the pedal: 2 to 19 of its 76 units. Not yet played by a person | 0.20.0 |
 | Which effects are on the pedal | all | your choice when the update file is made. On the pedal: with 51 of 201 left out it starts, the presets stay, and a block without its effect passes the sound on | 0.20.0 |
 | NAM captures | | ten slots for real amps recorded by others or you: [NAM](nam.md) | 0.5.0 |
+| Two cabinets in one | | the second one is put in phase and made as loud as the first; Blend, Spread. 1,600 pairs through six amps: bands more than 6 dB down from cancelling 10.9 % (just added) → 0.4 %; loudness 0.8 dB rms from the first alone (render) | 0.21.0 |
+| A cabinet that can be shaped | VOL | also Low Cut, Hi Cut, Mic, Distance, Room. How near one cabinet gets to each of the 39 others, thirds from 80 Hz to 8 kHz, median: 2.1 dB by choosing → 1.4 dB with the knobs and a second one (computed) | 0.21.0 |
 | Your own cabinets | through Valeton's app | 20 slots, any sample rate, with names: [cab IRs](user-irs.md) | 0.5.0 |
 | Effect list | | plays the effect while you scroll; Remove has an undo | 0.3 |
 | Help | | on the pedal: hold GLOBAL | 0.3 |
