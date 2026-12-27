@@ -9,6 +9,7 @@ import base64
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -190,7 +191,7 @@ class TabView(QWidget):
         if not output:
             return
         self._see_outputs()
-        self.call("output", PEDAL_LABEL if output == audio.pedal_output() else "")
+        self.call("output", PEDAL_LABEL if output == audio.pedal_output() else dict(audio.outputs()).get(output, ""))
 
     def _see_outputs(self):
         """The page is told the names of the outputs only if it may record. It never does: it has no code for it, and nothing is opened here."""
@@ -211,6 +212,12 @@ def send_sound_to(output: str | None):
     if not output:
         return
     try:
+        if not shutil.which("pactl"):
+            ours = _family()
+            for p in audio.pipewire()[0]:
+                if p.get("media.class") == "Stream/Output/Audio" and str(p.get("application.process.id")) in ours and p["node.name"] != "gp100-practice":
+                    subprocess.run(["pw-metadata", str(p["id"]), "target.object", output], capture_output=True, timeout=3)
+            return
         listing = subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], capture_output=True, text=True, timeout=3).stdout
         ours = _family()
         for stream in json.loads(listing or "[]"):

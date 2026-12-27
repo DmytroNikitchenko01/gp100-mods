@@ -15,10 +15,10 @@ from gp100mods.music import audio
 from gp100mods.music.fretboard import Instrument
 from gp100mods.music.pitch import Tracker
 
+from .listening import Listening
 from .widgets import app_settings
 
 TAB_FILES = (".gp", ".gp3", ".gp4", ".gp5", ".gpx", ".xml", ".musicxml", ".mxl", ".atex", ".alphatex")
-TO_PEDAL, TO_SYSTEM = "pedal", "system"
 CLOSE_TO = .5
 
 
@@ -75,6 +75,7 @@ class Studio(QObject):
         if self.computer is not None:                                # it plays the pedal here, and only one can have the pedal's sound card
             self.computer.starting.connect(self._make_room)
             self.computer.changed.connect(self._computer_changed)
+        self.place = Listening(self.computer, self)                  # where everything is heard
 
     # ---- instruments
     @property
@@ -192,9 +193,7 @@ class Studio(QObject):
     # ---- playing
     def output(self) -> str | None:
         """The system's name of the output for practice sounds, None = the system's own choice."""
-        if self.computer is not None and self.computer.on:           # the guitar is heard there, so everything else belongs there
-            return audio.default_output()
-        return audio.pedal_output() if app_settings().value("practice/output", TO_PEDAL, str) == TO_PEDAL else None
+        return self.place.output()
 
     def play(self, sound):
         """A short example. A new one replaces the one that still plays."""

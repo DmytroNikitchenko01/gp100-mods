@@ -217,6 +217,12 @@ QSlider::sub-page:horizontal {{ background: {C['accent']}; margin: 8px 0; border
 QSlider::add-page:horizontal {{ background: transparent; }}
 QSlider::handle:horizontal {{ width: 14px; margin: -5px 0; border-radius: 7px; background: {C['text']}; }}
 QSlider::sub-page:horizontal:disabled {{ background: {C['off']}; }}
+QSlider::groove:vertical {{ border: none; background: {C['off']}; width: 4px; border-radius: 2px; }}
+QSlider::add-page:vertical {{ background: {C['accent']}; width: 4px; border-radius: 2px; }}
+QSlider::sub-page:vertical {{ background: transparent; }}
+QSlider::handle:vertical {{ height: 14px; margin: 0 -5px; border-radius: 7px; background: {C['text']}; }}
+QSlider::add-page:vertical:disabled {{ background: {C['off']}; }}
+QFrame#line {{ background: {C['border']}; border: none; max-height: 1px; min-height: 1px; }}
 
 QLabel#warning {{ color: {C['danger']}; }}
 QTableWidget {{ background: {C['card']}; border: 1px solid {C['border']}; border-radius: 10px; padding: 4px; }}

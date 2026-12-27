@@ -156,7 +156,7 @@ def test_errors_say_what_to_do():
 
 # ---- the switch in the app
 pytest.importorskip("PySide6")
-from gp100mods.app.computer_sound import ComputerCard, ComputerSound  # noqa: E402
+from gp100mods.app.computer_sound import ComputerSound, ComputerSoundDialog  # noqa: E402
 from test_editor_gui import qapp, wait_for  # noqa: E402,F401
 
 PLAYS = """
@@ -177,15 +177,15 @@ def sound(qapp):                                                                
     s.stop()
 
 
-def test_switch_volume_and_stop(sound, qapp):                                                       # noqa: F811
-    card = ComputerCard(sound)
-    assert not sound.on and "with its effects" in card.text.text()
-    card.switch.click()
-    assert wait_for(lambda: "computer 9" in card.text.text(), qapp) and sound.on and sound.state["peak"] == 1.0
-    card.slider.setValue(50)
+def test_start_volume_and_stop(sound, qapp):                                                        # noqa: F811
+    window = ComputerSoundDialog(sound)
+    assert not sound.on and "off" in window.text.text()
+    sound.start()
+    assert wait_for(lambda: "computer 9" in window.text.text(), qapp) and sound.on and sound.state["peak"] == 1.0
+    sound.set_volume(50)
     assert wait_for(lambda: sound.state["peak"] == 0.25, qapp)        # half way is a quarter: how an ear hears it
     process = sound.process
-    card.switch.click()
+    sound.stop()
     assert not sound.on and process.state() == process.ProcessState.NotRunning and not sound.error
     assert ComputerSound().volume == 50                               # remembered, but never switched on by itself
 
@@ -208,7 +208,7 @@ def test_the_buffers_are_shown_and_can_be_chosen(sound, qapp, monkeypatch):     
     monkeypatch.setattr(B.listen, "WINDOWS", False)
     sound.buffers.mode = B.AUTO
     assert B.read_graph(PW_TOP) == (32, 48000) and B.read_graph(PW_TOP.replace("gp100-listen", "other")) is None and B.read_graph("") is None
-    view = ComputerCard(sound).buffers
+    view = B.BuffersView(sound)
     assert sound.buffers.mode == B.AUTO and view.hand.isHidden() and view.means.text() == view.MEANS[B.AUTO]
     sound.start()
     first = sound.process
@@ -237,18 +237,24 @@ def test_the_buffers_are_shown_and_can_be_chosen(sound, qapp, monkeypatch):     
     assert not view.bar.parts
 
 
-def test_the_window_is_apart_from_the_pedals_outputs(sound, monkeypatch):                           # noqa: F811
-    from types import SimpleNamespace
-
-    from gp100mods.app import computer_sound, outputs_dialog
-    from gp100mods.app.volume import VolumePanel
-    assert not hasattr(outputs_dialog, "ComputerCard")
-    opened = []
-    monkeypatch.setattr(computer_sound.ComputerSoundDialog, "exec", lambda d: opened.append(d))
-    signal = SimpleNamespace(connect=lambda f: None)
-    panel = VolumePanel(SimpleNamespace(computer=sound, percent=lambda: 40, set_volume=lambda v: None, volumeChanged=signal))
-    panel.more.click()
-    assert opened[0].card.sound is sound and not opened[0].card.buffers.isHidden()
+def test_the_output_is_told_to_the_process(sound, monkeypatch):                                     # noqa: F811
+    sound.start()
+    assert "--output" not in sound.process.arguments()
+    sound.output = "alsa_output.usb-iRig"
+    sound.restart()
+    args = sound.process.arguments()
+    assert args[args.index("--output") + 1] == "alsa_output.usb-iRig"
+    monkeypatch.delenv("PIPEWIRE_ALSA", raising=False)
+    played = []
+    monkeypatch.setattr(L, "plays_on_the_pedal", lambda: True)        # the system's default does not matter then
+    monkeypatch.setattr(L, "realtime", lambda: True)
+    monkeypatch.setattr(L, "WINDOWS", False)
+    monkeypatch.setattr(L, "listen", lambda capture, playback, *_: played.append((playback, L.os.environ["PIPEWIRE_ALSA"])))
+    monkeypatch.setattr(L.sys, "stdin", [])
+    assert L.main(["--output", "alsa_output.usb-iRig"]) == 0
+    assert played[0][0] == "default" and 'target.object = "alsa_output.usb-iRig"' in played[0][1]
+    assert L.main([]) == 1 and len(played) == 1                       # without it, it does
+    monkeypatch.delenv("PIPEWIRE_ALSA", raising=False)
 
 
 def test_a_reserve_chosen_by_hand_stays():
@@ -258,14 +264,14 @@ def test_a_reserve_chosen_by_hand_stays():
 
 
 def test_a_problem_is_shown_and_can_be_tried_again(sound, qapp):                                    # noqa: F811
-    card = ComputerCard(sound)
+    window = ComputerSoundDialog(sound)
     sound.command = [sys.executable, "-c", FAILS]
-    card.switch.click()
+    sound.start()
     assert wait_for(lambda: not sound.on, qapp)
-    assert card.text.text() == "Another program is recording from the pedal." and not card.switch.isChecked()
+    assert window.text.text() == "Another program is recording from the pedal."
     sound.command = ["/there/is/no/such/program"]
-    card.switch.click()
-    assert wait_for(lambda: not sound.on, qapp) and card.text.text() == "The sound on this computer stopped."
+    sound.start()
+    assert wait_for(lambda: not sound.on, qapp) and window.text.text() == "The sound on this computer stopped."
 
 
 def test_an_update_of_the_pedal_stops_it(qapp):                                                     # noqa: F811

@@ -4,6 +4,10 @@
   "date": "",
   "app": [
    {
+    "en": "One button for all sound, at the right end of the bar: where you listen (the pedal, this computer, or another interface the pedal is plugged into), the output, and every volume. The settings for that on other pages are gone",
+    "ru": "Одна кнопка для всего звука, справа в нижней панели: где вы слушаете (педаль, этот компьютер или другой интерфейс, к которому подключена педаль), выход и все громкости. Такие настройки на других страницах убраны"
+   },
+   {
     "en": "Bends and vibrato: fast bends in a lick are followed and judged too, and the line no longer breaks up",
     "ru": "Бенды и вибрато: быстрые бенды внутри фразы тоже отслеживаются и оцениваются, а линия больше не рвётся"
    },
@@ -20,12 +24,8 @@
     "ru": "Главная страница: что умеет приложение, на чём вы остановились и состояние педали. Первый раз приложение открывается на ней, потом на последней странице (в настройках приложения можно открывать её всегда)"
    },
    {
-    "en": "The metronome and drums, the tuner, “Remember my playing” and the volumes are in one bar below every page, and the pedal stays connected on every page but Firmware",
-    "ru": "Метроном и барабаны, тюнер, «Запоминать игру» и громкости собраны в одной панели внизу каждой страницы, а педаль остаётся на связи везде, кроме страницы «Прошивка»"
-   },
-   {
-    "en": "The volume of the metronome and drums has a slider in the bar, right beside the rhythm",
-    "ru": "Громкость метронома и барабанов теперь на виду: ползунок в нижней панели, рядом с ритмом"
+    "en": "The metronome and drums, the tuner, “Remember my playing” and the sound button are in one bar below every page, and the pedal stays connected on every page but Firmware",
+    "ru": "Метроном и барабаны, тюнер, «Запоминать игру» и кнопка звука собраны в одной панели внизу каждой страницы, а педаль остаётся на связи везде, кроме страницы «Прошивка»"
    },
    {
     "en": "Windows: evenly shaped letters, and tidier gaps and heights on all pages. A “?” explains CAGED",
@@ -36,8 +36,8 @@
     "ru": "Меню слева стало короче: учебные страницы собраны в разделе «Учёба», а в узком меню (Ctrl+B) под каждым значком есть подпись"
    },
    {
-    "en": "Windows: the guitar on the computer's headphones with about half the delay, together with Discord and all other sound (the fast way, on from the start)",
-    "ru": "Windows: гитара в наушниках компьютера с задержкой примерно вдвое меньше прежней, вместе с Discord и всем остальным звуком (быстрый режим, включён сразу)"
+    "en": "Windows: the guitar on the computer's headphones with about half the delay, together with Discord and all other sound (choose Fast under Delay and buffers)",
+    "ru": "Windows: гитара в наушниках компьютера с задержкой примерно вдвое меньше прежней, вместе с Discord и всем остальным звуком (выберите «Быстрый режим» в окне «Задержка и буферы»)"
    },
    {
     "en": "A metronome and the pedal's 90 drum rhythms in one line above the effects: Space plays and stops, the knobs stay where they are, and you hear them where you hear the guitar",

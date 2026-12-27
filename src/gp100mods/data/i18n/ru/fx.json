@@ -206,7 +206,6 @@
 "PEDAL KNOBS": "РУЧКИ НА ПЕДАЛИ",
 "Add knob": "Добавить ручку",
 "▶  Play riff": "▶  Рифф",
-"Where the riff plays. Not the pedal's own USB audio: that goes through the pedal, not to your speakers.": "Куда играть рифф. Не выбирайте USB-аудио самой педали: оно идёт через педаль, а не в ваши колонки.",
 "Amp-ish": "Как через усилитель",
 "A little drive and a cab-like roll-off before the effect, so a modulation effect does not sound thin.": "Немного драйва и срез верха, как у кабинета, перед эффектом: с ними модуляция не звучит жидко.",
 "Calm": "Без анимации",
@@ -214,7 +213,6 @@
 "Save sound…": "Сохранить звук…",
 "Render the riff through the effect into a WAV file.": "Записать рифф с эффектом в файл WAV.",
 "Sound": "Звук",
-"Output, amp, motion, save the sound as a file": "Выход, усилитель, анимация, сохранение звука в файл",
 "{pct}% of the DSP": "{pct}% процессора",
 "{pct}% echo memory": "{pct}% памяти",
 "Delays and diffusers keep their sound in memory: longer times need more. The pedal has a fixed amount for one effect.": "Дилеи и диффузоры держат звук в памяти: чем дольше время, тем её больше нужно. На один эффект педаль даёт ограниченный объём.",
@@ -231,7 +229,6 @@
 "Replace “{name}”": "Заменить «{name}»",
 "in My effects": "в «Моих эффектах»",
 "Save a copy of the effect": "Сохранить копию эффекта",
-"Sound output: default": "Вывод звука: по умолчанию",
 "■  Stop": "■  Стоп",
 "Save the sound": "Сохранить звук",
 "Saved the sound.": "Звук сохранён.",
@@ -283,7 +280,6 @@
 "Ready: {name}, {blocks} blocks, {knobs} knobs.": "Готово: {name}, блоков: {blocks}, ручек: {knobs}.",
 "that file is too short": "файл слишком короткий",
 "Cannot use that file": "Этот файл не подходит",
-"(pedal)": "(педаль)",
 "Connect it again to send the effect.": "Подключите её снова, чтобы отправить эффект.",
 "Needs newer firmware.": "Нужна более новая прошивка.",
 "Loaded “{name}” from the AI's answer. It is not saved yet.": "Эффект «{name}» загружен из ответа ИИ. Он пока не сохранён.",
@@ -479,5 +475,6 @@
 "block {i} out": "блок {i}, выход",
 "map {i} control": "привязка {i}, ручка",
 "map {i} block": "привязка {i}, блок",
-"Back to the effects": "Назад к эффектам"
+"Back to the effects": "Назад к эффектам",
+"Amp, motion, save the sound as a file": "Усилитель, движение, сохранить звук в файл"
 }

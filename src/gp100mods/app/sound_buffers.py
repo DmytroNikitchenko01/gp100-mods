@@ -12,12 +12,12 @@ from gp100mods import listen
 from gp100mods.i18n import tr
 
 from .theme import C
-from .widgets import NoWheelComboBox, NoWheelSlider, app_settings, label
+from .widgets import NoWheelComboBox, app_settings, label
 
 MODE, BUFFER, RESERVE = "editor/computer_buffers", "editor/computer_buffer", "editor/computer_reserve"
-HEADPHONES, OTHERS, SHARE = "editor/computer_headphones", "editor/computer_others", "editor/computer_share"
+OTHERS, SHARE = "editor/computer_others", "editor/computer_share"
 AUTO, SHORTEST, BY_HAND, FAST = "auto", "shortest", "manual", "fast"
-MODES = (FAST, AUTO) if listen.WINDOWS else (AUTO, SHORTEST, BY_HAND)          # the first one is chosen at the start. Smaller buffers save 2 ms of 30 on Windows
+MODES = (AUTO, FAST) if listen.WINDOWS else (AUTO, SHORTEST, BY_HAND)          # the first one is chosen at the start. Smaller buffers save 2 ms of 30 on Windows
 LOOK_MS = 3000
 
 
@@ -34,7 +34,6 @@ class Choice:
                         self._known(s.value(RESERVE, listen.SPARE), listen.RESERVES, listen.SPARE)]
         self.others = max(0, min(100, s.value(OTHERS, 50, int)))                                     # for FAST: the other programs; 50 = as they are
         self.share = s.value(SHARE, True, type=bool)         # for FAST: other programs may record the pedal. Without it they are refused, and do not say why
-        self.headphones = s.value(HEADPHONES, "", str)       # for FAST: the system's id of an output, "" = the app finds them
 
     @staticmethod
     def _known(value, allowed, otherwise) -> int:
@@ -51,7 +50,7 @@ class Choice:
         if self.mode == BY_HAND:
             return ["--buffer", str(self.by_hand[0]), "--reserve", str(self.by_hand[1])]
         if self.mode == FAST:
-            return ["--fast", "--others", str(self.others_gain()), *(["--share"] if self.share else []), *(["--headphones", self.headphones] if self.headphones else [])]
+            return ["--fast", "--others", str(self.others_gain()), *(["--share"] if self.share else [])]
         return ["--shortest"] if self.mode == SHORTEST else []
 
     def others_gain(self) -> float:
@@ -60,19 +59,8 @@ class Choice:
     def store(self):
         s = app_settings()
         for key, value in ((MODE, self.mode), (BUFFER, self.by_hand[0]), (RESERVE, self.by_hand[1]),
-                           (HEADPHONES, self.headphones), (OTHERS, self.others), (SHARE, self.share)):
+                           (OTHERS, self.others), (SHARE, self.share)):
             s.setValue(key, value)
-
-
-def outputs() -> list:
-    """[(id, name)] of what the fast way can play on."""
-    if not listen.WINDOWS:
-        return []
-    from gp100mods import fast_windows
-    try:
-        return [(device, name) for device, name, virtual in fast_windows.outputs() if not virtual]
-    except OSError:
-        return []
 
 
 def read_graph(text: str) -> tuple | None:
@@ -194,8 +182,7 @@ class Part(QWidget):
 class BuffersView(QWidget):
     """The choice, what it means, and what the buffers are at the moment. `sound` is the ComputerSound."""
     MEANS = {
-        AUTO: tr("Through Windows' own mixer: twice the delay, which you feel when you play. For when another program needs the headphones too, or you want to "
-                 "hear what Windows or a virtual mixer adds to the sound.") if listen.WINDOWS else
+        AUTO: tr("Through Windows' own mixer, like every other program. Right for most. Fast has about half the delay, if you feel it when you play.") if listen.WINDOWS else
         tr("The app chooses. After a click it keeps more in reserve, and goes back by itself when the computer is calm. Right for most."),
         SHORTEST: tr("Less delay than automatic. When the computer is busy you may hear clicks: then choose Automatic."),
         FAST: tr("About half the delay. The app has the headphones for itself and plays the sound of all other programs too, a moment later. "
@@ -228,11 +215,6 @@ class BuffersView(QWidget):
         self.reserve.setAccessibleName(tr("Reserve"))
         row.addWidget(label(title, role="small", wrap=False))
         row.addWidget(self.mode)
-        self.headphones = NoWheelComboBox()
-        self.headphones.setAccessibleName(tr("Headphones"))
-        self.headphones.setSizeAdjustPolicy(NoWheelComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.headphones.setMinimumContentsLength(30)
-        row.addWidget(self.headphones)
         self.hand = QWidget()                                # the numbers to choose are there only when they count
         inner = QHBoxLayout(self.hand)
         inner.setContentsMargins(0, 0, 0, 0)
@@ -246,21 +228,6 @@ class BuffersView(QWidget):
         row.addWidget(self.hand)
         row.addStretch(1)
         lay.addLayout(row)
-        self.others = QWidget()
-        inner = QHBoxLayout(self.others)
-        inner.setContentsMargins(0, 0, 0, 0)
-        inner.setSpacing(8)
-        inner.addWidget(label(tr("Other programs"), role="small", wrap=False))
-        self.others_volume = NoWheelSlider(Qt.Horizontal)
-        self.others_volume.setRange(0, 100)
-        self.others_volume.setFixedWidth(170)
-        self.others_volume.setAccessibleName(tr("Volume of the other programs"))
-        self.others_volume.setToolTip(tr("Volume of the other programs. In the middle: as they are, all the way right: 12 dB louder."))
-        self.others_volume.setValue(sound.buffers.others)
-        self.others_volume.valueChanged.connect(sound.set_others)
-        inner.addWidget(self.others_volume)
-        inner.addStretch(1)
-        lay.addWidget(self.others)
         self.share = QCheckBox(tr("Other programs may record the pedal"))
         self.share.setToolTip(tr("For voice messages and calls with the pedal as the microphone. Off: some ms less delay, but no other program can record it "
                                  "while the guitar plays here."))
@@ -286,7 +253,6 @@ class BuffersView(QWidget):
         self.mode.activated.connect(lambda _: self._chosen())
         self.buffer.activated.connect(lambda _: self._chosen())
         self.reserve.activated.connect(lambda _: self._chosen())
-        self.headphones.activated.connect(lambda _: self._chosen())
         sound.changed.connect(self.show_state)
         self._show_choice()
         self.show_state()
@@ -300,33 +266,20 @@ class BuffersView(QWidget):
         self.mode.setCurrentIndex(self.mode.findData(choice.mode))
         for box, n in zip((self.buffer, self.reserve), choice.by_hand):
             box.setCurrentIndex(box.findData(n))
-        self.headphones.setVisible(choice.mode == FAST)
-        self.others.setVisible(choice.mode == FAST)
         self.share.setVisible(choice.mode == FAST)
-        if choice.mode == FAST:
-            self._list_headphones()
         self.hand.setVisible(choice.mode == BY_HAND)
         self.means.setText(self.MEANS[choice.mode])
 
-    def _list_headphones(self):
-        self.headphones.clear()
-        self.headphones.addItem(tr("Headphones: found by the app"), "")
-        for device, name in outputs():
-            self.headphones.addItem(name, device)
-        if self.sound.buffers.headphones and self.headphones.findData(self.sound.buffers.headphones) < 0:
-            self.headphones.addItem(tr("Headphones that are not plugged in"), self.sound.buffers.headphones)
-        self.headphones.setCurrentIndex(self.headphones.findData(self.sound.buffers.headphones))
-
     def _chosen(self):
         choice = self.sound.buffers
-        before = choice.mode, list(choice.by_hand), choice.headphones, choice.share
+        before = choice.mode, list(choice.by_hand), choice.share
         choice.mode = self.mode.currentData()
         if before[0] == FAST == choice.mode:
-            choice.headphones, choice.share = self.headphones.currentData(), self.share.isChecked()
+            choice.share = self.share.isChecked()
         if before[0] == BY_HAND == choice.mode:
             choice.by_hand = [self.buffer.currentData(), self.reserve.currentData()]
         self._show_choice()
-        if before != (choice.mode, choice.by_hand, choice.headphones, choice.share):
+        if before != (choice.mode, choice.by_hand, choice.share):
             self.graph = None
             self.sound.buffers_changed()
 

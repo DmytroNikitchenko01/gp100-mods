@@ -329,48 +329,47 @@ def test_the_choice_in_the_app(monkeypatch, tmp_path):
     from conftest import themed_app
     from gp100mods import valeton
     from gp100mods.app import sound_buffers as B
-    from gp100mods.app.computer_sound import ComputerCard, ComputerSound
+    from gp100mods.app.computer_sound import ComputerSound
     themed_app()
     monkeypatch.setattr(valeton, "user_data_dir", lambda: tmp_path)
-    monkeypatch.setattr(B, "outputs", lambda: [("phones", "Phones")])
     back = []
     monkeypatch.setattr(F, "put_back", lambda note: back.append(note) or True)
     (tmp_path / "default_output.json").write_text("{}")
     sound = ComputerSound(command=[sys.executable, "-c", "import sys; sys.stdin.read()"])
     assert back == [sound.note]                                       # the last run may have crashed
-    view, before = ComputerCard(sound).buffers, sound.buffers.mode
+    view, before = B.BuffersView(sound), sound.buffers.mode
     try:
-        assert before == B.FAST and [view.mode.itemData(i) for i in range(view.mode.count())] == [B.FAST, B.AUTO]
+        assert before == B.AUTO and [view.mode.itemData(i) for i in range(view.mode.count())] == [B.AUTO, B.FAST]
         for old in (B.SHORTEST, B.BY_HAND):                           # chosen in an older version
             sound.buffers.mode = old
             sound.buffers.store()
-            assert B.Choice().mode == B.FAST
+            assert B.Choice().mode == B.AUTO
 
         def choose(box, value):
             box.setCurrentIndex(box.findData(value))
             box.activated.emit(box.currentIndex())
         choose(view.mode, B.AUTO)
-        assert view.headphones.isHidden() and view.others.isHidden() and view.share.isHidden() and "mixer" in view.means.text() and not sound.buffers.arguments()
+        assert view.share.isHidden() and "mixer" in view.means.text() and not sound.buffers.arguments()
         choose(view.mode, B.FAST)
-        assert not view.headphones.isHidden() and "volume keys" in view.means.text()
+        assert "volume keys" in view.means.text()
         sound.start()
         args = sound.process.arguments()
         assert args[args.index("--others") + 1] == "1.0"
-        view.others_volume.setValue(100)
+        sound.set_others(100)
         assert sound.buffers.arguments()[:3] == ["--fast", "--others", "4.0"] and ComputerSound().buffers.others == 100
-        assert "--fast" in args and "--headphones" not in args and args[args.index("--note") + 1] == str(sound.note)
+        assert "--fast" in args and "--output" not in args and args[args.index("--note") + 1] == str(sound.note)
         assert "--share" in args and not view.share.isHidden()
         view.share.click()                                            # the sound starts again without it
         assert sound.on and "--share" not in sound.process.arguments() and not ComputerSound().buffers.share
         view.share.click()
         assert "--share" in sound.process.arguments() and ComputerSound().buffers.share
-        choose(view.headphones, "phones")
-        assert sound.on and sound.process.arguments()[sound.process.arguments().index("--headphones") + 1] == "phones"
-        assert ComputerSound().buffers.headphones == "phones"
+        sound.output = "phones"
+        sound.restart()
+        assert sound.on and sound.process.arguments()[sound.process.arguments().index("--output") + 1] == "phones"
         sound.state = {"delay_ms": 14.0, "gaps": 0, "block": 176, "spare": 128, "least": 128, "system": [132, 44100], "fast": "no", "why": "a reason"}
         view.show_state()
         assert "a reason" in view.text.text()
     finally:
         sound.stop()
-        sound.buffers.mode, sound.buffers.headphones, sound.buffers.others = before, "", 50
+        sound.buffers.mode, sound.buffers.others = before, 50
         sound.buffers.store()

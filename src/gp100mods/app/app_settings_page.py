@@ -11,8 +11,6 @@ from gp100mods.music import audio
 
 from . import scale, theme
 from .learn_widgets import InstrumentBox, Segments, button, heading, scrolled
-from .pedal_page import SliderRow
-from .studio import TO_PEDAL, TO_SYSTEM
 from .theme import C
 from .widgets import Card, app_settings, label, option
 
@@ -138,9 +136,6 @@ class AppSettingsPage(QWidget):
 
         card = Card(tr("Practice"))
         self._row(card, tr("Instrument"), InstrumentBox(studio))
-        self.output = Segments([(TO_PEDAL, tr("The pedal")), (TO_SYSTEM, tr("This computer"))], s.value("practice/output", TO_PEDAL, str))
-        self.output.changed.connect(lambda v_: app_settings().setValue("practice/output", v_))
-        self._row(card, tr("Metronome, examples and tabs play on"), self.output)
         self.channel = Segments([(audio.AUTO, tr("Find it")), (audio.LEFT, tr("Left")), (audio.RIGHT, tr("Right")), (audio.BOTH, tr("Both"))],
                                 s.value("practice/channel", audio.AUTO, str))
         self.channel.changed.connect(lambda v_: app_settings().setValue("practice/channel", v_))
@@ -148,11 +143,6 @@ class AppSettingsPage(QWidget):
         self.strict = Segments([(90, tr("Relaxed")), (60, tr("Normal")), (35, tr("Strict"))], s.value("practice/tolerance", 60, int))
         self.strict.changed.connect(lambda v_: app_settings().setValue("practice/tolerance", v_))
         self._row(card, tr("Timing is marked"), self.strict)
-        self.volume = SliderRow(tr("Volume of practice sounds"), 0, 100, "%")
-        self.volume.set(studio.percent())
-        self.volume.changed.connect(studio.set_volume)
-        studio.volumeChanged.connect(lambda: self.volume.set(studio.percent()))
-        card.body.addWidget(self.volume)
         row = QHBoxLayout()
         self.delay = label("", role="small")
         row.addWidget(self.delay, 1)

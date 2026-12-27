@@ -20,6 +20,7 @@ from gp100mods.editor.protocol import FX_SLOT_PROTOCOL as FX_PROTOCOL
 from gp100mods.fxbuilder import audition, library
 from gp100mods.fxbuilder.graph import Graph, GraphError
 from gp100mods.i18n import tr
+from gp100mods.music import audio
 
 from . import theme
 from .fx_curve import CurveDialog
@@ -317,9 +318,12 @@ class KnobRow(QFrame):
 class FxPage(QWidget):
     leave = Signal()                                  # back to the effects
 
-    def __init__(self, editor_page=None, library_dir=None):
+    def __init__(self, editor_page=None, library_dir=None, studio=None):
         super().__init__()
-        self.editor = editor_page
+        self.editor, self.studio = editor_page, studio
+        if studio is not None:
+            studio.place.changed.connect(self._listens_elsewhere)
+            studio.volumeChanged.connect(self._volume)
         self.lib_dir = library.my_dir(library_dir)
         self.ask_window = None
         self.pasted_text = ""                         # kept when the Ask an AI window closes
@@ -562,13 +566,6 @@ class FxPage(QWidget):
         rl = QVBoxLayout(riff)
         rl.setContentsMargins(10, 8, 10, 8)
         rl.setSpacing(8)
-        self.device_box = QComboBox()
-        self.device_box.setToolTip(tr("Where the riff plays. Not the pedal's own USB audio: that goes through the pedal, not to your speakers."))
-        self.device_box.setMaximumWidth(220)
-        self.device_name = None                       # the output chosen by hand
-        self._fill_devices()
-        self.device_box.activated.connect(self._device_chosen)
-        rl.addWidget(self.device_box)
         self.amp = QCheckBox(tr("Amp-ish"))
         self.amp.setChecked(True)
         self.amp.setToolTip(tr("A little drive and a cab-like roll-off before the effect, so a modulation effect does not sound thin."))
@@ -586,10 +583,9 @@ class FxPage(QWidget):
         act = QWidgetAction(self.sound_menu)
         act.setDefaultWidget(riff)
         self.sound_menu.addAction(act)
-        self.sound_menu.aboutToShow.connect(self._refresh_devices)
         self.export_btn.clicked.connect(lambda: (self.sound_menu.close(), self.export_wav()))
         more = QPushButton(tr("Sound"))
-        more.setToolTip(tr("Output, amp, motion, save the sound as a file"))
+        more.setToolTip(tr("Amp, motion, save the sound as a file"))
         more.setMenu(self.sound_menu)
         self.btn["sound"] = more
         bar.addWidget(more)
@@ -1182,41 +1178,23 @@ class FxPage(QWidget):
             self.player.source = self._source_samples()
             self.player.pos = 0
 
-    def _fill_devices(self):
-        self.device_box.clear()
-        try:
-            devices = audition.output_devices() if audition.audio_output_available() else []
-        except Exception:
-            devices = []
-        first = audition.preferred_output(devices) if devices else None
-        self.device_box.addItem(tr("Sound output: default"), None)
-        for index, name in devices:
-            self.device_box.addItem(name.removesuffix("(pedal)") + tr("(pedal)") if name.endswith("(pedal)") else name, index)
-        if first is not None:                         # the system default is the pedal: use another output instead
-            self.device_box.setCurrentIndex(max(0, self.device_box.findData(first)))
-        self.device_box.setVisible(bool(devices))
+    def _output(self, failed):
+        """The riff plays where the player listens (the sound button in the bar)."""
+        player = self.studio.player_class(lambda text: failed(tr(text)), to=self.studio.output())
+        player.gain = self.studio.volume()
+        return player
 
-    def _refresh_devices(self):
-        """What is plugged in and the system's default may have changed since the app started."""
-        if self.player is not None or not audition.audio_output_available():
+    def _listens_elsewhere(self):
+        if self.player is None or self.way in (None, self.studio.place.way()):
             return
-        try:
-            audition.refresh_devices()
-        except Exception:                             # then the list stays as it was
-            return
-        self._fill_devices()
-        if self.device_name is not None:
-            at = self.device_box.findText(self.device_name)
-            if at >= 0:
-                self.device_box.setCurrentIndex(at)
+        plays = not self.player.releasing                    # it goes on there
+        self._stop_player()
+        if plays:
+            self.toggle_play()
 
-    def _device_chosen(self, at: int):
-        self.device_name = self.device_box.itemText(at)
-        if self.player is not None:                   # it goes on there
-            plays = not self.player.releasing
-            self._stop_player()
-            if plays:
-                self.toggle_play()
+    def _volume(self):
+        if self.player is not None and self.player.output is not None:
+            self.player.stream.gain = self.studio.volume()
 
     def toggle_play(self):
         if self.player is not None and self.player.playing:
@@ -1224,7 +1202,7 @@ class FxPage(QWidget):
                 self.player.release()
                 self.play.setText(tr("▶  Play riff"))
                 return
-            if self.player.device == self.device_box.currentData() and not self.player.error:
+            if not self.player.error:
                 self.player.resume()                             # played again while it still rings
                 self.play.setText(tr("■  Stop"))
                 return
@@ -1232,14 +1210,15 @@ class FxPage(QWidget):
         if not audition.available():
             self._say(tr("Hearing the effect needs the audition library (built from a development checkout)."), bad=True)
             return
-        if not audition.audio_output_available():
+        ours = self.studio is not None and audio.POSSIBLE
+        if not ours and not audition.audio_output_available():
             self._say(tr("To hear it, install the optional 'sounddevice' package (pip install sounddevice). Save sound… works without it."), bad=True)
             return
         if not self._playable():
             return
-        self._refresh_devices()
         self._reload_engine()
-        self.player = audition.Player(self.engine, self._source_samples(), device=self.device_box.currentData())
+        self.player = audition.Player(self.engine, self._source_samples(), output=self._output if ours else None)
+        self.way = self.studio.place.way() if ours else None
         try:
             self.player.start()
         except Exception as e:

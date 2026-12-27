@@ -412,7 +412,7 @@ def test_listening_and_hearing_the_pedal_on_the_computer_go_together(tmp_path, c
 
     class Computer(QObject):
         starting, changed = Signal(), Signal()
-        on, tap = True, "/the/tap"
+        on, tap, POSSIBLE = True, "/the/tap", True
 
         def switch(self, on):
             if on:
@@ -525,13 +525,14 @@ def test_a_downloaded_tab_opens_by_itself(studio, tmp_path, monkeypatch):
 
 
 # ---- volumes and the delay
-def test_the_volumes_in_the_sidebar_work_at_once(tmp_path, card):
+def test_the_volumes_in_the_panel_work_at_once(tmp_path, card, monkeypatch):
     import sys
     from PySide6.QtCore import QObject
-    from gp100mods.app.computer_sound import ComputerCard, ComputerSound
+    from gp100mods.app import listening
+    from gp100mods.app.computer_sound import ComputerSound
     from gp100mods.app.session import Plan, Session
     from gp100mods.app.studio import Studio
-    from gp100mods.app.volume import PEDAL_MS, VolumePanel
+    from gp100mods.app.volume import PEDAL_MS, SoundPanel
     from gp100mods.app.widgets import label
     import types
     themed_app()
@@ -545,7 +546,10 @@ sys.stdin.read()"""]))
     computer = window.editor_page.computer
     computer.POSSIBLE = True
     s = Studio(window, tmp_path, card.Recorder, card.Player)
-    panel, other = VolumePanel(s), ComputerCard(computer)
+    monkeypatch.setattr(listening.audio, "outputs", lambda: [("phones", "Headphones")])
+    monkeypatch.setattr(listening.audio, "default_output", lambda: "phones")
+    panel = SoundPanel(s)
+    panel.show()
     assert panel.music.value() == 40 and panel.guitar.value() == 40           # careful with ears at the start
     session = Session(s, marking=False)
     session.start(Plan([], 5, 0, np.zeros(44100, np.float32)))
@@ -554,14 +558,16 @@ sys.stdin.read()"""]))
     assert session.player.gain == s._player.gain == .25
     session.stop()
     panel.guitar.setValue(30)
-    assert computer.volume == 30 and other.slider.value() == 30
-    other.slider.setValue(60)
+    assert computer.volume == 30
+    computer.set_volume(60)
     assert panel.guitar.value() == 60
-    panel.here.click()
+    panel.where.buttons[listening.HERE].click()
     wait(lambda: computer.delay() is not None)
-    assert f"{20 + PEDAL_MS} ms" in panel.more.text() and panel.here.isChecked()
-    panel.here.click()
-    assert "ms" not in panel.more.text() and not computer.on
+    assert f"{20 + PEDAL_MS} ms" in panel.delay.text() and panel.guitar_on.isChecked() and panel.button.text() == "Listening: Headphones"
+    panel.guitar_on.click()
+    assert "ms" not in panel.delay.text() and not computer.on and panel.button.text() == "Guitar off"
+    panel.where.buttons[listening.PEDAL].click()
+    panel.hide()
     s.close()
 
 

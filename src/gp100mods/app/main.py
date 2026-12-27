@@ -150,9 +150,13 @@ class MainWindow(QMainWindow):
         self.editor_page.beat.parts_of_valeton = lambda: self.valeton_parts
         self.last_minutes = LastMinutes(self.studio)
         self.sound_bar = SoundBar(self.editor_page, self.studio, self.last_minutes)
-        self.sound_bar.beat_panel.setParent(root)              # it lies over whichever page is shown
-        self.icons += [(self.sound_bar.volumes.here, "sound"), (self.sound_bar.remember, "record")]
+        self.sound_bar.beat_panel.setParent(root)              # they lie over whichever page is shown
+        self.sound_bar.volumes.setParent(root)
+        self.icons += [(self.sound_bar.sound_btn, "sound"), (self.sound_bar.remember, "record")]
         self.studio.performs.connect(self.editor_page.beat.stop)
+        self.guitar_timer = QTimer(self, interval=1000)        # the guitar on this computer, if it was on last time: once the pedal is there
+        self.guitar_timer.timeout.connect(self._resume_guitar)
+        self.guitar_timer.start()
         self.dry_busy = False                                 # an exercise is being marked and talks to the pedal by itself
         self.studio.ear.busy.connect(self._dry_guitar)
         self.made = {}                                      # page number -> page, for the pages that are built when they are first shown
@@ -348,8 +352,8 @@ class MainWindow(QMainWindow):
         elif page == FX_PAGE:
             from .fx_page import FxPage
 
-            def Page(_studio):
-                page = FxPage(self.editor_page)
+            def Page(studio):
+                page = FxPage(self.editor_page, studio=studio)
                 page.leave.connect(lambda: self.show_page(EDITOR_PAGE))
                 page.set_in_menu(not self.nav_buttons[FX_PAGE].isHidden())
                 return page
@@ -434,6 +438,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(i)
         self._share_pedal()
         self.sound_bar.beat_panel.hide()
+        self.sound_bar.volumes.hide()
         self.learn_bar.setVisible(i in LEARN_PAGES)
         if i in LEARN_PAGES:
             self.learn_page = i
@@ -594,6 +599,10 @@ class MainWindow(QMainWindow):
             self._not_here(path, tr("This is a finished OpenGP100 firmware. Drop it on the Update pedal page to install it."))
         else:
             self.set_valeton(str(path))                       # explains itself when it is not the official file
+
+    def _resume_guitar(self):
+        if not self.editor_page.blocked and self.studio.place.resume():          # blocked: the pedal is being updated
+            self.guitar_timer.stop()
 
     def closeEvent(self, e):
         if self.update_page.busy:                             # closing now would interrupt writing to the pedal
