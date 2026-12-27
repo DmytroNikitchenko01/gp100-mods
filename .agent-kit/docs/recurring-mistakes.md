@@ -286,6 +286,15 @@ common denominator. A filter that divides by `a[0]` at every sample, or computes
 
 **Evidence:** `gp100_smooth_curve_four`, `uk50jp_amplifier.c`, hwbench `sound17d` to `sound17h` (2026-12-24).
 
+### 2.15 An effect fails alone although the firmware is fine
+
+**Looks like:** `N of N effects work alone` from `alone.py` names fewer than all, and only effects you changed last are on its list.
+
+**Rule:** Build the firmware (the map) and the emulator bench from the same tree right before `emubench/alone.py`. The map says which bytes belong to
+whom; with another build they are other bytes.
+
+**Evidence:** 8:12, 8:13 and 1:20 failed in this way, after a rebuild 161 of 161 passed (2026-12-27).
+
 ## 3. The pedal: flashing, USB, MIDI
 
 ### 3.1 A SysEx byte at 0x80 or above: no reply at all
@@ -686,6 +695,14 @@ the pedal was missing with nobody recording, right after an install: why is not 
 * **Rule:** importing `conftest` replaces `portable._system`, so that tests never touch a real pedal. Keep the old one and put it back after the import;
   take only `settings_of_their_own()` from there.
 * **Evidence:** 2026-12-25, the test of *Equal loudness* on the pedal.
+
+### 4.23 A new modulation effect is taken for a slot of the player's own effects
+
+**Looks like:** an effect of `audio/effects/extra` in the Modulation family has no knobs or an empty name in the app, or is asked for as slot 16 and up.
+
+**Rule:** Ask `model.is_user_fx(effect)`, never `index >= USER_FX_FIRST`. The slots are 6:13 to 6:28, our own effects of the family begin at 6:29.
+
+**Evidence:** `editor/model.py` and the places that compared the index themselves, found by the Editor's tests (0.20.0).
 
 ### 4.19 The fake pedal takes a command that the real one ignores
 

@@ -4,7 +4,6 @@ import sys, json, struct, collections
 from elftools.elf.elffile import ELFFile
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_BLOCK, UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_CPU_ARM_MAX, UC_ARM_REG_FPEXC, UC_ARM_REG_C1_C0_2
-import capstone
 
 elf_path = sys.argv[1]
 out_json = sys.argv[sys.argv.index('--json') + 1] if '--json' in sys.argv else None
@@ -21,7 +20,17 @@ uc.mem_map(0xE0000000, 0x00100000)
 for seg in elf.iter_segments():
     if seg['p_type'] == 'PT_LOAD' and seg['p_filesz']:
         uc.mem_write(seg['p_paddr'], seg.data())
-md = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_THUMB | capstone.CS_MODE_V8)
+
+
+def instructions(code):
+    """How many Thumb instructions: one that starts with 0b11101, 0b11110 or 0b11111 has four bytes, every other two."""
+    at = count = 0
+    while at < len(code):
+        at += 4 if code[at + 1] >> 3 >= 0b11101 else 2
+        count += 1
+    return count
+
+
 icount_cache = {}
 state = {'instr': 0, 'mark': None}
 marks = {}
@@ -35,7 +44,7 @@ def on_block(u, addr, size, _):
     n = icount_cache.get(key)
     if n is None:
         code = bytes(u.mem_read(addr, size))
-        n = sum(1 for _ in md.disasm_lite(code, addr))
+        n = instructions(code)
         icount_cache[key] = n
     state['instr'] += n
     name = libm_addr.get(addr)

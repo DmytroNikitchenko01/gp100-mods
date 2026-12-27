@@ -26,7 +26,7 @@
 
 #define HW_BENCH_FRAMES 64u
 #define HW_BENCH_HASH_BLOCKS 12u
-#define HW_BENCH_SETTLE_BLOCKS 240u /* 0.35 s: knob glides last up to 170 blocks after the jump to the defaults */
+#define HW_BENCH_SETTLE_BLOCKS 700u /* 1 s: knob glides last up to 170 blocks after the jump to the defaults, and Freeze holds after 0.3 s */
 #define HW_BENCH_WARM_BLOCKS 64u
 #define HW_BENCH_COLD_BLOCKS 16u
 #define HW_BENCH_GLIDE_BLOCKS 64u

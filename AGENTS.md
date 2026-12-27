@@ -49,7 +49,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | What | Command | Time |
 |---|---|---|
 | set up | `python3 -m venv .venv && .venv/bin/pip install -e ".[app,tabs,dev]"` | |
-| Python tests | `.venv/bin/pytest -q` (949 pass, 5 skip with `GP100_V21_FILE` set; the skipped need `GP100_FW_LIB`: README) | 3 min; about 1 min as 6 processes with a part of the files each and a `--basetemp` of their own |
+| Python tests | `.venv/bin/pytest -q` (1613 tests with `GP100_V21_FILE` set; 57 skip on Windows, some need `GP100_FW_LIB`: README) | 3 min; about 1 min as 6 processes with a part of the files each and a `--basetemp` of their own |
 | the app | `.venv/bin/python -m gp100mods.app` | |
 | CLI | `.venv/bin/python -m gp100mods --help` (`info`, `opengp100-build`, `firmware-add`, `pedal`, `edit` ...) | |
 | C host tests | `make -C firmware/opengp100/sources host-check REFERENCE_FLASH=<dump>`: what-works §1.3 | |
@@ -57,6 +57,8 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | effects on the pedal | `.venv/bin/python .agent-kit/tools/hwbench/hwtest.py NAME --ref REF \| --worktree [--vs main] [--only 0:10]` | 1-2 min |
 | USB audio: delay, dropouts | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/usbloop.py` (`usbfill.py`: the buffer block by block; `pwloop.py`: through PipeWire): what-works §2.4 | 1-3 min |
 | MIDI while the computer plays and records (Windows) | `.venv\Scripts\python .agent-kit\tools\hwbench\midiload.py both 180`: what-works §2.10 | 3 min |
+| each effect alone, all others removed from the firmware | `.venv/bin/python .agent-kit/tools/emubench/alone.py FIRMWARE_BUILD EMU_NAME`: what-works §1.21 | 1 min |
+| does the installed firmware have its effects, do our own ones run | `.venv/bin/python .agent-kit/tools/hwbench/livecheck.py [LEFT_OUT ...]` | 30 s |
 | the tuner, on made-up strings | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/tunertest.py`: what-works §2.6 | 30 s |
 | room left in every memory | `python3 .agent-kit/tools/memreport.py NAME --build DIR --vs 0.14.0` (DIR has `gp100_stock_slot.elf` and `.map`) | seconds |
 | effects that push themselves out of the cache | `python3 .agent-kit/tools/icache.py BUILD_DIR`: what-works §1.18, after every firmware build | seconds |
@@ -72,7 +74,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (65 with USB audio in Auto mode) may be charged
   (`storage/patch_chain.c`, `cpu_cost()`). Charges are a static table, not a measurement; the Editor's "uses X %" is the
   charge over 76.
-* Memory, free in 0.19.0: flash for code **322 of 719 KB** (compressed, `tools/pack_code.py`), ITCM (hot code, `.ram_function`) 27 of 128, DTCM (engine data, first cabinet, stack) **7 of
+* Memory, free in 0.20.0: flash for code **279 of 719 KB** (compressed, `tools/pack_code.py`), ITCM (hot code, `.ram_function`) 27 of 128, DTCM (engine data, first cabinet, stack) **6.7 of
   128**, cached OCRAM (NAM) 77 of 192, OCRAM for DMA 59 of 64, SDRAM **0.6 of 32 MB** (looper 15.3, effect state 14: a bump allocator from
   `__effect_state_start__`). What fills each, by release, and the map of the flash chip: [`docs/memory.md`](docs/memory.md). Look there before you add
   a table, a buffer or an effect. The D-cache makes SDRAM-heavy effects (delays, reverbs) vary from run to run.

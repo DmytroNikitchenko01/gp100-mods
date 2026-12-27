@@ -216,6 +216,13 @@ ITCM (`linker/gp100_flexspi.ld`), not a lucky order of the files.
 **Evidence:** JMP50 Jumped, machine code identical to the byte: 0 lines, 12.2 units; 17 lines, 22.5 units; shared stages in the ITCM: 11.8. The emulator
 said +1 % (`hw/bench/r018.json`, `sizetry.json`, `sizetry2.json`).
 
+### 1.21 Prove that the player can remove any effect
+
+An update file can lack effects (`effect_choice.py`; the map comes from `sources/tools/effect_map.py`, which reads the linker's map). Whether the map is right:
+`.agent-kit/tools/emubench/alone.py` removes all effects but one, overwrites their code, runs the one in the emulator and compares its hash with the full
+build, for every effect (161 in about a minute). A byte that the map gives to the wrong effect shows as a crash or another hash. On the pedal:
+`hwbench/livecheck.py LEFT_OUT...` after installing a reduced file.
+
 ## 2. The pedal
 
 ### 2.1 Back up the user's data before the first install

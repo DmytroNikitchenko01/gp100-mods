@@ -10,11 +10,19 @@ GP100_DEPS (default: `gp100-deps` next to the repository):
 """
 from __future__ import annotations
 
+import filecmp
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
 from pathlib import Path
+
+if os.name == "nt":                                  # cmake and ninja of the bench folder; Python prints UTF-8
+    _deps = Path(os.environ.get("GP100_DEPS") or Path(__file__).resolve().parents[3] / "gp100-deps")
+    os.environ["PATH"] = f"{_deps / 'tools' / 'Scripts'};{_deps / 'gcc-arm-none-eabi-10.3-2021.10' / 'bin'};{os.environ['PATH']}"
+    os.environ.setdefault("CMAKE_GENERATOR", "Ninja")
+    os.environ.setdefault("PYTHONUTF8", "1")
 
 KIT = Path(__file__).resolve().parents[1]
 REPO = Path(os.environ.get("GP100_REPO") or KIT.parent).resolve()
@@ -22,8 +30,8 @@ DEPS = Path(os.environ.get("GP100_DEPS") or REPO.parent / "gp100-deps").resolve(
 
 
 def is_own_effect(family: int, index: int) -> bool:
-    """A slot for an effect of the player's own (effect builder): Modulation from 13 on. No bench runs it."""
-    return family == 6 and index >= 13
+    """A slot for an effect of the player's own (effect builder): Modulation 13 to 28. No bench runs it."""
+    return family == 6 and 13 <= index <= 28
 
 
 def _first(env: str, *candidates: Path) -> Path:
@@ -57,17 +65,40 @@ def git(*args) -> str:
 
 
 def check_deps():
-    missing = [f"{name}: {p}" for name, p in (("toolchain", Path(TOOLCHAIN + "gcc")), ("NXP SDK", SDK), ("NXP USB", USB),
+    gcc = Path(TOOLCHAIN + ("gcc.exe" if os.name == "nt" else "gcc"))
+    missing = [f"{name}: {p}" for name, p in (("toolchain", gcc), ("NXP SDK", SDK), ("NXP USB", USB),
                                                 ("official V2.1", STOCK)) if not Path(p).exists()]
     if missing:
         sys.exit("missing (set GP100_DEPS or the variable in tools/common.py):\n  " + "\n  ".join(missing))
+
+
+def sync(src: Path, dest: Path, keep=()):
+    """Make `dest` a copy of `src`, writing only files whose content differs: the others keep their time, so CMake rebuilds
+    only what changed. `keep`: folders of `dest` (relative, with /) that stay as they are."""
+    def kept(name: str) -> bool:
+        return name.startswith("build") and "/" not in name or any(name == k or name.startswith(k + "/") for k in keep)
+
+    wanted = set()
+    for path in src.rglob("*"):
+        name = path.relative_to(src).as_posix()
+        if path.is_dir() or kept(name.split("/")[0]) or kept(name) or "__pycache__" in name:
+            continue
+        wanted.add(name)
+        to = dest / name
+        if not to.is_file() or not filecmp.cmp(path, to, shallow=False):
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, to)
+    for path in list(dest.rglob("*")):
+        name = path.relative_to(dest).as_posix()
+        if path.is_file() and name not in wanted and not kept(name.split("/")[0]) and not kept(name):
+            path.unlink()
 
 
 def stage_sources(ref: str | None, work: Path) -> tuple[Path, str]:
     """Bring OpenGP100's sources (a git ref, or the working tree when ref is None) into work/tree/sources, touching only
     files whose content changed, so CMake rebuilds only what differs. Returns (tree, label)."""
     stage = work / "stage"
-    sh(["rm", "-rf", stage])
+    shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
     if ref is None:
         src = REPO / "firmware" / "opengp100" / "sources"
@@ -84,13 +115,11 @@ def stage_sources(ref: str | None, work: Path) -> tuple[Path, str]:
         label = f"{ref}@{rev}"
     tree = work / "tree" / "sources"
     tree.mkdir(parents=True, exist_ok=True)
-    # -r -c without -t: unchanged files keep their timestamps, changed ones get a new one (a git archive's files all carry
-    # the commit time, so copying times would hide edits from make). Placeholder audio is kept between runs.
-    sh(["rsync", "-r", "-c", "--delete", "--exclude", "/build*/", "--exclude", "assets/rhythm/", "--exclude",
-        "assets/cabinets/", f"{src}/", f"{tree}/"])
+    # Placeholder audio is kept between runs.
+    sync(src, tree, ("assets/rhythm", "assets/cabinets"))
     for sub in ("assets/rhythm", "assets/cabinets"):
         if (src / sub).is_dir():
-            sh(["rsync", "-r", "-c", f"{src / sub}/", f"{tree / sub}/"])
+            shutil.copytree(src / sub, tree / sub, dirs_exist_ok=True)
     sys.path.insert(0, str(REPO / "src"))
     from gp100mods.opengp100.build import ensure_placeholder_assets
     ensure_placeholder_assets(tree)
@@ -103,7 +132,7 @@ def configure(tree: Path, build: Path, log: Path, template: Path):
         return
     template.parent.mkdir(parents=True, exist_ok=True)
     template.write_bytes(STOCK.read_bytes())
-    sh(["cmake", "-S", tree, "-B", build, f"-DCMAKE_TOOLCHAIN_FILE={tree / 'cmake' / 'arm-none-eabi.cmake'}",
-        f"-DTOOLCHAIN={TOOLCHAIN}", "-DCMAKE_BUILD_TYPE=RelWithDebInfo", f"-DMCUX_SDK_ROOT={SDK}",
-        f"-DMCUX_USB_ROOT={USB}", "-DGP100_AUTOSTART_AUDIO=ON", "-DGP100_AUTOSTART_TUNER_CAPTURE=ON",
-        f"-DGP100_STOCK_UPDATE_TEMPLATE={template}"], log)
+    sh(["cmake", "-S", tree, "-B", build, f"-DCMAKE_TOOLCHAIN_FILE={(tree / 'cmake' / 'arm-none-eabi.cmake').as_posix()}",
+        f"-DTOOLCHAIN={'arm-none-eabi-' if os.name == 'nt' else TOOLCHAIN}", "-DCMAKE_BUILD_TYPE=RelWithDebInfo", f"-DMCUX_SDK_ROOT={SDK.as_posix()}",
+        f"-DMCUX_USB_ROOT={USB.as_posix()}", "-DGP100_AUTOSTART_AUDIO=ON", "-DGP100_AUTOSTART_TUNER_CAPTURE=ON",
+        f"-DGP100_STOCK_UPDATE_TEMPLATE={template.as_posix()}"], log)

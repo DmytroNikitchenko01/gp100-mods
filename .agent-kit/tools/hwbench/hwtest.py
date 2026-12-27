@@ -14,6 +14,7 @@ Recovery if a build misbehaves: unplug power, hold both footswitches + PARA, plu
 import argparse
 import hashlib
 import json
+import shutil
 import struct
 import subprocess
 import sys
@@ -49,7 +50,7 @@ def build(a, work: Path, log: Path) -> tuple[Path, str]:
     raw = work / "raw.bin"
     raw.write_bytes(finish.finish((cm / f"OpenGP100-v{version}-stock-update.bin").read_bytes()))
     bdir = work / "bundle"
-    sh(["rm", "-rf", bdir])
+    shutil.rmtree(bdir, ignore_errors=True)
     recipe = REPO / "firmware" / "opengp100" / "valeton_fills.json"
     fw = bundle.add_firmware(raw, label="OpenGP100", version=version, directory=bdir,
                              fills_spec=json.loads(recipe.read_text())["fills"])
@@ -119,8 +120,9 @@ def catalog(a):
         text = r.stdout or text
     params = json.loads(text)
     rows, emu_id = [], 0
-    for fam in sorted(params["families"], key=lambda f: f["id"]):
-        for alg in sorted(fam["algorithms"], key=lambda x: x["index"]):
+    for extra in (False, True):                       # our own effects run last there: driver.c
+        for fam, alg in ((f, x) for f in sorted(params["families"], key=lambda f: f["id"])
+                         for x in sorted(f["algorithms"], key=lambda x: x["index"]) if bool(x.get("extra")) == extra):
             counted = fam["id"] != CABINET and alg["available"] and not alg["user_slot"] and not is_own_effect(fam["id"], alg["index"])
             seed = 12345 + emu_id if counted else 12345
             emu_id += counted

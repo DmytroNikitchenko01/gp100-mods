@@ -7,7 +7,7 @@ No pedal needed. Results: $GP100_DEPS/emu/NAME.json.
 The core library (gp100_core) is built with the firmware's own toolchain and flags, linked with driver.c and run in
 Unicorn by run.py: 12 blocks x 64 frames per algorithm, default knobs, random knob values at blocks 4 and 8, FNV-1a of the
 output. The pedal's bench (hwbench) runs the same sequence, so its hashes must equal these.
-run.py needs unicorn, capstone and pyelftools: GP100_EMU_PYTHON, or a venv in $GP100_DEPS/emu/venv
+run.py needs unicorn and pyelftools (profile.py capstone too): GP100_EMU_PYTHON, or a venv in $GP100_DEPS/emu/venv
 (python3 -m venv $GP100_DEPS/emu/venv && $GP100_DEPS/emu/venv/bin/pip install unicorn capstone pyelftools).
 """
 import argparse
@@ -33,7 +33,7 @@ def emu_python() -> str:
         if p and Path(p).exists():
             return str(p)
     try:
-        import capstone, elftools, unicorn  # noqa: F401
+        import elftools, unicorn  # noqa: F401
         return sys.executable
     except ImportError:
         sys.exit(__doc__.split("run.py needs", 1)[1].join(["run.py needs", ""]))
@@ -54,7 +54,7 @@ def link(tree: Path, build: Path, elf: Path, driver: Path = HERE / "driver.c", d
             sh([cc, *FLAGS, "-fno-tree-loop-distribute-patterns", f"-I{tree}", "-c", memmove, "-o", o])
             objs.append(o)
         sh([cc, "-mcpu=cortex-m7", "-mthumb", "-mfpu=fpv5-d16", "-mfloat-abi=hard", "-nostartfiles", "--specs=nano.specs",
-            "--specs=nosys.specs", "-T", HERE / "bench.ld", "-Wl,--gc-sections", "-o", elf, *objs,
+            "--specs=nosys.specs", "-T", HERE / "bench.ld", "-Wl,--gc-sections", f"-Wl,-Map={elf}.map", "-o", elf, *objs,
             build / "libgp100_core.a", "-lm"])
 
 

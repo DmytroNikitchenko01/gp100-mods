@@ -44,14 +44,15 @@ def table(rows: list) -> dict:
     cat, out = model.catalog(), {}
     for r in sorted(rows, key=lambda r: (r["family"], r["index"])):
         e = cat._by_index.get((r["family"], r["index"]))
-        if e is None or (e.family == model.MODULATION_FAMILY and e.index >= model.USER_FX_FIRST) or e.family == CABINET:
+        if e is None or model.is_user_fx(e) or e.family == CABINET:
             continue
+        names = NAMES + ("Level",) * e.extra              # what our own effects call it
         entry = {"linear": not r.get("failed") and r["linear"] < LINEAR}
         for k in r.get("knobs", ()):
-            if e.params[k["knob"]].name in NAMES and "gain" in k and k["rest"] < PURE and k["spread"] < SPREAD:
+            if e.params[k["knob"]].name in names and "gain" in k and k["rest"] < PURE and k["spread"] < SPREAD:
                 entry.update(knob=k["knob"], gain=[round(g, 4) for g in k["gain"]])
         # What else may give volume, as the pedal shall find out for each preset: named after it, or a booster's Gain
-        entry["try"] = [p.index for p in e.params if p.index != entry.get("knob") and (p.name in NAMES or p.name == "Gain" and any(
+        entry["try"] = [p.index for p in e.params if p.index != entry.get("knob") and (p.name in names or p.name == "Gain" and any(
             k["knob"] == p.index and k["rest"] < BOOSTER and k["end"] > 1.1 for k in r.get("knobs", ())))]
         out[f"{e.family}:{e.index}"] = entry
     # What the PC build cannot run, read in the code: the gates listen to the input of the chain (audio_binding.c, s_gateDetector); a cabinet is a

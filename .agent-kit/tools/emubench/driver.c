@@ -12,6 +12,7 @@
 typedef struct { uint32_t family, algorithm, hash, status, processed; } result_t;
 volatile result_t g_results[MAX_RESULTS];
 volatile uint32_t g_result_count;
+volatile uint32_t g_only = UINT32_MAX;     /* alone.py: run this one only, with the same seed */
 static uint8_t s_arena[3u * 1024u * 1024u] __attribute__((aligned(32)));
 static gp100_effect_processor_t s_processor;
 static float s_audio[FRAMES * 2u];
@@ -53,15 +54,25 @@ int main(void)
 {
     uint32_t n = 0;
     uint32_t id = 0;
-    for (uint32_t f = 0; f <= (uint32_t)GP100_EFFECT_REVERB; ++f) {
+    /* Our own effects (audio/effects/extra) come last: they must not shift the seeds of the others. */
+    for (uint32_t run = 0; run < 2u * ((uint32_t)GP100_EFFECT_REVERB + 1u); ++run) {
+        const uint32_t f = run % ((uint32_t)GP100_EFFECT_REVERB + 1u);
+        const int extras = run > (uint32_t)GP100_EFFECT_REVERB;
         gp100_effect_family_t family = (gp100_effect_family_t)f;
         if (family == GP100_EFFECT_CABINET) continue;                 /* needs flash assets */
         size_t algorithms = gp100_effect_algorithm_count(family);
         for (size_t a = 0; a < algorithms && id < MAX_RESULTS; ++a) {
 #ifdef GP100_USER_FX_COUNT   /* the player's own effects: empty here, and they would shift the seeds of what follows */
-            if (family == GP100_EFFECT_MODULATION && a >= GP100_MODULATION_USER_FX) continue;
+            if (family == GP100_EFFECT_MODULATION && a >= GP100_MODULATION_USER_FX &&
+                a < GP100_MODULATION_USER_FX + GP100_USER_FX_COUNT) continue;
+#endif
+#ifdef GP100_EXTRA_EFFECT_COUNT
+            if ((a >= algorithms - gp100_extra_count(family)) != (extras != 0)) continue;
+#else
+            if (extras) continue;
 #endif
             if (!gp100_effect_available(family, a) || gp100_effect_algorithm_is_user_slot(family, a)) continue;
+            if (g_only != UINT32_MAX && g_only != id) { ++id; continue; }
             size_t bytes = gp100_effect_processor_state_size_for(family, a);
             volatile result_t *r = &g_results[id];
             r->family = f; r->algorithm = (uint32_t)a; r->hash = 2166136261u; r->status = 0; r->processed = 0;
