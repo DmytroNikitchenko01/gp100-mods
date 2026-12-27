@@ -270,6 +270,13 @@ EXERCISES = [
     Exercise("sixths", "Arpeggios & intervals", ADVANCED, "Sixths along the neck", "Sweet pairs for soul and country fills.", _interval((8, 9)), 70, "G"),
 ]
 BY_ID = {e.id: e for e in EXERCISES}
+SAME_SCALE = {"ionian": "major", "aeolian": "minor"}                 # under their mode names
+
+
+def of_scale(id_: str) -> list:
+    return [e for e in EXERCISES if e.scale == SAME_SCALE.get(id_, id_)]
+
+
 TOPICS = list(dict.fromkeys(e.topic for e in EXERCISES))
 
 

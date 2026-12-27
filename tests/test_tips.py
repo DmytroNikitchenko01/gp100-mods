@@ -72,7 +72,13 @@ def test_it_goes_when_the_hand_moves_and_after_use(shown):
     QTest.mouseClick(w.button, Qt.LeftButton)
     assert not t.label.isVisible()
     w.hover(w.button)
-    assert not t.label.isVisible()                            # known by now
+    assert not t.label.isVisible()                            # not while the hand is still there
+    QCursor.setPos(w.mapToGlobal(QPoint(590, 290)))
+    QTest.qWait(20)                                           # the button hears that the mouse left
+    t.look()
+    w.hover(w.button)
+    assert t.label.isVisible()                                # but the next time
+    QTest.mouseClick(w.button, Qt.LeftButton)
     w.button.setEnabled(False)
     w.button.setToolTip("Why it is off")
     w.hover(w.button)

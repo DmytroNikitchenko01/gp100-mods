@@ -12,6 +12,7 @@ RATE = 44100
 HOP = 512                       # one look at the sound every 11.6 ms
 LOWEST, HIGHEST = 38.0, 1500.0  # Hz: below the low E of an eight-string in drop tuning, above the 24th fret
 WINDOW = 2048                   # what is compared with itself (46 ms), besides the longest period
+QUICK, QUICK_LOWEST = 600, 180.0  # the quick look (20 to 25 ms): the same for notes from F#3 on, for a string that moves fast
 CLEAR = 0.86                    # from this clarity on it is a single note
 SILENCE_DB = -62.0
 
@@ -20,10 +21,10 @@ def midi_of(hz: float) -> float:
     return 69 + 12 * np.log2(hz / 440.0)
 
 
-def pitch(x: np.ndarray, rate: int = RATE, lowest: float = LOWEST, highest: float = HIGHEST) -> tuple[float, float]:
+def pitch(x: np.ndarray, rate: int = RATE, lowest: float = LOWEST, highest: float = HIGHEST, window: int = WINDOW) -> tuple[float, float]:
     """(Hz, clarity 0 to 1) of the end of `x`; (0, clarity) when there is no pitch."""
     longest = int(rate / lowest) + 2
-    x = np.asarray(x[-(WINDOW + longest):], np.float64)
+    x = np.asarray(x[-(window + longest):], np.float64)
     if len(x) < longest * 2:
         return 0.0, 0.0
     x = x - x.mean()
@@ -61,6 +62,7 @@ class Heard:
     midi: float = 0.0           # with its fraction: 57.1 = A3 and 10 cents. 0 = no single note
     clarity: float = 0.0
     attack: bool = False        # a new note starts here
+    quick: float = 0.0          # midi as well, from a shorter look: follows a fast bend, in which `midi` finds nothing. `midi` for low notes
 
     @property
     def note(self) -> int:
@@ -82,6 +84,7 @@ class Tracker:
     _flux: list = field(default_factory=list)
     _since: int = 99                                            # hops since the last attack
     _recent: list = field(default_factory=list)
+    _quick: float = 0.0                                         # what the last quick look found
 
     def feed(self, block: np.ndarray, time: float = 0.0) -> list[Heard]:
         """`time` = when the last frame of `block` was recorded."""
@@ -121,9 +124,17 @@ class Tracker:
                     heard.midi = float(midi)
             else:
                 self._recent = []
+            heard.quick = self._look_quickly(x, heard.midi)
         else:
-            self._recent = []
+            self._recent, self._quick = [], 0.0
         return heard
+
+    def _look_quickly(self, x, slow) -> float:
+        hz, clarity = pitch(x, self.rate, max(self.lowest, QUICK_LOWEST), window=QUICK)
+        before, self._quick = self._quick, float(midi_of(hz)) if hz and clarity >= CLEAR else 0.0
+        if self._quick and (not slow or abs(self._quick - slow) < 3):              # further away: an overtone of a low note
+            return self._quick if abs(self._quick - before) < 1 else 0.0
+        return slow
 
 
 _HANN = np.hanning(1024).astype(np.float32)

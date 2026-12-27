@@ -94,6 +94,18 @@ def default_output() -> str | None:
         return None
 
 
+def default_output_name() -> str:
+    """What its sound settings call that output. "" = not known, or it is the pedal, which then only passes for the default (fast_windows)."""
+    if not WINDOWS:
+        return ""
+    try:
+        chosen = listen.wasapi.default_output()
+        return next((name for id_, name, wired_to in listen.wasapi.outputs_or_inputs(listen.wasapi.RENDER)
+                     if id_ == chosen and not listen.wasapi.is_the_pedal(name, wired_to)), "")
+    except OSError:
+        return ""
+
+
 class Channel:
     """Which of the two recorded channels to listen to. Auto: the one that looks like a dry guitar, which has sharp peaks; effects squash
     or smear them. Both sound the same on most pedals until one side is set to Dry."""

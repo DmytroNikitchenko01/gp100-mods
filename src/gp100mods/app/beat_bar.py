@@ -92,6 +92,45 @@ def _chip(text, tip, width=0, checkable=False):
     return b
 
 
+class WhereNote(QWidget):
+    """While the guitar is heard on the computer: says which side the drums come from. It goes when that is over, or with its button, and then it
+    does not say the same again until the app starts anew."""
+
+    def __init__(self):
+        super().__init__()
+        self.where, self.dismissed = None, set()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.text = label("", role="small", wrap=False)
+        row.addWidget(self.text)
+        self.close_btn = QPushButton(tr("Dismiss"))
+        self.close_btn.setProperty("link", True)
+        self.close_btn.setCursor(Qt.PointingHandCursor)
+        self.close_btn.setFocusPolicy(Qt.TabFocus)            # Space stays the beat's
+        self.close_btn.clicked.connect(self._dismiss)
+        row.addWidget(self.close_btn)
+        row.addStretch(1)
+        self.hide()
+
+    def tell(self, where):
+        """HERE, PEDAL or None = nothing out of the ordinary."""
+        if where == self.where:                               # asked twice a second
+            return
+        self.where = where
+        if where == HERE:
+            name = audio.default_output_name()
+            self.text.setText(tr("Metronome and drums play on this computer, where you hear the guitar: {output}.", output=name) if name else
+                              tr("Metronome and drums play on this computer, where you hear the guitar."))
+        elif where == PEDAL:
+            self.text.setText(tr("The drums play on the pedal: they were started there."))
+        self.setVisible(where is not None and where not in self.dismissed)
+
+    def _dismiss(self):
+        self.dismissed.add(self.where)
+        self.hide()
+
+
 class BeatBar(QWidget):
     begins = Signal()                                         # the computer plays now: nothing else may send its sound through the effects
     drums = Signal(object)                                    # EditorWorker.set_drums
@@ -149,6 +188,7 @@ class BeatBar(QWidget):
             row.addWidget(w)
         self.problem = OutputProblem()                        # the bar shows it above the line
         self.problem.changed.connect(lambda good: good and self._update())
+        self.where_note = WhereNote()                         # there too
         self._broken.connect(self._failed)
         self.sender = QTimer(self)
         self.sender.setSingleShot(True)
@@ -234,6 +274,8 @@ class BeatBar(QWidget):
     def _engine(self) -> str:
         if self.source == CLICK:
             return HERE
+        if self.where == PEDAL and self.by_foot:              # started on the pedal: they stay there, also while the guitar is heard here
+            return PEDAL
         computer = self.studio.computer
         fits = self.follow.isChecked() or self.pedal is not None and not self.pedal["from_preset"]
         if fits and self.connected and not (computer is not None and computer.on):
@@ -417,6 +459,8 @@ class BeatBar(QWidget):
     def _bpm_changed(self, _value):
         if not self._setting:                                 # by hand: its own tempo from now on
             self.follow.setChecked(False)
+            if self.pedal is not None and self.pedal["from_preset"]:
+                self.by_foot = False                          # the pedal cannot play another tempo than the preset's
             self._update()
 
     def tapped(self):
@@ -443,6 +487,9 @@ class BeatBar(QWidget):
 
     def _show(self):
         self.play.setChecked(self.on)
+        computer = self.studio.computer if self.studio is not None else None
+        odd = self.on and self.connected and computer is not None and computer.on
+        self.where_note.tell(self.where if odd and (self.where == HERE or self.by_foot) else None)
         text = self.title()
         self.name.setText(self.name.fontMetrics().elidedText(text, Qt.ElideRight, self.name.width() - 14))
         self.name.setToolTip(text + "\n" + tr("Choose a click or a rhythm"))

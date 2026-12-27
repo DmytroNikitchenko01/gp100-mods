@@ -683,6 +683,50 @@ def test_stop_lets_the_riff_ring_out_and_play_takes_over(page, monkeypatch):
     assert page.player is None and not p.playing
 
 
+def test_the_riff_moves_to_the_output_one_chooses(page, monkeypatch):
+    """It went on where it was, and outputs plugged in after the start of the app were unknown."""
+    from gp100mods.fxbuilder import audition
+    if not audition.available():
+        pytest.skip("no audition library")
+    system, known, started = {"now": [(3, "iRig")]}, {"list": [(3, "iRig")]}, []
+
+    def start(self):
+        self.stream = True
+        started.append(self.device)
+
+    def refresh():
+        assert page.player is None                                    # it would end the sound that plays
+        known["list"] = system["now"]
+    monkeypatch.setattr(audition, "audio_output_available", lambda: True)
+    monkeypatch.setattr(audition, "output_devices", lambda: known["list"])
+    monkeypatch.setattr(audition, "preferred_output", lambda devices: None)
+    monkeypatch.setattr(audition, "refresh_devices", refresh)
+    monkeypatch.setattr(audition.Player, "start", start)
+    monkeypatch.setattr(audition.Player, "stop", lambda self: setattr(self, "stream", None))
+    page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
+    box = page.device_box
+
+    def choose(name):
+        box.setCurrentIndex(box.findText(name))
+        box.activated.emit(box.currentIndex())
+    system["now"] = [(2, "Headphones"), (4, "iRig")]                   # plugged in later: the others get new numbers
+    page.sound_menu.aboutToShow.emit()
+    assert box.findText("Headphones") > 0 and box.currentIndex() == 0
+    page.toggle_play()
+    choose("iRig")
+    assert started == [None, 4] and page.player.playing and "Stop" in page.play.text()
+    system["now"] = [(7, "iRig")]                                      # and once more, while it plays
+    choose("iRig")
+    assert started[-1] == 7 and box.currentText() == "iRig"
+    page.toggle_play()                                                # it only rings out: choosing does not start it again
+    choose("iRig")
+    assert page.player is None and len(started) == 3
+    system["now"] = [(1, "Speakers")]                                  # the chosen one is gone: the default
+    page.toggle_play()
+    assert started[-1] is None and box.currentIndex() == 0
+    page._stop_player()
+
+
 def test_the_pedal_slot_list_says_why_it_is_empty(connected, qapp):
     p = connected
     head = lambda: p.library.topLevelItem(2).child(0).text(0)

@@ -207,6 +207,60 @@ def test_drums_started_with_the_foot_show_up_and_stay(world, m):                
     assert world.idle() and not m.on and not m.play.isChecked()
 
 
+def test_drums_started_with_the_foot_go_on_while_the_computer_plays_the_guitar(world, m, monkeypatch):    # noqa: F811
+    class Computer:
+        on = True
+    m._patterns = [([(0, 1, 127)], 480)] * len(STYLES)
+    monkeypatch.setattr(m.studio, "computer", Computer)
+    m.follow.setChecked(False)
+    world.pedal.drums.update(on=True, style=54)
+    m.ask()
+    assert world.idle() and m.on and m.where == beat_bar.PEDAL
+    m._update()                                              # ComputerSound.changed: twice a second while it plays
+    m.volume.setValue(20)
+    assert world.idle() and world.wait(lambda: world.said()["volume"] == 20)
+    assert world.said()["on"] and m.where == beat_bar.PEDAL and m.player is None
+    m.bpm.setValue(m.bpm.value() + 10)                       # a tempo the pedal cannot play: now it is the computer's turn
+    assert world.idle() and world.wait(lambda: not world.said()["on"]) and m.on and m.where == beat_bar.HERE
+
+
+def test_a_note_says_where_the_drums_play_only_while_that_is_odd(world, m, monkeypatch):               # noqa: F811
+    class Computer:
+        on = False
+    m._patterns = [([(0, 1, 127)], 480)] * len(STYLES)
+    monkeypatch.setattr(m.studio, "computer", Computer)
+    monkeypatch.setattr(beat_bar.audio, "default_output", lambda: "pedal")
+    monkeypatch.setattr(beat_bar.audio, "default_output_name", lambda: "Speakers (iRig USB)")
+    note = m.where_note
+    m.choose(20)
+    assert world.idle() and m.where == beat_bar.PEDAL and note.isHidden()                           # as always
+    Computer.on = True
+    m._update()
+    assert m.where == beat_bar.HERE and not note.isHidden() and "iRig" in note.text.text()
+    Computer.on = False
+    m._update()
+    assert note.isHidden()                                                                          # by itself
+    Computer.on = True
+    m._update()
+    assert not note.isHidden()
+    m.stop()
+    assert note.isHidden() and world.idle()
+    m.choose(20)
+    note.close_btn.click()
+    m._update()
+    m.stop()
+    m.choose(20)
+    assert note.isHidden() and m.on                                                                 # dismissed is dismissed
+    m.stop()
+    assert world.idle()
+    world.pedal.drums["on"] = True
+    m.ask()
+    assert world.idle() and m.by_foot and not note.isHidden() and "pedal" in note.text.text()        # another case, not seen yet
+    world.pedal.drums["on"] = False
+    m.ask()
+    assert world.idle() and note.isHidden()
+
+
 def test_the_tempo_is_the_presets_until_another_is_chosen(world, m):                                # noqa: F811
     m.play.click()
     world.tempo_spin.setValue(97)

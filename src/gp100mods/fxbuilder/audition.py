@@ -297,6 +297,13 @@ def audio_output_available() -> bool:
 PEDAL_WORDS = ("gp-100", "gp100", "valeton", "opengp")      # the pedal's own USB audio: not a place to play the riff
 
 
+def refresh_devices():
+    """PortAudio reads the outputs and the system's default once, when it starts: start it anew. Only while nothing plays through it."""
+    import sounddevice as sd
+    sd._terminate()
+    sd._initialize()
+
+
 def output_devices():
     """[(device index, name)] of the sound outputs of the system's main sound system (Windows lists every device once per sound system).
     The pedal's own USB audio is marked "(pedal)"."""

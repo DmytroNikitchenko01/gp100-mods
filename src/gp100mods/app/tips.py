@@ -2,8 +2,8 @@
 
 Qt's own tooltip is a window that lies right under the mouse: it covers what one is about to press and swallows the click, more so the larger
 the interface is scaled, and while one was shown a moment ago the next comes without any delay. These come only when the mouse rests, stand
-beside the control instead of on it, let every click through, go away as soon as the mouse moves on, and do not come back for something that
-was used already."""
+beside the control instead of on it, let every click through, go away as soon as the mouse moves on, and after a click stay away until
+the mouse has left the control."""
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
@@ -41,7 +41,7 @@ class Tips(QObject):
         self.label.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.label.setObjectName("tip")
         self.owner = self.area = self.at = None               # the widget, its part with this tip (global), where the mouse was
-        self.text, self.used = "", set()
+        self.text, self.used, self.used_area = "", set(), QRect()       # used: what was clicked, until the mouse leaves used_area
         self.rest = QTimer(self, singleShot=True, interval=REST_MS)
         self.rest.timeout.connect(self.show)
         self.stay = QTimer(self, singleShot=True, interval=STAY_MS)
@@ -58,6 +58,8 @@ class Tips(QObject):
         if self.owner is not None and (not self.area.contains(at) or (at - self.at).manhattanLength() > MOVED
                                        or QApplication.activeWindow() is None):
             self.hide()
+        if self.used and not self.used_area.contains(at):
+            self.used.clear()
         if at == self.last:
             return
         self.last = at
@@ -86,7 +88,8 @@ class Tips(QObject):
         elif kind in USES and isinstance(obj, QWidget):
             text = self.text if self.owner is not None else obj.toolTip()
             if text and obj.isEnabled() and not obj.property("help"):
-                self.used.add(text)
+                self.used = {text}
+                self.used_area = QRect(self.area) if self.owner is not None else QRect(obj.mapToGlobal(QPoint(0, 0)), obj.size())
             self.hide()
         return False
 

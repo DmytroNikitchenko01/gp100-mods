@@ -46,6 +46,14 @@
    {
     "en": "The Firmware page shows the version on the pedal beside the version in the file",
     "ru": "На странице прошивки видно, какая версия стоит на педали и какая в файле"
+   },
+   {
+    "en": "Bends and vibrato: fast bends in a lick are followed and judged too, and the line no longer breaks up",
+    "ru": "Бенды и вибрато: быстрые бенды внутри фразы тоже отслеживаются и оцениваются, а линия больше не рвётся"
+   },
+   {
+    "en": "Fretboard: Practise it opens the exercise of the shape you see. Drums that you started on the pedal go on there while the guitar is heard on the computer, and a note says where they play. The riff of the Effect builder moves to the output you choose",
+    "ru": "Гриф: «Тренировать» открывает упражнение на ту аппликатуру, которую вы видите. Барабаны, включённые на педали, продолжают играть там, пока гитара звучит на компьютере, и надпись говорит, где они играют. Рифф конструктора эффектов переходит на выбранный выход"
    }
   ],
   "firmware": [

@@ -159,8 +159,7 @@ class TheoryPage(QWidget):
 
     def _choose_exercise(self, kind, notes, root):
         """What "Practise it" opens. A scale that is learned in positions offers them, and the neck shows the chosen one."""
-        scale = {"ionian": "major", "aeolian": "minor"}.get(notes.id, notes.id)          # the same scales under their mode names
-        of_scale = [e for e in exercises.EXERCISES if kind == SCALE and e.scale == scale]
+        of_scale = exercises.of_scale(notes.id) if kind == SCALE else []
         built = [(e, e.build(self.studio.instrument, root)) for e in of_scale if e.position]
         positions = {e.position: (e, steps) for e, steps in built if steps}
         shaped = {p: v for p, v in positions.items() if p.isalpha()}                       # CAGED letters
@@ -169,7 +168,7 @@ class TheoryPage(QWidget):
         positions = shaped if shaped and (self.system.value() == CAGED or not numbered) else numbered
         chosen = self.positions.value()
         self.positions.set_choices([(p, tr("{letter} shape", letter=p) if p.isalpha() else
-                                     tr("Position {name}", name=p) if scale in CAGED_SCALES else tr("Box {number}", number=p)) for p in positions]
+                                     tr("Position {name}", name=p) if notes.id in CAGED_SCALES else tr("Box {number}", number=p)) for p in positions]
                                    if len(positions) > 1 else [], chosen)
         self.positions.setVisible(len(positions) > 1)
         self.exercise = next(iter(of_scale), None)

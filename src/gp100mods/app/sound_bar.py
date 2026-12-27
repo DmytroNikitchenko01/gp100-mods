@@ -38,6 +38,7 @@ class SoundBar(QWidget):
         for w in (editor.tools, self.beat.problem):
             editor.layout().removeWidget(w)
         column.addWidget(self.beat.problem)
+        column.addWidget(self.beat.where_note)
         column.addWidget(self.note)
         self.row = QHBoxLayout()
         self.row.setSpacing(8)

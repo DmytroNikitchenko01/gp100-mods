@@ -634,6 +634,36 @@ def test_an_exercise_opens_after_a_quiz_whatever_its_tempo(studio, monkeypatch):
         assert not errors and page.player.steps
 
 
+def test_the_fretboard_opens_the_exercise_of_the_shape_it_shows(studio):
+    from types import SimpleNamespace
+    from gp100mods.app.fretboard_page import CAGED, PER_STRING, FretboardPage
+    from gp100mods.app.main import PRACTICE_PAGE
+    from gp100mods.app.widgets import app_settings
+    from gp100mods.music.exercises import BY_ID
+    app_settings().setValue("scales/system", CAGED)
+    page, pages, asked = FretboardPage(studio), [], []
+    studio.window = SimpleNamespace(show_page=pages.append)
+    studio.practise.connect(lambda *what: asked.append(what))
+    for scale in ("major", "ionian", "dorian", "minor_pentatonic", "blues"):
+        for system in (CAGED, PER_STRING):
+            page.show_scale(scale, "A")
+            page.system.set_value(system)
+            page._changed()
+            for key, shape in page.found.items():
+                page.shapes.buttons[key].click()
+                page.practise.click()
+                exercise, root = BY_ID[asked[-1][0]], asked[-1][1]
+                assert root == "A" and pages[-1] == PRACTICE_PAGE
+                assert {p for step in exercise.build(studio.instrument, root) for p in step.places} == set(shape.places)
+    page.show_scale("major", "A")
+    page.shapes.buttons[""].click()                                          # the whole neck: the lowest shape
+    assert not page.practise.isHidden() and page.exercise.position == min(page.found.values(), key=lambda s: s.frets).name
+    for nothing in ("whole_tone", "maj", "5"):                               # no exercise: a scale without one, a chord, an interval
+        page.show_scale(nothing, "A")
+        assert page.practise.isHidden()
+    app_settings().setValue("scales/system", CAGED)
+
+
 def test_a_scale_is_practised_in_either_position_system(studio):
     from gp100mods.app.fretboard_page import CAGED, PER_STRING, FretboardPage
     from gp100mods.app.theory_page import TheoryPage

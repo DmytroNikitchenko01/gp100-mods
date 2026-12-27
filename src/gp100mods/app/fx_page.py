@@ -565,7 +565,9 @@ class FxPage(QWidget):
         self.device_box = QComboBox()
         self.device_box.setToolTip(tr("Where the riff plays. Not the pedal's own USB audio: that goes through the pedal, not to your speakers."))
         self.device_box.setMaximumWidth(220)
+        self.device_name = None                       # the output chosen by hand
         self._fill_devices()
+        self.device_box.activated.connect(self._device_chosen)
         rl.addWidget(self.device_box)
         self.amp = QCheckBox(tr("Amp-ish"))
         self.amp.setChecked(True)
@@ -584,6 +586,7 @@ class FxPage(QWidget):
         act = QWidgetAction(self.sound_menu)
         act.setDefaultWidget(riff)
         self.sound_menu.addAction(act)
+        self.sound_menu.aboutToShow.connect(self._refresh_devices)
         self.export_btn.clicked.connect(lambda: (self.sound_menu.close(), self.export_wav()))
         more = QPushButton(tr("Sound"))
         more.setToolTip(tr("Output, amp, motion, save the sound as a file"))
@@ -1193,6 +1196,28 @@ class FxPage(QWidget):
             self.device_box.setCurrentIndex(max(0, self.device_box.findData(first)))
         self.device_box.setVisible(bool(devices))
 
+    def _refresh_devices(self):
+        """What is plugged in and the system's default may have changed since the app started."""
+        if self.player is not None or not audition.audio_output_available():
+            return
+        try:
+            audition.refresh_devices()
+        except Exception:                             # then the list stays as it was
+            return
+        self._fill_devices()
+        if self.device_name is not None:
+            at = self.device_box.findText(self.device_name)
+            if at >= 0:
+                self.device_box.setCurrentIndex(at)
+
+    def _device_chosen(self, at: int):
+        self.device_name = self.device_box.itemText(at)
+        if self.player is not None:                   # it goes on there
+            plays = not self.player.releasing
+            self._stop_player()
+            if plays:
+                self.toggle_play()
+
     def toggle_play(self):
         if self.player is not None and self.player.playing:
             if not self.player.releasing:                        # stop playing: the effect rings out (see _level)
@@ -1212,6 +1237,7 @@ class FxPage(QWidget):
             return
         if not self._playable():
             return
+        self._refresh_devices()
         self._reload_engine()
         self.player = audition.Player(self.engine, self._source_samples(), device=self.device_box.currentData())
         try:

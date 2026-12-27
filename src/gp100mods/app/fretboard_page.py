@@ -5,7 +5,7 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from gp100mods.i18n import tr
-from gp100mods.music import synth
+from gp100mods.music import exercises, synth
 from gp100mods.music.fretboard import CAGED_SCALES, Shape, boxes, caged, caged_scale, has_caged, triads
 from gp100mods.music.theory import CHORDS, INTERVAL_NAMES, INTERVALS, SCALES, NoteSet, identify, note_name, pitch_class
 
@@ -94,6 +94,8 @@ class FretboardPage(QWidget):
         row.addWidget(self.what, 1)
         self.hear = button(tr("Hear"), self._hear)
         row.addWidget(self.hear)
+        self.practise = button(tr("Practise it"), self._practise)
+        row.addWidget(self.practise)
         card.body.addLayout(row)
         self.neck = Neck(studio.instrument)
         self.neck.clicked.connect(self._clicked)
@@ -210,6 +212,22 @@ class FretboardPage(QWidget):
         self.neck.show_marks(scale_marks(self.studio.instrument, root, notes, self.labels.value(), notes is not EVERY_NOTE,
                                          self.found.get(self.shapes.value())))
         self.legend.setText(swatches(notes, root) if notes is not EVERY_NOTE else "")
+        self.exercise = self._exercise()
+        self.practise.setVisible(self.exercise is not None)
+
+    def _exercise(self):
+        """What "Practise it" opens: the chosen shape; for the whole neck the lowest one. None: there is no exercise for what is shown."""
+        if self.kind.value() != SCALE:
+            return None
+        by_position = {e.position: e for e in exercises.of_scale(self.notes().id) if e.position}
+        chosen = self.found.get(self.shapes.value())
+        shapes = [chosen] if chosen else sorted(self.found.values(), key=lambda s: s.frets)
+        return next((by_position[s.name] for s in shapes if s.name in by_position), None)
+
+    def _practise(self):
+        from .main import PRACTICE_PAGE
+        self.studio.window.show_page(PRACTICE_PAGE)
+        self.studio.practise.emit(self.exercise.id, self.root.root())
 
     def _hear(self):
         g, notes, shape = self.studio.instrument, self.notes(), self.found.get(self.shapes.value())

@@ -255,7 +255,7 @@ class BendPage(QWidget):
         if not self.running or self.watch is None:                     # still on its way when it was stopped
             return
         result = self.watch.feed(h, self.shift)
-        self.curve.add(h.time, h.midi - self.shift if h.midi else float("nan"), self.watch.notes, self.watch.start)
+        self.curve.add(h.time, self.watch.now, self.watch.notes, self.watch.start)
         if result is not None:
             self._judged(result)
 

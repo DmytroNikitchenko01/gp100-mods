@@ -112,6 +112,31 @@ def test_a_note_that_moves_from_the_first_moment_is_not_judged():
     assert not r.sure and r.bend is None
 
 
+def lick(tuning=0):
+    """What a player does at speed (measured from a real take): D5 bent a whole tone in 0.1 s right after the pick, let down, C5, the next one."""
+    def bend(t):
+        return tuning + 200 * np.clip((t - .07) / .1, 0, 1) * (1 - np.clip((t - .25) / .08, 0, 1))
+    d, c = string(bend, 74, .4), string(lambda t: 0 * t + tuning, 72, .3)
+    return np.concatenate([c, d] * 4)
+
+
+@pytest.mark.parametrize("tuning", [0, -20])
+def test_fast_bends_in_a_lick_are_all_heard(tuning):
+    found = results(lick(tuning), target=200)
+    assert len(found) == 4
+    assert all(r.sure and abs(r.start - 74 - tuning / 100) < .1 and abs(r.bend.height - 200) < 12 and r.bend.released for r in found)
+
+
+def test_the_line_of_a_fast_bend_has_no_holes_and_starts_at_the_note():
+    watch, seen = Watch(200, LOW), {}
+    for h in Tracker(lowest=LOW).feed(lick(), 3):
+        watch.feed(h)
+        if watch.now == watch.now:
+            seen.setdefault(watch.notes, []).append(watch.now)
+    bent = [m for m in seen.values() if max(m) > 75.5]
+    assert len(bent) == 4 and all(m[0] < 74.3 and len(m) > 22 and np.abs(np.diff(m)).max() < .8 for m in bent)
+
+
 def test_two_bends_without_a_pause():
     a, b = string(ramp(200), 64, 1.2), string(ramp(100), 64, 1.2)
     x = np.concatenate((a, b))
