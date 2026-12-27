@@ -67,7 +67,7 @@ extern uint8_t __effect_state_start__[];
 extern gp100_cabinet_t s_firstCabinet;             /* audio_binding.c; patch_tree.py drops its `static` */
 #endif
 #if defined(HW_BENCH_CABINET_EXTRAS)
-extern gp100_cabinet_extras_t s_firstCabinetExtras;     /* 0.21.0 and later: its second cabinet, filters and room, in the OCRAM */
+extern gp100_cabinet_extras_t s_firstCabinetExtras;     /* 0.20.0 and later: its second cabinet, filters and room, in the OCRAM */
 #endif
 static bool s_hwBenchSdramCabinet;                 /* bit 15 of the algorithm: a cabinet as the second one of a chain */
 

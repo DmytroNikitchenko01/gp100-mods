@@ -230,7 +230,7 @@ build, for every effect (161 in about a minute). A byte that the map gives to th
 **Do:** take each of the 40 cabinets as a target and see how near the other 39 come (rms over thirds, level removed), first as they are, then with the best
 setting of the new knobs. Filters add up in dB, so one curve per knob position is enough: 3,168 settings x 39 x 40 in seconds.
 
-**Evidence:** 0.21.0: 2.14 dB by choosing, 1.63 with the filters, 1.62 with a second cabinet, 1.36 with both; the worst tenth 3.53 -> 2.13.
+**Evidence:** 0.20.0: 2.14 dB by choosing, 1.63 with the filters, 1.62 with a second cabinet, 1.36 with both; the worst tenth 3.53 -> 2.13.
 
 ## 2. The pedal
 

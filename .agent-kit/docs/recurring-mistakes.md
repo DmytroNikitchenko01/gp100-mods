@@ -522,7 +522,7 @@ recording is from before it; where Windows does, from after it. Asked for stereo
 `hwbench/firmware/hw_bench.c`. `gp100_effect_processor_state_size_for()` counts the extras too, and those lie in another memory for the first cabinet.
 Before a bench run while nobody is near the pedal, think of the unplugging.
 
-**Evidence:** 2026-12-27: 0.21.0's extras (33 KB) made the bench clear 52 KB of DTCM from a 19 KB object on; fixed in the same session.
+**Evidence:** 2026-12-27: 0.20.0's extras (33 KB) made the bench clear 52 KB of DTCM from a 19 KB object on; fixed in the same session.
 
 ## 4. App, tests, update files
 
