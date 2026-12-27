@@ -17,8 +17,16 @@ your presets live and helps you practise.
 
 * **A free signal chain:** any effect in any position, as many as the pedal's power allows. 198 presets.
 * **Effects named after real gear**, or the classic names if you prefer.
-* **Nine new effects:** Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah,
-  Rotary Speaker, Psyche delay.
+* **Forty new effects:** [what each one does](docs/new-effects.md).
+  * Dynamics: Studio Comp, Limiter, Opto Comp, Slow Swell.
+  * Wah and pitch: EHX Bassballs, MXR M82 Envelope, Vocal Wah, Mu-Tron III, Talk Box, Analog Octaver, Key Harmony, Mono Synth.
+  * Drive: EHX Big Muff '74, Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2 Heavy Metal, Boss MT-2 Metal Zone.
+  * Tone: Parametric EQ, Tilt EQ.
+  * Modulation: Rotary Speaker, Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player.
+  * Delay: Psyche, Lo-Fi Delay, Ducking Delay, EHX Memory Man, Roland RE-201, Grain Delay.
+  * Reverb: Gated Reverb, Ambience, Swell Reverb, Bloom Reverb, EHX Freeze.
+* **You choose which effects are in the firmware,** and see at once how much memory that gives back.
+* **Two cabinets in one block,** with cuts, microphone position, distance and a room: [cabinets](docs/cabinets.md).
 * **NAM amp captures:** load your own.
 * **Your own effects:** wire them from blocks in the app.
 * **Looper and drums that work together:** count-in, sync, drums that follow the loop.
@@ -76,7 +84,7 @@ The official app can erase your presets.
 
 * [App guide: editing presets and practising](docs/app-guide.md)
 * [Effect names](docs/effect-names.md) · [new effects](docs/new-effects.md) · [effect builder](docs/effect-builder.md)
-* [NAM captures](docs/nam.md) · [cabinet IRs](docs/user-irs.md) · [playing through a computer](docs/usb-audio.md)
+* [NAM captures](docs/nam.md) · [cabinets](docs/cabinets.md) · [cabinet IRs](docs/user-irs.md) · [playing through a computer](docs/usb-audio.md)
 * [Pedal screens](docs/pedal-ui.md) · [recovery](docs/recovery.md)
 * [Developers](docs/developers.md) · [legal and licenses](docs/legal.md) (this repository's code is MIT)
 
