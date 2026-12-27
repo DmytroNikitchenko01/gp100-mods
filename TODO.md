@@ -25,11 +25,16 @@ there.
 * **How:** first find out whether Valeton's firmware does the same (their manual, a recording). Only then touch
   `sources/audio/effects/delay/m_echo2.c`.
 
-### T56 Pre Delay of the reverbs is a real pre-delay ❓ S
-* **Why:** it adds a second copy 50 to 150 ms later instead of moving the reverb away from the note; one expects the second.
-* **How:** `sources/audio/effects/reverb/room_reverb.c`, `process_chunk()`: only the delayed copy, from 0 ms on. The delayed copy alone is quieter: check the
-  level. Changes every preset with a reverb.
-* **Proof:** the render of an impulse starts at the knob's time; loudness of a riff within 0.5 dB.
+### T56 Pre Delay of the reverbs is a real pre-delay ❓ 🎧 S
+* **Why:** one expects the whole reverb to begin later, so that the note stays clear. Ours begins at the same moment at 0, 50 and 100 ms; the knob only moves a
+  second copy, 50 ms after the first and more. Room, Hall, Church, Mod Verb and Shimmer have the knob.
+* **Found out 2026-12-27:** Valeton's code did the same (`predelay_process` in b915f23: `(input + delayed) * 0.5`), so it is no fault of ours. Everybody else delays all of
+  the reverb (Sound On Sound, iZotope: 40 to 100 ms for guitars). Measured with an impulse, the first 0.1 % of the energy: Hall 53 / 53 / 53 ms at 0 / 50 / 100 today, 52 / 102 / 152
+  with only the delayed copy; Room 0 / 0 / 0 and 2 / 53 / 103.
+* **How:** `process_chunk()` and `predelay_samples()` in `sources/audio/effects/reverb/room_reverb.c`: the delayed copy alone, times 1.414, from one chunk and two samples on.
+  The reverbs without the knob (N-Star passes 75 ...) keep today's way. The trial is `GP100_DEPS/work/predelay/room_new.c`, with sound examples. The level stays within 0.6 dB.
+  Presets change: at 50 (the default) the reverb comes 50 ms later; at 0 it is close to what every setting sounds like today. The Halls have 50 ms of their own in front.
+* **Proof:** the impulse again, the hashes of the five others unchanged, load on the pedal; the owner has heard it.
 
 ### T65 Two ways through a preset: two amps at once, split and mixed ❓ 🎧 L
 * **Why:** (the owner, 2026-12-27: "maybe later branch even more, amps and so on") two amps side by side, a clean one under a distorted one, a dry middle with
@@ -133,10 +138,16 @@ there.
 * **How:** first find out whether a pin follows the jacks: `.agent-kit/tools/hwbench/pins.py` while someone plugs in and out. If yes, debounce it in the
   main loop and call the switch that holding EXIT calls; an off switch in Global > I/O.
 
-### T20 Tuner: all strings at once ❓ L
+### T20 Tuner: all strings at once ❓ 🎧 L
 * **Why:** one strum shows which string is off. The strobe, the capo and two tunings of your own are there since 0.20.0.
-* **How:** `sources/tuner/tuner_pitch.c` follows one string. Several at once need another detector: first try one on the computer with recordings of
-  strums, among them octaves (E2 and E4 share most of their partials). Only then the pedal.
+* **Tried on the computer 2026-12-27: it works.** Half a second of a strum, six recorded strings (`band.sf3`) mixed with random levels, order and detuning of 5 to 35 cents: the right
+  string named in 40 of 40 and 39 of 40 (5 cents), half of all readings within 0.3 cents of the string alone, 95 % within 2.1; also with 50 Hz hum. A silent string is
+  recognised most of the time. Weak: a string more than 60 cents off (38 of 40; 1 % of the readings about 100 cents wrong).
+* **How it works:** for each string the partials that fit it, all other strings' partials taken out first (least squares), a few rounds; the stiffness of the string is searched too.
+  `GP100_DEPS/work/strum/` (`fit.py` is the last one).
+* **Left:** a real strum of the owner's guitar (one recorded guitar mixed by the computer is not that); the bass strings read up to 4 cents higher than the needle, perhaps because a string sinks
+  after the pick; then C, its time on the pedal is not measured. On the screen six lamps say which string, the needle tunes it. Other tunings: strings an octave
+  apart are the hard ones. Before it is published: there are patents on tuners of this kind (US 8,334,449 and its family); whether they hold is not looked up.
 * **Proof:** recorded strums with one string detuned by 5, 10 and 20 cents: the right string is named, none of the others.
 
 ### T21 Search and favorites in the pedal's effect list M
