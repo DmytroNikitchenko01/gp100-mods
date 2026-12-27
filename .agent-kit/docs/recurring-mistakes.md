@@ -534,6 +534,17 @@ that `volume_position` 0 in a backup means behind the effects (`gp100_preset_vol
 
 **Evidence:** 2026-12-27, Korn (Level 99, cabinet VOL 99), the same riff and foot: old calibration -17 dB and 0 cut tops, new one -8 dB and about 700 in 5.4 s.
 
+### 3.21 The headphones crackle loudly and for good, although "gaps" does not grow
+
+**Looks like:** `--fast` on Windows, a computer that is idle again, a clean recording of the pedal, 5 gaps in 19 minutes, and an awful crackle.
+
+**Rule:** Look into the running process instead of guessing: `py-spy dump --nonblocking --locals --pid PID` (`pip install --target` outside the project).
+1,700 to 2,000 frames waited and `left` was 35, so whole blocks were left out all the time; half of all samples were in `GetBuffer` of the exclusive
+output. Such headphones (Arctis Nova 5) go on too slowly after a busy moment; `listen.py` opens them anew (`Pace.piles`). A monitor's HDMI output
+does not do it. The likely trigger was our own build on all cores: while the human plays, run builds and tests with `nice -n 19`.
+
+**Evidence:** 2026-12-27, `tests/test_listen.py::test_an_output_that_got_stuck_is_opened_anew`; the cure was not yet seen on the headphones themselves.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
