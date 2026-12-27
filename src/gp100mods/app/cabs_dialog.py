@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QPushButton
 
+from gp100mods.editor.protocol import CAB_DELETE_PROTOCOL
 from gp100mods.i18n import tr
 
 from .slot_dialog import SlotDialog
@@ -20,13 +21,26 @@ class CabsDialog(SlotDialog):
     def __init__(self, page, parent=None, path=None):
         super().__init__(page, page.worker.cabsLoaded, page._loadCabs, path, parent)
 
-    def slot_button(self):
+    def slot_buttons(self):
         self.rename_btn = QPushButton(tr("Rename"))
         self.rename_btn.clicked.connect(self._rename)
-        return self.rename_btn
+        self.del_btn = QPushButton(tr("Remove"))
+        self.del_btn.clicked.connect(self._remove)
+        if self.page.protocol < CAB_DELETE_PROTOCOL:
+            self.del_btn.hide()                             # this firmware cannot empty a slot
+        return [self.rename_btn, self.del_btn]
 
     def send(self, slot, path, name):
         self.page._addCab.emit(slot, path, name)
+
+    def _remove(self):
+        row = self.list.currentRow()
+        if row < 0 or self.slots[row] is None or self.busy:
+            return
+        if self._ask(tr("Remove cab IR"), tr("Remove “{name}” from the pedal? Presets that use slot {slot} will be silent.",
+                                           name=self.slots[row]["name"], slot=row + 1)) and self.pedal_ok:
+            self._start(tr("Removing..."))
+            self.page._deleteCab.emit(row)
 
     def _rename(self):
         row = self.list.currentRow()

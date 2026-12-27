@@ -1,7 +1,10 @@
 """User cab IRs: converter, upload layout (checked against the firmware's C function) and the fake pedal."""
+import os
+import re
 import struct
 import time
 import wave
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -58,8 +61,52 @@ def test_level_peak_and_layout():
     rec = convert.convert_wav(wav(ir() * 0.05, float32=True), "My Cab")
     assert rec[:16] == b"My Cab".ljust(16, b"\0") and rec[16:32] == bytes(16)
     t = taps(rec)
-    assert abs(np.abs(t).max() - convert.PEAK) < 1e-6 and np.abs(t).max() < 1.0
+    assert np.abs(t).max() <= convert.PEAK + 1e-6 and abs(convert.loudness(rec) - convert.LOUDNESS) < 0.01
     assert abs(t[-1]) < 1e-3                                  # faded out
+
+
+def thump(n=900, hz=150):
+    t = np.arange(n) / 44100
+    return np.exp(-t * 300) * np.sin(2 * np.pi * hz * t)
+
+
+def test_a_cab_gets_the_loudness_of_the_factory_cabs():
+    for level in (1.0, 0.01, -0.3):                           # whatever the file's own level; upside down stays upside down
+        rec = convert.convert_wav(wav(thump() * level, float32=True), "x")
+        t = taps(rec)
+        assert abs(convert.loudness(rec) - convert.LOUDNESS) < 0.01 and convert.quieter_by(rec) < 0.01
+        assert np.abs(t).max() < convert.PEAK and np.sign(t[np.argmax(np.abs(t))]) == np.sign(level)
+
+
+def test_a_cab_that_cannot_be_that_loud_stays_at_the_peak():
+    for x in (np.r_[1.0], np.r_[1, .6, .2, -.3, -.2], np.exp(-np.arange(900) / 15) * np.sin(np.arange(900) * .85)):
+        rec = convert.convert_wav(wav(x, float32=True), "x")
+        assert abs(np.abs(taps(rec)).max() - convert.PEAK) < 1e-6 and convert.quieter_by(rec) > 1
+        assert abs(convert.quieter_by(rec) - (convert.LOUDNESS - convert.loudness(rec))) < 1e-9
+
+
+@pytest.mark.skipif(not os.environ.get("GP100_V21_FILE"), reason="needs the official V2.1 file (GP100_V21_FILE)")
+def test_factory_cabs_exported_and_imported_again():
+    from gp100mods import frmw
+    data = Path(os.environ["GP100_V21_FILE"]).read_bytes()
+    section = frmw.parse(data)["sections"][2]
+    records = data[section["file_offset"]:section["file_end"]]
+    records = [records[i:i + convert.RECORD_BYTES] for i in range(0, len(records), convert.RECORD_BYTES)]
+    source = Path(__file__).resolve().parents[1] / "firmware/opengp100/sources/audio/effects/cab/cabinet.c"
+    trims = re.search(r"factory_trims\[.*?\] = \{(.*?)\};", source.read_text(encoding="utf-8"), re.S)[1]
+    trims = [int(t) / 10 for t in re.findall(r"-?\d+", trims)]
+    assert len(records) == len(trims) == 40
+    trimmed = [convert.loudness(r) + t for r, t in zip(records, trims)]
+    assert abs(np.median(trimmed) - convert.LOUDNESS) < 0.05 and max(abs(x - convert.LOUDNESS) for x in trimmed) < 0.5
+    loud_enough = 0
+    for record, own in zip(records, trimmed):
+        again = convert.convert_wav(wav(taps(record), float32=True), "x")
+        if convert.quieter_by(again) < 0.01:
+            loud_enough += 1
+            assert abs(convert.loudness(again) - own) < 1
+        else:                                                 # the others would need a peak above full scale: the pedal's trims lift them
+            assert abs(np.abs(taps(again)).max() - convert.PEAK) < 1e-6 and convert.quieter_by(again) < 4
+    assert loud_enough == 23
 
 
 def test_loud_clipping_input_fits_q23():
@@ -157,6 +204,11 @@ def test_upload_list_rename():
         client.cab_rename(2, "x" * 17)
     with pytest.raises(ValueError):
         client.cab_upload(20, record)
+    fake.protocol = 19
+    client.cab_delete(2)
+    assert client.cab_info(2)["name"] is None and fake.cab_records[2] == b"\xff" * P.CAB_RECORD
+    with pytest.raises(ValueError):
+        client.cab_delete(20)
 
 
 def test_bad_checksum_and_order_are_rejected():

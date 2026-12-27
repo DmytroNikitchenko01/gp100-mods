@@ -41,11 +41,12 @@ class SlotDialog(QDialog):
         self.add_btn = QPushButton(self.ADD)
         self.add_btn.setProperty("primary", True)
         self.add_btn.clicked.connect(lambda: self._add())
-        self.slot_btn = self.slot_button()                  # works on the selected slot
+        self.slot_btns = self.slot_buttons()                # work on the selected slot
         self.close_btn = QPushButton(tr("Close"))
         self.close_btn.clicked.connect(self.accept)
         row.addWidget(self.add_btn)
-        row.addWidget(self.slot_btn)
+        for b in self.slot_btns:
+            row.addWidget(b)
         row.addStretch(1)
         row.addWidget(self.close_btn)
         lay.addLayout(row)
@@ -62,7 +63,7 @@ class SlotDialog(QDialog):
         self._show(tr("Reading the pedal..."))
         load.emit()
 
-    def slot_button(self) -> QPushButton:
+    def slot_buttons(self) -> list:
         raise NotImplementedError
 
     def send(self, slot, path, name):
@@ -101,7 +102,8 @@ class SlotDialog(QDialog):
         row = self.list.currentRow()
         ready = self.pedal_ok and not self.busy
         self.add_btn.setEnabled(ready)
-        self.slot_btn.setEnabled(ready and row >= 0 and self.slots[row] is not None)
+        for b in self.slot_btns:
+            b.setEnabled(ready and row >= 0 and self.slots[row] is not None)
         self.list.setEnabled(not self.busy)
         self.close_btn.setEnabled(not self.busy)
 

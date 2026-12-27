@@ -72,12 +72,11 @@ class Knobs:
 
     def __init__(self, patch):
         self.knobs, switched = [], []
-        link = patch.expression
         for block in reversed(patch.blocks):
             e = _entry(block)
             if block.enabled and "knob" in e and block.effect:
                 p = next(p for p in block.effect.params if p.index == e["knob"])
-                if not (link and (link.block_id, link.parameter) == (block.id, p.index)):      # else the foot decides
+                if patch.link_number(block.id, p.index) is None:      # else the foot decides
                     (self.knobs if block.footswitch == model.FS_NONE else switched).append(Knob(block, p, tuple(e["gain"])))
             if not e["linear"]:                                    # also one that is off: a footswitch may bring it back
                 break
@@ -108,7 +107,7 @@ class Knobs:
 def candidates(patch) -> list:
     """[(block, param)]: every other volume knob, those at the end of the chain first. What it does in this preset, only the pedal knows."""
     sure = {(k.block.id, k.param.index) for k in Knobs(patch).knobs}
-    link, out = patch.expression, []
+    out = []
     for block in reversed(patch.blocks):
         if not block.enabled or not block.effect or block.footswitch != model.FS_NONE:
             continue
@@ -116,8 +115,7 @@ def candidates(patch) -> list:
         wanted = {e.get("knob"), *e["try"]} if "try" in e else {p.index for p in block.effect.params if p.name in NAMES}
         for p in block.effect.params:
             low, now = p.min + SMALLEST * (p.max - p.min), block.value(p)
-            if p.index in wanted and (block.id, p.index) not in sure and low < now < p.max and not (
-                    link and (link.block_id, link.parameter) == (block.id, p.index)):
+            if p.index in wanted and (block.id, p.index) not in sure and low < now < p.max and patch.link_number(block.id, p.index) is None:
                 out.append((block, p))
     return out
 

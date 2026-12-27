@@ -104,7 +104,6 @@
 "{n} effects. A preset cannot hold more.": "{n} эффект. Больше в пресет не поместится.|{n} эффекта. Больше в пресет не поместится.|{n} эффектов. Больше в пресет не поместится.",
 "{n} effects": "{n} эффект|{n} эффекта|{n} эффектов",
 "Pedal moves<br>{knob}": "Педаль крутит<br>{knob}",
-"The expression pedal moves this knob from the heel value to the toe value. A preset has one expression link: linking another knob moves it.": "Педаль экспрессии ведёт эту ручку от значения «Пятка» до значения «Носок». Привязка в пресете одна: если выбрать другую ручку, она перейдёт туда.",
 "Heel": "Пятка",
 "Toe": "Носок",
 "The preset changed on the pedal in the meantime. Nothing was changed here.": "Тем временем пресет на педали изменился. Здесь ничего не изменено.",
@@ -441,5 +440,18 @@
  "A second cabinet that plays together with this one. The pedal puts both in phase and makes them equally loud": "Второй кабинет, который играет вместе с этим. Педаль сводит их по фазе и выравнивает по громкости",
  "How much of each cabinet: -50 is the first alone, 0 both alike, 50 the second alone": "Сколько какого кабинета: −50 — только первый, 0 — поровну, 50 — только второй",
  "Moves the two cabinets apart in stereo: the first to the left, the second to the right": "Разводит два кабинета в стерео: первый влево, второй вправо",
- "Puts a studio room around the cabinets, in stereo": "Добавляет вокруг кабинетов студийную комнату, в стерео"
+ "Puts a studio room around the cabinets, in stereo": "Добавляет вокруг кабинетов студийную комнату, в стерео",
+ "The expression pedal moves this knob from the heel value to the toe value. ": "Педаль экспрессии ведёт эту ручку от значения пятки до значения носка. ",
+ "A preset has one expression link: linking another knob moves it.": "Привязка в пресете одна: если выбрать другую ручку, она перейдёт туда.",
+ "It can move up to three knobs of a preset, also of different effects.": "Она может двигать до трёх ручек пресета, в том числе у разных эффектов.",
+ "The expression pedal moves three knobs of this preset already. Take one of them off it first.": "Педаль экспрессии уже двигает три ручки этого пресета. Сначала отвяжите одну из них.",
+ "Remove all {n} expression links of this preset": "Отвязать педаль экспрессии от {n} ручки|Отвязать педаль экспрессии от всех {n} ручек|Отвязать педаль экспрессии от всех {n} ручек",
+ "Remove cab IR": "Удалить импульс",
+ "Capo": "Каподастр",
+ "The fret the capo is on: every string is tuned that much higher": "Лад, на котором стоит каподастр: все струны настраиваются на столько же выше",
+ "Strobe": "Стробоскоп",
+ "Bars that stand still when the string is in tune, here and on the pedal": "Полосы, которые замирают, когда струна настроена: и здесь, и на педали",
+ "Strings:": "Струн:",
+ "String {n}": "Струна {n}",
+ "What this string is tuned to, without the capo": "На какую ноту настраивается эта струна, без каподастра"
 }

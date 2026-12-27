@@ -50,10 +50,13 @@ def dump(patch: model.Patch, captures=None, cabs=None) -> str:
         second = own_second(b, cabs)
         effects.append({**e, **({"uses": own} if own else {}), **({"uses_second": second} if second else {})})
     out = {"format": FORMAT, "version": VERSION, "name": patch.name, "volume": patch.level, "tempo": patch.tempo, "effects": effects}
-    link = patch.expression
-    at = next((i for i, b in enumerate(patch.blocks) if link and b.id == link.block_id), None)
-    if at is not None:
-        out["expression"] = {"effect": at, "parameter": link.parameter, "heel": round(link.heel, 4), "toe": round(link.toe, 4)}
+    at = {b.id: i for i, b in enumerate(patch.blocks)}
+    links = [{"effect": at[x.block_id], "parameter": x.parameter, "heel": round(x.heel, 4), "toe": round(x.toe, 4)}
+             for x in patch.links if x.block_id in at]
+    if links:
+        out["expression"] = links[0]
+    if links[1:]:                                    # apart from the first: an older app reads that one and leaves these out
+        out["expression_more"] = links[1:]
     if patch.pedal_volume != model.PEDAL_MOVES_VOLUME:
         out["pedal_volume"] = [round(v, 4) for v in patch.pedal_volume]
     return json.dumps(out, ensure_ascii=False, indent=1) + "\n"
@@ -95,13 +98,15 @@ def load(text: str, cat: model.Catalog | None = None) -> tuple:
             for own in (e.get("uses"), e.get("uses_second")):
                 if own and own["kind"] in ("capture", "cabinet") and own["name"]:
                     uses.append({"kind": own["kind"], "slot": int(own["slot"]), "name": str(own["name"])[:40]})
-        x = d.get("expression")
-        if x:
+        links = [d["expression"]] if d.get("expression") else []
+        for x in (links + list(d.get("expression_more") or []))[:model.EXPRESSION_LINKS]:
             at = int(x["effect"])
             block = patch.blocks[at] if at >= 0 else None
             param = next(p for p in block.effect.params if p.index == int(x["parameter"]))
             view = block.view(param)
-            patch.expression = model.Expression(at, param.index, float(_number(x["heel"], view.min, view.max)), float(_number(x["toe"], view.min, view.max)))
+            if patch.link_number(at, param.index) is None:
+                patch.links.append(model.Expression(at, param.index, float(_number(x["heel"], view.min, view.max)),
+                                                    float(_number(x["toe"], view.min, view.max))))
         heel, toe = d.get("pedal_volume", model.PEDAL_MOVES_VOLUME)
         patch.pedal_volume = float(_number(heel, 0, 99)), float(_number(toe, 0, 99))
         return patch, uses

@@ -288,14 +288,14 @@ class Catalog:
         """A cost as a share of the recommended limit, for people (100 = full at the recommended limit; stays put when the user lowers the limits)."""
         return round(100 * cost / self.cpu_ref) if self.cpu_ref else 0
 
-    def cabinet_knobs_cost(self, block, link=None) -> int:
+    def cabinet_knobs_cost(self, block, links=()) -> int:
         """What a cabinet costs more with its other knobs in use. A knob on the expression pedal counts also while it is at 0."""
-        moved = next((p.slot for p in block.effect.params if link and link.block_id == block.id and p.index == link.parameter), None)
-        return sum(cost for slots, cost in self.cpu_cabinet_knobs if any(block.values[s] or s == moved for s in slots))
+        moved = {p.slot for p in block.effect.params for link in links if (link.block_id, link.parameter) == (block.id, p.index)}
+        return sum(cost for slots, cost in self.cpu_cabinet_knobs if any(block.values[s] or s in moved for s in slots))
 
-    def block_costs(self, chain, link=None) -> list:
+    def block_costs(self, chain, links=()) -> list:
         """What the pedal charges for each effect of a chain (None = an unknown effect, charged nothing here). `chain`: effects, or
-        Blocks: then the knobs of their cabinets count too. `link`: the preset's expression link.
+        Blocks: then the knobs of their cabinets count too. `links`: the preset's expression links.
         A second NAM is charged the whole budget, like the firmware does: only one NAM can run. Only the first cabinet
         runs from the pedal's fast memory, the next ones cost more."""
         costs, nam_seen, cabinet_seen = [], False, False
@@ -306,14 +306,14 @@ class Catalog:
             costs.append(0 if e is None or self.missing(e) else self.cpu_budget if is_nam and nam_seen
                          else self.cpu_next_cabinet if is_cabinet and cabinet_seen else e.cost)
             if is_cabinet and costs[-1] and isinstance(item, Block):
-                costs[-1] += self.cabinet_knobs_cost(item, link)
+                costs[-1] += self.cabinet_knobs_cost(item, links)
             nam_seen |= is_nam
             cabinet_seen |= is_cabinet
         return costs
 
-    def chain_cost(self, chain, link=None) -> int:
+    def chain_cost(self, chain, links=()) -> int:
         """What the pedal charges for a chain of these effects or Blocks."""
-        return sum(self.block_costs(chain, link))
+        return sum(self.block_costs(chain, links))
 
 
 @lru_cache(maxsize=1)
@@ -471,7 +471,10 @@ def write_chain(record: bytearray, blocks) -> dict:
 
 EXP_START = CHAIN_END
 EXP_TAG = 0xA1
-EXP_TOE_SWITCH = 3          # in the expression record: 1 = the toe switch also switches the linked effect on and off
+EXP_BYTES = 12
+EXP_TOE_SWITCH = 3          # in the expression record: number + 1 of the link whose effect the toe switch also switches on and off, 0 = none
+EXPRESSION_LINKS = 3        # knobs the pedal can move at once (protocol 19; before that 1)
+EXP_MORE_START, EXP_MORE_BYTES, EXP_MORE_LINKED = EXP_START + EXP_BYTES, 10, 0x80      # the other links: block id | 0x80, knob, heel, toe
 
 
 @dataclass
@@ -491,8 +494,20 @@ class Patch:
     tempo: int
     level: int
     blocks: list = field(default_factory=list)      # in signal order
-    expression: Expression | None = None
+    links: list = field(default_factory=list)       # Expression: the knobs the expression pedal moves
     pedal_volume: tuple = (0.0, 99.0)               # the volume with the expression pedal's heel down, and with its toe down
+
+    @property
+    def expression(self) -> Expression | None:
+        """The first link, for what knows only one."""
+        return self.links[0] if self.links else None
+
+    def links_of(self, block_id: int) -> list:
+        return [x for x in self.links if x.block_id == block_id]
+
+    def link_number(self, block_id: int, parameter: int) -> int | None:
+        """Which link moves this knob, None = no one."""
+        return next((i for i, x in enumerate(self.links) if (x.block_id, x.parameter) == (block_id, parameter)), None)
 
     @property
     def pedal_moves_volume(self) -> bool:
@@ -501,6 +516,31 @@ class Patch:
 
 class NotNative(ValueError):
     pass
+
+
+def read_links(record) -> list:
+    """The Expression links of a record, like the firmware's gp100_patch_expression_at()."""
+    if record[EXP_START] != EXP_TAG:
+        return []
+    links = [Expression(record[EXP_START + 1], record[EXP_START + 2], *struct.unpack_from("<ff", record, EXP_START + 4))]
+    for o in range(EXP_MORE_START, EXP_MORE_START + EXP_MORE_BYTES * (EXPRESSION_LINKS - 1), EXP_MORE_BYTES):
+        if not record[o] & EXP_MORE_LINKED:
+            break
+        links.append(Expression(record[o] & ~EXP_MORE_LINKED, record[o + 1], *struct.unpack_from("<ff", record, o + 2)))
+    return links
+
+
+def write_links(record: bytearray, links, toe_block=None):
+    """Store up to EXPRESSION_LINKS links. `toe_block`: the id of the effect that the toe switch switches, None = none."""
+    if len(links) > EXPRESSION_LINKS:
+        raise ValueError("too many expression links")
+    record[EXP_START:EXP_MORE_START + EXP_MORE_BYTES * (EXPRESSION_LINKS - 1)] = bytes(EXP_BYTES + EXP_MORE_BYTES * (EXPRESSION_LINKS - 1))
+    for i, x in enumerate(links):
+        if i == 0:
+            struct.pack_into("<4B2f", record, EXP_START, EXP_TAG, x.block_id, x.parameter, 0, x.heel, x.toe)
+        else:
+            struct.pack_into("<2B2f", record, EXP_MORE_START + EXP_MORE_BYTES * (i - 1), x.block_id | EXP_MORE_LINKED, x.parameter, x.heel, x.toe)
+    record[EXP_START + EXP_TOE_SWITCH] = next((i + 1 for i, x in enumerate(links) if x.block_id == toe_block), 0)
 
 
 def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
@@ -512,13 +552,12 @@ def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
     blocks = read_chain(record)
     patch = Patch(record[2:14].split(b"\0")[0].decode("ascii", "replace"), *struct.unpack_from("<HH", record, 0x272))
     patch.pedal_volume = struct.unpack_from("<ff", record, PEDAL_VOLUME_AT)
+    patch.links = read_links(record)
+    switched = record[EXP_START + EXP_TOE_SWITCH]
+    toe_block = patch.links[switched - 1].block_id if 0 < switched <= len(patch.links) else None
     for block in blocks:
         block.effect = cat.by_id(block.family, block.algorithm_id)
-        if (block.footswitch == FS_NONE and record[EXP_START] == EXP_TAG and record[EXP_START + 1] == block.id
-                and record[EXP_START + EXP_TOE_SWITCH] == 1):
+        if block.footswitch == FS_NONE and block.id == toe_block:
             block.footswitch = FS_TOE                    # the same rule as the firmware's read_block()
         patch.blocks.append(block)
-    if record[EXP_START] == EXP_TAG:
-        heel, toe = struct.unpack_from("<ff", record, EXP_START + 4)
-        patch.expression = Expression(record[EXP_START + 1], record[EXP_START + 2], heel, toe)
     return patch

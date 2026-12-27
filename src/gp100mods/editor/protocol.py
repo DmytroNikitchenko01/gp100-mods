@@ -52,14 +52,19 @@ MORE_PRESETS_PROTOCOL = 14                 # the first protocol with 198 presets
 INPUT_PROTOCOL = 15                        # the first protocol that lets the computer play through the effects
 PEDAL_VOLUME_PROTOCOL = 16                 # the first protocol that changes what the expression pedal does to the volume
 EFFECTS_PROTOCOL = 17                      # the first protocol that says which effects the firmware has
+EXPRESSION_PROTOCOL = 19                   # the first protocol whose expression pedal moves up to three knobs ...
+CAB_DELETE_PROTOCOL = 19                   # ... that can empty a user cab slot ...
+TUNER_MORE_PROTOCOL = 19                   # ... and whose tuner has a capo, a strobe and tunings of one's own
 CABINET_PROTOCOL = model.CABINET_PROTOCOL    # the first protocol whose cabinets have more knobs than VOL
 INPUT_S = 10                               # after so many seconds the guitar is back, unless it is asked for again
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 18         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+CABINET_DELETE = BASE + 0x75
+PROTOCOL_VERSION = 19         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ user effect slots, up to 32 effects), 11 (+ output settings), 12 (+ tuner),
                               # 13 (+ the settings of the Global menu), 14 (198 presets), 15 (+ the computer as input),
-                              # 16 (+ pedal volume) or 17 (+ which effects the firmware has)
+                              # 16 (+ pedal volume), 17 (+ which effects the firmware has), 18 (+ the cabinets' new knobs) or
+                              # 19 (+ three expression links, empty a cab slot, version of the firmware, capo, strobe and own tunings)
 NAME_BYTES, NAMES_MAX = 12, 8
 SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
@@ -70,6 +75,9 @@ OUTPUT_VALUES = EQ_BANDS + 4 * 3
 EQ_FLAT = {EQ_LOW_CUT: 19.0, EQ_HIGH_CUT: 20001.0, **{EQ_BANDS + 3 * band + 2: 0.0 for band in range(4)}}     # both cuts off, 0 dB
 # What SET_TUNER can set, and what the tuner plays while it is open
 TUNER_OPEN, TUNER_TUNING, TUNER_OUTPUT, TUNER_REFERENCE, TUNER_STRING = range(5)
+TUNER_CAPO, TUNER_VIEW, TUNER_OWN_NOTE, TUNER_OWN_STRINGS = range(5, 9)      # TUNER_MORE_PROTOCOL
+TUNER_OWN = 2                              # so many tunings at the end of the list are the player's own
+TUNER_OWN_NOTES, TUNER_CAPO_MAX = (7, 60), 12                                # B0 to E5
 TUNER_MUTE, TUNER_EFFECTS, TUNER_DRY = range(3)
 TUNER_NEAREST = 0xFF                       # TUNER_STRING: no string chosen, the tuner follows the one that is played
 # The settings of the Global menu, in the order of the firmware's gp100_og_edit_setting_t: name -> (lowest, highest value, where
@@ -170,6 +178,8 @@ class Client:
             self._hello["saved_limits"] = (r[6], r[7], bool(r[8]))
         if len(r) >= 10:                               # which effect names the pedal shows (a choice made when it was built)
             self._hello["classic_names"] = bool(r[9])
+        if len(r) > 10:                                # the firmware's own version, "0.22.0" (protocol 19)
+            self._hello["firmware"] = r[10:].split(b"\0")[0].decode("ascii", "replace")
         return self._hello
 
     def effects(self) -> set:
@@ -211,6 +221,8 @@ class Client:
             out["usb_refused"] = bool(r[74])
         if len(r) >= 78:
             out["limit_standalone"], out["limit_usb"] = r[76], r[77]       # the pedal's DSP limits now (charge units)
+        if len(r) >= 86:     # the main loop's longest pass since the peaks were reset: so long can a knob or a request wait
+            out["longest_pass_ms"] = round(struct.unpack_from("<I", r, 82)[0] / 600e3, 2)              # sent as cycles
         if len(r) >= 76:
             mask = struct.unpack_from("<I", r, 78)[0] if len(r) >= 82 else r[75]       # protocol 10: 32 blocks
             out["usb_shed_ids"] = [i for i in range(32) if mask >> i & 1]      # ids of the blocks that are off over USB audio
@@ -342,14 +354,15 @@ class Client:
     def tuner(self) -> dict:
         """What the pedal's tuner hears. "note" and "target" count from E0 (note_name); "cents" is from the target: the note itself
         (chromatic) or a string of the tuning. "chosen" = the string that was chosen, None = the nearest; "tuned" = set of strings."""
-        r = self._call(READ_TUNER, READ)
-        if len(r) != 19:
+        more = self.hello(cached=True)["protocol"] >= TUNER_MORE_PROTOCOL
+        r = self._call(READ_TUNER, READ, [1] if more else [])
+        if len(r) != (21 if more else 19):
             raise PedalError(1)
-        cents, target_cents = struct.unpack("<2f", r[11:])
+        cents, target_cents = struct.unpack("<2f", r[11:19])
         return {"open": bool(r[0]), "sounds": bool(r[1]), "note": r[2], "target": r[3], "string": r[4],
                 "chosen": None if r[5] == TUNER_NEAREST else r[5], "tuning": r[6], "output": r[7],
                 "tuned": {i for i in range(7) if r[8] >> i & 1}, "reference": r[9] | r[10] << 8,
-                "note_cents": cents, "cents": target_cents}
+                "note_cents": cents, "cents": target_cents, "capo": r[19] if more else 0, "strobe": bool(more and r[20])}
 
     def set_tuner(self, what: int, value: int):
         """TUNER_OPEN with 1 or 0, or, while it is open, one of the other TUNER_ values."""
@@ -386,11 +399,18 @@ class Client:
         """Make the current slot an empty OpenGP100 patch (keeps its name and levels)."""
         self._call(NEW_PATCH, WRITE)
 
-    def set_expression(self, block_id: int, index: int, heel: float, toe: float):
-        self._call(SET_EXPRESSION, WRITE, bytes([block_id, index]) + struct.pack("<ff", heel, toe))
+    @property
+    def expression_links(self) -> int:
+        """How many knobs the expression pedal of this firmware can move at once."""
+        return model.EXPRESSION_LINKS if self.hello(cached=True)["protocol"] >= EXPRESSION_PROTOCOL else 1
 
-    def clear_expression(self):
-        self._call(SET_EXPRESSION, WRITE, [0xFF])
+    def set_expression(self, block_id: int, index: int, heel: float, toe: float, number: int = 0):
+        """Change link `number`, or add one with a number that is not there yet. A knob has one link: another one on it goes."""
+        self._call(SET_EXPRESSION, WRITE, bytes([block_id, index]) + struct.pack("<ff", heel, toe) + bytes([number] if number else []))
+
+    def clear_expression(self, number: int | None = None):
+        """Remove link `number` (the later ones move up), or all of them."""
+        self._call(SET_EXPRESSION, WRITE, [0xFF] if number is None or self.expression_links == 1 else [0xFF, number])
 
     def set_pedal_volume(self, heel: float, toe: float):
         """The volume of this preset with the expression pedal's heel down, and with its toe down (0-99); twice 99 = the pedal leaves it alone.
@@ -601,6 +621,13 @@ class Client:
             if done(self.cab_info(slot)):
                 return
         raise PedalError(9)
+
+    def cab_delete(self, slot: int):
+        """Empty user cab slot `slot` (0-19). A cabinet in a preset that plays it is silent then."""
+        if not 0 <= slot < CAB_SLOTS:
+            raise ValueError("no such cab slot")
+        self._call(CABINET_DELETE, WRITE, [slot])
+        self._wait_cab(slot, lambda info: info["metadata"] == b"\xff" * 32)
 
     def cab_rename(self, slot: int, name: str):
         if not 0 <= slot < CAB_SLOTS:

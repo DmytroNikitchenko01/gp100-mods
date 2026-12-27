@@ -10,7 +10,7 @@ LONGEST = 200
 
 def copy(patch):
     return replace(patch, blocks=[replace(b, values=list(b.values)) for b in patch.blocks],
-                   expression=replace(patch.expression) if patch.expression else None)
+                   links=[replace(x) for x in patch.links])
 
 
 def _number(v) -> float:
@@ -18,15 +18,16 @@ def _number(v) -> float:
 
 
 def key(patch) -> tuple:
-    """What makes two states the same: block ids do not count, nor does the knob that the expression pedal moves all the time."""
-    link = patch.expression
-    at = next((i for i, b in enumerate(patch.blocks) if link and b.id == link.block_id), None)
+    """What makes two states the same: block ids do not count, nor does the order of the expression links, nor the knobs
+    that the pedal moves all the time."""
+    at = {b.id: i for i, b in enumerate(patch.blocks)}
+    links = {(at[x.block_id], x.parameter): (_number(x.heel), _number(x.toe)) for x in patch.links if x.block_id in at}
     blocks = []
     for i, b in enumerate(patch.blocks):
-        values = ([(p.slot, _number(b.value(p))) for p in b.effect.params if not (i == at and p.index == link.parameter)] if b.effect
+        values = ([(p.slot, _number(b.value(p))) for p in b.effect.params if (i, p.index) not in links] if b.effect
                   else [_number(v) for v in b.values])
         blocks.append((b.family, b.algorithm_id, b.enabled, b.footswitch, tuple(values)))
-    return patch.name, patch.level, patch.tempo, tuple(patch.pedal_volume), tuple(blocks), at is not None and (at, link.parameter, _number(link.heel), _number(link.toe))
+    return patch.name, patch.level, patch.tempo, tuple(patch.pedal_volume), tuple(blocks), tuple(sorted(links.items()))
 
 
 class History:
@@ -93,6 +94,6 @@ class History:
                 new[b.id] = ids.get(b.id, free if b.id in taken else b.id)
             for b in s.blocks:
                 b.id = new[b.id]
-            if s.expression:
-                s.expression.block_id = new.get(s.expression.block_id, s.expression.block_id)
+            for x in s.links:
+                x.block_id = new.get(x.block_id, x.block_id)
         self.now = copy(patch)

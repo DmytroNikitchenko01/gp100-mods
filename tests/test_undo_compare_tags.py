@@ -78,6 +78,9 @@ def test_only_the_difference_is_sent(page, qapp):                               
 @pytest.mark.parametrize("seed", range(6))
 def test_random_edits_all_the_way_back_and_forward(page, qapp, seed):                               # noqa: F811
     rnd = random.Random(seed)
+    if seed >= 3:                                            # a pedal with up to three expression links
+        page.fake.protocol = page.protocol = 19
+        page.worker.client._hello = None
     page.step_timer.setInterval(20)
     states = [on_pedal(page)]
     small = [(f, e.index) for f in (1, 2, 8) for e in page.cat.effects(f)[:4]]
@@ -180,7 +183,7 @@ def test_a_lost_cable_keeps_the_steps(page, qapp):                              
 
 def test_ids_that_come_back_do_not_mix_effects_up():
     def patch(*ids):
-        return model.Patch("X", 120, 50, [model.Block(i, 1, 1, True, [float(i)] * 15) for i in ids], model.Expression(ids[0], 0, 0, 1))
+        return model.Patch("X", 120, 50, [model.Block(i, 1, 1, True, [float(i)] * 15) for i in ids], [model.Expression(ids[0], 0, 0, 1)])
     h = History()
     for p in (patch(3, 4), patch(4), patch(4, 3)):
         h.note(p)

@@ -36,6 +36,7 @@ class Info:
     total_ms: int = 0
     area_bytes_used: int = 0
     presets: int = 0
+    version: str | None = None          # of the firmware in it, None = the file does not say
 
 
 def _sections(data: bytes):
@@ -71,11 +72,18 @@ def inspect(path) -> Info:
         count = len(P.parse_block(block))
     except ValueError:
         count = 0
-    return Info(True, "ready", True, fl is not None, fl or 0, n > 0, n, anim.total_ms, len(F.build_area(anim)) if n else 0, count)
+    return Info(True, "ready", True, fl is not None, fl or 0, n > 0, n, anim.total_ms, len(F.build_area(anim)) if n else 0, count,
+                features.firmware_version(s0))
 
 
 def _round_up(n: int) -> int:
     return (n + 0xFFF) & ~0xFFF
+
+
+def area_needed(animation_bytes: int, presets: int) -> int:
+    """How much of the F.AREA_BYTES a boot animation (its bytes in the file, 0 = the built-in logo) and that many presets take together:
+    the presets start at the next 4 KiB behind the animation. More than there is: `compose` refuses them."""
+    return _round_up(max(animation_bytes, F.HEADER_BYTES)) + P.HEADER_BYTES + presets * P.RECORD_SIZE
 
 
 def _seal(data: bytes, sections: list) -> bytes:

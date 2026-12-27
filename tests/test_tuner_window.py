@@ -32,7 +32,7 @@ def test_protocol():
     client.set_tuner(P.TUNER_STRING, 1)
     fake.tuner.update(sounds=1, note=29, target=29, string=1, tuned=0b101, note_cents=-3.5, cents=-3.5)
     assert client.tuner() == {"open": True, "sounds": True, "note": 29, "target": 29, "string": 1, "chosen": 1, "tuning": 2, "output": 0,
-                              "tuned": {0, 2}, "reference": 442, "note_cents": -3.5, "cents": -3.5}
+                              "tuned": {0, 2}, "reference": 442, "note_cents": -3.5, "cents": -3.5, "capo": 0, "strobe": False}
     assert all(b < 0x80 for a in (P.READ_TUNER, P.SET_TUNER, P.READ_TUNING) for b in struct.pack(">I", a))
 
 
@@ -127,3 +127,47 @@ def test_an_old_firmware_has_no_tuner_window(qapp):                             
     assert not page.tuner_btn.isEnabled() and "newest OpenGP100" in page.tuner_btn.toolTip() and page.output_btn.isEnabled()
     page.shutdown()
     page.close()
+
+
+def test_capo_strobe_and_a_tuning_of_ones_own(qapp):                                                # noqa: F811
+    fake = Pedal(protocol=19)
+    fake.stored += [bytes(782)] * 99                         # 198 presets
+    fake.saved_limits = (76, 65, True)
+    page = EditorPage(connector=fake.connector)
+    page.show()
+    assert wait_for(lambda: page.patch is not None and page.names, qapp)
+    dialog = TunerDialog(page)
+    dialog.show()
+    try:
+        assert wait_for(lambda: dialog.state is not None, qapp)
+        assert dialog.tuning_box.count() == len(fake.TUNINGS) + 2 and not dialog.capo.isEnabled() and not dialog.own_box.isVisible()
+        dialog.tuning_box.activated.emit(2)
+        assert wait_for(lambda: len(dialog.strings) == 6, qapp) and dialog.capo.isEnabled()
+        dialog.capo.setValue(2)
+        assert wait_for(lambda: [b.text() for b in dialog.strings] == ["E2", "B2", "E3", "A3", "C#4", "F#4"], qapp) and fake.tuner["capo"] == 2
+        dialog.capo.setValue(0)
+        dialog.strobe.click()
+        assert wait_for(lambda: dialog.meter.strobe, qapp) and fake.tuner["view"] == 1
+        fake.tuner.update(sounds=1, note=22, target=22, string=0, note_cents=2.0, cents=2.0)
+        assert wait_for(lambda: dialog.meter.cents == 2.0, qapp)
+        phase = dialog.meter.phase
+        assert wait_for(lambda: dialog.meter.phase != phase, qapp)                     # too high: the bars move
+        fake.tuner.update(cents=0.0)
+        assert wait_for(lambda: dialog.meter.cents == 0.0, qapp)
+        phase = dialog.meter.phase
+        assert not wait_for(lambda: dialog.meter.phase != phase, qapp, 300)            # in tune: they stand still
+        dialog.grab()
+        dialog.tuning_box.activated.emit(4)                                            # the first own one: Standard until it is changed
+        assert wait_for(lambda: dialog.own_box.isVisible() and len(dialog.own_notes) == 6, qapp)
+        box = dialog.own_notes[1]
+        assert box.text() == "A2"
+        box.setValue(28)
+        assert wait_for(lambda: dialog.strings and dialog.strings[1].text().startswith("G#2"), qapp) and fake.own_tunings[0][1] == 28
+        assert dialog.own_notes[1] is box and dialog.tuning_box.currentIndex() == 4    # the box in use stays
+        dialog.own_count.setValue(7)
+        assert wait_for(lambda: len(dialog.strings) == 7 and len(dialog.own_notes) == 7, qapp) and fake.own_tunings[1][1] == 29
+        assert P.Client(fake).tunings()[4] == ("Own 1", (24, 28, 34, 39, 43, 48, 53))
+    finally:
+        dialog.close()
+        page.shutdown()
+        page.close()

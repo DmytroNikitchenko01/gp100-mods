@@ -192,7 +192,7 @@ def chain(*blocks, link=None, footswitch=None):
     patch = model.parse_record(make_record("X", [(e.family, e.id, on, {p.slot: values.get(p.index, p.default) for p in e.params})
                                                  for e, (_, _, on, values) in zip(effects, blocks)]))
     if link is not None:
-        patch.expression = model.Expression(patch.blocks[link[0]].id, link[1], 0, 99)
+        patch.links = [model.Expression(patch.blocks[link[0]].id, link[1], 0, 99)]
     if footswitch is not None:
         patch.blocks[footswitch].footswitch = 1
     return patch

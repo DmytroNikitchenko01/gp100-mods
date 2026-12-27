@@ -4,6 +4,7 @@ Layout (little-endian) at flash 0x1CBF00 = section-0 offset 0x14BF00: "GPFL", u1
 then
 the screen theme (48 bytes, screen_themes.py) or 0xFF. The complement makes a damaged or erased block read as "no flags". The app switches features on by writing the block.
 """
+import re
 import struct
 
 MAGIC = b"GPFL"
@@ -57,6 +58,12 @@ def supports(section0: bytes) -> bool:
 def supports_presets(section0: bytes) -> bool:
     """True if this OpenGP100 build can show factory presets from the update file (app/factory_presets.c carries this marker string)."""
     return b"GP100-FACTORY-PRESETS-1" in section0[:REL]
+
+
+def firmware_version(section0: bytes) -> str | None:
+    """The version of this OpenGP100 build (app/feature_flags.c carries it from 0.22.0 on), None = it does not say."""
+    found = re.search(rb"GP100-VERSION-(\d+(?:\.\d+){1,3})\0", section0[:REL])
+    return found[1].decode("ascii") if found else None
 
 
 def supports_fine_master(section0: bytes) -> bool:

@@ -200,6 +200,39 @@ def test_expression_link_heel_toe_and_clear(page, qapp):
     assert not page.exp_row.isVisibleTo(page)
 
 
+def test_the_expression_pedal_moves_three_knobs(page, qapp):
+    amp, muff = page.patch.blocks[1], page.patch.blocks[0]
+    page._expression_toggled(muff, muff.effect.params[0], True)                # this pedal knows one link: the next one takes its place
+    assert wait_for(lambda: page.patch.links, qapp)
+    page._expression_toggled(muff, muff.effect.params[1], True)
+    assert wait_for(lambda: page.patch.links[0].parameter == muff.effect.params[1].index, qapp) and len(page.patch.links) == 1
+    page.fake.protocol = page.protocol = 19
+    page.worker.client._hello = None
+    page._expression_toggled(muff, muff.effect.params[0], True)
+    assert wait_for(lambda: len(page.patch.links) == 2, qapp)
+    page._expression_toggled(amp, amp.effect.params[0], True)
+    assert wait_for(lambda: len(page.patch.links) == 3, qapp) and page.chain.tiles[0].exp and page.chain.tiles[1].exp
+    page._expression_toggled(amp, amp.effect.params[1], True)
+    assert "three knobs" in page.message.text() and len(page.patch.links) == 3
+    # The box shows the knob that was linked last; the other one is a click away, and each has its own heel and toe.
+    first, second = muff.effect.params[1], muff.effect.params[0]
+    assert page.exp_text.text().count("<a href") == 1
+    page._show_link(str(second.index))
+    page.exp_knobs[0]._user_set(second.min + 7)
+    assert wait_for(lambda: model.read_links(page.fake.record)[1].heel == second.min + 7, qapp)
+    page._show_link(str(first.index))
+    page.exp_knobs[1]._user_set(first.max - 5)
+    assert wait_for(lambda: model.read_links(page.fake.record)[0].toe == first.max - 5, qapp)
+    assert model.read_links(page.fake.record)[1].heel == second.min + 7
+    page._expression_toggled(page.patch.blocks[0], first, False)               # one goes, the others stay
+    assert wait_for(lambda: [x.parameter for x in page.patch.links] == [second.index, amp.effect.params[0].index], qapp)
+    page._undo()
+    assert wait_for(lambda: len(page.patch.links) == 3, qapp)
+    assert {(x.parameter, x.toe) for x in page.patch.links} >= {(first.index, first.max - 5)}
+    page._clear_links()
+    assert wait_for(lambda: not page.patch.links and not page.chain.tiles[1].exp, qapp)
+
+
 def test_empty_slot_can_be_started(page, qapp):
     assert not page.names[5]  # still available for Save as
     assert page.preset_list.item(5).text() == "06    Empty"

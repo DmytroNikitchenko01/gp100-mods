@@ -57,14 +57,14 @@ def test_what_they_cost_is_what_the_firmware_charges(cat, cabs):
     table = source[source.index("s_cabinet_costs[] = {"):]
     in_source = [int(n) for n in re.findall(r", (\d+)u\}", table[:table.index("};")])]
     assert [cost for _, cost in cat.cpu_cabinet_knobs] == in_source and all(in_source)
-    cost = lambda *chain, link=None: cat.chain_cost(chain, link)
+    cost = lambda *chain, links=(): cat.chain_cost(chain, links)
     plain = cabs[3].cost
     assert cost(cabs[3]) == cost(block(cabs[3])) == cost(block(cabs[3], Blend=20, Spread=50, VOL=99)) == plain
     cuts, second, room = in_source
     assert cost(block(cabs[3], LowCut=1)) == cost(block(cabs[3], Mic=-5, Distance=9)) == plain + cuts
     assert cost(block(cabs[3], Cab2=7, Room=1)) == plain + second + room
     assert cost(cabs[0], block(cabs[3], Room=1)) == plain + cat.cpu_next_cabinet + room
-    assert cost(block(cabs[3]), link=model.Expression(0, 8, 0, 50)) == plain + room          # the expression pedal turns Room up at any time
+    assert cost(block(cabs[3]), links=[model.Expression(0, 0, 0, 99), model.Expression(0, 8, 0, 50)]) == plain + room          # the expression pedal turns Room up at any time
 
 
 def test_an_older_pedal_has_vol_alone(cat):
