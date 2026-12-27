@@ -781,6 +781,15 @@ when it is imported.
 
 **Evidence:** 2026-12-27: `apply.py` in the scratch folder; without the variable the same tests passed.
 
+### 4.26 The pedal takes a new setting, the backup does not
+
+**Looks like:** `Operation stopped. Invalid tuner settings` (or another `Invalid ...`) from `gp100mods pedal --backup`, all tests pass.
+
+**Rule:** When a stored setting gets a new value, widen its check in `sources/tools/user_data_v1.py` too, and use the new value in `tests/test_long_chain.py`. Take a backup of a pedal that
+has it set.
+
+**Evidence:** 2026-12-28, the tuner's third view: `settings_record.c` knew it, the backup allowed 0 and 1 only.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity
