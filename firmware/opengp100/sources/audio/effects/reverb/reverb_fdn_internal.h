@@ -28,6 +28,9 @@ typedef struct gp100_reverb_fdn_profile {
     float line_mod_rate;
     /* The diffused input straight to the output: the sound answers at once instead of after the shortest line. */
     float early_gain;
+    /* The reverb has the knob Pre Delay: all of the sound enters that much later. The others keep a second, fixed copy
+     * behind the direct one, which thickens their start. */
+    bool predelay_knob;
 } gp100_reverb_fdn_profile_t;
 
 bool gp100_reverb_fdn_reset(

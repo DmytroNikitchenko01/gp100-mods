@@ -34,7 +34,8 @@ static const gp100_reverb_fdn_profile_t room_profile = {
     1.0f,
     0.015f, 1.0f,
     false, false, false, false, false, false, false,
-    {641u, 821u, 1049u, 1223u}, 12.0f, 0.7f, 0.7f
+    {641u, 821u, 1049u, 1223u}, 12.0f, 0.7f, 0.7f,
+    true
 };
 
 /* The input diffusers of every reverb, in samples: 3 to 13 ms. */
@@ -449,6 +450,11 @@ static float predelay_samples(const gp100_reverb_fdn_profile_t *profile,
     const float lfo = gp100_lfo_sine(
         (uint32_t)(int32_t)(lfo_phase * 1048576.0f) << 1u);
 
+    if (profile->predelay_knob) {
+        /* The read needs a chunk and two samples at least, 1.5 ms: 0 on the knob is that. */
+        return current_predelay * 4410.0f + (float)ROOM_CHUNK_FRAMES + 2.0f +
+               (1.0f - lfo) * profile->predelay_mod_depth * 2205.0f;
+    }
     return current_predelay * 4410.0f +
            (1.0f - lfo * profile->predelay_mod_depth) * 2205.0f;
 }
@@ -647,7 +653,9 @@ static void process_chunk(gp100_room_reverb_t *reverb,
         }
     }
     {
-        const float gain = 0.15f * reverb->injection_gain;
+        /* One copy at the level of two that do not add up in phase. */
+        const float direct = profile->predelay_knob ? 0.0f : 1.0f;
+        const float gain = 0.15f * reverb->injection_gain * (profile->predelay_knob ? 1.41421356f : 1.0f);
         const float *const diffuser = next_ring + reverb->input_diffuser_write[0];
         float delayed[ROOM_CHUNK_FRAMES];
         size_t write = reverb->predelay_write;
@@ -664,7 +672,7 @@ static void process_chunk(gp100_room_reverb_t *reverb,
                     delayed, frames, reverb->predelay + write);
         for (frame = 0u; frame < frames; ++frame) {
             const float input = injection[frame];
-            const float sum = (input + delayed[frame]) * gain;
+            const float sum = (input * direct + delayed[frame]) * gain;
 
             if (frame % ROOM_CACHE_LINE_FRAMES == 0u) {
                 __builtin_prefetch(diffuser + frame);

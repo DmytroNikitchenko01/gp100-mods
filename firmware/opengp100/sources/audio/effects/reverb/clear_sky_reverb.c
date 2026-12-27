@@ -10,7 +10,8 @@ static const gp100_reverb_fdn_profile_t clear_sky_profile = {
     0.9f,
     0.1f, 0.5f,
     false, false, false, false, false, false, false,
-    {1277u, 1381u, 1511u, 1931u}, 12.0f, 0.7f, 0.0f
+    {1277u, 1381u, 1511u, 1931u}, 12.0f, 0.7f, 0.0f,
+    false
 };
 
 bool gp100_clear_sky_reverb_reset(
