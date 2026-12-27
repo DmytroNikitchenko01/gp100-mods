@@ -33,6 +33,7 @@ blocks. So:
 | Effect names | made up ("Penesas", "UK 50JP") | the gear they are modelled on ("Klon Centaur") |
 | Your own amps | none | 10 NAM captures |
 | Your own effects | none | 16, wired from blocks in the app |
+| Choice of effects | fixed | untick what you do not need, the memory it frees is shown at once |
 | Output settings | one set | two: jacks and headphones, with left/right balance |
 | Tuner | chromatic | 12 tunings with their strings; on the computer too |
 | Looper and drums | separate | start, stop and keep time together |
@@ -132,6 +133,8 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | Presets of your own | 99, and 99 of Valeton's | 198: P100 to P198 are stored where Valeton keeps its own. On the pedal: 99 new ones saved (84 ms each), read back, reordered, kept by an update and by a way to 0.14.0 and back | 0.15.0 |
 | Real names | hints in the manual only | on the pedal and in the app; the old names still find them | 0.11.0 |
 | New effects | | Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah, Rotary Speaker, Psyche delay: [new effects](new-effects.md) | OpenGP100, 0.5.4 |
+| 31 more effects | | Drives after the Bluesbreaker, OCD, Rangemaster, HM-2, MT-2 and Tone Machine, Mu-Tron III, Talk Box, harmonies in a key, a synth, RE-201, Memory Man, Small Stone, Electric Mistress, Dimension D, Freeze and more: [new effects](new-effects.md). Load of each measured on the pedal: 2 to 19 of its 76 units. Not yet played by a person | 0.20.0 |
+| Which effects are on the pedal | all | your choice when the update file is made. On the pedal: with 51 of 201 left out it starts, the presets stay, and a block without its effect passes the sound on | 0.20.0 |
 | NAM captures | | ten slots for real amps recorded by others or you: [NAM](nam.md) | 0.5.0 |
 | Your own cabinets | through Valeton's app | 20 slots, any sample rate, with names: [cab IRs](user-irs.md) | 0.5.0 |
 | Effect list | | plays the effect while you scroll; Remove has an undo | 0.3 |
@@ -230,7 +233,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Values with a decimal point were blank on the pedal's screen (Rate in Hz, Ratio of Studio Comp, knobs of a user effect) | the firmware has a number printer of its own | 0.18.0 |
 | Damaged code in the flash ran | a check at every start; if it is wrong the pedal goes into the update mode | 0.18.0 |
 
-Every release runs about 230 tests of the C code and 950 of the app. Ten of the C tests need Valeton's data and do not run here.
+Every release runs about 240 tests of the C code and 1,600 of the app. Ten of the C tests need Valeton's data and do not run here.
 
 ## What Valeton's firmware does better
 

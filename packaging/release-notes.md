@@ -1,8 +1,24 @@
-GP-100 Firmware Builder **0.19.0** for **Windows** and **Linux** with OpenGP100 **0.19.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder **0.20.0** for **Windows** and **Linux** with OpenGP100 **0.20.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 One project in two repositories: [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods) and
 [DmytroNikitchenko01/gp100-mods](https://github.com/DmytroNikitchenko01/gp100-mods). This version has everything of both.
+
+## New in 0.20.0
+
+App and firmware are new. **Every older effect sounds exactly as in 0.19.0.**
+
+* **Choose which effects go on the pedal:** *Firmware → Build → Effects*. Untick what you do not need, Valeton's own effects too, and see at once how much of
+  the pedal's memory gets free. Build the file, install it with **Update pedal**. To bring an effect back, tick it and build again.
+* **31 new effects,** each modelled on known gear or a known idea: [the list, and what each knob does](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/new-effects.md).
+  * Dynamics and tone: Opto Comp, Slow Swell, Parametric EQ, Tilt EQ
+  * Wah and pitch: Mu-Tron III, Talk Box, Key Harmony, Mono Synth
+  * Drive: Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2, Boss MT-2
+  * Modulation: Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player
+  * Delay: Lo-Fi, Ducking, EHX Memory Man, Roland RE-201, Grain
+  * Reverb: Gated, Ambience, Swell, Bloom, EHX Freeze
+* **A preset with an effect that you left out** still loads: that block passes the sound on unchanged, and its settings are kept for the day it is back.
+  The Editor marks it and offers only the effects your pedal has.
 
 ## New in 0.19.0
 
@@ -162,10 +178,11 @@ Give the app Valeton's V2.1 file, choose your options on the **OpenGP100** tab, 
 **Update pedal** tab. Back up your presets there first. The pedal's screen stays dark for about a minute during an install: don't unplug it.
 Read [docs/recovery.md](https://github.com/DmytroNikitchenko01/gp100-mods/blob/main/docs/recovery.md) before flashing.
 
-**Tested:** installed on one pedal with the app from source on Linux. Load and output of all 130 built-in effects were measured on the pedal, and all
-28 example effects were sent to it and played by a script. The sound itself is the one of 0.17.0, which was played for an afternoon. The Windows and
-Linux packages pass the automatic tests but were not used with a pedal.
-**Not tested:** this version on Windows with a pedal, macOS (no download; build it from source, see the README), other pedals.
+**Tested:** installed on one pedal from Windows, with all effects and with 51 of them left out; presets and settings stayed as they were. The load of all
+161 effects was measured on the pedal, and the output of the 130 older ones there is the same as in 0.19.0. The Windows and Linux packages pass the
+automatic tests but were not used with a pedal.
+**Not tested:** nobody has played a guitar through the 31 new effects yet, they were tuned by measurement; macOS (no download; build it from source, see
+the README), other pedals.
 
 **Disclaimer:** unofficial, not affiliated with Valeton, provided as is without warranty. Flashing can leave the pedal unusable, and a
 firmware update with the official GP-100 app can erase the presets on it.

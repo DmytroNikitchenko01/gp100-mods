@@ -1,5 +1,33 @@
 [
  {
+  "version": "0.20.0",
+  "date": "2026-12-27",
+  "app": [
+   {
+    "en": "Firmware → Build → Effects: untick the effects you do not need, Valeton's too, and see at once how much of the pedal's memory gets free. To bring one back, tick it, build the file again and install it",
+    "ru": "«Прошивка → Сборка → Эффекты»: снимите галочки с эффектов, которые вам не нужны, в том числе с родных эффектов Valeton, и сразу видно, сколько памяти педали освободится. Чтобы вернуть эффект, поставьте галочку, соберите файл заново и установите его"
+   },
+   {
+    "en": "The Editor offers only the effects your pedal has. A block whose effect is not in the firmware is marked and keeps its settings",
+    "ru": "В редакторе есть только те эффекты, которые есть в вашей педали. Блок, эффекта которого нет в прошивке, отмечен, а его настройки сохраняются"
+   }
+  ],
+  "firmware": [
+   {
+    "en": "31 new effects. Dynamics and tone: Opto Comp, Slow Swell, Parametric EQ, Tilt EQ. Wah and pitch: Mu-Tron III, Talk Box, Key Harmony, Mono Synth. Drive: Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2, Boss MT-2",
+    "ru": "31 новый эффект. Динамика и тембр: Opto Comp, Slow Swell, Parametric EQ, Tilt EQ. Вау и высота тона: Mu-Tron III, Talk Box, Key Harmony, Mono Synth. Перегруз: Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2, Boss MT-2"
+   },
+   {
+    "en": "Modulation: Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player. Delay: Lo-Fi, Ducking, EHX Memory Man, Roland RE-201, Grain. Reverb: Gated, Ambience, Swell, Bloom, EHX Freeze",
+    "ru": "Модуляция: Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player. Дилей: Lo-Fi, Ducking, EHX Memory Man, Roland RE-201, Grain. Реверб: Gated, Ambience, Swell, Bloom, EHX Freeze"
+   },
+   {
+    "en": "Every older effect sounds exactly as in 0.19.0",
+    "ru": "Все прежние эффекты звучат точно как в 0.19.0"
+   }
+  ]
+ },
+ {
   "version": "0.19.0",
   "date": "2026-12-25",
   "app": [

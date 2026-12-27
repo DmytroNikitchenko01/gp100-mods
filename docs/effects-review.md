@@ -2,7 +2,7 @@
 
 Every effect against Valeton's firmware: what is rewritten, what is fixed, what is left. Made by `python3 .agent-kit/tools/effects_ledger.py --write` from [`effects-review.json`](effects-review.json): change that file, not this one. Numbers and measurements are in [compared-to-valeton.md](compared-to-valeton.md).
 
-written anew: 20, fixed: 138, checked, fine: 12.
+written anew: 51, fixed: 138, checked, fine: 12.
 
 ## Pre FX
 
@@ -31,6 +31,14 @@ written anew: 20, fixed: 138, checked, fine: 12.
 | 0:20 | Studio Comp | **written anew** | 0.17.0: detector and gain anew |  |
 | 0:21 | NAM | fixed | 0.9.0: captures run at 48 kHz |  |
 | 0:22 | Vocal Wah | checked, fine | travel 471 to 2172 Hz, level within 3 dB |  |
+| 0:23 | Parametric EQ | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 0:24 | Tilt EQ | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 0:25 | Opto Comp | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 0:26 | Slow Swell | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 0:27 | Mu-Tron III | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 0:28 | Talk Box | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 0:29 | Key Harmony | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 0:30 | Mono Synth | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
 
 ## Distortion
 
@@ -56,6 +64,12 @@ written anew: 20, fixed: 138, checked, fine: 12.
 | 1:17 | Xotic EP Booster | fixed | 0.17.0: Gain glides |  |
 | 1:18 | Fortin Grind | fixed | 0.17.0: Gain works from 0 on (it was dead up to 20) |  |
 | 1:19 | EHX Big Muff '74 | checked, fine | ours since the start: the circuit solved sample by sample |  |
+| 1:20 | Foxx Tone Machine | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 1:21 | Marshall Bluesbreaker | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 1:22 | Fulltone OCD | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 1:23 | Dallas Rangemaster | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 1:24 | Boss HM-2 Heavy Metal | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 1:25 | Boss MT-2 Metal Zone | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
 
 ## Amplifier
 
@@ -185,6 +199,13 @@ written anew: 20, fixed: 138, checked, fine: 12.
 | 6:10 | Triangle Trem | fixed | 0.17.0: stereo passes |  |
 | 6:11 | Bias Trem | fixed | 0.17.0: no ticks, Bias sets the edge |  |
 | 6:12 | Rotary Speaker | fixed | ours; 0.17.0: 6 dB less, level with the rest |  |
+| 6:29 | Harmonic Trem | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 6:30 | Pattern Slicer | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 6:31 | EHX Small Stone | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 6:32 | Electric Mistress | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 6:33 | Roland Dimension D | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 6:34 | String Ensemble | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 6:35 | Lo-Fi Player | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
 
 ## Delay
 
@@ -203,6 +224,11 @@ written anew: 20, fixed: 138, checked, fine: 12.
 | 7:10 | Multi-Tap Echo | fixed | 0.17.0: dies away at FdBk 99, stereo | first echo at a quarter of Time: TODO T11 |
 | 7:11 | Dual Echo | fixed | 0.17.0: repeats stay clear at any Time |  |
 | 7:12 | Psyche | checked, fine | ours; time, feedback |  |
+| 7:13 | Lo-Fi Delay | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 7:14 | Ducking Delay | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 7:15 | EHX Memory Man | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 7:16 | Roland RE-201 | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 7:17 | Grain Delay | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
 
 ## Reverb
 
@@ -218,3 +244,8 @@ written anew: 20, fixed: 138, checked, fine: 12.
 | 8:7 | Mod Verb | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
 | 8:8 | Clear Sky | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
 | 8:9 | Shimmer | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
+| 8:10 | Gated Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 8:11 | Ambience | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 8:12 | Swell Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 8:13 | Bloom Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 8:14 | EHX Freeze | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |

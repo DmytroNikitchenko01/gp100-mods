@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.19.0",
+      "id": "opengp100-0.20.0",
       "label": "OpenGP100",
-      "version": "0.19.0",
-      "file": "opengp100-0.19.0.sec0",
-      "sha256": "2674d4fa773ef8bcb4db8399921b3a52eef2ffce73779303f633957555ac8ccb",
-      "notes": "The expression pedal can leave the volume of a preset alone. The pedal goes on answering beside any other USB device. Every effect sounds as in 0.18.0.",
+      "version": "0.20.0",
+      "file": "opengp100-0.20.0.sec0",
+      "sha256": "efcc8a565c10f959a839d99f225f83fd0f9c2b1c58f8862bcb4311c8c084c8ec",
+      "notes": "31 new effects, and you choose which effects are in the firmware. Every older effect sounds as in 0.19.0.",
       "features": [],
       "fills": [
         {
@@ -94,7 +94,8 @@
             }
           ]
         }
-      ]
+      ],
+      "effects": "opengp100-0.20.0.effects.json"
     }
   ]
 }

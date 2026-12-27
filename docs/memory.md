@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.20.0 | 279 | 26.9 | 6.7 | 77.2 | 59.4 | 564 |
 | 0.19.0 | 322 | 27.1 | 6.9 | 77.2 | 59.4 | 644 |
 | 0.18.0 | 323 | 27.5 | 6.9 | 77.2 | 59.4 | 645 |
 | 0.17.0 | 35.6 | 26.5 | 8.9 | 77.2 | 59.4 | 636 |
@@ -47,6 +48,9 @@ What the big steps were:
 * 0.18.0, flash for code: the code for the SDRAM and the ITCM lies compressed, 594 KB in 336. That gives back more than the Effect builder took
   (its engine, 16 slots, his menus: about 35 KB). SDRAM: drives and amps share their stages and tables,
   which pays for the builder's code. ITCM: the 11 KB that this gave back hold those shared stages now.
+* 0.20.0, flash for code: 31 new effects take 43 KB, about 1.4 KB each; SDRAM: 80 KB for the same code unpacked. Since then effects can be left out when the
+  update file is made: without all amps but one and six other effects the code is 84 KB smaller. What that frees lies in the flash only; the SDRAM
+  stays as it is, the places of the missing effects are just empty.
 * Every other release: 1 to 5 KB of the flash for code.
 
 ## Where something new can go
@@ -60,32 +64,32 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.19.0)
+## What fills them (0.20.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 398 of 719 KB used, **322 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 441 of 719 KB used, **279 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
-| 337 | code for the SDRAM (494 KB) and the ITCM (101 KB), compressed |  |
+| 379 | code for the SDRAM (574 KB) and the ITCM (101 KB), compressed |  |
 | 46.3 | code that runs from the flash |  |
 | 14.7 | everything smaller | |
 
-**ITCM**: code that runs in every audio block. 101 of 128 KB used, **27.1 KB free**.
+**ITCM**: code that runs in every audio block. 101 of 128 KB used, **26.9 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
-| 19.0 | `effect_processor.c` |  |
+| 19.1 | `effect_processor.c` |  |
 | 9.5 | `nam_a2lite.c` |  |
 | 7.9 | `room_reverb.c` |  |
 | 6.7 | `audio_binding.c` |  |
 | 5.8 | `oversample_block.c` |  |
 | 3.8 | `usb_device_adapter.c` |  |
 | 3.3 | `usb_device_ehci.c` |  |
-| 2.7 | `rem_pio2f.c` |  |
+| 2.8 | `rem_pio2f.c` |  |
 | 2.4 | `usb_device_audio.c` |  |
-| 39.7 | everything smaller | |
+| 39.8 | everything smaller | |
 
-**DTCM**: data of the audio engine, stack. 121 of 128 KB used, **6.9 KB free**.
+**DTCM**: data of the audio engine, stack. 121 of 128 KB used, **6.7 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
@@ -98,7 +102,7 @@ What the big steps were:
 | 4.0 | `s_flashWorkspace`: a flash sector being rewritten | `application.c` |
 | 4.0 | heap |  |
 | 3.9 | `s_eventQueue` | `control_input.c` |
-| 40.5 | everything smaller | |
+| 40.7 | everything smaller | |
 
 **OCRAM cached**: NAM's network. 115 of 192 KB used, **77.2 KB free**.
 
@@ -115,14 +119,14 @@ What the big steps were:
 | 1.0 | `s_rxSaiWords` | `audio_transport.c` |
 | 1.1 | everything smaller | |
 
-**SDRAM**: everything else. 32,124 of 32,768 KB used, **644 KB free**.
+**SDRAM**: everything else. 32,204 of 32,768 KB used, **564 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 15,676 | `s_looperStorage`: the looper's recording | `application.c` |
 | 14,336 | effect state: pool for the effects of the current preset |  |
 | 912 | `s_image`: a backup or restore of the user data on its way | `user_data_transfer.c` |
-| 494 | code of the effects and the core: unpacked from the flash at the start; all effects, played or not |  |
+| 574 | code of the effects and the core: unpacked from the flash at the start; all effects, played or not |  |
 | 390 | `s_effectProcessors`: one processor for each of the 32 places of a chain | `audio_binding.c` |
 | 85.0 | `s_monoOverdubBackup`: the looper's undo while overdubbing | `application.c` |
 | 40.0 | `s_transferPixels`: a picture on its way to the panel | `display_transport.c` |

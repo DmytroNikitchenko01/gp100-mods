@@ -18,6 +18,10 @@ there.
   output changes, is the loudness right with the volume keys, and does a call go on when the guitar is recorded there. Also a voice message in Telegram while playing (*Other programs may record the pedal*).
   Measured 2026-12-25: a second recording opened and closed 3 times in 55 s, 0 gaps in both.
 
+* **T61** 🎧 Play the 31 new effects of 0.20.0 on a guitar (`docs/new-effects.md`). They were tuned by measurement only. What to listen for first: Mu-Tron III is about 7 dB
+  softer on dull notes; Slow Swell, Swell and Freeze find about 82 % of made-up notes; Freeze wants 0.3 s of the chord before the switch; Key Harmony starts 10 to 30 ms
+  late; Foxx Tone Machine has the most false tones of the drives (-44 dB); Rangemaster has little second harmonic at normal level.
+
 ## Sound
 
 ### T11 Multi-Tap Echo: is its first echo right? ❓ S
@@ -39,9 +43,9 @@ there.
 
 ### T13 More effects L
 * **Why:** say which ones you miss.
-* **How:** a new file in `sources/audio/effects/<group>/`, an entry in `effect_catalog.c`, `effect_processor.c`,
-  `effect_parameter_*.c`, the group in `ui/screens/effect_picker.c`, a charge in `patch_chain.c`, a picture in `data/effect_art/`, a section in
-  `docs/new-effects.md`. `tests/test_power_groups.py` finds what was forgotten.
+* **How:** one file with one descriptor in `sources/audio/effects/extra/` (name, knobs, charge, shelf, functions), a line in `extra_effects.h` and in
+  `cmake/core.cmake`; add it behind the last one of its family, stored presets count on the numbers. Then the catalog JSON and the pictures (what-works §3.2), its
+  gear in `data/effect_origins.json`, a section in `docs/new-effects.md`. `tests/test_power_groups.py` finds what was forgotten. 279 KB of flash are free, an effect takes about 1.4.
 
 ## Speed and memory
 
@@ -96,6 +100,12 @@ there.
   cost per block counts twice. Not advised while T3 has not shown that the delay is a problem.
 
 ## The pedal
+
+### T62 No late block when a preset is loaded 🎧 S
+* **Why:** about one of 25 preset changes from the computer makes the sound skip for a millisecond, also with empty presets.
+* **How:** first find out what the main loop does then: `late_tx_blocks` counted 8 to 9 in 195 loads on 0.19.0 and 7 on 0.20.0. A likely place is
+  storing the last preset's number in the flash (`sources/app/application.c`), a guess so far.
+* **Proof:** recall all presets with 0.12 s between them and read `Client.diagnostics()`: 0 late.
 
 ### T18 The expression pedal moves up to three knobs M
 * **Why:** Valeton's firmware can do it, ours moves one.
