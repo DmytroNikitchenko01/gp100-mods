@@ -11,13 +11,13 @@
 #define GP100_CABINET_LEVEL_STEP 0.002f
 #define GP100_CABINET_OUTPUT_SCALE 0.27f
 
-/* Tenths of a dB that make the factory cabinets equally loud: K-weighted loudness of a guitar riff and of chords through six amps
- * (Twin, AC30, JCM800 with and without a TS-808, Dual Rectifier, 5150), mean, against the median cabinet. They were up to 8.8 dB apart. */
+/* Tenths of a dB that make the factory cabinets about equally loud: K-weighted loudness of a recorded riff, soft and hot, and of open chords
+ * through 40 amps, mean, against the median cabinet. One amp alone is still 1 dB (rms) off: a bright one likes other cabinets than a dark one. */
 static const int8_t factory_trims[GP100_CABINET_FACTORY_COUNT] = {
-    -4, 1, -15, -37, 30, 35, 30, 28, -12, 12,
-    35, 7, -5, 18, 28, 9, -21, 20, -5, -15,
-    17, -16, -43, 23, -3, -10, 38, -11, -6, -8,
-    24, -12, 8, -11, -15, -50, -21, -11, -4, 20,
+    -3, 3, -5, -25, 27, 31, 24, 20, -6, 10,
+    27, 2, 0, 17, 21, 14, -13, 17, 0, -11,
+    8, -10, -32, 18, 3, -18, 23, -18, 1, -13,
+    16, -5, 7, -12, -3, -38, -23, -10, -9, 12,
 };
 
 static int32_t read_i32_le(const uint8_t *bytes)
