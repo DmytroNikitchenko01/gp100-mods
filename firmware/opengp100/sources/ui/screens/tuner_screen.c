@@ -578,7 +578,8 @@ static void draw_strings(gp100_display_canvas_t *canvas,
 
     for (uint8_t string = 0u; string < count; ++string) {
         const int32_t x = left + string * pitch;
-        const bool target = string == model->reading.target_string;
+        const bool target = !(gp100_tuner_wants_strum(model) && model->strum_shown) &&
+                            string == model->reading.target_string;
         const bool tuned = (model->tuned_mask >> string) & 1u;
         char name[3];
 
@@ -599,6 +600,43 @@ static void draw_strings(gp100_display_canvas_t *canvas,
                         GP100_TEXT_ALIGN_CENTER,
                         target ? theme->control_foreground_rgb565
                                : tuned ? theme->in_tune_rgb565 : theme->foreground_rgb565,
+                        theme->background_rgb565);
+    }
+}
+
+/* A strum: over each string's box how far it is off, up = too high, with the cents above; a string that was not heard is a dash. */
+static void draw_strum(gp100_display_canvas_t *canvas,
+                       const gp100_tuner_model_t *model,
+                       const gp100_tuner_screen_theme_t *theme)
+{
+    const uint8_t count = model->strum.string_count;
+    const int32_t pitch = 156 / count;
+    const int32_t left = 2 + (156 - pitch * count) / 2;
+    const int32_t middle = 66;
+
+    (void)gp100_display_fill_rect(canvas, 2, middle - 2, 156u, 5u, GP100_UI_IN_TUNE_ZONE);
+    for (uint8_t string = 0u; string < count; ++string) {
+        const int32_t x = left + string * pitch + (pitch - 2) / 2;
+        const float cents = model->strum.cents[string];
+        const float shown = cents < -50.0f ? -50.0f : cents > 50.0f ? 50.0f : cents;
+        const uint16_t colour = cents_colour(theme, cents);
+        const int32_t y = middle - rounded(shown * 0.5f);
+        char number[8];
+
+        (void)gp100_display_fill_rect(canvas, x, middle - 27, 1u, 55u, GP100_UI_TRACK);
+        if (((model->strum.sounding >> string) & 1u) == 0u) {
+            (void)draw_text(canvas, theme->regular_font, x + 1, 26, "-", GP100_TEXT_ALIGN_CENTER, GP100_UI_MUTED,
+                            theme->background_rgb565);
+            continue;
+        }
+        if (y < middle) {
+            (void)gp100_display_fill_rect(canvas, x - 2, y, 5u, (uint16_t)(middle - y), colour);
+        } else if (y > middle) {
+            (void)gp100_display_fill_rect(canvas, x - 2, middle + 1, 5u, (uint16_t)(y - middle), colour);
+        }
+        (void)gp100_display_fill_rect(canvas, x - 7, y - 1, 15u, 3u, colour);
+        (void)snprintf(number, sizeof(number), rounded(cents) == 0 ? "0" : "%+d", rounded(cents));
+        (void)draw_text(canvas, theme->regular_font, x + 1, 26, number, GP100_TEXT_ALIGN_CENTER, colour,
                         theme->background_rgb565);
     }
 }
@@ -625,7 +663,8 @@ static bool draw_menu(gp100_display_canvas_t *canvas,
     values[0] = tuning != NULL ? tuning->name : "?";
     values[1] = chromatic ? "-" : model->string_manual ? "Manual" : "Auto";
     values[2] = chromatic ? "-" : model->capo == 0u ? "Off" : capo;
-    values[3] = model->view == GP100_TUNER_VIEW_STROBE ? "Peterson Strobe" : "Needle";
+    values[3] = model->view == GP100_TUNER_VIEW_STROBE ? "Peterson Strobe"
+                : model->view == GP100_TUNER_VIEW_STRUM ? "All strings" : "Needle";
     values[4] = output_mode_name(model->output_mode);
     values[5] = reference;
     strings[0] = '\0';
@@ -644,7 +683,9 @@ static bool draw_menu(gp100_display_canvas_t *canvas,
                   : model->string_manual ? "FS - and + pick it" : "Nearest string";
         break;
     case 2u: help = chromatic ? "Pick a tuning first" : "Strings sound higher"; break;
-    case 3u: help = model->view == GP100_TUNER_VIEW_STROBE ? "Bars stand still in tune" : "50 cents either way"; break;
+    case 3u: help = model->view == GP100_TUNER_VIEW_STROBE ? "Bars stand still in tune"
+                  : model->view != GP100_TUNER_VIEW_STRUM ? "50 cents either way"
+                  : chromatic ? "Pick a tuning first" : "Strum them all"; break;
     case 4u: help = output_help[model->output_mode <= GP100_TUNER_OUTPUT_BYPASS ? model->output_mode : 0]; break;
     default: help = "Pitch of A"; break;
     }
@@ -730,7 +771,9 @@ bool gp100_tuner_screen_render(
                         theme->foreground_rgb565, theme->background_rgb565);
     }
 
-    if (!reading->valid) {
+    if (gp100_tuner_wants_strum(model) && model->strum_shown && model->strum.string_count == tuning->string_count) {
+        draw_strum(canvas, model, theme);
+    } else if (!reading->valid) {
         if (strings) {
             draw_note(canvas, theme, 80, note_y, reading->target_note_index, false,
                       theme->control_background_rgb565);
@@ -738,7 +781,8 @@ bool gp100_tuner_screen_render(
             (void)gp100_display_fill_rect(canvas, 65, note_y + 18, 30u, 6u,
                                           theme->control_background_rgb565);
         }
-        (void)draw_text(canvas, theme->regular_font, 80, meter_y - 13, "Play a string",
+        (void)draw_text(canvas, theme->regular_font, 80, meter_y - 13,
+                        gp100_tuner_wants_strum(model) ? "Strum all strings" : "Play a string",
                         GP100_TEXT_ALIGN_CENTER, GP100_UI_MUTED, theme->background_rgb565);
         if (strobe) {
             draw_strobe(canvas, theme, meter_y, false, 0.0f, 0.0f);

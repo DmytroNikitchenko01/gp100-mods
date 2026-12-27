@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "strum_pitch.h"
 #include "tuner_pitch.h"
 
 #ifdef __cplusplus
@@ -40,6 +41,7 @@ typedef enum gp100_tuner_output_mode {
 typedef enum gp100_tuner_view {
     GP100_TUNER_VIEW_NEEDLE = 0,
     GP100_TUNER_VIEW_STROBE = 1,    /* bars that stand still when the string is in tune */
+    GP100_TUNER_VIEW_STRUM = 2,     /* every string of a strum at once; the needle for one string alone */
     GP100_TUNER_VIEW_COUNT
 } gp100_tuner_view_t;
 
@@ -95,6 +97,8 @@ typedef struct gp100_tuner_model {
     uint8_t capo;               /* frets; the strings of a tuning sound that much higher */
     uint8_t view;               /* gp100_tuner_view_t */
     float strobe;               /* 0..1: how far the bars have moved, to the right when too high */
+    bool strum_shown;           /* the last pick was a strum: the screen shows `strum` */
+    gp100_strum_result_t strum;
     /* Tuner EDIT menu. */
     bool menu_open;
     uint8_t menu_row;
@@ -155,6 +159,15 @@ gp100_tuner_audio_source_t gp100_tuner_audio_source(
  * just struck, otherwise when it lasts (longer for an overtone of the shown note: a string that rings out). */
 bool gp100_tuner_track(gp100_tuner_model_t *model, gp100_tuner_pitch_result_t result, float hz, bool attack,
                        uint32_t now_ms);
+
+/* The view shows whole strums and the tuning has strings. */
+bool gp100_tuner_wants_strum(const gp100_tuner_model_t *model);
+
+/* What the strings of the tuning should sound, from the lowest up; how many there are. */
+uint8_t gp100_tuner_string_hz(const gp100_tuner_model_t *model, float hz[GP100_TUNER_MAX_STRINGS]);
+
+/* A look at a pick is finished (strum_pitch.h). */
+void gp100_tuner_show_strum(gp100_tuner_model_t *model, const gp100_strum_result_t *result);
 
 /* 0 is E0, 53 is A4, 92 is C8. */
 float gp100_tuner_note_frequency(

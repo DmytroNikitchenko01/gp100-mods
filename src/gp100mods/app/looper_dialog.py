@@ -6,7 +6,7 @@ from PySide6.QtCore import QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 
-from gp100mods.editor.protocol import (LOOP_CLEAR, LOOP_IDLE, LOOP_OVERDUB, LOOP_PLAY, LOOP_PRESS, LOOP_RATE, LOOP_RECORD, LOOP_STOP, LOOP_STOPPED,
+from gp100mods.editor.protocol import (LOOP_CLEAR, LOOP_IDLE, LOOP_OVERDUB, LOOP_PLAY, LOOP_PRESS, LOOP_RATE, LOOP_RECORD, LOOP_STOP, LOOP_STOPPED, LOOP_UNDO,
                                        SETTINGS)
 from gp100mods.i18n import tr
 
@@ -73,7 +73,10 @@ class LooperDialog(QDialog):
         self.record = button("", lambda: self._press(LOOP_PRESS), primary=True, tip=tr("The − footswitch of the pedal's Looper screen"))
         self.stop = button(tr("Stop"), lambda: self._press(LOOP_STOP))
         self.clear = button(tr("Clear"), lambda: self._press(LOOP_CLEAR), tip=tr("Deletes the loop. It cannot be brought back"))
-        for b in (self.record, self.stop, self.clear):
+        self.undo = button(tr("Undo"), lambda: self._press(LOOP_UNDO),
+                           tip=tr("Takes the last overdub back; pressed again, it comes back. Works while the loop plays or is stopped, if the loop "
+                                  "fills no more than half of the room"))
+        for b in (self.record, self.stop, self.undo, self.clear):
             b.setAutoDefault(False)
             row.addWidget(b, 2 if b is self.record else 1)
         lay.addLayout(row)
@@ -195,7 +198,7 @@ class LooperDialog(QDialog):
     def _show(self):
         s = self.state
         self.options.setEnabled(s is not None and bool(self.values))
-        for b in (self.record, self.stop, self.clear):
+        for b in (self.record, self.stop, self.undo, self.clear):
             b.setEnabled(s is not None)
         if s is None:
             self.what.setText(tr("Looking for the pedal…"))
@@ -212,6 +215,12 @@ class LooperDialog(QDialog):
         self.record.setText({LOOP_IDLE: tr("Record"), LOOP_RECORD: tr("Play"), LOOP_PLAY: tr("Overdub")}.get(kind, tr("Play")))
         self.stop.setEnabled(kind in (LOOP_RECORD, LOOP_PLAY, LOOP_OVERDUB))
         self.clear.setEnabled(kind != LOOP_IDLE)
+        if s["left_out"]:
+            self.what.setText(tr("Left out of this firmware"))
+            for b in (self.record, self.stop, self.clear):
+                b.setEnabled(False)
+        self.undo.setEnabled(s["undo"])
+        self.undo.setText(tr("Redo") if s["undone"] else tr("Undo"))
         color = C["danger"] if kind in (LOOP_RECORD, LOOP_OVERDUB) else C["accent"]
         if kind == LOOP_RECORD:
             self.time.setText(tr("{time} of {most}", time=clock(length), most=clock(s["room"])))

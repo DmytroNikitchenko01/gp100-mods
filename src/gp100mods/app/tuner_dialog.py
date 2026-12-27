@@ -6,11 +6,11 @@ import time
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import QButtonGroup, QCheckBox, QDialog, QHBoxLayout, QPushButton, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QDialog, QHBoxLayout, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
 from gp100mods.editor.protocol import (TUNER_CAPO, TUNER_CAPO_MAX, TUNER_DRY, TUNER_EFFECTS, TUNER_MORE_PROTOCOL, TUNER_MUTE, TUNER_NEAREST, TUNER_OPEN,
                                        TUNER_OUTPUT, TUNER_OWN, TUNER_OWN_NOTE, TUNER_OWN_NOTES, TUNER_OWN_STRINGS, TUNER_REFERENCE,
-                                       TUNER_STRING, TUNER_TUNING, TUNER_VIEW, note_name)
+                                       TUNER_STRING, TUNER_STRUM_PROTOCOL, TUNER_TUNING, TUNER_VIEW, note_name)
 from gp100mods.i18n import tr, trn
 
 from .theme import C, keyboard_focus
@@ -19,6 +19,7 @@ from .widgets import NoWheelComboBox, label
 POLL_MS = 40           # pause between two readings; the pedal draws its own screen about as often
 IN_TUNE_CENTS = 3      # as on the pedal (tuner_model.h: GP100_TUNER_IN_TUNE_CENTS)
 SCALE_CENTS = 50
+NEEDLE, STROBE, STRUM = range(3)      # what the tuner shows: gp100_tuner_view_t
 STROBE_SPEED, STROBE_FINE, STROBE_FASTEST = 0.5, 4, 7.0      # bar pairs per second and cent, and so on: as on the pedal (tuner_model.h)
 
 
@@ -53,6 +54,7 @@ class Meter(QWidget):
         self.setMinimumSize(460, 210)
         self.note = self.cents = None                # cents None = nothing sounds
         self.hint = ""
+        self.strum = []                              # (name of the string, cents or None) of the last strum: shown instead of one note
         self.strobe, self.phase, self._shown = False, 0.0, 0.0      # bars instead of the needle, how far they have moved, and when
 
     def show_reading(self, note, cents, hint):
@@ -67,10 +69,17 @@ class Meter(QWidget):
             self.setAccessibleName(f"{spell(note)}, {hint}" if note is not None else hint)
             self.update()
 
-    def color(self) -> str:
-        if self.cents is None:
+    def show_strum(self, strings):
+        if strings != self.strum:
+            self.strum = strings
+            self.setAccessibleName(", ".join(f"{name} {'–' if cents is None else f'{cents:+.0f}'}" for name, cents in strings))
+            self.update()
+
+    def color(self, cents=None) -> str:
+        cents = self.cents if cents is None else cents
+        if cents is None:
             return C["muted"]
-        return C["ok"] if abs(self.cents) <= IN_TUNE_CENTS else C["accent"]
+        return C["ok"] if abs(cents) <= IN_TUNE_CENTS else C["accent"]
 
     def paintEvent(self, _event):
         p = QPainter(self)
@@ -84,6 +93,10 @@ class Meter(QWidget):
             p.setFont(f)
             return p.fontMetrics()
 
+        if self.strum:
+            self._paint_strum(p, font)
+            p.end()
+            return
         if self.note is not None:
             name, octave = note_name(self.note)
             letters = font(84, True).horizontalAdvance(name)
@@ -123,6 +136,29 @@ class Meter(QWidget):
         p.drawText(QRectF(0, y + 40, w, 26), Qt.AlignCenter, self.hint)
         p.end()
 
+    def _paint_strum(self, p, font):
+        """A column per string: up = too high, down = too low."""
+        middle, reach, pitch = 104.0, 62.0, (self.width() - 40) / len(self.strum)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(C["ok"]))
+        p.setOpacity(.25)
+        zone = reach * IN_TUNE_CENTS / SCALE_CENTS
+        p.drawRect(QRectF(20, middle - zone, self.width() - 40, 2 * zone))
+        p.setOpacity(1)
+        for i, (name, cents) in enumerate(self.strum):
+            x, color = 20 + (i + .5) * pitch, QColor(C["muted"] if cents is None else self.color(cents))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(C["track"]))
+            p.drawRoundedRect(QRectF(x - 2, middle - reach, 4, 2 * reach), 2, 2)
+            if cents is not None:
+                y = middle - reach * max(-1.0, min(1.0, cents / SCALE_CENTS))
+                p.setBrush(color)
+                p.drawRect(QRectF(x - 2, min(y, middle), 4, abs(y - middle)))
+                p.drawRoundedRect(QRectF(x - 14, y - 4, 28, 8), 3, 3)
+            p.setPen(color)
+            font(16, True)
+            p.drawText(QRectF(x - pitch / 2, 6, pitch, 24), Qt.AlignCenter, "–" if cents is None else f"{cents:+.0f}" if round(cents) else "0")
+            p.drawText(QRectF(x - pitch / 2, middle + reach + 8, pitch, 26), Qt.AlignCenter, name)
 
     def _paint_bars(self, p, area):
         """Two rows of bars: to the right = too high, to the left = too low, still = in tune. The lower row is four times as fine."""
@@ -209,11 +245,13 @@ class TunerDialog(QDialog):
         self.capo.setMinimumWidth(80)
         self.capo.lineEdit().setTextMargins(8, 0, 0, 0)
         self.capo.valueChanged.connect(self._set_capo)
-        self.strobe = QCheckBox(tr("Peterson Strobe"))
-        self.strobe.setToolTip(tr("Bars that stand still when the string is in tune, here and on the pedal"))
-        self.strobe.toggled.connect(lambda on: self._set(TUNER_VIEW, int(on)))
+        self.view = NoWheelComboBox()
+        self.view.setAccessibleName(tr("Tuner view"))
+        self.view.addItems([tr("Needle"), tr("Peterson Strobe")] + ([tr("All strings")] if page.protocol >= TUNER_STRUM_PROTOCOL else []))
+        self.view.setToolTip(tr("Peterson Strobe: bars that stand still when the string is in tune. All strings: strum once and see every string"))
+        self.view.activated.connect(self._set_view)
         self.capo_label = label(tr("Capo"), role="small", wrap=False)
-        for w in (self.capo_label, self.capo, self.strobe):
+        for w in (self.capo_label, self.capo, self.view):
             w.setVisible(self.more)
             row.addWidget(w)
         row.addSpacing(8)
@@ -267,7 +305,16 @@ class TunerDialog(QDialog):
         """A capo needs strings that it can make higher, and Chromatic has none: choosing a fret there chooses Standard, too."""
         if self._showing or self.state is None:
             return
-        changes = [(TUNER_CAPO, fret)]
+        self._with_strings((TUNER_CAPO, fret))
+
+    def _set_view(self, view):
+        if view == STRUM and self.state is not None:
+            self._with_strings((TUNER_VIEW, view))
+        else:
+            self._set(TUNER_VIEW, view)
+
+    def _with_strings(self, change):
+        changes = [change]
         if not self.tunings[self.state["tuning"]][1]:
             changes.insert(0, (TUNER_TUNING, next(i for i, (_, notes) in enumerate(self.tunings) if notes)))
         self.asked += 1
@@ -304,8 +351,9 @@ class TunerDialog(QDialog):
             elif before["capo"] != state["capo"]:
                 self._build_strings(self._notes(state))
             self.capo.setValue(state["capo"] if self.tunings[state["tuning"]][1] else 0)      # without strings it does nothing
-            self.strobe.setChecked(state["strobe"])
-            self.meter.strobe = state["strobe"]
+            if not self.view.view().isVisible():
+                self.view.setCurrentIndex(min(state["view"], self.view.count() - 1))
+            self.meter.strobe = state["view"] == STROBE
             if before is None or before["reference"] != state["reference"]:
                 self.reference.setValue(state["reference"])
             button = self.sound.button(state["output"])
@@ -319,10 +367,12 @@ class TunerDialog(QDialog):
         self._show_pitch(state)
 
     def _show_pitch(self, state):
+        notes = self._notes(state)
+        self.meter.show_strum([(spell(n), cents) for n, cents in zip(notes, state["strum"])])
         fixed = bool(self.strings) and state["chosen"] is not None
         if not state["sounds"]:
             self.meter.show_reading(state["target"] if fixed else None, None,
-                                    tr("Play the {note} string", note=spell(state["target"])) if fixed else tr("Play a string"))
+                                    tr("Play the {note} string", note=spell(state["target"])) if fixed else tr("Strum all strings") if state["view"] == STRUM and notes else tr("Play a string"))
             return
         cents = round(state["cents"])
         if abs(state["cents"]) <= IN_TUNE_CENTS:

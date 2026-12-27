@@ -343,11 +343,25 @@ static void test_tuner(void)
         uint8_t reply[64];
         size_t len = 0u;
         gp100_sysex_live_result_t res;
-        const uint8_t longer = 1u, wrong = 2u;
+        const uint8_t longer = 1u, longest = 2u, wrong = 3u;
         assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &longer, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
         assert(len == 22u && reply[0] == GP100_OG_EDIT_OK && reply[20] == 2u && reply[21] == GP100_TUNER_VIEW_STROBE);
         assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &wrong, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
         assert(reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+        /* every string of a strum, and only in the view that shows them */
+        rt.ui.tuner.strum_shown = true;
+        rt.ui.tuner.strum = (gp100_strum_result_t){.string_count = 6u, .sounding = 0x3du, .cents = {8.2f, 0.0f, -1.5f, 0.0f, 60.0f, -60.0f}};
+        assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &longest, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+        assert(len == 38u && reply[0] == GP100_OG_EDIT_OK && reply[20] == 2u && reply[22] == 0u);
+        assert(set_tuner(&rt, STRING + 2u, 2u, true) == GP100_OG_EDIT_OK);
+        rt.ui.tuner.strum_shown = true;
+        assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &longest, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+        {
+            static const int16_t tenths[7] = {82, 0, -15, 0, 600, -600, 0};
+            assert(len == 38u && reply[21] == GP100_TUNER_VIEW_STRUM && reply[22] == 6u && reply[23] == 0x3du && memcmp(reply + 24, tenths, 14u) == 0);
+        }
+        rt.ui.tuner.strum_shown = false;
+        assert(set_tuner(&rt, STRING + 2u, 1u, true) == GP100_OG_EDIT_OK);
     }
     assert(set_tuner(&rt, STRING + 3u, 0x0117u, false) == GP100_OG_EDIT_BAD_PARAMETER);     /* not a tuning of one's own */
     assert(set_tuner(&rt, STRING + 1u, 0u, true) == GP100_OG_EDIT_OK);
@@ -712,6 +726,7 @@ static void test_looper(void)
     rt.looper.recorded_samples = 64u;
     assert(press(&rt, GP100_LOOPER_BUTTON_RECORD_PLAY, true) == GP100_OG_EDIT_OK && rt.looper.state == GP100_LOOPER_PLAYING);
     assert(!rt.looper.dub_at_end);
+    assert(press(&rt, GP100_LOOPER_BUTTON_UNDO, false) == GP100_OG_EDIT_REJECTED);   /* nothing was dubbed */
     assert(press(&rt, GP100_LOOPER_BUTTON_STOP, true) == GP100_OG_EDIT_OK && rt.looper.state == GP100_LOOPER_STOPPED);
     rt.ui.drum_enabled = true;
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_LOOPER, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);

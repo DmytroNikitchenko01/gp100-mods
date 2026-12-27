@@ -451,7 +451,6 @@
  "Remove cab IR": "Удалить импульс",
  "Capo": "Каподастр",
  "Peterson Strobe": "Стробоскоп Peterson",
- "Bars that stand still when the string is in tune, here and on the pedal": "Полосы, которые замирают, когда струна настроена: и здесь, и на процессоре",
  "The fret the capo is on: every string is tuned that much higher. In Chromatic this chooses Standard, too": "Лад, на котором стоит каподастр: все струны настраиваются на столько же выше. Если выбран хроматический строй, включится стандартный",
  "Strings:": "Струн:",
  "String {n}": "Струна {n}",
@@ -508,5 +507,14 @@
  "The loop plays": "Луп играет",
  "Overdubbing": "Идёт наложение",
  "Stopped": "Остановлен",
- "No loop yet": "Лупа ещё нет"
+ "No loop yet": "Лупа ещё нет",
+ "Takes the last overdub back; pressed again, it comes back. Works while the loop plays or is stopped, if the loop fills no more than half of the room": "Убирает последнее наложение, а при повторном нажатии возвращает его. Работает, когда петля играет или стоит, если она занимает не больше половины места",
+ "Left out of this firmware": "В этой прошивке его нет",
+ "{n} of {total} files are on the pedal.": "На процессоре {n} из {total} файлов.",
+ "No empty slot was left for {n} of them.": "Не хватило свободных слотов для {n} из них.",
+ "Needle": "Стрелка",
+ "All strings": "Все струны",
+ "Strum all strings": "Проведите по всем струнам",
+ "Peterson Strobe: bars that stand still when the string is in tune. All strings: strum once and see every string": "Стробоскоп Peterson: полосы замирают, когда струна настроена. Все струны: проведите по струнам один раз и увидите каждую",
+ "Tuner view": "Вид тюнера"
 }

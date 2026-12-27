@@ -588,15 +588,24 @@ class OpenGP100Page(BasePage):
                                     tr("On: every patch plays one shared BPM. Off: each patch keeps its own BPM. This only sets the "
                                        "start on a new install or after a factory reset; an updated pedal keeps its setting. You can "
                                        "change it any time in Pedal settings (Tempo) or on the pedal: Global > Global BPM."))
+        self.loud_count_in = ToggleRow(tr("Loud count-in"), tr("The looper counts in with a bell on every beat, not with the hi-hat."),
+                                       tr("Before a loop is recorded the pedal can count one bar. On: every beat is a ride bell, and the first "
+                                          "has a kick with it. For a loud room, or drum sounds with a quiet hi-hat."))
+        self.has_looper = ToggleRow(tr("Looper"), tr("Hold both footswitches to open it."),
+                                    tr("Off: the Looper cannot be opened, not even by accident. It frees no memory for effects."))
+        self.has_drum_machine = ToggleRow(tr("Drum machine"), tr("The DRUM button starts and stops it."),
+                                          tr("Off: the DRUM button does nothing and the drums never play."))
         self.saved_options = {}                             # settings key -> (switch row, default)
         self.reset_btn = QPushButton(tr("Reset to defaults"))
         self.reset_btn.setProperty("link", True)
         self.reset_btn.clicked.connect(self.reset_options)
         self.options_card.layout().addWidget(self.reset_btn, 0, Qt.AlignLeft)
-        for key in ("fine_master", "live_preview", "new_drums", "left_hold_tap", "global_bpm"):
+        for key in ("fine_master", "live_preview", "new_drums", "left_hold_tap", "global_bpm", "has_looper", "has_drum_machine"):
             row = getattr(self, key)
-            self._remember_option(key, row, True)           # every option is on by default
+            self._remember_option(key, row, True)           # on by default, all but the count-in
             self.options_card.body.addWidget(row)
+        self._remember_option("loud_count_in", self.loud_count_in, False)
+        self.options_card.body.addWidget(self.loud_count_in)
         self.fine_master_note, self.live_preview_note, self.new_drums_note = self.fine_master, self.live_preview, self.new_drums
 
         self.theme_card = ScreenThemeCard(settings)
@@ -676,8 +685,8 @@ class OpenGP100Page(BasePage):
         self.new_drums.setEnabled(has_drums)
         self.new_drums.setVisible(has_drums)
         self.new_drums_note.setVisible(has_drums)
-        while self.options_card.body.count() > 5:           # keep the fixed checkboxes (fine MASTER, live preview, new drums, left-hold tap tempo, Global BPM)
-            it = self.options_card.body.takeAt(5)
+        while self.options_card.body.count() > 8:           # keep the fixed checkboxes (fine MASTER, live preview, new drums, left-hold tap tempo, Global BPM, Looper, drums, count-in)
+            it = self.options_card.body.takeAt(8)
             if it.widget():
                 it.widget().deleteLater()
         has_fine = features.supports_fine_master(fw.load())
@@ -690,13 +699,18 @@ class OpenGP100Page(BasePage):
         self.left_hold_tap.setVisible(has_left_hold)
         has_global_bpm = features.supports_global_bpm_default(fw.load())
         self.global_bpm.setVisible(has_global_bpm)
+        has_loud_count_in = features.supports_loud_count_in(fw.load())
+        self.loud_count_in.setVisible(has_loud_count_in)
+        can_leave_out = features.supports_leaving_out(fw.load())
+        self.has_looper.setVisible(can_leave_out)
+        self.has_drum_machine.setVisible(can_leave_out)
         self.feature_boxes = {}
         for ft in fw.features:
             row = ToggleRow(tr(ft.label), tr(ft.description or ""))
             self._remember_option(f"feature_{ft.id}", row, ft.default)
             self.options_card.body.addWidget(row)
             self.feature_boxes[ft.id] = row
-        self.options_card.setVisible(bool(fw.features) or has_fine or has_preview or has_left_hold or has_global_bpm)
+        self.options_card.setVisible(bool(fw.features) or has_fine or has_preview or has_left_hold or has_global_bpm or has_loud_count_in or can_leave_out)
         self.names_card.setVisible(features.supports_classic_names(fw.load()))
         self.theme_card.setVisible(features.supports_screen_theme(fw.load()))
         self.takes_presets = features.supports_presets(fw.load())
@@ -859,6 +873,11 @@ class OpenGP100Page(BasePage):
                 flags = (flags | features.LEFT_HOLD_TAP_TEMPO) if self.left_hold_tap.isChecked() else (flags & ~features.LEFT_HOLD_TAP_TEMPO)
             if features.supports_global_bpm_default(sec0):        # the flag turns Global BPM OFF; it is on unless unticked
                 flags = (flags & ~features.PATCH_BPM_DEFAULT) if self.global_bpm.isChecked() else (flags | features.PATCH_BPM_DEFAULT)
+            if features.supports_loud_count_in(sec0):
+                flags = (flags | features.LOUD_COUNT_IN) if self.loud_count_in.isChecked() else (flags & ~features.LOUD_COUNT_IN)
+            if features.supports_leaving_out(sec0):
+                for row, flag in ((self.has_looper, features.NO_LOOPER), (self.has_drum_machine, features.NO_DRUMS)):
+                    flags = (flags & ~flag) if row.isChecked() else (flags | flag)
             if features.supports_classic_names(sec0):
                 classic = self.effect_names.value() == "classic"
                 flags = (flags | features.CLASSIC_NAMES) if classic else (flags & ~features.CLASSIC_NAMES)

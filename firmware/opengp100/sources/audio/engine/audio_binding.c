@@ -1312,6 +1312,7 @@ bool GP100_AudioBindingInitialize(
         return false;
     }
     s_rhythmPlayer.meters = gp100_rhythm_factory_meters;   /* count-in = one bar of the pattern */
+    s_rhythmPlayer.loud_count_in = gp100_feature_enabled(GP100_FEATURE_LOUD_COUNT_IN);
     gp100_rhythm_reset(&s_rhythmState);
     s_rhythmVoicesSilent = false;
     s_rhythmHooks.update_sequencer = gp100_rhythm_player_update;

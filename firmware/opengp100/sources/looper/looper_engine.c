@@ -92,8 +92,20 @@ static int32_t overdub_add(int32_t loop, int32_t live)
     return (int32_t)sum;
 }
 
+static void forget_undo(gp100_looper_engine_t *engine)
+{
+    if (engine->undo_saved != NULL && (engine->undo_ready || engine->undo_dubbing)) {
+        memset(engine->undo_saved, 0, 2u * GP100_LOOPER_UNDO_MAP_WORDS * sizeof(uint32_t));
+    }
+    engine->undo_dubbing = false;
+    engine->undo_ready = false;
+    engine->undo_done = false;
+    engine->undo_requested = false;
+}
+
 static void clear_loop(gp100_looper_engine_t *engine)
 {
+    forget_undo(engine);
     engine->history_samples = 0u;
     engine->eighth_start = engine->sixteenth_start = 0u;
     engine->loop_start = 0u;
@@ -180,6 +192,36 @@ bool gp100_looper_set_mono_overdub_backup(
     }
     engine->mono_overdub_backup = scratch;
     engine->mono_overdub_backup_samples = 0u;
+    return true;
+}
+
+bool gp100_looper_set_undo_memory(gp100_looper_engine_t *engine, uint32_t *memory, size_t words)
+{
+    if (engine == NULL || (memory != NULL && words < GP100_LOOPER_UNDO_WORDS)) {
+        return false;
+    }
+    forget_undo(engine);
+    engine->undo_saved = memory;
+    engine->undo_swap = memory != NULL ? memory + GP100_LOOPER_UNDO_MAP_WORDS : NULL;
+    engine->undo_fade = memory != NULL ? (int32_t *)(memory + 2u * GP100_LOOPER_UNDO_MAP_WORDS) : NULL;
+    if (memory != NULL) {
+        memset(memory, 0, 2u * GP100_LOOPER_UNDO_MAP_WORDS * sizeof(uint32_t));
+    }
+    return true;
+}
+
+bool gp100_looper_can_undo(const gp100_looper_engine_t *engine)
+{
+    return engine != NULL && engine->undo_ready &&
+           (engine->state == GP100_LOOPER_PLAYING || engine->state == GP100_LOOPER_STOPPED);
+}
+
+bool gp100_looper_undo(gp100_looper_engine_t *engine)
+{
+    if (!gp100_looper_can_undo(engine)) {
+        return false;
+    }
+    engine->undo_requested = !engine->undo_requested;
     return true;
 }
 
@@ -768,6 +810,92 @@ static void finish_factory_playback_block(
     }
 }
 
+static int32_t *undo_place(const gp100_looper_engine_t *engine, size_t index)
+{
+    return &engine->storage[storage_index(engine, index)];
+}
+
+/* Before the blocks at the playback position are heard or written: trade the marked ones with their copies, and keep a
+ * copy of those that an overdub writes into for the first time. */
+static void prepare_undo_blocks(gp100_looper_engine_t *engine, size_t start, size_t count, bool dubbing)
+{
+    const size_t length = engine->recorded_samples;
+    const size_t last = (start + count - 1u) / GP100_LOOPER_UNDO_BLOCK_WORDS;
+
+    for (size_t block = start / GP100_LOOPER_UNDO_BLOCK_WORDS; block <= last; ++block) {
+        const uint32_t bit = UINT32_C(1) << (block % 32u);
+        const bool swap = (engine->undo_swap[block / 32u] & bit) != 0u;
+        const bool save = dubbing && (engine->undo_saved[block / 32u] & bit) == 0u;
+        const size_t from = block * GP100_LOOPER_UNDO_BLOCK_WORDS;
+        const size_t to = from + GP100_LOOPER_UNDO_BLOCK_WORDS < length ? from + GP100_LOOPER_UNDO_BLOCK_WORDS : length;
+
+        if (!swap && !save) {
+            continue;
+        }
+        for (size_t i = from; i < to; ++i) {
+            int32_t *sample = undo_place(engine, i);
+            int32_t *copy = undo_place(engine, length + i);
+            const int32_t now = *sample;
+
+            if (swap) {
+                *sample = *copy;
+            }
+            *copy = save ? *sample : now;
+        }
+        engine->undo_swap[block / 32u] &= ~bit;
+        if (save) {
+            engine->undo_saved[block / 32u] |= bit;
+        }
+    }
+}
+
+/* Returns whether the block that follows fades from `undo_fade` to the loop. */
+static bool prepare_undo(gp100_looper_engine_t *engine, size_t frame_count, gp100_looper_state_t playback_state, bool switching)
+{
+    const size_t length = engine->recorded_samples;
+    const size_t channels = engine->position == GP100_LOOPER_PRE_EFFECTS ? 1u : 2u;
+    const bool dubbing = playback_state == GP100_LOOPER_OVERDUBBING;
+    const bool heard = state_is_audible(playback_state) || engine->fade_out_active;
+    const size_t start = engine->playback_position < length ? engine->playback_position : 0u;
+    size_t count = frame_count * channels;
+    bool fade = false;
+
+    if (engine->undo_saved == NULL || length == 0u || length > engine->storage_capacity_samples / 2u ||
+        engine->state == GP100_LOOPER_RECORDING || frame_count > GP100_LOOPER_FACTORY_BLOCK_FRAMES) {
+        return false;
+    }
+    count = count < length ? count : length;
+    if (dubbing && !engine->undo_dubbing) {
+        memset(engine->undo_saved, 0, GP100_LOOPER_UNDO_MAP_WORDS * sizeof(uint32_t));
+        engine->undo_ready = true;
+        engine->undo_done = false;
+        engine->undo_requested = false;
+    }
+    engine->undo_dubbing = dubbing;
+    if (engine->undo_requested && !dubbing && !switching && !engine->fade_out_active) {
+        engine->undo_requested = false;
+        engine->undo_done = !engine->undo_done;
+        if (heard) {
+            fade = true;
+            for (size_t i = 0u; i < frame_count * channels; ++i) {
+                engine->undo_fade[i] = *undo_place(engine, (start + i) % length);
+            }
+        }
+        for (size_t i = 0u; i < GP100_LOOPER_UNDO_MAP_WORDS; ++i) {
+            engine->undo_swap[i] ^= engine->undo_saved[i];
+        }
+    }
+    if (heard && engine->undo_ready) {
+        const size_t first = count < length - start ? count : length - start;
+
+        prepare_undo_blocks(engine, start, first, dubbing);
+        if (first < count) {
+            prepare_undo_blocks(engine, 0u, count - first, dubbing);
+        }
+    }
+    return fade;
+}
+
 static void save_mono_overdub_block(gp100_looper_engine_t *engine)
 {
     size_t saved = engine->mono_overdub_backup_samples;
@@ -834,6 +962,7 @@ static bool process_frames(
     uint8_t record_transition_blocks;
     bool mute_playback;
     bool past_recording;
+    bool undo_fades;
 
     if (engine == NULL || interleaved_stereo == NULL || result == NULL ||
         engine->storage == NULL || !position_is_valid(engine->position) ||
@@ -928,6 +1057,7 @@ static bool process_frames(
     past_recording = factory_block && engine->recorded_samples != 0u &&
                      engine->playback_position == engine->recorded_samples &&
                      (state_is_audible(playback_state) || engine->fade_out_active);
+    undo_fades = prepare_undo(engine, frame_count, playback_state, switch_blocks != 0u);
     if (factory_block && playback_state == GP100_LOOPER_OVERDUBBING) {
         save_mono_overdub_block(engine);
     }
@@ -995,6 +1125,13 @@ static bool process_frames(
                     engine, factory_block, &wrapped);
             }
 
+            if (undo_fades) {
+                const int32_t *before = &engine->undo_fade[frame * channels];
+
+                loop_left = before[0] + (int32_t)(((int64_t)loop_left - before[0]) * (int64_t)frame / (int64_t)frame_count);
+                loop_right = before[channels - 1u] +
+                             (int32_t)(((int64_t)loop_right - before[channels - 1u]) * (int64_t)frame / (int64_t)frame_count);
+            }
             if (playback_state == GP100_LOOPER_OVERDUBBING) {
                 int32_t record_left = scale_sample(
                     input_left, engine->record_level);

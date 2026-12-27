@@ -975,6 +975,106 @@ static int test_drum_grid(void)
     return 0;
 }
 
+/* What is heard at `index`: a block marked for the undo is still in its copy. */
+static int32_t undo_heard(const gp100_looper_engine_t *e, size_t index)
+{
+    const size_t block = index / GP100_LOOPER_UNDO_BLOCK_WORDS;
+    const bool copy = (e->undo_swap[block / 32u] >> (block % 32u) & 1u) != 0u;
+    const size_t at = index + e->loop_start + (copy ? e->recorded_samples : 0u);
+
+    return e->storage[at % e->storage_capacity_samples];
+}
+
+static uint32_t undo_random(void)
+{
+    static uint32_t state = 12345u;
+
+    state = state * 1664525u + 1013904223u;
+    return state >> 12;
+}
+
+static bool undo_run(gp100_looper_engine_t *e, size_t blocks)
+{
+    for (size_t b = 0u; b < blocks; ++b) {
+        int32_t audio[GP100_LOOPER_FACTORY_BLOCK_FRAMES * 2u];
+        gp100_looper_process_result_t result;
+
+        for (size_t i = 0u; i < GP100_LOOPER_FACTORY_BLOCK_FRAMES * 2u; ++i) {
+            audio[i] = (int32_t)(undo_random() % 20001u) - 10000;
+        }
+        if (!gp100_looper_process_factory_block(e, audio, &result)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Overdubs of any length, taken back and brought back at any moment, before the blocks of the last change were all reached. */
+static int test_undo(void)
+{
+    enum { CAPACITY = 9000, MAX = 4500 };
+    static int32_t storage[CAPACITY], scratch[GP100_LOOPER_MONO_BACKUP_SAMPLES], before[MAX], after[MAX];
+    static uint32_t memory[GP100_LOOPER_UNDO_WORDS];
+    unsigned compared = 0u;
+
+    for (unsigned round = 0u; round < 400u; ++round) {
+        gp100_looper_engine_t e;
+        const gp100_looper_position_t position = round % 2u ? GP100_LOOPER_PRE_EFFECTS : GP100_LOOPER_POST_EFFECTS;
+        const bool synced = round % 3u == 0u;
+
+        if (!gp100_looper_init(&e, storage, CAPACITY, position, 99u, 99u) ||
+            !gp100_looper_set_mono_overdub_backup(&e, scratch, GP100_LOOPER_MONO_BACKUP_SAMPLES) ||
+            gp100_looper_undo(&e) || !gp100_looper_set_undo_memory(&e, memory, GP100_LOOPER_UNDO_WORDS) || gp100_looper_can_undo(&e)) {
+            return 1;
+        }
+        e.beat_extension_enabled = false;
+        (void)gp100_looper_handle_event(&e, GP100_LOOPER_RECORD_OR_OVERDUB, NULL);
+        if (!undo_run(&e, 6u + undo_random() % 24u)) return 2;
+        (void)gp100_looper_handle_event(&e, GP100_LOOPER_PLAY, NULL);
+        if (!undo_run(&e, 5u)) return 3;
+        if (synced) {               /* a rotated loop of a length that is no whole number of blocks */
+            e.synced_loop = true;
+            e.recorded_samples -= 2u * (undo_random() % 50u);
+            e.loop_start = 2u * (undo_random() % 3000u);
+            e.playback_position = 0u;
+        }
+        const size_t length = e.recorded_samples;
+        if (gp100_looper_can_undo(&e) || gp100_looper_undo(&e)) return 4;
+        for (unsigned dub = 0u; dub < 4u; ++dub) {
+            for (size_t i = 0u; i < length && length <= MAX; ++i) before[i] = undo_heard(&e, i);
+            (void)gp100_looper_handle_event(&e, GP100_LOOPER_RECORD_OR_OVERDUB, NULL);
+            if (e.state != GP100_LOOPER_OVERDUBBING || !undo_run(&e, 7u + undo_random() % 90u) || gp100_looper_undo(&e)) return 5;
+            (void)gp100_looper_handle_event(&e, GP100_LOOPER_PLAY, NULL);
+            /* A mono dub of under half a second that ends with STOP is thrown away as the factory does it, a sample off. */
+            if ((synced || position == GP100_LOOPER_POST_EFFECTS) && undo_random() % 4u == 0u) (void)gp100_looper_handle_event(&e, GP100_LOOPER_STOP, NULL);
+            if (!undo_run(&e, 5u + undo_random() % 40u)) return 6;
+            if (length > MAX) {     /* no room for a copy */
+                if (gp100_looper_can_undo(&e)) return 7;
+                break;
+            }
+            for (size_t i = 0u; i < length; ++i) after[i] = undo_heard(&e, i);
+            for (unsigned press = undo_random() % 5u; press-- != 0u;) {
+                const bool back = !e.undo_done;
+
+                if (!gp100_looper_can_undo(&e) || !gp100_looper_undo(&e) || !undo_run(&e, 1u + undo_random() % 60u) || e.undo_done != back) return 8;
+                for (size_t i = 0u; i < length; ++i) {
+                    if (undo_heard(&e, i) != (back ? before : after)[i]) return 9;
+                }
+                ++compared;
+            }
+            if (e.state == GP100_LOOPER_STOPPED) {
+                (void)gp100_looper_handle_event(&e, GP100_LOOPER_PLAY, NULL);
+                if (!undo_run(&e, 6u)) return 10;
+            }
+        }
+        (void)gp100_looper_handle_event(&e, GP100_LOOPER_CLEAR, NULL);
+        for (size_t i = 0u; i < 2u * GP100_LOOPER_UNDO_MAP_WORDS; ++i) {
+            if (memory[i] != 0u) return 11;
+        }
+    }
+    return compared > 500u ? 0 : 12;
+}
+
 int main(void)
 {
     int result;
@@ -988,6 +1088,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "post record/play test failed: %d\n", result);
         return 10 + result;
+    }
+    result = test_undo();
+    if (result != 0) {
+        fprintf(stderr, "undo test failed: %d\n", result);
+        return 200 + result;
     }
     result = test_pre_mono_and_capacity();
     if (result != 0) {

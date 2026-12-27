@@ -54,6 +54,7 @@ PEDAL_VOLUME_PROTOCOL = 16                 # the first protocol that changes wha
 EFFECTS_PROTOCOL = 17                      # the first protocol that says which effects the firmware has
 EXPRESSION_PROTOCOL = 19                   # the first protocol whose expression pedal moves up to three knobs ...
 CAB_DELETE_PROTOCOL = 19                   # ... that can empty a user cab slot ...
+TUNER_STRUM_PROTOCOL = 21                  # ... and that hears every string of a strum at once
 TUNER_MORE_PROTOCOL = 19                   # ... and whose tuner has a capo, a strobe and tunings of one's own
 REMOTE_PROTOCOL = 20                       # the first protocol that calibrates the expression pedal, runs the Looper and moves presets
 CABINET_PROTOCOL = model.CABINET_PROTOCOL    # the first protocol whose cabinets have more knobs than VOL
@@ -61,13 +62,14 @@ INPUT_S = 10                               # after so many seconds the guitar is
 READ, WRITE = 0x11, 0x12
 CABINET_DELETE = BASE + 0x75
 READ_PEDAL, SET_CALIBRATION, READ_LOOPER, LOOPER_BUTTON, MOVE_PRESET = (BASE + n for n in (0x5B, 0x5C, 0x5D, 0x5E, 0x63))
-PROTOCOL_VERSION = 20         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 21         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ user effect slots, up to 32 effects), 11 (+ output settings), 12 (+ tuner),
                               # 13 (+ the settings of the Global menu), 14 (198 presets), 15 (+ the computer as input),
                               # 16 (+ pedal volume), 17 (+ which effects the firmware has), 18 (+ the cabinets' new knobs),
                               # 19 (+ three expression links, empty a cab slot, version of the firmware, capo, strobe and own tunings) or
-                              # 20 (+ calibrate the expression pedal, the Looper, move a preset)
+                              # 20 (+ calibrate the expression pedal, the Looper, move a preset),
+                              # 21 (+ every string of a strum in the tuner, undo in the Looper)
 NAME_BYTES, NAMES_MAX = 12, 8
 SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
@@ -94,7 +96,7 @@ SETTINGS = {"usb_left": (0, 1, 0x24), "usb_right": (0, 1, 0x26), "usb_record_db"
             "loop_dub": (0, 1, None), "loop_no_drums": (0, 1, None), "loop_bar": (0, 2, None), "count_in": (0, 1, None),
             "drums_follow": (0, 1, None)}      # from "loop_record" on: REMOTE_PROTOCOL
 PEDAL_RANGE, PEDAL_LEAST_WAY = 255, 4      # the expression pedal's positions; heel and toe are at least so far apart
-LOOP_PRESS, LOOP_STOP, LOOP_CLEAR = range(3)                                 # the Looper's footswitches: -, +, hold +
+LOOP_PRESS, LOOP_STOP, LOOP_CLEAR, LOOP_UNDO = range(4)                      # the Looper's footswitches: -, +, hold +; and undo
 LOOP_IDLE, LOOP_RECORD, LOOP_PLAY, LOOP_OVERDUB, LOOP_STOPPED = range(5)
 LOOP_RATE = 44100
 VOLUME_POSITION_CC = 69
@@ -357,13 +359,14 @@ class Client:
             time.sleep(0.03)
 
     def looper(self) -> dict:
-        """"state" (LOOP_...), "waits" = the take waits for the count-in or the drums, "drums" play, "beat" of "beats" of the count-in, and in
+        """"state" (LOOP_...), "waits" = the take waits for the count-in or the drums, "drums" play, "undo" = the last overdub can be taken back ("undone":
+        brought back), "beat" of "beats" of the count-in, and in
         frames (LOOP_RATE a second) the "length" of the loop, where it is ("at") and the "room"."""
         r = self._call(READ_LOOPER, READ)
         if len(r) != 16:
             raise PedalError(1)
         state, flags, beat, beats, length, at, room = struct.unpack("<4B3I", r)
-        return {"state": state, "waits": bool(flags & 1), "drums": bool(flags & 2), "beat": beat, "beats": beats, "length": length, "at": at,
+        return {"state": state, "waits": bool(flags & 1), "drums": bool(flags & 2), "undo": bool(flags & 4), "undone": bool(flags & 8), "left_out": bool(flags & 16), "beat": beat, "beats": beats, "length": length, "at": at,
                 "room": room}
 
     def looper_press(self, button: int):
@@ -424,16 +427,20 @@ class Client:
     # -- the tuner (protocol 12)
     def tuner(self) -> dict:
         """What the pedal's tuner hears. "note" and "target" count from E0 (note_name); "cents" is from the target: the note itself
-        (chromatic) or a string of the tuning. "chosen" = the string that was chosen, None = the nearest; "tuned" = set of strings."""
+        (chromatic) or a string of the tuning. "chosen" = the string that was chosen, None = the nearest; "tuned" = set of strings.
+        "strum" = how far each string of the last strum is off, None = it was not heard; empty = no strum is shown."""
         more = self.hello(cached=True)["protocol"] >= TUNER_MORE_PROTOCOL
-        r = self._call(READ_TUNER, READ, [1] if more else [])
-        if len(r) != (21 if more else 19):
+        strum = self.hello(cached=True)["protocol"] >= TUNER_STRUM_PROTOCOL
+        r = self._call(READ_TUNER, READ, [2] if strum else [1] if more else [])
+        if len(r) != (37 if strum else 21 if more else 19):
             raise PedalError(1)
+        off = struct.unpack("<7h", r[23:37])[:r[21]] if strum else ()
         cents, target_cents = struct.unpack("<2f", r[11:19])
         return {"open": bool(r[0]), "sounds": bool(r[1]), "note": r[2], "target": r[3], "string": r[4],
                 "chosen": None if r[5] == TUNER_NEAREST else r[5], "tuning": r[6], "output": r[7],
                 "tuned": {i for i in range(7) if r[8] >> i & 1}, "reference": r[9] | r[10] << 8,
-                "note_cents": cents, "cents": target_cents, "capo": r[19] if more else 0, "strobe": bool(more and r[20])}
+                "note_cents": cents, "cents": target_cents, "capo": r[19] if more else 0, "view": r[20] if more else 0,
+                "strum": [cents / 10 if r[22] >> i & 1 else None for i, cents in enumerate(off)]}
 
     def set_tuner(self, what: int, value: int):
         """TUNER_OPEN with 1 or 0, or, while it is open, one of the other TUNER_ values."""

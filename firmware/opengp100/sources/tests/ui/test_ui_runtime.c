@@ -27,6 +27,29 @@ static bool initialize_settings(gp100_settings_record_t *settings)
                settings, GP100_SETTINGS_DRUM_VOLUME, 80);
 }
 
+/* Without the Looper and the drums neither their screens nor the DRUM button do anything; with them everything is as before. */
+static int test_left_out(gp100_preset_record_t *preset, gp100_settings_record_t *settings, gp100_looper_engine_t *looper)
+{
+    for (int out = 1; out >= 0; --out) {
+        gp100_ui_runtime_t runtime;
+        gp100_event_t event = {0};
+        uint32_t updates = 0u;
+
+        gp100_ui_runtime_leave_out(out != 0, out != 0);
+        if (!gp100_ui_runtime_init(&runtime, GP100_UI_MODE_PLAY, 0u, false, true, preset, settings)) return 1;
+        event.code = gp100_button_event_code(GP100_BUTTON_DRUM, GP100_BUTTON_RELEASE);
+        if (!gp100_ui_runtime_handle_event(&runtime, preset, settings, looper, &event, &updates) || runtime.drum_enabled == (out != 0) ||
+            ((updates & GP100_UI_UPDATE_DRUM) == 0u) != (out != 0)) return 2;
+        event.code = gp100_button_event_code(GP100_BUTTON_DRUM, GP100_BUTTON_HOLD);
+        if (!gp100_ui_runtime_handle_event(&runtime, preset, settings, looper, &event, &updates) ||
+            runtime.mode != (out ? GP100_UI_MODE_PLAY : GP100_UI_MODE_DRUM) || ((updates & GP100_UI_UPDATE_MODE) == 0u) != (out != 0)) return 3;
+        if (!gp100_ui_runtime_set_mode(&runtime, GP100_UI_MODE_PLAY, preset, settings) ||
+            !gp100_ui_runtime_set_mode(&runtime, GP100_UI_MODE_LOOPER, preset, settings) ||
+            runtime.mode != (out ? GP100_UI_MODE_PLAY : GP100_UI_MODE_LOOPER)) return 4;
+    }
+    return 0;
+}
+
 static bool test_preset_reorder(gp100_preset_record_t *preset,
                                 gp100_settings_record_t *settings,
                                 gp100_looper_engine_t *looper)
@@ -419,6 +442,9 @@ int main(void)
         runtime.mode != GP100_UI_MODE_PLAY ||
         (updates & GP100_UI_UPDATE_MODE) == 0u) {
         return 18;
+    }
+    if (test_left_out(&preset, &settings, &looper) != 0) {
+        return 35;
     }
     if (!test_preset_reorder(&preset, &settings, &looper)) {
         return 33;

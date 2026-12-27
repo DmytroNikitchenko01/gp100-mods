@@ -81,6 +81,7 @@ GP100_SDRAM_NOINIT_SECTION_ALIGN(
 GP100_SDRAM_NOINIT_SECTION_ALIGN(
     static int32_t s_monoOverdubBackup[GP100_LOOPER_MONO_BACKUP_SAMPLES],
     32);
+GP100_SDRAM_NOINIT_SECTION_ALIGN(static uint32_t s_looperUndo[GP100_LOOPER_UNDO_WORDS], 32);
 
 static gp100_firmware_runtime_t s_runtime;
 static gp100_preset_order_t s_presetOrder;
@@ -133,7 +134,9 @@ static bool s_sysexUserAmpDescriptorPending;
 static bool s_sysexUserAmpReloadPending;
 static bool s_sysexUserAmpDescriptorReloadPending;
 GP100_SDRAM_NOINIT_SECTION_ALIGN(static gp100_tuner_pitch_t s_tunerPitch, 32);
+GP100_SDRAM_NOINIT_SECTION_ALIGN(static gp100_strum_t s_strumPitch, 32);
 static bool s_tunerListening;
+static bool s_strumListening;
 static uint32_t s_tunerRenderMs;
 static bool s_tunerRenderPending;
 static uint16_t s_hardwareTestPedalValue;
@@ -1069,12 +1072,14 @@ bool GP100_ApplicationInitialize(void)
             calibration.toe) ||
         !gp100_looper_set_mono_overdub_backup(
             &s_runtime.looper, s_monoOverdubBackup, GP100_LOOPER_MONO_BACKUP_SAMPLES) ||
+        !gp100_looper_set_undo_memory(&s_runtime.looper, s_looperUndo, GP100_LOOPER_UNDO_WORDS) ||
         !GP100_AudioBindingInitialize(&s_runtime))
     {
         return false;
     }
     s_runtime.ui.patch_editor.live_preview = !gp100_feature_enabled(GP100_FEATURE_NO_LIVE_PREVIEW);
     gp100_play_set_left_hold_tap_tempo(gp100_feature_enabled(GP100_FEATURE_LEFT_HOLD_TAP_TEMPO));
+    gp100_ui_runtime_leave_out(gp100_feature_enabled(GP100_FEATURE_NO_LOOPER), gp100_feature_enabled(GP100_FEATURE_NO_DRUMS));
     s_previewWaiting = false;
     if (settingsRepairs != GP100_SETTINGS_REPAIR_NONE)
     {
@@ -2460,6 +2465,7 @@ static bool GP100_ApplicationServiceTuner(void)
     }
     if (!listen)
     {
+        s_strumListening = false;
         return false;
     }
     previous = model->reading;
@@ -2467,6 +2473,25 @@ static bool GP100_ApplicationServiceTuner(void)
     previousStrobe = model->strobe;
     result = gp100_tuner_pitch_read(&s_tunerPitch, &hz, &attack);
     (void)gp100_tuner_track(model, result, hz, attack, now);
+    if (gp100_tuner_wants_strum(model) != s_strumListening)
+    {
+        s_strumListening = !s_strumListening;
+        gp100_strum_reset(&s_strumPitch);
+        model->strum_shown = false;
+    }
+    if (s_strumListening)
+    {
+        float strings[GP100_TUNER_MAX_STRINGS];
+        gp100_strum_result_t strum;
+        const uint8_t count = gp100_tuner_string_hz(model, strings);
+
+        gp100_strum_take(&s_strumPitch, &s_tunerPitch, result, hz, attack);
+        if (gp100_strum_step(&s_strumPitch, strings, count, &strum))
+        {
+            gp100_tuner_show_strum(model, &strum);
+            s_tunerRenderPending = true;
+        }
+    }
     if (previous.valid != model->reading.valid ||
         previous.stable_note_index != model->reading.stable_note_index ||
         previous.target_note_index != model->reading.target_note_index ||

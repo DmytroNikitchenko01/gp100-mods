@@ -150,7 +150,7 @@ void gp100_og_edit_set_pedal_reader(gp100_og_edit_pedal_reader_t reader)
 }
 
 gp100_og_edit_result_t gp100_og_edit_read_looper(
-    const gp100_sysex_view_t *request, const gp100_looper_engine_t *looper, bool drums_play,
+    const gp100_sysex_view_t *request, const gp100_looper_engine_t *looper, bool available, bool drums_play,
     uint8_t *response, size_t capacity, size_t *length)
 {
     uint8_t out[17];
@@ -166,7 +166,8 @@ gp100_og_edit_result_t gp100_og_edit_read_looper(
     }
     out[0] = GP100_OG_EDIT_OK;
     out[1] = (uint8_t)looper->state;
-    out[2] = (uint8_t)((looper->count_in_wait ? 1u : 0u) | (drums_play ? 2u : 0u));
+    out[2] = (uint8_t)((looper->count_in_wait ? 1u : 0u) | (drums_play ? 2u : 0u) | (gp100_looper_can_undo(looper) ? 4u : 0u) |
+                       (looper->undo_done != looper->undo_requested ? 8u : 0u) | (available ? 0u : 16u));
     out[3] = looper->count_in_beat;
     out[4] = looper->count_in_beats;
     memcpy(out + 5, frames, sizeof(frames));
@@ -498,7 +499,7 @@ gp100_og_edit_result_t gp100_og_edit_read_tuner(
 {
     const uint32_t address = request->address;
     uint8_t raw[1];
-    uint8_t out[23];
+    uint8_t out[38];
     size_t raw_length = 0u;
 
     if (request->payload_length > 2u * sizeof(raw) ||
@@ -519,7 +520,7 @@ gp100_og_edit_result_t gp100_og_edit_read_tuner(
         strncpy((char *)out + 11, tuning->name, 11u);
         return reply(address, out, 23u, response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
     }
-    if (raw_length != 0u && raw[0] != 1u) {
+    if (raw_length != 0u && raw[0] != 1u && raw[0] != 2u) {
         return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
     }
     out[1] = open ? 1u : 0u;
@@ -537,7 +538,15 @@ gp100_og_edit_result_t gp100_og_edit_read_tuner(
     memcpy(out + 16, &tuner->reading.target_cents, 4u);
     out[20] = tuner->capo;
     out[21] = tuner->view;
-    return reply(address, out, raw_length == 0u ? 20u : 22u, response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    if (open && gp100_tuner_wants_strum(tuner) && tuner->strum_shown) {
+        out[22] = tuner->strum.string_count;
+        out[23] = tuner->strum.sounding;
+        for (uint8_t string = 0u; string < tuner->strum.string_count && string < GP100_STRUM_STRINGS; ++string) {
+            const int16_t tenths = (int16_t)(tuner->strum.cents[string] * 10.0f);
+            memcpy(out + 24u + 2u * string, &tenths, 2u);
+        }
+    }
+    return reply(address, out, raw_length == 0u ? 20u : raw[0] == 1u ? 22u : sizeof(out), response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
 }
 
 bool gp100_og_edit_decode_tuner(const gp100_sysex_view_t *request, gp100_og_edit_tuner_value_t *what, uint16_t *value)

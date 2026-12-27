@@ -471,3 +471,30 @@ bool gp100_tuner_track(gp100_tuner_model_t *model, gp100_tuner_pitch_result_t re
     model->tracked_ms = now_ms;
     return true;
 }
+
+bool gp100_tuner_wants_strum(const gp100_tuner_model_t *model)
+{
+    return model != NULL && model->view == GP100_TUNER_VIEW_STRUM && gp100_tuner_tuning(model->tuning) != NULL &&
+           gp100_tuner_tuning(model->tuning)->string_count != 0u;
+}
+
+uint8_t gp100_tuner_string_hz(const gp100_tuner_model_t *model, float hz[GP100_TUNER_MAX_STRINGS])
+{
+    const uint8_t count = gp100_tuner_wants_strum(model) ? gp100_tuner_tuning(model->tuning)->string_count : 0u;
+
+    for (uint8_t string = 0u; string < count; ++string) {
+        hz[string] = gp100_tuner_note_frequency(model->reference_hz, gp100_tuner_string_note(model, string));
+    }
+    return count;
+}
+
+void gp100_tuner_show_strum(gp100_tuner_model_t *model, const gp100_strum_result_t *result)
+{
+    if (model == NULL || result == NULL) {
+        return;
+    }
+    model->strum_shown = !result->single;
+    if (model->strum_shown) {
+        model->strum = *result;
+    }
+}

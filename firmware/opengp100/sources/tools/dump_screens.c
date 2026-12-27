@@ -111,6 +111,17 @@ int main(int argc, char **argv)
         gp100_tuner_track(&runtime.ui.tuner, GP100_TUNER_PITCH_FOUND, 123.6f, ms == 1000u, ms);
     }
     shot("tuner-own-strobe");
+    (void)gp100_tuner_set_tuning(&runtime.ui.tuner, 1u);
+    (void)gp100_tuner_set_capo(&runtime.ui.tuner, 0u);
+    (void)gp100_tuner_set_view(&runtime.ui.tuner, GP100_TUNER_VIEW_STRUM);
+    shot("tuner-strum-silent");
+    {
+        const gp100_strum_result_t strum = {false, 6u, 0x3bu, {-1.2f, 4.4f, 0.0f, -23.0f, 48.0f, 2.0f}, {0}};
+        gp100_tuner_show_strum(&runtime.ui.tuner, &strum);
+    }
+    shot("tuner-strum");
+    (void)gp100_tuner_set_tuning(&runtime.ui.tuner, GP100_TUNER_OWN_FIRST);
+    (void)gp100_tuner_set_view(&runtime.ui.tuner, GP100_TUNER_VIEW_STROBE);
     runtime.ui.tuner.menu_open = true;
     shot("tuner-own-menu");
     runtime.ui.tuner.menu_open = false;

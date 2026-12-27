@@ -30,6 +30,12 @@
 
 #define GP100_FEATURE_PATCH_BPM_DEFAULT  (1u << 4)   /* a new install starts with Global BPM off (each patch its own BPM); without it Global BPM starts on */
 
+#define GP100_FEATURE_LOUD_COUNT_IN      (1u << 6)   /* the looper counts in with the ride bell on every beat, not with the hi-hat */
+
+#define GP100_FEATURE_NO_LOOPER          (1u << 7)   /* the Looper cannot be opened */
+
+#define GP100_FEATURE_NO_DRUMS           (1u << 8)   /* the drum machine cannot be started */
+
 #define GP100_FEATURE_CLASSIC_NAMES      (1u << 5)   /* effects are shown with the names they had until 0.5.5 */
 
 /* Parse a block. Returns the flags, or 0 if the block is missing or invalid. */
