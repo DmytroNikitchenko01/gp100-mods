@@ -32,12 +32,6 @@ there.
 * **How:** first find out whether Valeton's firmware does the same (their manual, a recording). Only then touch
   `sources/audio/effects/delay/m_echo2.c`.
 
-### T55 The user's own cabinets as loud as the built-in ones ❓ S
-* **Why:** the 40 factory cabinets are equally loud since 0.17.0, an imported WAV is only normalised to its peak.
-* **How:** `src/gp100mods/cab/convert.py` scales to `PEAK`; compute the K-weighted loudness behind a guitar-like spectrum instead (the method:
-  `cabinet.c`, `factory_trims`) and scale to the factory median, never above the peak. Cabinets already on the pedal stay as they are.
-* **Proof:** a factory record exported and imported again gets the loudness of its trimmed self within 1 dB.
-
 ### T56 Pre Delay of the reverbs is a real pre-delay ❓ S
 * **Why:** it adds a second copy 50 to 150 ms later instead of moving the reverb away from the note; one expects the second.
 * **How:** `sources/audio/effects/reverb/room_reverb.c`, `process_chunk()`: only the delayed copy, from 0 ms on. The delayed copy alone is quieter: check the
@@ -101,11 +95,6 @@ there.
   first (`.agent-kit/docs/recurring-mistakes.md`), or the pedal stays dark.
 * **Proof:** the NAM bench on the pedal, ten restarts, one recovery. Bit-identical.
 
-### T15 Faster writes to the big memory S
-* **Why:** delays and reverbs write a lot; the cache could take the writes.
-* **How:** region 6 (SDRAM) in `BOARD_ConfigMPU`, `sources/board/board.c`: TEX 0 → 1 (write-allocate).
-* **Proof:** `hwtest.py` over all effects against now. Keep it only if the sum of the needs falls.
-
 ### T16 A second cabinet in fast memory M
 * **Why:** two cabinets cost 4 + 14 units; it could be 4 + 4.
 * **How:** 19 KB more DTCM beside `first cabinet` in `sources/audio/engine/audio_binding.c`. Not free today (about 12 KB): after T14.
@@ -146,56 +135,27 @@ there.
 
 ## The pedal
 
-### T62 No late block when a preset is loaded 🎧 S
-* **Why:** about one of 25 preset changes from the computer makes the sound skip for a millisecond, also with empty presets.
-* **How:** first find out what the main loop does then: `late_tx_blocks` counted 8 to 9 in 195 loads on 0.19.0 and 7 on 0.20.0. A likely place is
-  storing the last preset's number in the flash (`sources/app/application.c`), a guess so far.
-* **Proof:** recall all presets with 0.12 s between them and read `Client.diagnostics()`: 0 late.
-
-### T18 The expression pedal moves up to three knobs M
-* **Why:** Valeton's firmware can do it, ours moves one.
-* **How:** `gp100_patch_expression_t` in `sources/storage/patch_chain.[ch]` holds one link at 0x240 of the preset. First find out whether three
-  fit before 0x272. Then the picker on the pedal, `midi_cc_runtime.c`, `SET_EXPRESSION` with a number (a new protocol version ❓),
-  `editor/model.py`, the Editor's expression box, `presets.py` (converts one of three today).
-* **Proof:** an old preset reads as one link; host tests, `test_long_chain.py`, a converted `.prst` with three targets.
-
 ### T19 Notice which jack is plugged in 🎧 M
 * **Why:** Jacks and Phones would switch by themselves.
 * **How:** first find out whether a pin follows the jacks: `.agent-kit/tools/hwbench/pins.py` while someone plugs in and out. If yes, debounce it in the
   main loop and call the switch that holding EXIT calls; an off switch in Global > I/O.
 
-### T20 Tuner: more views and tunings M
-* **Why:** a strobe view for fine work, all strings at once, capo, your own tunings.
-* **How:** the pitch is there (`sources/tuner/tuner_pitch.c`); the views are drawing in `ui/screens/` and `app/tuner_dialog.py`. Tunings are the table
-  in `tuner_model.c`; own ones need a place in the settings record (a new extension, like OGS7). Several strings at once needs a new
-  detector: first try it on the computer with recordings.
+### T20 Tuner: all strings at once ❓ L
+* **Why:** one strum shows which string is off. The strobe, the capo and two tunings of your own are there since 0.22.0.
+* **How:** `sources/tuner/tuner_pitch.c` follows one string. Several at once need another detector: first try one on the computer with recordings of
+  strums, among them octaves (E2 and E4 share most of their partials). Only then the pedal.
+* **Proof:** recorded strums with one string detuned by 5, 10 and 20 cents: the right string is named, none of the others.
 
 ### T21 Search and favorites in the pedal's effect list M
 * **Why:** 46 amps are a long way to turn.
 * **How:** `sources/ui/screens/effect_picker.c`: a group "Favorites" first, marked with a held button and stored in the settings; jump by first letter
   with Q2. The app's favorites could be sent over.
 
-### T41 A press does not wait for a picture that is being sent M
-* **Why:** a full picture blocks the main loop for up to 33 ms; a press in that time is heard later.
-* **How:** `sources/ui/render/display_framebuffer.c`, `sources/display/display_transport.c`, `sources/app/application.c`: send one strip per pass of the main loop and look
-  at the controls in between. Risk: a picture half old, half new for a moment.
-* **Proof:** the longest pass of the main loop on the pedal, now about 33 ms, then about 4.
-
-### T42 Panel bus at 15 MHz instead of 10 ❓ 🎧 S
-* **Why:** a new screen in 22 ms instead of 33.
-* **How:** `GP100_PANEL_SPI_BAUD_HZ`, used in `sources/board/peripherals.c:225`. First find out the panel's limit; Valeton drives it at 10.
-* **Proof:** `hwbench/panelstress.py`, and somebody looks at the picture for faults.
-
-### T43 The expression pedal's curve is computed only when the pedal moves S
-* **Why:** under 1 % of the processor (estimated), all the time, for a value that rarely changes.
-* **How:** `sources/input/analog_control.c`: keep the last input and its result.
-* **Proof:** the same values for every input in a host test; `cpu_last` of an empty preset before and after.
-
-### T44 The pedal's effect list in the order of a chain S
-* **Why:** the app shows Dynamics, Wah, Pitch, Drive, Amp, Cabinet ... since 0.12.0; the pedal has its old order.
-* **How:** the order of `gp100_effect_group_t` in `sources/ui/screens/effect_picker.h` and its tables in `effect_picker.c`; the app's
-  is `Catalog.CHAIN_ORDER` in `editor/model.py`. First find out whether the number of a group is stored anywhere.
-* **Proof:** the host test of the picker, `tests/test_power_groups.py`.
+### T42 The pedal's screen at 15 MHz: look at it 🎧 S
+* **Why:** since 0.22.0 the panel bus runs at 15 MHz instead of 10; a whole picture needs 22 ms instead of 33 (computed). The panel cannot be read back, so only
+  eyes can tell whether every pixel arrives.
+* **How:** change presets, open the effect list, let the strobe tuner run: no wrong dots, no shifted lines, also after half an hour. If there are any:
+  `GP100_PANEL_SPI_BAUD_HZ` in `sources/board/peripherals.h` back to 10000000.
 
 ### T22 Build without drum machine or looper S
 * **Why:** asked for once. Little to win: switched off they cost almost nothing and hold 6 KB of fast memory.
@@ -207,27 +167,8 @@ there.
 * **How:** the pedal can reorder (Global > Presets), the live-edit protocol cannot: a new command ❓ or a chain of `SAVE_AS` with a free slot. First
   a backup, then nothing that can lose a preset when the cable comes out.
 
-### T29 A real list of presets on the OpenGP100 page M
-* **Why:** today file names in a block; single presets cannot be removed or moved.
-* **How:** `presets_card` in `app/pages.py`: a list "P01 Name" with dragging and Remove, "39 of 99 slots used" under it.
-
-### T30 Empty a cabinet slot S
-* **How:** first find out whether the firmware can clear a slot (`edit cab-*` only uploads and renames). If not, a new command ❓. The button
-  Remove exists in `slot_dialog.py` for captures.
-
 ### T31 Remember the folder of .nam and .wav files, take several at once S
 * **How:** `SlotDialog._add` in `app/slot_dialog.py`: start folder from `app_settings()`, `getOpenFileNames`, fill the next empty slots.
-
-### T32 Say plainly why a .nam file does not work S
-* **How:** `nam/convert.py:261` raises "this file has another layout"; say "This is a standard NAM capture, the pedal plays only the small A2 kind" and link `docs/nam.md`,
-  which should tell where to get one.
-
-### T33 Count presets and boot animation together S
-* **How:** the space bar in `app/pages.py` counts the animation only; add the presets' size and switch Generate off with "Too big by 40 KB".
-
-### T34 Show the version on the pedal and in the file M
-* **How:** the file: `update_file.inspect`. The pedal: HELLO has no version, only the protocol; a field at its end ❓. Text: "Pedal: 0.10.0, this file:
-  0.11.0".
 
 ### T35 The pedal's sound on the computer, for macOS ❓ M
 * **How:** a `Pcm` for Core Audio with the methods of `listen.Pcm` (ALSA) and `wasapi.Pcm` (Windows), through `ctypes` like those, so without a new
@@ -288,4 +229,5 @@ there.
 | Different sound on jacks and headphones at the same moment | the pedal has one converter for all outputs |
 | Two NAM captures in one preset | more than the whole processor, and not enough fast memory |
 | Link-time optimization, denormals off, NAM at `-O3` | the output changes, nothing is gained, or there is no room (audit of 2026-12-21) |
+| SDRAM that is cached on writing too, for faster delays and reverbs (was T15) | all effects together 0.04 % faster on the pedal (18.572 → 18.564 million cycles), and some much slower: Bloom +15 %, Gated +12 %, Swell +8.5 %, RE-201 +7.6 % (2026-12-27) |
 | Footswitches that act when pressed, not when released (was T40) | a press and the beginning of a hold are the same for 500 ms, and holding changes between presets and effects: the effect would switch and switch back every time (the owner, 2026-12-24) |

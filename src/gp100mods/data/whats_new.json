@@ -1,5 +1,61 @@
 [
  {
+  "version": "0.22.0",
+  "date": "2026-12-27",
+  "app": [
+   {
+    "en": "The expression pedal can move up to three knobs of a preset, also of different effects, each with its own heel and toe. Click a name in the box beside the knobs to see its range",
+    "ru": "Педаль экспрессии может двигать до трёх ручек пресета, в том числе у разных эффектов, у каждой свои значения пятки и носка. Диапазон ручки открывается щелчком по её названию в блоке рядом с ручками"
+   },
+   {
+    "en": "Tuner window: a strobe, a capo and two tunings of your own, with 4 to 7 strings",
+    "ru": "Окно тюнера: стробоскоп, каподастр и два собственных строя, от 4 до 7 струн"
+   },
+   {
+    "en": "The presets for the update file are a real list now: drag them into order, remove single ones, and see how many of the 99 slots are used",
+    "ru": "Пресеты для файла обновления теперь настоящий список: их можно перетаскивать, убирать по одному и видеть, сколько из 99 мест занято"
+   },
+   {
+    "en": "The space bar counts presets and boot animation together, and says how much is too much before you generate the file",
+    "ru": "Шкала места считает пресеты и анимацию загрузки вместе и ещё до создания файла говорит, сколько лишнего"
+   },
+   {
+    "en": "Your own cabinets are now matched to the loudness of the built-in ones; a WAV with a very sharp peak can stay a little quieter. A cabinet slot can be emptied again",
+    "ru": "Ваши импульсы кабинетов теперь подгоняются по громкости под встроенные; WAV с очень острым пиком может остаться чуть тише. Слот кабинета можно снова освободить"
+   },
+   {
+    "en": "When a .nam file does not work, the app says why in plain words and what to look for instead",
+    "ru": "Если файл .nam не подходит, приложение простыми словами объясняет почему и что искать вместо него"
+   },
+   {
+    "en": "The Firmware page shows the version on the pedal beside the version in the file",
+    "ru": "На странице прошивки видно, какая версия стоит на педали и какая в файле"
+   }
+  ],
+  "firmware": [
+   {
+    "en": "The expression pedal moves up to three knobs",
+    "ru": "Педаль экспрессии двигает до трёх ручек"
+   },
+   {
+    "en": "Tuner: a strobe view, a capo and two tunings of your own (EDIT in the tuner; Q2 changes the note of the chosen string)",
+    "ru": "Тюнер: стробоскоп, каподастр и два собственных строя (EDIT в тюнере; Q2 меняет ноту выбранной струны)"
+   },
+   {
+    "en": "A press no longer waits until the picture is on the screen, and the screen is drawn half as fast again",
+    "ru": "Нажатие больше не ждёт, пока картинка дойдёт до экрана, а сам экран обновляется в полтора раза быстрее"
+   },
+   {
+    "en": "Changing presets no longer makes the sound skip now and then",
+    "ru": "При смене пресета звук больше не проскакивает время от времени"
+   },
+   {
+    "en": "The effect list goes in the order of a chain, as in the app: Dynamics, Wah, Pitch, Drive, Amp, Cab, Tone, Modulation, Delay, Reverb",
+    "ru": "Список эффектов идёт в порядке цепочки, как в приложении: Dynamics, Wah, Pitch, Drive, Amp, Cab, Tone, Modulation, Delay, Reverb"
+   }
+  ]
+ },
+ {
   "version": "0.21.0",
   "date": "2026-12-27",
   "app": [

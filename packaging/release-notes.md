@@ -1,8 +1,18 @@
-GP-100 Firmware Builder **0.21.0** for **Windows** and **Linux** with OpenGP100 **0.21.0**. Unzip and run; to update, unzip the new version and use it
+GP-100 Firmware Builder **0.22.0** for **Windows** and **Linux** with OpenGP100 **0.22.0**. Unzip and run; to update, unzip the new version and use it
 instead of the old one. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
 One project in two repositories: [JonSnow1337/gp100-mods](https://github.com/JonSnow1337/gp100-mods) and
 [DmytroNikitchenko01/gp100-mods](https://github.com/DmytroNikitchenko01/gp100-mods). This version has everything of both.
+
+## New in 0.22.0
+
+App and firmware are new, and the new parts need both. **Every preset sounds exactly as in 0.21.0.**
+
+* **The expression pedal moves up to three knobs**, also of different effects; presets of Valeton's bring all three along.
+* **Tuner:** a strobe, a capo and two tunings of your own, on the pedal and in the app.
+* **Faster to play:** a press no longer waits for the screen, and changing presets no longer makes the sound skip now and then.
+* **Making the update file:** the presets are a list to drag and to tidy, and the space bar counts them together with the boot animation.
+* **Your own cabinets** are as loud as the built-in ones, and a slot can be emptied. A `.nam` file that does not work is explained in plain words.
 
 ## New in 0.21.0
 

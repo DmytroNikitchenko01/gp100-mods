@@ -44,6 +44,6 @@ in a "GPPR" block right after the boot-animation area (4 KiB aligned; the firmwa
 `"GPPR"`, u16 version 1, u16 header size 0x20, u16 count, u16 record size 0x30E, reserved 0xFF up to 0x20, then `count` records
 (slot P01 first, up to P99; an all-0xFF record leaves that slot empty). The firmware uses a record only while nothing has been saved in that slot and
 its CRC is valid. The block is always written (even with 0 presets) so presets of an older install can never show up.
-Conversion keeps blocks that are on, plus switched-off blocks a footswitch or the expression pedal controls; one expression target is
-supported; if a preset exceeds the CPU/memory budget the least audible blocks are dropped and reported.
+Conversion keeps blocks that are on, plus switched-off blocks a footswitch or the expression pedal controls; up to three knobs of the expression
+pedal come along; if a preset exceeds the CPU/memory budget the least audible blocks are dropped and reported.
 `src/gp100mods/data/opengp100_catalog.json` (algorithm ids, parameter ranges, state sizes, record template) was generated from his C catalog.
