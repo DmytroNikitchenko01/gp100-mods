@@ -527,7 +527,7 @@ def menu_window(qapp):
     """Main windows with no choice about the menu made yet, and none left behind."""
     from gp100mods.app.main import MENU_CHOICES, MainWindow
     from gp100mods.app.widgets import app_settings
-    keys = (*MENU_CHOICES, "page", "learn_page", "sidebar/collapsed")
+    keys = (*MENU_CHOICES, "menu/order", "page", "learn_page", "sidebar/collapsed")
     made = []
 
     def clear():
@@ -631,3 +631,88 @@ def test_the_app_still_opens_on_a_hidden_page_used_last(menu_window, page):
     w.show_page(page)
     again = menu_window()
     assert again.stack.currentIndex() == page and lit(again) is again.nav_buttons[M.HOME_PAGE]
+
+
+def shown_order(w):
+    """The movable entries of the menu, from the top."""
+    from gp100mods.app.main import MOVABLE
+    return sorted(MOVABLE, key=lambda key: w.side.layout().indexOf(w.menu_choices[key]))
+
+
+def test_menu_order_that_is_stored_never_loses_or_repeats_a_page():
+    from gp100mods.app.menu_order import clean
+    pages = ("a", "b", "c")
+    assert clean("", pages) == clean(None, pages) == ["a", "b", "c"]
+    assert clean("c,a,b", pages) == clean(["c", "a", "b"], pages) == ["c", "a", "b"]
+    assert clean("c,zzz,c,,a", pages) == ["c", "a", "b"]
+
+
+@pytest.mark.parametrize("narrow", (False, True))
+def test_menu_order_by_keyboard_is_remembered_and_reset(menu_window, qapp, narrow):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from gp100mods.app.main import MENU_CHOICES, MOVABLE
+    w = menu_window()
+    w.set_collapsed(narrow)
+    w.show()
+    page = settings_page(w)
+    w.show_in_menu("menu/tabs", False)
+    assert not page.menu_boxes["menu/tabs"].isChecked()              # also when it was taken out elsewhere
+    w.activateWindow()
+    qapp.processEvents()
+    box = page.menu_boxes["menu/effect_builder"]
+    box.setFocus()
+    for _ in range(3):
+        QTest.keyClick(box, Qt.Key_Up, Qt.AltModifier)
+    want = ["menu/effect_builder", "menu/effects", "menu/tabs", "menu/learn"]
+    assert shown_order(w) == want == page.menu_rows.order and box.hasFocus()
+    assert w.menu_choices["menu/tabs"].isHidden() and w.menu_choices["menu/effects"].nextInFocusChain() is w.menu_choices["menu/tabs"]
+
+    again = menu_window()
+    assert shown_order(again) == want and settings_page(again).menu_rows.order == want
+    again.reset_menu()
+    assert shown_order(again) == list(MOVABLE) == settings_page(again).menu_rows.order
+    assert not any(e.isHidden() for e in again.menu_choices.values())
+    assert all(again.made[max(again.made)].menu_boxes[key].isChecked() for key in MENU_CHOICES)
+    assert shown_order(menu_window()) == list(MOVABLE)
+
+
+def test_menu_row_is_dragged_without_scrolling_the_page(menu_window, qapp):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from gp100mods.app.menu_order import Grip
+    w = menu_window()
+    w.resize(1040, 600)
+    w.show()
+    page = settings_page(w)
+    w.customize_menu()
+    qapp.processEvents()
+    bar = page.area.verticalScrollBar()
+    scroll = bar.value()
+    assert scroll > 0                                                # the card was brought into view
+    rows = page.menu_rows
+    grip = rows.rows["menu/learn"].findChild(Grip)
+    QTest.mousePress(grip, Qt.LeftButton, pos=grip.rect().center())
+    top = grip.mapFromGlobal(rows.rows["menu/effects"].mapToGlobal(QPoint(10, 2)))
+    QTest.mouseMove(grip, top)
+    QTest.mouseRelease(grip, Qt.LeftButton, pos=grip.mapFromGlobal(rows.rows["menu/learn"].mapToGlobal(QPoint(10, 10))))
+    assert shown_order(w)[0] == "menu/learn" == rows.order[0] and not grip.held
+    assert bar.value() == scroll
+
+
+def test_menu_right_click_hides_the_page_or_opens_the_card(menu_window, qapp):
+    from PySide6.QtCore import QPoint
+    from gp100mods.app import main as M
+    w = menu_window()
+    w.show()
+    tabs = w.menu_choices["menu/tabs"]
+    tabs.customContextMenuRequested.emit(QPoint(5, 5))
+    assert [a.text() for a in w.nav_menu.actions()] == ["Hide “Tabs”", "Customize menu…"]
+    w.nav_menu.actions()[0].trigger()
+    assert tabs.isHidden()
+    w.nav_menu.close()
+    w.nav_buttons[M.HOME_PAGE].customContextMenuRequested.emit(QPoint(5, 5))
+    assert [a.text() for a in w.nav_menu.actions()] == ["Customize menu…"]
+    w.nav_menu.actions()[0].trigger()
+    w.nav_menu.close()
+    assert w.stack.currentIndex() == M.SETTINGS_PAGE and not w.made[M.SETTINGS_PAGE].menu_boxes["menu/tabs"].isChecked()

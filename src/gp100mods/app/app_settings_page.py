@@ -1,7 +1,7 @@
 """How the app itself looks and behaves: theme, language, practice."""
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QCheckBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
@@ -10,6 +10,7 @@ from gp100mods.i18n import tr
 from gp100mods.music import audio
 
 from . import scale, theme
+from .menu_order import MenuRows
 from .learn_widgets import InstrumentBox, Segments, button, heading, scrolled
 from .theme import C
 from .widgets import Card, app_settings, label, option
@@ -126,17 +127,21 @@ class AppSettingsPage(QWidget):
         card.body.addLayout(option(self.home, tr("Otherwise it opens on the page you used last.")))
         v.addWidget(card)
 
-        card = Card(tr("Menu on the left"))
-        card.body.addWidget(label(tr("Untick the pages you do not use. Home, Firmware and App settings are always there, and a page that is not in "
-                                     "the menu still opens from Home."), role="small"))
-        self.menu_boxes = {}
+        card = self.menu_card = Card(tr("Menu on the left"))
+        card.body.addWidget(label(tr("Drag the pages into your order and untick the ones you do not use. Home, Firmware and App settings are "
+                                     "always there, and a page that is not in the menu still opens from Home."), role="small"))
         names = (tr("Effects"), tr("Tabs"), tr("Learn"), tr("Effect builder"), tr("Pedal settings"))
         from .main import MENU_CHOICES             # main imports this module
-        for key, name in zip(MENU_CHOICES, names):
-            box = self.menu_boxes[key] = QCheckBox(name)
+        self.menu_rows = MenuRows(dict(zip(MENU_CHOICES, names)), self.studio.window.menu_order)
+        self.menu_rows.moved.connect(lambda order: self.studio.window.set_menu_order(order))
+        self.menu_boxes = self.menu_rows.boxes
+        for key, box in self.menu_boxes.items():
             box.setChecked(s.value(key, True, type=bool))
             box.toggled.connect(lambda on, key=key: self.studio.window.show_in_menu(key, on))
-            card.body.addWidget(box, 0, Qt.AlignLeft)          # only the box and its name take a click
+        card.body.addWidget(self.menu_rows, 0, Qt.AlignLeft)
+        reset = button(tr("Reset"), lambda: self.studio.window.reset_menu(), link=True)
+        reset.setStyleSheet("padding: 2px 0 2px 35px;")          # under the tick boxes
+        card.body.addWidget(reset, 0, Qt.AlignLeft)
         v.addWidget(card)
 
         card = Card(tr("Practice"))
@@ -158,7 +163,13 @@ class AppSettingsPage(QWidget):
         v.addStretch(1)
         out = QVBoxLayout(self)
         out.setContentsMargins(0, 0, 0, 0)
-        out.addWidget(scrolled(inner))
+        self.area = scrolled(inner)
+        out.addWidget(self.area)
+
+    def show_menu_card(self):
+        def go():                                                # once the page has its size
+            self.area.verticalScrollBar().setValue(self.menu_card.mapTo(self.area.widget(), QPoint(0, 0)).y())
+        QTimer.singleShot(0, go)
 
     @staticmethod
     def _row(card, title, widget):

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QLibraryInfo, QRect, QSize, QThreadPool, QTimer, QTranslator, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QSizePolicy,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMenu, QMessageBox, QPushButton, QSizePolicy,
                                QSpacerItem, QSplashScreen, QStackedWidget, QVBoxLayout, QWidget)
 
 from gp100mods import __version__, pedal, update_check, update_file, valeton, web_engine
@@ -20,7 +20,7 @@ from gp100mods.bundle import load_manifest
 from gp100mods.i18n import language, tr
 from gp100mods.music.exercises import BY_ID
 
-from . import scale, tab_view, theme, tips
+from . import menu_order, scale, tab_view, theme, tips
 from .dry_guitar import DryGuitar
 from .errors import ErrorReporter
 from .app_settings_page import HOME_ALWAYS
@@ -46,6 +46,7 @@ LEARN_PAGES = (PRACTICE_PAGE, FRETBOARD_PAGE, THEORY_PAGE, PROGRESS_PAGE)      #
 # The entries of the menu one can take out: a setting each, on by default. Their pages still open from Home and wherever else is a way to them.
 FX_IN_MENU = "menu/effect_builder"       # the window that adds an effect opens the builder too
 MENU_CHOICES = ("menu/effects", "menu/tabs", "menu/learn", FX_IN_MENU, "menu/pedal_settings")
+MOVABLE = MENU_CHOICES[:4]                  # pedal settings stays at the bottom
 FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
@@ -238,6 +239,11 @@ class MainWindow(QMainWindow):
             b.setVisible(self.settings.value(key, True, type=bool))
         self.firmware_btn = add(None, tr("Firmware"), "build")
         add(SETTINGS_PAGE, tr("App settings"), "settings", tr("Settings"))
+        self.menu_order = menu_order.clean(self.settings.value(menu_order.ORDER, ""), MOVABLE)
+        self._place_menu()
+        for b in self.side_buttons:
+            b.setContextMenuPolicy(Qt.CustomContextMenu)
+            b.customContextMenuRequested.connect(lambda at, b=b: self._menu_of(b, at))
         sv.addItem(QSpacerItem(0, 12, QSizePolicy.Minimum, QSizePolicy.Preferred))    # the version is no place to go to; gives way in a low window
         self.update_link = QPushButton(" ")             # shown only when GitHub has a newer release (see _check_for_update)
         self.update_link.setObjectName("updateLink")
@@ -507,7 +513,47 @@ class MainWindow(QMainWindow):
         self.menu_choices[key].setVisible(on)
         if key == FX_IN_MENU and FX_PAGE in self.made:
             self.made[FX_PAGE].set_in_menu(on)
+        if SETTINGS_PAGE in self.made:                                  # taken out in the menu itself
+            self.made[SETTINGS_PAGE].menu_boxes[key].setChecked(on)
         self._mark_menu(self.stack.currentIndex())
+
+    def set_menu_order(self, order: list):
+        """The movable pages of the menu, from the top."""
+        self.menu_order = menu_order.clean(order, MOVABLE)
+        self.settings.setValue(menu_order.ORDER, ",".join(self.menu_order))
+        self._place_menu()
+
+    def reset_menu(self):
+        """Every page in the menu, in the order the app comes with."""
+        self.set_menu_order(list(MOVABLE))
+        self.settings.remove(menu_order.ORDER)
+        for key in MENU_CHOICES:
+            self.show_in_menu(key, True)
+        if SETTINGS_PAGE in self.made:
+            self.made[SETTINGS_PAGE].menu_rows.set_order(self.menu_order)
+
+    def _place_menu(self):
+        lay = self.side.layout()
+        buttons = [self.nav_buttons[HOME_PAGE], *(self.menu_choices[key] for key in self.menu_order)]
+        first = lay.indexOf(buttons[0])
+        for i, b in enumerate(buttons[1:], first + 1):
+            lay.removeWidget(b)
+            lay.insertWidget(i, b)
+        for above, below in zip(buttons, [*buttons[1:], self.menu_choices[MENU_CHOICES[-1]]]):
+            QWidget.setTabOrder(above, below)                           # the Tab key goes down the menu as it is seen
+
+    def _menu_of(self, button, at):
+        """The right button on a place of the menu."""
+        menu = self.nav_menu = QMenu(self)
+        for key, entry in self.menu_choices.items():
+            if entry is button:
+                menu.addAction(tr("Hide “{name}”", name=button.text()), lambda key=key: self.show_in_menu(key, False))
+        menu.addAction(tr("Customize menu…"), self.customize_menu)
+        menu.popup(button.mapToGlobal(at))
+
+    def customize_menu(self):
+        self.show_page(SETTINGS_PAGE)
+        self.made[SETTINGS_PAGE].show_menu_card()
 
     # ---- the user's own official Valeton firmware
     def _refresh_valeton(self):
