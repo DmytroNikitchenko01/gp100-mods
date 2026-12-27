@@ -543,7 +543,8 @@ that `volume_position` 0 in a backup means behind the effects (`gp100_preset_vol
 output. Such headphones (Arctis Nova 5) go on too slowly after a busy moment; `listen.py` opens them anew (`Pace.piles`). A monitor's HDMI output
 does not do it. The likely trigger was our own build on all cores: while the human plays, run builds and tests with `nice -n 19`.
 
-**Evidence:** 2026-12-27, `tests/test_listen.py::test_an_output_that_got_stuck_is_opened_anew`; the cure was not yet seen on the headphones themselves.
+**Evidence:** 2026-12-27, `tests/test_listen.py::test_an_output_that_got_stuck_is_opened_anew`; with the real loop on
+a monitor's output slowed down on purpose, the sound was right again within a second. Not yet seen on the headphones themselves.
 
 ## 4. App, tests, update files
 
