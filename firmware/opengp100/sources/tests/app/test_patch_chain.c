@@ -983,6 +983,10 @@ static void test_limits(void)
     }
     assert(gp100_patch_insert(&preset, 2u, GP100_EFFECT_DELAY, 11u) ==
            GP100_PATCH_MEMORY_LIMIT);
+    /* A short one still fits beside them, and may not become a long one. */
+    assert(gp100_patch_state_bytes(GP100_EFFECT_DELAY, 6u) * 10u < gp100_patch_state_bytes(GP100_EFFECT_DELAY, 11u));
+    assert(gp100_patch_state_bytes(GP100_EFFECT_DELAY, 0u) * 9u < gp100_patch_state_bytes(GP100_EFFECT_DELAY, 11u) * 5u);
+    assert(gp100_patch_insert(&preset, 2u, GP100_EFFECT_DELAY, 6u) == GP100_PATCH_OK);
 
     empty_patch(&preset);
     /* Any amplifier that fills the limit so that the octaver and the wah still fit and the distortion does not: the charges are

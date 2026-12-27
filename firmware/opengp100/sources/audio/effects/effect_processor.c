@@ -1552,6 +1552,14 @@ size_t gp100_effect_processor_state_size(gp100_effect_family_t family)
     return (unsigned)family < GP100_EFFECT_FAMILY_COUNT ? sizes[family] : 0u;
 }
 
+/* A delay is 40 times as big as the biggest other effect, so each gets only its own: Slapback has 0.3 s, Sweet Echo and 999 Echo are mono. */
+static const uint32_t s_delay_state_bytes[] = {
+    sizeof(gp100_sweet_delay_t), sizeof(gp100_p_echo_t), sizeof(gp100_m_echo_t), sizeof(gp100_t_echo_t),
+    sizeof(gp100_echo_999_t), sizeof(gp100_rev_echo_t), sizeof(gp100_slapback_t), sizeof(gp100_vin_rack_t),
+    sizeof(gp100_sweep_echo_t), sizeof(gp100_ping_pong_t), sizeof(gp100_m_echo2_t), sizeof(gp100_dual_echo_t),
+    sizeof(gp100_psyche_delay_t),
+};
+
 size_t gp100_effect_processor_state_size_for(gp100_effect_family_t family, size_t algorithm_index)
 {
     const size_t family_size = gp100_effect_processor_state_size(family);
@@ -1566,6 +1574,9 @@ size_t gp100_effect_processor_state_size_for(gp100_effect_family_t family, size_
             need = FXB_MEMORY_OFFSET + gp100_fx_slot_info(slot)->memory;
         }
         if (need > family_size) return need;
+    }
+    if (family == GP100_EFFECT_DELAY && algorithm_index < sizeof(s_delay_state_bytes) / sizeof(s_delay_state_bytes[0])) {
+        return s_delay_state_bytes[algorithm_index];
     }
     const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm_index);
     if (extra != NULL && extra->state_bytes > family_size) {
