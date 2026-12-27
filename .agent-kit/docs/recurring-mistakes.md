@@ -524,6 +524,16 @@ Before a bench run while nobody is near the pedal, think of the unplugging.
 
 **Evidence:** 2026-12-27: 0.20.0's extras (33 KB) made the bench clear 52 KB of DTCM from a 19 KB object on; fixed in the same session.
 
+### 3.20 The sound crackles since the expression pedal was calibrated
+
+**Looks like:** a preset that was fine is cut off over USB, right after a calibration, with nothing else changed. No late blocks, no gaps.
+
+**Rule:** The calibration changes the volume. Without one the pedal counts from 0 to 239; a real one may only move from 35 to 83, so its toe gave 33 % and gives
+100 % afterwards: 9 dB more. The USB recording is taken before Master and the limiter and is cut at full scale. Read `Client.pedal()` before you explain, and mind
+that `volume_position` 0 in a backup means behind the effects (`gp100_preset_volume_pedal_position`), although `GP100_VOLUME_PEDAL_PRE` is 0.
+
+**Evidence:** 2026-12-27, Korn (Level 99, cabinet VOL 99), the same riff and foot: old calibration -17 dB and 0 cut tops, new one -8 dB and about 700 in 5.4 s.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
