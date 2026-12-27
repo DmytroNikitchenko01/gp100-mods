@@ -115,6 +115,40 @@ static int format_studio_comp(size_t parameter, float value,
 }
 #endif
 
+static int format_extra(const gp100_extra_parameter_t *knob, float value, char *output, size_t output_size)
+{
+    char text[24];
+    const long rounded = round_half_away_from_zero(value);
+    switch (knob->unit) {
+    case GP100_EXTRA_LIST:
+        if (knob->labels != NULL) {
+            return copy_result(indexed_label(knob->labels, (size_t)knob->maximum + 1u, (float)rounded),
+                               output, output_size);
+        }
+        return copy_result(rounded != 0 ? "On" : "Off", output, output_size);
+    case GP100_EXTRA_HZ:
+        if (value < 20.0f) {
+            (void)snprintf(text, sizeof(text), "%.2fHz", (double)value);
+        } else {
+            (void)snprintf(text, sizeof(text), "%ldHz", rounded);
+        }
+        break;
+    case GP100_EXTRA_MS:
+        (void)snprintf(text, sizeof(text), "%ldms", rounded);
+        break;
+    case GP100_EXTRA_DB:
+        (void)snprintf(text, sizeof(text), rounded > 0 ? "+%lddB" : "%lddB", rounded);
+        break;
+    case GP100_EXTRA_SIGNED:
+        (void)snprintf(text, sizeof(text), rounded > 0 ? "+%ld" : "%ld", rounded);
+        break;
+    default:
+        (void)snprintf(text, sizeof(text), "%ld", rounded);
+        break;
+    }
+    return copy_result(text, output, output_size);
+}
+
 int gp100_effect_format_parameter_value(
     gp100_effect_family_t family,
     size_t algorithm_index,
@@ -188,6 +222,9 @@ int gp100_effect_format_parameter_value(
                               sizeof(tempo_divisions) /
                                   sizeof(tempo_divisions[0]),
                               value);
+    } else if (gp100_extra_effect(family, algorithm_index) != NULL) {
+        return format_extra(&gp100_extra_effect(family, algorithm_index)->parameters[parameter_index], value,
+                            output, output_size);
     } else if (family == GP100_EFFECT_PRE_FX && algorithm_index == 4u &&
                parameter_index == 3u) {
         label = indexed_label(acoustic_modes,

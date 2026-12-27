@@ -474,6 +474,19 @@ _Static_assert(ARRAY_COUNT(reverb_algorithms) ==
 _Static_assert(ARRAY_COUNT(reverb_algorithms) == ARRAY_COUNT(reverb_names),
                "reverb name array must match");
 
+/* Our own effects are numbered on from here (extra_effects.h). */
+const uint8_t gp100_extra_first[GP100_EFFECT_FAMILY_COUNT] = {
+    [GP100_EFFECT_PRE_FX] = ARRAY_COUNT(pre_fx_algorithms),
+    [GP100_EFFECT_DISTORTION] = ARRAY_COUNT(distortion_algorithms),
+    [GP100_EFFECT_AMPLIFIER] = ARRAY_COUNT(amplifier_algorithms),
+    [GP100_EFFECT_NOISE_REDUCTION] = ARRAY_COUNT(noise_reduction_algorithms),
+    [GP100_EFFECT_CABINET] = ARRAY_COUNT(cabinet_algorithms),
+    [GP100_EFFECT_EQUALIZER] = ARRAY_COUNT(equalizer_algorithms),
+    [GP100_EFFECT_MODULATION] = ARRAY_COUNT(modulation_algorithms),
+    [GP100_EFFECT_DELAY] = ARRAY_COUNT(delay_algorithms),
+    [GP100_EFFECT_REVERB] = ARRAY_COUNT(reverb_algorithms)
+};
+
 static const family_descriptor_t families[] = {
     {"Pre FX", pre_fx_algorithms, pre_fx_names, pre_fx_parameter_counts,
      ARRAY_COUNT(pre_fx_algorithms)},
@@ -602,11 +615,20 @@ size_t gp100_effect_algorithm_count(
     gp100_effect_family_t family)
 {
     const family_descriptor_t *descriptor = family_descriptor(family);
-    return descriptor == NULL ? 0u : descriptor->algorithm_count;
+    return descriptor == NULL ? 0u : descriptor->algorithm_count + gp100_extra_count(family);
 }
 
-bool gp100_effect_available(gp100_effect_family_t family, size_t algorithm_index)
+_Static_assert(GP100_EFFECT_FAMILY_COUNT == 9u, "gp100_effect_installed has a word for every family");
+const uint64_t gp100_effect_installed[9] = {
+    UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX
+};
+
+/* One of the family's own effects (not one of ours) that the build's profile has. */
+static bool in_profile(gp100_effect_family_t family, size_t algorithm_index)
 {
+#if GP100_PROFILE_FULL
+    return algorithm_index < families[family].algorithm_count;
+#else
     static const uint64_t masks[GP100_EFFECT_FAMILY_COUNT] = {
         [GP100_EFFECT_PRE_FX] = GP100_PROFILE_PRE_FX,
         [GP100_EFFECT_DISTORTION] = GP100_PROFILE_DISTORTION,
@@ -618,8 +640,21 @@ bool gp100_effect_available(gp100_effect_family_t family, size_t algorithm_index
         [GP100_EFFECT_DELAY] = GP100_PROFILE_DELAY,
         [GP100_EFFECT_REVERB] = GP100_PROFILE_REVERB
     };
-    return (unsigned)family < GP100_EFFECT_FAMILY_COUNT && algorithm_index < 64u &&
+    return algorithm_index < families[family].algorithm_count &&
            (masks[family] & (UINT64_C(1) << algorithm_index)) != 0u;
+#endif
+}
+
+bool gp100_effect_available(gp100_effect_family_t family, size_t algorithm_index)
+{
+    if ((unsigned)family >= GP100_EFFECT_FAMILY_COUNT || algorithm_index >= 64u) {
+        return false;
+    }
+    /* The compiler must not use the values in the source: the app changes them in the finished firmware. */
+    const uint32_t installed = ((const volatile uint32_t *)&gp100_effect_installed[family])[algorithm_index / 32u];
+    return ((installed >> (algorithm_index % 32u)) & 1u) != 0u &&
+           (in_profile(family, algorithm_index) ||
+            algorithm_index - families[family].algorithm_count < gp100_extra_count(family));
 }
 
 bool gp100_effect_algorithm_id(
@@ -633,7 +668,8 @@ bool gp100_effect_algorithm_id(
         !gp100_effect_available(family, algorithm_index)) {
         return false;
     }
-    *algorithm_id = descriptor->algorithm_ids[algorithm_index];
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm_index);
+    *algorithm_id = extra != NULL ? extra->id : descriptor->algorithm_ids[algorithm_index];
     return true;
 }
 
@@ -651,6 +687,10 @@ const char *gp100_effect_algorithm_name(
     if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &slot)) {
         return gp100_fx_slot_display_name(slot);
     }
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm_index);
+    if (extra != NULL) {
+        return extra->name;
+    }
     const char *classic = classic_name(family, algorithm_index);
     return classic != NULL ? classic : descriptor->algorithm_names[algorithm_index].name;
 }
@@ -667,6 +707,10 @@ const char *gp100_effect_algorithm_short_name(
     if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, NULL)) {
         return NULL; /* the card shows the stored effect's own name */
     }
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm_index);
+    if (extra != NULL) {
+        return extra->short_name;
+    }
     if (classic_name(family, algorithm_index) != NULL) {
         return NULL;
     }
@@ -680,6 +724,7 @@ bool gp100_effect_algorithm_is_user_slot(
     const family_descriptor_t *descriptor = family_descriptor(family);
 
     return descriptor != NULL && gp100_effect_available(family, algorithm_index) &&
+           algorithm_index < descriptor->algorithm_count &&
            descriptor->algorithm_names[algorithm_index].name == NULL;
 }
 
@@ -698,6 +743,12 @@ int gp100_effect_algorithm_index(
             return (int)index;
         }
     }
+    for (; index < gp100_effect_algorithm_count(family); ++index) {
+        const gp100_extra_effect_t *extra = gp100_extra_effect(family, index);
+        if (extra != NULL && extra->id == algorithm_id) {
+            return (int)index;
+        }
+    }
     return -1;
 }
 
@@ -708,6 +759,10 @@ uint32_t gp100_effect_default_algorithm_id(
     if (descriptor != NULL) {
         for (size_t i = 0u; i < descriptor->algorithm_count; ++i) {
             if (gp100_effect_available(family, i)) return descriptor->algorithm_ids[i];
+        }
+        for (size_t i = descriptor->algorithm_count; i < gp100_effect_algorithm_count(family); ++i) {
+            const gp100_extra_effect_t *extra = gp100_extra_effect(family, i);
+            if (extra != NULL) return extra->id;
         }
     }
     return 0u;
@@ -721,13 +776,18 @@ size_t gp100_effect_parameter_count(
 
     unsigned slot;
 
-    if (descriptor == NULL || !gp100_effect_available(family, algorithm_index)) {
+    if (descriptor == NULL) {
         return 0u;
     }
     if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &slot)) {
         return gp100_fx_slot_parameter_count(slot);
     }
-    return descriptor->parameter_counts[algorithm_index];
+    /* Asked for every knob of every block. An effect the player left out keeps its knobs: the table is not part of what goes. */
+    if (in_profile(family, algorithm_index)) {
+        return descriptor->parameter_counts[algorithm_index];
+    }
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm_index);
+    return extra != NULL ? extra->parameter_count : 0u;
 }
 
 size_t gp100_effect_parameter_offset(gp100_effect_family_t family, size_t algorithm_index)

@@ -262,6 +262,10 @@ const char *gp100_effect_parameter_name(
     if (family == GP100_EFFECT_MODULATION && gp100_fx_slot_for_algorithm(algorithm_index, &slot)) {
         return gp100_fx_slot_parameter_name(slot, parameter_index);
     }
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm_index);
+    if (extra != NULL) {
+        return extra->parameters[parameter_index].name;
+    }
     const size_t offset = gp100_effect_parameter_offset(family, algorithm_index) + parameter_index;
     return parameter_names[family_parameter_name_codes[(size_t)family][offset]];
 }

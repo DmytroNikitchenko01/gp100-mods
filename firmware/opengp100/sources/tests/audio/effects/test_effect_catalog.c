@@ -1,4 +1,5 @@
 #include "audio/effects/effect_catalog.h"
+#include "audio/effects/extra/extra_effects.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -20,6 +21,20 @@ static uint16_t read_u16(const uint8_t bytes[2])
                       (uint16_t)((uint16_t)bytes[1] << 8));
 }
 
+/* The knobs of our own effects (audio/effects/extra): their number is not a constant of the catalog. */
+static size_t extra_parameters(void)
+{
+    size_t total = 0u;
+    for (unsigned family = 0u; family < GP100_EFFECT_FAMILY_COUNT; ++family) {
+        const size_t count = gp100_effect_algorithm_count((gp100_effect_family_t)family);
+        for (size_t i = 0u; i < count; ++i) {
+            const gp100_extra_effect_t *extra = gp100_extra_effect((gp100_effect_family_t)family, i);
+            total += extra != NULL ? extra->parameter_count : 0u;
+        }
+    }
+    return total;
+}
+
 static int test_family_inventory(void)
 {
     static const size_t expected_counts[GP100_EFFECT_FAMILY_COUNT] = {
@@ -38,10 +53,11 @@ static int test_family_inventory(void)
         gp100_effect_family_t family =
             (gp100_effect_family_t)family_index;
         size_t count = gp100_effect_algorithm_count(family);
+        const size_t own = count - gp100_extra_count(family);
         size_t algorithm_index;
 
         if (gp100_effect_family_name(family) == NULL ||
-            count != expected_counts[family_index]) {
+            own != expected_counts[family_index]) {
             return 1;
         }
         total += count;
@@ -109,8 +125,8 @@ static int test_family_inventory(void)
     }
     return total == GP100_TOTAL_EFFECT_ALGORITHMS &&
            /* the 16 empty user effect slots show one dummy knob each, not the 10 the tables reserve */
-           total_parameters == GP100_TOTAL_EFFECT_PARAMETERS - 16u * 9u &&
-           built_in_names == 170u + 16u && user_slots == 25u &&
+           total_parameters == GP100_BASE_EFFECT_PARAMETERS - 16u * 9u + extra_parameters() &&
+           built_in_names == 170u + 16u + GP100_EXTRA_EFFECT_COUNT && user_slots == 25u &&
            unnamed_parameters == 25u ? 0 : 3;
 }
 
@@ -269,7 +285,7 @@ static int test_parameter_rules(void)
             }
         }
     }
-    if (total != GP100_TOTAL_EFFECT_PARAMETERS - 16u * 9u) {   /* empty user effect slots: one dummy knob each */
+    if (total != GP100_BASE_EFFECT_PARAMETERS - 16u * 9u + extra_parameters()) {   /* empty user effect slots: one dummy knob each */
         return 2;
     }
 
@@ -523,7 +539,7 @@ static size_t factory_algorithm_count(gp100_effect_family_t family)
     if (family == GP100_EFFECT_MODULATION) {
         return GP100_MODULATION_ROTARY;   /* Rotary is not in the stock firmware */
     }
-    return gp100_effect_algorithm_count(family);
+    return gp100_effect_algorithm_count(family) - gp100_extra_count(family);
 }
 
 static int test_sdram_tables(const char *path)

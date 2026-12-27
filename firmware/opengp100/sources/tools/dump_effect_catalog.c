@@ -2,7 +2,7 @@
  * are a switch or a list on the pedal also get "choices" (the pedal's own texts, one per value from min to max), and
  * parameters that turn into note values when a Sync switch is on get "sync": {that switch's slot, the note values}.
  * Every algorithm also gets "short" (its name in the chain on the pedal) and "cost" (what the pedal charges it against
- * "cpu_budget", the chain limit). The picker's groups are listed under "groups" (the pedal's own shelves, in its order, each
+ * "cpu_budget", the chain limit); one of our own (audio/effects/extra) gets "extra": true. The picker's groups are listed under "groups" (the pedal's own shelves, in its order, each
  * effect as {family, index}).
  * The Editor tab uses this (src/gp100mods/data/opengp100_params.json) so its labels come from the firmware itself.
  * Build and run (from sources/, after a host build that made libgp100_core.a):
@@ -45,6 +45,8 @@ static void choices(gp100_effect_family_t family, size_t a, size_t p, const gp10
 static bool is_list(gp100_effect_family_t family, size_t a, size_t p, const gp100_parameter_rule_t *rule)
 {
     if (family == GP100_EFFECT_PRE_FX && a == GP100_PRE_FX_NAM && p == GP100_NAM_CAPTURE) return true;   /* names, not units */
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, a);
+    if (extra != NULL) return extra->parameters[p].unit == GP100_EXTRA_LIST;       /* it says so itself */
     char text[32], number[32];
     if (rule->minimum != (float)(long)rule->minimum || rule->maximum != (float)(long)rule->maximum ||
         rule->maximum - rule->minimum > MAX_LIST_SPAN) return false;
@@ -98,6 +100,7 @@ int main(void)
             quote(gp100_effect_algorithm_name(family, a));
             printf(",\"short\":");
             quote(gp100_effect_algorithm_short_name(family, a));
+            if (gp100_extra_effect(family, a) != NULL) printf(",\"extra\":true");
             printf(",\"cost\":%u,\"available\":%s,\"user_slot\":%s,\"params\":[",
                    gp100_patch_effect_cpu_cost(family, a),
                    gp100_effect_available(family, a) ? "true" : "false",

@@ -584,6 +584,22 @@ gp100_og_edit_result_t gp100_og_edit_handle(
             return reply(address, out, 2u + 2u * GP100_OG_EDIT_SETTING_COUNT, response, capacity, length)
                 ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
         }
+        if (address == GP100_OG_EDIT_READ_EFFECTS && raw_length == 0u) {
+            _Static_assert(2u + 8u * GP100_EFFECT_FAMILY_COUNT <= sizeof(out), "The effects fit a reply");
+            out[0] = GP100_OG_EDIT_OK;
+            out[1] = GP100_EFFECT_FAMILY_COUNT;
+            for (size_t family = 0u; family < GP100_EFFECT_FAMILY_COUNT; ++family) {
+                uint64_t present = 0u;
+                for (size_t index = 0u; index < gp100_effect_algorithm_count((gp100_effect_family_t)family); ++index) {
+                    if (gp100_effect_available((gp100_effect_family_t)family, index)) {
+                        present |= UINT64_C(1) << index;
+                    }
+                }
+                memcpy(out + 2u + 8u * family, &present, sizeof(present));
+            }
+            return reply(address, out, 2u + 8u * GP100_EFFECT_FAMILY_COUNT, response, capacity, length)
+                ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+        }
         if (address == GP100_OG_EDIT_DIAGNOSTICS) {
             if (s_diagnostics_reader == NULL || raw_length > 1u || (raw_length == 1u && raw[0] > 1u)) {
                 return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);

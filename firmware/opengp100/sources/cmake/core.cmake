@@ -238,6 +238,42 @@ add_library(gp100_core STATIC
     audio/effects/drive/yellow_overdrive.c
     audio/effects/effect_transition.c
     audio/effects/taper_curves.c
+    audio/effects/extra/ambience.c
+    audio/effects/extra/bloom.c
+    audio/effects/extra/blues_drive.c
+    audio/effects/extra/chainsaw.c
+    audio/effects/extra/circuit.c
+    audio/effects/extra/dimension.c
+    audio/effects/extra/duck_delay.c
+    audio/effects/extra/ensemble.c
+    audio/effects/extra/env_filter.c
+    audio/effects/extra/extra_effects.c
+    audio/effects/extra/extra_run.c
+    audio/effects/extra/freeze.c
+    audio/effects/extra/gate_verb.c
+    audio/effects/extra/grain_delay.c
+    audio/effects/extra/harmonic_trem.c
+    audio/effects/extra/key_harmony.c
+    audio/effects/extra/lofi.c
+    audio/effects/extra/lofi_delay.c
+    audio/effects/extra/matrix_flanger.c
+    audio/effects/extra/memory_echo.c
+    audio/effects/extra/metal_area.c
+    audio/effects/extra/mono_synth.c
+    audio/effects/extra/octave_fuzz.c
+    audio/effects/extra/opto_comp.c
+    audio/effects/extra/oxide_drive.c
+    audio/effects/extra/para_eq.c
+    audio/effects/extra/pitch_track.c
+    audio/effects/extra/slicer.c
+    audio/effects/extra/slow_swell.c
+    audio/effects/extra/small_phase.c
+    audio/effects/extra/space_echo.c
+    audio/effects/extra/swell_verb.c
+    audio/effects/extra/talker.c
+    audio/effects/extra/tank.c
+    audio/effects/extra/tilt_eq.c
+    audio/effects/extra/treble_boost.c
     audio/dsp/oversample_block.c
     audio/effects/amp/clean_stage.c
     audio/effects/amp/clean_stage_split.c)

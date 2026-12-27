@@ -679,6 +679,10 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         const unsigned cost = gp100_fx_slot_info(user_slot)->cost;
         return cost != 0u ? cost : 1u;
     }
+    const gp100_extra_effect_t *extra = gp100_extra_effect(block->family, block->algorithm);
+    if (extra != NULL) {
+        return extra->cost;
+    }
     return block->algorithm < profiles[block->family].count
         ? profiles[block->family].costs[block->algorithm] : (unsigned)CPU_NEVER_FITS;
 }

@@ -19,11 +19,12 @@
 extern "C" {
 #endif
 
+/* 17: READ_EFFECTS */
 /* 16: SET_PEDAL_VOLUME */
 /* 15: SET_INPUT */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 16u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 17u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -31,6 +32,9 @@ extern "C" {
 /* read, raw [] or [1] = also restart the peak values: [OK, then the bytes the firmware's diagnostics reader
  * writes (gp100_og_edit_set_diagnostics_reader; layout in app/application.c)]. BAD_REQUEST when there is none. */
 #define GP100_OG_EDIT_DIAGNOSTICS UINT32_C(0x4f470002)
+/* read, no payload (protocol 17): [OK, families, u64 le for each of them]: the effects this firmware has, bit n = algorithm n. The
+ * player chooses them in the app when the update file is made (gp100_effect_available). */
+#define GP100_OG_EDIT_READ_EFFECTS UINT32_C(0x4f470003)
 #define GP100_OG_EDIT_READ_PATCH UINT32_C(0x4f470010)   /* read, raw [chunk] */
 #define GP100_OG_EDIT_READ_NAMES UINT32_C(0x4f470012)   /* read, raw [start, count] */
 #define GP100_OG_EDIT_SET_PARAM UINT32_C(0x4f470020)    /* write, raw [block id, index, f32 le] */

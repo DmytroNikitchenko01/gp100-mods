@@ -1,6 +1,7 @@
 #ifndef GP100_EFFECT_CATALOG_H
 #define GP100_EFFECT_CATALOG_H
 
+#include "audio/effects/extra/extra_effects.h"
 #include "storage/preset_normalize.h"
 
 #include <stdbool.h>
@@ -11,8 +12,10 @@
 extern "C" {
 #endif
 
-#define GP100_TOTAL_EFFECT_ALGORITHMS 211u
-#define GP100_TOTAL_EFFECT_PARAMETERS 847u
+/* All but our own effects of audio/effects/extra, which come behind the others of their family (extra_effects.h). */
+#define GP100_BASE_EFFECT_ALGORITHMS 211u
+#define GP100_BASE_EFFECT_PARAMETERS 847u
+#define GP100_TOTAL_EFFECT_ALGORITHMS (GP100_BASE_EFFECT_ALGORITHMS + GP100_EXTRA_EFFECT_COUNT)
 /* Most parameters one algorithm has (Psyche: 10). */
 #define GP100_EFFECT_MAX_PARAMETERS 10u
 #define GP100_PRE_FX_LIMITTER 16u
@@ -57,8 +60,13 @@ bool gp100_effect_algorithm_is_user_slot(
     gp100_effect_family_t family,
     size_t algorithm_index);
 
-/* Profile membership is independent of the persistent algorithm catalog. */
+/* Whether this firmware has the effect: the build's profile and what the player chose in the app (gp100_effect_installed).
+ * Independent of the persistent algorithm catalog: a block with another effect stays in its preset and passes the audio on. */
 bool gp100_effect_available(gp100_effect_family_t family, size_t algorithm_index);
+
+/* The effects that are in this firmware, a bit each by family. All set in the build; the app clears the bits of those it leaves out
+ * when it takes their code out of the update file (src/gp100mods/effect_choice.py). */
+extern const uint64_t gp100_effect_installed[9];
 
 int gp100_effect_algorithm_index(
     gp100_effect_family_t family,

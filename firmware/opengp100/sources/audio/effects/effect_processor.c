@@ -3,6 +3,7 @@
 #include "effect_catalog.h"
 #include "audio/dsp/audio_pcm.h"
 #include "audio/effects/builder/fx_slots.h"
+#include "audio/effects/extra/extra_run.h"
 #include "gp100_effect_profile.h"
 
 #include <string.h>
@@ -1551,6 +1552,10 @@ size_t gp100_effect_processor_state_size_for(gp100_effect_family_t family, size_
         }
         if (need > family_size) return need;
     }
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm_index);
+    if (extra != NULL && extra->state_bytes > family_size) {
+        return extra->state_bytes;
+    }
     return family_size;
 }
 
@@ -1722,7 +1727,7 @@ static gp100_effect_processor_result_t process_slot(
         ++processor->bypassed_blocks;
         return GP100_EFFECT_PROCESSOR_BYPASSED;
     }
-#if !GP100_PROFILE_FULL
+    /* Left out by the build's profile or by the player (gp100_effect_installed): its code may not be there. */
     if (!gp100_effect_available(family, slot->algorithm_index)) {
         if (slot->algorithm_index >= gp100_effect_algorithm_count(family)) {
             ++processor->processing_errors;
@@ -1732,7 +1737,6 @@ static gp100_effect_processor_result_t process_slot(
         ++processor->bypassed_blocks;
         return GP100_EFFECT_PROCESSOR_BYPASSED;
     }
-#endif
     if ((processor->bound_families & (1u << family)) == 0u) {
         return GP100_EFFECT_PROCESSOR_INVALID;
     }
@@ -1769,7 +1773,14 @@ static gp100_effect_processor_result_t process_slot(
     family_bit = (uint16_t)(UINT16_C(1) << family);
     preset_recalled = (processor->recall_initialize_mask & family_bit) != 0u;
     processor->recall_initialize_mask &= (uint16_t)~family_bit;
-    if (GP100_PROFILE_PRE_FX && family == GP100_EFFECT_PRE_FX) {
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, slot->algorithm_index);
+    if (extra != NULL) {
+        if (!gp100_extra_run(processor, family, slot, extra, parameter, interleaved_stereo, frame_count, prepare_only,
+                             preset_recalled)) {
+            ++processor->processing_errors;
+            return GP100_EFFECT_PROCESSOR_ERROR;
+        }
+    } else if (GP100_PROFILE_PRE_FX && family == GP100_EFFECT_PRE_FX) {
         reset_required = preset_recalled || !processor->pre_fx_loaded ||
             processor->pre_fx_algorithm != slot->algorithm_index;
         if (!reset_required && slot->family == GP100_EFFECT_PRE_FX &&
