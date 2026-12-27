@@ -94,7 +94,10 @@ static bool s_displayRetryPending;
 static uint32_t s_displayFailedAtMs;
 static bool s_renderDeferred;
 static uint32_t s_renderDeferredAtMs;
-static bool s_renderHeld;            /* a control event's redraw waits until the queued events are handled */
+static bool s_renderHeld;            /* a redraw waits until the queued events are handled or the last picture is out */
+static bool s_displayRetried;        /* a picture that failed is sent once more, not for ever */
+static bool s_inService;             /* the main loop runs GP100_ApplicationService, so it sends pictures in strips */
+static uint32_t s_longestPass;       /* of the main loop, in cycles; DIAGNOSTICS restarts it with the peaks */
 static uint32_t s_renderHeldAtMs;
 static gp100_analog_control_t s_analogControl;
 static gp100_event_router_t s_eventRouter;
@@ -892,6 +895,23 @@ static void GP100_ApplicationServiceCaptureJob(void)
     gp100_nam_captures_changed();
 }
 
+/* A user cabinet slot becomes what it was before the first upload. */
+static void GP100_ApplicationServiceCabinetDelete(void)
+{
+    uint8_t slot;
+
+    /* An upload that waits for its flash write uses the same record: that one first. */
+    if (s_sysexCabinetPending || !gp100_og_edit_take_cabinet_delete(&slot))
+    {
+        return;
+    }
+    memset(s_sysexSession.cabinet_completed_record, 0xff, sizeof(s_sysexSession.cabinet_completed_record));
+    if (GP100_ApplicationSaveSysExCabinet(slot, true))
+    {
+        ++s_status.sysex_writes;
+    }
+}
+
 /* The user effect slots (effect builder recipes) sit in flash and are read in place. */
 static const uint8_t *GP100_FxSlotReader(uint8_t slot, size_t *size)
 {
@@ -1077,20 +1097,43 @@ static void GP100_LoadPresetName(uint16_t position, char name[GP100_PRESET_NAME_
     }
 }
 
-static gp100_display_flush_result_t GP100_ApplicationFlushDisplay(void)
+static void GP100_ApplicationCountFlush(gp100_display_flush_result_t result)
 {
-    const gp100_display_flush_result_t result = gp100_display_flush(
-        &s_framebuffer, &s_displayHooks);
-
     if (result == GP100_DISPLAY_FLUSHED)
     {
         ++s_status.display_frames;
+        s_displayRetried = false;
     }
-    else if (result != GP100_DISPLAY_UNCHANGED)
+    else if (result < GP100_DISPLAY_UNCHANGED)
     {
         ++s_status.display_errors;
+        if (result == GP100_DISPLAY_FLUSH_TRANSFER_FAILED && !s_displayRetried)
+        {
+            s_displayFailedAtMs = g_gp100_board_state.milliseconds;
+            s_displayRetryPending = true;
+        }
     }
+}
+
+/* In the main loop the picture goes out in strips, one per pass (GP100_ApplicationContinueDisplay); anywhere else at once. */
+static gp100_display_flush_result_t GP100_ApplicationFlushDisplay(void)
+{
+    const gp100_display_flush_result_t result = s_inService
+        ? gp100_display_begin(&s_framebuffer, &s_displayHooks)
+        : gp100_display_flush(&s_framebuffer, &s_displayHooks);
+
+    GP100_ApplicationCountFlush(result);
     return result;
+}
+
+static bool GP100_ApplicationContinueDisplay(void)
+{
+    if (!s_status.display_initialized || !gp100_display_is_sending(&s_framebuffer))
+    {
+        return false;
+    }
+    GP100_ApplicationCountFlush(gp100_display_continue(&s_framebuffer, &s_displayHooks));
+    return true;
 }
 
 /* Cycle counter and load numbers for the audio interrupt (the DIAGNOSTICS command below reports them to the PC app). */
@@ -1126,13 +1169,14 @@ static void GP100_ApplicationSetUsbAudioAllowed(bool allowed)
  * 74 the USB sound card is switched off (the app asked the pedal to refuse audio streams)
  * 75 bit mask of the block ids 0..7 switched off in what runs (bit n = block id n); all 32 at 78 (u32)
  * 76 DSP limit standalone   77 DSP limit while USB audio streams (charge units; the app can change them)
- * 78 bit mask like 75 for all block ids (u32; a chain can hold more than 8 blocks) */
+ * 78 bit mask like 75 for all block ids (u32; a chain can hold more than 8 blocks)
+ * 82 longest pass of the main loop (cycles): how long a press can wait. Restarts with the peaks */
 static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bool resetPeaks)
 {
     gp100_audio_load_t load;
     gp100_audio_binding_status_t audio;
 
-    if (capacity < 82u)
+    if (capacity < 86u)
     {
         return 0u;
     }
@@ -1191,7 +1235,12 @@ static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bo
     out[76] = (uint8_t)gp100_patch_cpu_budget_standalone();
     out[77] = (uint8_t)gp100_patch_cpu_budget_usb_audio();
     GP100_ApplicationPutU32(&out[78], audio.shed_mask);
-    return 82u;
+    GP100_ApplicationPutU32(&out[82], s_longestPass);
+    if (resetPeaks)
+    {
+        s_longestPass = 0u;
+    }
+    return 86u;
 }
 
 bool GP100_ApplicationRender(void)
@@ -1203,11 +1252,16 @@ bool GP100_ApplicationRender(void)
     {
         return false;
     }
+    /* One picture at a time: the next one is drawn when the last strip of this one is out. */
+    if (s_inService && gp100_display_is_sending(&s_framebuffer))
+    {
+        s_renderHeld = true;
+        return true;
+    }
     s_renderHeld = false;
     /* A preset change fades the output out, then GP100_AudioBindingService prepares the new chain while it is
-     * silent. A full frame takes at least 32.8 ms on the 10 MHz panel bus (40,960 bytes, blocking; a preset
-     * changes most of it): drawn first,
-     * it keeps the pedal silent that much longer. Draw after the preparation instead; ApplicationService does
+     * silent. Drawing and sending the first strip take some milliseconds: drawn first,
+     * they keep the pedal silent that much longer. Draw after the preparation instead; ApplicationService does
      * that right after GP100_AudioBindingService. After 100 ms draw anyway, so the display never freezes. */
     if (GP100_AudioBindingPatchPending())
     {
@@ -1225,6 +1279,7 @@ bool GP100_ApplicationRender(void)
     }
     s_renderDeferred = false;
     s_displayRetryPending = false;
+    s_displayRetried = false;
     s_renderedLooperState = s_runtime.looper.state;
     memcpy(destinationName, "", sizeof(""));
     if (s_runtime.ui.mode == GP100_UI_MODE_SAVE)
@@ -1247,13 +1302,7 @@ bool GP100_ApplicationRender(void)
     }
     const gp100_display_flush_result_t result =
         GP100_ApplicationFlushDisplay();
-    if (result == GP100_DISPLAY_FLUSH_TRANSFER_FAILED)
-    {
-        s_displayFailedAtMs = g_gp100_board_state.milliseconds;
-        s_displayRetryPending = true;
-    }
-    return result == GP100_DISPLAY_FLUSHED ||
-           result == GP100_DISPLAY_UNCHANGED;
+    return result >= GP100_DISPLAY_UNCHANGED;
 }
 
 static void GP100_WaitForBootLogoTime(uint32_t startedAt, uint32_t elapsedMs)
@@ -1775,6 +1824,11 @@ void GP100_ApplicationSetFlashHooks(
     s_flashHooks = *hooks;
     s_persistenceConfigured = true;
     s_status.persistence_configured = true;
+    if (!s_status.audio_running)
+    {
+        (void)gp100_settings_store_prepare(
+            GP100_FlashPointer(GP100_SETTINGS_STORE_BASE, GP100_SETTINGS_STORE_BYTES), &s_flashHooks);
+    }
 }
 
 static bool GP100_ApplicationSavePreset(
@@ -1844,7 +1898,7 @@ static void GP100_ApplicationQueueSettings(bool presetLoaded)
         s_settingsToSave = next;
         if (presetLoaded)
         {
-            gp100_settings_writer_mark_dirty(&s_settingsWriter);
+            gp100_settings_writer_mark_dirty_now(&s_settingsWriter);
         }
         else
         {
@@ -1977,7 +2031,7 @@ static bool GP100_ApplicationPreviewPending(void)
            s_runtime.ui.patch_editor.preview_pending;
 }
 
-/* A redraw blocks for up to 33 ms on the panel bus. A knob turned fast makes events faster than that: drawn one by one,
+/* A picture takes up to 22 ms on the panel bus. A knob turned fast makes events faster than that: drawn one by one,
  * each new value was heard only after the pictures of all the values before it. So while more events wait, handle them
  * first (their sound included) and draw the last state once; at the latest after 100 ms, so the screen keeps moving. */
 static void GP100_ApplicationRenderAfterEvents(void)
@@ -2257,6 +2311,7 @@ static bool GP100_ApplicationServiceMidi(void)
                 &s_midiRuntime, s_midiMessage, messageLength, &result);
             EnableGlobalIRQ(interruptMask);
             GP100_ApplicationServiceCaptureJob();
+            GP100_ApplicationServiceCabinetDelete();
             GP100_ApplicationServiceFxSlotJob();
             if (handled && s_sysexSavePending)
             {
@@ -2338,6 +2393,7 @@ static bool GP100_ApplicationServiceTuner(void)
     gp100_tuner_reading_t previous;
     gp100_tuner_pitch_result_t result;
     uint8_t previousTuned;
+    float previousStrobe;
     float hz = 0.0f;
     bool attack;
 
@@ -2358,6 +2414,7 @@ static bool GP100_ApplicationServiceTuner(void)
     }
     previous = model->reading;
     previousTuned = model->tuned_mask;
+    previousStrobe = model->strobe;
     result = gp100_tuner_pitch_read(&s_tunerPitch, &hz, &attack);
     (void)gp100_tuner_track(model, result, hz, attack, now);
     if (previous.valid != model->reading.valid ||
@@ -2366,7 +2423,8 @@ static bool GP100_ApplicationServiceTuner(void)
         previous.target_string != model->reading.target_string ||
         GP100_TunerRoundedCents(previous.target_cents) !=
             GP100_TunerRoundedCents(model->reading.target_cents) ||
-        previousTuned != model->tuned_mask)
+        previousTuned != model->tuned_mask ||
+        (model->view == GP100_TUNER_VIEW_STROBE && previousStrobe != model->strobe))
     {
         s_tunerRenderPending = true;
     }
@@ -2416,7 +2474,7 @@ static bool GP100_ApplicationServiceGenreWriter(void)
     return true;
 }
 
-bool GP100_ApplicationService(void)
+static bool GP100_ApplicationServicePass(void)
 {
     gp100_event_t event;
     gp100_expression_route_result_t routeResult;
@@ -2447,9 +2505,11 @@ bool GP100_ApplicationService(void)
         sawEvent = true;
         (void)GP100_ApplicationHandleEvent(&event);
     }
+    sawEvent = GP100_ApplicationContinueDisplay() || sawEvent;
     if (s_renderHeld)
     {
         (void)GP100_ApplicationRender();
+        sawEvent = true;
     }
     if (s_status.analog_running &&
         s_runtime.ui.mode == GP100_UI_MODE_HARDWARE_TEST)
@@ -2656,10 +2716,24 @@ bool GP100_ApplicationService(void)
     {
         /* Retry a transport failure once. A newer render takes precedence. */
         s_displayRetryPending = false;
+        s_displayRetried = true;
         (void)GP100_ApplicationFlushDisplay();
         sawEvent = true;
     }
     return sawEvent;
+}
+
+bool GP100_ApplicationService(void)
+{
+    const uint32_t startedAt = DWT->CYCCNT;
+    bool serviced;
+
+    s_inService = true;
+    serviced = GP100_ApplicationServicePass();
+    s_inService = false;
+    const uint32_t cycles = DWT->CYCCNT - startedAt;
+    s_longestPass = cycles > s_longestPass ? cycles : s_longestPass;
+    return serviced;
 }
 
 gp100_firmware_runtime_t *GP100_ApplicationRuntime(void)

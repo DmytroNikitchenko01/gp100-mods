@@ -571,6 +571,49 @@ static void test_settings_wait_for_rest(void)
     expect_settings(&record);
 }
 
+/* The start erases what is not needed; then a preset load writes on the next tick, and none of the next 64 writes erases. */
+static void test_settings_prepared_at_start(void)
+{
+    const uint8_t *region = at(GP100_SETTINGS_STORE_BASE);
+    gp100_settings_writer_t writer = {0};
+    gp100_settings_record_t record = {0};
+
+    memset(flash.bytes, 0xff, sizeof(flash.bytes));
+    reset_controller(0u, CUT_BEFORE);
+    assert(gp100_settings_store_prepare(region, &hooks) == 0u && flash.erase_count == 0u);
+    memset(at(GP100_SETTINGS_STORE_BASE), 0x5a, GP100_SETTINGS_STORE_BYTES);
+    assert(gp100_settings_store_prepare(region, &hooks) == 0u && flash.erase_count == 0u);   /* no record: hands off */
+    memset(flash.bytes, 0xff, sizeof(flash.bytes));
+    for (int16_t write = 0; write < 200; ++write) {
+        set_preset_selection(&record, write % 198);
+        assert(write_settings(&record) == GP100_SETTINGS_WRITER_WRITTEN);
+    }
+    assert(flash.erase_count > 0u);
+    memcpy(checkpoint, flash.bytes, sizeof(checkpoint));
+    reset_controller(0u, CUT_BEFORE);
+    assert(gp100_settings_store_prepare(region, &hooks) == GP100_SETTINGS_SECTOR_COUNT - 1u);
+    expect_settings(&record);
+    for (size_t step = 1u; step < GP100_SETTINGS_SECTOR_COUNT; ++step) {
+        for (cut_phase_t phase = CUT_BEFORE; phase <= CUT_AFTER; ++phase) {
+            from_checkpoint(step, phase);
+            (void)gp100_settings_store_prepare(region, &hooks);
+            ++power_cuts;
+            reset_controller(0u, CUT_BEFORE);
+            expect_settings(&record);
+        }
+    }
+    (void)gp100_settings_store_prepare(region, &hooks);
+    assert(gp100_settings_store_prepare(region, &hooks) == 0u);
+    reset_controller(0u, CUT_BEFORE);
+    for (int16_t write = 0; write < 64; ++write) {
+        set_preset_selection(&record, write);
+        gp100_settings_writer_mark_dirty_now(&writer);
+        assert(gp100_settings_writer_service(&writer, &record, region, &hooks) == GP100_SETTINGS_WRITER_WRITTEN);
+        expect_settings(&record);
+    }
+    assert(flash.erase_count == 0u);
+}
+
 static void test_preset_order(void)
 {
     memset(flash.bytes, 0xff, sizeof(flash.bytes));
@@ -682,6 +725,7 @@ int main(int argc, char **argv)
     test_more_presets();
     test_settings();
     test_settings_wait_for_rest();
+    test_settings_prepared_at_start();
     test_preset_order();
     test_drum_settings_checkpoint();
     if (argc == 2) {

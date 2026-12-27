@@ -73,6 +73,35 @@ bool gp100_expression_runtime_apply_adc(
                preset, effects, position, 255u, result);
 }
 
+/* Moves one linked knob. Two links can be on one effect, so the changes add up. */
+static bool apply_link(const gp100_patch_expression_t *link, const gp100_patch_block_t *block,
+                       gp100_effect_slot_state_t *slot, float normalized, uint16_t *changed)
+{
+    gp100_parameter_rule_t rule;
+    uint16_t changes = 0u;
+
+    if (block->algorithm == GP100_PATCH_UNKNOWN_ALGORITHM) {
+        return true;    /* Keep the assignment in the preset without sending it to DSP. */
+    }
+    if (!slot->algorithm_loaded || slot->instance_id != block->id ||
+        slot->family != block->family || slot->algorithm_index != block->algorithm ||
+        !gp100_effect_parameter_rule(block->family, block->algorithm,
+             link->parameter, block->parameters, &rule)) {
+        return false;
+    }
+    float value = link->heel + (link->toe - link->heel) * normalized;
+    if (rule.minimum == 0.0f && rule.maximum <= 10.0f) {
+        value = roundf(value);
+    }
+    value = fminf(fmaxf(value, rule.minimum), rule.maximum);
+    if (!gp100_effect_apply_parameter_change(block->family, block->algorithm,
+            link->parameter, value, slot->parameters, &changes)) {
+        return false;
+    }
+    *changed |= changes;
+    return true;
+}
+
 bool gp100_expression_runtime_apply(
     const gp100_preset_record_t *preset,
     gp100_effect_runtime_t *effects,
@@ -98,7 +127,7 @@ bool gp100_expression_runtime_apply(
     gp100_patch_expression_t assignment;
     gp100_patch_block_t block;
     const bool native = gp100_patch_is_native(preset);
-    const bool assigned = native && gp100_patch_expression_get(preset, &assignment, &block);
+    const bool assigned = native && gp100_patch_expression_get(preset, NULL, NULL);
 
     if (pedal_target == GP100_EXPRESSION_PEDAL_VOLUME || (native && !assigned)) {
         float minimum;
@@ -113,31 +142,20 @@ bool gp100_expression_runtime_apply(
         }
         next.volume_percent = volume_percent(minimum, maximum, normalized);
         next.volume_changed = true;
-        if (assigned) {
-            /* Restore the knob and any parameters affected by its selector. */
-            memcpy(next_effects.slots[block.id].parameters, block.parameters,
-                   sizeof(block.parameters));
+        for (size_t i = 0u; assigned && i < GP100_PATCH_EXPRESSION_LINKS; ++i) {
+            /* Restore the knobs and any parameters affected by a selector among them. */
+            if (gp100_patch_expression_at(preset, i, NULL, &block)) {
+                memcpy(next_effects.slots[block.id].parameters, block.parameters,
+                       sizeof(block.parameters));
+            }
         }
-    } else if (assigned && block.algorithm == GP100_PATCH_UNKNOWN_ALGORITHM) {
-        /* Keep the assignment in the preset without sending it to DSP. */
     } else if (assigned) {
-        gp100_effect_slot_state_t *slot = &next_effects.slots[block.id];
-        gp100_parameter_rule_t rule;
-        if (!slot->algorithm_loaded || slot->instance_id != block.id ||
-            slot->family != block.family || slot->algorithm_index != block.algorithm ||
-            !gp100_effect_parameter_rule(block.family, block.algorithm,
-                 assignment.parameter, block.parameters, &rule)) {
-            return false;
-        }
-        float value = assignment.heel + (assignment.toe - assignment.heel) * normalized;
-        if (rule.minimum == 0.0f && rule.maximum <= 10.0f) {
-            value = roundf(value);
-        }
-        value = fminf(fmaxf(value, rule.minimum), rule.maximum);
-        if (!gp100_effect_apply_parameter_change(block.family, block.algorithm,
-                assignment.parameter, value, slot->parameters,
-                &next.effect_changed_slots[block.id])) {
-            return false;
+        for (size_t i = 0u; i < GP100_PATCH_EXPRESSION_LINKS; ++i) {
+            if (gp100_patch_expression_at(preset, i, &assignment, &block) &&
+                !apply_link(&assignment, &block, &next_effects.slots[block.id], normalized,
+                            &next.effect_changed_slots[block.id])) {
+                return false;
+            }
         }
     } else {
         for (target_index = 0u;
@@ -193,8 +211,10 @@ bool gp100_expression_runtime_apply(
             }
         }
     }
-    if (assigned) {
-        next_effects.slots[block.id].enabled = block.enabled;
+    for (size_t i = 0u; assigned && i < GP100_PATCH_EXPRESSION_LINKS; ++i) {        /* the toe switch may have turned one of them on or off */
+        if (gp100_patch_expression_at(preset, i, NULL, &block)) {
+            next_effects.slots[block.id].enabled = block.enabled;
+        }
     }
     *effects = next_effects;
     *result = next;

@@ -27,9 +27,14 @@ bool gp100_settings_store_load(const uint8_t *region, const uint8_t *legacy,
                                gp100_settings_record_t *record);
 /* True once OpenGP100 has stored its own settings; false on a new install (first boot after stock, or after a factory reset). */
 bool gp100_settings_store_has_record(const uint8_t *region);
-/* Every write silences the audio for some blocks. Soon: for a change that comes with a gap of its own (a preset load).
+/* Erases every sector but the one with the current record, so that the next (sectors - 1) * 8 writes need no erase: that takes
+ * 63 ms, and the pedal is silent for as long. For the start, before the sound is on. Returns how many it erased. */
+size_t gp100_settings_store_prepare(const uint8_t *region, const gp100_flash_update_hooks_t *hooks);
+/* Every write silences the audio for some blocks. Now: with a preset load, which has a gap of its own: the chain fades out while the
+ * write waits for silence, and both are over at the same time. Later, the write makes a second gap in the new sound.
  * At rest: half a second after the last change, so that turning a knob writes once and not at every step. */
 void gp100_settings_writer_mark_dirty(gp100_settings_writer_t *writer);
+void gp100_settings_writer_mark_dirty_now(gp100_settings_writer_t *writer);
 void gp100_settings_writer_mark_dirty_at_rest(gp100_settings_writer_t *writer);
 gp100_settings_writer_result_t gp100_settings_writer_service(
     gp100_settings_writer_t *writer, gp100_settings_record_t *record,

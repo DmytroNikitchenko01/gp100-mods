@@ -24,6 +24,9 @@ typedef struct gp100_patch_block {
     float parameters[GP100_PARAMETERS_PER_FAMILY];
 } gp100_patch_block_t;
 
+#define GP100_PATCH_EXPRESSION_LINKS 3u     /* knobs that the expression pedal can move at once */
+#define GP100_PATCH_ANY_KNOB 0xffu
+
 typedef struct gp100_patch_expression {
     uint8_t block_id;
     uint8_t parameter;
@@ -36,7 +39,8 @@ typedef enum gp100_patch_result {
     GP100_PATCH_FULL,
     GP100_PATCH_CPU_LIMIT,
     GP100_PATCH_MEMORY_LIMIT,
-    GP100_PATCH_INVALID
+    GP100_PATCH_INVALID,
+    GP100_PATCH_EXPRESSION_FULL     /* only from the editor on the pedal: all links are taken */
 } gp100_patch_result_t;
 
 /* Name, tempo and levels use the common record fields. The chain has its own
@@ -55,14 +59,25 @@ bool gp100_patch_block_at(const gp100_preset_record_t *preset, size_t position,
 /* Which of the first `count` presets hold the modulation effect `algorithm`: their positions, at most `capacity`. */
 size_t gp100_patch_modulation_usage(bool (*load)(void *context, uint16_t position, gp100_preset_record_t *preset),
                                     uint16_t count, uint16_t algorithm, uint16_t *positions, size_t capacity);
-/* Read the optional assignment and, if requested, its pedal. */
+/* One of the pedal's links, 0 to GP100_PATCH_EXPRESSION_LINKS - 1, and its effect. False = none there, or its knob is gone. */
+bool gp100_patch_expression_at(const gp100_preset_record_t *preset, size_t index,
+                               gp100_patch_expression_t *assignment,
+                               gp100_patch_block_t *block);
+/* The number of the link onto this knob (GP100_PATCH_ANY_KNOB: the first onto this effect); GP100_PATCH_EXPRESSION_LINKS = none. */
+size_t gp100_patch_expression_find(const gp100_preset_record_t *preset, uint8_t block_id, uint8_t parameter);
+/* The first link and, if requested, its effect. False = the pedal moves no knob. */
 bool gp100_patch_expression_get(const gp100_preset_record_t *preset,
                                  gp100_patch_expression_t *assignment,
                                  gp100_patch_block_t *block);
-/* NULL clears the assignment and returns the expression pedal to volume mode. */
+/* Puts a link at `index`, or behind the others when there are fewer; a link of another number onto the same knob goes. NULL removes
+ * the link, and those behind it move up. False = not possible (four links, a value out of range, over the CPU limit): unchanged. */
+bool gp100_patch_expression_set_at(gp100_preset_record_t *preset, size_t index,
+                                   const gp100_patch_expression_t *assignment);
+bool gp100_patch_expression_clear_block(gp100_preset_record_t *preset, uint8_t block_id);
+/* The first link; the others stay. NULL clears all of them and returns the expression pedal to volume mode. */
 bool gp100_patch_expression_set(gp100_preset_record_t *preset,
                                 const gp100_patch_expression_t *assignment);
-/* Update the active mode and flip the linked pedal when its footswitch is EXP. */
+/* Update the active mode and flip the linked effect that has the toe switch (one at most). */
 bool gp100_patch_expression_set_mode(gp100_preset_record_t *preset,
                                       gp100_expression_pedal_target_t mode);
 /* The CPU budget of a chain and what one effect is charged against it (units of 10,000 cycles per 64-frame block).

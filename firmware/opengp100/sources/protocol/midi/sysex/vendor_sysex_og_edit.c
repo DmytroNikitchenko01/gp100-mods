@@ -1,6 +1,7 @@
 #include "vendor_sysex_og_edit.h"
 
 #include "audio/effects/builder/fx_slots.h"
+#include "audio/effects/cab/cabinet.h"
 #include "audio/effects/dynamics/output_limiter.h"
 #include "audio/effects/effect_catalog.h"
 #include "audio/effects/nam/nam.h"
@@ -8,6 +9,7 @@
 #include "storage/fx_slot_store.h"
 #include "storage/patch_chain.h"
 #include "storage/preset_normalize.h"
+#include "gp100_version.h"
 
 #include <math.h>
 #include <string.h>
@@ -27,6 +29,7 @@ _Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_FXSLOT_COMMIT), "FXSLOT_COMMIT: 
 _Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_FXSLOT_DELETE), "FXSLOT_DELETE: an address byte must be below 0x80");
 _Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_FXSLOT_USAGE), "FXSLOT_USAGE: an address byte must be below 0x80");
 _Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_CAPTURE_LIST), "CAPTURE_LIST: an address byte must be below 0x80");
+_Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_CABINET_DELETE), "CABINET_DELETE: an address byte must be below 0x80");
 _Static_assert(OG_ADDRESS_IS_7BIT(GP100_OG_EDIT_CAPTURE_DELETE), "CAPTURE_DELETE: an address byte must be below 0x80");
 
 bool gp100_og_edit_is_address(uint32_t address)
@@ -92,6 +95,19 @@ bool gp100_og_edit_take_capture_job(gp100_og_edit_capture_job_t *job)
     job->data = s_stage;
     job->size = sizeof(s_stage);   /* always the whole slot: the unused part is 0xff */
     s_job_pending = false;
+    return true;
+}
+
+static uint8_t s_cabinet_delete_slot;
+static bool s_cabinet_delete_pending;
+
+bool gp100_og_edit_take_cabinet_delete(uint8_t *slot)
+{
+    if (!s_cabinet_delete_pending) {
+        return false;
+    }
+    *slot = s_cabinet_delete_slot;
+    s_cabinet_delete_pending = false;
     return true;
 }
 
@@ -440,7 +456,7 @@ gp100_og_edit_result_t gp100_og_edit_read_tuner(
         strncpy((char *)out + 11, tuning->name, 11u);
         return reply(address, out, 23u, response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
     }
-    if (raw_length != 0u) {
+    if (raw_length != 0u && raw[0] != 1u) {
         return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
     }
     out[1] = open ? 1u : 0u;
@@ -456,7 +472,9 @@ gp100_og_edit_result_t gp100_og_edit_read_tuner(
     out[11] = (uint8_t)(tuner->reference_hz >> 8);
     memcpy(out + 12, &tuner->reading.cents, 4u);
     memcpy(out + 16, &tuner->reading.target_cents, 4u);
-    return reply(address, out, 20u, response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    out[20] = tuner->capo;
+    out[21] = tuner->view;
+    return reply(address, out, raw_length == 0u ? 20u : 22u, response, capacity, length) ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
 }
 
 bool gp100_og_edit_decode_tuner(const gp100_sysex_view_t *request, gp100_og_edit_tuner_value_t *what, uint16_t *value)
@@ -466,7 +484,7 @@ bool gp100_og_edit_decode_tuner(const gp100_sysex_view_t *request, gp100_og_edit
 
     if (request->payload_length != 2u * sizeof(raw) ||
         !gp100_sysex_nibble_decode(request->payload, request->payload_length, raw, sizeof(raw), &raw_length) ||
-        raw_length != sizeof(raw) || raw[0] > GP100_OG_EDIT_TUNER_STRING) {
+        raw_length != sizeof(raw) || raw[0] > GP100_OG_EDIT_TUNER_OWN_STRINGS) {
         return false;
     }
     *what = (gp100_og_edit_tuner_value_t)raw[0];
@@ -526,6 +544,14 @@ gp100_og_edit_result_t gp100_og_edit_handle(
                                    raw, sizeof(raw), &raw_length)) {
         return done(address, GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
     }
+    if (address == GP100_OG_EDIT_CABINET_DELETE && !is_read) {
+        const bool good = raw_length == 1u && raw[0] < GP100_CABINET_USER_COUNT;
+        if (good) {
+            s_cabinet_delete_slot = raw[0];
+            s_cabinet_delete_pending = true;
+        }
+        return done(address, good ? GP100_OG_EDIT_OK : GP100_OG_EDIT_BAD_REQUEST, response, capacity, length);
+    }
     if (address >= GP100_OG_EDIT_CAPTURE_LIST && address <= GP100_OG_EDIT_CAPTURE_DELETE) {
         return handle_capture(address, is_read, raw, raw_length, response, capacity, length);
     }
@@ -547,7 +573,9 @@ gp100_og_edit_result_t gp100_og_edit_handle(
                 memcpy(out + 7, limits, GP100_SETTINGS_DSP_BYTES);
             }
             out[7u + GP100_SETTINGS_DSP_BYTES] = gp100_effect_names_classic() ? 1u : 0u;   /* the app shows the same names */
-            return reply(address, out, 8u + GP100_SETTINGS_DSP_BYTES, response, capacity, length)
+            /* From protocol 19: the version of the firmware, e.g. "0.22.0", up to the end of the answer. */
+            memcpy(&out[8u + GP100_SETTINGS_DSP_BYTES], GP100_FIRMWARE_VERSION, sizeof(GP100_FIRMWARE_VERSION) - 1u);
+            return reply(address, out, 8u + GP100_SETTINGS_DSP_BYTES + sizeof(GP100_FIRMWARE_VERSION) - 1u, response, capacity, length)
                 ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
         }
         if (address == GP100_OG_EDIT_STATUS && raw_length == 0u) {
@@ -895,7 +923,10 @@ gp100_og_edit_result_t gp100_og_edit_handle(
         if (raw_length == 1u && raw[0] == 0xffu) {
             status = gp100_patch_expression_set(preset, NULL)
                 ? GP100_OG_EDIT_OK : GP100_OG_EDIT_REJECTED;
-        } else if (raw_length == 10u) {
+        } else if (raw_length == 2u && raw[0] == 0xffu && raw[1] < GP100_PATCH_EXPRESSION_LINKS) {
+            status = gp100_patch_expression_set_at(preset, raw[1], NULL)
+                ? GP100_OG_EDIT_OK : GP100_OG_EDIT_REJECTED;
+        } else if (raw_length == 10u || (raw_length == 11u && raw[10] < GP100_PATCH_EXPRESSION_LINKS)) {
             gp100_patch_expression_t link = {.block_id = raw[0], .parameter = raw[1]};
             gp100_patch_block_t block;
             gp100_parameter_rule_t rule;
@@ -916,7 +947,7 @@ gp100_og_edit_result_t gp100_og_edit_handle(
                 if (link.heel > rule.maximum) link.heel = rule.maximum;
                 if (link.toe < rule.minimum) link.toe = rule.minimum;
                 if (link.toe > rule.maximum) link.toe = rule.maximum;
-                status = gp100_patch_expression_set(preset, &link)
+                status = gp100_patch_expression_set_at(preset, raw_length == 11u ? raw[10] : 0u, &link)
                     ? GP100_OG_EDIT_OK : GP100_OG_EDIT_REJECTED;
             }
         }

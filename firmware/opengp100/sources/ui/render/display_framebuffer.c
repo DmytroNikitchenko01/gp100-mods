@@ -34,14 +34,9 @@ bool gp100_display_hooks_are_valid(
            hooks->transfer_rgb565_blocking != NULL;
 }
 
-#define STRIP_WIDTH 16u
-#define STRIP_COUNT (GP100_DISPLAY_WIDTH / STRIP_WIDTH)
+#define STRIP_WIDTH GP100_DISPLAY_STRIP_WIDTH
+#define STRIP_COUNT GP100_DISPLAY_STRIP_COUNT
 #define EVERYTHING_PIXELS (GP100_DISPLAY_PIXEL_COUNT / 8u * 7u)     /* above this one whole frame is as fast */
-
-typedef struct strip {
-    uint16_t first;                 /* changed rows; none: first > last */
-    uint16_t last;
-} strip_t;
 
 /* One row of a strip, in words: newlib-nano's memcmp compares a byte at a time, and every redraw compares it all. */
 static bool same_pixels(const uint16_t *shown, const uint16_t *render)
@@ -59,15 +54,12 @@ static bool same_pixels(const uint16_t *shown, const uint16_t *render)
     return difference == 0u;
 }
 
-/* Takes the new picture over and finds the changed rows of every strip. Returns how many pixels they cover. */
-static size_t find_changes(gp100_display_framebuffer_t *framebuffer, strip_t strips[STRIP_COUNT])
+/* Takes the new picture over and adds the changed rows to those that still wait. Returns how many pixels they cover. */
+static size_t find_changes(gp100_display_framebuffer_t *framebuffer)
 {
+    gp100_display_strip_t *const strips = framebuffer->strips;
     size_t covered = 0u;
 
-    for (size_t strip = 0u; strip < STRIP_COUNT; ++strip) {
-        strips[strip].first = GP100_DISPLAY_HEIGHT;
-        strips[strip].last = 0u;
-    }
     for (uint16_t row = 0u; row < GP100_DISPLAY_HEIGHT; ++row) {
         const uint16_t *render = &framebuffer->render_pixels[row * GP100_DISPLAY_WIDTH];
         uint16_t *shown = &framebuffer->transfer_pixels[row * GP100_DISPLAY_WIDTH];
@@ -75,15 +67,20 @@ static size_t find_changes(gp100_display_framebuffer_t *framebuffer, strip_t str
         for (size_t strip = 0u; strip < STRIP_COUNT; ++strip, render += STRIP_WIDTH, shown += STRIP_WIDTH) {
             if (!same_pixels(shown, render)) {
                 memcpy(shown, render, STRIP_WIDTH * sizeof(*shown));
-                strips[strip].first = strips[strip].first > row ? row : strips[strip].first;
-                strips[strip].last = row;
+                if (strips[strip].end == 0u || row < strips[strip].first) {
+                    strips[strip].first = row;
+                }
+                if (row >= strips[strip].end) {
+                    strips[strip].end = (uint16_t)(row + 1u);
+                }
             }
         }
     }
     for (size_t strip = 0u; strip < STRIP_COUNT; ++strip) {
-        if (strips[strip].first <= strips[strip].last) {
-            covered += STRIP_WIDTH * (size_t)(strips[strip].last - strips[strip].first + 1u);
+        if (framebuffer->dirty) {
+            strips[strip] = (gp100_display_strip_t){0u, GP100_DISPLAY_HEIGHT};
         }
+        covered += STRIP_WIDTH * (size_t)(strips[strip].end - strips[strip].first);
     }
     return covered;
 }
@@ -98,51 +95,88 @@ static bool send(const gp100_display_hooks_t *hooks, const uint16_t *pixels,
            hooks->transfer_rgb565_blocking(hooks->context, pixels, count);
 }
 
-static bool send_strips(const gp100_display_framebuffer_t *framebuffer, const gp100_display_hooks_t *hooks,
-                        const strip_t strips[STRIP_COUNT])
+/* After a failure the caller retries the complete frame once the transport recovers. */
+static gp100_display_flush_result_t finish(gp100_display_framebuffer_t *framebuffer, bool sent)
 {
-    uint16_t *packed = framebuffer->packed_pixels;
+    memset(framebuffer->strips, 0, sizeof(framebuffer->strips));
+    framebuffer->dirty = !sent;
+    return sent ? GP100_DISPLAY_FLUSHED : GP100_DISPLAY_FLUSH_TRANSFER_FAILED;
+}
 
+static bool is_valid(const gp100_display_framebuffer_t *framebuffer, const gp100_display_hooks_t *hooks)
+{
+    return framebuffer != NULL && framebuffer->render_pixels != NULL &&
+           framebuffer->transfer_pixels != NULL && framebuffer->packed_pixels != NULL &&
+           gp100_display_hooks_are_valid(hooks);
+}
+
+bool gp100_display_is_sending(const gp100_display_framebuffer_t *framebuffer)
+{
     for (size_t strip = 0u; strip < STRIP_COUNT; ++strip) {
-        const uint16_t x = (uint16_t)(strip * STRIP_WIDTH);
-        const uint16_t *const start = packed;
-
-        if (strips[strip].first > strips[strip].last) {
-            continue;
-        }
-        for (size_t row = strips[strip].first; row <= strips[strip].last; ++row, packed += STRIP_WIDTH) {
-            memcpy(packed, &framebuffer->transfer_pixels[row * GP100_DISPLAY_WIDTH + x], STRIP_WIDTH * sizeof(*packed));
-        }
-        if (!send(hooks, start, x, STRIP_WIDTH, strips[strip].first, strips[strip].last)) {
-            return false;
+        if (framebuffer->strips[strip].end != 0u) {
+            return true;
         }
     }
-    return true;
+    return false;
+}
+
+gp100_display_flush_result_t gp100_display_begin(
+    gp100_display_framebuffer_t *framebuffer,
+    const gp100_display_hooks_t *hooks)
+{
+    if (!is_valid(framebuffer, hooks)) {
+        return GP100_DISPLAY_FLUSH_INVALID;
+    }
+    return find_changes(framebuffer) != 0u ? GP100_DISPLAY_SENDING : GP100_DISPLAY_UNCHANGED;
+}
+
+gp100_display_flush_result_t gp100_display_continue(
+    gp100_display_framebuffer_t *framebuffer,
+    const gp100_display_hooks_t *hooks)
+{
+    if (!is_valid(framebuffer, hooks)) {
+        return GP100_DISPLAY_FLUSH_INVALID;
+    }
+    for (size_t strip = 0u; strip < STRIP_COUNT; ++strip) {
+        const gp100_display_strip_t rows = framebuffer->strips[strip];
+        const uint16_t x = (uint16_t)(strip * STRIP_WIDTH);
+        uint16_t *packed = framebuffer->packed_pixels;
+
+        if (rows.end == 0u) {
+            continue;
+        }
+        for (size_t row = rows.first; row < rows.end; ++row, packed += STRIP_WIDTH) {
+            memcpy(packed, &framebuffer->transfer_pixels[row * GP100_DISPLAY_WIDTH + x], STRIP_WIDTH * sizeof(*packed));
+        }
+        if (!send(hooks, framebuffer->packed_pixels, x, STRIP_WIDTH, rows.first, (uint16_t)(rows.end - 1u))) {
+            return finish(framebuffer, false);
+        }
+        framebuffer->strips[strip] = (gp100_display_strip_t){0u, 0u};
+        return gp100_display_is_sending(framebuffer) ? GP100_DISPLAY_SENDING : finish(framebuffer, true);
+    }
+    return GP100_DISPLAY_UNCHANGED;
 }
 
 gp100_display_flush_result_t gp100_display_flush(
     gp100_display_framebuffer_t *framebuffer,
     const gp100_display_hooks_t *hooks)
 {
-    strip_t strips[STRIP_COUNT];
+    gp100_display_flush_result_t result = GP100_DISPLAY_SENDING;
     size_t covered;
-    bool sent;
 
-    if (framebuffer == NULL || framebuffer->render_pixels == NULL ||
-        framebuffer->transfer_pixels == NULL || framebuffer->packed_pixels == NULL ||
-        !gp100_display_hooks_are_valid(hooks)) {
+    if (!is_valid(framebuffer, hooks)) {
         return GP100_DISPLAY_FLUSH_INVALID;
     }
-    covered = find_changes(framebuffer, strips);
-    if (!framebuffer->dirty && covered == 0u) {
+    covered = find_changes(framebuffer);
+    if (covered == 0u) {
         return GP100_DISPLAY_UNCHANGED;
     }
-    if (framebuffer->dirty || covered > EVERYTHING_PIXELS) {
-        sent = send(hooks, framebuffer->transfer_pixels, 0u, GP100_DISPLAY_WIDTH, 0u, GP100_DISPLAY_HEIGHT - 1u);
-    } else {
-        sent = send_strips(framebuffer, hooks, strips);
+    if (covered > EVERYTHING_PIXELS) {
+        return finish(framebuffer, send(hooks, framebuffer->transfer_pixels, 0u, GP100_DISPLAY_WIDTH,
+                                        0u, GP100_DISPLAY_HEIGHT - 1u));
     }
-    /* After a failure the caller retries the complete frame once the transport recovers. */
-    framebuffer->dirty = !sent;
-    return sent ? GP100_DISPLAY_FLUSHED : GP100_DISPLAY_FLUSH_TRANSFER_FAILED;
+    while (result == GP100_DISPLAY_SENDING) {
+        result = gp100_display_continue(framebuffer, hooks);
+    }
+    return result;
 }

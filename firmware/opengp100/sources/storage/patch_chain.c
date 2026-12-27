@@ -33,6 +33,10 @@ enum {
     EXP_FOOTSWITCH = 3,
     EXP_HEEL = 4,
     EXP_TOE = 8,
+    /* The other links of the expression pedal: block id | EXP_MORE_LINKED, knob, heel, toe. Zero in presets from before 0.22. */
+    EXP_MORE_START = EXP_START + EXP_BYTES,
+    EXP_MORE_BYTES = 10,
+    EXP_MORE_LINKED = 0x80,
     COMMON_FIELDS_START = 0x272,
     CHAIN_MAGIC = 0x308,
     /* Limits in the same units as the charges. Standalone: the chain may fill most of the block. While the host streams USB
@@ -40,12 +44,13 @@ enum {
      * notes/DSP_LIMIT_EXPERIMENT_2026-12-07.md). */
     CPU_BUDGET_STANDALONE = 76,        /* default and maximum saved limit */
     CPU_BUDGET_USB_AUDIO = 65,
+    NO_BLOCK = 0xff,
     CPU_NEVER_FITS = 255,              /* charge of a block that must never fit (a second NAM, an unknown effect) */
 };
 
 _Static_assert(CHAIN_ORDER + GP100_PATCH_V1_BLOCKS <= BLOCK_START,
                "Block order must fit in the chain header");
-_Static_assert(EXP_START + EXP_BYTES <= 0x260,
+_Static_assert(EXP_MORE_START + (GP100_PATCH_EXPRESSION_LINKS - 1u) * EXP_MORE_BYTES <= 0x260,
                "Chain and expression assignment must fit before common preset fields");
 _Static_assert(sizeof(float) == 4u, "Patch parameters use IEEE binary32");
 
@@ -244,10 +249,103 @@ size_t gp100_patch_count(const gp100_preset_record_t *preset)
     return gp100_patch_is_native(preset) ? preset->bytes[CHAIN_COUNT] : 0u;
 }
 
+/* A stored link as it is, whether or not its block and knob exist. */
+static bool read_link(const gp100_preset_record_t *preset, size_t index, gp100_patch_expression_t *link)
+{
+    const uint8_t *data = &preset->bytes[EXP_START];
+    const uint8_t *ends;
+
+    if (index >= GP100_PATCH_EXPRESSION_LINKS || data[0] != EXP_TAG) {
+        return false;                   /* without the first one there are none */
+    }
+    if (index == 0u) {
+        *link = (gp100_patch_expression_t){.block_id = data[EXP_BLOCK_ID], .parameter = data[2]};
+        ends = data + EXP_HEEL;
+    } else {
+        data = &preset->bytes[EXP_MORE_START + (index - 1u) * EXP_MORE_BYTES];
+        if ((data[0] & EXP_MORE_LINKED) == 0u) {
+            return false;
+        }
+        *link = (gp100_patch_expression_t){.block_id = data[0] & (uint8_t)~EXP_MORE_LINKED, .parameter = data[1]};
+        ends = data + 2;
+    }
+    const uint32_t heel = read_word(ends);
+    const uint32_t toe = read_word(ends + 4);
+    memcpy(&link->heel, &heel, sizeof(heel));
+    memcpy(&link->toe, &toe, sizeof(toe));
+    return true;
+}
+
+static size_t read_links(const gp100_preset_record_t *preset, gp100_patch_expression_t links[GP100_PATCH_EXPRESSION_LINKS])
+{
+    size_t count = 0u;
+    for (size_t i = 0u; i < GP100_PATCH_EXPRESSION_LINKS; ++i) {
+        count += read_link(preset, i, &links[count]);
+    }
+    return count;
+}
+
+/* The block that the toe switch turns on and off: the byte holds its link's number + 1. */
+static bool toe_switches(const gp100_preset_record_t *preset, uint8_t id)
+{
+    gp100_patch_expression_t link;
+    const uint8_t number = preset->bytes[EXP_START + EXP_FOOTSWITCH];
+    return number != 0u && read_link(preset, number - 1u, &link) && link.block_id == id;
+}
+
+static void set_toe_switch(gp100_preset_record_t *preset, uint8_t id)
+{
+    gp100_patch_expression_t link;
+    preset->bytes[EXP_START + EXP_FOOTSWITCH] = 0u;
+    for (size_t i = GP100_PATCH_EXPRESSION_LINKS; i-- > 0u;) {
+        if (read_link(preset, i, &link) && link.block_id == id) {
+            preset->bytes[EXP_START + EXP_FOOTSWITCH] = (uint8_t)(i + 1u);
+        }
+    }
+}
+
+/* Stores the links one after the other, so that the first one is there when any is. The toe switch keeps its block. */
+static void write_links(gp100_preset_record_t *preset, const gp100_patch_expression_t *links, size_t count)
+{
+    gp100_patch_expression_t switched;
+    const uint8_t number = preset->bytes[EXP_START + EXP_FOOTSWITCH];
+    const bool toe = number != 0u && read_link(preset, number - 1u, &switched);
+
+    memset(&preset->bytes[EXP_START], 0,
+           EXP_BYTES + (GP100_PATCH_EXPRESSION_LINKS - 1u) * EXP_MORE_BYTES);
+    for (size_t i = 0u; i < count; ++i) {
+        uint8_t *data = &preset->bytes[i == 0u ? EXP_START : EXP_MORE_START + (i - 1u) * EXP_MORE_BYTES];
+        uint32_t ends[2];
+
+        memcpy(&ends[0], &links[i].heel, sizeof(ends[0]));
+        memcpy(&ends[1], &links[i].toe, sizeof(ends[1]));
+        if (i == 0u) {
+            data[0] = EXP_TAG;
+            data[EXP_BLOCK_ID] = links[i].block_id;
+            data[2] = links[i].parameter;
+            data += EXP_HEEL;
+        } else {
+            data[0] = links[i].block_id | EXP_MORE_LINKED;
+            data[1] = links[i].parameter;
+            data += 2;
+        }
+        write_word(data, ends[0]);
+        write_word(data + 4, ends[1]);
+    }
+    if (toe) {
+        set_toe_switch(preset, switched.block_id);
+    }
+}
+
 static bool expression_targets(const gp100_preset_record_t *preset, uint8_t id)
 {
-    return preset->bytes[EXP_START] == EXP_TAG &&
-           preset->bytes[EXP_START + EXP_BLOCK_ID] == id;
+    gp100_patch_expression_t link;
+    for (size_t i = 0u; i < GP100_PATCH_EXPRESSION_LINKS; ++i) {
+        if (read_link(preset, i, &link) && link.block_id == id) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static bool read_block(const gp100_preset_record_t *preset, uint8_t id,
@@ -301,8 +399,7 @@ static bool read_block(const gp100_preset_record_t *preset, uint8_t id,
         .enabled = (flags & 1u) != 0u,
         .footswitches = (uint8_t)(flags >> 1)
     };
-    if (block->footswitches == 0u && expression_targets(preset, id) &&
-        preset->bytes[EXP_START + EXP_FOOTSWITCH] == 1u) {
+    if (block->footswitches == 0u && toe_switches(preset, id)) {
         block->footswitches = GP100_PATCH_FOOTSWITCH_EXP;
     }
     if (block->algorithm == GP100_PATCH_UNKNOWN_ALGORITHM) {
@@ -333,29 +430,19 @@ bool gp100_patch_block_at(const gp100_preset_record_t *preset, size_t position,
            read_block(preset, preset->bytes[offset + 1u] >> 3, block);
 }
 
-bool gp100_patch_expression_get(const gp100_preset_record_t *preset,
-                                 gp100_patch_expression_t *assignment,
-                                 gp100_patch_block_t *block)
+bool gp100_patch_expression_at(const gp100_preset_record_t *preset, size_t index,
+                                gp100_patch_expression_t *assignment,
+                                gp100_patch_block_t *block)
 {
-    if (!gp100_patch_is_native(preset) || preset->bytes[EXP_START] != EXP_TAG) {
-        return false;
-    }
-    const uint8_t *data = preset->bytes + EXP_START;
     gp100_patch_block_t target;
-    gp100_patch_expression_t value = {.block_id = data[EXP_BLOCK_ID], .parameter = data[2]};
-    if (!read_block(preset, value.block_id, &target)) {
+    gp100_patch_expression_t value;
+    if (!gp100_patch_is_native(preset) || !read_link(preset, index, &value) ||
+        !read_block(preset, value.block_id, &target)) {
         return false;
     }
     const size_t count = target.algorithm == GP100_PATCH_UNKNOWN_ALGORITHM
         ? GP100_PARAMETERS_PER_FAMILY : gp100_effect_parameter_count(target.family, target.algorithm);
-    if (value.parameter >= count) {
-        return false;
-    }
-    const uint32_t heel = read_word(data + EXP_HEEL);
-    const uint32_t toe = read_word(data + EXP_TOE);
-    memcpy(&value.heel, &heel, sizeof(heel));
-    memcpy(&value.toe, &toe, sizeof(toe));
-    if (!isfinite(value.heel) || !isfinite(value.toe)) {
+    if (value.parameter >= count || !isfinite(value.heel) || !isfinite(value.toe)) {
         return false;
     }
     if (assignment != NULL) {
@@ -367,20 +454,65 @@ bool gp100_patch_expression_get(const gp100_preset_record_t *preset,
     return true;
 }
 
-bool gp100_patch_expression_set(gp100_preset_record_t *preset,
-                                const gp100_patch_expression_t *assignment)
+bool gp100_patch_expression_get(const gp100_preset_record_t *preset,
+                                 gp100_patch_expression_t *assignment,
+                                 gp100_patch_block_t *block)
+{
+    for (size_t i = 0u; i < GP100_PATCH_EXPRESSION_LINKS; ++i) {
+        if (gp100_patch_expression_at(preset, i, assignment, block)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+size_t gp100_patch_expression_find(const gp100_preset_record_t *preset, uint8_t block_id, uint8_t parameter)
+{
+    gp100_patch_expression_t link;
+    size_t i = 0u;
+    for (; i < GP100_PATCH_EXPRESSION_LINKS; ++i) {
+        if (gp100_patch_expression_at(preset, i, &link, NULL) && link.block_id == block_id &&
+            (link.parameter == parameter || parameter == GP100_PATCH_ANY_KNOB)) {
+            break;
+        }
+    }
+    return i;
+}
+
+/* Which kinds of link stay: all but the one at `index` (none = past the end), those of block `id`, and those onto one knob. */
+static void drop_links(gp100_preset_record_t *preset, size_t index, uint8_t id, uint8_t parameter)
+{
+    gp100_patch_expression_t links[GP100_PATCH_EXPRESSION_LINKS];
+    const size_t count = read_links(preset, links);
+    size_t kept = 0u;
+    for (size_t i = 0u; i < count; ++i) {
+        const bool matches = links[i].block_id == id &&
+            (parameter == GP100_PATCH_ANY_KNOB || links[i].parameter == parameter);
+        if (i != index && !matches) {
+            links[kept++] = links[i];
+        }
+    }
+    if (kept != count) {
+        write_links(preset, links, kept);
+        if (kept == 0u) {
+            (void)gp100_preset_set_expression_pedal_target(preset, GP100_EXPRESSION_PEDAL_VOLUME);
+        }
+    }
+}
+
+bool gp100_patch_expression_set_at(gp100_preset_record_t *preset, size_t index,
+                                   const gp100_patch_expression_t *assignment)
 {
     if (!gp100_patch_is_native(preset)) {
         return false;
     }
     const gp100_preset_record_t before = *preset;
-    uint8_t *data = preset->bytes + EXP_START;
     if (assignment == NULL) {
-        memset(data, 0, EXP_BYTES);
-        (void)gp100_preset_set_expression_pedal_target(preset, GP100_EXPRESSION_PEDAL_VOLUME);
+        drop_links(preset, index, NO_BLOCK, GP100_PATCH_ANY_KNOB);
     } else {
         gp100_patch_block_t block;
         gp100_parameter_rule_t rule;
+        gp100_patch_expression_t links[GP100_PATCH_EXPRESSION_LINKS];
         if (!read_block(preset, assignment->block_id, &block) ||
             !gp100_effect_parameter_rule(block.family, block.algorithm,
                  assignment->parameter, block.parameters, &rule) ||
@@ -391,21 +523,25 @@ bool gp100_patch_expression_set(gp100_preset_record_t *preset,
         if (block.family == GP100_EFFECT_CABINET && assignment->parameter == GP100_CABINET_SECOND) {
             return false;       /* every step loads another cabinet with the sound stopped */
         }
-        if (data[0] != EXP_TAG) {
+        size_t count = read_links(preset, links);
+        if (count == 0u) {
             (void)gp100_preset_set_expression_pedal_target(preset, GP100_EXPRESSION_PEDAL_VOLUME);
         }
-        uint32_t heel;
-        uint32_t toe;
-        memcpy(&heel, &assignment->heel, sizeof(heel));
-        memcpy(&toe, &assignment->toe, sizeof(toe));
-        /* This byte was reserved in existing presets. Keep the switch choice
-         * when editing the same pedal, and drop it when moving the link. */
-        data[EXP_FOOTSWITCH] = block.footswitches == GP100_PATCH_FOOTSWITCH_EXP;
-        data[0] = EXP_TAG;
-        data[EXP_BLOCK_ID] = assignment->block_id;
-        data[2] = assignment->parameter;
-        write_word(data + EXP_HEEL, heel);
-        write_word(data + EXP_TOE, toe);
+        index = index < count ? index : count;
+        /* A knob has one link: another one onto the same knob makes room. */
+        for (size_t i = 0u; i < count; ++i) {
+            if (i != index && links[i].block_id == assignment->block_id && links[i].parameter == assignment->parameter) {
+                memmove(&links[i], &links[i + 1u], (count - i - 1u) * sizeof(links[0]));
+                --count;
+                index -= i < index;
+                break;
+            }
+        }
+        if (index >= GP100_PATCH_EXPRESSION_LINKS) {
+            return false;
+        }
+        links[index] = *assignment;
+        write_links(preset, links, index == count ? count + 1u : count);
         /* A cabinet's knob that the pedal can move is charged also while it is at 0. */
         const unsigned cpu = gp100_patch_chain_cpu(preset);
         if (cpu > gp100_patch_cpu_budget() && cpu > gp100_patch_chain_cpu(&before)) {
@@ -413,6 +549,31 @@ bool gp100_patch_expression_set(gp100_preset_record_t *preset,
             return false;
         }
     }
+    gp100_preset_update_crc(preset);
+    return true;
+}
+
+bool gp100_patch_expression_clear_block(gp100_preset_record_t *preset, uint8_t block_id)
+{
+    if (!gp100_patch_is_native(preset)) {
+        return false;
+    }
+    drop_links(preset, GP100_PATCH_EXPRESSION_LINKS, block_id, GP100_PATCH_ANY_KNOB);
+    gp100_preset_update_crc(preset);
+    return true;
+}
+
+bool gp100_patch_expression_set(gp100_preset_record_t *preset,
+                                const gp100_patch_expression_t *assignment)
+{
+    if (assignment != NULL) {
+        return gp100_patch_expression_set_at(preset, 0u, assignment);
+    }
+    if (!gp100_patch_is_native(preset)) {
+        return false;
+    }
+    write_links(preset, NULL, 0u);
+    (void)gp100_preset_set_expression_pedal_target(preset, GP100_EXPRESSION_PEDAL_VOLUME);
     gp100_preset_update_crc(preset);
     return true;
 }
@@ -425,7 +586,11 @@ bool gp100_patch_expression_set_mode(gp100_preset_record_t *preset,
     }
     gp100_patch_block_t block;
     gp100_expression_pedal_target_t previous;
-    const bool assigned = gp100_patch_expression_get(preset, NULL, &block);
+    const bool assigned = gp100_patch_expression_get(preset, NULL, NULL);
+    bool switched = false;
+    for (size_t i = 0u; i < GP100_PATCH_EXPRESSION_LINKS && !switched; ++i) {
+        switched = gp100_patch_expression_at(preset, i, NULL, &block) && block.footswitches == GP100_PATCH_FOOTSWITCH_EXP;
+    }
     if (!assigned && mode == GP100_EXPRESSION_PEDAL_EFFECT) {
         mode = GP100_EXPRESSION_PEDAL_VOLUME;
     }
@@ -433,20 +598,13 @@ bool gp100_patch_expression_set_mode(gp100_preset_record_t *preset,
         !gp100_preset_set_expression_pedal_target(preset, mode)) {
         return false;
     }
-    if (assigned && previous != mode && block.footswitches == GP100_PATCH_FOOTSWITCH_EXP) {
+    if (switched && previous != mode) {
         uint8_t *flags = flags_byte(preset, block.id);
         if (flags != NULL) {
             *flags ^= 1u;
         }
     }
     return true;
-}
-
-static void clear_expression_for_block(gp100_preset_record_t *preset, uint8_t id)
-{
-    if (expression_targets(preset, id)) {
-        (void)gp100_patch_expression_set(preset, NULL);
-    }
 }
 
 static uint8_t block_flags(const gp100_patch_block_t *block)
@@ -837,7 +995,6 @@ unsigned gp100_patch_chain_cpu(const gp100_preset_record_t *preset)
 {
     unsigned cpu = 0;
     gp100_patch_expression_t link;
-    const bool linked = gp100_patch_expression_get(preset, &link, NULL);
     bool nam_seen = false;
     bool cabinet_seen = false;
     if (!gp100_patch_is_native(preset)) {
@@ -846,8 +1003,10 @@ unsigned gp100_patch_chain_cpu(const gp100_preset_record_t *preset)
     for (size_t i = 0; i < gp100_patch_count(preset); ++i) {
         gp100_patch_block_t block;
         if (gp100_patch_block_at(preset, i, &block) && block.algorithm != GP100_PATCH_UNKNOWN_ALGORITHM) {
-            if (linked && link.block_id == block.id && block.family == GP100_EFFECT_CABINET) {
-                block.parameters[link.parameter + 1u] = 1.0f;       /* the pedal turns it up at any time */
+            for (size_t k = 0u; block.family == GP100_EFFECT_CABINET && k < GP100_PATCH_EXPRESSION_LINKS; ++k) {
+                if (gp100_patch_expression_at(preset, k, &link, NULL) && link.block_id == block.id) {
+                    block.parameters[link.parameter + 1u] = 1.0f;       /* the pedal turns it up at any time */
+                }
             }
 #if defined(GP100_NAM_UNLIMITED)
             cpu += cpu_cost(&block);
@@ -1170,7 +1329,7 @@ gp100_patch_result_t gp100_patch_replace(gp100_preset_record_t *preset,
         return GP100_PATCH_INVALID;
     }
     gp100_preset_record_t candidate = *preset;
-    clear_expression_for_block(&candidate, block.id);
+    (void)gp100_patch_expression_clear_block(&candidate, block.id);
     if (!write_block(&candidate, &block, algorithm_id)) {
         return GP100_PATCH_FULL;
     }
@@ -1189,13 +1348,13 @@ bool gp100_patch_remove(gp100_preset_record_t *preset, size_t position)
         memmove(order, order + 1, gp100_patch_count(preset) - position - 1u);
         --preset->bytes[CHAIN_COUNT];
         preset->bytes[CHAIN_ORDER + gp100_patch_count(preset)] = 0u;
-        clear_expression_for_block(preset, block.id);
+        (void)gp100_patch_expression_clear_block(preset, block.id);
         memset(&preset->bytes[block_offset(block.id)], 0, BLOCK_SIZE);
         gp100_preset_update_crc(preset);
         return true;
     }
     gp100_preset_record_t candidate = *preset;
-    clear_expression_for_block(&candidate, block.id);
+    (void)gp100_patch_expression_clear_block(&candidate, block.id);
     const size_t offset = packed_at_position(&candidate, position);
     if (offset == 0u ||
         !packed_splice(&candidate, offset, packed_length(&candidate, offset), NULL, 0u)) {
@@ -1294,8 +1453,10 @@ bool gp100_patch_update(gp100_preset_record_t *preset,
             return false;
         }
     }
-    if (linked) {
-        preset->bytes[EXP_START + EXP_FOOTSWITCH] = block->footswitches == GP100_PATCH_FOOTSWITCH_EXP;
+    if (block->footswitches == GP100_PATCH_FOOTSWITCH_EXP) {
+        set_toe_switch(preset, block->id);
+    } else if (toe_switches(preset, block->id)) {
+        preset->bytes[EXP_START + EXP_FOOTSWITCH] = 0u;
     }
     gp100_preset_update_crc(preset);
     return true;

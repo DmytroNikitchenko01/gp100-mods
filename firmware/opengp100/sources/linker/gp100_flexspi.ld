@@ -200,6 +200,7 @@ SECTIONS
     {
         . = ALIGN(8);
         __bss_start__ = .;
+        *(.bss.qh_buffer)   /* USB: on a 2 KB boundary, as .bss itself then is. Anywhere else it leaves a hole of up to 2 KB */
         *(.bss .bss*)
         *(COMMON)
         . = ALIGN(8);

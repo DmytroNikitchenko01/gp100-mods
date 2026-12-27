@@ -292,9 +292,7 @@ static gp100_edit_event_result_t construct_adjust(
         }
         editor->position = (uint8_t)target;
     } else if (control == GP100_ENCODER_QUICK_1) {
-        gp100_patch_expression_t assignment;
-        const bool linked = gp100_patch_expression_get(preset, &assignment, NULL) &&
-                            assignment.block_id == block->id;
+        const bool linked = gp100_patch_expression_find(preset, block->id, GP100_PATCH_ANY_KNOB) < GP100_PATCH_EXPRESSION_LINKS;
         const size_t choices = GP100_PATCH_FOOTSWITCH_EXP + (linked ? 1u : 0u);
         block->footswitches = (uint8_t)step(block->footswitches, choices, forward);
         if (!gp100_patch_update(preset, block)) {
@@ -319,7 +317,8 @@ static gp100_edit_event_result_t confirm_action(
         editor->expression = (gp100_patch_expression_t){
             .block_id = block->id, .parameter = EXPRESSION_NONE
         };
-        if (gp100_patch_expression_get(preset, &current, NULL) && current.block_id == block->id) {
+        if (gp100_patch_expression_at(preset, gp100_patch_expression_find(preset, block->id, GP100_PATCH_ANY_KNOB),
+                                      &current, NULL)) {
             gp100_parameter_rule_t rule;
             if (!gp100_effect_parameter_rule(block->family, block->algorithm,
                     current.parameter, block->parameters, &rule)) {
@@ -360,21 +359,24 @@ static gp100_edit_event_result_t edit_expression(
         }
         if (event->control == GP100_BUTTON_PARA) {
             gp100_patch_expression_t current;
-            const bool assigned = gp100_patch_expression_get(preset, &current, NULL);
+            const size_t link = gp100_patch_expression_find(preset, block->id, draft->parameter);   /* no knob: any link */
+            const bool assigned = gp100_patch_expression_at(preset, link, &current, NULL);
             editor->picker = GP100_PATCH_PICK_NONE;
             if (draft->parameter == EXPRESSION_NONE) {
-                if (!assigned || current.block_id != block->id) {
+                if (!assigned) {
                     return GP100_EDIT_EVENT_NAVIGATED;
                 }
-                return gp100_patch_expression_set(preset, NULL)
+                return gp100_patch_expression_clear_block(preset, block->id)
                     ? GP100_EDIT_EVENT_PRESET_CHANGED : GP100_EDIT_EVENT_INVALID;
             }
-            if (assigned && draft->block_id == current.block_id &&
-                draft->parameter == current.parameter && draft->heel == current.heel &&
-                draft->toe == current.toe) {
+            if (assigned && draft->heel == current.heel && draft->toe == current.toe) {
                 return GP100_EDIT_EVENT_NAVIGATED;
             }
-            return gp100_patch_expression_set(preset, draft)
+            if (!assigned && gp100_patch_expression_at(preset, GP100_PATCH_EXPRESSION_LINKS - 1u, NULL, NULL)) {
+                editor->result = GP100_PATCH_EXPRESSION_FULL;
+                return GP100_EDIT_EVENT_NAVIGATED;
+            }
+            return gp100_patch_expression_set_at(preset, link, draft)
                 ? GP100_EDIT_EVENT_PRESET_CHANGED : GP100_EDIT_EVENT_INVALID;
         }
     }
@@ -394,8 +396,11 @@ static gp100_edit_event_result_t edit_expression(
                     draft->parameter, block->parameters, &rule)) {
                 return GP100_EDIT_EVENT_INVALID;
             }
-            draft->heel = rule.minimum;
-            draft->toe = rule.maximum;
+            gp100_patch_expression_t linked;
+            const bool found = gp100_patch_expression_at(
+                preset, gp100_patch_expression_find(preset, block->id, draft->parameter), &linked, NULL);
+            draft->heel = found ? fminf(fmaxf(linked.heel, rule.minimum), rule.maximum) : rule.minimum;
+            draft->toe = found ? fminf(fmaxf(linked.toe, rule.minimum), rule.maximum) : rule.maximum;
         }
     } else if (draft->parameter != EXPRESSION_NONE) {
         if (!gp100_effect_parameter_rule(block->family, block->algorithm,
@@ -681,6 +686,7 @@ static const char *limit_message(gp100_patch_result_t result)
     case GP100_PATCH_CPU_LIMIT: return "DSP budget reached";
     case GP100_PATCH_MEMORY_LIMIT: return "Memory budget reached";
     case GP100_PATCH_INVALID: return "Effect unavailable";
+    case GP100_PATCH_EXPRESSION_FULL: return "EXP moves 3 knobs";
     default: return NULL;
     }
 }
@@ -774,8 +780,6 @@ bool gp100_patch_editor_render(
         return false;
     }
     gp100_preset_name(preset, screen.preset_name);
-    gp100_patch_expression_t expression;
-    const bool has_expression = gp100_patch_expression_get(preset, &expression, NULL);
     for (size_t pos = 0; pos < count; ++pos) {
         gp100_patch_block_t block;
         if (!gp100_patch_block_at(preset, pos, &block)) {
@@ -784,7 +788,8 @@ bool gp100_patch_editor_render(
         screen.cards[pos] = (gp100_edit_chain_card_t){
             .family = block.family, .algorithm = block.algorithm,
             .present = true, .enabled = block.enabled,
-            .expression_assigned = construct && has_expression && expression.block_id == block.id
+            .expression_assigned = construct &&
+                gp100_patch_expression_find(preset, block.id, GP100_PATCH_ANY_KNOB) < GP100_PATCH_EXPRESSION_LINKS
         };
     }
 
@@ -822,7 +827,10 @@ bool gp100_patch_editor_render(
         if (name == NULL) {
             return false;
         }
-        set_slot(&screen.slots[0], GP100_EDIT_SLOT_ALGORITHM, "Knob", name);
+        /* "EXP": the pedal moves this knob already; None takes it off all knobs of this effect. */
+        const bool is_linked = draft->parameter != EXPRESSION_NONE &&
+            gp100_patch_expression_find(preset, selected.id, draft->parameter) < GP100_PATCH_EXPRESSION_LINKS;
+        set_slot(&screen.slots[0], GP100_EDIT_SLOT_ALGORITHM, is_linked ? "EXP" : "Knob", name);
         if (draft->parameter != EXPRESSION_NONE) {
             set_slot(&screen.slots[1], GP100_EDIT_SLOT_ALGORITHM, "Heel", "");
             set_slot(&screen.slots[2], GP100_EDIT_SLOT_ALGORITHM, "Toe", "");

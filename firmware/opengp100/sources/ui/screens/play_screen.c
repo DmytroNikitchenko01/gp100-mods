@@ -173,9 +173,16 @@ bool gp100_play_screen_snapshot_from_records(
             preset, &pedal_target)) {
         return false;
     }
+    /* The effect that the toe switch turns on and off, else the first one the pedal moves. */
     gp100_patch_block_t linked_pedal;
-    if (pedal_target == GP100_EXPRESSION_PEDAL_EFFECT &&
-        gp100_patch_expression_get(preset, NULL, &linked_pedal)) {
+    const bool linked = gp100_patch_expression_get(preset, NULL, &linked_pedal);
+    for (size_t i = 0u; i < GP100_PATCH_EXPRESSION_LINKS; ++i) {
+        gp100_patch_block_t block;
+        if (gp100_patch_expression_at(preset, i, NULL, &block) && block.footswitches == GP100_PATCH_FOOTSWITCH_EXP) {
+            linked_pedal = block;
+        }
+    }
+    if (pedal_target == GP100_EXPRESSION_PEDAL_EFFECT && linked) {
         next.expression_active = true;
         next.expression_pedal = (gp100_play_effect_t){
             .family = linked_pedal.family,

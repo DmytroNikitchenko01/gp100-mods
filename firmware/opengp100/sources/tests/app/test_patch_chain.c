@@ -299,7 +299,7 @@ static void test_native_render(void)
 static void test_effect_picker_groups(void)
 {
     const char *const names[] = {
-        "Dynamics", "Drive", "Wah", "Pitch", "Tone", "Modulation", "AMP", "OG100", "Cab", "Delay", "Reverb", "User"
+        "Dynamics", "Wah", "Pitch", "Drive", "AMP", "Cab", "Tone", "Modulation", "Delay", "Reverb", "OG100", "User"
     };
     size_t choices = 0u;
     for (gp100_effect_group_t group = 0; group < GP100_EFFECT_GROUP_COUNT; ++group) {
@@ -1457,10 +1457,10 @@ static void test_picker_navigation(void)
     assert(editor->group == GP100_EFFECT_GROUP_DYNAMICS && editor->choice == 0u);
     /* Q1 jumps whole groups. */
     knob(&fixture, GP100_ENCODER_QUICK_1, true);
-    assert(editor->group == GP100_EFFECT_GROUP_DRIVE && editor->choice == 0u);
+    assert(editor->group == GP100_EFFECT_GROUP_WAH && editor->choice == 0u);
     knob(&fixture, GP100_ENCODER_QUICK_1, false);
     knob(&fixture, GP100_ENCODER_QUICK_1, false);
-    assert(editor->group == GP100_EFFECT_GROUP_REVERB);
+    assert(editor->group == GP100_EFFECT_GROUP_OG100);
     /* Quick knobs other than Q1 do nothing inside the picker. */
     const gp100_preset_record_t before = runtime->preset;
     knob(&fixture, GP100_ENCODER_QUICK_2, true);
@@ -1947,6 +1947,105 @@ static void open_expression_editor(patch_fixture_t *fixture)
     assert(fixture->runtime.ui.patch_editor.picker == GP100_PATCH_PICK_EXPRESSION);
 }
 
+/* Three knobs on one pedal, two of them of one effect: stored, moved together, restored, taken off one by one. */
+static void test_three_expression_links(void)
+{
+    static int32_t looper_storage[128];
+    patch_fixture_t fixture = {0};
+    gp100_firmware_runtime_t *runtime = &fixture.runtime;
+    gp100_settings_record_t settings;
+    gp100_patch_expression_t got;
+    gp100_patch_block_t blocks[3];
+    gp100_preset_record_t *stored = &fixture.slots[0];
+
+    empty_patch(stored);
+    empty_patch(&fixture.slots[1]);
+    for (size_t i = 0u; i < 3u; ++i) {
+        assert(gp100_patch_insert(stored, i, GP100_EFFECT_PRE_FX, 0u) == GP100_PATCH_OK);
+        assert(gp100_patch_block_at(stored, i, &blocks[i]));
+    }
+    const gp100_patch_expression_t links[] = {
+        {.block_id = blocks[2].id, .parameter = 0u, .heel = 0.0f, .toe = 99.0f},
+        {.block_id = blocks[0].id, .parameter = 1u, .heel = 80.0f, .toe = 20.0f},
+        {.block_id = blocks[0].id, .parameter = 0u, .heel = 10.0f, .toe = 30.0f},
+        {.block_id = blocks[1].id, .parameter = 0u, .heel = 10.0f, .toe = 30.0f}
+    };
+    const gp100_preset_record_t empty = *stored;
+    for (size_t i = 0u; i < 3u; ++i) {
+        assert(gp100_patch_expression_set_at(stored, 2u, &links[i]));        /* a number too high: behind the others */
+        assert(gp100_patch_expression_at(stored, i, &got, NULL) && memcmp(&got, &links[i], sizeof(got)) == 0);
+        assert(gp100_patch_validate(stored));
+    }
+    const gp100_preset_record_t full = *stored;
+    assert(!gp100_patch_expression_set_at(stored, 3u, &links[3]) && memcmp(stored, &full, sizeof(full)) == 0);
+    assert(gp100_patch_expression_find(stored, blocks[0].id, GP100_PATCH_ANY_KNOB) == 1u);
+    assert(gp100_patch_expression_find(stored, blocks[1].id, GP100_PATCH_ANY_KNOB) == GP100_PATCH_EXPRESSION_LINKS);
+    assert(memcmp(&full.bytes[0x260], &empty.bytes[0x260], 0x272u - 0x260u) == 0);       /* the fields behind stay */
+
+    /* The toe switch belongs to one linked effect, whichever link it has. */
+    blocks[0].footswitches = GP100_PATCH_FOOTSWITCH_EXP;
+    blocks[1].footswitches = GP100_PATCH_FOOTSWITCH_EXP;
+    assert(!gp100_patch_update(stored, &blocks[1]) && gp100_patch_update(stored, &blocks[0]));
+    blocks[2].footswitches = GP100_PATCH_FOOTSWITCH_EXP;
+    assert(gp100_patch_update(stored, &blocks[2]) && gp100_patch_block_at(stored, 0u, &blocks[0]));
+    assert(blocks[0].footswitches == 0u);
+    blocks[0].footswitches = GP100_PATCH_FOOTSWITCH_EXP;
+    assert(gp100_patch_update(stored, &blocks[0]) && gp100_patch_block_at(stored, 2u, &blocks[2]));
+    assert(blocks[2].footswitches == 0u && gp100_patch_update(stored, &blocks[2]));
+    assert(gp100_patch_block_at(stored, 0u, &blocks[0]) && blocks[0].footswitches == GP100_PATCH_FOOTSWITCH_EXP);
+
+    assert(gp100_make_development_settings(&settings));
+    assert(gp100_firmware_runtime_init(runtime, 0u, stored, &settings, looper_storage, 128u, 0u, 239u));
+    dispatch(&fixture, GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX | 250u);
+    assert(!runtime->effects.slots[blocks[0].id].enabled && runtime->effects.slots[blocks[2].id].enabled);
+    assert(runtime->effects.slots[blocks[2].id].parameters[0] == 99.0f);
+    assert(runtime->effects.slots[blocks[0].id].parameters[1] == 20.0f && runtime->effects.slots[blocks[0].id].parameters[0] == 30.0f);
+    assert(runtime->effects.slots[blocks[1].id].parameters[0] == blocks[1].parameters[0]);
+    dispatch(&fixture, GP100_EXPRESSION_POSITION_EVENT_PREFIX | 3u);
+    assert(runtime->effects.slots[blocks[2].id].parameters[0] == 0.0f);
+    assert(runtime->effects.slots[blocks[0].id].parameters[1] == 80.0f && runtime->effects.slots[blocks[0].id].parameters[0] == 10.0f);
+    dispatch(&fixture, GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX | 250u);
+    for (size_t i = 0u; i < 3u; ++i) {
+        assert(memcmp(runtime->effects.slots[blocks[i].id].parameters, blocks[i].parameters, sizeof(blocks[i].parameters)) == 0);
+    }
+    blocks[2].footswitches = GP100_PATCH_FOOTSWITCH_EXP;                  /* the effect of the first link: not the last one that is looked at */
+    assert(gp100_patch_update(stored, &blocks[2]));
+    assert(gp100_firmware_runtime_init(runtime, 0u, stored, &settings, looper_storage, 128u, 0u, 239u));
+    dispatch(&fixture, GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX | 250u);
+    assert(!runtime->effects.slots[blocks[2].id].enabled && runtime->effects.slots[blocks[0].id].enabled);
+    dispatch(&fixture, GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX | 250u);
+    assert(runtime->effects.slots[blocks[2].id].enabled && runtime->effects.slots[blocks[0].id].enabled);
+
+    /* A second link onto one knob replaces the first; a longer chain (another form in the memory) keeps all. */
+    gp100_patch_expression_t again = links[0];
+    again.toe = 50.0f;
+    assert(gp100_patch_expression_set_at(stored, 1u, &again));
+    assert(gp100_patch_expression_at(stored, 0u, &got, NULL) && got.block_id == blocks[2].id && got.toe == 50.0f);
+    assert(gp100_patch_expression_at(stored, 1u, &got, NULL) && got.parameter == 0u && got.block_id == blocks[0].id);
+    assert(!gp100_patch_expression_at(stored, 2u, NULL, NULL));
+    *stored = full;
+    for (size_t i = 3u; i < 12u; ++i) {
+        assert(gp100_patch_insert(stored, 0u, GP100_EFFECT_PRE_FX, 0u) == GP100_PATCH_OK);
+    }
+    for (size_t i = 0u; i < 3u; ++i) {
+        assert(gp100_patch_expression_at(stored, i, &got, NULL) && memcmp(&got, &links[i], sizeof(got)) == 0);
+    }
+    /* An effect that goes takes its links along, the others stay; the last one gives the pedal back to the volume. */
+    *stored = full;
+    assert(gp100_patch_expression_set_mode(stored, GP100_EXPRESSION_PEDAL_EFFECT) && gp100_patch_remove(stored, 0u));
+    assert(gp100_patch_expression_at(stored, 0u, &got, NULL) && got.block_id == blocks[2].id);
+    assert(!gp100_patch_expression_at(stored, 1u, NULL, NULL));
+    gp100_expression_pedal_target_t target;
+    assert(gp100_preset_expression_pedal_target(stored, &target) && target == GP100_EXPRESSION_PEDAL_EFFECT);
+    assert(gp100_patch_expression_set_at(stored, 0u, NULL) && !gp100_patch_expression_get(stored, NULL, NULL));
+    assert(gp100_preset_expression_pedal_target(stored, &target) && target == GP100_EXPRESSION_PEDAL_VOLUME);
+    *stored = full;
+    assert(gp100_patch_expression_set_at(stored, 0u, NULL) && gp100_patch_expression_at(stored, 1u, &got, NULL));
+    assert(memcmp(&got, &links[2], sizeof(got)) == 0 && !gp100_patch_expression_at(stored, 2u, NULL, NULL));
+    *stored = full;
+    assert(gp100_patch_expression_set(stored, NULL) && memcmp(stored, &empty, sizeof(empty)) == 0);
+}
+
 static void test_expression_assignment(void)
 {
     static int32_t looper_storage[128];
@@ -2394,6 +2493,7 @@ int main(void)
     test_shed_keeps_the_pedal_alive();
     test_independent_processors();
     test_limitter_chain();
+    test_three_expression_links();
     test_expression_assignment();
     return 0;
 }

@@ -19,13 +19,14 @@
 extern "C" {
 #endif
 
+/* 19: SET_EXPRESSION for three links, CABINET_DELETE, HELLO ends with the firmware's version, tuner: capo, view and own tunings */
 /* 18: cabinets have more knobs than VOL (cab/cabinet_shape.h) */
 /* 17: READ_EFFECTS */
 /* 16: SET_PEDAL_VOLUME */
 /* 15: SET_INPUT */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 18u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 19u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -48,7 +49,8 @@ extern "C" {
 #define GP100_OG_EDIT_REMOVE_BLOCK UINT32_C(0x4f470032) /* write, raw [position] */
 #define GP100_OG_EDIT_MOVE_BLOCK UINT32_C(0x4f470033)   /* write, raw [from, to] */
 #define GP100_OG_EDIT_NEW_PATCH UINT32_C(0x4f470034)    /* write, no payload: empty native chain (name/levels kept) */
-#define GP100_OG_EDIT_SET_EXPRESSION UINT32_C(0x4f470040) /* write, raw [block id, parameter, heel f32, toe f32] or [0xff] = clear */
+#define GP100_OG_EDIT_SET_EXPRESSION UINT32_C(0x4f470040) /* write, raw [block id, parameter, heel f32, toe f32] or [0xff] = clear.
+ * One more byte = which of the GP100_PATCH_EXPRESSION_LINKS links (from protocol 19); without it the first one, and [0xff] clears all */
 #define GP100_OG_EDIT_SET_FIELDS UINT32_C(0x4f470041)   /* write, raw [name 12 bytes NUL padded, level u16 le, tempo u16 le] */
 /* write, raw [heel f32 le, toe f32 le], 0 to 99 (protocol 16): the volume of this preset at both ends of the expression pedal, as in
  * Global > EXP Setting > VOL Range. Twice 99 = the pedal leaves the volume alone. Heard at once, wherever the pedal stands. */
@@ -97,6 +99,9 @@ extern "C" {
 /* write, raw [slot]: erase the slot */
 #define GP100_OG_EDIT_CAPTURE_DELETE UINT32_C(0x4f470074)
 #define GP100_OG_EDIT_CAPTURE_PIECE 64u
+/* write, raw [slot]: empty this user cabinet slot, as before the first upload (protocol 19). Done by the main loop too; Valeton's own
+ * read command for user cabinets shows the result (metadata all 0xff). Uploads are Valeton's commands: vendor_sysex_cabinet.c */
+#define GP100_OG_EDIT_CABINET_DELETE UINT32_C(0x4f470075)
 
 /* User effect slots (protocol 10): effect-builder recipes (audio/effects/builder/fx_builder.h, blob "Format v1") in
  * GP100_FX_SLOT_COUNT flash slots (storage/fx_slot_store.h); slot numbers are 0-based, the effect shows as modulation
@@ -124,12 +129,14 @@ extern "C" {
 /* The tuner (protocol 12): the computer opens the pedal's own tuner and shows what it hears. */
 /* read, no payload: [OK, open, a note sounds, note, target note, target string, chosen string or 0xff = the nearest, tuning,
  * output mode, tuned strings (bits), reference Hz u16 le, cents from the note f32 le, cents from the target f32 le].
+ * With the payload [1] (protocol 19) two more: capo, view.
  * Notes: 0 = E0, 53 = A4. The rest is only meaningful while the tuner is open. */
 #define GP100_OG_EDIT_READ_TUNER UINT32_C(0x4f470055)
 /* write, raw [what (gp100_og_edit_tuner_value_t), value u16 le]. All but OPEN are REJECTED while the tuner is closed.
  * Tuning, output mode and reference are settings and saved, as on the pedal. */
 #define GP100_OG_EDIT_SET_TUNER UINT32_C(0x4f470056)
-/* read, raw [tuning]: [OK, tuning, number of tunings, strings (0 = chromatic), their notes 7 bytes, name 12 bytes NUL padded] */
+/* read, raw [tuning]: [OK, tuning, number of tunings, strings (0 = chromatic), their notes 7 bytes, name 12 bytes NUL padded].
+ * From protocol 19 the last two are the player's own */
 #define GP100_OG_EDIT_READ_TUNING UINT32_C(0x4f470057)
 #define GP100_OG_EDIT_TUNER_NEAREST 0xffu
 
@@ -138,7 +145,12 @@ typedef enum gp100_og_edit_tuner_value {
     GP100_OG_EDIT_TUNER_TUNING = 1,
     GP100_OG_EDIT_TUNER_OUTPUT = 2,  /* gp100_tuner_output_mode_t */
     GP100_OG_EDIT_TUNER_REFERENCE = 3,
-    GP100_OG_EDIT_TUNER_STRING = 4   /* 0 = the lowest, GP100_OG_EDIT_TUNER_NEAREST = follow the played string */
+    GP100_OG_EDIT_TUNER_STRING = 4,  /* 0 = the lowest, GP100_OG_EDIT_TUNER_NEAREST = follow the played string */
+    /* From protocol 19: */
+    GP100_OG_EDIT_TUNER_CAPO = 5,    /* frets, 0 to 12 */
+    GP100_OG_EDIT_TUNER_VIEW = 6,    /* gp100_tuner_view_t: what the pedal's screen shows */
+    GP100_OG_EDIT_TUNER_OWN_NOTE = 7,    /* string << 8 | note, of the chosen tuning, which must be one of the player's own */
+    GP100_OG_EDIT_TUNER_OWN_STRINGS = 8  /* its number of strings, 4 to 7 */
 } gp100_og_edit_tuner_value_t;
 
 typedef enum gp100_og_edit_setting {
@@ -222,6 +234,8 @@ typedef struct gp100_og_edit_capture_job {
     size_t size;
 } gp100_og_edit_capture_job_t;
 bool gp100_og_edit_take_capture_job(gp100_og_edit_capture_job_t *job);
+/* The same for CABINET_DELETE: true once per request, with the user slot. */
+bool gp100_og_edit_take_cabinet_delete(uint8_t *slot);
 
 /* Which stored presets use user effect slot `slot`: fills positions (at most capacity), returns the count; set by the application. */
 typedef size_t (*gp100_og_edit_fx_usage_reader_t)(uint8_t slot, uint16_t *positions, size_t capacity);
