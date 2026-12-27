@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QRadioButton, QVBoxLayout, QWidget
 
-from gp100mods.editor.protocol import DRUMS_PROTOCOL, DRY, EFFECT, SETTINGS, SETTINGS_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import DRY, EFFECT, SETTINGS, SETTINGS_PROTOCOL, USB_AUDIO_PROTOCOL, V15_PROTOCOL
 from gp100mods.i18n import tr
 
 from .editor_page import PEDAL_SETTINGS
@@ -249,7 +249,7 @@ class PedalPage(QWidget):
         self.state.setText(tr("Connected") if connected else why or tr("Looking for the pedal…"))
         self.old.setVisible(connected and self.editor.protocol < SETTINGS_PROTOCOL)
         self.usb_old.setVisible(connected and self.editor.protocol < USB_AUDIO_PROTOCOL)
-        self.drums_old.setVisible(connected and self.editor.protocol < DRUMS_PROTOCOL)
+        self.drums_old.setVisible(connected and self.editor.protocol < V15_PROTOCOL)
         if connected and self.isVisible():
             self.usb.show_values(self.editor.usb_mode(), self.editor.saved_limits())
             self.asked = True
@@ -261,7 +261,7 @@ class PedalPage(QWidget):
         free = self.connected and not self.editor.dumping
         for card in self.menu:
             card.setEnabled(free and bool(self.values) and self.editor.protocol >= SETTINGS_PROTOCOL)
-        self.drums.setEnabled(free and bool(self.values) and self.editor.protocol >= DRUMS_PROTOCOL)
+        self.drums.setEnabled(free and bool(self.values) and self.editor.protocol >= V15_PROTOCOL)
         for w in (self.usb.picker, self.usb.advanced):
             w.setEnabled(free and self.editor.protocol >= USB_AUDIO_PROTOCOL)
 

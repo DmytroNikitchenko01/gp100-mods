@@ -272,7 +272,7 @@ def test_older_firmware_is_shown_but_not_changed(pedal_page):
 
 
 def test_the_drums_and_looper_are_set_from_the_app(pedal_page):
-    page, fake = pedal_page(17)
+    page, fake = pedal_page(15)
     assert page.drums.isEnabled() and page.drums_old.isHidden()
     box = page.rows["click_other"].choice
     assert page.rows["click_first"].choice.currentText() == "12  ·  Ride bell" and box.currentText() == "7  ·  Closed hi-hat"
@@ -283,7 +283,7 @@ def test_the_drums_and_looper_are_set_from_the_app(pedal_page):
 
 
 def test_firmware_without_the_drum_settings_says_so(pedal_page):
-    page, fake = pedal_page(16)
+    page, fake = pedal_page(14)
     assert not page.drums.isEnabled() and not page.drums_old.isHidden() and not page.rows["click_first"].isHidden()
     assert all(card.isEnabled() for card in page.menu) and "count_in" not in page.values
 

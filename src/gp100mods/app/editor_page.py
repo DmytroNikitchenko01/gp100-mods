@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication,
 
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, key
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, FX_SLOT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL, V15_PROTOCOL
 from gp100mods.i18n import tr, trn
 
 from . import effect_icons
@@ -832,8 +832,8 @@ class EditorPage(QWidget):
         self.output_btn.setToolTip(self.OUTPUT_TIP if self.protocol >= OUTPUTS_PROTOCOL else self.TOO_OLD)
         self.tuner_btn.setEnabled(self.protocol >= TUNER_PROTOCOL)
         self.tuner_btn.setToolTip(self.TUNER_TIP if self.protocol >= TUNER_PROTOCOL else self.TOO_OLD)
-        self.riff_btn.setEnabled(self.protocol >= INPUT_PROTOCOL)
-        self.riff_btn.setToolTip(self.RIFF_TIP if self.protocol >= INPUT_PROTOCOL else self.TOO_OLD)
+        self.riff_btn.setEnabled(self.protocol >= V15_PROTOCOL)
+        self.riff_btn.setToolTip(self.RIFF_TIP if self.protocol >= V15_PROTOCOL else self.TOO_OLD)
         self._pedal_config = hello.get("saved_limits")
         moved = bool(self._pedal_config) and self._pedal_config[1] == USB_LIMIT_BEFORE_0_8
         if moved:
@@ -1917,9 +1917,9 @@ class EditorPage(QWidget):
                            lambda: self._export_presets(chosen)).setEnabled(here)
             level = menu.addAction(trn(len(chosen), "Equal loudness for {n} preset…", "Equal loudness for {n} presets…") if len(chosen) > 1 else
                                    tr("Equal loudness… (choose several with Ctrl or Shift)"), lambda: self._equal_loudness(chosen))
-            level.setEnabled(len(chosen) > 1 and self.connected_ok and self.protocol >= INPUT_PROTOCOL and self.computer.POSSIBLE
+            level.setEnabled(len(chosen) > 1 and self.connected_ok and self.protocol >= V15_PROTOCOL and self.computer.POSSIBLE
                              and self.riff.studio is not None)
-            if self.protocol < INPUT_PROTOCOL:
+            if self.protocol < V15_PROTOCOL:
                 level.setText(tr("Equal loudness… (needs the newest firmware)"))
             menu.addSeparator()
             delete = menu.addAction(trn(n, "Delete {n} preset…", "Delete {n} presets…") if n > 1 else
@@ -2613,7 +2613,7 @@ class EditorPage(QWidget):
         act = menu.addAction(tr("Pedal changes the volume of this preset"))
         act.setCheckable(True)
         act.setChecked(self.patch.pedal_moves_volume)
-        if self.protocol < PEDAL_VOLUME_PROTOCOL:
+        if self.protocol < V15_PROTOCOL:
             act.setEnabled(False)
             menu.addAction(self.TOO_OLD).setEnabled(False)
         act.triggered.connect(self._pedal_volume_toggled)

@@ -302,7 +302,7 @@ class FakeOg:
         """The settings of the Global menu of protocol 13 (vendor_sysex_og_edit.c)."""
         if self.protocol < P.SETTINGS_PROTOCOL:
             return bytes([1])
-        known = len(P.SETTINGS) if self.protocol >= P.DRUMS_PROTOCOL else list(P.SETTINGS).index("count_in")
+        known = len(P.SETTINGS) if self.protocol >= P.V15_PROTOCOL else list(P.SETTINGS).index("count_in")
         if address == P.READ_SETTINGS:
             return bytes([0, known]) + struct.pack(f"<{known}h", *list(self.settings.values())[:known])
         number, value = struct.unpack("<Bh", raw)
@@ -425,7 +425,7 @@ class FakeOg:
             blocks.insert(raw[1], blocks.pop(raw[0]))
             return self._store(blocks)
         if address == P.SET_PEDAL_VOLUME:
-            if self.protocol < P.PEDAL_VOLUME_PROTOCOL or len(raw) != 8:
+            if self.protocol < P.V15_PROTOCOL or len(raw) != 8:
                 return bytes([1])
             if not all(0 <= v <= 99 for v in struct.unpack("<ff", raw)):
                 return bytes([4])
@@ -479,7 +479,7 @@ class FakeOg:
             self.usb_allowed = bool(raw[0])
             return bytes([0])
         if address == P.SET_INPUT:
-            if self.protocol < P.INPUT_PROTOCOL or len(raw) != 1 or raw[0] > 1:
+            if self.protocol < P.V15_PROTOCOL or len(raw) != 1 or raw[0] > 1:
                 return bytes([1])
             self.computer_plays = bool(raw[0])
             return bytes([0])

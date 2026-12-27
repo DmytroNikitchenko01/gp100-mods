@@ -19,12 +19,10 @@
 extern "C" {
 #endif
 
-/* 17: settings for the drums and looper (SET_SETTING) */
-/* 16: SET_PEDAL_VOLUME */
-/* 15: SET_INPUT */
+/* 15: SET_INPUT, SET_PEDAL_VOLUME, settings for the drums and looper (SET_SETTING) */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 17u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 15u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -46,7 +44,7 @@ extern "C" {
 #define GP100_OG_EDIT_NEW_PATCH UINT32_C(0x4f470034)    /* write, no payload: empty native chain (name/levels kept) */
 #define GP100_OG_EDIT_SET_EXPRESSION UINT32_C(0x4f470040) /* write, raw [block id, parameter, heel f32, toe f32] or [0xff] = clear */
 #define GP100_OG_EDIT_SET_FIELDS UINT32_C(0x4f470041)   /* write, raw [name 12 bytes NUL padded, level u16 le, tempo u16 le] */
-/* write, raw [heel f32 le, toe f32 le], 0 to 99 (protocol 16): the volume of this preset at both ends of the expression pedal, as in
+/* write, raw [heel f32 le, toe f32 le], 0 to 99 (protocol 15): the volume of this preset at both ends of the expression pedal, as in
  * Global > EXP Setting > VOL Range. Twice 99 = the pedal leaves the volume alone. Heard at once, wherever the pedal stands. */
 #define GP100_OG_EDIT_SET_PEDAL_VOLUME UINT32_C(0x4f470042)
 /* write, raw [allowed 0/1] (protocol 7): 0 = the pedal refuses to start USB audio streams (sound card off), 1 = allowed
@@ -155,7 +153,7 @@ typedef enum gp100_og_edit_setting {
     GP100_OG_EDIT_SETTING_LIMITER_RELEASE,
     GP100_OG_EDIT_SETTING_QUICK_REMOVE,
     GP100_OG_EDIT_SETTING_NO_UNSAVED_WARNING,
-    GP100_OG_EDIT_SETTING_COUNT_IN,             /* protocol 17 from here: 0 off, 1 one bar */
+    GP100_OG_EDIT_SETTING_COUNT_IN,             /* protocol 15 from here: 0 off, 1 one bar */
     GP100_OG_EDIT_SETTING_AFTER_REC,            /* 0 play, 1 overdub */
     GP100_OG_EDIT_SETTING_LOOP_SYNC,            /* 0 off, 1..3 = 1/4, 1/8, 1/16 */
     GP100_OG_EDIT_SETTING_CLICK_FIRST,          /* count-in sounds, 1..13 */

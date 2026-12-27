@@ -1243,10 +1243,10 @@ def test_the_expression_pedal_can_leave_the_volume_alone(page, qapp):
         page._pedal_volume_action(menu)
         return menu, menu.actions()[0]
     assert not action()[1].isEnabled()                                      # firmware 0.18 cannot
-    page.fake.protocol = 16
+    page.fake.protocol = 15
     page.hide()
     page.show()
-    assert wait_for(lambda: page.protocol == 16 and page.patch is not None, qapp)
+    assert wait_for(lambda: page.protocol == 15 and page.patch is not None, qapp)
     menu, act = action()
     assert act.isChecked() and page.patch.pedal_volume == (0, 99)
     act.trigger()
