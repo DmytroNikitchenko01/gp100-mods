@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
 from gp100mods.editor import model, preset_file
-from gp100mods.editor.history import History, key
+from gp100mods.editor.history import History, copy, key
 from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, REMOTE_PROTOCOL, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
@@ -79,7 +79,7 @@ class EditorPage(QWidget):
     _remove = Signal(int, object)
     _addBlocks = Signal(int, object)
     _loadPatch = Signal(int, object)
-    _applyPatch = Signal(int, object)
+    _applyPatch = Signal(int, object, bool)
     _setPedalVolume = Signal(int, object)
     _setVolumeBefore = Signal(int, bool)
     _expression = Signal(int, object)
@@ -167,6 +167,7 @@ class EditorPage(QWidget):
         self.comparing = False              # the saved version plays (A); history.now is the edited one (B)
         self.last_knob = None               # (block id, parameter index) of the last movement
         self.saved_key = None               # what that saved version is like
+        self.saved = None                   # the preset as it is stored, once the page has seen it without changes; None = not known
         self.reconnected = False            # the next patch is the first one of this connection
         self.nameless = Nameless()
         self.labels = PresetMarks()         # favorites and tags
@@ -609,11 +610,12 @@ class EditorPage(QWidget):
         self.output_btn = QPushButton(tr("Output…"))
         self.output_btn.clicked.connect(self._open_output)
         foot.addWidget(self.output_btn)
+        foot.addSpacing(6)
+        for b in (self.undo_btn, self.redo_btn, self.compare_btn):      # left of everything that changes its words: A/B is pressed again and
+            foot.addWidget(b)                                           # again and must stay under the mouse
         foot.addStretch(1)
         foot.addWidget(self.state_label)
         foot.addSpacing(6)
-        for b in (self.undo_btn, self.redo_btn, self.compare_btn):
-            foot.addWidget(b)
         self.save_as_btn = QPushButton(tr("Save as…"))
         self.save_as_btn.setToolTip(tr("Store a copy under another name in another slot. This preset stays as it is, with its unsaved changes"))
         self.save_as_btn.clicked.connect(self._save_as)
@@ -1174,6 +1176,8 @@ class EditorPage(QWidget):
         else:
             self.history.absorb(self.patch)                  # a footswitch: no step, and Undo leaves it as it is
         if status["modified"] != self.modified:
+            if self.modified:                                # stored on the pedal itself
+                self.saved = None
             self.modified = status["modified"]
             self._update_state()
         if renamed and self.names:
@@ -1332,6 +1336,8 @@ class EditorPage(QWidget):
     def _on_saved(self):
         if self.patch:
             self.labels.renamed(self.position, self.patch.name)
+        self.saved = None                                    # another one now; known again as soon as the page shows it without changes
+        self._update_state()
         self._say(tr("Saved to the pedal."))
         then, self.after_save = self.after_save, None
         if then:
@@ -1495,7 +1501,7 @@ class EditorPage(QWidget):
             self._forget_edits()                             # they were meant for the preset before
             self.marks.clear()
             self.steps.clear()
-            self.comparing = False
+            self.comparing, self.saved = False, None
             self.history.start(None)
         elif self.patch and self.patch.blocks:
             selected_id = self.patch.blocks[self.selected].id
@@ -1563,6 +1569,8 @@ class EditorPage(QWidget):
 
     def _update_state(self):
         dirty = self._has_changes()
+        if not dirty:
+            self.saved = copy(self.patch) if self.patch else None
         self._show_history()
         self.state_label.setText(f'<span style="color:{C["accent"]}">{tr("A: saved version")}</span>' if self.comparing else
                                  f'<span style="color:{C["warn"]}">● {tr("Unsaved")}</span>' if dirty
@@ -2461,7 +2469,7 @@ class EditorPage(QWidget):
             self._next_step()
             return
         if what == "compare":
-            target = self.history.now if self.comparing else None
+            target = self.history.now if self.comparing else self.saved     # None: the pedal loads it, which stops the sound for a moment
             possible = self.comparing or self._has_changes()
         else:
             states = self.history.undo if what == "undo" else self.history.redo
@@ -2473,7 +2481,7 @@ class EditorPage(QWidget):
             return
         self.stepping, self.step = True, what
         self.redraw = True                                   # also the knob that was moved a moment ago
-        self._applyPatch.emit(self.position, target)
+        self._applyPatch.emit(self.position, target, what == "compare" and not self.comparing)
 
     def _applied_patch(self, worked):
         what, self.step = self.step, None
@@ -2483,8 +2491,7 @@ class EditorPage(QWidget):
             self.after_save = None
             self._note()
         elif what == "compare" and not self.comparing:
-            self.comparing, self.saved_key = True, key(self.patch) if self.patch else None
-            self._say(tr("The saved version plays (A). Your changes are kept: press A/B again to go back to them."))
+            self.comparing, self.saved_key = True, key(self.patch) if self.patch else None      # no message: its line would move the page
         elif self.patch and self.history.now is not None:
             if what in ("undo", "redo"):
                 self.history.went(what == "undo", self.patch)
@@ -2499,7 +2506,7 @@ class EditorPage(QWidget):
         self.steps.clear()
         if self.comparing and self.connected_ok:
             self.step = None
-            self._applyPatch.emit(self.position, self.history.now)
+            self._applyPatch.emit(self.position, self.history.now, False)
 
     # ---- favorites and tags
     def _filter_menu(self):

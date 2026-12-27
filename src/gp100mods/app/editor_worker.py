@@ -10,6 +10,7 @@ import time
 from PySide6.QtCore import QObject, Signal, Slot
 
 from gp100mods.editor import loudness, model, protocol
+from gp100mods.editor.history import key
 from gp100mods.i18n import tr
 from gp100mods.music import riff
 
@@ -954,9 +955,11 @@ class EditorWorker(QObject):
     def sync(self):
         self.synced.emit()
 
-    @Slot(int, object)
-    def apply_patch(self, preset, patch):
-        """Make the preset that plays like `patch`, sending only what differs: the rest goes on sounding. None = as it is stored."""
+    @Slot(int, object, bool)
+    def apply_patch(self, preset, patch, stored=False):
+        """Make the preset that plays like `patch`, sending only what differs: the rest goes on sounding. None = as it is stored.
+        `stored`: `patch` is what the slot holds. Loading it would silence the pedal and start every effect anew, which is heard as a
+        click; it is only done when the changes alone do not lead there."""
         done = False
 
         def go():
@@ -971,13 +974,26 @@ class EditorWorker(QObject):
                     before = None
                 try:
                     self._become(patch)
+                    if stored and not self._plays(patch):
+                        self.client.recall(preset)
                 except protocol.PedalError:
-                    if before:
-                        self._become(before)
-                    raise
+                    if stored:
+                        self.client.recall(preset)
+                    else:
+                        if before:
+                            self._become(before)
+                        raise
             done = True
         self._edit(go, preset)
         self.patchApplied.emit(done)
+
+    def _plays(self, patch) -> bool:
+        """The pedal's working copy is like `patch`."""
+        now = model.parse_record(self.client.read_patch())
+        for block, want in zip(now.blocks, patch.blocks):    # the page may know effects that this thread does not
+            if block.algorithm_id == want.algorithm_id:
+                block.effect = want.effect
+        return key(now) == key(patch)
 
     def _become(self, patch):
         now = model.parse_record(self.client.read_patch())

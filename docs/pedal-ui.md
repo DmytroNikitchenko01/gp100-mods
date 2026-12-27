@@ -57,8 +57,6 @@ The tuner shows the note, the direction to turn and a needle. Choose from 12 tun
 Press **EDIT** for the menu. What you set there is remembered:
 
 * **Capo:** the fret it is on. Every string is then tuned that much higher.
-* **View:** the needle, or a **strobe**: two rows of bars that run to the right when the string is too high, to the left when it is too low, and stand still
-  when it is in tune. The lower row is four times as sensitive.
 * **Own 1** and **Own 2** at the end of the tunings are yours: choose a string and turn **Q2** for its note. 4, 5 or 7 strings: in the app's tuner window.
 * String, output and reference pitch.
 

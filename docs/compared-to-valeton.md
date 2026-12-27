@@ -36,7 +36,7 @@ blocks. So:
 | Cabinets | one, with a volume knob | two at once, in phase, with cuts, microphone, distance, stereo width and a room: [cabinets](cabinets.md) |
 | Choice of effects | fixed | untick what you do not need, the memory it frees is shown at once |
 | Output settings | one set | two: jacks and headphones, with left/right balance |
-| Tuner | chromatic | needle or strobe, capo, 12 tunings and two of your own; on the computer too |
+| Tuner | chromatic | capo, 12 tunings and two of your own; on the computer too |
 | Looper and drums | separate | start, stop and keep time together |
 | Load of the pedal | hidden | shown for every effect, and live |
 | USB audio | the pedal resamples to the computer's clock | the pedal is the clock, nothing is resampled |
@@ -145,7 +145,7 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | Effect list | | plays the effect while you scroll; Remove has an undo | 0.3 |
 | Help | | on the pedal: hold GLOBAL | 0.3 |
 | Tuner | chromatic, 435 to 445 Hz | also 12 tunings; the note shows 33 to 56 ms after the pick (89 ms for a low B) and is exact to 0.25 cents | 0.5.2, 0.8.0 |
-| Strobe, capo, own tunings | | bars that stand still when the string is in tune, a capo up to fret 12, two tunings of your own with 4 to 7 strings. Tested with computed tones, not yet with a guitar | 0.20.0 |
+| Capo, own tunings | | a capo up to fret 12, two tunings of your own with 4 to 7 strings. Tested with computed tones, not yet with a guitar | 0.20.0 |
 | Expression pedal | three knobs | three knobs too, one until 0.19.0. On the pedal: three level knobs moved alone −4.3, −3.0 and −1.9 dB, together −9.3 | 0.20.0 |
 | Looper with drums | separate | count-in, loop starts the drums, stays in time with them | 0.5.2, 0.5.3 |
 | Drum sounds | Valeton's | a sampled acoustic kit, or Valeton's: [drums](drums.md) | 0.3 |
@@ -190,7 +190,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Presets as files | save one to keep or share; open one, also Valeton's .prst, and it plays at once without being stored | 0.15.0 |
 | Undo and redo | every change of a preset, up to 200 steps: Ctrl+Z, Ctrl+Shift+Z; only what differs is sent, so the rest goes on sounding; Discard can be undone too | 0.15.0 |
 | What is new | a list by version, for the app and the pedal; opens once after an update | 0.15.0 |
-| Compare (A/B) | one button plays the preset as it is saved, then your changes again; nothing is lost. While the saved one plays, two buttons say what happens: keep the saved one, or back to your changes | 0.15.0, the buttons 0.17.0 |
+| Compare (A/B) | one button plays the preset as it is saved, then your changes again; nothing is lost. While the saved one plays, two buttons say what happens: keep the saved one, or back to your changes. The button stays under the mouse, and only the differences are sent, so the effects do not start anew | 0.15.0, the buttons 0.17.0, without a restart 0.20.0 |
 | Metronome and drums on every page | one line in the bar below the page: Space or Ctrl+M plays; clicks with accents, or the pedal's 90 rhythms; the preset's tempo or your own, tap; goes on through other presets and A/B; heard where the guitar is heard, on the computer too | 0.17.0, on every page 0.19.0 |
 | Sound controls below every page | metronome, tuner, the last minutes, all volumes and the sound on the computer in one bar; it gets shorter in a narrow window and hides nothing | 0.19.0 |
 | Home page | what the app can do, the last preset, exercise and effect of your own, and the pedal's state; a pedal without OpenGP100 gets the button that installs it | 0.19.0 |
@@ -228,6 +228,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Presets into another order | drag them, or Alt with the arrow keys; stars, tags and the preset that plays go along, and nothing is written but the order | 0.20.0 |
 | Factory reset, volume before the effects, drums at the preset's tempo | also on the computer; the reset offers a backup first | 0.20.0 |
 | The guitar's level below its volume | a bar with a lamp for cut-off tops, on every page. Korn with the pedal down, 5.4 s of a riff: the lamp in 86 of 105 parts, with the pedal at a third in none | 0.20.0 |
+| Headphones that got stuck (Windows) | after a busy moment the fast output could go on slowly for good, a loud crackle until it was switched off and on; it is opened anew now, and takes the usual way if that does not help | 0.20.0 |
 | Bends and vibrato | the pitch of the string as a line, how many cents a bend is off, how fast, wide and even a vibrato is. On made-up strings: bends within 0.3 cents, the width of a vibrato within 2 % in half of the cases, 19 % at worst. Not yet tried by a player | 0.17.0 |
 | Exercises | computed for your tuning, with metronome, marks and a record of your progress | 0.13.0 |
 | Six color themes, English and Russian | changed in the running app; the language with the next start | 0.13.0 |

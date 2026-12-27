@@ -141,7 +141,7 @@ there.
   main loop and call the switch that holding EXIT calls; an off switch in Global > I/O.
 
 ### T20 Tuner: all strings at once ❓ L
-* **Why:** one strum shows which string is off. The strobe, the capo and two tunings of your own are there since 0.20.0.
+* **Why:** one strum shows which string is off. The capo and two tunings of your own are there since 0.20.0.
 * **How:** `sources/tuner/tuner_pitch.c` follows one string. Several at once need another detector: first try one on the computer with recordings of
   strums, among them octaves (E2 and E4 share most of their partials). Only then the pedal.
 * **Proof:** recorded strums with one string detuned by 5, 10 and 20 cents: the right string is named, none of the others.
@@ -154,7 +154,7 @@ there.
 ### T42 The pedal's screen at 15 MHz: look at it 🎧 S
 * **Why:** since 0.20.0 the panel bus runs at 15 MHz instead of 10; a whole picture needs 22 ms instead of 33 (computed). The panel cannot be read back, so only
   eyes can tell whether every pixel arrives.
-* **How:** change presets, open the effect list, let the strobe tuner run: no wrong dots, no shifted lines, also after half an hour. If there are any:
+* **How:** change presets, open the effect list, let the tuner run: no wrong dots, no shifted lines, also after half an hour. If there are any:
   `GP100_PANEL_SPI_BAUD_HZ` in `sources/board/peripherals.h` back to 10000000.
 
 ### T22 Build without drum machine or looper S

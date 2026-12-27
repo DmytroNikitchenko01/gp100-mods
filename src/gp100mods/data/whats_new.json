@@ -24,8 +24,8 @@
     "ru": "Педаль экспрессии может двигать до трёх ручек пресета, в том числе у разных эффектов, у каждой свои значения пятки и носка. Диапазон ручки открывается щелчком по её названию в блоке рядом с ручками"
    },
    {
-    "en": "Tuner window: a strobe, a capo and two tunings of your own, with 4 to 7 strings",
-    "ru": "Окно тюнера: стробоскоп, каподастр и два собственных строя, от 4 до 7 струн"
+    "en": "Tuner window: a capo and two tunings of your own, with 4 to 7 strings",
+    "ru": "Окно тюнера: каподастр и два собственных строя, от 4 до 7 струн"
    },
    {
     "en": "The expression pedal is calibrated on the computer, in three steps: heel, toe, a press on the switch (Pedal settings, needs firmware 0.20.0)",
@@ -58,6 +58,14 @@
    {
     "en": "When a .nam file does not work, the app says why in plain words and what to look for instead",
     "ru": "Если файл .nam не подходит, приложение простыми словами объясняет почему и что искать вместо него"
+   },
+   {
+    "en": "A/B stays where it is when you press it, and changes the sound without a click when only knobs differ",
+    "ru": "Кнопка A/B не ездит при нажатии, и звук меняется без щелчка, если отличаются только ручки"
+   },
+   {
+    "en": "Windows: headphones that got stuck after a busy moment and crackled from then on are opened anew by themselves",
+    "ru": "Windows: если наушники «залипли» после сильной загрузки компьютера и трещат, приложение само открывает их заново"
    },
    {
     "en": "The level of the guitar below its volume, on every page, as on a sound card: a red lamp and the word CLIP say when the tops of the sound are cut off and it crackles",
@@ -98,8 +106,8 @@
     "ru": "Педаль экспрессии двигает до трёх ручек"
    },
    {
-    "en": "Tuner: a strobe view, a capo and two tunings of your own (EDIT in the tuner; Q2 changes the note of the chosen string)",
-    "ru": "Тюнер: стробоскоп, каподастр и два собственных строя (EDIT в тюнере; Q2 меняет ноту выбранной струны)"
+    "en": "Tuner: a capo and two tunings of your own (EDIT in the tuner; Q2 changes the note of the chosen string)",
+    "ru": "Тюнер: каподастр и два собственных строя (EDIT в тюнере; Q2 меняет ноту выбранной струны)"
    },
    {
     "en": "The computer can calibrate the expression pedal, run the Looper and change the order of the presets (live-edit protocol 20)",
