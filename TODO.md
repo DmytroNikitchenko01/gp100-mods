@@ -73,11 +73,14 @@ there.
 * **Proof:** `delay_ms` with a player running: 19.9 -> 8.6 ms on 2026-12-23, 42 s without a gap.
 
 ### T72 More cabinets, the ones each genre asks for most ❓ 🎧 M
-* **Why:** (the owner, 2026-12-28) there are 40, and nobody has looked at which popular ones are missing for metal, rock, blues, clean sounds and bass. At first sight: no 2x12 of a Vox AC30, no Deluxe Reverb.
-* **First find out:** which are missing, and which recordings may be passed on (a free download is not a licence). The owner sees the list before anything is added.
-* **How:** either files that come with the app and go into the 20 places for your own cabinets (`app/slot_dialog.py`, `cab/convert.py`; no change to the firmware), or new built-in ones after the 40, about 4 KB
-  each (`sources/audio/effects/cab/`, `storage/flash_layout.h`: ❓ changes the flash layout).
-* **Proof:** how far each new one is from the nearest of the 40 (thirds from 80 Hz to 8 kHz), as loud as they are, and the owner likes it.
+* **Why:** (the owner, 2026-12-28) there are 40. Missing against the lists of Helix, Quad Cortex and HeadRush: Vox AC30 2x12, Fender Deluxe Reverb 1x12, Mesa Oversized 4x12 V30, a Zilla 2x12, for bass 1x15, 2x15 and 6x10.
+* **What may be passed on** (licences read on the pages, nothing downloaded): none of those by name was found with a free licence. Real recordings: Orange PPC212V by Darwin's Cat (CC BY 4.0,
+  `darwinscat.com/felitronics/ir/orange-ppc212v`), a Behringer BG412S with V30 by jesterdyne (CC0, `freesound.org/people/jesterdyne/sounds/618897`), "Bristol" by mansardian (CC BY 4.0, `freesound.org/people/mansardian/sounds/648392`);
+  Freesound needs a login. Computed ones, not recorded: 69 guitar and 70 bass cabinets by Darwin's Cat (CC BY 4.0), to be named by their size ("Bass 1x15"), not by a brand. Not allowed: TONE3000, OwnHammer.
+* **❓ The owner decides:** computed ones too, or recordings only? May the files be downloaded, to measure and to hear them? Ask an author for an AC30 or a Deluxe Reverb?
+* **How:** files that come with the app and go into the 20 places for your own cabinets: a button in `app/cabs_dialog.py`, `editor_worker.add_cab()` does the rest; the credit into `docs/legal.md`, beside the files and into the app.
+  They use up the player's places. Built in is harder: only the numbers 60 to 63 are free (`gp100_effect_installed` has 64 bits for a family), and much code takes 40 and above for the player's own.
+* **Proof:** more than about 2 dB from the nearest of the 40 (rms over thirds from 80 Hz to 8 kHz without the level: what-works §1.22; half of ours are nearer than 2.1 dB to another), as loud as they are, and the owner likes it.
 
 ## The pedal
 
