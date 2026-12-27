@@ -89,6 +89,8 @@ class Cards:
 
     def run(self, monkeypatch, volume=1.0):
         monkeypatch.setattr(L, "Pcm", self)
+        # its reports come by the clock: the cards' own one, or a fast computer is done before the first of them
+        monkeypatch.setattr(L, "time", SimpleNamespace(**{**vars(time), "perf_counter": lambda: self.now / L.RATE}))
         L.listen("pedal", "output", [volume], lambda **line: self.lines.append(line), self.stop)
         return np.concatenate(self.out)[:, 0]
 
