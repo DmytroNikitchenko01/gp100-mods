@@ -22,7 +22,8 @@
  "curves": {
   "linear": 0,
   "exp": 1,
-  "direct": 2
+  "direct": 2,
+  "steps": 3
  },
  "limits": {
   "MAX_BLOB": 4096,

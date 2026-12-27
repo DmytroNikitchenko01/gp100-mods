@@ -428,7 +428,6 @@
 "{one} or {other}": "{one} или {other}",
 "block {i} (\"{type}\") reads buffer {buffer} on input {n}, which nothing writes before it. A block can only read buffer 0 (the guitar) or a buffer written by an earlier block in the list. Write buffer {buffer} in an earlier block's \"out\", or move the blocks.": "Блок {i} (\"{type}\") читает на входе {n} буфер {buffer}, в который до него никто не пишет. Блок может читать только буфер 0 (гитара) или буфер, записанный блоком выше по списку. Запишите буфер {buffer} в \"out\" одного из предыдущих блоков или переставьте блоки.",
 "Did you mean {names}?": "Может быть, {names}?",
-"\"format\" must be 1 (it is {value}).": "\"format\" должен быть 1 (сейчас {value}).",
 "The recipe has no \"blocks\" list (or it is empty). It needs at least one block.": "В рецепте нет списка \"blocks\", или он пуст. Нужен хотя бы один блок.",
 "The name \"{name}\" was shortened to {n} characters.": "Имя «{name}» сокращено, помещается символов: {n}.",
 "No text was given.": "Текста нет.",

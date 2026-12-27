@@ -64,6 +64,8 @@ def test_a_switch_goes_to_the_blob_and_back():
 
 def test_without_a_switch_nothing_is_new():
     for path in sorted(fx.recipes_dir().glob("*.ogfx")):
+        if any("options" in c for c in fx.load_ogfx(path)["controls"]):
+            continue
         blob = fx.compile_recipe(fx.load_ogfx(path))
         back = fx.blob_to_recipe(blob)
         assert back["format"] == 1 and struct.unpack_from("<H", blob, 6)[0] == 1 and 6 not in sections(blob)[1], path.stem

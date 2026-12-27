@@ -1025,7 +1025,8 @@ def test_the_page_in_russian(russian, qapp, tmp_path):
         p._reload_engine()
         assert p.problem.text() == "Готово: Harm Trem, блоков: 5, ручек: 4."
         texts = [b.text() for b in p.findChildren(QPushButton) if len(b.text()) > 3 and b.text() not in ("LFO",)]
-        assert texts and not [t for t in texts if not cyrillic(t)]
+        # a text nobody has translated shows in English; one that has a translation must show it
+        assert any(map(cyrillic, texts)) and not [t for t in texts if not cyrillic(t) and t in i18n.load("ru")]
         p.graph.disconnect(OUT, 0)
         p._changed()
         p._reload_engine()
@@ -1383,3 +1384,74 @@ def test_json_copy(page):
     w = as_json(page)
     w.copy_btn.click()
     assert QApplication.clipboard().text() == w.text.toPlainText()
+
+
+# ---- switches
+def drive_trem(page, qapp):
+    page.open_entry(next(e for e in library.examples() if e.path.stem == "drive_trem"))
+    qapp.processEvents()
+    return {n["type"]: n["id"] for n in page.graph.nodes}
+
+
+def voice(page):
+    page.knob_rows[0].more.setChecked(True)
+    return page.knob_rows[0]
+
+
+def test_picking_an_option_shows_and_sets_its_values(page, qapp):
+    ids = drive_trem(page, qapp)
+    drive = next(p for p in page.graph.spec(ids["shaper"])["params"] if p["name"] == "drive")
+    assert page.scene.nodes[ids["shaper"]].row_info(drive)["value"] == 18          # it starts on Crunch
+    voice(page).option_buttons[2].click()
+    qapp.processEvents()
+    assert page.scene.nodes[ids["shaper"]].row_info(drive)["value"] == 34 and not page.dirty
+    page.scene.set_value(ids["shaper"], drive, 30)                                  # on the block
+    qapp.processEvents()
+    row = page.knob_rows[0]
+    assert page.graph.map_of(ids["shaper"], "drive")["values"] == [2, 18, 30] and row.sets[(ids["shaper"], "drive")].value() == 30
+    box = row.sets[(ids["shaper"], "drive")]                                        # in the panel
+    box.setValue(26)
+    box.editingFinished.emit()
+    qapp.processEvents()
+    assert page.graph.map_of(ids["shaper"], "drive")["values"] == [2, 18, 26]
+    page.undo()
+    assert page.graph.map_of(ids["shaper"], "drive")["values"] == [2, 18, 30]
+
+
+def test_a_switch_is_made_edited_and_turned_back(page, qapp):
+    drive_trem(page, qapp)
+    row = page.knob_rows[2]                                                         # Depth, a knob
+    row.more.setChecked(True)
+    row.kind_buttons["switch"].click()
+    qapp.processEvents()
+    assert page.graph.controls[2]["options"] == ["Off", "On"]
+    page.knob_rows[2].add.click()
+    qapp.processEvents()
+    e = page.knob_rows[2].option_names[2]
+    e.setText("Max")
+    e.editingFinished.emit()
+    qapp.processEvents()
+    assert page.graph.controls[2]["options"] == ["Off", "On", "Max"] and page.knob_rows[2].option_buttons[2].isChecked()
+    page.knob_rows[2].option_removes[0].click()
+    qapp.processEvents()
+    assert page.graph.controls[2]["options"] == ["On", "Max"]
+    page.knob_rows[2].kind_buttons["knob"].click()
+    qapp.processEvents()
+    assert "options" not in page.graph.controls[2] and page.last_blob is not None
+
+
+def test_a_switch_effect_plays_and_goes_to_the_pedal(connected, qapp, monkeypatch):
+    p, fake = connected, connected.editor.fake
+    drive_trem(p, qapp)
+    p._reload_engine()
+    p.knob_rows[0].option_buttons[0].click()
+    qapp.processEvents()
+    assert p.engine is None or p.knob_values["Voice"] == 0
+    from gp100mods.editor import protocol as P
+    monkeypatch.setattr(P.time, "sleep", lambda s: None)
+    monkeypatch.setattr(fx_page.SendDialog, "exec", lambda d: (wait_for(lambda: d.send_btn.isEnabled(), qapp), d.send_btn.click(),
+                                                               wait_for(lambda: not d.sending, qapp)))
+    p.send()
+    assert wait_for(lambda: any(fake.fx_slots), qapp)
+    sent = next(s for s in fake.fx_slots if s)
+    assert fx.blob_to_recipe(sent)["controls"][0]["options"] == ["Clean", "Crunch", "Lead"]

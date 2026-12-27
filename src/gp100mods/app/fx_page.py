@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QPointF, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QStackedWidget, QVBoxLayout,
                                QWidget, QWidgetAction)
 
@@ -18,13 +18,13 @@ from gp100mods import fxbuilder as fx
 from gp100mods.editor import model as editor_model
 from gp100mods.editor.protocol import FX_SLOT_PROTOCOL as FX_PROTOCOL
 from gp100mods.fxbuilder import ai, audition, library
-from gp100mods.fxbuilder.graph import Graph, GraphError
+from gp100mods.fxbuilder.graph import Graph, GraphError, block_said
 from gp100mods.i18n import tr
 from gp100mods.music import audio
 
 from . import theme
 from .fx_curve import CurveDialog
-from .fx_graph_view import KNOB_COLORS, GraphScene, GraphView
+from .fx_graph_view import KNOB_COLORS, GraphScene, GraphView, choices, is_int
 from .fx_library import AskAiWindow, JsonWindow, LibraryWidget
 from .fx_palette import BlockPalette, QuickAdd, block_names
 from .look import help_button
@@ -214,6 +214,169 @@ def guard_wheel(root):
             w.installEventFilter(_WHEEL_GUARD)
 
 
+def _segment(text, group, on, clicked):
+    """One of the buttons of a row of choices in the knobs panel."""
+    b = QPushButton(text.replace("&", "&&"))
+    b.setCheckable(True)
+    b.setProperty("segment", True)
+    b.setChecked(on)
+    group.addButton(b)
+    b.setStyleSheet("QPushButton { padding: 5px 2px; font-size: 12px; }")
+    b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+    b.clicked.connect(lambda _=False: clicked())
+    return b
+
+
+def _row_frame(frame, index):
+    frame.setObjectName("knobRow")
+    frame.setStyleSheet(f"QFrame#knobRow {{ background: {C['raised']}; border-radius: 8px; "
+                        f"border-left: 3px solid {KNOB_COLORS[index % len(KNOB_COLORS)]}; }}")
+    lay = QVBoxLayout(frame)
+    lay.setContentsMargins(10, 6, 6, 6)
+    return lay
+
+
+def _more_button(tip):
+    b = QPushButton("⋯")
+    b.setCheckable(True)
+    b.setToolTip(tip)
+    b.setStyleSheet(f"QPushButton {{ padding: 0 6px; border: none; background: transparent; }} QPushButton:checked {{ color: {C['accent']}; }}")
+    return b
+
+
+def _kind_toggle(row, switch: bool):
+    """Knob | Switch, at the top of a control's settings."""
+    lay = QHBoxLayout()
+    lay.setSpacing(3)
+    group = QButtonGroup(row)
+    row.kind_buttons = {}
+    for kind, text in (("knob", tr("Knob")), ("switch", tr("Switch"))):
+        b = row.kind_buttons[kind] = _segment(text, group, (kind == "switch") == switch,
+                                              lambda kind=kind: (kind == "switch") != switch and row.edited.emit(row.index, "kind", kind))
+        lay.addWidget(b)
+    return lay
+
+
+def _wide(widget):
+    widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)        # as wide as the panel, never wider (Windows fonts are)
+    return widget
+
+
+class SwitchRow(QFrame):
+    """One switch of the effect: its options as buttons (which one plays with the riff); "..." opens its settings. `links`:
+    [(block id, parameter, what it is called, what the picked option sets)]."""
+    edited = Signal(int, str, object)       # index, what, value
+    moved = Signal(int, float)
+    removed = Signal(int)
+
+    def __init__(self, index, c, picked, links, open_=False):
+        super().__init__()
+        self.index, names = index, c["options"]
+        lay = _row_frame(self, index)
+        lay.setSpacing(4)
+        head = QHBoxLayout()
+        title = label(c["name"], role="strong", wrap=False)
+        title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        head.addWidget(title, 1)
+        self.more = _more_button(tr("Name, options, remove"))
+        head.addWidget(self.more)
+        lay.addLayout(head)
+        grid = QGridLayout()
+        grid.setSpacing(3)
+        across = 2 if len(names) in (2, 4) or max(map(len, names)) > 6 else 3
+        group = QButtonGroup(self)
+        self.option_buttons = []
+        for i, name in enumerate(names):
+            b = _segment(name, group, i == picked, lambda i=i: self.moved.emit(index, float(i)))
+            grid.addWidget(b, i // across, i % across)
+            self.option_buttons.append(b)
+        lay.addLayout(grid)
+
+        self.details = QWidget()
+        d = QVBoxLayout(self.details)
+        d.setContentsMargins(0, 4, 0, 0)
+        d.setSpacing(6)
+        d.addLayout(_kind_toggle(self, True))
+        self.name = _wide(QLineEdit(c["name"]))
+        self.name.setMaxLength(fx.compile.CONTROL_NAME_MAX)
+        self.name.editingFinished.connect(lambda: self.edited.emit(index, "name", self.name.text().strip() or c["name"]))
+        d.addWidget(self.name)
+        d.addWidget(label(tr("OPTIONS"), role="caps", wrap=False))
+        self.option_names, self.option_removes = [], []
+        for i, name in enumerate(names):
+            line = QHBoxLayout()
+            line.setSpacing(3)
+            e = _wide(QLineEdit(name))
+            e.setMaxLength(fx.compile.OPTION_MAX)
+            e.editingFinished.connect(lambda i=i, e=e: self.edited.emit(index, "rename", (i, e.text().strip())))
+            line.addWidget(e, 1)
+            x = QPushButton("✕")
+            x.setFixedWidth(30)
+            x.setStyleSheet("QPushButton { padding: 5px 0; }")
+            x.setToolTip(tr("Remove this option"))
+            x.setEnabled(len(names) > fx.compile.MIN_OPTIONS)
+            x.clicked.connect(lambda _=False, i=i: self.edited.emit(index, "remove", i))
+            line.addWidget(x)
+            d.addLayout(line)
+            self.option_names.append(e)
+            self.option_removes.append(x)
+        self.add = _wide(QPushButton(tr("Add option")))
+        self.add.setEnabled(len(names) < fx.compile.MAX_OPTIONS)
+        self.add.clicked.connect(lambda _=False: self.edited.emit(index, "add", None))
+        d.addWidget(self.add)
+        line = QHBoxLayout()
+        line.addWidget(label(tr("starts on"), role="small", wrap=False))
+        self.start = _wide(QComboBox())
+        self.start.addItems(names)
+        self.start.setCurrentIndex(int(c["default"]))
+        self.start.activated.connect(lambda i: self.edited.emit(index, "default", float(i)))
+        line.addWidget(self.start, 1)
+        d.addLayout(line)
+
+        d.addSpacing(4)
+        self.sets = {}
+        if links:
+            d.addWidget(label(tr("“{option}” SETS", option=names[picked].upper()), role="caps", wrap=False))
+        else:
+            d.addWidget(label(tr("Right-click a value on a block and put it on this switch: each option then has its own."), role="small"))
+        for nid, prm, text, value in links:
+            line = QHBoxLayout()
+            line.setSpacing(6)
+            what = label(text, role="small", wrap=False)
+            what.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            what.setToolTip(text)
+            line.addWidget(what, 1)
+            listed = choices(prm)
+            if listed:
+                w = QComboBox()
+                for v, name in listed:
+                    w.addItem(tr(name), float(v))
+                w.setCurrentIndex(max(0, w.findData(float(round(value)))))
+                w.activated.connect(lambda _, key=(nid, prm["name"]), w=w: self.edited.emit(index, "value", (*key, w.currentData())))
+            else:
+                w = QDoubleSpinBox()
+                w.setRange(prm["min"], prm["max"])
+                w.setDecimals(0 if is_int(prm) else 2)
+                w.setStyleSheet("QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0; }"
+                                "QDoubleSpinBox::up-arrow, QDoubleSpinBox::down-arrow { image: none; width: 0; }")
+                w.setValue(value)
+                shown = w.value()                       # leaving the box must not round what it holds
+                w.editingFinished.connect(lambda key=(nid, prm["name"]), w=w, shown=shown:
+                                          w.value() != shown and self.edited.emit(index, "value", (*key, w.value())))
+            w.setFixedWidth(78)
+            line.addWidget(w)
+            d.addLayout(line)
+            self.sets[(nid, prm["name"])] = w
+        rm = _wide(QPushButton(tr("Remove")))
+        rm.setToolTip(tr("Remove this switch"))
+        rm.clicked.connect(lambda _=False: self.removed.emit(index))
+        d.addWidget(rm)
+        lay.addWidget(self.details)
+        self.more.setChecked(open_)
+        self.details.setVisible(open_)
+        self.more.toggled.connect(self.details.setVisible)
+
+
 class KnobRow(QFrame):
     """One knob of the effect: its name and a slider to try it while the riff plays; name, unit and range open with "..."."""
     edited = Signal(int, str, object)       # index, field, value
@@ -254,6 +417,7 @@ class KnobRow(QFrame):
         d = QVBoxLayout(self.details)
         d.setContentsMargins(0, 4, 0, 0)
         d.setSpacing(6)
+        d.addLayout(_kind_toggle(self, False))
         top = QHBoxLayout()
         top.setSpacing(4)
         self.name = QLineEdit(c["name"])
@@ -1078,9 +1242,16 @@ class FxPage(QWidget):
         self._clear(self.knobs)
         self.knob_rows = []
         for i, c in enumerate(self.graph.controls):
-            row = KnobRow(i, c, open_=i in opened)
             val = self.knob_values.get(c["name"])
-            if val is not None and c["min"] <= val <= c["max"]:
+            if val is not None and not c["min"] <= val <= c["max"]:
+                del self.knob_values[c["name"]]                           # outside the new range: an option that is gone
+                val = None
+            if c.get("options"):
+                picked = int((c["default"] if val is None else val) + 0.5)
+                row = SwitchRow(i, c, picked, self._links(i, picked), open_=i in opened)
+            else:
+                row = KnobRow(i, c, open_=i in opened)
+            if val is not None and not c.get("options"):
                 row.slider.blockSignals(True)
                 row.slider.setValue(row._pos(val))
                 row.slider.blockSignals(False)
@@ -1094,13 +1265,61 @@ class FxPage(QWidget):
             self.knobs.addWidget(label(tr("No knobs yet: the effect has nothing to turn on the pedal."), role="small"))
         guard_wheel(self)
 
+    def _links(self, index, picked) -> list:
+        """What a switch sets: [(block id, parameter, "Shaper drive", the picked option's value)]."""
+        names = [block_said(n["type"]).shown() for n in self.graph.nodes]
+        out = []
+        for m in self.graph.maps:
+            if m["control"] == index and m["curve"] == "steps":
+                at = next(k for k, n in enumerate(self.graph.nodes) if n["id"] == m["node"])
+                name = names[at] if names.count(names[at]) == 1 else f"{names[at]} {names[:at + 1].count(names[at])}"
+                prm = next(p for p in self.graph.spec(m["node"])["params"] if p["name"] == m["param"])
+                out.append((m["node"], prm, f"{name} {tr(m['param'])}", m["values"][picked]))
+        return out
+
+    def _switch_edited(self, index, what, value):
+        """An edit in a switch's row, or a change between knob and switch."""
+        c = self.graph.controls[index]
+        name, picked = c["name"], int(self.knob_values.get(c["name"], c["default"]) + 0.5)
+        try:
+            if what == "kind":
+                (self.graph.make_switch if value == "switch" else self.graph.make_knob)(index)
+                self.knob_values.pop(name, None)
+            elif what == "add":
+                self.graph.add_option(index)
+                self.knob_values[name] = float(len(c["options"]) - 1)          # the new one, ready to be set
+            elif what == "remove":
+                self.graph.remove_option(index, value)
+                self.knob_values.pop(name, None)
+            elif what == "rename":
+                which, typed = value
+                if typed == c["options"][which]:
+                    return
+                self.graph.rename_option(index, which, typed or c["options"][which])
+            else:                                                               # "value": (block, parameter, number)
+                nid, param, number = value
+                if self.graph.map_of(nid, param)["values"][picked] == number:
+                    return
+                self.graph.set_option_value(nid, param, picked, number)
+        except GraphError as e:
+            self._say(fx.shown(e), bad=True)
+            return
+        self._changed(rebuild=False)
+        if what == "rename" and self.graph.controls[index]["options"][value[0]] != value[1] and value[1]:
+            self._say(tr("The pedal shows up to {n} plain letters: {name}", n=fx.compile.OPTION_MAX,
+                         name=self.graph.controls[index]["options"][value[0]]))
+        QTimer.singleShot(0, self._rebuild_knobs)                              # not from inside one of the row's own signals
+
     def _knob_edited(self, index, field, value):
         if index >= len(self.graph.controls):
             return
         c = self.graph.controls[index]
+        if field in ("kind", "add", "remove", "rename", "value"):
+            self._switch_edited(index, field, value)
+            return
         if c.get(field) == value:
             return
-        if field in ("min", "max", "default"):
+        if field in ("min", "max", "default") and not c.get("options"):
             trial = dict(c, **{field: value})
             if not trial["max"] > trial["min"] or not trial["min"] <= trial["default"] <= trial["max"]:
                 self._say(tr("Knob {name}: needs min < max and min <= default <= max", name=c["name"]), bad=True)
@@ -1117,7 +1336,10 @@ class FxPage(QWidget):
         elif field == "name" and old in self.knob_values:
             self.knob_values[c["name"]] = self.knob_values.pop(old)
         if field != "name":
-            self._rebuild_knobs()
+            if c.get("options"):
+                QTimer.singleShot(0, self._rebuild_knobs)
+            else:
+                self._rebuild_knobs()
         self._changed(rebuild=False)
         if field == "name" and c["name"] != value:                          # fitted to what the pedal can show
             self._say(tr("The pedal shows up to {n} plain letters: {name}", n=fx.compile.CONTROL_NAME_MAX, name=c["name"]))
@@ -1128,6 +1350,10 @@ class FxPage(QWidget):
         self.knob_values[c["name"]] = value
         if self.engine is not None:
             self.engine.set_control(index, value)          # live, no restart
+        if c.get("options"):                               # the blocks and the row show what this option sets
+            for it in self.scene.nodes.values():
+                it.update()
+            QTimer.singleShot(0, self._rebuild_knobs)
 
     def _knob_removed(self, index):
         self.graph.remove_control(index)

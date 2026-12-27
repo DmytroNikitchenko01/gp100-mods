@@ -12,9 +12,9 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .compile import (CONTROL_NAME_MAX, MAX_BLOB, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MAX_POINTS, MEMORY_BUDGET, NAME_MAX, SHORT_MAX,
+from .compile import (CONTROL_NAME_MAX, FORMAT_VERSION, MAX_OPTIONS, MIN_OPTIONS, OPTION_MAX, SWITCH_FORMAT, MAX_BLOB, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MAX_POINTS, MEMORY_BUDGET, NAME_MAX, SHORT_MAX,
                       RecipeError, Said, _value, block_by_name, cost_units, normalise, plain_text, table, validate)
-from .graph import Graph, knob_name
+from .graph import Graph, knob_name, option_name
 
 MAX_PASTE = 1_000_000          # characters; a recipe is a few KB
 MAX_DEPTH = 40                 # nesting of the JSON
@@ -77,7 +77,11 @@ RULES
 - An output called 'wet' is only the processed sound: "mix" it with the dry signal, so do not overwrite buffer 0 before that.
 - "controls" are the pedal's knobs, at most {MAX_CONTROLS}: name 1-{CONTROL_NAME_MAX} characters, unit one of {', '.join(repr(u) for u in table()['units'])}.
 - "maps" let a knob drive a parameter: "linear" min..max evenly; "exp" for Hz (min and max above 0); "direct" uses the knob's value as it is (no
-  min and max). One knob can drive several parameters, a parameter has one knob. FIXED parameters cannot have one.
+  min and max). One knob can drive several parameters, a parameter has one knob. FIXED parameters cannot have one (but see switches).
+- A control can be a SWITCH with named options instead of a range: {{"name":"Voice","options":["Clean","Crunch","Lead"],"default":0}} ({MIN_OPTIONS}-{MAX_OPTIONS}
+  names of at most {OPTION_MAX} characters; "default" is the option's number from 0). Each map of a switch is
+  {{"control":"Voice","block":0,"param":"drive","curve":"steps","values":[2,18,34]}}, one value per option. With a switch, "format" is 2. A switch, and only a
+  switch, may also set "sync" (different note values).
 - Note value (every "sync"): 0 off, 1..12 = 1/1, 1/2, 1/2., 1/4, 1/4., 1/4T, 1/8, 1/8., 1/8T, 1/16, 1/16T, 1/32 of the pedal's tempo; the block's rate or
   time is then ignored.
 - Drawn curves: "curve", and "shaper" with curve 3, have "points" beside "params": [[x,y],[x,y,bend],...], left to right, 2..{MAX_POINTS} points, x and y
@@ -226,8 +230,8 @@ def _clean(doc: dict, notes: list[str], errors: list[str], edit: bool = False) -
     doc = json.loads(json.dumps(doc))                                       # a copy, plain data only
     names = [b["name"] for b in table()["blocks"]]
     doc.setdefault("format", 1)
-    if doc["format"] != 1:
-        errors.append(Said('"format" must be 1 (it is {value}).', value=repr(doc["format"])))
+    if doc["format"] not in (FORMAT_VERSION, SWITCH_FORMAT):
+        errors.append(Said('"format" must be 1, or 2 with a switch (it is {value}).', value=repr(doc["format"])))
     if not isinstance(doc.get("blocks"), list) or not doc["blocks"]:
         errors.append(Said('The recipe has no "blocks" list (or it is empty). It needs at least one block.'))
         return doc
@@ -262,6 +266,15 @@ def _clean(doc: dict, notes: list[str], errors: list[str], edit: bool = False) -
             renamed[raw] = cname
         given.add(raw)
         c["name"] = cname
+        if isinstance(c.get("options"), list):
+            fitted = []
+            for o in c["options"]:
+                new = option_name(str(o), fitted)
+                if new != o:
+                    notes.append(Said('Option "{name}" of switch "{knob}" is called "{latin}": the pedal shows up to {n} plain letters.',
+                                      name=str(o), knob=cname, latin=new, n=OPTION_MAX))
+                fitted.append(new)
+            c["options"] = fitted
     for i, b in enumerate(doc["blocks"]):
         if not isinstance(b, dict):
             errors.append(Said('block {i} must be an object with a "type".', i=i))
@@ -417,7 +430,7 @@ def _changes(written: dict, used: dict, notes: list) -> list:
         if k in written:
             changed(k, written[k], used[k])
     for i, (a, b) in enumerate(zip(written.get("controls") or [], used.get("controls") or [])):
-        only(f"controls[{i}].", a, "name", "unit", "min", "max", "default")
+        only(f"controls[{i}].", a, "name", "default", *(("options",) if a.get("options") is not None else ("unit", "min", "max")))
         raw = str(a.get("name", ""))
         if raw.isascii() and len(raw) <= CONTROL_NAME_MAX:
             changed(f"controls[{i}].name", a.get("name"), b["name"])
@@ -428,8 +441,9 @@ def _changes(written: dict, used: dict, notes: list) -> list:
         for side in ("in", "out"):
             if any(x is not None for x in (a.get(side) or [])[2:]):
                 out.append(Said("{where} is not part of a recipe and was left out.", where=f"blocks[{i}].{side}[2…]"))
+    switches = {k for i, c in enumerate(used.get("controls") or []) if c.get("options") for k in (i, c["name"])}
     for i, m in enumerate(written.get("maps") or []):
-        only(f"maps[{i}].", m, "control", "block", "param", "curve", "min", "max")
+        only(f"maps[{i}].", m, "control", "block", "param", "curve", *(("values",) if m.get("control") in switches else ("min", "max")))
     if "ui" not in written or any("ui" not in b for b in written["blocks"]):
         out.append(Said("Not every block had a position, so they were arranged again."))
     return out

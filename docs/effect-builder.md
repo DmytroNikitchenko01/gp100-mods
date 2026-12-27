@@ -24,6 +24,12 @@ split and pan, pitch shifter, beat repeat (stutter) and drawn curves. The app sh
 * **Play riff** plays a built-in guitar riff (or your own WAV file) through the effect while you edit.
 * Effects are saved as `.ogfx` files under **My effects**. **Save** replaces the effect you opened from there; **Save as new…** keeps it and makes another one.
 
+## Switches
+
+A pedal control can be a **Switch** with 2 to 8 named options (up to 7 letters each), for example Clean / Crunch / Lead: click **⋯** on a knob and
+choose **Switch**. Pick an option, then set the values it gives on the blocks or in the list under it. The pedal and the Editor show the names.
+The **Drive Trem** example has two. Switches need the OpenGP100 firmware that came with this app or a newer one.
+
 ## On the pedal
 
 Send an effect to one of 16 user slots. It then shows in the **User** group like any other effect.
