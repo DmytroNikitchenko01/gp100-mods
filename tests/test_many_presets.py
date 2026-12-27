@@ -105,7 +105,7 @@ def test_the_short_list_has_the_effects_of_the_same_group(four, qapp):
     assert wait_for(lambda: four.patch.blocks[0].effect == bend, qapp)
     pitch = next(members for title, members in cat.shelves() if title == "Pitch")
     listed = [box.itemText(i) for i in range(box.count())]
-    assert box.currentText() == "Pitch Bend" and sorted(listed) == sorted(cat.label(e) for e in pitch)
+    assert box.currentText() == "Pitch Bend" and sorted(listed) == sorted(cat.label(e) for e in pitch if not cat.missing(e))
     assert "PITCH" == four.effect_title.text()
     other = next(e for e in pitch if e != bend)
     box.activated.emit(listed.index(cat.label(other)))

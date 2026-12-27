@@ -430,5 +430,8 @@
 "The pedal did not answer the memory read. Update the pedal's firmware (Firmware → Update pedal).": "Педаль не ответила на чтение памяти. Обновите прошивку педали («Прошивка → Обновить педаль»).",
 "Make your own effect…": "Собрать свой эффект…",
 "Opens the Effect builder: effects wired from blocks, for those who like to tinker": "Открывает конструктор: эффекты из блоков, для тех, кто любит поковыряться",
-"No effects of your own on the pedal yet. “Make your own effect…” opens the Effect builder.": "На педали ещё нет своих эффектов. «Собрать свой эффект…» открывает конструктор."
+"No effects of your own on the pedal yet. “Make your own effect…” opens the Effect builder.": "На педали ещё нет своих эффектов. «Собрать свой эффект…» открывает конструктор.",
+ "{n} effects are not in the pedal's firmware: Firmware → Build adds them.": "{n} эффекта нет в прошивке педали: его можно добавить в разделе «Прошивка → Сборка».|{n} эффектов нет в прошивке педали: их можно добавить в разделе «Прошивка → Сборка».|{n} эффектов нет в прошивке педали: их можно добавить в разделе «Прошивка → Сборка».",
+ "not in the pedal's firmware": "нет в прошивке педали",
+ "The pedal's firmware was made without this effect, so the block lets the sound through. Its settings are kept. Firmware → Build puts the effect back.": "Прошивка педали собрана без этого эффекта, поэтому блок просто пропускает звук. Его настройки сохраняются. Вернуть эффект можно в разделе «Прошивка → Сборка»."
 }

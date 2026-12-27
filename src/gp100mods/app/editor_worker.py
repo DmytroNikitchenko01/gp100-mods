@@ -226,6 +226,11 @@ class EditorWorker(QObject):
             self._drop(); self.unavailable.emit(tr("This pedal's editing protocol is newer than this app. Update the app.")); return
         if os.environ.get("GP100_EDITOR_DEBUG"):
             print(f"[editor] connected in {time.monotonic() - t0:.2f} s, protocol {hello['protocol']}", flush=True)
+        if hello["protocol"] >= protocol.EFFECTS_PROTOCOL:
+            try:
+                hello["effects"] = self.client.effects()
+            except (TimeoutError, OSError, protocol.PedalError):
+                pass                                            # then every effect counts as there; the pedal refuses what is not
         try:
             give_back(self.client)
             hello["settings"] = self.client.settings()          # which sides are recorded dry: ComputerSound wants to know

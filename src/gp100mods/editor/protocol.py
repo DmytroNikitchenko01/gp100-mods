@@ -19,6 +19,7 @@ from . import model
 BASE = 0x4F470000
 HELLO, STATUS, READ_PATCH, READ_NAMES = BASE + 0x00, BASE + 0x01, BASE + 0x10, BASE + 0x12
 DIAGNOSTICS = BASE + 0x02
+READ_EFFECTS = BASE + 0x03
 SET_PARAM, SET_ENABLED, REPLACE_BLOCK = BASE + 0x20, BASE + 0x21, BASE + 0x30
 SET_FOOTSWITCH = BASE + 0x22
 INSERT_BLOCK, REMOVE_BLOCK, MOVE_BLOCK, NEW_PATCH = BASE + 0x31, BASE + 0x32, BASE + 0x33, BASE + 0x34
@@ -50,12 +51,14 @@ SETTINGS_PROTOCOL = 13                     # the first protocol that changes the
 MORE_PRESETS_PROTOCOL = 14                 # the first protocol with 198 presets instead of 99
 INPUT_PROTOCOL = 15                        # the first protocol that lets the computer play through the effects
 PEDAL_VOLUME_PROTOCOL = 16                 # the first protocol that changes what the expression pedal does to the volume
+EFFECTS_PROTOCOL = 17                      # the first protocol that says which effects the firmware has
 INPUT_S = 10                               # after so many seconds the guitar is back, unless it is asked for again
 READ, WRITE = 0x11, 0x12
-PROTOCOL_VERSION = 16         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 17         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ user effect slots, up to 32 effects), 11 (+ output settings), 12 (+ tuner),
-                              # 13 (+ the settings of the Global menu), 14 (198 presets) or 15 (+ the computer as input)
+                              # 13 (+ the settings of the Global menu), 14 (198 presets), 15 (+ the computer as input),
+                              # 16 (+ pedal volume) or 17 (+ which effects the firmware has)
 NAME_BYTES, NAMES_MAX = 12, 8
 SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
@@ -167,6 +170,14 @@ class Client:
         if len(r) >= 10:                               # which effect names the pedal shows (a choice made when it was built)
             self._hello["classic_names"] = bool(r[9])
         return self._hello
+
+    def effects(self) -> set:
+        """{(family, algorithm)} of the effects this firmware has: the player chooses them when the update file is made."""
+        r = self._call(READ_EFFECTS, READ)
+        if len(r) < 1 or len(r) < 1 + 8 * r[0]:
+            raise PedalError(1)
+        masks = struct.unpack_from(f"<{r[0]}Q", r, 1)
+        return {(family, i) for family, mask in enumerate(masks) for i in range(64) if mask >> i & 1}
 
     def status(self) -> dict:
         r = self._call(STATUS, READ)

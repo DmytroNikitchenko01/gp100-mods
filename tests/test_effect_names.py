@@ -108,11 +108,11 @@ def test_a_search_looks_everywhere_and_goes_back(qapp, cat):
     d.search.setText("marshall")
     assert d._group() == ALL and {"Marshall JCM800", "Marshall Guv'nor", "Marshall 1960AV 4x12"} <= set(shown(d))
     texts = [d.groups.item(i).text() for i in range(d.groups.count())]
-    assert "Drive  (1)" in texts and "Reverb  (0)" in texts
+    assert "Drive  (2)" in texts and "Reverb  (0)" in texts
     d._open_group("Drive")                                       # a group narrows the hits
-    assert shown(d) == ["Marshall Guv'nor"]
+    assert shown(d) == ["Marshall Bluesbreaker", "Marshall Guv'nor"]
     d.search.clear()
-    assert d._group() == "Reverb" and len(shown(d)) == 10
+    assert d._group() == "Reverb" and len(shown(d)) == 15
     d.search.setText("no such thing")
     assert not shown(d) and "no such thing" in d.nothing.text() and not d.nothing.isHidden() and not d.add_btn.isEnabled()
 

@@ -19,8 +19,15 @@ your presets live and helps you practise.
   clicks than the originals, and more in tune. [What changed, with numbers](docs/compared-to-valeton.md).
 * **A free signal chain:** any effect in any position, as many as the pedal's power allows. 198 presets.
 * **Effects named after real gear**, or the classic names if you prefer.
-* **Nine new effects:** Studio Comp, Limiter, EHX Big Muff '74, Analog Octaver, EHX Bassballs, MXR M82 Envelope, Vocal Wah,
-  Rotary Speaker, Psyche delay.
+* **Forty new effects:** [what each one does](docs/new-effects.md).
+  * Dynamics: Studio Comp, Limiter, Opto Comp, Slow Swell.
+  * Wah and pitch: EHX Bassballs, MXR M82 Envelope, Vocal Wah, Mu-Tron III, Talk Box, Analog Octaver, Key Harmony, Mono Synth.
+  * Drive: EHX Big Muff '74, Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2 Heavy Metal, Boss MT-2 Metal Zone.
+  * Tone: Parametric EQ, Tilt EQ.
+  * Modulation: Rotary Speaker, Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player.
+  * Delay: Psyche, Lo-Fi Delay, Ducking Delay, EHX Memory Man, Roland RE-201, Grain Delay.
+  * Reverb: Gated Reverb, Ambience, Swell Reverb, Bloom Reverb, EHX Freeze.
+* **You choose which effects are in the firmware:** untick what you do not need and see at once how much memory that gives back.
 * **NAM amp captures:** load your own.
 * **Your own effects:** wire them from blocks in the app.
 * **Looper and drums that work together:** count-in, sync, drums that follow the loop.

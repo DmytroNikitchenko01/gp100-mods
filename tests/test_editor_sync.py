@@ -464,7 +464,7 @@ def test_no_window_size_makes_the_scroll_bar_flicker(qapp, monkeypatch):        
         assert calls[0] < 50
         real(grid)
     cat = model.catalog()
-    most = max((e for f in range(len(cat.families)) for e in cat.effects(f)), key=lambda e: len(e.params))
+    most = max((e for f in range(len(cat.families)) for e in cat.effects(f) if not e.extra), key=lambda e: len(e.params))
     p = page_with(qapp, [(1, "EHX Big Muff '74", {}), (most.family, most.name, {})], size=(1000, 700))
     try:
         monkeypatch.setattr(KnobGrid, "relayout", counted)

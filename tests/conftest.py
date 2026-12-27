@@ -201,9 +201,10 @@ def _windows_end_with_their_test():
 
 @pytest.fixture(autouse=True)
 def _keep_catalog_limits():
-    """The Editor changes the shared catalog's limits when it sends them to the (fake) pedal: give the next test the original numbers."""
+    """The Editor changes the shared catalog's limits and its list of the pedal's effects when it talks to the (fake) pedal: the next test gets the original."""
     from gp100mods.editor import model
     cat = model.catalog()
     saved = (cat.cpu_budget, cat.cpu_budget_usb)
     yield
     cat.cpu_budget, cat.cpu_budget_usb = saved
+    cat.on_pedal = None

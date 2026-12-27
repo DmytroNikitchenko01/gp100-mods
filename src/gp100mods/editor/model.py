@@ -79,6 +79,7 @@ class Effect:
     gear: str = ""       # the device it is modelled on, in full
     described: bool = False     # that device is not named in Valeton's manual, only described
     old_name: str = ""   # what it was called until 0.5.5: Valeton's name for Valeton's effects
+    extra: bool = False  # one of our own effects that firmware older than protocol 17 does not have
 
 
 def knob_step(recipe: dict, index: int) -> float:
@@ -106,6 +107,11 @@ def _squeeze(text: str) -> str:
     return "".join(c for c in text.lower() if c.isalnum())
 
 
+def is_user_fx(effect) -> bool:
+    """One of the 16 places for effects from the Effect builder. Our own effects come behind them."""
+    return effect.family == MODULATION_FAMILY and USER_FX_FIRST <= effect.index < USER_FX_FIRST + USER_FX_COUNT
+
+
 class Catalog:
     def __init__(self, data: dict, origins: dict | None = None):
         self.families = [f["name"] for f in data["families"]]
@@ -118,6 +124,7 @@ class Catalog:
         self._by_index, self._by_id = {}, {}
         self._group_names = {}           # (family, index) -> the groups it is in, squeezed: "amp"
         self.cab_names = {}              # user cab slot (1-20) -> name stored on the pedal; see label()
+        self.on_pedal = None             # {(family, index)} of the effects in the connected pedal's firmware, None = not known
         self.classic = False             # the pedal shows the names until 0.5.5: so does label()
         for f in data["families"]:
             first_user = None
@@ -131,7 +138,7 @@ class Catalog:
                 params = tuple(_param(p) for p in a["params"])
                 origin = (origins or {}).get(f"{f['id']}:{a['index']}", {})
                 e = Effect(f["id"], a["index"], a["id"], name, params, a.get("cost", 0), a.get("short") or name,
-                           origin.get("gear", ""), origin.get("described", False), origin.get("stock", ""))
+                           origin.get("gear", ""), origin.get("described", False), origin.get("stock", ""), a.get("extra", False))
                 self._by_index[(f["id"], a["index"])] = e
                 self._by_id[(f["id"], a["id"])] = e
         for title, members in self.shelves():
@@ -162,12 +169,21 @@ class Catalog:
             self._by_index[(e.family, e.index)] = e
             self._by_id[(e.family, e.id)] = e
 
+    def set_pedal(self, present, protocol: int):
+        """What the connected pedal has: its answer (protocol 17), or everything but the effects that came with that protocol."""
+        self.on_pedal = set(present) if present is not None else None if protocol >= 17 else \
+            {place for place, e in self._by_index.items() if not e.extra}
+
+    def missing(self, effect) -> bool:
+        """The connected pedal's firmware was made without this effect: a block with it lets the sound through."""
+        return effect is not None and self.on_pedal is not None and (effect.family, effect.index) not in self.on_pedal
+
     def user_fx_effects(self) -> list:
         """The user effects (effect builder) stored on the pedal, filled slots only: they are Modulation algorithms 13..28."""
-        return [e for e in self.effects(MODULATION_FAMILY) if e.index >= USER_FX_FIRST and not self.is_free_user_fx(e)]
+        return [e for e in self.effects(MODULATION_FAMILY) if is_user_fx(e) and not self.is_free_user_fx(e)]
 
     def is_free_user_fx(self, effect) -> bool:
-        return effect.family == MODULATION_FAMILY and effect.index >= USER_FX_FIRST and effect.name in ("(empty)", "(bad FX)", "Newer FW", "Bad FX")
+        return is_user_fx(effect) and effect.name in ("(empty)", "(bad FX)", "Newer FW", "Bad FX")
 
     def label(self, effect) -> str:
         """What to show for an effect: a user cab slot shows the name of the impulse response stored in it."""
@@ -258,7 +274,7 @@ class Catalog:
         for e in effects:
             is_nam = e is not None and e.family == 0 and e.name == "NAM"
             is_cabinet = e is not None and e.family == 4
-            costs.append(0 if e is None else self.cpu_budget if is_nam and nam_seen
+            costs.append(0 if e is None or self.missing(e) else self.cpu_budget if is_nam and nam_seen
                          else self.cpu_next_cabinet if is_cabinet and cabinet_seen else e.cost)
             nam_seen |= is_nam
             cabinet_seen |= is_cabinet

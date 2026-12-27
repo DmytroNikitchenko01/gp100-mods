@@ -816,6 +816,9 @@ class EditorPage(QWidget):
                 s.setValue(key, value)
         self.presetRemembered.emit()
 
+    NOT_ON_PEDAL = tr("The pedal's firmware was made without this effect, so the block lets the sound through. Its settings are kept. "
+                      "Firmware → Build puts the effect back.")
+
     def _on_connected(self, hello):
         self.trying = False
         if self.blocked or not self._needed():               # hidden while connecting: give the port back at once
@@ -850,6 +853,7 @@ class EditorPage(QWidget):
         self.capture_names = None
         self.cat.classic = hello.get("classic_names", False)      # the same effect names as the pedal's screen
         self.cat.cab_names = {}
+        self.cat.set_pedal(hello.get("effects"), self.protocol)
         self._loadCabs.emit()
         if self.protocol >= FX_SLOT_PROTOCOL:
             self._loadFx.emit()
@@ -1073,7 +1077,7 @@ class EditorPage(QWidget):
     def fx_changed(self, slots):
         """The pedal's user effects were read: they get their own names and knobs."""
         self.cat.set_user_fx(slots)
-        if self.patch and any(b.effect and b.effect.family == 6 and b.effect.index >= model.USER_FX_FIRST for b in self.patch.blocks):
+        if self.patch and any(b.effect and model.is_user_fx(b.effect) for b in self.patch.blocks):
             self._rebuild()
             self._show_block()
 
@@ -1518,7 +1522,7 @@ class EditorPage(QWidget):
             family = self.cat.group(b.effect) if b.effect else self.cat.families[b.family] if b.family < len(self.cat.families) else "?"
             tile = Tile(family, self.cat.label(b.effect) if b.effect else tr("Unknown"), b.enabled, i == self.selected, pic, i,
                         exp=bool(exp and exp.block_id == b.id), color=family_color(b.family), footswitch=b.footswitch)
-            about = self.cat.about(b.effect) if b.effect else ""
+            about = self.NOT_ON_PEDAL if self.cat.missing(b.effect) else self.cat.about(b.effect) if b.effect else ""
             if about:
                 first, _, rest = tile.toolTip().partition("\n")
                 tile.setToolTip(f"{first}\n{about}\n{rest}")
@@ -1662,10 +1666,13 @@ class EditorPage(QWidget):
         self.browse_btn.show()
         fam = self.cat.families[block.family]
         group = self.cat.group(block.effect) if block.effect else fam
-        self.effect_title.setText(group.upper())
+        absent = self.cat.missing(block.effect)
+        self.effect_title.setText(group.upper() + ("  ·  " + tr("not in the pedal's firmware") if absent else ""))
+        self.effect_title.setToolTip(self.NOT_ON_PEDAL if absent else "")
         self.effect_title.setStyleSheet(f"color:{family_color(block.family)}")
         # the same group as in the big list: Pitch, not the pedal's family that has half of the others in it
         effects = list(next((members for title, members in self.cat.shelves() if title == group), []))
+        effects = [e for e in effects if not self.cat.missing(e)]
         if block.effect and block.effect not in effects:
             effects.append(block.effect)
         effects.sort(key=lambda e: (e.name.startswith("User "), self.cat.label(e).lower() if not e.name.startswith("User ") else e.name))
@@ -1679,7 +1686,7 @@ class EditorPage(QWidget):
             self.effect_combo.setCurrentIndex(-1)
             self.effect_combo.setPlaceholderText(tr("Unknown {group} effect", group=fam))
         self.effect_combo.blockSignals(False)
-        if block.effect is None:
+        if block.effect is None or absent:
             return
         exp = self.patch.expression
         for p in block.effect.params:

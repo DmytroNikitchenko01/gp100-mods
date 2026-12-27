@@ -131,7 +131,7 @@ def test_editor_catalog_shows_user_effects(pedal):
     assert [e.name for e in cat.family_effects(6)].count("Chorus") == 1
     assert mod[first].name == "(empty)"
     cat.set_user_fx({})                                               # pedal without slots: back to placeholders
-    assert cat.effects(6)[-1].name == "(empty)"
+    assert [e.name for e in cat.effects(6) if model.is_user_fx(e)] == ["(empty)"] * 16
 
 
 def test_every_edit_address_is_seven_bit_clean():

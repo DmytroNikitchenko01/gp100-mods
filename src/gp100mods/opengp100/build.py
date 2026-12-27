@@ -158,9 +158,12 @@ def main():
     if a.register_version:
         import json
         from gp100mods import bundle
+        effects = a.workdir / "effects.json"                    # so that the app can leave effects out (gp100mods/effect_choice.py)
+        run([sys.executable, tree / "sources" / "tools" / "effect_map.py", build, "--out", effects])
         recipe = firmware_dir() / "valeton_fills.json"          # how to restore Valeton's regions at generation time
         fw = bundle.add_firmware(a.out, label=a.register_label, version=a.register_version, notes=a.register_notes,
-                                 directory=a.register_dir, fills_spec=json.loads(recipe.read_text())["fills"])
+                                 directory=a.register_dir, fills_spec=json.loads(recipe.read_text())["fills"],
+                                 effects=effects)
         print(f"registered {fw.id} in {fw.path.parent} ({len(fw.fills)} Valeton region(s) blanked)")
     print(f"\nDone: {a.out}  (silent placeholder audio: generate the file to install with the app)\n"
           "Recovery if anything looks wrong: unplug power, hold both footswitches + PARA, open the GP-100 app, plug power in.")

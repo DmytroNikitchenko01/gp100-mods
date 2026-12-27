@@ -18,6 +18,7 @@ from gp100mods.stock import about_text, boot_gif, master_volume, wah_in_mod
 
 from .widgets import (Card, NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSlider, PreviewScreen, ask_save_path, centred, form_row, label)
 from .look import FoldCard, ToggleRow, help_button
+from .effect_choice_card import EffectChoiceCard
 from .screen_theme_card import ScreenThemeCard
 from .learn_widgets import Segments, bar_with_gap
 from .workers import Job
@@ -549,6 +550,8 @@ class OpenGP100Page(BasePage):
         self.notes = label("", role="small")
         c1.body.addWidget(self.notes)
         self.left.addWidget(c1)
+        self.effects_card = EffectChoiceCard(settings)
+        self.left.addWidget(self.effects_card)
 
         self.options_card = Card(tr("Options"))
         self.left.addWidget(self.options_card)
@@ -629,6 +632,7 @@ class OpenGP100Page(BasePage):
         if not self.current:
             self.notes.setText(tr("No firmware is installed in this copy of the app. Reinstall the app."))
             self.options_card.hide()
+            self.effects_card.hide()
             self.theme_card.hide()
             return
         self._version_changed()
@@ -642,6 +646,7 @@ class OpenGP100Page(BasePage):
             return
         self.version_label.setText(f"{fw.label}  v{fw.version}")
         self.notes.setText(tr(fw.notes or ""))
+        self.effects_card.set_firmware(fw)
         has_drums = "drum samples" in {f.name for f in fw.fills}     # only builds that have the drum-sample region
         self.new_drums.setEnabled(has_drums)
         self.new_drums.setVisible(has_drums)
@@ -739,6 +744,7 @@ class OpenGP100Page(BasePage):
 
     def _update_presets_info(self):
         self.clear_presets_btn.setEnabled(bool(self.presets))
+        self.effects_card.set_presets([p.record for p in self.presets])
         if not self.presets:
             self.presets_info.setText(tr("No presets added."))
             return
@@ -763,7 +769,7 @@ class OpenGP100Page(BasePage):
     def build_bytes(self) -> bytes:
         fw = self.current_firmware()
         recs = [p.record for p in self.presets] if features.supports_presets(fw.load()) else ()
-        sec0 = fw.load()
+        sec0 = self.effects_card.section0(fw.load())
         flags = None
         if features.supports(sec0):
             flags = features.read(sec0) or 0

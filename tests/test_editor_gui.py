@@ -1268,3 +1268,23 @@ def test_the_pedals_volume_is_in_a_preset_file():
     for bad in ('[1]', '[0, "x"]', 'null'):
         with pytest.raises(preset_file.PresetFileError):
             preset_file.load(preset_file.dump(replace(patch, pedal_volume=(1.0, 2.0))).replace("[\n  1.0,\n  2.0\n ]", bad))
+
+
+def test_a_block_whose_effect_the_pedal_does_not_have(qapp):
+    """The firmware can be made without some effects: the block stays, says why it is silent about its knobs, and nothing offers the effect."""
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})])
+    p.fake.protocol = 17
+    try:
+        muff = p.patch.blocks[0].effect
+        assert p.knobs and not p.cat.missing(muff) and "firmware" not in p.effect_title.text()
+        p.fake.left_out = {(muff.family, muff.index)}
+        p.hide()
+        p.show()
+        assert wait_for(lambda: p.protocol == 17 and p.cat.missing(muff) and not p.knobs, qapp)
+        assert "not in the pedal's firmware" in p.effect_title.text() and p.chain.tiles[0].toolTip().count("Firmware → Build") == 1
+        shown = [p.effect_combo.itemText(i) for i in range(p.effect_combo.count())]
+        assert shown.count(p.cat.label(muff)) == 1 and len(shown) > 5                 # the one that is chosen, and what can replace it
+    finally:
+        p.shutdown()
+        p.close()
+        p.cat.on_pedal = None

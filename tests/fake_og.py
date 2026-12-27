@@ -31,6 +31,7 @@ class FakeOg:
                                                       (2, amp.id, True, {0: 50, 1: 50, 2: 50})])] + [bytes(model.RECORD_BYTES)] * 98
         self.record = bytearray(self.stored[0])
         self.position, self.modified, self.calls, self.protocol, self.cpu_limit = 0, False, [], 5, None
+        self.left_out = set()                    # (family, algorithm) of the effects this firmware was made without
         self.power = None                        # refuse chains that cost more than this (the real pedal: 76)
         self.usb_allowed, self.computer_plays = True, False
         self.limits = None
@@ -326,6 +327,14 @@ class FakeOg:
             if self.protocol >= P.SAVED_LIMITS_PROTOCOL:
                 hello += bytes(self.saved_limits or (0, 0, 0))
             return hello
+        if address == P.READ_EFFECTS:
+            if self.protocol < P.EFFECTS_PROTOCOL:
+                return bytes([1])
+            masks = [0] * 9
+            for family, index in model.catalog()._by_index:
+                if (family, index) not in self.left_out:
+                    masks[family] |= 1 << index
+            return bytes([0, 9]) + struct.pack("<9Q", *masks)
         if address == P.STATUS:
             return (bytes([0]) + struct.pack("<H", self.position) + bytes([int(self.modified), self.record[15]])
                     + (bytes([self.output]) if self.protocol >= P.OUTPUTS_PROTOCOL else b""))
