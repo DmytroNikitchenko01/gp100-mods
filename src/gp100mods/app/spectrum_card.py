@@ -34,12 +34,13 @@ def hertz(f: float) -> str:
 
 
 class Curves(QWidget):
-    """A point for every 24th of an octave. Filled: now. Line: the last seconds. Dashed: the held sound."""
+    """A point for every 24th of an octave. Filled: now. Line: the last seconds. Dashed: the held sound. Upright lines: where a cabinet cuts."""
 
     def __init__(self):
         super().__init__()
         self.now = self.average = self.held = None                  # power per band
         self.top, self.at = -10, None
+        self.cuts = []                                              # (name, hertz, text) of a cabinet's Low Cut and Hi Cut
         self.setFixedHeight(LOW_CARD)
         self.setMouseTracking(True)
         self.setAccessibleName(tr("Spectrum of the sound"))
@@ -50,6 +51,22 @@ class Curves(QWidget):
         if loudest > self.top - 3 or loudest < self.top - 25:
             self.top = max(-60, int(np.ceil((loudest + 5) / 10) * 10))
         self.update()
+
+    def show_cuts(self, cuts):
+        if cuts != self.cuts:
+            self.cuts = cuts
+            self.update()
+
+    def cut_lines(self) -> list:
+        """(x, where its words go, the words): on the side that is taken away, or on the other one where that is too narrow."""
+        a, words, rows, lines = self.area(), self.fontMetrics(), {}, []
+        for name, f, text in self.cuts:
+            if LOW <= f <= HIGH:
+                x, wide, row = self.x_of(f), words.horizontalAdvance(f"{name} {text}") + 10, rows.get(name, 0)
+                rows[name] = row + 1
+                left = x - wide if name == "Low Cut" and x - wide >= a.left() or x + wide > a.right() else x
+                lines.append((x, QRectF(left, a.bottom() - 17 * (row + 1), wide, 16), f"{name} {text}"))
+        return lines
 
     def area(self) -> QRectF:
         return QRectF(34, 19, self.width() - 40, self.height() - 37)
@@ -112,6 +129,10 @@ class Curves(QWidget):
             if power is not None:
                 p.setPen(pen)
                 p.drawPath(self._path(power))
+        for x, box, text in self.cut_lines():
+            p.setPen(QPen(QColor(C["warn"]), 1.4))
+            p.drawLine(QPointF(x, a.top()), QPointF(x, a.bottom()))
+            p.drawText(box, Qt.AlignCenter, text)
         if self.at is not None and a.left() <= self.at <= a.right():
             f = LOW * 2 ** ((self.at - a.left()) / a.width() * np.log2(HIGH / LOW))
             i = int(np.abs(CENTRES - f).argmin())
@@ -135,6 +156,7 @@ class SpectrumCard(Card):
     def __init__(self, sound):
         super().__init__()
         self.sound, self.studio, self.position, self.preset = sound, None, -1, ""      # sound: ComputerSound, which knows the side with the effects
+        self.cuts = lambda: []                       # asked for every picture: so no way to turn a knob can be forgotten
         self.spectrum, self.held, self.held_name = Spectrum(), None, ""
         self.layout().setContentsMargins(14, 8, 14, 8)
         self.body.setSpacing(4)
@@ -204,6 +226,7 @@ class SpectrumCard(Card):
 
     def _look(self):
         s = self.spectrum
+        self.curves.show_cuts(self.cuts())
         s.side = self.sound.sides
         if s.look():
             self.curves.show_curves(s.now, s.average, self.held)

@@ -226,6 +226,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Calibrate the expression pedal | on the computer in three steps, with the position as a bar; nothing is saved unless each step went further than the one before | 0.20.0 |
 | The Looper on the computer | record, overdub, stop, clear, volumes, before or after the effects, sync, count-in, drums; the footswitches work beside it | 0.20.0 |
 | Presets into another order | drag them, one or several chosen with Ctrl or Shift, or Alt with the arrow keys; stars, tags and the preset that plays go along, and nothing is written but the order | 0.20.0 |
+| The cabinet's cuts in the frequencies | a line at Low Cut and Hi Cut, with the hertz the knob shows. Measured with noise: knob and picture agree within 0.1 dB at the cut | 0.20.0 |
 | Factory reset, volume before the effects, drums at the preset's tempo | also on the computer; the reset offers a backup first | 0.20.0 |
 | The guitar's level below its volume | a bar with a lamp for cut-off tops, on every page. Korn with the pedal down, 5.4 s of a riff: the lamp in 86 of 105 parts, with the pedal at a third in none | 0.20.0 |
 | Headphones that got stuck (Windows) | after a busy moment the fast output could go on slowly for good, a loud crackle until it was switched off and on; it is opened anew now, and takes the usual way if that does not help | 0.20.0 |

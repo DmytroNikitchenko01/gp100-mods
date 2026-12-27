@@ -510,6 +510,7 @@ class EditorPage(QWidget):
         under.addWidget(self.power)
         self.power.set_mode(self.usb_mode())
         self.spectrum = SpectrumCard(self.computer)
+        self.spectrum.cuts = lambda: model.cabinet_cuts(self.patch.blocks) if self.patch else []
         self.spectrum_btn.toggled.connect(self.spectrum.set_open)
         self.spectrum_btn.toggled.connect(self._show_power)
         under.addWidget(self.spectrum)

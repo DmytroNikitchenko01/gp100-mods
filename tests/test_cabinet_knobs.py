@@ -67,6 +67,37 @@ def test_what_they_cost_is_what_the_firmware_charges(cat, cabs):
     assert cost(block(cabs[3]), links=[model.Expression(0, 0, 0, 99), model.Expression(0, 8, 0, 50)]) == plain + room          # the expression pedal turns Room up at any time
 
 
+def test_the_cuts_are_lines_in_the_frequencies(qapp, cat, cabs):
+    low, high = cabs[0].params[1:3]
+    for p in (low, high):                                    # the hertz of the line are those the knob shows
+        for knob in range(1, 100):
+            (name, f, text), = model.cabinet_cuts([block(cabs[0], **{p.name.replace(" ", ""): knob})])
+            assert name == p.name and text == p.texts[knob]
+            shown = float(text.rstrip("kHz")) * (1000 if "k" in text else 1)
+            assert abs(f - shown) <= (51 if "k" in text else .51)
+    off = block(cabs[0], LowCut=50)
+    off.enabled = False
+    assert model.cabinet_cuts([off, block(cabs[1])]) == [] and len(model.cabinet_cuts([block(cabs[0], LowCut=50), block(cabs[1], LowCut=50)])) == 1
+    p = page_with(qapp, [(4, cabs[8].name, {}), (2, AMP, {})], protocol=18)
+    try:
+        curves = p.spectrum.curves
+        curves.resize(700, 150)
+        look = lambda: (p.spectrum._look(), curves.cut_lines())[1]
+        assert look() == []
+        control(p, "Low Cut")._user_set(45)
+        control(p, "Hi Cut")._user_set(40)
+        (x, box, text), (x2, box2, text2) = look()
+        assert text == f"Low Cut {low.texts[45]}" and text2 == f"Hi Cut {high.texts[40]}"
+        assert abs(x - curves.x_of(model.CABINET_CUTS["Low Cut"](45))) < .01 and x < x2
+        for b in (box, box2):
+            assert curves.area().contains(b)
+        curves.grab()
+        p._toggle(p.patch.blocks[0], False)
+        assert look() == []
+    finally:
+        p.shutdown(); p.close()
+
+
 def test_an_older_pedal_has_vol_alone(cat):
     cat.set_pedal(None, 17)
     assert all([p.name for p in e.params] == ["VOL"] for e in cat.effects(4))

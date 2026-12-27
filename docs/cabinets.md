@@ -15,7 +15,8 @@ since 0.20.0. All of them are off in older presets, which sound exactly as befor
 | **Spread** | 0 | moves the two apart in stereo, the first to the left, the second to the right |
 | **Room** | 0 | a small studio room around them, in stereo |
 
-In the Editor the two cuts show hertz: double-click one and type 80 or 6000.
+In the Editor the two cuts show hertz: double-click one and type 80 or 6000. **Frequencies** draws a line there. A cut is soft: at the line the sound
+is 3 dB down, an octave further 12 dB.
 
 ## Two cabinets
 

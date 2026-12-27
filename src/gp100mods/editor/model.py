@@ -138,6 +138,21 @@ def _param(p: dict) -> Param:
                  tuple(p.get("choices", ())), texts=tuple(p.get("texts", ())), **extra)
 
 
+# Knob -> hertz, from 1 to 99 (cabinet_shape.c: gp100_cabinet_low_cut_hz, gp100_cabinet_high_cut_hz)
+CABINET_CUTS = {"Low Cut": lambda knob: 20 * 25 ** (knob / 99), "Hi Cut": lambda knob: 20000 * .05 ** (knob / 99)}
+
+
+def cabinet_cuts(blocks) -> list:
+    """[(knob's name, hertz, what the knob shows)] of the cabinets that are on, each once."""
+    found = {}
+    for b in blocks:
+        if b.family == CABINET_FAMILY and b.enabled and b.effect:
+            for p in b.effect.params:
+                if p.name in CABINET_CUTS and b.value(p) > 0:
+                    found[p.name, CABINET_CUTS[p.name](b.value(p)), p.texts[min(len(p.texts) - 1, round(b.value(p)))] if p.texts else ""] = True
+    return list(found)
+
+
 def second_cabinet(block) -> int:
     """What a cabinet block has under Cab 2 (0 = nothing, or no cabinet)."""
     if block.effect is None or block.family != CABINET_FAMILY or len(block.effect.params) <= SECOND_CABINET:

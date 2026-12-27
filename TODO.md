@@ -150,16 +150,6 @@ there.
 
 ## The app
 
-### T69 The cabinet's Low Cut and Hi Cut as lines in the frequencies ❓ S
-* **Why:** a cut set to 6 kHz does not end the curve there, so it looks as if knob and picture did not agree. They do: a cut is 3 dB down at its frequency
-  and 12 dB more an octave on, and the picture is 60 dB high. A line at the frequency, or the slope itself, would show it.
-* **How:** `Curves.paintEvent` in `src/gp100mods/app/spectrum_card.py`: the page tells it the cuts of every cabinet that is on (`EditorPage`, where the panel is
-  built and where a knob moves). The hertz are in the knob's `texts`; the formulas are in `sources/audio/effects/cab/cabinet_shape.c`.
-  A steeper cut (24 dB) would be another way, but it changes every preset that uses one.
-* **Measured 2026-12-27:** noise through the firmware's own filter, seen by the app's own spectrum, for 7 cuts from 73 Hz to 8 kHz: within 0.1 dB of the
-  theory at the cut and within 0.4 dB an octave on; 2 dB beside it only close to 16 kHz.
-* **Proof:** a test that the line stands at the hertz the knob shows and goes when the cabinet is off.
-
 ### T31 Remember the folder of .nam and .wav files, take several at once S
 * **How:** `SlotDialog._add` in `app/slot_dialog.py`: start folder from `app_settings()`, `getOpenFileNames`, fill the next empty slots.
 

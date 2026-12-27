@@ -60,6 +60,10 @@
     "ru": "Если файл .nam не подходит, приложение простыми словами объясняет почему и что искать вместо него"
    },
    {
+    "en": "The frequencies show where a cabinet's Low Cut and Hi Cut begin, as lines",
+    "ru": "На спектре линиями показано, где начинаются Low Cut и Hi Cut кабинета"
+   },
+   {
     "en": "Tooltips come in half the time",
     "ru": "Подсказки появляются вдвое быстрее"
    },
