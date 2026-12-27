@@ -45,8 +45,7 @@ Hold PARA in Edit. Turn PARA to a slot.
 
 ## Looper and drums
 
-Press **EDIT** in the Looper or Drum screen for the **LOOP + DRUMS** menu: tempo (patch or drums), count-in, what happens after recording, sync (1/4, 1/8, 1/16) and edit tone. The app's **Pedal settings** page also sets
-count-in, after recording and sync, and chooses the count-in's sounds and volume.
+Press **EDIT** in the Looper or Drum screen for the **LOOP + DRUMS** menu: tempo (patch or drums), count-in, what happens after recording, sync (1/4, 1/8, 1/16) and edit tone. The app's **Pedal settings** page also has the count-in, after recording and sync, plus the count-in's sounds and volume.
 
 * **REC** starts the drums with the take, **STOP** and **PLAY** stop and start both, **CLEAR** leaves both stopped.
 * **DRUM** in the Looper takes the drums out of the loop and back in. Hold it for the Drum screen.
