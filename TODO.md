@@ -190,9 +190,8 @@ there.
 * **Why:** players of both get everything, and nobody has to choose.
 * **How:** his `dev` into our `main`, and each topic as a PR to his `dev`, without the agent kit, plans and version numbers (AGENTS.md, *Between the
   fork and the author*; the human's decision, 2026-12-25). What a merge quietly takes back: recurring-mistakes §5.4, §5.8.
-* **Done:** everything up to 0.19.0 is in his `dev` (PR #38 and #41, the last one merged 2026-12-26).
-* **Left:** his two commits of 2026-12-26 into our `main` (f9eecae: drums and riff output on the Fretboard page, f0edb84: fast bends in a lick); the choice of
-  effects, the 31 effects and the cabinets (0.20.0) as PRs to his `dev`, when the owner says so.
+* **Done:** everything up to 0.19.0 is in his `dev` (PR #38 and #41), his commits up to f0edb84 are in our 0.20.0.
+* **Left:** 0.20.0 is with him as PR #49 (branch `up-0.20`, sent 2026-12-27): answer what he asks, then merge his `dev` when he has taken it.
 * **Proof:** host tests, pytest, a firmware build, emubench against our last tag, and a round on the pedal.
 
 ### T38 Old branches and one sentence ❓ S
