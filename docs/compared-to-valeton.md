@@ -73,12 +73,14 @@ blocks. So:
 | Fortin Grind from Gain 0 on | the first fifth of the knob did nothing | a riff at Gain 0 / 10 / 20 / 30 / 50: -2.2 / -0.4 / 1.4 / 3.2 / 6.8 dB (render) | 0.17.0 |
 | Big Muff, Tube Screamers: Tone over the whole knob | the Muff read only 25 of 64 steps of its table; the Screamers' Tone hardly moved in the middle. Big Muff presets with Tone above 50 change | Muff at Tone 99, 3 kHz against 200 Hz: -24 → -5 dB (render) | 0.17.0 |
 | Reverbs with a smooth tail | all-passes in front of and inside the network, lines that move a little, one decay for all lines | echo density after 100 ms (1 = smooth): Hall 0.17 → 0.71, Spring 0.13 → 0.95, Room 0.22 → 0.77; ringing (noise = 8.8 dB): Hall 27 → 16, Mod Verb 33 → 12, Room at Decay 50 14 → 15.5, at 90 20 → 16 (render) | 0.17.0 |
+| Pre Delay that is one | Room, Hall, Church, Mod Verb, Shimmer: the whole reverb begins later, so the note stays clear. Valeton's knob only adds a second copy | the reverb begins after 2 / 53 / 103 ms in Room at 0 / 50 / 100, before always at once; Hall 52 / 102 / 152, before always 53 (computed) | 0.21.0 |
 | Delays: repeats that stay clear | Time is a whole number of samples; at 505 or 333 ms every repeat went through a low pass | above 6 kHz each repeat lost 1.7 to 2.4 dB → 0 (render) | 0.17.0 |
 | Tape echoes like tape | Tube Tape Echo and Slapback: darker with every repeat, soft saturation. Solid-State Tape Echo no longer blows up at FdBk 99, and FdBk no longer sets the level of the first echo | peak at FdBk 99, 20 ms: 9e17 → 0.4 (render) | 0.17.0 |
 | Stereo through delays and modulations | most took the left input only; Ping Pong swapped the sides | the same for mono (render) | 0.17.0 |
 | Rotary Speaker, AD900 as loud as the rest | the Rotary added both inputs; the AD900 was louder with Mix at 0 | on a riff +5.3 → -0.7 dB; +2.5 → 0 (render) | 0.17.0 |
 | Bias Trem without ticks | the edges take 3 to 12 ms, set by Bias, instead of a jump | above 2 kHz on a 110 Hz note: -54 → -101 dB (render) | 0.17.0 |
 | Cabinets equally loud | each of the 40 has a trim. Presets change by up to 5 dB | a riff and chords through six amps: 8.8 dB apart on average → 0 (one amp alone: 0.8 dB rms, 4.5 at worst) (computed) | 0.17.0 |
+| Cabinets equally loud for every amp | the trims come from seven amps now, among them those with little middle. Presets change by at most 1.5 dB | the same riff through 40 cabinets behind seven amps: 1.31 → 0.95 dB rms apart, worst 7.3 → 5.8, pairs more than 2 dB apart 11 → 5 % (computed) | 0.21.0 |
 | The first note after a preset change | the cabinet took its level at once instead of climbing for 0.36 s | first 150 ms through TS-808, JCM800 and a cabinet: 12 dB too quiet → 0 (render) | 0.17.0 |
 | Volume swells without buzz | volume pedal, preset level and MASTER move in a line instead of steps of 1.5 ms | noise in the quiet part of a 2 s swell: pedal -54 → -71 dB, MASTER -42 → -55 (render) | 0.17.0 |
 | A limiter that keeps low notes clean | the gain waits for the next half wave before it rises | 41 Hz, 14 dB over the threshold, Release 120: 2.9 % distortion → 0 (render) | 0.17.0 |
@@ -148,6 +150,11 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | Peterson Strobe, capo, own tunings | | bars that stand still when the string is in tune, a capo up to fret 12, two tunings of your own with 4 to 7 strings. Tested with computed tones and on a guitar | 0.20.0 |
 | Expression pedal | three knobs | three knobs too, one until 0.19.0. On the pedal: three level knobs moved alone −4.3, −3.0 and −1.9 dB, together −9.3 | 0.20.0 |
 | Looper with drums | separate | count-in, loop starts the drums, stays in time with them | 0.5.2, 0.5.3 |
+| Undo in the looper | | takes the last overdub away and brings it back, from the computer. For loops up to about 22 s behind the effects and 45 s in front of them | 0.21.0 |
+| Tuner for all strings at once | | strum, and six bars say which string is off. On the pedal, with strums mixed by the computer: the same answer as the computer's own to 0.1 to 0.3 cents. Not yet tried on a guitar | 0.21.0 |
+| A count-in that is heard | | build option: the bell on every beat, about 10 dB more audible than the hi-hat with the kit of the app (computed) | 0.21.0 |
+| No looper, no drum machine | | build options for those who never use them. They free no memory for effects | 0.21.0 |
+| Memory of short delays | 4 s for each | Slapback takes 106 KB instead of 1.4 MB, Sweet Echo and 999 Echo half | 0.21.0 |
 | Drum sounds | Valeton's | a sampled acoustic kit, or Valeton's: [drums](drums.md) | 0.3 |
 | Tempo | per preset | also one BPM for everything | 0.5.4 |
 | Headphones | same settings as the jacks | own volume, balance, cabinet, sources and Global EQ; hold EXIT to switch | 0.8.0 |
@@ -205,8 +212,10 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Backup | presets, settings, cabinets, amps and calibration in one file | 0.3.3 |
 | The Global menu on the computer | recording dry or with effects, levels, footswitches, tempo, limiter: changed at once, kept by the pedal | 0.13.0 |
 | Play along to tabs | Guitar Pro and MusicXML: notes and tab, all instruments, any speed, a part repeated | 0.13.0 |
+| MIDI files as tabs | places on the neck by the least movement of the hand, tuning chosen by the lowest note. A made-up song with triplets, 7/8 and tempo changes: every note within 2 ms of the file | 0.21.0 |
 | Volumes always at hand | guitar and music, on every page; and how long a note takes from the string to the computer's output | 0.13.0 |
 | Tabs like a player of their own | map of the song with its sections, repeat a section with a double click, 5% faster every round, mute your own part, volumes per instrument, keys for everything; distorted songs are played by a recorded band: two guitars per track through amplifiers, a real bass and a metal drum kit | 0.13.0 |
+| Play over chords | choose a key, a scale and a progression: the chords go round without a gap, the notes of the chord that sounds are bright on the neck, nothing is marked | 0.21.0 |
 | A slapped bass sounds slapped | in songs with distorted guitars it went through the driven amplifier of the other basses and buzzed | 0.15.0 |
 | See the sound | the frequencies behind all effects, live beside the knobs, with zones, a hint about what stands out, and a held curve to compare settings and presets; Linux | 0.13.0 |
 | Marks your playing | tells right, wrong, missed, early and late notes and chords, and says so when it could not hear them. On 144 made-up performances: no right note called wrong, no wrong note called right | 0.13.0 |
@@ -226,6 +235,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Calibrate the expression pedal | on the computer in three steps, with the position as a bar; nothing is saved unless each step went further than the one before | 0.20.0 |
 | The Looper on the computer | record, overdub, stop, clear, volumes, before or after the effects, sync, count-in, drums; the footswitches work beside it | 0.20.0 |
 | Presets into another order | drag them, one or several chosen with Ctrl or Shift, or Alt with the arrow keys; stars, tags and the preset that plays go along, and nothing is written but the order | 0.20.0 |
+| Several NAM captures or cabinets at once | choose many files, they go into the free slots one by one; the folder is remembered | 0.21.0 |
 | The cabinet's cuts in the frequencies | a line at Low Cut and Hi Cut, with the hertz the knob shows. Measured with noise: knob and picture agree within 0.1 dB at the cut | 0.20.0 |
 | Factory reset, volume before the effects, drums at the preset's tempo | also on the computer; the reset offers a backup first | 0.20.0 |
 | The guitar's level below its volume | a bar with a lamp for cut-off tops, on every page. Korn with the pedal down, 5.4 s of a riff: the lamp in 86 of 105 parts, with the pedal at a third in none | 0.20.0 |

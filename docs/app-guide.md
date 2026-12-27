@@ -28,14 +28,14 @@ Changes made on the pedal show up by themselves (F5 reads everything again).
 
 The app is also a practice room; the pedal is its sound card. Everything follows your own instrument: 4 to 9 strings, any tuning.
 
-* **Tabs:** drop a Guitar Pro or MusicXML file on the window. It shows notes and tab, plays every instrument at any speed, repeats a part, and
+* **Tabs:** drop a Guitar Pro, MusicXML or MIDI file on the window. (MIDI has no tab: the app chooses the places on the neck.) It shows notes and tab, plays every instrument at any speed, repeats a part, and
   **Play along and mark me** listens and colors every note: right, early, late, wrong, missed, or not sure.
 * **Songsterr:** paste a link or a name; the browser opens it, and the Guitar Pro file you download there (Songsterr Plus) opens in the app by itself.
 * **In the tab player:** space bar plays, ← → go bar by bar, ↑ ↓ change the speed, R repeats, U speeds up every round, P mutes your part, M is the
   metronome, I shows the instruments, + and − zoom. On the map of the song: click to go there, drag to choose bars, double click to repeat a section.
 * **The bar below every page** has the metronome and the pedal's drums, the tuner, **Remember my playing**, the volumes of the guitar on this computer and of
   everything the app plays, and the pedal's own volume. The Effects page tells the delay from string to sound.
-* **Practice:** exercises for the neck, technique, scales, chords and arpeggios, with a metronome and the same marks.
+* **Practice:** exercises for the neck, technique, scales, chords and arpeggios, with a metronome and the same marks. *Play over chords* gives you a chord loop to improvise over, without marks.
 * **Fretboard** and **Scales & chords:** notes, intervals, positions, CAGED, grips, and what you are playing right now.
 * **My progress:** how often, how well, and what goes wrong most.
 

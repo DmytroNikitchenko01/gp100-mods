@@ -133,46 +133,46 @@ written anew: 51, fixed: 138, checked, fine: 12.
 
 | | Effect | State | What was done | Open |
 | --- | --- | --- | --- | --- |
-| 4:0 | Fender Custom 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:1 | Fender '65 Twin 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:2 | Mesa Lone Star 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:3 | Two-Rock 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:4 | Roland JC-120 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:5 | Marshall 2550 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:6 | Fryette Deliver. 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:7 | Marshall G12T-75 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:8 | Marshall Greenback 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:9 | Marshall 1960AV 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:10 | Marshall '68 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:11 | Marshall Custom 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:12 | Bogner Uber Open 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:13 | Diezel 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:14 | ENGL 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:15 | Peavey 6505 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:16 | Soldano 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:17 | Mesa Road King 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:18 | Mesa Rectifier 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:19 | Bogner Uber Closed 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:20 | Orange PPC412 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:21 | Hiwatt SE4123 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:22 | Bogner Shiva 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:23 | Fender Vibrolux 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:24 | Morgan AC-20 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:25 | Bad Cat Hot Cat 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:26 | Vox AC15 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:27 | Mesa '80s 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:28 | Supro 1x6 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:29 | Fender Champ 1x8 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:30 | Fender Princeton 1x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:31 | Fender '59 Bassman 4x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:32 | Mesa Bass 2x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:33 | SWR Workingman's 4x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:34 | Ampeg SVT-410HE 4x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:35 | Ampeg SVT-810E 8x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:36 | Acoustic Dreadnought | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:37 | Acoustic OM | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:38 | Acoustic Jumbo | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
-| 4:39 | Acoustic GA | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room | listen on a guitar |
+| 4:0 | Fender Custom 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:1 | Fender '65 Twin 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:2 | Mesa Lone Star 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:3 | Two-Rock 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:4 | Roland JC-120 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:5 | Marshall 2550 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:6 | Fryette Deliver. 2x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:7 | Marshall G12T-75 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:8 | Marshall Greenback 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:9 | Marshall 1960AV 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:10 | Marshall '68 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:11 | Marshall Custom 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:12 | Bogner Uber Open 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:13 | Diezel 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:14 | ENGL 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:15 | Peavey 6505 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:16 | Soldano 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:17 | Mesa Road King 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:18 | Mesa Rectifier 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:19 | Bogner Uber Closed 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:20 | Orange PPC412 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:21 | Hiwatt SE4123 4x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:22 | Bogner Shiva 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:23 | Fender Vibrolux 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:24 | Morgan AC-20 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:25 | Bad Cat Hot Cat 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:26 | Vox AC15 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:27 | Mesa '80s 1x12 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:28 | Supro 1x6 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:29 | Fender Champ 1x8 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:30 | Fender Princeton 1x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:31 | Fender '59 Bassman 4x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:32 | Mesa Bass 2x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:33 | SWR Workingman's 4x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:34 | Ampeg SVT-410HE 4x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:35 | Ampeg SVT-810E 8x10 | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:36 | Acoustic Dreadnought | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:37 | Acoustic OM | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:38 | Acoustic Jumbo | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
+| 4:39 | Acoustic GA | fixed | 0.17.0: equally loud, level there at once; 0.20.0: cuts, microphone, second cabinet, room; 0.21.0: trims from seven amps | listen on a guitar |
 
 ## Equalizer
 
@@ -221,7 +221,7 @@ written anew: 51, fixed: 138, checked, fine: 12.
 | 7:7 | 80s Rack Delay | fixed | 0.17.0: repeats stay clear at any Time |  |
 | 7:8 | Sweep Echo | fixed | 0.17.0: repeats stay clear at any Time |  |
 | 7:9 | Ping Pong | fixed | 0.17.0: repeats stay clear at any Time, sides no longer swapped |  |
-| 7:10 | Multi-Tap Echo | fixed | 0.17.0: dies away at FdBk 99, stereo | first echo at a quarter of Time: TODO T11 |
+| 7:10 | Multi-Tap Echo | fixed | 0.17.0: dies away at FdBk 99, stereo | first echo at a quarter of Time, as in Valeton's |
 | 7:11 | Dual Echo | fixed | 0.17.0: repeats stay clear at any Time |  |
 | 7:12 | Psyche | checked, fine | ours; time, feedback |  |
 | 7:13 | Lo-Fi Delay | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
@@ -234,16 +234,16 @@ written anew: 51, fixed: 138, checked, fine: 12.
 
 | | Effect | State | What was done | Open |
 | --- | --- | --- | --- | --- |
-| 8:0 | Room | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
-| 8:1 | Hall | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
-| 8:2 | Church | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
-| 8:3 | Plate | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
-| 8:4 | Spring | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
-| 8:5 | N-Star | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
-| 8:6 | Deep Sea | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
-| 8:7 | Mod Verb | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
-| 8:8 | Clear Sky | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
-| 8:9 | Shimmer | **written anew** | 0.17.0: denser network, less ringing | Pre Delay adds a copy: TODO T56 |
+| 8:0 | Room | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
+| 8:1 | Hall | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
+| 8:2 | Church | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
+| 8:3 | Plate | **written anew** | 0.17.0: denser network, less ringing |  |
+| 8:4 | Spring | **written anew** | 0.17.0: denser network, less ringing |  |
+| 8:5 | N-Star | **written anew** | 0.17.0: denser network, less ringing |  |
+| 8:6 | Deep Sea | **written anew** | 0.17.0: denser network, less ringing |  |
+| 8:7 | Mod Verb | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
+| 8:8 | Clear Sky | **written anew** | 0.17.0: denser network, less ringing |  |
+| 8:9 | Shimmer | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
 | 8:10 | Gated Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
 | 8:11 | Ambience | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
 | 8:12 | Swell Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
