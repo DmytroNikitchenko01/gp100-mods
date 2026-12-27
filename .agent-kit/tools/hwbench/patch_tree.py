@@ -18,6 +18,8 @@ extern volatile uint8_t gp100_hw_bench_loopback;
 void gp100_hw_bench_usb(uint32_t values[8]);
 void gp100_hw_bench_tuner(uint32_t values[8]);
 void gp100_hw_bench_pins(uint32_t values[8]);
+size_t gp100_hw_bench_pads(uint8_t page, uint8_t out[64]);
+void gp100_hw_bench_pull_up(bool on);
 void gp100_hw_bench_fill_select(uint8_t page, uint8_t target);
 void gp100_hw_bench_fill_page(uint32_t values[8]);
 void gp100_hw_bench_panel_start(uint8_t mode);
@@ -33,6 +35,16 @@ OG_COMMANDS = f"""    {MARK}
     if (address == UINT32_C(0x4f470039)) {{
         const size_t n = gp100_hw_bench_result(out, sizeof(out));
         return n != 0u && reply(address, out, n, response, capacity, length)
+            ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
+    }}
+    if (address == UINT32_C(0x4f47003f)) {{
+        /* pins.py. read [0]: the two ADC values; read [1..4]: how 32 pads are set; write [1] / [0]: pull-ups on unused pads. */
+        if (!is_read) {{
+            gp100_hw_bench_pull_up(raw_length != 0u && raw[0] == 1u);
+            return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+        }}
+        out[0] = GP100_OG_EDIT_OK;
+        return reply(address, out, 1u + gp100_hw_bench_pads(raw_length != 0u ? raw[0] : 0u, out + 1), response, capacity, length)
             ? GP100_OG_EDIT_RESPONSE : GP100_OG_EDIT_UNHANDLED;
     }}
     if (address == UINT32_C(0x4f47003a) || address == UINT32_C(0x4f47003b) || address == UINT32_C(0x4f47003c) ||
@@ -110,6 +122,13 @@ TUNER_TIMED = f"""    {MARK}
     const uint32_t lookStart = DWT->CYCCNT;
 {TUNER_READ}    gp100_hw_bench_tuner_look(result, DWT->CYCCNT - lookStart, attack);
 """
+TUNER_STRUM = "        if (gp100_strum_step(&s_strumPitch, strings, count, &strum))\n"
+TUNER_STRUM_TIMED = f"""        {MARK}
+        const uint32_t strumStart = DWT->CYCCNT;
+        const bool strumDone = gp100_strum_step(&s_strumPitch, strings, count, &strum);
+        gp100_hw_bench_tuner_strum(DWT->CYCCNT - strumStart, s_strumPitch.step);
+        if (strumDone)
+"""
 TUNER_DRAW = "        s_tunerRenderMs = now;\n        (void)GP100_ApplicationRender();\n"
 TUNER_DRAW_TIMED = f"""        s_tunerRenderMs = now;
         {MARK}
@@ -159,7 +178,8 @@ def main():
         return
     insert(app, '#include "protocol/midi/sysex/vendor_sysex_live.h"\n', f"{MARK}\nvoid gp100_hw_bench_service(void);\n"
            "static void gp100_hw_bench_tuner_look(int result, uint32_t cycles, bool attack);\n"
-           "static void gp100_hw_bench_tuner_draw(uint32_t cycles);\n")
+           "static void gp100_hw_bench_tuner_draw(uint32_t cycles);\n"
+           "void gp100_hw_bench_tuner_strum(uint32_t cycles, uint32_t step);\n")
     insert(app, "            GP100_ApplicationServiceCaptureJob();\n", f"            gp100_hw_bench_service(); {MARK}\n")
     # Since the first cabinet of a chain lives in DTCM the bench measures it there (and in SDRAM on request).
     binding = root / "audio" / "engine" / "audio_binding.c"
@@ -185,7 +205,7 @@ def main():
         source = app.read_text()
         if source.count(TUNER_READ) != 1 or source.count(TUNER_DRAW) != 1:
             sys.exit(f"{app}: the tuner's read is not where it was")
-        app.write_text(source.replace(TUNER_READ, TUNER_TIMED).replace(TUNER_DRAW, TUNER_DRAW_TIMED).replace("\n#include \"app/hw_bench.c\"\n",
+        app.write_text(source.replace(TUNER_STRUM, TUNER_STRUM_TIMED).replace(TUNER_READ, TUNER_TIMED).replace(TUNER_DRAW, TUNER_DRAW_TIMED).replace("\n#include \"app/hw_bench.c\"\n",
                                                                        "\n#define HW_BENCH_TUNER 1\n#include \"app/hw_bench.c\"\n"))
     playback = root / "protocol" / "usb" / "usb_audio_playback.c"
     if "playback->target = GP100_USB_PLAYBACK_TARGET_FRAMES;" in playback.read_text():      # 0.7.0 and later

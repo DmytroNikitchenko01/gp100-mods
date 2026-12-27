@@ -61,6 +61,8 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | each effect alone, all others removed from the firmware | `.venv/bin/python .agent-kit/tools/emubench/alone.py FIRMWARE_BUILD EMU_NAME`: what-works §1.21 | 1 min |
 | does the installed firmware have its effects, do our own ones run | `.venv/bin/python .agent-kit/tools/hwbench/livecheck.py [LEFT_OUT ...]` | 30 s |
 | the tuner, on made-up strings | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/tunertest.py`: what-works §2.6 | 30 s |
+| all strings at once, on strums from a file, against the same C code on the computer (Windows) | after an `hwtest.py` install: `.venv\Scripts\python .agent-kit\tools\hwbench\strumtest.py STRUMS.npz` | 1 min |
+| what a block of a user effect costs on the pedal, beside its charge | `.venv/bin/python .agent-kit/tools/hwbench/fxcost.py [shaper:curve=3 ...]` | 30 s |
 | room left in every memory | `python3 .agent-kit/tools/memreport.py NAME --build DIR --vs 0.14.0` (DIR has `gp100_stock_slot.elf` and `.map`) | seconds |
 | effects that push themselves out of the cache | `python3 .agent-kit/tools/icache.py BUILD_DIR`: what-works §1.18, after every firmware build | seconds |
 | does a build start: its own start-up code in the emulator, also with a damaged flash | `.venv/bin/python .agent-kit/tools/loadtest.py BUILD_DIR` (`cmake-build` of an `opengp100-build --workdir`) | 1 min |

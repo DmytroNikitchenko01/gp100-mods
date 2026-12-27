@@ -772,6 +772,15 @@ And look into the build's log first (`-k 0`): a test that no longer compiles lea
   domains. Try it on the pedal without saving (set, `read_patch`, `recall`) before you teach it to `tests/fake_og.py`.
 * **Evidence:** 0x1009 and 0x100A, the volume range of the expression pedal: 0.19.0 has a command of its own for it (`SET_PEDAL_VOLUME`, protocol 16).
 
+### 4.25 pytest dies before the first test when `PYTHONPATH` holds a folder of scripts
+
+**Looks like:** `INTERNALERROR> FileNotFoundError: [Errno 2] No such file or directory: '-q/apply.py'`, or no output at all with `-n 0`.
+
+**Rule:** Run pytest without `PYTHONPATH`. A scratch folder in it puts your scripts before pytest's and the project's modules of the same name, and a script runs
+when it is imported.
+
+**Evidence:** 2026-12-27: `apply.py` in the scratch folder; without the variable the same tests passed.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity

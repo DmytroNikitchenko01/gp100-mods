@@ -234,6 +234,15 @@ setting of the new knobs. Filters add up in dB, so one curve per knob position i
 
 ## 2. The pedal
 
+### 1.23 Run a job of the main loop on the computer at the pedal's pace
+
+**Use when:** code is spread over passes of the main loop (the tuner's looks) and works on the computer, but the pedal leaves some answers out.
+
+**Do:** call its step only every fourth block (5.8 ms, what `strumtest.py` measured) instead of every block, and play the sounds in one row as the
+pedal gets them. Then the computer fails on the same ones, and a fix can be tried in seconds.
+
+**Evidence:** 0.21.0, tuner for all strings: strums 1 and 9 of 13 without an answer on the pedal and, at its pace, here; at full pace none.
+
 ### 2.1 Back up the user's data before the first install
 
 **Use when:** before you flash a pedal that has presets on it.
@@ -309,8 +318,9 @@ frame on the panel bus), which no host test sees; sending only the changed strip
 
 **Use when:** a feature would need to know something about the hardware (a plugged jack, a switch).
 
-**Do:** `pins.py` prints every processor pin that changes while someone plugs and unplugs. At rest nothing changes in 5 s.
-Not tried with a jack yet: the headphone socket may have no switch at all.
+**Do:** `pins.py --pull-up` leads through three rounds of plugging and says which pins followed every one, `--self-test` proves its reasoning without a
+pedal. The pull-ups (100 kOhm, only while it reads) matter: unused pads only have a keeper, so a bare contact to ground would move them once and
+never back. It cannot see the pads of the screen, the SDRAM and the flash. Not tried with a jack yet: the headphone socket may have no switch at all.
 
 ### 2.8 Turn a fault of one start in many into a rate
 
@@ -356,6 +366,15 @@ pedal goes back to the guitar and the level falls to -100 dB. After a `write` th
 Send the position again every 20 ms while you measure: the GP-100's own built-in expression pedal takes the knobs back to where it stands, after 0.1 to 1 s.
 
 **Evidence:** 2026-12-27: three level knobs alone -4.3, -3.0, -1.9 dB, together -9.3; the first two attempts had shown -193 dB and nonsense for these reasons.
+
+### 2.12 Count cycles of a small loop on the pedal, not instructions
+
+**Use when:** you changed a block of the effect builder, or judge a loop by emubench's instructions.
+
+**Do:** `fxcost.py shaper:curve=3 ...` loads the block alone and reads the pedal's own meter, beside its charge in `blocks.json`. A `clampf()` made of
+compares costs little in instructions and much in time (the FPU's flags have to reach the processor, then a branch): `fminf`/`fmaxf` are one instruction each.
+
+**Evidence:** 0.21.0, SHAPER with a drawn curve: 11,225 instructions = 26,100 cycles; with `fminf`/`fmaxf` 11,662 instructions = 15,700 cycles, the same sound.
 
 ## 3. App and tests
 
