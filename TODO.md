@@ -10,6 +10,9 @@ there.
 **Marks:** 🎧 needs the owner's ears or hands · ❓ needs the owner's yes first (changes the sound, adds a dependency or a risk).
 **Size:** S = hours, M = a day, L = days. `sources/` is `firmware/opengp100/sources/`, `GP100_DEPS` the folder outside the repository (AGENTS.md).
 
+**What the owner decided on 2026-12-27.** Build: T11, T19, T22, T31, T45, T48, T50, T51, T57, T58, T59, T66, T70. On hold: T21, T54, T63, T65, T71. T20 and T56 are being tried on the
+pedal.
+
 ## To try, nothing to build
 
 * **T3** 🎧 Playing through an amp program (AmpliTube), with Global > USB Audio on **Dry** for both sides. The short way is off until then.
@@ -60,13 +63,6 @@ there.
   best there (high pass 200 Hz, low pass 2 kHz, as in `cab/cabinet_shape.c`). Changes the level of presets, so it needs a yes.
 * **Proof:** loudness (BS.1770) of 40 cabinets behind seven amps, before and after.
 
-### T67 Cabinets a step nearer to an amp program 🎧 M
-* **Why:** AmpliTube has two microphones per cabinet at positions that were really recorded, about 600 impulses for every speaker. Ours has one recording, and Mic, Distance and Room
-  imitate the rest (0.20.0).
-* **How:** first the owner listens whether Mic and Distance are good enough. Then: **Pan** for each of the two cabinets, a switch that turns the second one's phase over (a wanted
-  hollow sound), and longer impulses: 23 ms cut off lows below about 45 Hz and every room. What 46 ms cost has to be measured first.
-* **Proof:** as for 0.20.0: `emubench.py --cabinets`, load on the pedal, renders.
-
 ### T63 Heavier, more exact versions of drives and amps, chosen when the firmware is built ❓ 🎧 L
 * **Waits** (the owner, 2026-12-27): cabinets change the sound more (done in 0.20.0), and two versions of every effect are more to look after. If it comes, then
   better one good version that replaces the old one than two side by side.
@@ -85,18 +81,6 @@ there.
   load on the pedal with `hwtest.py`; the owner's blind choice.
 
 ## Speed and memory
-
-### T14 NAM's buffers in fast memory ❓ M
-* **Why:** NAM costs 35 of 76 units; an estimated 3 to 6 less, and its neighbours keep their cache.
-* **How:** share the 512 KB of on-chip memory differently: OCRAM 256 → 128 KB, DTCM 128 → 256. The value is in
-  `sources/board/stock_slot_entry.S:29`, the sizes in `linker/` and in the MPU table of `board/board.c`. A restart must set the factory's split
-  first (`.agent-kit/docs/recurring-mistakes.md`), or the pedal stays dark.
-* **Proof:** the NAM bench on the pedal, ten restarts, one recovery. Bit-identical.
-
-### T16 A second cabinet in fast memory M
-* **Why:** two cabinets cost 4 + 14 units; it could be 4 + 4.
-* **How:** 19 KB more DTCM beside `first cabinet` in `sources/audio/engine/audio_binding.c`. Not free today (about 12 KB): after T14.
-* **Proof:** as for the first one: 13 cabinet runs bit-identical, `cpu_next_cabinet` = 4 in the catalog.
 
 ### T57 A delay takes only the memory it can use S
 * **Why:** every delay gets 1.4 MB, four seconds of stereo sound, and the whole pool is 14 MB for nine of them. Slapback uses 0.3 s. Room for longer
@@ -126,11 +110,6 @@ there.
   take it away again. It restarts WirePlumber, which interrupts all sound: only after a yes. WirePlumber 0.5 reads another format.
 * **Proof:** `delay_ms` with a player running: 19.9 -> 8.6 ms on 2026-12-23, 42 s without a gap.
 
-### T17 Blocks of 32 samples ❓ L
-* **Why:** 2 to 3 ms less delay when playing through a computer.
-* **How:** 64 is written into the engine, the looper, the cabinet's FFT and the USB buffers; every charge must be measured again, and the fixed
-  cost per block counts twice. Not advised while T3 has not shown that the delay is a problem.
-
 ## The pedal
 
 ### T19 Notice which jack is plugged in 🎧 M
@@ -150,6 +129,16 @@ there.
   apart are the hard ones. Before it is published: there are patents on tuners of this kind (US 8,334,449 and its family); whether they hold is not looked up.
 * **Proof:** recorded strums with one string detuned by 5, 10 and 20 cents: the right string is named, none of the others.
 
+### T70 The count-in's sounds are chosen when the firmware is built S
+* **Why:** (a player, the author's issue #45) with a drum kit of one's own the closed hi-hat of beats 2 to 4 may be too quiet to hear in a noisy room.
+* **How:** `load_count_in()` in `sources/rhythm/rhythm_player.c` picks the two sounds; the kit is composed in `src/gp100mods/drums.py`. First find out whether a kit's file can
+  carry two numbers without a new file format (❓ if not).
+* **Proof:** `tests/rhythm/test_rhythm_player.c`, then the pedal.
+
+### T71 A footswitch turns a knob to a second value M
+* **Why:** (a player, the author's issue #48) one press makes the drive fatter or the reverb longer, the next one brings it back.
+* **How:** first find out where a preset has room for it beside `footswitch_mask` (`sources/storage/patch_chain.h`); the expression pedal's assignments are the model.
+
 ### T21 Search and favorites in the pedal's effect list M
 * **Why:** 46 amps are a long way to turn.
 * **How:** `sources/ui/screens/effect_picker.c`: a group "Favorites" first, marked with a held button and stored in the settings; jump by first letter
@@ -164,19 +153,11 @@ there.
 ### T31 Remember the folder of .nam and .wav files, take several at once S
 * **How:** `SlotDialog._add` in `app/slot_dialog.py`: start folder from `app_settings()`, `getOpenFileNames`, fill the next empty slots.
 
-### T35 The pedal's sound on the computer, for macOS ❓ M
-* **How:** a `Pcm` for Core Audio with the methods of `listen.Pcm` (ALSA) and `wasapi.Pcm` (Windows), through `ctypes` like those, so without a new
-  dependency. The resampler and the pace control stay. Needs a Mac to try it.
-
 ### T45 The last things only the pedal can do ❓ S
 * **Why:** the owner wants to do on the computer all that the pedal can do. Since 0.20.0 only these are left:
 * **How:** undo of the last overdub (the pedal has no such button either: `s_monoOverdubBackup` in `application.c` is used while overdubbing only, so
   First find out whether it still holds the take before after the overdub ends); the language of the pedal's screen, if it gets one.
 * **Proof:** a C host test per command, `tests/fake_og.py`, then on the pedal.
-
-### T47 Practice on macOS ❓ M
-* **Why:** listening to the guitar, the metronome, marking, the pedal on the computer and the frequency display work on Linux and Windows only.
-* **How:** `Recorder` and `Player` in `src/gp100mods/music/audio.py` work with any `Pcm`: T35 brings it along.
 
 ### T48 MIDI files as tabs M
 * **Why:** alphaTab reads Guitar Pro, MusicXML and alphaTex, not MIDI.
@@ -208,9 +189,6 @@ there.
 ### T38 Old branches and one sentence ❓ S
 * Delete `agent-kit` and `v0.9` on GitHub. In the text of release 0.9.0: "a cabinet takes 4 units" holds for the first cabinet only.
 
-### T39 Test the app on macOS in CI M
-* **How:** a macOS job in `.github/workflows/app.yml` with `pytest` and `--selftest`; the job was dropped in 23ceb48, see why first.
-
 ## Decided against
 
 | Idea | Why |
@@ -220,3 +198,8 @@ there.
 | Link-time optimization, denormals off, NAM at `-O3` | the output changes, nothing is gained, or there is no room (audit of 2026-12-21) |
 | SDRAM that is cached on writing too, for faster delays and reverbs (was T15) | all effects together 0.04 % faster on the pedal (18.572 → 18.564 million cycles), and some much slower: Bloom +15 %, Gated +12 %, Swell +8.5 %, RE-201 +7.6 % (2026-12-27) |
 | Footswitches that act when pressed, not when released (was T40) | a press and the beginning of a hold are the same for 500 ms, and holding changes between presets and effects: the effect would switch and switch back every time (the owner, 2026-12-24) |
+| NAM's buffers in fast memory (was T14) | an estimated 3 to 6 of 76 units for a new split of the memory, and a pedal that stays dark when it goes wrong (the owner, 2026-12-27) |
+| A second cabinet in fast memory (was T16) | few put two cabinets into a preset (the owner, 2026-12-27) |
+| Blocks of 32 samples (was T17) | 2 to 3 ms less delay for a new engine and dearer effects (the owner, 2026-12-27) |
+| Cabinets recorded at several microphone positions (was T67) | the sound is good enough as it is (the owner, 2026-12-27) |
+| The pedal's sound and Practice on macOS, the app's tests there (were T35, T47, T39) | no Mac to try them on (the owner, 2026-12-27) |
