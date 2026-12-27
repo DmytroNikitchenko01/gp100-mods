@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
 from gp100mods import fxbuilder as fx
 from gp100mods.editor import model as editor_model
 from gp100mods.editor.protocol import FX_SLOT_PROTOCOL as FX_PROTOCOL
-from gp100mods.fxbuilder import audition, library
+from gp100mods.fxbuilder import ai, audition, library
 from gp100mods.fxbuilder.graph import Graph, GraphError
 from gp100mods.i18n import tr
 from gp100mods.music import audio
@@ -25,7 +25,7 @@ from gp100mods.music import audio
 from . import theme
 from .fx_curve import CurveDialog
 from .fx_graph_view import KNOB_COLORS, GraphScene, GraphView
-from .fx_library import AskAiWindow, LibraryWidget
+from .fx_library import AskAiWindow, JsonWindow, LibraryWidget
 from .fx_palette import BlockPalette, QuickAdd, block_names
 from .look import help_button
 from .widgets import app_settings, ask_save_path, label
@@ -326,6 +326,7 @@ class FxPage(QWidget):
             studio.volumeChanged.connect(self._volume)
         self.lib_dir = library.my_dir(library_dir)
         self.ask_window = None
+        self.json_window = None
         self.pasted_text = ""                         # kept when the Ask an AI window closes
         self.graph = Graph()
         self.path: Path | None = None
@@ -438,6 +439,7 @@ class FxPage(QWidget):
         for e in library.examples():
             self.examples_menu.addAction(e.name, lambda e=e: self.open_entry(e))
         self.file_menu.addAction(tr("Ask an AI…"), self.show_ask_ai)
+        self.file_menu.addAction(tr("View or edit as JSON…"), self.show_json)
         self.file_menu.addSeparator()
         self.file_menu.addAction(tr("Open…"), self.open)
         export = self.file_menu.addAction(tr("Export…"), self.export_file)
@@ -913,6 +915,45 @@ class FxPage(QWidget):
                 self.library.refresh()
         except OSError:
             pass
+
+    # ---- the effect as text
+    def _recipe(self, graph):
+        """The graph's recipe, None while it is not finished."""
+        try:
+            return graph.to_recipe() if graph.nodes else None
+        except Exception:                                      # noqa: BLE001 - RecipeError, GraphError: unfinished
+            return None
+
+    def show_json(self):
+        self._name_edited()                                    # a name still being typed
+        recipe = self._recipe(self.graph)
+        w = self.json_window = JsonWindow(self, self.graph.name, ai.recipe_text(recipe) if recipe else "")
+        w.loaded.connect(self._json_loaded)
+        w.show()
+
+    def _json_loaded(self, res):
+        """Apply: one undo step; the open file stays the open file, so Save replaces it and an example is still only copied."""
+        recipe = self._recipe(self.graph)
+        same = recipe is not None and recipe == self._recipe(res.graph)
+        if not same:
+            if self.curve_window is not None:
+                self.curve_window.close()
+            self.graph.take(res.graph)
+            self.knob_values.clear()
+            self.scene.collapsed.clear()
+            self.scene.clearSelection()
+            self.scene.rebuild()
+            if res.arranged and self.scene.overlapping():       # positions the person wrote are left alone
+                self.scene.auto_layout()
+            self.name.setText(self.graph.name)
+            self._rebuild_knobs()
+            self._changed(rebuild=False)
+            QTimer.singleShot(0, self.view, lambda: self.view.fit(readable=True))
+        said = [tr("Nothing changed.") if same else tr("Applied.")] + [fx.shown(n) for n in res.notes]
+        over = self.graph.cost() > self.limit()
+        if over:
+            said.append(tr("This effect needs more DSP than the pedal has: remove a block."))
+        self._say(" ".join(said), bad=over)
 
     # ---- Ask an AI
     def show_ask_ai(self):

@@ -423,7 +423,7 @@ def test_ctrl_v_with_json_loads_it_and_other_text_is_left_alone(page):
 
 def test_the_file_menu_and_the_memory_bar(page):
     labels = [a.text() for a in page.file_menu.actions() if not a.isSeparator()]
-    assert labels == ["Empty", "From an example", "Ask an AI…", "Open…", "Export…"]
+    assert labels == ["Empty", "From an example", "Ask an AI…", "View or edit as JSON…", "Open…", "Export…"]
     assert page.btn["ask"].isVisible()                                # on the Blocks tab too
     page.show_tab(1)
     assert page.btn["ask"].isVisible() and page.library.isVisible()
@@ -1223,3 +1223,163 @@ def test_a_click_adds_a_block_once_and_no_drag_begins_after_it(page, qapp, monke
     qapp.sendEvent(button, move)
     QTest.mouseRelease(button, Qt.LeftButton, pos=QPoint(60, 12))
     assert len(drags) == 1 and len(page.graph.nodes) == before + 1
+
+
+# ---- File, View or edit as JSON
+def as_json(page):
+    page.show_json()
+    return page.json_window
+
+
+def apply(page, change=lambda text: text):
+    """The window opened, the text changed, Apply pressed. Returns the window."""
+    w = as_json(page)
+    w.text.setPlainText(change(w.text.toPlainText()))
+    w.apply_btn.click()
+    return w
+
+
+def edited(change):
+    """`change` works on the recipe as a dict; knobs stay linked by name."""
+    def run(text):
+        doc = json.loads(text)
+        change(doc)
+        return json.dumps(doc)
+    return run
+
+
+def test_json_window_is_in_the_file_menu(page):
+    next(a for a in page.file_menu.actions() if a.text() == "View or edit as JSON…").trigger()
+    assert page.json_window.isVisible() and page.json_window.isModal()
+    assert json.loads(page.json_window.text.toPlainText())["name"] == page.graph.name
+
+
+def test_json_of_every_example_goes_through_unchanged(page):
+    examples = library.examples()
+    assert len(examples) > 20
+    for e in examples:
+        page.open_entry(e)
+        before, steps = page.graph.to_recipe(), len(page.graph._undo)
+        text = as_json(page).text.toPlainText()
+        read = fx.ai.load_pasted(text, edit=True)
+        assert read.ok and not read.notes, (e.name, read.errors, read.notes)
+        assert read.graph.to_recipe() == before, e.name
+        page.json_window.apply_btn.click()
+        assert not page.json_window.isVisible()
+        assert page.graph.to_recipe() == before and len(page.graph._undo) == steps and not page.dirty, e.name
+        assert page.problem.text() == "Nothing changed."
+
+
+@pytest.mark.parametrize("change, says", [
+    (lambda t: t.replace('"controls": [', '"controls": '), "not valid JSON"),
+    (lambda t: t.replace('"type": "vca"', '"type": "vcaa"', 1), "unknown type 'vcaa'"),
+    (lambda t: t.replace('"crossover": 800', '"crosover": 800'), "Did you mean 'crossover'?"),
+    (lambda t: "hello", "No effect recipe was found"),
+    (lambda t: '{"name": "x", "blocks": []}', "It needs at least one block"),
+    (edited(lambda d: d.update(controls=5)), "not in the expected shape"),
+    (edited(lambda d: d.update(maps=5)), "not in the expected shape"),
+    (edited(lambda d: d["blocks"][0].update(ui=5)), "could not be opened"),
+])
+def test_json_that_is_wrong_changes_nothing(page, change, says):
+    before, steps, name = page.graph.to_recipe(), len(page.graph._undo), page.graph.name
+    w = apply(page, change)
+    assert w.isVisible() and w.error_card.isVisible()
+    assert says in w.errors.toPlainText()
+    assert page.graph.to_recipe() == before and len(page.graph._undo) == steps and page.graph.name == name and not page.dirty
+
+
+def test_json_apply_is_one_undo_step(page):
+    before = page.graph.to_recipe()
+
+    def change(d):
+        d["name"] = "Other"
+        d["controls"][1]["default"] = 10
+        d["blocks"][0]["params"]["crossover"] = 500
+
+    apply(page, edited(change))
+    assert page.graph.name == page.name.text() == "Other" and page.dirty
+    assert page.graph.controls[1]["default"] == 10 and page.graph.nodes[0]["params"]["crossover"] == 500
+    assert page.problem.text() == "Applied."
+    after = page.graph.to_recipe()
+    page.undo()
+    assert page.graph.to_recipe() == before and page.name.text() == before["name"]
+    page.redo()
+    assert page.graph.to_recipe() == after
+
+
+def test_save_after_json_replaces_my_own_effect(page, tmp_path):
+    page.save()
+    mine = page.path
+    apply(page, edited(lambda d: d["controls"][1].update(default=11)))
+    assert page.path == mine and page.dirty
+    page.save()
+    assert page.path == mine and Graph.load(mine).controls[1]["default"] == 11
+    assert len(library.my_effects(page.lib_dir)) == 1
+
+
+def test_save_after_json_leaves_an_example_alone(page):
+    example = next(e for e in library.examples() if e.path.stem == "harm_trem")
+    page.open_entry(example)
+    was = example.path.read_bytes()
+    apply(page, edited(lambda d: d["controls"][1].update(default=11)))
+    assert page.path is None and page.origin == str(example.path) and page.dirty
+    page.save()
+    assert page.path.parent == page.lib_dir and example.path.read_bytes() == was
+
+
+def test_json_of_an_unfinished_or_empty_effect(page):
+    text = as_json(page).text.toPlainText()                    # a finished one, to paste back later
+    page.json_window.reject()
+    for unfinished in (lambda: page.add_block("delay"), page.new):
+        unfinished()
+        w = as_json(page)
+        assert w.text.toPlainText() == "" and w.hint.text().startswith("Finish the effect first")
+        assert not w.apply_btn.isEnabled() and not w.copy_btn.isEnabled()
+        w.text.setPlainText(text)
+        w.apply_btn.click()
+        assert not w.isVisible() and page.graph.problems() == [] and page.dirty
+
+
+def test_json_over_the_dsp_limit_applies_but_cannot_be_sent(page):
+    doc = {"name": "Huge", "blocks": [{"type": "pitch", "in": [0], "out": [0]}] * 20}
+    assert not fx.ai.load_pasted(json.dumps(doc)).ok           # a chatbot's answer is still refused
+    w = apply(page, lambda _: json.dumps(doc))
+    assert not w.isVisible() and page.graph.name == "Huge" and page.graph.cost() > page.limit()
+    assert "needs more DSP" in page.problem.text() and not page.send_btn.isEnabled()
+    before = page.graph.to_recipe()
+    apply(page)                                                # its own text goes back in too
+    assert page.graph.to_recipe() == before
+
+
+def test_json_says_what_loading_changed(page):
+    def change(d):
+        d.update(group="reverb", comment="mine", name="Тремоло", short="TremoloTrem")
+        d["controls"][0]["name"] = d["maps"][0]["control"] = "Very long"
+        d["controls"][1]["colour"] = "red"
+        d["blocks"][0]["type"] = "Split"
+        d["blocks"][0]["parms"] = {}
+        del d["blocks"][1]["ui"]
+
+    w = apply(page, edited(change))
+    assert not w.isVisible(), w.errors.toPlainText()
+    said = page.problem.text()
+    for part in ("group: 'reverb' became 'modulation'", "comment is not part", "name: 'Тремоло' became 'Tremolo'", "short: 'TremoloTrem'",
+                 '"Very long" was shortened', "controls[1].colour is not part", "blocks[0].type: 'Split' became 'split'",
+                 "blocks[0].parms is not part", "arranged again"):
+        assert part in said, part
+    assert page.graph.group == "modulation"
+
+
+def test_json_keeps_a_knob_name_with_a_space_and_positions(page):
+    page.graph.update_control(0, name="My Vol")
+    page.scene.graph.move_node(page.graph.nodes[0]["id"], 61, 47)
+    before = page.graph.to_recipe()
+    apply(page, edited(lambda d: d["controls"][1].update(default=12)))
+    assert page.graph.controls[0]["name"] == "My Vol" and page.problem.text() == "Applied."
+    assert [b["ui"] for b in page.graph.to_recipe()["blocks"]] == [b["ui"] for b in before["blocks"]]
+
+
+def test_json_copy(page):
+    w = as_json(page)
+    w.copy_btn.click()
+    assert QApplication.clipboard().text() == w.text.toPlainText()

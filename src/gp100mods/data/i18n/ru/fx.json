@@ -476,5 +476,17 @@
 "map {i} control": "привязка {i}, ручка",
 "map {i} block": "привязка {i}, блок",
 "Back to the effects": "Назад к эффектам",
-"Amp, motion, save the sound as a file": "Усилитель, движение, сохранить звук в файл"
+"Amp, motion, save the sound as a file": "Усилитель, движение, сохранить звук в файл",
+"View or edit as JSON…": "Посмотреть или изменить как JSON…",
+"{name} as JSON": "{name} в виде JSON",
+"The effect as text. Change it and press Apply to load it into the builder (Undo takes it back). “in” and “out” are the numbers of the cables; 0 is the guitar and the output. Blocks are counted from 0.": "Эффект в виде текста. Измените его и нажмите «Применить», чтобы загрузить в конструктор («Отменить» вернёт как было). «in» и «out» — номера проводов; 0 — это гитара и выход. Блоки считаются с 0.",
+"Finish the effect first: there is nothing to show yet. Or paste the JSON of an effect here and press Apply.": "Сначала закончите эффект: показывать пока нечего. Или вставьте сюда JSON эффекта и нажмите «Применить».",
+"Not applied. The effect is as it was.": "Не применено. Эффект остался как был.",
+"Apply": "Применить",
+"Applied.": "Применено.",
+"Nothing changed.": "Ничего не изменилось.",
+"{where}: {old} became {new}.": "{where}: было {old}, стало {new}.",
+"{where} is not part of a recipe and was left out.": "{where} не входит в рецепт и было пропущено.",
+"Not every block had a position, so they were arranged again.": "Не у всех блоков было положение, поэтому они расставлены заново.",
+"The effect's JSON": "JSON эффекта"
 }

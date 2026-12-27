@@ -95,6 +95,11 @@ class Graph:
         del self._undo[:-100]
         self._redo.clear()
 
+    def take(self, other: "Graph"):
+        """Becomes `other`, as one undo step."""
+        self.checkpoint()
+        self._restore(other._snapshot())
+
     def set_name(self, name: str):
         """Names the effect for good: undo and redo keep this name (used when it is saved under it)."""
         if effect_name(name) != self.name:
