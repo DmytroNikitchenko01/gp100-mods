@@ -359,6 +359,7 @@ class SwitchRow(QFrame):
                 w.setDecimals(0 if is_int(prm) else 2)
                 w.setStyleSheet("QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0; }"
                                 "QDoubleSpinBox::up-arrow, QDoubleSpinBox::down-arrow { image: none; width: 0; }")
+                w.lineEdit().setTextMargins(8, 0, 0, 0)
                 w.setValue(value)
                 shown = w.value()                       # leaving the box must not round what it holds
                 w.editingFinished.connect(lambda key=(nid, prm["name"]), w=w, shown=shown:
