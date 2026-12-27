@@ -41,6 +41,21 @@ there.
   level. Changes every preset with a reverb.
 * **Proof:** the render of an impulse starts at the knob's time; loudness of a riff within 0.5 dB.
 
+### T63 Heavier, more exact versions of drives and amps, chosen when the firmware is built ❓ 🎧 L
+* **Why:** (the owner, 2026-12-27) a ready preset leaves much of the pedal's power unused: the Korn preset takes 39 of 76 units. Who wants can spend it on a
+  model that follows the real circuit; who does not keeps the light one.
+* **How:** in *Firmware > Build > Effects* each such effect gets three positions: out, normal, heavy. One effect, one number, so presets need no change; both
+  versions are in the build and `effect_choice.py` / `sources/tools/effect_map.py` remove the one not chosen, `cpu_cost()` in `storage/patch_chain.c`
+  and READ_EFFECTS follow the choice (a new protocol version: ask). Before the file is made the app says which presets on the pedal would go over 76, or 65 with USB audio.
+  * Drives first: `audio/effects/extra/circuit.[ch]` has the parts. The ones that follow a circuit take 10 to 19 units, the old ones 2 to 13. RAT, DS-1 and
+    Tube Screamer are the ones to begin with.
+  * Then one amp as a trial, the Dual Rectifier (12 units, two clipping stages, `amp/mess_dualv_amplifier.c`): the real number of stages with the shift of
+    their bias, a power stage, sag. A guess is 20 to 35 units; NAM takes 37, a heavy amp must stay below that or it has no point. Go on with other
+    amps only when this one wins the comparison.
+  * First find out whether it sounds better at all: the same dry riff through the light version, the heavy one and a NAM capture of the real amp, equally loud, blind.
+* **Proof:** the light versions keep their emubench hashes; the heavy ones against the circuit solved offline (frequency response, harmonics, false tones);
+  load on the pedal with `hwtest.py`; the owner's blind choice.
+
 ### T13 More effects L
 * **Why:** say which ones you miss.
 * **How:** one file with one descriptor in `sources/audio/effects/extra/` (name, knobs, charge, shelf, functions), a line in `extra_effects.h` and in
