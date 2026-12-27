@@ -17,7 +17,7 @@ from gp100mods.music.pitch import Tracker
 
 from .widgets import app_settings
 
-TAB_FILES = (".gp", ".gp3", ".gp4", ".gp5", ".gpx", ".xml", ".musicxml", ".mxl", ".atex", ".alphatex")
+TAB_FILES = (".gp", ".gp3", ".gp4", ".gp5", ".gpx", ".xml", ".musicxml", ".mxl", ".atex", ".alphatex", ".mid", ".midi")
 TO_PEDAL, TO_SYSTEM = "pedal", "system"
 CLOSE_TO = .5
 

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QApplication, Q
 
 from gp100mods import web_engine
 from gp100mods.i18n import tr
-from gp100mods.music import score, tabs
+from gp100mods.music import midi_tab, score, tabs
 from gp100mods.music.theory import note_name
 
 from . import tab_view
@@ -29,9 +29,16 @@ from .widgets import Card, NoWheelComboBox, NoWheelSlider, app_settings, label
 from .workers import Job
 
 SIGNS = {score.MISSED: "×", score.WRONG: "×", score.UNSURE: "?"}
+MIDI = (".mid", ".midi")
 BIGGEST_FILE = 30 * 2 ** 20
 BIGGEST_SOUND = 200 * 2 ** 20
 NECK_FROM = 640                                            # below this height of the page the tab needs the room
+
+
+def _reason(e: Exception) -> str:
+    """Why a file was not taken, for the player."""
+    return {midi_tab.DAMAGED: tr("This MIDI file is damaged."), midi_tab.UNREADABLE: tr("This kind of MIDI file cannot be read."),
+            midi_tab.EMPTY: tr("There are no notes in this MIDI file.")}.get(str(e), str(e))
 
 
 class Songs:
@@ -41,9 +48,12 @@ class Songs:
         self.directory = directory / "songs"
         self.index = self.directory / "songs.json"
         self.all = {k: v for k, v in read_json(self.index, {}).items() if isinstance(v, dict) and (self.directory / str(v.get("file"))).is_file()}
+        self.converted = {}
 
     def add(self, path: Path) -> str:
         data = path.read_bytes()
+        if path.suffix.lower() in MIDI:
+            midi_tab.read(data)                                          # a damaged one is not taken: ValueError
         id_ = hashlib.sha256(data).hexdigest()[:16]
         if id_ not in self.all:
             name = re.sub(r"[^\w.-]+", "_", path.stem)[:60] + "-" + id_[:6] + path.suffix.lower()
@@ -55,6 +65,15 @@ class Songs:
 
     def path(self, id_: str) -> Path:
         return self.directory / self.all[id_]["file"]
+
+    def for_player(self, id_: str) -> bytes:
+        """What the tab player gets: the file itself, or a MIDI file written as a tab. ValueError if that cannot be done."""
+        path = self.path(id_)
+        if path.suffix not in MIDI:
+            return path.read_bytes()
+        if id_ not in self.converted:
+            self.converted[id_] = midi_tab.to_alphatex(path.read_bytes()).encode()
+        return self.converted[id_]
 
     def remove(self, id_: str):
         self.path(id_).unlink(missing_ok=True)
@@ -89,8 +108,8 @@ class TabsPage(QWidget):
                 if p.suffix.lower() not in TAB_FILES or p.stat().st_size > BIGGEST_FILE:
                     raise OSError(tr("This is not a tab this app can read."))
                 added.append(self.songs.add(p))
-            except OSError as e:
-                QMessageBox.warning(self, tr("Could not add the song"), f"{p.name}\n\n{e}")
+            except (OSError, ValueError) as e:
+                QMessageBox.warning(self, tr("Could not add the song"), f"{p.name}\n\n{_reason(e)}")
         self.library.refresh()
         if len(added) == 1 and tab_view.available():
             self.open(added[0])
@@ -276,7 +295,7 @@ class SongLibrary(QWidget):
         if not songs:
             card = Card()
             card.body.addWidget(label(tr("Drop your tabs here"), role="h2"))
-            card.body.addWidget(label(tr("Guitar Pro files (.gp3, .gp4, .gp5, .gpx, .gp) and MusicXML. The app shows the notes and the tab, plays all "
+            card.body.addWidget(label(tr("Guitar Pro files (.gp3, .gp4, .gp5, .gpx, .gp), MusicXML and MIDI. The app shows the notes and the tab, plays all "
                                          "instruments at any speed, repeats the hard part, and listens to you playing along."), muted=True))
             self.list.addWidget(card)
         best = {}
@@ -670,9 +689,9 @@ class SongPlayer(QWidget):
             w.setEnabled(False)
         import base64
         try:
-            self.view.call("load", base64.b64encode(self.songs.path(id_).read_bytes()).decode())
-        except OSError as e:
-            self._say(str(e))
+            self.view.call("load", base64.b64encode(self.songs.for_player(id_)).decode())
+        except (OSError, ValueError) as e:
+            self._say(_reason(e))
         self.songs.update(id_, opened=time.time())
 
     def _event(self, kind, data):
