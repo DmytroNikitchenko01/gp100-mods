@@ -228,6 +228,8 @@ static bool GP100_LoadFactoryPreset(void *context, uint16_t position, gp100_pres
 static struct
 {
     bool valid;
+    bool only;       /* any other preset is refused, and its position kept in `position`: a press is tried, then done */
+    bool refused;
     uint16_t position;
     gp100_application_source_t source;
     gp100_preset_record_t preset;
@@ -243,6 +245,12 @@ static bool GP100_LoadPreset(void *context,
         *preset = s_readAhead.preset;
         s_status.preset_source = s_readAhead.source;
         return true;
+    }
+    if (s_readAhead.only)
+    {
+        s_readAhead.refused = logicalPreset < GP100_USER_PRESETS;
+        s_readAhead.position = logicalPreset;
+        return false;
     }
     if (preset == NULL || logicalPreset >= GP100_USER_PRESETS)
     {
@@ -265,29 +273,31 @@ static bool GP100_LoadPreset(void *context,
     return true;
 }
 
-static void GP100_ApplicationReadAhead(const uint8_t *message, size_t length)
+static void GP100_ApplicationReadPresetAhead(uint16_t position)
 {
     const gp100_application_source_t playing = s_status.preset_source;
+
+    s_readAhead.valid = GP100_LoadPreset(NULL, position, &s_readAhead.preset);
+    s_readAhead.position = position;
+    s_readAhead.source = s_status.preset_source;
+    s_status.preset_source = playing;
+}
+
+static void GP100_ApplicationReadAhead(const uint8_t *message, size_t length)
+{
     gp100_sysex_view_t request;
     uint8_t raw[1];
     size_t rawLength;
 
     if (length >= 2u && (message[0] & 0xf0u) == 0xc0u)
     {
-        s_readAhead.position = gp100_midi_program_to_preset(s_midiRuntime.message.bank_select, message[1]);
+        GP100_ApplicationReadPresetAhead(gp100_midi_program_to_preset(s_midiRuntime.message.bank_select, message[1]));
     }
     else if (gp100_sysex_parse(message, length, &request) && request.address == GP100_OG_EDIT_RECALL &&
              gp100_sysex_nibble_decode(request.payload, request.payload_length, raw, sizeof(raw), &rawLength) && rawLength == 1u)
     {
-        s_readAhead.position = raw[0];
+        GP100_ApplicationReadPresetAhead(raw[0]);
     }
-    else
-    {
-        return;
-    }
-    s_readAhead.valid = GP100_LoadPreset(NULL, s_readAhead.position, &s_readAhead.preset);
-    s_readAhead.source = s_status.preset_source;
-    s_status.preset_source = playing;
 }
 
 static bool GP100_ApplicationWritePreset(uint32_t address,
@@ -2173,10 +2183,31 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     /* The audio ISR advances the same Looper object. Keep its control-state
      * transitions atomic with respect to one 64-frame processing block. */
     s_runtime.clock_ms = g_gp100_board_state.milliseconds;
+    /* Which preset a press goes to is known only when it is handled. The first try is refused there and changes nothing but
+     * the screen's state, which is put back; then the preset is read, and the press is handled again with it at hand. */
+    static gp100_ui_runtime_t before;
+    before = s_runtime.ui;
+    s_readAhead.refused = false;
+    s_readAhead.only = true;
     interruptMask = DisableGlobalIRQ();
     handled = gp100_firmware_runtime_handle_event(
         &s_runtime, event, GP100_LoadPreset, NULL, &result);
+    if (s_readAhead.refused)
+    {
+        s_runtime.ui = before;
+    }
     EnableGlobalIRQ(interruptMask);
+    s_readAhead.only = false;
+    if (s_readAhead.refused)
+    {
+        GP100_ApplicationReadPresetAhead(s_readAhead.position);
+        GP100_AudioTransportWaitForSlack();
+        interruptMask = DisableGlobalIRQ();
+        handled = gp100_firmware_runtime_handle_event(
+            &s_runtime, event, GP100_LoadPreset, NULL, &result);
+        EnableGlobalIRQ(interruptMask);
+        s_readAhead.valid = false;
+    }
     if (!handled)
     {
         ++s_status.event_errors;
