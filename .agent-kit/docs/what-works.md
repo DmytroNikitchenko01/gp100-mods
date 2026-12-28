@@ -385,6 +385,14 @@ nobody uses (the pedal). Set `clock.quantum` 1024 and `clock.max-quantum` 2048 t
 
 **Evidence:** 2026-12-28, `short_output.py`: headroom 512 without the rule, 32 with it.
 
+### 2.14 How long the sound is gone at a preset change
+
+**Use when:** you touch the preset change, NAM's start, a cabinet's loading or the settings journal.
+**Do:** `.venv/bin/python .agent-kit/tools/hwbench/presetgap.py` (30 s, any firmware), `--series` for 40 changes with the main loop's longest pass. A pass above 50 ms is a
+flash erase with interrupts off. Which stage takes the time: stamps of `DWT->CYCCNT` in a throwaway build (branch `preset-gap`).
+**It does not hear** the DAC's mute for flash writes nor blocks that were never made: the recording is taken before them. Look at `late_tx_blocks` and the longest pass too.
+**Evidence:** 2026-12-28: repeats within 1 ms in 12 changes; NAM's own mute of 46 ms and a journal write in every change, both unknown before, came out of it in an hour.
+
 ## 3. App and tests
 
 ### 3.1 Test the Editor and GUI without a pedal or a display
