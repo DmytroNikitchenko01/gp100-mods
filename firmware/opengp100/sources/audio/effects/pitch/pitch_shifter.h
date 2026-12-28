@@ -47,6 +47,8 @@ typedef struct gp100_pitch_shifter {
     gp100_pitch_voice_t low;
     int8_t high_pitch;
     int8_t low_pitch;
+    float high_bend;                           /* semitones: on the way to a new high_pitch and low_pitch */
+    float low_bend;
     float dry_mix;
     float high_mix;
     float low_mix;
