@@ -113,18 +113,18 @@ def test_bar_scale_is_fixed_when_the_limit_is_lowered(qapp, cat):
 
 
 def test_every_opengp100_effect_is_documented_and_has_its_own_icon(cat):
-    """New effects need more than code: catches a missing docs/README entry or the default icon (see notes/CHECKLISTS.md)."""
+    """New effects need more than code: catches a missing docs entry or the default icon (see notes/CHECKLISTS.md)."""
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
     doc = (root / "docs" / "new-effects.md").read_text(encoding="utf-8")
     readme = (root / "README.md").read_text(encoding="utf-8")
+    assert "(docs/new-effects.md)" in readme                     # the README links the list instead of repeating it
     art = root / "src" / "gp100mods" / "data" / "effect_art"
     pictures = {p.name: p.read_bytes() for p in art.glob("f*_*.png") if "unknown" not in p.name}
     for e in cat.og_effects():
         assert f"[{e.name}]" in doc or f"| {e.name} |" in doc, f"{e.name}: no row in docs/new-effects.md"
         # the first ten have a section each; the ones that came after 0.6.0 have their row (the docs stay short)
         assert e.name == "NAM" or e.extra or f"## {e.name}" in doc, f"{e.name}: no section in docs/new-effects.md"
-        assert e.name in readme, f"{e.name}: not mentioned in README.md"
         own = f"f{e.family}_{e.index}.png"
         assert own in pictures, f"{e.name}: no app icon {own} (run tools/dump_effect_art.c)"
         same = [n for n, data in pictures.items() if n != own and data == pictures[own]]
