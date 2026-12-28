@@ -264,7 +264,7 @@ pedal gets them. Then the computer fails on the same ones, and a fix can be trie
 
 **Evidence:** 0.21.0, tuner for all strings: strums 1 and 9 of 13 without an answer on the pedal and, at its pace, here; at full pace none.
 
-### 1.24 Find clicks around the chain (tuner, looper, drums, EQ, routing) on the computer
+### 1.26 Find clicks around the chain (tuner, looper, drums, EQ, routing) on the computer
 
 **Use when** something switches or moves outside the effects, or you touch `audio_binding.c`.
 **Do:** `tests/audio/engine/binding_rig.h` runs the pedal's whole audio callback on the computer, with drums of its own: `rig_start()`, `rig_set()` + `rig_sync()`,
