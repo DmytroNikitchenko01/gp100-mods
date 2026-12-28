@@ -3,6 +3,7 @@
 #include "audio/effects/taper_curves.h"
 
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -79,6 +80,45 @@ static flex_coefficients_t tone_coefficients(float tone_value)
             tone_value * 0.8472505f + 0.04892252f};
 }
 
+static inline __attribute__((always_inline)) float mode_stage(gp100_flex_overdrive_t *effect, uint8_t mode, float wet)
+{
+    static const flex_coefficients_t mode_one = {
+        0.975000024f, -1.89569998f, 0.930100024f,
+        1.0f, -1.89569998f, 0.905200005f};
+    static const flex_coefficients_t mode_two_a = {
+        0.997600019f, -1.98230004f, 0.986199975f,
+        1.0f, -1.98230004f, 0.983900011f};
+    static const flex_coefficients_t mode_two_b = {
+        1.14769995f, -1.52540004f, 0.517899990f,
+        1.0f, -1.52540004f, 0.665600002f};
+
+    if (mode == 1u)
+        wet = filter(&effect->mode_filter[0], mode_one, wet);
+    else if (mode == 2u) {
+        wet = filter(&effect->mode_filter[1], mode_two_a, wet);
+        wet = filter(&effect->mode_filter[2], mode_two_b, wet) * 0.8f;
+    }
+    return wet;
+}
+
+/* The next mode starts from filters at rest; one chosen during a fade waits for its end. */
+static void choose_mode(gp100_flex_overdrive_t *effect, uint8_t mode, bool at_once)
+{
+    if (at_once) {
+        effect->mode_share = 1.0f;
+    }
+    if (mode == effect->mode || effect->mode_share < 1.0f) return;
+    if (mode != 0u) {
+        const size_t first = mode - 1u;
+        for (size_t i = first; i < first + mode; ++i) {
+            effect->mode_filter[i] = (gp100_flex_overdrive_filter_t){0};
+        }
+    }
+    effect->mode_before = effect->mode;
+    effect->mode = mode;
+    effect->mode_share = at_once ? 1.0f : 0.0f;
+}
+
 bool gp100_flex_overdrive_reset(gp100_flex_overdrive_t *effect,
                                      uint8_t gain, uint8_t tone,
                                      uint8_t volume, uint8_t mode,
@@ -91,6 +131,8 @@ bool gp100_flex_overdrive_reset(gp100_flex_overdrive_t *effect,
     effect->blend = effect->blend_target = (float)blend * 0.01f;
     effect->gain = gp100_taper_value(gp100_taper_log_a, gain);
     effect->tone = gp100_taper_value(gp100_taper_linear, tone);
+    effect->mode = effect->mode_before = mode;
+    effect->mode_share = 1.0f;
     effect->configured = true;
     return true;
 }
@@ -104,15 +146,6 @@ bool gp100_flex_overdrive_process(gp100_flex_overdrive_t *effect,
     static const flex_coefficients_t input_c = {
         0.999886572f, -0.999886572f, 0.0f,
         1.0f, -0.999773324f, 0.0f};
-    static const flex_coefficients_t mode_one = {
-        0.975000024f, -1.89569998f, 0.930100024f,
-        1.0f, -1.89569998f, 0.905200005f};
-    static const flex_coefficients_t mode_two_a = {
-        0.997600019f, -1.98230004f, 0.986199975f,
-        1.0f, -1.98230004f, 0.983900011f};
-    static const flex_coefficients_t mode_two_b = {
-        1.14769995f, -1.52540004f, 0.517899990f,
-        1.0f, -1.52540004f, 0.665600002f};
     float gain_value, tone_value, transfer_blend;
     flex_coefficients_t gain_c, tone_c;
     size_t n, start;
@@ -130,6 +163,7 @@ bool gp100_flex_overdrive_process(gp100_flex_overdrive_t *effect,
     const float volume_before = effect->volume;
     effect->volume = glide(effect->volume, effect->volume_target);
     effect->blend = glide(effect->blend, effect->blend_target);
+    choose_mode(effect, mode, !enabled);
     if (!enabled) {
         /* Off: the knobs sit at their targets, so switching on does not glide them in. */
         effect->gain = gain_value;
@@ -137,6 +171,7 @@ bool gp100_flex_overdrive_process(gp100_flex_overdrive_t *effect,
         gp100_dc_blocker_rescale(&effect->dc_blocker, volume_before, effect->volume);
         return true;
     }
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, effect->volume, frames);
     for (start = 0u; start < frames; start += GP100_KNOB_STRIDE) {
         const size_t end = frames - start > GP100_KNOB_STRIDE ? start + GP100_KNOB_STRIDE : frames;
         if (effect->gain != gain_value) {
@@ -154,15 +189,17 @@ bool gp100_flex_overdrive_process(gp100_flex_overdrive_t *effect,
             wet = filter(&effect->gain_filter, gain_c, dry) * 1.3f;
             wet = nonlinear_stage(effect, wet, transfer_blend);
             wet = filter(&effect->tone_filter, tone_c, wet);
-            if (mode == 1u)
-                wet = filter(&effect->mode_filter[0], mode_one, wet);
-            else if (mode == 2u) {
-                wet = filter(&effect->mode_filter[1], mode_two_a, wet);
-                wet = filter(&effect->mode_filter[2], mode_two_b, wet) * 0.8f;
+            if (effect->mode_share < 1.0f) {
+                const float before = mode_stage(effect, effect->mode_before, wet);
+                wet = mode_stage(effect, effect->mode, wet);
+                wet = before + effect->mode_share * (wet - before);
+                effect->mode_share = gp100_switch_follow(effect->mode_share, true);
+            } else {
+                wet = mode_stage(effect, effect->mode, wet);
             }
             dry = gp100_dry_delay(&effect->dry_delay, dry, GP100_CLIP_PATH_DELAY);
             output = (dry * 4.0f * (1.0f - effect->blend) +
-                      wet * effect->blend) * 0.8f * effect->volume;
+                      wet * effect->blend) * 0.8f * gp100_gain_ramp_next(&volume_ramp);
             /* The fitted clipper is asymmetric: its DC (-18 dB re the note) passes the tone and mode filters. */
             output = gp100_dc_block(&effect->dc_blocker, output);
             audio[n * 2u] = output;

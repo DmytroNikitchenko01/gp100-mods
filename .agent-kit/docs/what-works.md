@@ -242,6 +242,17 @@ over seconds are read at 40 times the speed and are listed though they are no st
 
 **Evidence:** branch `clicks-time`: 4,098 cases, 354 listed before, 150 after, of which 53 are Time and Bits; `same`: 788 settings, 0 differ.
 
+### 1.25 Find every click of every knob and switch in a minute
+
+**Use when:** a knob, a switch or on/off may click, or a change glides something that jumped.
+
+**Do:** `render.py build NAME --worktree`, then `.agent-kit/tools/render/clicks.py $GP100_DEPS/render/NAME/host-build OUT.txt --flash $GP100_DEPS/synth_flash.bin
+--vs BEFORE.txt`. It takes the largest second difference within 80 ms of the event against the steady sound; read dB and dBFS together. Then prove that
+nothing changed at rest: emubench turns its knobs at blocks 4 and 8 and `--cabinets` switches off and on, so their hashes differ rightly. Copy the driver, keep
+the knobs still, compare several random knob sets.
+
+**Evidence:** 105,364 events; amp Bright 98 dB over the steady sound at 0 dBFS, Key Harmony +560 dBFS; 161 algorithms x 3 knob sets identical afterwards.
+
 ## 2. The pedal
 
 ### 1.23 Run a job of the main loop on the computer at the pedal's pace

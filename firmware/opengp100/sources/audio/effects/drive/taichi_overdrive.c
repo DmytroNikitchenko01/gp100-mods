@@ -3,6 +3,7 @@
 #include "audio/dsp/oversample_block.h"
 
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -19,7 +20,7 @@ static bool parameters_valid(uint8_t gain, uint8_t tone,
 
 /* Both factory Voice tables are truncated to four decimal places. The init
  * table uses x^(3/2); the processing table uses sqrt(x). */
-static float voice_curve(uint8_t raw, bool processing_curve)
+static float voice_curve(uint8_t raw)
 {
     unsigned index = (unsigned)((float)raw * 2.55f);
     float active;
@@ -27,7 +28,7 @@ static float voice_curve(uint8_t raw, bool processing_curve)
     if (index <= 2u) return 0.0f;
     if (index >= 253u) return 1.0f;
     active = (float)(index - 2u) / 251.0f;
-    shaped = processing_curve ? sqrtf(active) : active * sqrtf(active);
+    shaped = sqrtf(active);
     return floorf(shaped * 10000.0f) * 0.0001f;
 }
 
@@ -102,7 +103,7 @@ bool gp100_taichi_overdrive_reset(gp100_taichi_overdrive_t *effect,
     effect->gain = (float)gain * 0.01f;
     effect->tone = (float)tone * 0.01f;
     effect->volume = effect->volume_target = (float)volume * 0.01f;
-    effect->voice = voice_curve(voice, false);
+    effect->voice = voice_curve(voice);
     effect->voice_target = effect->voice;
     effect->configured = true;
     return true;
@@ -118,7 +119,7 @@ bool gp100_taichi_overdrive_process(
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u)
         return false;
     effect->volume_target = (float)volume * 0.01f;
-    effect->voice_target = voice_curve(voice, true);
+    effect->voice_target = voice_curve(voice);
     const float volume_before = effect->volume;
     effect->volume = glide(effect->volume, effect->volume_target);
     const float gain_target = (float)gain * 0.01f;
@@ -127,21 +128,22 @@ bool gp100_taichi_overdrive_process(
         /* Off: the knobs sit at their targets, so switching on does not glide them in. */
         effect->gain = gain_target;
         effect->tone = tone_target;
+        effect->voice = effect->voice_target;
         gp100_dc_blocker_rescale(&effect->dc_blocker, volume_before, effect->volume);
         return true;
     }
     if (frames == 0u) return true;
-    /* Voice still jumps: the reset value comes from another curve and the first block replaces it. */
-    effect->voice = effect->voice_target;
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, effect->volume, frames);
     taichi_coefficients_t input_filter =
         input_coefficients(effect->gain, effect->voice);
     for (start = 0u; start < frames; start = end) {
-        if (effect->gain != gain_target) {
+        if (effect->gain != gain_target || effect->voice != effect->voice_target) {
             effect->gain = gp100_knob_follow(effect->gain, gain_target);
+            effect->voice = gp100_knob_follow(effect->voice, effect->voice_target);
             input_filter = input_coefficients(effect->gain, effect->voice);
         }
         effect->tone = gp100_knob_follow(effect->tone, tone_target);
-        end = gp100_knob_run_end(start, frames, effect->gain != gain_target || effect->tone != tone_target);
+        end = gp100_knob_run_end(start, frames, effect->gain != gain_target || effect->voice != effect->voice_target || effect->tone != tone_target);
         for (frame = start; frame < end; ++frame) {
             const float input = audio[frame * 2u];
             audio[frame * 2u] = biquad(&effect->input_filter, input_filter, input);
@@ -152,7 +154,7 @@ bool gp100_taichi_overdrive_process(
             float output = audio[frame * 2u] +
                            gp100_dry_delay(&effect->dry_delay, audio[frame * 2u + 1u], GP100_CLIP_PATH_DELAY) * 1.5f;
             output = output_filter(effect, output);
-            output *= effect->volume * 0.21f;
+            output *= gp100_gain_ramp_next(&volume_ramp) * 0.21f;
             /* The asymmetric clipper leaves DC (-18 dB re the note) that nothing after it removes. */
             output = gp100_dc_block(&effect->dc_blocker, output);
             audio[frame * 2u] = output;

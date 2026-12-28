@@ -20,7 +20,8 @@ typedef struct treble_boost {
     float level, gain;
     gp100_circuit_filter_t input;
     struct {
-        float input[2], dc[2];
+        gp100_circuit_kept_t input;
+        float dc[2];
         gp100_circuit_over_t over;
     } side[2];
 } treble_boost_t;
@@ -60,14 +61,17 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         const size_t frames = frame_count - start < GP100_CIRCUIT_RUN ? frame_count - start : GP100_CIRCUIT_RUN;
         const float level = drive->level;
 
-        if (gp100_circuit_follow(drive->now, knobs, KNOBS)) {
+        const gp100_circuit_filter_t input = drive->input;
+        const bool moved = gp100_circuit_follow(drive->now, knobs, KNOBS);
+
+        if (moved) {
             set(drive);
         }
         for (size_t side = 0u; side < 2u; ++side) {
             float *run = &audio[2u * start + side];
             float points[GP100_CIRCUIT_POINTS];
 
-            gp100_circuit_filter(&drive->input, drive->side[side].input, run, frames);
+            gp100_circuit_filter_kept(&drive->input, moved ? &input : NULL, &drive->side[side].input, run, frames);
             gp100_circuit_gain(drive->gain, 0.0f, run, frames);
             gp100_upsample_four_block(&drive->side[side].over.up, run, frames, points);
             gp100_circuit_curve(&transistor, points, 4u * frames);

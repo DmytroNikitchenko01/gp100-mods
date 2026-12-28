@@ -19,7 +19,8 @@ typedef struct oxide_drive {
     gp100_circuit_filter_t feedback, tone;
     gp100_circuit_curve_t clip;
     struct {
-        float input[2], source[2], feedback[2], second[2], roll[2], tone[2], dc[2];
+        float input[2], source[2], second[2], roll[2], dc[2];
+        gp100_circuit_kept_t feedback, tone;
         float node;
         gp100_circuit_over_t over;
     } side[2];
@@ -68,7 +69,10 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         const size_t frames = frame_count - start < GP100_CIRCUIT_RUN ? frame_count - start : GP100_CIRCUIT_RUN;
         float level;
 
-        if (gp100_circuit_follow(drive->now, knobs, KNOBS)) {
+        const gp100_circuit_filter_t feedback = drive->feedback, tone = drive->tone;
+        const bool moved = gp100_circuit_follow(drive->now, knobs, KNOBS);
+
+        if (moved) {
             set(drive);
         }
         level = gp100_circuit_level(drive->now[LEVEL]) * OUTPUT;
@@ -82,7 +86,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
                 dry[i] = run[2u * i];
             }
             gp100_circuit_filter(&source, drive->side[side].source, run, frames);
-            gp100_circuit_filter(&drive->feedback, drive->side[side].feedback, run, frames);
+            gp100_circuit_filter_kept(&drive->feedback, moved ? &feedback : NULL, &drive->side[side].feedback, run, frames);
             for (size_t i = 0u; i < frames; ++i) {
                 run[2u * i] += dry[i];
             }
@@ -103,7 +107,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
             for (size_t i = 0u; i < frames; ++i) {
                 run[2u * i] += dry[i];
             }
-            gp100_circuit_filter(&drive->tone, drive->side[side].tone, run, frames);
+            gp100_circuit_filter_kept(&drive->tone, moved ? &tone : NULL, &drive->side[side].tone, run, frames);
             gp100_circuit_filter(&dc_block, drive->side[side].dc, run, frames);
             gp100_circuit_gain(drive->level, (level - drive->level) / (float)frames, run, frames);
         }

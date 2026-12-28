@@ -33,6 +33,7 @@ typedef struct gp100_ac_sim {
     uint8_t mode;
     uint8_t mode_target;
     bool fading_out;
+    bool mode_changed;                   /* the fade-in is a new mode's, not the start's */
     bool configured;
 } gp100_ac_sim_t;
 

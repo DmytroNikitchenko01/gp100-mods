@@ -2,6 +2,7 @@
 
 #include <math.h>
 
+#include "audio/dsp/knob_ramp_internal.h"
 #include "audio/effects/extra/circuit.h"
 
 /* After the first Marshall Bluesbreaker pedal (the black one), which the King of Tone and the Morning Glory grew from. One Gain pot
@@ -19,7 +20,8 @@ typedef struct blues_drive {
     gp100_circuit_filter_t source, coupling, tone;
     gp100_circuit_curve_t clip;
     struct {
-        float input[2], source[2], coupling[2], tone[2];
+        float input[2];
+        gp100_circuit_kept_t source, coupling, tone;
         gp100_circuit_over_t over;
     } side[2];
 } blues_drive_t;
@@ -72,7 +74,11 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         const size_t frames = frame_count - start < GP100_CIRCUIT_RUN ? frame_count - start : GP100_CIRCUIT_RUN;
         float level;
 
-        if (gp100_circuit_follow(drive->now, knobs, KNOBS)) {
+        const gp100_circuit_filter_t source = drive->source, coupling = drive->coupling, tone = drive->tone;
+        const float first_before = drive->first_gain, second_before = drive->second_gain;
+        const bool moved = gp100_circuit_follow(drive->now, knobs, KNOBS);
+
+        if (moved) {
             set(drive);
         }
         level = gp100_circuit_level(drive->now[LEVEL]) * OUTPUT;
@@ -84,15 +90,18 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
             for (size_t i = 0u; i < frames; ++i) {
                 dry[i] = run[2u * i];
             }
-            gp100_circuit_filter(&drive->source, drive->side[side].source, run, frames);
+            gp100_circuit_filter_kept(&drive->source, moved ? &source : NULL, &drive->side[side].source, run, frames);
+            gp100_gain_ramp_t first = gp100_gain_ramp(first_before, drive->first_gain, frames);
+            gp100_gain_ramp_t second = gp100_gain_ramp(second_before, drive->second_gain, frames);
             for (size_t i = 0u; i < frames; ++i) { /* the op-amp ends at its supply */
-                run[2u * i] = fminf(fmaxf(dry[i] + drive->first_gain * run[2u * i], -3.7f), 3.7f) * drive->second_gain;
+                run[2u * i] = fminf(fmaxf(dry[i] + gp100_gain_ramp_next(&first) * run[2u * i], -3.7f), 3.7f) *
+                              gp100_gain_ramp_next(&second);
             }
-            gp100_circuit_filter(&drive->coupling, drive->side[side].coupling, run, frames);
+            gp100_circuit_filter_kept(&drive->coupling, moved ? &coupling : NULL, &drive->side[side].coupling, run, frames);
             gp100_upsample_four_block(&drive->side[side].over.up, run, frames, points);
             gp100_circuit_curve(&drive->clip, points, 4u * frames);
             gp100_decimate_four_block(&drive->side[side].over.down, points, run, frames);
-            gp100_circuit_filter(&drive->tone, drive->side[side].tone, run, frames);
+            gp100_circuit_filter_kept(&drive->tone, moved ? &tone : NULL, &drive->side[side].tone, run, frames);
             gp100_circuit_gain(drive->level, (level - drive->level) / (float)frames, run, frames);
         }
         drive->level = level;

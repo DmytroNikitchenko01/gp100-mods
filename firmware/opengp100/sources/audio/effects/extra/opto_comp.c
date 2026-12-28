@@ -2,6 +2,8 @@
 
 #include <math.h>
 
+#include "audio/dsp/knob_follow_internal.h"
+
 /* A levelling amplifier with a light cell, after the Teletronix LA-2A: about 10 ms attack, half of the gain back after about 60 ms,
  * the rest in half a second after a short peak and in several seconds after long, deep reduction (those figures are the
  * maker's). The law behind them is ours: the wanted reduction goes half to a fast memory and half to a slow one, whose release grows
@@ -23,6 +25,7 @@ typedef struct opto_comp {
     float shelf[2];
     float fast, slow; /* reduction, dB */
     float wet, dry;
+    float makeup; /* on its way to where Gain and Mix are */
 } opto_comp_t;
 
 static float log2_fast(float value) /* within 0.01, value > 0 */
@@ -63,6 +66,7 @@ static void reset(void *state, const float *knobs)
 
     *comp = (opto_comp_t){0};
     targets(knobs, &comp->wet, &comp->dry);
+    comp->makeup = comp->wet;
 }
 
 static void process(void *state, const float *knobs, float *audio, size_t frame_count, bool on)
@@ -93,7 +97,8 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         comp->fast += (half - comp->fast) * (half > comp->fast ? ATTACK : FAST_RELEASE);
         comp->slow += (half - comp->slow) *
             (half > comp->slow ? ATTACK : SECONDS(1.0f) * 3.0f / (0.5f + 0.45f * fminf(comp->slow, 10.0f)));
-        wet = makeup * exp2_fast((comp->fast + comp->slow) * -0.16609640f);
+        comp->makeup = gp100_knob_follow(comp->makeup, makeup);
+        wet = comp->makeup * exp2_fast((comp->fast + comp->slow) * -0.16609640f);
         wet_step = (wet - comp->wet) / (float)frames;
         dry_step = (dry_target - comp->dry) * 0.0625f / (float)frames;
         dry = comp->dry;

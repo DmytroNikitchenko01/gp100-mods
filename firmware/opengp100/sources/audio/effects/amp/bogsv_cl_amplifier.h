@@ -24,9 +24,11 @@ typedef struct gp100_bogsv_cl_amplifier
     gp100_clean_stage_t power_stage;
     float gain, gain_target;
     float presence;
+    float presence_scale; /* on the way to PRESENCE */
     float master, master_target;
     float bass, bass_target;
     float treble, treble_target;
+    float bright_share; /* 0 .. 1 while the switch turns */
     bool bright;
     bool configured;
 } gp100_bogsv_cl_amplifier_t;

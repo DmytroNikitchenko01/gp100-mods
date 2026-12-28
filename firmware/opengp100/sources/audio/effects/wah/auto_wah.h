@@ -23,6 +23,7 @@ typedef struct gp100_auto_wah {
     float low_hz;
     float high_hz;
     float resonance;
+    float target_resonance;
     float cutoff_hz;
     gp100_biquad_coefficients_t filter_coefficients;
     gp100_biquad_channel_state_t filter_state;

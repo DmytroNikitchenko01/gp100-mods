@@ -19,7 +19,7 @@ typedef struct gp100_la_charger {
     gp100_la_charger_filter_t tone_filter;
     gp100_fir40_ring_t oversample_history;
     gp100_upsample_four_t upsampler;
-    float gain, volume;
+    float gain, volume, tone;
     bool configured;
 } gp100_la_charger_t;
 

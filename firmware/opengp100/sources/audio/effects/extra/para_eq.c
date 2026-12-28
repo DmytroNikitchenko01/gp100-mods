@@ -3,6 +3,7 @@
 #include <math.h>
 
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 /* A parametric equalizer: a low cut, one bell and a high cut, 12 dB per octave each, for when three fixed tone knobs miss the spot.
  * Nothing is modelled on a device. All three are the same trapezoidal state-variable filter with other output weights; the bell
@@ -139,7 +140,7 @@ static bool follow(para_eq_t *eq, const float *knobs, size_t knob)
 static void process(void *state, const float *knobs, float *audio, size_t frame_count, bool on)
 {
     para_eq_t *eq = state;
-    const float level = powf(10.0f, knobs[LEVEL] * 0.05f);
+    const float level = gp100_gain_follow(eq->level, powf(10.0f, knobs[LEVEL] * 0.05f));
 
     (void)on;
     for (size_t start = 0u; start < frame_count;) {
