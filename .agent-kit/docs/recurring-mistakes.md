@@ -790,6 +790,14 @@ has it set.
 
 **Evidence:** 2026-12-28, the tuner's third view: `settings_record.c` knew it, the backup allowed 0 and 1 only.
 
+### 4.27 A script that borrows a helper from the tests never finds the pedal
+
+**Looks like:** an `EditorPage` in a script of your own stays offline for a minute, while `python -m gp100mods edit status` answers at once.
+
+**Rule:** Do not import from `tests/` in a script that needs the real pedal: `test_editor_gui.py` brings `conftest.py` and its guards along. Copy the five lines of `wait_for` instead.
+
+**Evidence:** 2026-12-28, the window for ready-made cabinets on the pedal: 60 s offline with `from test_editor_gui import wait_for`, connected in 0.4 s without it.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity
