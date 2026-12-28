@@ -13,6 +13,7 @@ extern "C" {
 
 #define GP100_GLOBAL_EQUALIZER_FILTER_COUNT 6u
 #define GP100_GLOBAL_EQUALIZER_SAMPLE_RATE 44100.0f
+#define GP100_GLOBAL_EQUALIZER_FADE_FRAMES 128u
 
 /*
  * Readable form of the recovered factory Global EQ graph: low-cut, four
@@ -26,6 +27,11 @@ typedef struct gp100_global_equalizer {
         GP100_GLOBAL_EQUALIZER_FILTER_COUNT];
     float parameters[GP100_SYSEX_GLOBAL_PARAMETER_COUNT];
     float current_output_gain;
+    /* On the way to new coefficients, and between off and on. */
+    gp100_biquad_coefficients_t gliding[
+        GP100_GLOBAL_EQUALIZER_FILTER_COUNT];
+    uint8_t glide_frames;       /* left until `gliding` is `coefficients`; 0: they are used as they are */
+    uint8_t wet_frames;         /* 0: off, GP100_GLOBAL_EQUALIZER_FADE_FRAMES: on */
     bool filter_active[GP100_GLOBAL_EQUALIZER_FILTER_COUNT];
     bool enabled;
     bool configured;
@@ -38,6 +44,12 @@ void gp100_global_equalizer_reset(
 bool gp100_global_equalizer_configure(
     gp100_global_equalizer_t *equalizer,
     const gp100_sysex_global_state_t *state);
+
+/* Take the settings of `next` (configured apart, where the time does not matter) without a step in the sound: new
+ * coefficients glide in, and switching on or off fades. For the audio interrupt's own copy, with interrupts off. */
+void gp100_global_equalizer_take(
+    gp100_global_equalizer_t *equalizer,
+    const gp100_global_equalizer_t *next);
 
 /* Process interleaved stereo in place using the last valid snapshot. */
 bool gp100_global_equalizer_process(

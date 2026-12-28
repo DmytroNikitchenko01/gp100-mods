@@ -10,26 +10,61 @@ there.
 **Marks:** 🎧 needs the owner's ears or hands · ❓ needs the owner's yes first (changes the sound, adds a dependency or a risk).
 **Size:** S = hours, M = a day, L = days. `sources/` is `firmware/opengp100/sources/`, `GP100_DEPS` the folder outside the repository (AGENTS.md).
 
+**What the owner decided on 2026-12-27.** On hold: T21, T63, T65, T71. The jobs marked to build are on the branch `strum-tuner-predelay`, not released.
+
 ## To try, nothing to build
 
 * **T3** 🎧 Playing through an amp program (AmpliTube), with Global > USB Audio on **Dry** for both sides. The short way is off until then.
 * **T5** 🎧 The app with a pedal on macOS.
+* **T56** ❓ 🎧 Pre Delay of Room, Hall, Church, Mod Verb and Shimmer moves the whole reverb now (`process_chunk()` in `reverb/room_reverb.c`). Presets with one of them change:
+  at 50, the default, the reverb comes 50 ms later. Does it sound right, and does it stay?
+* **T20** 🎧 ❓ The tuner for all strings on a real guitar: EDIT in the tuner, View, All strings, or the tuner window of the app. Strums mixed by the computer give the pedal the same answer
+  as the computer. Weak: a string more than 60 cents off, and a guitar that is off all over: with six strings up to 15 cents off no ringing string
+  was wrong in 240 made-up strums, with 30 cents one or more were in 12 of 120 (2026-12-28).
+  **Patents** (looked up 2026-12-28, no lawyer asked): the PolyTune family (Empower Tribe, Behringer's parent), in force until 2030 or 2031 by Google Patents. EP 2,462,584 and US 8,350,141, 9,070,350, 9,076,416 want something
+  that tells one string from several and chooses the display by it. Ours does not do that, on purpose: the view is the player's choice and always has a mark per string. **Do not add a switch to the needle for one string.**
+  What is left is US 8,338,683 (the player chooses between two views): a US court found it not patentable in July 2026 (their suit against Roland; Google lists an appeal, 26-2147, not confirmed).
+* **T48** 🎧 A MIDI file exported by Guitar Pro on the Tabs page: are the notes and the places on the neck sensible? Tried with files the tests make and with the three of Windows.
+* **T50** 🎧 *Play over chords*: do the strums sound nice, are they as loud as the guitar?
+* **T58, T59** 🎧 Effects of the builder: turning a time knob without clicks, and distortion with fewer false tones. Effects with a Shaper block that somebody stored sound a little cleaner.
 * **T60** 🎧 The fast way on Windows (`docs/usb-audio.md`, *Fast*) with a guitar and Discord: is it free of clicks for an hour, does Discord follow when the default
   output changes, is the loudness right with the volume keys, and does a call go on when the guitar is recorded there. Also a voice message in Telegram while playing (*Other programs may record the pedal*).
   Measured 2026-12-25: a second recording opened and closed 3 times in 55 s, 0 gaps in both.
 
+### T74 The branch `strum-tuner-predelay` on Linux: what needs ears and hands 🎧 S
+* **Done** on 2026-12-28 on Linux: both test suites, the new windows, the strums on the pedal (13 of 13), the firmware without the Looper and the drums.
+* **Left:** the chords of *Play over chords* through PipeWire by ear; choosing several files at once in the desktop's own file window; the button *Shorten…* (*Sound on this computer*) on a
+  computer with PipeWire's usual buffers, while a player runs: 19.9 -> 8.6 ms was measured by hand on 2026-12-23, the rule the app writes gave 32 frames instead of 512 in a sound system of its own.
+
+### T75 The pedal starts without sound, once in a while M
+* **Why:** 2026-12-28, after an install: screen and USB fine, no sound until the next start. The same file started well the second time.
+* **What is known:** `edit diag` said `peripheral_errors` 0x10000 (`kGP100_ErrorAudioStart`), `app_audio_running` False, `audio_blocks` 0. So `GP100_ApplicationStartAudio()` (`sources/app/application.c`) said no; nothing tries again.
+  Likely `GP100_CodecStartup()` (`sources/audio/`, its three attempts take about 40 ms) after a restart without a power cut, not proven.
+* **How:** first find out: a bench build that keeps which of the steps failed, the codec's address and the registers written, then many restarts. Then try again from the main loop, a few times a second, until it runs.
+* **Proof:** the fault as a rate before and after (what-works §2.8), on the pedal.
+
+### T76 The echo of the old preset rings on over a preset change ❓ 🎧 M
+* **Why:** the hole itself is gone (0.21.0: 4 ms). What is still cut is the tail: a long echo or reverb stops at the change. Expensive pedals call this spillover.
+* **How:** both chains are in memory at the change (`GP100_AudioBindingService`, two banks). Keep the old bank's delays and reverbs with Trail on running with silence at the input, mixed to the new chain's
+  output, until they are below -60 dB or the next change comes. Only while the load of both fits (`gp100_patch_cpu_budget`); else fade them out over 50 ms. The pool must not be cleared ahead or staged into meanwhile
+  (`effect_pool.c` needs a third part). ❓ always, or a switch in Global.
+* **First find out:** what Valeton's firmware does at a change, by cable: the reporter of the author's issue #1 says "no gap", nobody measured it.
+* **Proof:** `presetgap.py`, a decay curve over the change, late blocks 0 with two chains at 40 %, the owner's ears.
+
+### T77 The clicks that are left 🎧 M
+* **Why:** (the owner, 2026-12-28: "minimise clicks of every kind, test it in all positions") a click is what a player remembers. 0.21.0 removed most of them; these are left.
+* **What, worst first** (dB over the steady sound / dBFS, host):
+  * NAM: another Capture 65 / -14, OUTPUT 20 / -30. A capture is swapped inside a block that plays (`audio/effects/nam/nam.c`): fade it out and in as a switch does.
+  * Bassballs: Response 59 / -34, on/off 54 / -34. It is the envelope charging; a fix changes the sound ❓.
+  * Reverse Echo's Time: its two turnaround fades break up while the piece's length moves; needs a new way to turn. Boss DM-2 with Trail on when switched -33 dBFS.
+  * Cabinet 4:38 on/off 47 / -40 (**First find out** why this one), Butler Tube Driver Gain 51 / -45, Metal Zone High and on/off, Big Muff '74 Sustain 18 / -33.
+  * Pattern Slicer's Duty (a step opens again before it has closed; a fix changes the sound at Duty near 100).
+  * Looper and drums: a free loop has 5 ms of silence at each round (the factory's timing ❓), the seam of a synced loop +29 to +44 dB; starting, stopping or changing the source of the USB recording steps.
+* **How to measure:** `render/clicks.py` (families 0 to 5), `render/clicklab.py` (6 to 8, user effects), `test_audio_binding.c` with `SHOW=1` (the engine), `tests/test_clicks.py` (the app). Not tried at all:
+  the jack output by cable, a real expression pedal, two knobs at once, the app's sound on Windows.
+* **Proof:** the same tools; emubench hashes the same while nothing is moved; the owner's ears.
+
 ## Sound
-
-### T11 Multi-Tap Echo: is its first echo right? ❓ S
-* **Why:** the first echo comes at a quarter of Time.
-* **How:** first find out whether Valeton's firmware does the same (their manual, a recording). Only then touch
-  `sources/audio/effects/delay/m_echo2.c`.
-
-### T56 Pre Delay of the reverbs is a real pre-delay ❓ S
-* **Why:** it adds a second copy 50 to 150 ms later instead of moving the reverb away from the note; one expects the second.
-* **How:** `sources/audio/effects/reverb/room_reverb.c`, `process_chunk()`: only the delayed copy, from 0 ms on. The delayed copy alone is quieter: check the
-  level. Changes every preset with a reverb.
-* **Proof:** the render of an impulse starts at the knob's time; loudness of a riff within 0.5 dB.
 
 ### T65 Two ways through a preset: two amps at once, split and mixed ❓ 🎧 L
 * **Why:** (the owner, 2026-12-27: "maybe later branch even more, amps and so on") two amps side by side, a clean one under a distorted one, a dry middle with
@@ -47,20 +82,6 @@ there.
   * Editor: the strip (`ChainStrip` in `app/editor_widgets.py`) gets two rows between Split and Mix. The pedal's screen (`ui/screens/patch_editor.c`) can show an A or B on the tile.
 * **Proof:** a preset without Split has the same hashes in emubench; Split and Mix with two empty lanes give the input back, bit for bit; two equal lanes with a delay in one cancel
   nothing; load of two amps with cabinets on the pedal; the owner plays it.
-
-### T66 The built-in cabinets equally loud for every amp ❓ S
-* **Why:** the trims of 0.17.0 are right on average. With an amp of little middle or much treble (Twin Reverb, JCM800) some cabinets are still 1.3 to 2.8 dB off (rms over
-  the 40), one of them (Vox AC15 1x12) 3 dB louder.
-* **How:** `factory_trims` in `sources/audio/effects/cab/cabinet.c`. Compute them again with the recorded riff (`data/riff.wav`) through seven amps and the weighting that fits
-  best there (high pass 200 Hz, low pass 2 kHz, as in `cab/cabinet_shape.c`). Changes the level of presets, so it needs a yes.
-* **Proof:** loudness (BS.1770) of 40 cabinets behind seven amps, before and after.
-
-### T67 Cabinets a step nearer to an amp program 🎧 M
-* **Why:** AmpliTube has two microphones per cabinet at positions that were really recorded, about 600 impulses for every speaker. Ours has one recording, and Mic, Distance and Room
-  imitate the rest (0.20.0).
-* **How:** first the owner listens whether Mic and Distance are good enough. Then: **Pan** for each of the two cabinets, a switch that turns the second one's phase over (a wanted
-  hollow sound), and longer impulses: 23 ms cut off lows below about 45 Hz and every room. What 46 ms cost has to be measured first.
-* **Proof:** as for 0.20.0: `emubench.py --cabinets`, load on the pedal, renders.
 
 ### T63 Heavier, more exact versions of drives and amps, chosen when the firmware is built ❓ 🎧 L
 * **Waits** (the owner, 2026-12-27): cabinets change the sound more (done in 0.20.0), and two versions of every effect are more to look after. If it comes, then
@@ -81,108 +102,58 @@ there.
 
 ## Speed and memory
 
-### T14 NAM's buffers in fast memory ❓ M
-* **Why:** NAM costs 35 of 76 units; an estimated 3 to 6 less, and its neighbours keep their cache.
-* **How:** share the 512 KB of on-chip memory differently: OCRAM 256 → 128 KB, DTCM 128 → 256. The value is in
-  `sources/board/stock_slot_entry.S:29`, the sizes in `linker/` and in the MPU table of `board/board.c`. A restart must set the factory's split
-  first (`.agent-kit/docs/recurring-mistakes.md`), or the pedal stays dark.
-* **Proof:** the NAM bench on the pedal, ten restarts, one recovery. Bit-identical.
+### T78 Cheap speed in the firmware, what is left ❓ M
+* **Why:** more effects fit into a preset, and a full one stands further from a click. The charges, the reverbs and the mono drives are done (0.21.0).
+* **What** (paths below `sources/`), each measured by reading only (e):
+  * Three passes over the input, the post biquad on two equal sides, twiddle 1+0j in the cabinet's FFT: 0.1 to 0.2 of a unit each.
+  * `extra/pitch_track.c` `take()` rewrites 192 floats in SDRAM every 4th sample: Key Harmony and Mono Synth 5 to 10k cycles.
+  * The mono drives show in `hwtest.py` only when it plays mono: copy the left side in `hw_bench.c` (`s_hwBenchAudio[i * 2u + 1u]`).
+  * A limit above 76: at 80 one block in 1,641 knob moves is late. First find out which section with interrupts off it is (recurring-mistakes §3.24).
+* **Not without the owner's yes** ❓: sound before the boot picture, about 6 s sooner (with T75); Gated and Ambience play their taps twice while a knob moves (a fix changes the sound of the move).
+* **Proof:** equal emubench hashes, cycles from `hwtest.py` before and after, `test_patch_chain`, `fullchains.py`.
 
-### T16 A second cabinet in fast memory M
-* **Why:** two cabinets cost 4 + 14 units; it could be 4 + 4.
-* **How:** 19 KB more DTCM beside `first cabinet` in `sources/audio/engine/audio_binding.c`. Not free today (about 12 KB): after T14.
-* **Proof:** as for the first one: 13 cabinet runs bit-identical, `cpu_next_cabinet` = 4 in the catalog.
-
-### T57 A delay takes only the memory it can use S
-* **Why:** every delay gets 1.4 MB, four seconds of stereo sound, and the whole pool is 14 MB for nine of them. Slapback uses 0.3 s. Room for longer
-  effects of the player's own, or a longer looper.
-* **How:** `gp100_effect_processor_state_size_for()` in `audio/effects/effect_processor.c` returns the size of the union for every delay: give each
-  algorithm its own (Slapback: 13,230 samples). `gp100_patch_state_bytes()` follows by itself; `state_bytes` of `opengp100_catalog.json` and `_fits()` in
-  `src/gp100mods/presets.py` are by family. It frees SDRAM, of which 0.6 MB is left beside the pool.
-* **Proof:** emubench bit-identical, `test_patch_chain.c`, `memreport.py`.
-
-### T58 Turning a time knob in a user effect without clicks ❓ 🎧 S
-* **Why:** a delay time turned by 6 % makes a step of 0.31 beside a tone of 0.5 (DIFFUSE: 1.07), which is heard as a click.
-* **How:** let the read position of DELAY and DIFFUSE glide in `audio/effects/builder/fx_builder.c`, as the built-in delays do. It changes how stored
-  effects sound while a knob turns, so the author and the human decide.
-* **Proof:** the step between two samples while a knob turns, in `tests/test_audition.py`; the 28 examples bit-identical while nothing turns.
-
-### T59 Cleaner distortion and level in user effects ❓ 🎧 M
-* **Why:** the SHAPER block has no oversampling: at 30 dB of drive false tones lie 22 to 24 dB below a 1.3 kHz tone. The example `comp` with Level at
-  the end gives +24 dB, `fold_fuzz` is 10 dB louder than the dry guitar.
-* **How:** the mean of the curve over each step, as in the amps of 0.17.0 (cheaper than oversampling); a smaller Level range in the two examples. Both
-  change the sound of effects somebody may have stored. The cost in `fx_builder.c` and `compile.py` must stay the same number.
-* **Proof:** false tones by render, `profile.py` for the cost, the pedal's peak.
-
-### T54 The app offers the short delay while other music plays ❓ S
-* **Why:** listening through the computer takes 9 ms, but 20 when a music player was already playing on the same headphones. A small settings file
-  cures it (`docs/usb-audio.md`, *While other music plays*); a player should not have to write it by hand.
-* **How:** `src/gp100mods/app/computer_sound.py`: when the output's `api.alsa.headroom` is large, offer to write the rule for that output, and to
-  take it away again. It restarts WirePlumber, which interrupts all sound: only after a yes. WirePlumber 0.5 reads another format.
-* **Proof:** `delay_ms` with a player running: 19.9 -> 8.6 ms on 2026-12-23, 42 s without a gap.
-
-### T17 Blocks of 32 samples ❓ L
-* **Why:** 2 to 3 ms less delay when playing through a computer.
-* **How:** 64 is written into the engine, the looper, the cabinet's FFT and the USB buffers; every charge must be measured again, and the fixed
-  cost per block counts twice. Not advised while T3 has not shown that the delay is a problem.
+### T72 Real recordings of cabinets, beside the computed ones ❓ 🎧 S
+* **Why:** (the owner, 2026-12-28) the app has 16 computed cabinets since 0.21.0. A recording of a real one has a character that is not computed. Missing against Helix, Quad Cortex and HeadRush: Vox AC30 2x12, Fender Deluxe
+  Reverb 1x12, Mesa Oversized 4x12 V30, a Zilla 2x12.
+* **What may be passed on** (licences read on the pages): Orange PPC212V by Darwin's Cat (CC BY 4.0, `darwinscat.com/felitronics/ir/orange-ppc212v`), a Behringer BG412S with V30 by jesterdyne (CC0,
+  `freesound.org/people/jesterdyne/sounds/618897`), "Bristol" by mansardian (CC BY 4.0, `freesound.org/people/mansardian/sounds/648392`); Freesound needs a login. Not allowed: TONE3000, OwnHammer.
+* **How:** the file into `src/gp100mods/data/cabs/`, a line in its `cabs.json`, the credit in `LICENSE.txt` and `docs/legal.md`; `app/ready_cabs.py` shows what is there. Ask an author for an AC30 or a Deluxe Reverb.
+* **Proof:** more than about 2 dB from the nearest of the 40 (what-works §1.22), `tests/test_slot_dialogs.py`, and the owner likes it. 🎧 The 16 computed ones have not been heard by the owner either.
 
 ## The pedal
 
 ### T19 Notice which jack is plugged in 🎧 M
 * **Why:** Jacks and Phones would switch by themselves.
-* **How:** first find out whether a pin follows the jacks: `.agent-kit/tools/hwbench/pins.py` while someone plugs in and out. If yes, debounce it in the
-  main loop and call the switch that holding EXIT calls; an off switch in Global > I/O.
+* **First find out whether a pin follows the jacks** (nobody knows; Valeton's firmware shows no sign of it): install a bench build (`hwtest.py NAME --worktree --only 0:0`), close the app,
+  run `.agent-kit/tools/hwbench/pins.py --pull-up` in a terminal and plug headphones in and out as it says, about seven times. It ends with a verdict. Pins it cannot see: the screen's, the SDRAM's, the flash's.
+* **How, if one does:** a `GP100_ApplicationServiceJack()` called from `GP100_ApplicationServicePass()` (`app/application.c`), 300 ms steady, only on a change, so that holding EXIT still wins. Compare with
+  `gp100_settings_phones_active()`, then `gp100_settings_switch_output()` and the notice, as holding EXIT does (`ui/screens/play_screen.c`). An off switch in Global > I/O page 3 needs one more word in the
+  settings record: ❓ that changes what is stored in the flash.
 
-### T20 Tuner: all strings at once ❓ L
-* **Why:** one strum shows which string is off. The strobe, the capo and two tunings of your own are there since 0.20.0.
-* **How:** `sources/tuner/tuner_pitch.c` follows one string. Several at once need another detector: first try one on the computer with recordings of
-  strums, among them octaves (E2 and E4 share most of their partials). Only then the pedal.
-* **Proof:** recorded strums with one string detuned by 5, 10 and 20 cents: the right string is named, none of the others.
+### T71 A footswitch turns a knob to a second value M
+* **Why:** (a player, the author's issue #48) one press makes the drive fatter or the reverb longer, the next one brings it back.
+* **How:** first find out where a preset has room for it beside `footswitch_mask` (`sources/storage/patch_chain.h`); the expression pedal's assignments are the model.
 
 ### T21 Search and favorites in the pedal's effect list M
 * **Why:** 46 amps are a long way to turn.
 * **How:** `sources/ui/screens/effect_picker.c`: a group "Favorites" first, marked with a held button and stored in the settings; jump by first letter
   with Q2. The app's favorites could be sent over.
 
-### T22 Build without drum machine or looper S
-* **Why:** asked for once. Little to win: switched off they cost almost nothing and hold 6 KB of fast memory.
-* **How:** a CMake option around `rhythm/` and `looper/`; the app can only install finished builds, so each option is a second firmware to ship.
-
 ## The app
 
-### T31 Remember the folder of .nam and .wav files, take several at once S
-* **How:** `SlotDialog._add` in `app/slot_dialog.py`: start folder from `app_settings()`, `getOpenFileNames`, fill the next empty slots.
+### T73 Genres and stories: what is left 🎧 M
+* **Why:** (the owner, 2026-12-28) since 0.21.0 the app narrows amps, cabinets and drives by genre and tells what each sounds like, what it is known for and who played it. The other groups have a story for a few only.
+* **First:** the owner looks through the genres and the texts: they are our judgement (`src/gp100mods/data/effect_stories.json`, one line per effect).
+* **How:** delays, reverbs and modulation get lines in the same file. A band or an album only with a page that says so (`source`, checked by `tests/test_effect_names.py`); disputed ones stay out.
+  Left out on 2026-12-28 for a weak source: Gilmour and the Tube Driver, Tommy Emmanuel and the Colourizer 2 (his was the first model), Mayer and the Klon.
+* **On the pedal:** stories do not fit on 160 x 128 pixels. A genre filter in `sources/ui/screens/effect_picker.c` would be one bit mask per effect, but it is one more thing to turn past on the way to an amp:
+  favorites (T21) help more. Do T21 first.
 
-### T35 The pedal's sound on the computer, for macOS ❓ M
-* **How:** a `Pcm` for Core Audio with the methods of `listen.Pcm` (ALSA) and `wasapi.Pcm` (Windows), through `ctypes` like those, so without a new
-  dependency. The resampler and the pace control stay. Needs a Mac to try it.
-
-### T45 The last things only the pedal can do ❓ S
-* **Why:** the owner wants to do on the computer all that the pedal can do. Since 0.20.0 only these are left:
-* **How:** undo of the last overdub (the pedal has no such button either: `s_monoOverdubBackup` in `application.c` is used while overdubbing only, so
-  First find out whether it still holds the take before after the overdub ends); the language of the pedal's screen, if it gets one.
-* **Proof:** a C host test per command, `tests/fake_og.py`, then on the pedal.
-
-### T47 Practice on macOS ❓ M
-* **Why:** listening to the guitar, the metronome, marking, the pedal on the computer and the frequency display work on Linux and Windows only.
-* **How:** `Recorder` and `Player` in `src/gp100mods/music/audio.py` work with any `Pcm`: T35 brings it along.
-
-### T48 MIDI files as tabs M
-* **Why:** alphaTab reads Guitar Pro, MusicXML and alphaTex, not MIDI.
-* **How:** read the file in Python, quantise to 16ths and triplets, choose places on the neck by the least movement, write alphaTex and load that.
-* **Proof:** a song exported from Guitar Pro as .gp and as .mid gives the same pitches and times in `tabs.section`.
-
-### T50 Free playing over a chord loop S
-* **Why:** to improvise over a scale without being marked. A metronome and drums for free playing are there since 0.17.0, now below every page.
-* **How:** an entry on the Practice page: scale on the neck, chords from `triads_in` strummed by `synth`, `Session(marking=False)`.
-
-### T51 Your own Songsterr tabs without the detour ❓ M
-* **Why:** sign in to Songsterr once and have the tabs you made there in the app.
-* **What is allowed** (terms and `songsterr.com/ai.txt`, read 2026-12-22): their MCP server (`https://www.songsterr.com/mcp`, OAuth with one's own account) gives
-  the content of tabs the user made; of all other songs only title, artist, instruments and a link. Scraping pages or raw tab data and
-  automated downloads are forbidden.
-* **How:** first find out what `/mcp/server-card` offers and in which format; OAuth with a local address for the answer; keep the token in the system's
-  keyring. The public search (`/api/search`) could list songs in the app instead of the browser.
+### T79 Save as and copy without the fixed wait S
+* **Why:** after Save as and after each copy the app sleeps 0.4 s, whether the pedal needs it or not. Save and Match volume ask the pedal now (80 ms).
+* **How:** `editor_worker.py`: `status()["modified"]` says nothing about another slot. The pedal needs an answer of its own for that, or the app reads the slot's name until it changes (not when it is the same one).
+* **Proof:** copy, read the copy back, a hundred times on the pedal.
+* **Still to look at** 🎧: the new way to change the theme was compared picture by picture on Linux only. Change it once on Windows with a dialog open.
 
 ## Project
 
@@ -190,16 +161,12 @@ there.
 * **Why:** players of both get everything, and nobody has to choose.
 * **How:** his `dev` into our `main`, and each topic as a PR to his `dev`, without the agent kit, plans and version numbers (AGENTS.md, *Between the
   fork and the author*; the human's decision, 2026-12-25). What a merge quietly takes back: recurring-mistakes §5.4, §5.8.
-* **Done:** everything up to 0.19.0 is in his `dev` (PR #38 and #41, the last one merged 2026-12-26).
-* **Left:** his two commits of 2026-12-26 into our `main` (f9eecae: drums and riff output on the Fretboard page, f0edb84: fast bends in a lick); the choice of
-  effects, the 31 effects and the cabinets (0.20.0) as PRs to his `dev`, when the owner says so.
+* **Done:** everything up to 0.19.0 is in his `dev` (PR #38 and #41), his commits up to f0edb84 are in our 0.20.0.
+* **Left:** 0.20.0 is with him as PR #49 (branch `up-0.20`, sent 2026-12-27): answer what he asks, then merge his `dev` when he has taken it.
 * **Proof:** host tests, pytest, a firmware build, emubench against our last tag, and a round on the pedal.
 
 ### T38 Old branches and one sentence ❓ S
 * Delete `agent-kit` and `v0.9` on GitHub. In the text of release 0.9.0: "a cabinet takes 4 units" holds for the first cabinet only.
-
-### T39 Test the app on macOS in CI M
-* **How:** a macOS job in `.github/workflows/app.yml` with `pytest` and `--selftest`; the job was dropped in 23ceb48, see why first.
 
 ## Decided against
 
@@ -209,4 +176,11 @@ there.
 | Two NAM captures in one preset | more than the whole processor, and not enough fast memory |
 | Link-time optimization, denormals off, NAM at `-O3` | the output changes, nothing is gained, or there is no room (audit of 2026-12-21) |
 | SDRAM that is cached on writing too, for faster delays and reverbs (was T15) | all effects together 0.04 % faster on the pedal (18.572 → 18.564 million cycles), and some much slower: Bloom +15 %, Gated +12 %, Swell +8.5 %, RE-201 +7.6 % (2026-12-27) |
+| The first echo of the Multi-Tap Echo at a full Time (was T11) | no mistake: taps at 1/4 and 4/4 are heard and it repeats at half of Time, the same in the author's first version, which follows Valeton's (2026-12-27) |
+| Your own Songsterr tabs in the app after signing in once (was T51) | their server gives other programs no notes, not even of your own tabs: only a list with links (`songsterr.com/ai.txt`, 2026-12-24). The way through the browser's download stays |
 | Footswitches that act when pressed, not when released (was T40) | a press and the beginning of a hold are the same for 500 ms, and holding changes between presets and effects: the effect would switch and switch back every time (the owner, 2026-12-24) |
+| NAM's buffers in fast memory (was T14) | an estimated 3 to 6 of 76 units for a new split of the memory, and a pedal that stays dark when it goes wrong (the owner, 2026-12-27) |
+| A second cabinet in fast memory (was T16) | few put two cabinets into a preset (the owner, 2026-12-27) |
+| Blocks of 32 samples (was T17) | 2 to 3 ms less delay for a new engine and dearer effects (the owner, 2026-12-27) |
+| Cabinets recorded at several microphone positions (was T67) | the sound is good enough as it is (the owner, 2026-12-27) |
+| The pedal's sound and Practice on macOS, the app's tests there (were T35, T47, T39) | no Mac to try them on (the owner, 2026-12-27) |

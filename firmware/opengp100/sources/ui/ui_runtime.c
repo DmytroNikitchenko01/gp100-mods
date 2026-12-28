@@ -2,6 +2,23 @@
 
 #include <string.h>
 
+static bool s_no_looper;
+static bool s_no_drums;
+
+void gp100_ui_runtime_leave_out(bool looper, bool drums)
+{
+    s_no_looper = looper;
+    s_no_drums = drums;
+}
+
+bool gp100_ui_runtime_has_looper(void) { return !s_no_looper; }
+bool gp100_ui_runtime_has_drums(void) { return !s_no_drums; }
+
+static bool left_out(gp100_ui_mode_t mode)
+{
+    return (mode == GP100_UI_MODE_LOOPER && s_no_looper) || (mode == GP100_UI_MODE_DRUM && s_no_drums);
+}
+
 static bool valid_mode(gp100_ui_mode_t mode)
 {
     return mode >= GP100_UI_MODE_PLAY &&
@@ -29,7 +46,7 @@ bool gp100_ui_runtime_set_mode(
     if (runtime == NULL || !valid_mode(mode)) {
         return false;
     }
-    if (runtime->mode == mode) {
+    if (runtime->mode == mode || left_out(mode)) {
         return true;
     }
     runtime->patch_editor.hint_alt = false;
@@ -130,7 +147,7 @@ static bool enter_mode(
     const gp100_settings_record_t *settings,
     uint32_t *updates)
 {
-    if (next_mode == runtime->mode) {
+    if (next_mode == runtime->mode || left_out(next_mode)) {
         return true;
     }
     runtime->loop_drums_menu.open = false;   /* shared by two screens: never carry it over */
@@ -435,6 +452,10 @@ bool gp100_ui_runtime_handle_event(
     if (gp100_looper_screen_follow_drums(looper, settings, &runtime->looper_drum_follow,
                                          &runtime->drum_enabled)) {
         next_updates |= GP100_UI_UPDATE_DRUM | GP100_UI_UPDATE_REDRAW;
+    }
+    if (s_no_drums && runtime->drum_enabled) {
+        runtime->drum_enabled = false;
+        next_updates &= ~(uint32_t)GP100_UI_UPDATE_DRUM;
     }
     *updates = next_updates;
     return true;

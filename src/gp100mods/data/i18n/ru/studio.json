@@ -231,7 +231,6 @@
  "Drums cannot be marked. Choose another instrument of the song to play along.": "Ударные оценить нельзя. Выберите другой инструмент песни.",
  "There are no notes in these bars.": "В этих тактах нет нот.",
  "Drop your tabs here": "Перетащите сюда свои табы",
- "Guitar Pro files (.gp3, .gp4, .gp5, .gpx, .gp) and MusicXML. The app shows the notes and the tab, plays all instruments at any speed, repeats the hard part, and listens to you playing along.": "Файлы Guitar Pro (.gp3, .gp4, .gp5, .gpx, .gp) и MusicXML. Приложение показывает ноты и таб, играет все инструменты на любой скорости, повторяет трудное место и слушает, как вы играете вместе с ним.",
  "Installed. Close the app and open it again.": "Установлено. Закройте приложение и откройте снова.",
  "Mute track": "Заглушить дорожку",
  "Solo": "Соло",
@@ -799,5 +798,16 @@
  "When it does not reach both ends, or the toe switch acts too early or too late": "Если педаль не доходит до нуля или до максимума либо щелчок носком срабатывает не вовремя",
  "Calibrate…": "Откалибровать…",
  "Erases your presets, cabinets and settings on the pedal, as Global > Factory Reset does there.": "Стирает на процессоре ваши пресеты, кабинеты и настройки, как Global > Factory Reset на нём самом.",
- "Factory reset…": "Сбросить к заводским…"
+ "Factory reset…": "Сбросить к заводским…",
+ "Play over chords": "Игра под аккорды",
+ "Improvise over a chord loop. Nothing is marked.": "Импровизируйте под аккорды по кругу. Без оценок.",
+ "The chords go round and round, and you play what you like: nothing is marked. On the neck the notes of the chord that sounds are bright, the rest of the scale is pale.": "Аккорды идут по кругу, а вы играете что хотите: оценок нет. Ноты звучащего аккорда на грифе яркие, остальные ноты гаммы бледные.",
+ "Bars per chord": "Тактов на аккорд",
+ "12-bar blues: {chords}": "Блюз, 12 тактов: {chords}",
+ "Only {chord}": "Только {chord}",
+ "{chord} in {n} bars": "{chord} через {n} такт|{chord} через {n} такта|{chord} через {n} тактов",
+ "This MIDI file is damaged.": "Этот MIDI-файл повреждён.",
+ "This kind of MIDI file cannot be read.": "MIDI-файлы такого вида приложение не читает.",
+ "There are no notes in this MIDI file.": "В этом MIDI-файле нет нот.",
+ "Guitar Pro files (.gp3, .gp4, .gp5, .gpx, .gp), MusicXML and MIDI. The app shows the notes and the tab, plays all instruments at any speed, repeats the hard part, and listens to you playing along.": "Файлы Guitar Pro (.gp3, .gp4, .gp5, .gpx, .gp), MusicXML и MIDI. Приложение показывает ноты и таб, играет все инструменты на любой скорости, повторяет трудное место и слушает, как вы играете вместе с ним."
 }

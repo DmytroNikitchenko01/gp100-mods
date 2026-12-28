@@ -535,7 +535,7 @@ static void cut_order_save(const gp100_preset_order_t *previous,
 }
 
 /* A knob that is being turned must not write at every step (each write silences the audio): one write, half a second after
- * the last change. A preset load brings its own gap and is written at once, with everything that still waits. */
+ * the last change. What must be in the flash at once is written on the next tick, with everything that still waits. */
 static void test_settings_wait_for_rest(void)
 {
     const uint8_t *region = at(GP100_SETTINGS_STORE_BASE);
@@ -571,7 +571,8 @@ static void test_settings_wait_for_rest(void)
     expect_settings(&record);
 }
 
-/* The start erases what is not needed; then a preset load writes on the next tick, and none of the next 64 writes erases. */
+/* The start erases what is not needed, and none of the next 64 writes erases. Later the next sector alone is erased ahead: with
+ * that no write ever erases, and the current record survives a power cut in any of it. */
 static void test_settings_prepared_at_start(void)
 {
     const uint8_t *region = at(GP100_SETTINGS_STORE_BASE);
@@ -612,6 +613,35 @@ static void test_settings_prepared_at_start(void)
         expect_settings(&record);
     }
     assert(flash.erase_count == 0u);
+
+    unsigned ahead = 0u;
+    for (int16_t write = 0; write < 300; ++write) {
+        const size_t before = flash.erase_count;
+        const bool ready = gp100_settings_store_next_sector_ready(region);
+        assert(gp100_settings_store_erase_next_sector(region, &hooks));
+        assert(flash.erase_count == before + (ready ? 0u : 1u) && gp100_settings_store_next_sector_ready(region));
+        ahead += ready ? 0u : 1u;
+        expect_settings(&record);
+        const size_t erased = flash.erase_count;
+        set_preset_selection(&record, write % 198);
+        gp100_settings_writer_mark_dirty_now(&writer);
+        assert(gp100_settings_writer_service(&writer, &record, region, &hooks) == GP100_SETTINGS_WRITER_WRITTEN);
+        assert(flash.erase_count == erased);
+        expect_settings(&record);
+    }
+    assert(ahead >= 30u);
+    while (gp100_settings_store_next_sector_ready(region)) {
+        set_preset_selection(&record, (int16_t)(flash.erase_count % 198u));
+        assert(write_settings(&record) == GP100_SETTINGS_WRITER_WRITTEN);
+    }
+    memcpy(checkpoint, flash.bytes, sizeof(checkpoint));
+    for (cut_phase_t phase = CUT_BEFORE; phase <= CUT_AFTER; ++phase) {
+        from_checkpoint(1u, phase);
+        (void)gp100_settings_store_erase_next_sector(region, &hooks);
+        ++power_cuts;
+        reset_controller(0u, CUT_BEFORE);
+        expect_settings(&record);
+    }
 }
 
 static void test_preset_order(void)

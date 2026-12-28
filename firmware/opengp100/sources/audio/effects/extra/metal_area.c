@@ -24,6 +24,7 @@ typedef struct metal_area {
         float mix[GP100_CIRCUIT_LEGS][2];
         gp100_circuit_over_t over;
     } side[2];
+    bool follows; /* gp100_circuit_sides */
 } metal_area_t;
 
 static const gp100_circuit_filter_t
@@ -67,6 +68,7 @@ static void reset(void *state, const float *knobs)
 static void process(void *state, const float *knobs, float *audio, size_t frame_count, bool on)
 {
     metal_area_t *metal = state;
+    const size_t sides = gp100_circuit_sides(&metal->follows, &metal->side[0], &metal->side[1], sizeof(metal->side[0]), audio, frame_count);
 
     (void)on;
     for (size_t start = 0u; start < frame_count; start += GP100_CIRCUIT_RUN) {
@@ -77,7 +79,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
             set(metal);
         }
         level = gp100_circuit_level(metal->now[LEVEL]) * OUTPUT;
-        for (size_t side = 0u; side < 2u; ++side) {
+        for (size_t side = 0u; side < sides; ++side) {
             float *run = &audio[2u * start + side];
             float points[GP100_CIRCUIT_POINTS], branch[GP100_CIRCUIT_RUN * 2u], dry[GP100_CIRCUIT_RUN];
 
@@ -113,6 +115,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         }
         metal->level = level;
     }
+    gp100_circuit_copy_side(sides, audio, frame_count);
 }
 
 static const gp100_extra_parameter_t parameters[KNOBS] = {

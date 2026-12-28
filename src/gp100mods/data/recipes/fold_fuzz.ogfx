@@ -157,7 +157,7 @@
    "param": "level",
    "curve": "linear",
    "min": 0,
-   "max": 0.6
+   "max": 0.18
   }
  ],
  "ui": {

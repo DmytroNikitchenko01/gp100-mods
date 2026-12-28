@@ -3,6 +3,7 @@
 #include "audio/dsp/oversample_block.h"
 
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -97,6 +98,7 @@ bool gp100_super_overdrive_process(gp100_super_overdrive_t *e,
     /* Off: the knobs sit at their targets, so switching on does not glide them in. */
     if(!on){e->gain=gain_value;e->tone=tone_value;gp100_dc_blocker_rescale(&e->dc_blocker,volume_before,e->volume);return true;}
     if(!frames)return true;
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, e->volume, frames);
     super_coefficients_t dc=drive_c(e->gain),tc=normalized(tone_c(e->tone));
     for(start=0;start<frames;start=end){
         if(e->gain!=gain_value){e->gain=gp100_knob_follow(e->gain,gain_value);dc=drive_c(e->gain);}
@@ -114,7 +116,7 @@ bool gp100_super_overdrive_process(gp100_super_overdrive_t *e,
         gp100_diode_clip_block(&e->upsampler,&e->oversample_history,&clip,&audio[start*2u],end-start);
         for(n=start;n<end;++n){
             float out=audio[n*2u]+gp100_dry_delay(&e->dry_delay,audio[n*2u+1u],GP100_CLIP_PATH_DELAY);
-            out=third_order(&e->tone_filter,tc,out)*0.8f*e->volume;
+            out=third_order(&e->tone_filter,tc,out)*0.8f*gp100_gain_ramp_next(&volume_ramp);
             for(i=0;i<4u;++i)out=biquad(&e->output_filter[i],output_c[i],out);
             /* The asymmetric clipper leaves DC (-21 dB re the note) that the output filters pass. */
             out=gp100_dc_block(&e->dc_blocker,out);

@@ -1,4 +1,5 @@
 #include "pitch_shifter.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -146,8 +147,9 @@ static float samples_until_jump(const gp100_pitch_voice_t *voice, float ratio, u
         float left = (down_threshold(ratio, lag_span) - voice->delay) / (1.0f - ratio);
         return left > 0.0f ? left : 0.0f;
     }
-    /* Unison: no drift, but come back close to the input after a change from a lower pitch (soon, not urgently). */
-    return voice->delay > (float)(LAG_MIN + REFINE_RADIUS) + DOWN_MARGIN ? 64.0f : 1.0e9f;
+    /* Unison: no drift, but come back close to the input after a change from a lower pitch (soon, not urgently: a jump in the
+     * middle of the last one's fade clicks). */
+    return voice->fade_left == 0u && voice->delay > (float)(LAG_MIN + REFINE_RADIUS) + DOWN_MARGIN ? 64.0f : 1.0e9f;
 }
 
 /* Dot product of two contiguous runs, four partial sums so the multiply-adds do not wait for each other. */
@@ -585,142 +587,6 @@ static void run_voice(const gp100_pitch_shifter_t *shifter, gp100_pitch_voice_t 
     voice->previous_filter_output = previous_output;
 }
 
-static bool parameters_valid(int8_t high_pitch,
-                             int8_t low_pitch,
-                             uint8_t dry,
-                             uint8_t high_level,
-                             uint8_t low_level)
-{
-    return high_pitch >= 0 && high_pitch <= 24 &&
-           low_pitch >= -24 && low_pitch <= 0 && dry <= 99u &&
-           high_level <= 99u && low_level <= 99u;
-}
-
-static void set_parameters(gp100_pitch_shifter_t *shifter,
-                           int8_t high_pitch,
-                           int8_t low_pitch,
-                           uint8_t dry,
-                           uint8_t high_level,
-                           uint8_t low_level)
-{
-    shifter->high_pitch = high_pitch;
-    shifter->low_pitch = low_pitch;
-    shifter->dry_mix = (float)dry * 0.01f;
-    shifter->high_mix = (float)high_level * 0.01f;
-    shifter->low_mix = (float)low_level * 0.01f;
-}
-
-bool gp100_pitch_shifter_reset(gp100_pitch_shifter_t *shifter,
-                                    int8_t high_pitch,
-                                    int8_t low_pitch,
-                                    uint8_t dry,
-                                    uint8_t high_level,
-                                    uint8_t low_level)
-{
-    if (shifter == NULL || !parameters_valid(
-            high_pitch, low_pitch, dry, high_level, low_level)) {
-        return false;
-    }
-    memset(shifter, 0, sizeof(*shifter));
-    set_parameters(shifter, high_pitch, low_pitch, dry, high_level, low_level);
-    shifter->high.delay = MIN_DELAY + 1.0f;
-    shifter->low.delay = MIN_DELAY + 1.0f;
-    shifter->acf_lags = GP100_PITCH_ACF_LAGS;
-    shifter->lag_span = GP100_PITCH_LAG_SPAN;
-    shifter->configured = true;
-    return true;
-}
-
-bool gp100_pitch_shifter_process(gp100_pitch_shifter_t *shifter,
-                                      int8_t high_pitch,
-                                      int8_t low_pitch,
-                                      uint8_t dry,
-                                      uint8_t high_level,
-                                      uint8_t low_level,
-                                      float *interleaved_stereo,
-                                      size_t frame_count,
-                                      bool enabled)
-{
-    size_t frame;
-    float high_ratio;
-    float low_ratio;
-    float high_step;
-    float low_step;
-
-    if (shifter == NULL || !shifter->configured || !parameters_valid(
-            high_pitch, low_pitch, dry, high_level, low_level) ||
-        (frame_count != 0u && interleaved_stereo == NULL) ||
-        frame_count > SIZE_MAX / 2u) {
-        return false;
-    }
-    set_parameters(shifter, high_pitch, low_pitch, dry, high_level, low_level);
-    if (!enabled) {
-        return true;
-    }
-    high_ratio = pitch_ratios[(int)high_pitch + 24];
-    low_ratio = pitch_ratios[(int)low_pitch + 24];
-    high_step = 1.0f - high_ratio;
-    low_step = 1.0f - low_ratio;
-    plan_jumps(shifter, high_ratio, low_ratio, frame_count);
-    while (frame_count != 0u) {
-        size_t run = frame_count < RUN_FRAMES ? frame_count : RUN_FRAMES;
-        uint32_t first = shifter->written;
-        float high[RUN_FRAMES];
-        float low[RUN_FRAMES];
-
-        /* the voices read at least MIN_DELAY behind each frame, so the whole run can enter the history first */
-        write_history(shifter, interleaved_stereo, run);
-        if (attack_in(shifter, first, run) && low_ratio < 1.0f && shifter->low.delay > ATTACK_DELAY + (float)LAG_MIN) {
-            if (shifter->low.fade_left != 0u && shifter->low.fade_cos > 0.0f) {
-                shifter->low.delay = shifter->low.fade_delay;       /* in the middle of a fade: go on from the louder one */
-            }
-            splice(&shifter->low, ATTACK_DELAY, ATTACK_FADE);
-        }
-        run_voice(shifter, &shifter->high, first, high_step, high, run);
-        run_voice(shifter, &shifter->low, first, low_step, low, run);
-        for (frame = 0u; frame < run; ++frame) {
-            float output = high[frame] * shifter->high_mix * 0.7f +
-                           low[frame] * shifter->low_mix * 0.7f + interleaved_stereo[frame * 2u] * shifter->dry_mix;
-
-            interleaved_stereo[frame * 2u] = output;
-            interleaved_stereo[frame * 2u + 1u] = output;
-        }
-        interleaved_stereo += run * 2u;
-        frame_count -= run;
-    }
-    return true;
-}
-
-void gp100_pitch_shifter_voices(gp100_pitch_shifter_t *shifter,
-                                const float *interleaved_stereo,
-                                float *high,
-                                float *low,
-                                size_t frame_count)
-{
-    const float high_ratio = pitch_ratios[(int)shifter->high_pitch + 24];
-    const float low_ratio = pitch_ratios[(int)shifter->low_pitch + 24];
-
-    plan_jumps(shifter, high_ratio, low_ratio, frame_count);
-    while (frame_count != 0u) {
-        size_t run = frame_count < RUN_FRAMES ? frame_count : RUN_FRAMES;
-        uint32_t first = shifter->written;
-
-        write_history(shifter, interleaved_stereo, run);
-        if (attack_in(shifter, first, run) && low_ratio < 1.0f && shifter->low.delay > ATTACK_DELAY + (float)LAG_MIN) {
-            if (shifter->low.fade_left != 0u && shifter->low.fade_cos > 0.0f) {
-                shifter->low.delay = shifter->low.fade_delay;
-            }
-            splice(&shifter->low, ATTACK_DELAY, ATTACK_FADE);
-        }
-        run_voice(shifter, &shifter->high, first, 1.0f - high_ratio, high, run);
-        run_voice(shifter, &shifter->low, first, 1.0f - low_ratio, low, run);
-        interleaved_stereo += run * 2u;
-        high += run;
-        low += run;
-        frame_count -= run;
-    }
-}
-
 /* run_voice for a pointer whose speed changes by `step_delta` every sample (a bend). */
 static void run_voice_ramp(const gp100_pitch_shifter_t *shifter, gp100_pitch_voice_t *voice, uint32_t newest,
                            float step, float step_delta, float *out, size_t frame_count)
@@ -776,6 +642,192 @@ static void run_voice_ramp(const gp100_pitch_shifter_t *shifter, gp100_pitch_voi
     voice->fade_left = fade_left;
     voice->previous_filter_input = previous_input;
     voice->previous_filter_output = previous_output;
+}
+
+/* A new pitch is slid to like P-Bend's (a time constant of 10 ms): a pointer that changes its speed at once, in the middle of
+ * a fade or close to the newest input, clicks. */
+static float bend_to(float bend, int8_t pitch)
+{
+    const float rest = (float)pitch - bend;
+
+    return fabsf(rest) < 0.01f ? (float)pitch : bend + 0.135f * rest;
+}
+
+static float ratio_of(float bend, int8_t pitch)
+{
+    return bend == (float)pitch ? pitch_ratios[(int)pitch + 24] : exp2f(bend * (1.0f / 12.0f));
+}
+
+static bool parameters_valid(int8_t high_pitch,
+                             int8_t low_pitch,
+                             uint8_t dry,
+                             uint8_t high_level,
+                             uint8_t low_level)
+{
+    return high_pitch >= 0 && high_pitch <= 24 &&
+           low_pitch >= -24 && low_pitch <= 0 && dry <= 99u &&
+           high_level <= 99u && low_level <= 99u;
+}
+
+static void set_parameters(gp100_pitch_shifter_t *shifter,
+                           int8_t high_pitch,
+                           int8_t low_pitch,
+                           uint8_t dry,
+                           uint8_t high_level,
+                           uint8_t low_level,
+                           bool at_once)
+{
+    shifter->high_pitch = high_pitch;
+    shifter->low_pitch = low_pitch;
+    if (!at_once) {
+        return;
+    }
+    shifter->high_bend = (float)high_pitch;
+    shifter->low_bend = (float)low_pitch;
+    shifter->dry_mix = (float)dry * 0.01f;
+    shifter->high_mix = (float)high_level * 0.01f;
+    shifter->low_mix = (float)low_level * 0.01f;
+}
+
+bool gp100_pitch_shifter_reset(gp100_pitch_shifter_t *shifter,
+                                    int8_t high_pitch,
+                                    int8_t low_pitch,
+                                    uint8_t dry,
+                                    uint8_t high_level,
+                                    uint8_t low_level)
+{
+    if (shifter == NULL || !parameters_valid(
+            high_pitch, low_pitch, dry, high_level, low_level)) {
+        return false;
+    }
+    memset(shifter, 0, sizeof(*shifter));
+    set_parameters(shifter, high_pitch, low_pitch, dry, high_level, low_level, true);
+    shifter->high.delay = MIN_DELAY + 1.0f;
+    shifter->low.delay = MIN_DELAY + 1.0f;
+    shifter->acf_lags = GP100_PITCH_ACF_LAGS;
+    shifter->lag_span = GP100_PITCH_LAG_SPAN;
+    shifter->configured = true;
+    return true;
+}
+
+bool gp100_pitch_shifter_process(gp100_pitch_shifter_t *shifter,
+                                      int8_t high_pitch,
+                                      int8_t low_pitch,
+                                      uint8_t dry,
+                                      uint8_t high_level,
+                                      uint8_t low_level,
+                                      float *interleaved_stereo,
+                                      size_t frame_count,
+                                      bool enabled)
+{
+    size_t frame;
+    float high_ratio;
+    float low_ratio;
+    float high_step;
+    float low_step;
+    float high_step_delta = 0.0f;
+    float low_step_delta = 0.0f;
+
+    if (shifter == NULL || !shifter->configured || !parameters_valid(
+            high_pitch, low_pitch, dry, high_level, low_level) ||
+        (frame_count != 0u && interleaved_stereo == NULL) ||
+        frame_count > SIZE_MAX / 2u) {
+        return false;
+    }
+    set_parameters(shifter, high_pitch, low_pitch, dry, high_level, low_level, !enabled);
+    if (!enabled || frame_count == 0u) {
+        return true;
+    }
+    high_ratio = ratio_of(shifter->high_bend, high_pitch);
+    low_ratio = ratio_of(shifter->low_bend, low_pitch);
+    high_step = 1.0f - high_ratio;
+    low_step = 1.0f - low_ratio;
+    if (shifter->high_bend != (float)high_pitch || shifter->low_bend != (float)low_pitch) {
+        shifter->high_bend = bend_to(shifter->high_bend, high_pitch);
+        shifter->low_bend = bend_to(shifter->low_bend, low_pitch);
+
+        const float high_end = ratio_of(shifter->high_bend, high_pitch);
+        const float low_end = ratio_of(shifter->low_bend, low_pitch);
+
+        high_step_delta = (high_ratio - high_end) / (float)frame_count;
+        low_step_delta = (low_ratio - low_end) / (float)frame_count;
+        high_ratio = fmaxf(high_ratio, high_end);       /* jumps are planned for the faster drift */
+        low_ratio = fminf(low_ratio, low_end);
+    }
+    plan_jumps(shifter, high_ratio, low_ratio, frame_count);
+    while (frame_count != 0u) {
+        size_t run = frame_count < RUN_FRAMES ? frame_count : RUN_FRAMES;
+        uint32_t first = shifter->written;
+        float high[RUN_FRAMES];
+        float low[RUN_FRAMES];
+
+        /* the voices read at least MIN_DELAY behind each frame, so the whole run can enter the history first */
+        write_history(shifter, interleaved_stereo, run);
+        if (attack_in(shifter, first, run) && low_ratio < 1.0f && shifter->low.delay > ATTACK_DELAY + (float)LAG_MIN) {
+            if (shifter->low.fade_left != 0u && shifter->low.fade_cos > 0.0f) {
+                shifter->low.delay = shifter->low.fade_delay;       /* in the middle of a fade: go on from the louder one */
+            }
+            splice(&shifter->low, ATTACK_DELAY, ATTACK_FADE);
+        }
+        if (high_step_delta == 0.0f && low_step_delta == 0.0f) {
+            run_voice(shifter, &shifter->high, first, high_step, high, run);
+            run_voice(shifter, &shifter->low, first, low_step, low, run);
+        } else {
+            run_voice_ramp(shifter, &shifter->high, first, high_step, high_step_delta, high, run);
+            run_voice_ramp(shifter, &shifter->low, first, low_step, low_step_delta, low, run);
+            high_step += high_step_delta * (float)run;
+            low_step += low_step_delta * (float)run;
+        }
+
+        const float high_before = shifter->high_mix, low_before = shifter->low_mix, dry_before = shifter->dry_mix;
+        shifter->high_mix = gp100_gain_follow(high_before, (float)high_level * 0.01f);
+        shifter->low_mix = gp100_gain_follow(low_before, (float)low_level * 0.01f);
+        shifter->dry_mix = gp100_gain_follow(dry_before, (float)dry * 0.01f);
+        gp100_gain_ramp_t high_ramp = gp100_gain_ramp(high_before, shifter->high_mix, run);
+        gp100_gain_ramp_t low_ramp = gp100_gain_ramp(low_before, shifter->low_mix, run);
+        gp100_gain_ramp_t dry_ramp = gp100_gain_ramp(dry_before, shifter->dry_mix, run);
+        for (frame = 0u; frame < run; ++frame) {
+            float output = high[frame] * gp100_gain_ramp_next(&high_ramp) * 0.7f +
+                           low[frame] * gp100_gain_ramp_next(&low_ramp) * 0.7f +
+                           interleaved_stereo[frame * 2u] * gp100_gain_ramp_next(&dry_ramp);
+
+            interleaved_stereo[frame * 2u] = output;
+            interleaved_stereo[frame * 2u + 1u] = output;
+        }
+        interleaved_stereo += run * 2u;
+        frame_count -= run;
+    }
+    return true;
+}
+
+void gp100_pitch_shifter_voices(gp100_pitch_shifter_t *shifter,
+                                const float *interleaved_stereo,
+                                float *high,
+                                float *low,
+                                size_t frame_count)
+{
+    const float high_ratio = pitch_ratios[(int)shifter->high_pitch + 24];
+    const float low_ratio = pitch_ratios[(int)shifter->low_pitch + 24];
+
+    plan_jumps(shifter, high_ratio, low_ratio, frame_count);
+    while (frame_count != 0u) {
+        size_t run = frame_count < RUN_FRAMES ? frame_count : RUN_FRAMES;
+        uint32_t first = shifter->written;
+
+        write_history(shifter, interleaved_stereo, run);
+        if (attack_in(shifter, first, run) && low_ratio < 1.0f && shifter->low.delay > ATTACK_DELAY + (float)LAG_MIN) {
+            if (shifter->low.fade_left != 0u && shifter->low.fade_cos > 0.0f) {
+                shifter->low.delay = shifter->low.fade_delay;
+            }
+            splice(&shifter->low, ATTACK_DELAY, ATTACK_FADE);
+        }
+        run_voice(shifter, &shifter->high, first, 1.0f - high_ratio, high, run);
+        run_voice(shifter, &shifter->low, first, 1.0f - low_ratio, low, run);
+        interleaved_stereo += run * 2u;
+        high += run;
+        low += run;
+        frame_count -= run;
+    }
 }
 
 void gp100_pitch_mono_reset(gp100_pitch_mono_t *mono, float ratio)

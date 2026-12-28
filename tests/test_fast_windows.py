@@ -266,9 +266,12 @@ def test_guitar_and_programs_in_one_sound_through_the_whole_loop(windows, monkey
     both = np.concatenate(sink.out)
     y = both[:, 0]
     assert np.abs(both[:, 1] - y / 2).max() < 1e-5                    # the balance, on everything that is heard
-    middle, end = y[96000:120000], y[-20000:]
+    last = np.flatnonzero(y)[-1] + 1
+    faded = L.FADE * L.BLOCK * 48000 // W.RATE + 200                  # it is stopped with a fade, then the output runs empty
+    middle, end, fade = y[96000:120000], y[last - 20000:last - faded], y[last - faded:]
     assert abs(middle.mean() - .25) < 1e-3 and abs(middle.max() - .75) < .01                    # the guitar and the tone above it
     assert np.abs(end - .25).max() < 1e-3                             # what the app plays into the effects is not heard a second time
+    assert -.01 < np.diff(fade).min() and np.diff(fade).max() < 1e-6 and fade[-1] == 0          # and stops without a click
     last = [x for x in lines if "level" not in x][-1]
     assert last["fast"] == "all" and last["gaps"] == 0 and program.closed
 

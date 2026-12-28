@@ -46,6 +46,15 @@ static bool load_preset(void *context,
     return true;
 }
 
+static bool refuse_preset(void *context,
+                          uint16_t logical_preset,
+                          gp100_preset_record_t *preset)
+{
+    (void)preset;
+    ((loader_state_t *)context)->requested = logical_preset;
+    return false;
+}
+
 int main(void)
 {
     static int32_t looper_storage[128];
@@ -205,6 +214,34 @@ int main(void)
             &current_preset) ||
         current_preset != 1 || runtime.preset_modified) {
         return 7;
+    }
+
+    /* The application tries a press with a loader that refuses, to learn the preset, and handles it again: nothing but the
+     * screen's state may have changed. The second turn of PARA over unsaved edits is the one that would show. */
+    runtime.preset_modified = true;
+    if (!gp100_firmware_runtime_handle_event(
+            &runtime, &event, load_preset, &loader, &result) ||
+        !runtime.ui.unsaved_warning) {
+        return 10;
+    }
+    runtime.clock_ms += 10000u;
+    static gp100_firmware_runtime_t before;
+    memcpy(&before, &runtime, sizeof(before));
+    loader.requested = 0u;
+    if (gp100_firmware_runtime_handle_event(
+            &runtime, &event, refuse_preset, &loader, &result) ||
+        loader.requested != 2u) {
+        return 11;
+    }
+    memcpy(&runtime.ui, &before.ui, sizeof(before.ui));
+    if (memcmp(&runtime, &before, sizeof(before)) != 0) {
+        return 12;
+    }
+    if (!gp100_firmware_runtime_handle_event(
+            &runtime, &event, load_preset, &loader, &result) ||
+        !result.live.preset_loaded || runtime.ui.logical_preset != 2u ||
+        runtime.ui.unsaved_warning || runtime.preset_modified) {
+        return 13;
     }
     return 0;
 }

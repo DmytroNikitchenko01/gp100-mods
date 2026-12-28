@@ -82,6 +82,11 @@ bool gp100_ui_runtime_init(
     const gp100_preset_record_t *preset,
     const gp100_settings_record_t *settings);
 
+/* What the player left out when the firmware was built (feature_flags.h): its screen cannot be entered, and the drums stay off. */
+void gp100_ui_runtime_leave_out(bool looper, bool drums);
+bool gp100_ui_runtime_has_looper(void);
+bool gp100_ui_runtime_has_drums(void);
+
 /*
  * Enter a different mode and initialize only that screen's private state.
  * Requesting the active mode is the factory dispatcher's state-preserving

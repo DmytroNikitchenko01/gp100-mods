@@ -1,4 +1,5 @@
 #include "flagman_amplifier.h"
+#include "audio/dsp/knob_ramp_internal.h"
 #include <math.h>
 #include <string.h>
 typedef struct coefficients
@@ -140,6 +141,9 @@ bool gp100_flagman_amplifier_process(gp100_flagman_amplifier_t *a,
     presence_scale = powf(10, a->presence * 6.25f / 40);
     presence_sine = sinf(presence_angle);
     presence_cosine = cosf(presence_angle);
+    gp100_gain_ramp_t scale_ramp = gp100_gain_ramp_to(&a->presence_scale, presence_scale, enabled, frames);
+    gp100_gain_ramp_t sine_ramp = gp100_gain_ramp_to(&a->presence_sine, presence_sine, enabled, frames);
+    gp100_gain_ramp_t cosine_ramp = gp100_gain_ramp_to(&a->presence_cosine, presence_cosine, enabled, frames);
     for (n = 0; n < frames; n++)
     {
         float x, angle, q, scale, c, k;
@@ -172,7 +176,9 @@ bool gp100_flagman_amplifier_process(gp100_flagman_amplifier_t *a,
         x = filter(&a->tone, tone(a->master, a->bass, a->middle, a->treble),
                    x) *
             2;
-        scale = presence_scale;
+        scale = gp100_gain_ramp_next(&scale_ramp);
+        presence_sine = gp100_gain_ramp_next(&sine_ramp);
+        presence_cosine = gp100_gain_ramp_next(&cosine_ramp);
         q = presence_sine / .728f;
         x = filter(&a->presence_filter,
                    (coefficients_t){

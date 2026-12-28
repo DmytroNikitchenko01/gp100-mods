@@ -32,7 +32,7 @@ def test_protocol():
     client.set_tuner(P.TUNER_STRING, 1)
     fake.tuner.update(sounds=1, note=29, target=29, string=1, tuned=0b101, note_cents=-3.5, cents=-3.5)
     assert client.tuner() == {"open": True, "sounds": True, "note": 29, "target": 29, "string": 1, "chosen": 1, "tuning": 2, "output": 0,
-                              "tuned": {0, 2}, "reference": 442, "note_cents": -3.5, "cents": -3.5, "capo": 0, "strobe": False}
+                              "tuned": {0, 2}, "reference": 442, "note_cents": -3.5, "cents": -3.5, "capo": 0, "view": 0, "strum": []}
     assert all(b < 0x80 for a in (P.READ_TUNER, P.SET_TUNER, P.READ_TUNING) for b in struct.pack(">I", a))
 
 
@@ -129,6 +129,30 @@ def test_an_old_firmware_has_no_tuner_window(qapp):                             
     page.close()
 
 
+def test_every_string_of_a_strum(qapp):                                                             # noqa: F811
+    fake = Pedal(protocol=21)
+    fake.stored += [bytes(782)] * 99                         # 198 presets
+    fake.saved_limits = (76, 65, True)
+    page = EditorPage(connector=fake.connector)
+    page.show()
+    assert wait_for(lambda: page.patch is not None and page.names, qapp)
+    dialog = TunerDialog(page)
+    dialog.show()
+    try:
+        assert wait_for(lambda: dialog.state is not None, qapp)
+        dialog.view.activated.emit(2)                                                  # in Chromatic: chooses Standard, whose strings are known
+        assert wait_for(lambda: dialog.state["view"] == 2 and dialog.meter.hint == "Strum all strings", qapp) and fake.tuner["tuning"] == 1
+        fake.strum = [8.2, -1.5, 0.0, None, 30.5, -60.0]
+        assert wait_for(lambda: dialog.meter.strum == [("E2", 8.2), ("A2", -1.5), ("D3", 0.0), ("G3", None), ("B3", 30.5), ("E4", -60.0)], qapp)
+        dialog.grab()
+        dialog.view.activated.emit(0)
+        assert wait_for(lambda: not dialog.meter.strum and dialog.view.currentIndex() == 0, qapp)
+    finally:
+        dialog.close()
+        page.shutdown()
+        page.close()
+
+
 def test_capo_strobe_and_a_tuning_of_ones_own(qapp):                                                # noqa: F811
     fake = Pedal(protocol=19)
     fake.stored += [bytes(782)] * 99                         # 198 presets
@@ -149,7 +173,8 @@ def test_capo_strobe_and_a_tuning_of_ones_own(qapp):                            
         dialog.capo.setValue(2)
         assert wait_for(lambda: [b.text() for b in dialog.strings] == ["E2", "B2", "E3", "A3", "C#4", "F#4"], qapp) and fake.tuner["capo"] == 2
         dialog.capo.setValue(0)
-        dialog.strobe.click()
+        assert dialog.view.count() == 2
+        dialog.view.activated.emit(1)
         assert wait_for(lambda: dialog.meter.strobe, qapp) and fake.tuner["view"] == 1
         fake.tuner.update(sounds=1, note=22, target=22, string=0, note_cents=2.0, cents=2.0)
         assert wait_for(lambda: dialog.meter.cents == 2.0, qapp)

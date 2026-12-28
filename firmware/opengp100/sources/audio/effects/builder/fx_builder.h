@@ -216,7 +216,8 @@ typedef struct gp100_fxb_delay_state {
     uint32_t mask;
     uint32_t write;
     uint32_t filled;
-    float time;        /* applied time in frames (smoothed) */
+    float time;        /* applied time in frames: glides to a new one */
+    float mod;         /* applied reach of the control input in frames (smoothed) */
     float level;
     float damp_state[2];
     float hp_lp[2];    /* low cut in the feedback path */
@@ -225,6 +226,7 @@ typedef struct gp100_fxb_delay_state {
 typedef struct gp100_fxb_shaper_state {
     float drive;   /* applied linear drive (smoothed) */
     float level;
+    float last[2]; /* the driven sample before */
     float dc_x[2], dc_y[2];
 } gp100_fxb_shaper_state_t;
 
@@ -242,6 +244,7 @@ typedef struct gp100_fxb_allpass_state {
 typedef struct gp100_fxb_diffuse_state {
     float *line;
     uint32_t mask, write, filled;
+    float time, mod;   /* applied, in frames, as in DELAY */
 } gp100_fxb_diffuse_state_t;
 
 typedef struct gp100_fxb_osc_state {
@@ -367,6 +370,9 @@ typedef struct gp100_fx_builder {
     float table[GP100_FXB_MAX_CURVES + 1u][GP100_FXB_CURVE_STEPS + 1u];   /* the drawn curves; the last one is the straight line */
     uint8_t table_of[GP100_FXB_MAX_BLOCKS];
     uint32_t ring_frames[GP100_FXB_MAX_BLOCKS];   /* per block, 0 = none */
+    float knob[GP100_FXB_MAX_MAPS];   /* what each map gives its parameter now, on its way to what the control asks for */
+    float before[GP100_FXB_MAX_BLOCKS][GP100_FXB_BLOCK_PARAMS];   /* `param` at the end of the last chunk: the blocks go straight from it to `param` */
+    bool knobs_jump;       /* the next chunk starts at the controls: after a reset and while switched off */
     float bpm;             /* the pedal's tempo (sync); GP100_FXB_DEFAULT_BPM until set */
     uint8_t *memory;       /* the rings, as given to reset */
     uint16_t muted;        /* chunks of silence left after the recipe blew up */

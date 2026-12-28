@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QListWidget, QListWidget
 from gp100mods.i18n import tr
 from gp100mods.music import exercises, synth
 from gp100mods.music.fretboard import CAGED_SCALES, Shape, grips
-from gp100mods.music.theory import INTERVAL_NAMES, pitch_class
+from gp100mods.music.theory import INTERVAL_NAMES, pitch_class, triads_in
 
 from .fretboard_page import CAGED, CHORD, INTERVAL, LIBRARY, SCALE, show_system, swatches, system_box
 from .learn_widgets import Grip, InstrumentBox, RootBox, Segments, bar_with_gap, button, heading, scrolled
@@ -17,17 +17,6 @@ from .theme import C, changed
 from .widgets import Card, app_settings, label
 
 GRIPS_PER_ROW = 5
-
-
-def triads_in(scale, root: str) -> list[str]:
-    """The chords that the notes of a seven-note scale make on each of them: C Dm Em F G Am Bdim."""
-    if len(scale.steps) != 7:
-        return []
-    names, steps, out = scale.notes(root), scale.steps, []
-    for i in range(7):
-        third, fifth = (steps[(i + 2) % 7] - steps[i]) % 12, (steps[(i + 4) % 7] - steps[i]) % 12
-        out.append(names[i] + {(4, 7): "", (3, 7): "m", (3, 6): "dim", (4, 8): "aug"}.get((third, fifth), "?"))
-    return out
 
 
 class TheoryPage(QWidget):

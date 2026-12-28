@@ -441,7 +441,7 @@ def encode_settings(settings):
                 if more is None:
                     return committed(record, b"OGS7")
                 own = more["own_tunings"]
-                require(0 <= more["capo"] <= 12 and more["view"] in (0, 1) and len(own) == OWN_TUNINGS
+                require(0 <= more["capo"] <= 12 and more["view"] in (0, 1, 2) and len(own) == OWN_TUNINGS
                         and all(not notes or 4 <= len(notes) <= TUNER_STRINGS and all(7 <= note <= 60 for note in notes)
                                 for notes in own), "Invalid tuner settings")
                 record += bytes((more["capo"], more["view"]))

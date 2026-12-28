@@ -13,6 +13,8 @@ import socket
 import subprocess
 import threading
 import time
+import weakref
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
 import numpy as np
@@ -221,17 +223,23 @@ class SharedRecorder(Recorder):
 
 class Player:
     """Plays pieces of sound one after the other without a gap. `starts(piece, time)` tells from its thread when the first sample of a
-    piece will be heard (time.perf_counter)."""
+    piece will be heard (time.perf_counter). Nothing in here jumps: a new `gain`, `stop` and the sound after a gap are ramps, because a step in
+    a sound is heard as a click."""
     PERIOD, BUFFER = 512, 4096
+    LEFT = BUFFER + 4 * PERIOD                                    # so much silence after the last sound, and it is out
+    GAIN, OPEN = 512, 256                                         # samples from silent to full: when the volume changes, and after a gap
 
     def __init__(self, failed=lambda text: None, to: str | None = None, device: str = "default"):
         self.failed, self.to, self.device = failed, to, device
         self.gain = 1.0
         self._pieces, self._ready = [], threading.Condition()
         self._stop = self._end = False
+        self._at, self._opened = None, 1.0                        # the gain now; how far it is open again after a gap
+        self._last, self._silent = 0.0, self.LEFT                 # the last sample, before the gain; how much silence was written since a sound
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self):
+        _PLAYING.add(self)
         self.thread.start()
 
     def add(self, sound: np.ndarray, starts=None, done=None):
@@ -246,13 +254,24 @@ class Player:
             self._ready.notify()
 
     def stop(self):
+        """It fades out. What the output has already is still heard, a tenth of a second; `settle` waits until it is really silent."""
         with self._ready:
             self._stop = True
             self._ready.notify()
-        if self.thread is not threading.current_thread() and self.thread.is_alive():
-            self.thread.join(1.5)
 
     def _run(self):
+        if self.to != DIRECT:
+            return self._play()
+        mine = _DIRECT.acquire(timeout=1.0)                       # without the system's mixer only one can play: the one before is fading out
+        try:
+            self._play()
+        finally:
+            if mine:
+                _DIRECT.release()
+
+    def _play(self):
+        if self._stop:
+            return
         try:
             if not POSSIBLE:
                 raise SoundError("Playing sounds works on Linux and Windows only so far.")
@@ -277,37 +296,87 @@ class Player:
             while True:
                 with self._ready:
                     if self._stop:
-                        return
+                        return self._fade(sink, np.zeros(0, np.float32))
                     piece = self._pieces.pop(0) if self._pieces else None
                     if piece is None and self._end:
                         break
                 if piece is None:                                 # nothing to play yet: silence keeps the clock running
-                    self._write(sink, np.zeros(self.PERIOD, np.float32))
+                    self._silence(sink)
                     continue
                 sound, starts, done = piece
                 if starts:
                     starts(time.perf_counter() + max(0, sink.delay()) / RATE)
                 for a in range(0, len(sound), self.PERIOD):
                     if self._stop:
-                        return
+                        return self._fade(sink, sound[a:])
                     self._write(sink, sound[a:a + self.PERIOD])
                 if done:
                     done()
-            for _ in range(self.BUFFER // self.PERIOD + 4):       # let the last sound out
-                self._write(sink, np.zeros(self.PERIOD, np.float32))
+            self._let_out(sink)
         except OSError as e:
             if not self._stop:
                 self.failed(explain(e, listen.PEDAL))
         finally:
             sink.close()
 
+    def _fade(self, sink, rest):
+        """What would have come next, softer and softer: `rest` of this piece, then of the ones that wait."""
+        with self._ready:
+            for sound, *_ in self._pieces:
+                if len(rest) >= self.PERIOD:
+                    break
+                rest = np.concatenate((rest, sound))
+        rest = rest[:self.PERIOD]
+        if len(rest):
+            self._write(sink, rest * np.linspace(1, 1 - len(rest) / self.PERIOD, len(rest), dtype=np.float32))
+        self._let_out(sink)
+
+    def _let_out(self, sink):
+        while self._silent < self.LEFT:
+            self._silence(sink)
+
+    def _silence(self, sink):
+        """Also after a piece that did not end with silence."""
+        self._write(sink, np.linspace(self._last, 0, self.PERIOD, dtype=np.float32))
+
     def _write(self, sink, mono):
-        block = np.repeat((mono * self.gain).clip(-1, 1)[:, None], 2, axis=1)
+        n, wanted = len(mono), self.gain
+        if n:
+            self._last = float(mono[-1])
+            self._silent = 0 if mono.any() else self._silent + n
+        if self._at is None:
+            self._at = wanted
+        if self._at != wanted:
+            step = np.arange(1, n + 1, dtype=np.float32) / self.GAIN
+            gain = (self._at + step).clip(max=wanted) if wanted > self._at else (self._at - step).clip(min=wanted)
+            self._at = float(gain[-1]) if n and gain[-1] != np.float32(wanted) else wanted if n else self._at
+            mono = mono * gain
+        else:
+            mono = mono * wanted
+        block = np.repeat(self._after_gap(mono).clip(-1, 1)[:, None], 2, axis=1)
         if not sink.write(block):
             sink.begin(self.PERIOD)
-            sink.write(block)
+            self._opened = 0.0
+            sink.write(np.repeat(self._after_gap(mono).clip(-1, 1)[:, None], 2, axis=1))
+
+    def _after_gap(self, mono):
+        if self._opened >= 1:
+            return mono
+        open_ = (self._opened + np.arange(1, len(mono) + 1, dtype=np.float32) / self.OPEN).clip(max=1)
+        self._opened = float(open_[-1]) if len(mono) else self._opened
+        return mono * open_
 
 
+def settle(seconds: float = .5):
+    """Until the players that were stopped have faded out: before the program ends, or before the pedal stops sending the sound through its effects."""
+    until = time.perf_counter() + seconds
+    for player in list(_PLAYING):
+        if player._stop and player.thread is not threading.current_thread() and player.thread.is_alive():
+            player.thread.join(max(0, until - time.perf_counter()))
+
+
+_PLAYING = weakref.WeakSet()
+_DIRECT = threading.Lock()                                        # held by the one that plays into the pedal's sound card itself
 _OPENING = threading.Lock()                                       # the output is chosen by an environment variable
 
 
@@ -316,6 +385,7 @@ class Take:
 
     def __init__(self):
         self._parts, self._lock, self._rest = [], threading.Lock(), np.zeros(0, np.float32)
+        self._ends = []                                           # where each part ends, in samples at half the rate
         self.start = None                                         # the time of the first sample
         self.count = 0                                            # samples so far
 
@@ -332,6 +402,7 @@ class Take:
             self.count += len(block)
             even = len(x) // 2 * 2
             self._parts.append((x[0:even:2] + x[1:even:2]) / 2)
+            self._ends.append((self._ends[-1] if self._ends else 0) + even // 2)
             self._rest = x[even:]
 
     def since(self, time_: float, until: float | None = None) -> np.ndarray:
@@ -340,9 +411,11 @@ class Take:
         with self._lock:
             if self.start is None:
                 return np.zeros(0, np.float32)
-            if len(self._parts) > 1:
-                self._parts = [np.concatenate(self._parts)]
-            x = self._parts[0] if self._parts else np.zeros(0, np.float32)
-        a = round((time_ - self.start) * rate)
-        b = len(x) if until is None else min(len(x), round((until - self.start) * rate))
-        return np.concatenate((np.zeros(max(0, min(-a, 60 * rate)), np.float32), x[max(0, a):max(0, b)]))
+            length = self._ends[-1]
+            a = round((time_ - self.start) * rate)
+            b = length if until is None else min(length, round((until - self.start) * rate))
+            first, last = max(0, a), max(0, b)
+            i, j = bisect_right(self._ends, first), bisect_left(self._ends, last)
+            parts, begin = self._parts[i:j + 1], self._ends[i - 1] if i else 0         # only these are joined: a song is thousands of them
+        x = np.concatenate((np.zeros(0, np.float32), *parts))
+        return np.concatenate((np.zeros(max(0, min(-a, 60 * rate)), np.float32), x[first - begin:max(first, last) - begin]))

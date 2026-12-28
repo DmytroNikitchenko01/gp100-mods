@@ -15,6 +15,7 @@
 #define RHYTHM_SLOT_FACTORY_ACCENT 2u
 #define RHYTHM_SLOT_ACCENT 11u
 #define RHYTHM_SLOT_TICK 6u
+#define RHYTHM_SLOT_KICK 1u
 #define RHYTHM_ACCENT_GAIN 110u
 #define RHYTHM_TICK_GAIN 100u
 #define RHYTHM_TRIGGER(slot, gain) ((uint16_t)(RHYTHM_EVENT_TRIGGER_FIRST | ((slot) << 8) | (gain)))
@@ -96,7 +97,10 @@ static void load_count_in(gp100_rhythm_player_t *player)
     }
     for (uint16_t beat = 1u; beat <= beats; ++beat) {
         player->pattern[n++] = (uint16_t)(RHYTHM_EVENT_COUNT_IN_BEAT + beat);
-        player->pattern[n++] = beat == 1u
+        if (player->loud_count_in && beat == 1u) {
+            player->pattern[n++] = RHYTHM_TRIGGER(RHYTHM_SLOT_KICK, RHYTHM_ACCENT_GAIN);
+        }
+        player->pattern[n++] = beat == 1u || player->loud_count_in
             ? RHYTHM_TRIGGER(RHYTHM_SLOT_ACCENT, RHYTHM_ACCENT_GAIN)
             : RHYTHM_TRIGGER(RHYTHM_SLOT_TICK, RHYTHM_TICK_GAIN);
         player->pattern[n++] = step;

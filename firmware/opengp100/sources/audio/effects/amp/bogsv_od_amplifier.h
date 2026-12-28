@@ -17,6 +17,7 @@ typedef struct gp100_bogsv_od_amplifier
     gp100_clean_stage_t power_stage;
     float gain, gain_target, presence, master, master_target;
     float bass, bass_target, middle, middle_target, treble, treble_target;
+    float presence_scale; /* on the way to PRESENCE */
     bool configured;
 } gp100_bogsv_od_amplifier_t;
 bool gp100_bogsv_od_amplifier_reset(

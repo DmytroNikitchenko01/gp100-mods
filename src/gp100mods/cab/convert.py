@@ -17,7 +17,7 @@ NAME_BYTES = 16
 RECORD_BYTES = 32 + 4 * TAPS
 FADE = 64                    # taps faded out at the end
 PEAK = 0.988                 # the factory cabs are normalised to this peak (read from the 40 factory records)
-LOUDNESS = 15.37             # dB: loudness() of the middle factory cab with its trim (factory_trims in cabinet.c); all 40 are within 0.4 dB of it
+LOUDNESS = 15.49             # dB: loudness() of the middle factory cab with its trim (factory_trims in cabinet.c); all 40 are within 0.5 dB of it
 Q23 = 1 << 23
 MAX_SECONDS = 30             # refuse silly files early
 
@@ -95,11 +95,11 @@ def metadata(name: str) -> bytes:
 
 
 def _taps_loudness(taps: np.ndarray) -> float:
-    """How loud a guitar is through these taps, in dB: K-weighted, for a sound that is strongest between 200 and 700 Hz and falls off on both
-    sides, like a riff through the amps the factory trims were measured with (0.2 dB rms from those)."""
+    """How loud a guitar is through these taps, in dB: K-weighted, for a sound that is strongest between 200 and 1200 Hz and falls off on both
+    sides, like the riff through the 40 amps the factory trims were measured with (0.2 dB rms from those)."""
     size = 8 * TAPS
     f = np.fft.rfftfreq(size, 1 / RATE)[1:]
-    guitar = (f / 200) ** 2 / (1 + (f / 200) ** 2) / (1 + (f / 700) ** 2) / np.sqrt(f)
+    guitar = (f / 200) ** 2 / (1 + (f / 200) ** 2) / (1 + (f / 1200) ** 2) / np.sqrt(f)
     z = np.exp(-2j * np.pi * f / 48000)
     ear = np.ones(len(f))
     for b0, b1, b2, a1, a2 in WEIGHTS:

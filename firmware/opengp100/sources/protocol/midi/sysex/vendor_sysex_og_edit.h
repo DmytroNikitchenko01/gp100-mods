@@ -21,6 +21,7 @@
 extern "C" {
 #endif
 
+/* 21: READ_TUNER tells every string of a strum, LOOPER_BUTTON 3 */
 /* 20: READ_PEDAL, SET_CALIBRATION, READ_LOOPER, LOOPER_BUTTON, MOVE_PRESET, and the settings of the Looper and its menu */
 /* 19: SET_EXPRESSION for three links, CABINET_DELETE, HELLO ends with the firmware's version, tuner: capo, view and own tunings */
 /* 18: cabinets have more knobs than VOL (cab/cabinet_shape.h) */
@@ -29,7 +30,7 @@ extern "C" {
 /* 15: SET_INPUT */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 20u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 21u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -44,6 +45,8 @@ extern "C" {
 #define GP100_OG_EDIT_READ_NAMES UINT32_C(0x4f470012)   /* read, raw [start, count] */
 #define GP100_OG_EDIT_SET_PARAM UINT32_C(0x4f470020)    /* write, raw [block id, index, f32 le] */
 #define GP100_OG_EDIT_SET_ENABLED UINT32_C(0x4f470021)  /* write, raw [block id, on] */
+/* A knob or a switch of the working preset: handled while the audio interrupt runs, so it must not touch the looper. */
+#define GP100_OG_EDIT_IS_KNOB(address) ((address) == GP100_OG_EDIT_SET_PARAM || (address) == GP100_OG_EDIT_SET_ENABLED)
 /* write, raw [block id, switches]: 0 none, bit 0 footswitch -, bit 1 footswitch +, or GP100_PATCH_FOOTSWITCH_EXP (4)
  * for the expression pedal's toe switch, allowed only for the block the expression pedal is linked to */
 #define GP100_OG_EDIT_SET_FOOTSWITCH UINT32_C(0x4f470022)
@@ -88,10 +91,10 @@ extern "C" {
  * loop stores it after the reply; READ_PEDAL shows the result. */
 #define GP100_OG_EDIT_SET_CALIBRATION UINT32_C(0x4f47005c)
 /* The Looper (protocol 20), on whatever screen the pedal is. Its volumes and options are settings (SET_SETTING). */
-/* read, no payload: [OK, state (gp100_looper_state_t), flags (1 a new take waits for the count-in or the drums, 2 the drums play), beat of
- * the count-in or 0, beats of the count-in, then frames u32 le: length of the loop, position, room] */
+/* read, no payload: [OK, state (gp100_looper_state_t), flags (1 a new take waits for the count-in or the drums, 2 the drums play, 4 the last
+ * overdub can be taken back, or brought back when 8 is set too, 16 this firmware was built without the Looper), beat of the count-in or 0, beats of the count-in, then frames u32 le: length of the loop, position, room] */
 #define GP100_OG_EDIT_READ_LOOPER UINT32_C(0x4f47005d)
-/* write, raw [gp100_looper_button_t]: what the Looper screen's footswitches do */
+/* write, raw [gp100_looper_button_t]: what the Looper screen's footswitches do, and 3 = undo or redo of the last overdub */
 #define GP100_OG_EDIT_LOOPER_BUTTON UINT32_C(0x4f47005e)
 #define GP100_OG_EDIT_SAVE UINT32_C(0x4f470060)         /* write, no payload: save current preset in place */
 /* write, raw [slot, name 12 bytes NUL padded]: store a COPY of the edit buffer under that name in another slot; the edit
@@ -149,6 +152,8 @@ extern "C" {
 /* read, no payload: [OK, open, a note sounds, note, target note, target string, chosen string or 0xff = the nearest, tuning,
  * output mode, tuned strings (bits), reference Hz u16 le, cents from the note f32 le, cents from the target f32 le].
  * With the payload [1] (protocol 19) two more: capo, view.
+ * With [2] (protocol 21) also: the strings of the last strum, or 0 = none is shown; which of them ring (bits); 7 times i16 le, how far
+ * the string is off in tenths of a cent.
  * Notes: 0 = E0, 53 = A4. The rest is only meaningful while the tuner is open. */
 #define GP100_OG_EDIT_READ_TUNER UINT32_C(0x4f470055)
 /* write, raw [what (gp100_og_edit_tuner_value_t), value u16 le]. All but OPEN are REJECTED while the tuner is closed.
@@ -278,7 +283,7 @@ void gp100_og_edit_set_pedal_reader(gp100_og_edit_pedal_reader_t reader);
 gp100_og_edit_result_t gp100_og_edit_read_looper(
     const gp100_sysex_view_t *request,
     const gp100_looper_engine_t *looper,
-    bool drums_play,
+    bool available, bool drums_play,
     uint8_t *response,
     size_t capacity,
     size_t *length);

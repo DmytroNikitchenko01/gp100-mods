@@ -1,6 +1,7 @@
 #include "auto_wah.h"
 
 #include "audio/effects/effect_catalog.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -50,7 +51,7 @@ static void set_immediate_parameters(gp100_auto_wah_t *wah,
 {
     wah->low_hz = (float)low * AUTO_WAH_CONTROL_SCALE * 300.0f + 200.0f;
     wah->high_hz = (float)high * AUTO_WAH_CONTROL_SCALE * 4000.0f + 1000.0f;
-    wah->resonance = (float)resonance * 9.0f * AUTO_WAH_CONTROL_SCALE + 1.0f;
+    wah->target_resonance = (float)resonance * 9.0f * AUTO_WAH_CONTROL_SCALE + 1.0f;
 }
 
 static float process_filter(gp100_auto_wah_t *wah, float input)
@@ -91,6 +92,7 @@ bool gp100_auto_wah_reset(gp100_auto_wah_t *wah,
     wah->rate = (uint8_t)rate;
     wah->tempo_sync = tempo_sync;
     set_immediate_parameters(wah, low, resonance, high);
+    wah->resonance = wah->target_resonance;
     wah->configured = true;
     return true;
 }
@@ -133,6 +135,7 @@ bool gp100_auto_wah_process(gp100_auto_wah_t *wah,
         /* off: knobs moved now are in place when the wah comes on */
         wah->current_depth = wah->target_depth;
         wah->current_output_level = wah->target_output_level;
+        wah->resonance = wah->target_resonance;
     }
     if (!enabled || !wah->phase_step_set) {
         /* The sweep also starts at its rate after a reset (a preset load), instead of gliding up from 0. Reset
@@ -148,6 +151,10 @@ bool gp100_auto_wah_process(gp100_auto_wah_t *wah,
         (wah->target_output_level - wah->current_output_level) *
         AUTO_WAH_SMOOTHING_STEP;
 
+    const float resonance_before = wah->resonance;
+    const float resonance_after = gp100_gain_follow(resonance_before, wah->target_resonance);
+    gp100_gain_ramp_t resonance_ramp = gp100_gain_ramp(resonance_before, resonance_after, frame_count);
+
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
         float tangent;
@@ -162,6 +169,7 @@ bool gp100_auto_wah_process(gp100_auto_wah_t *wah,
         wah->current_depth += depth_delta;
         wah->current_phase_step += phase_step_delta;
         wah->current_output_level += output_level_delta;
+        wah->resonance = gp100_gain_ramp_next(&resonance_ramp);
         wah->phase += wah->phase_direction * wah->current_phase_step;
         if (wah->phase >= 1.0f) {
             wah->phase_direction = -1.0f;
@@ -194,6 +202,9 @@ bool gp100_auto_wah_process(gp100_auto_wah_t *wah,
         output = wet * AUTO_WAH_LEVEL * wah->current_output_level;
         interleaved_stereo[frame * 2u] = output;
         interleaved_stereo[frame * 2u + 1u] = output;
+    }
+    if (enabled) {
+        wah->resonance = resonance_after;
     }
     return true;
 }

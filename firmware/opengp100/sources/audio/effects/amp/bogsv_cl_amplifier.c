@@ -1,6 +1,7 @@
 #include "bogsv_cl_amplifier.h"
 
 #include "power_envelope_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -66,7 +67,7 @@ static bogsv_coefficients_t tone_coefficients(float bass, float treble)
         3u};
 }
 
-static bogsv_coefficients_t bright_coefficients(float gain)
+static inline __attribute__((always_inline)) bogsv_coefficients_t bright_coefficients(float gain)
 {
     float square = gain * gain;
     return (bogsv_coefficients_t){
@@ -87,6 +88,21 @@ static bogsv_coefficients_t presence_coefficients(float presence)
         2u};
 }
 
+/* A sample through that filter while PRESENCE moves. Apart from the loop, where the compiler relies on numbers that stay. */
+static __attribute__((noinline)) float moving_presence(gp100_bogsv_cl_filter_t *state, float scale, float input)
+{
+    const float frequency = 1.42475855f;
+    float k = sinf(frequency) / .46f;
+    float shared = -2.f * cosf(frequency);
+    float output = ((k * scale + 1.f) * input + shared * (state->x[0] - state->y[0]) +
+                    (1.f - k * scale) * state->x[1] - (1.f - k / scale) * state->y[1]) / (k / scale + 1.f);
+    state->x[1] = state->x[0];
+    state->x[0] = input;
+    state->y[1] = state->y[0];
+    state->y[0] = output;
+    return output;
+}
+
 /* The power stage (gp100_clean_stage_block) bends sooner while the note is loud, and the level is evened out after it. */
 static float stage_drive(float envelope)
 {
@@ -96,6 +112,22 @@ static float stage_drive(float envelope)
 static float stage_level(float drive)
 {
     return fmaxf(1.f / (drive * 3.f + 1.f), .1f);
+}
+
+/* One sample while the Bright switch turns: from one way to the other in 6 ms. */
+static __attribute__((noinline)) float turn_bright(gp100_bogsv_cl_amplifier_t *amplifier, float signal, bool bright)
+{
+    const float plain = signal * amplifier->gain;
+    if (amplifier->bright_share == 0.0f)
+        /* as if the filter had stood at this level: no jump */
+        amplifier->bright_filter = (gp100_bogsv_cl_filter_t){
+            {signal, signal, signal}, {plain, plain, plain}};
+    const float shine = filter(&amplifier->bright_filter,
+                               bright_coefficients(amplifier->gain),
+                               signal);
+    amplifier->bright_share =
+        gp100_switch_follow(amplifier->bright_share, bright);
+    return plain + amplifier->bright_share * (shine - plain);
 }
 
 __attribute__((cold)) bool gp100_bogsv_cl_amplifier_reset(
@@ -112,6 +144,7 @@ __attribute__((cold)) bool gp100_bogsv_cl_amplifier_reset(
     amplifier->bass = amplifier->bass_target = curve(bass, 3.f);
     amplifier->treble = amplifier->treble_target = curve(treble, 3.f);
     amplifier->bright = bright;
+    amplifier->bright_share = bright ? 1.0f : 0.0f;
     amplifier->configured = true;
     return true;
 }
@@ -154,9 +187,13 @@ bool gp100_bogsv_cl_amplifier_process(
     amplifier->bass_target = curve(bass, 3.f);
     amplifier->treble_target = curve(treble, 3.f);
     amplifier->bright = bright;
+    const bool turning = amplifier->bright_share != (bright ? 1.0f : 0.0f);
     /* PRESENCE's curve and filter depend only on this block's knob value: their powf once per block, not per sample. */
     presence_value = curve(presence, 3.f);
+    gp100_gain_ramp_t scale_ramp = gp100_gain_ramp_to(
+        &amplifier->presence_scale, powf(10.f, presence_value * 13.f / 40.f), enabled, frames);
     presence_c = presence_coefficients(presence_value);
+    const bool moving = scale_ramp.step != 0.f;
     for (n = 0u; n < frames; ++n)
     {
         float signal, level;
@@ -166,7 +203,10 @@ bool gp100_bogsv_cl_amplifier_process(
         amplifier->bass = glide(amplifier->bass, amplifier->bass_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
+        {
+            amplifier->bright_share = bright ? 1.0f : 0.0f;
             continue;
+        }
         amplifier->presence = presence_value;
         signal =
             filter(&amplifier->input_filter[0], input[0], audio[n * 2u] * 1.1f);
@@ -174,7 +214,10 @@ bool gp100_bogsv_cl_amplifier_process(
         signal = filter(&amplifier->tone_filter,
                         tone_coefficients(amplifier->bass, amplifier->treble),
                         signal);
-        signal = amplifier->bright
+        if (turning)
+            signal = turn_bright(amplifier, signal, bright);
+        else
+            signal = amplifier->bright
                      ? filter(&amplifier->bright_filter,
                               bright_coefficients(amplifier->gain), signal)
                      : signal * amplifier->gain;
@@ -192,8 +235,13 @@ bool gp100_bogsv_cl_amplifier_process(
     for (n = 0u; n < frames; ++n)
     {
         float signal = audio[n * 2u] * .05f * stage_level(audio[n * 2u + 1u]);
-        signal = filter(&amplifier->presence_filter, presence_c, signal) *
-                 59.76f;
+        if (moving)
+            signal = moving_presence(&amplifier->presence_filter,
+                                     gp100_gain_ramp_next(&scale_ramp), signal) *
+                     59.76f;
+        else
+            signal = filter(&amplifier->presence_filter, presence_c, signal) *
+                     59.76f;
         audio[n * 2u] = signal;
         audio[n * 2u + 1u] = signal;
     }

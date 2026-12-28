@@ -59,6 +59,8 @@ Press **EDIT** for the menu. What you set there is remembered:
 * **Capo:** the fret it is on. Every string is then tuned that much higher.
 * **View:** the needle, or a **Peterson Strobe**: two rows of bars that run to the right when the string is too high, to the left when it is too low, and stand still
   when it is in tune. The lower row is four times as sensitive.
+  Or **All strings**: strum once, and six bars (one per string) say which string is off. Tune that one, then strum again. A string more than half a tone off is
+  better tuned with the needle first.
 * **Own 1** and **Own 2** at the end of the tunings are yours: choose a string and turn **Q2** for its note. 4, 5 or 7 strings: in the app's tuner window.
 * String, output and reference pitch.
 
@@ -67,7 +69,7 @@ ends the tuner; leaving the tuner on the pedal closes the window.
 
 ## From the computer
 
-* **Looper** at the bottom of the app: record, overdub, stop, clear, the volumes, before or after the effects, sync, count-in, drums. The footswitches go on working beside it.
+* **Looper** at the bottom of the app: record, overdub, undo and redo of the last overdub (for loops up to about 22 s behind the effects, 45 s in front of them), stop, clear, the volumes, before or after the effects, sync, count-in, drums. The footswitches go on working beside it.
 * **Pedal settings > Calibrate…:** heel down, toe down, press the toe switch. The same as GLOBAL > EXP Setting > Calibrate; nothing is changed before the last step.
 * **Effects, list of presets:** drag a preset (several chosen with Ctrl or Shift go together), or Alt with the arrow keys, or right click > *Move to slot…*. The presets in between move by one; the sound does not change.
 * **Pedal settings > Factory reset…:** as GLOBAL > Factory Reset, after a warning.

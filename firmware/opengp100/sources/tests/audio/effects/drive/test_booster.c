@@ -84,7 +84,7 @@ static int test_boost_bypass_and_live_update(void)
         audio[0] != audio[1]) {
         return 3;
     }
-    for (i = 0u; i < 1000u; ++i) {
+    for (i = 0u; i < 6000u; ++i) {
         if (!gp100_boost_process(
                 &booster, 0u, true, audio, 1u, true)) {
             return 4;

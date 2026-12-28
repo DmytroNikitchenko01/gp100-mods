@@ -147,6 +147,7 @@ bool gp100_darktale_reset(gp100_darktale_t *effect,
     memset(effect, 0, sizeof(*effect));
     effect->volume = effect->volume_target = factory_tone_volume[volume];
     effect->gain = factory_gain[gain];
+    effect->tone = factory_tone_volume[tone];
     effect->configured = true;
     return true;
 }
@@ -163,14 +164,15 @@ bool gp100_darktale_process(gp100_darktale_t *effect,
         1.0f, -1.99597013f, 0.99597830f, 0.0f};
     darktale_coefficients_t gain_filter;
     darktale_coefficients_t tone_filter;
-    float tone_value, gain_target, volume_start, volume_step, volume_now;
+    float tone_value, tone_target, gain_target, volume_start, volume_step, volume_now;
     size_t n, start, end;
     if (effect == NULL || !effect->configured || gain > 99u || tone > 99u ||
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
     gain_target = factory_gain[gain];
     gain_filter = gain_coefficients(effect->gain);
-    tone_value = factory_tone_volume[tone];
+    tone_target = factory_tone_volume[tone];
+    tone_value = effect->tone;
     tone_filter = (darktale_coefficients_t){
         0.03435718f, 0.03435718f, 0.0f, 0.0f,
         tone_value + 0.05035718f, 0.01835718f - tone_value,
@@ -179,6 +181,7 @@ bool gp100_darktale_process(gp100_darktale_t *effect,
     if (!enabled) {
         /* Off: Gain sits at its target, so switching on does not glide it in (VOL keeps its old glide). */
         effect->gain = gain_target;
+        effect->tone = tone_target;
         effect->volume = glide(effect->volume, effect->volume_target);
         return true;
     }
@@ -191,7 +194,12 @@ bool gp100_darktale_process(gp100_darktale_t *effect,
             effect->gain = gp100_knob_follow(effect->gain, gain_target);
             gain_filter = gain_coefficients(effect->gain);
         }
-        end = gp100_knob_run_end(start, frames, effect->gain != gain_target || volume_step != 0.0f);
+        if (effect->tone != tone_target) {
+            effect->tone = gp100_knob_follow(effect->tone, tone_target);
+            tone_filter.a0 = effect->tone + 0.05035718f;
+            tone_filter.a1 = 0.01835718f - effect->tone;
+        }
+        end = gp100_knob_run_end(start, frames, effect->gain != gain_target || effect->tone != tone_target || volume_step != 0.0f);
         volume_now = end == frames ? effect->volume
                                    : volume_start + volume_step * (float)(end / GP100_KNOB_STRIDE);
         for (n = start; n < end; ++n) {

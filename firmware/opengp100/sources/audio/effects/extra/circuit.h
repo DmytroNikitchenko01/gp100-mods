@@ -70,6 +70,17 @@ typedef struct gp100_circuit_over {
 
 enum { GP100_CIRCUIT_RUN = 16, GP100_CIRCUIT_POINTS = GP100_CIRCUIT_RUN * 4 + 1 };
 
+/* The same for a filter whose numbers move with a knob. Its memory is made of the last two samples times the numbers, so new
+ * numbers with the old memory give a jump, a large one where little of a loud input comes out. `before` is the filter of the run before
+ * when it was another one, else NULL. At least two frames. */
+typedef struct gp100_circuit_kept {
+    float memory[2];
+    float in[2], out[2];
+} gp100_circuit_kept_t;
+
+void gp100_circuit_filter_kept(const gp100_circuit_filter_t *filter, const gp100_circuit_filter_t *before,
+                               gp100_circuit_kept_t *kept, float *audio, size_t frames);
+
 /* The knobs' way to where they were turned, a step per run of 16 frames. Whether any moved. */
 bool gp100_circuit_follow(float *now, const float *knobs, size_t count);
 
@@ -79,6 +90,23 @@ static inline void gp100_circuit_gain(float gain, float step, float *audio, size
     for (size_t i = 0u; i < frames; ++i) {
         gain += step;
         audio[2u * i] *= gain;
+    }
+}
+
+/* How many sides of the block a drive has to compute: 1 when both hear the same and are in the same state, so that both would give
+ * the same to the last bit. Then the right side's state is left behind (`*follows`) and taken from the left one as soon as the two
+ * hear different things. After stereo the states meet again when their difference has died away, after 0.1 s to
+ * some seconds of playing; two that differ in the last bit can also stay so until the next reset. Until then it is 2.
+ * `left` and `right`: all that one side remembers, `bytes` long, a whole number of words. `*follows` starts false. */
+size_t gp100_circuit_sides(bool *follows, const void *left, void *right, size_t bytes, const float *audio, size_t frames);
+
+/* With one side computed: the right samples become the left ones. */
+static inline void gp100_circuit_copy_side(size_t sides, float *audio, size_t frames)
+{
+    if (sides == 1u) {
+        for (size_t i = 0u; i < frames; ++i) {
+            audio[2u * i + 1u] = audio[2u * i];
+        }
     }
 }
 

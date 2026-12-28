@@ -105,6 +105,8 @@ class RiffCard(Card):
         for thing in (self.through, self.player):
             if thing is not None:
                 thing.close() if thing is self.through else thing.stop()
+        if before in (STARTING, PLAYING):
+            audio.settle()                                    # the pedal would play the last tenth of a second without its effects
         self.through = self.player = None
         if before != IDLE:
             if self.studio is not None:
@@ -154,6 +156,7 @@ class RiffCard(Card):
     # ---- playing
     def _start(self):
         self.begins.emit()
+        audio.settle()                                        # the end of a metronome that made room does not belong into the effects
         if self.gain is not None:
             return self._loop()
         self._set(STARTING, tr("Finding the right volume…"))

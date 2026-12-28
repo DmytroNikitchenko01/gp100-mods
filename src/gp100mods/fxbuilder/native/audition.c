@@ -33,8 +33,10 @@ typedef struct fxa {
     size_t memory_bytes;
     float controls[GP100_FXB_MAX_CONTROLS];
     int control_count;
-    int enabled, was_enabled;
+    int enabled, started;
+    float effect;                                     /* how much of the effect is heard, 0 to 1: it follows `enabled` */
     int amp;
+    float amp_mix;                                    /* the same for the amp */
     float drive;
     float hp_x, hp_y, lp_y1, lp_y2;
 } fxa_t;
@@ -87,25 +89,51 @@ FXA_API void fxa_set_tempo(fxa_t *a, float bpm) { gp100_fx_builder_set_tempo(&a-
 FXA_API void fxa_set_enabled(fxa_t *a, int on) { a->enabled = on; }
 FXA_API void fxa_set_amp(fxa_t *a, int on, float drive) { a->amp = on; a->drive = drive < 0 ? 0 : drive > 1 ? 1 : drive; }
 
+/* A switch is a short fade: a step in the sound is heard as a click. */
+enum { FADE = 256 };
+
+static float towards(float now, int on)
+{
+    const float next = on ? now + 1.0f / FADE : now - 1.0f / FADE;
+    return next < 0.0f ? 0.0f : next > 1.0f ? 1.0f : next;
+}
+
 /* mono in -> stereo out (interleaved). */
 FXA_API void fxa_process(fxa_t *a, const float *in, float *out, int frames)
 {
     const float hp = 0.9875f;                         /* about 90 Hz one-pole high-pass */
     const float lp = 0.42f;                           /* about 4 kHz two one-poles: cab-ish roll-off */
     const float gain = 1.0f + 14.0f * a->drive;
+    if (!a->started) {                                /* nothing was heard before: nothing to fade from */
+        a->started = 1;
+        a->effect = a->enabled ? 1.0f : 0.0f;
+        a->amp_mix = a->amp ? 1.0f : 0.0f;
+    }
     for (int i = 0; i < frames; ++i) {
         float x = in[i];
-        if (a->amp) {
+        a->amp_mix = towards(a->amp_mix, a->amp);
+        if (a->amp_mix > 0.0f) {
             float y = hp * (a->hp_y + x - a->hp_x);
             a->hp_x = x; a->hp_y = y;
             y = tanhf(y * gain) * (0.7f / (1.0f + 0.5f * a->drive));
             a->lp_y1 += lp * (y - a->lp_y1);
             a->lp_y2 += lp * (a->lp_y1 - a->lp_y2);
-            x = a->lp_y2;
-        }
+            x += (a->lp_y2 - x) * a->amp_mix;
+        } else a->hp_x = a->hp_y = a->lp_y1 = a->lp_y2 = 0.0f;
         out[2 * i] = out[2 * i + 1] = x;
     }
-    if (a->was_enabled && !a->enabled) gp100_fx_builder_restart(&a->builder);   /* no old echo when it comes back, as on the pedal */
-    a->was_enabled = a->enabled;
-    gp100_fx_builder_process(&a->builder, a->controls, out, (size_t)frames, a->enabled != 0);
+    while (frames > 0 && a->effect != (a->enabled ? 1.0f : 0.0f)) {
+        float dry[2 * FADE];
+        const int n = frames < FADE ? frames : FADE;
+        memcpy(dry, out, sizeof(float) * 2 * (size_t)n);
+        gp100_fx_builder_process(&a->builder, a->controls, out, (size_t)n, true);
+        for (int i = 0; i < n; ++i) {
+            a->effect = towards(a->effect, a->enabled);
+            for (int side = 0; side < 2; ++side) out[2 * i + side] = dry[2 * i + side] + (out[2 * i + side] - dry[2 * i + side]) * a->effect;
+        }
+        if (a->effect == 0.0f) gp100_fx_builder_restart(&a->builder);           /* no old echo when it comes back, as on the pedal */
+        out += 2 * n;
+        frames -= n;
+    }
+    if (frames > 0) gp100_fx_builder_process(&a->builder, a->controls, out, (size_t)frames, a->enabled != 0);
 }

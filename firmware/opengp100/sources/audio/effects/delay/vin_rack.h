@@ -38,6 +38,7 @@ typedef struct gp100_vin_rack {
     size_t write_index[2];
     size_t mod_write_index[2];
     size_t hold_counter;
+    size_t mod_left;   /* frames until the modulation line is empty */
     bool tempo_sync;
     bool trail;
     bool rings_active;

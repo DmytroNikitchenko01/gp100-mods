@@ -201,9 +201,9 @@ QLabel#slotBadge {{ background: {C['raised']}; border: 1px solid {C['border']}; 
 QLabel#pill {{ background: {C['raised']}; border: 1px solid {C['border']}; border-radius: 12px; padding: 4px 12px; font-size: 12px; }}
 
 QCheckBox {{ spacing: 10px; background: transparent; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px; background: {C['input']}; border: 1px solid {C['edge_hover']}; }}
+QCheckBox::indicator, QListWidget::indicator {{ width: 18px; height: 18px; border-radius: 5px; background: {C['input']}; border: 1px solid {C['edge_hover']}; }}
 QCheckBox::indicator:hover {{ border-color: {C['accent']}; }}
-QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; image: url({a['check']}); }}
+QCheckBox::indicator:checked, QListWidget::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; image: url({a['check']}); }}
 
 QRadioButton {{ spacing: 8px; background: transparent; font-weight: 600; }}
 QRadioButton::indicator {{ width: 16px; height: 16px; border-radius: 9px; background: {C['input']}; border: 1px solid {C['muted']}; }}
@@ -299,6 +299,7 @@ def set_theme(app, theme: str):
     _take(theme)
     swap = {value.lower(): C[key] for key, value in reversed(old[0])}
     swap.update({a.lower(): b for a, b in zip(old[1], FAMILY) if a.lower() not in swap})
+    app.setStyleSheet("")                                             # with the old one in place every step below dresses all widgets again: 1 s
 
     def new(text: str) -> str:
         return re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: swap.get(m[0].lower(), m[0]), text)

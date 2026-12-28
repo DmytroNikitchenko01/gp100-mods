@@ -202,7 +202,7 @@ def test_captures_dialog_adds_and_removes(monkeypatch, tmp_path):
         monkeypatch.setattr(convert, "convert_nam", lambda data, name: sample_blob())
         nam = tmp_path / "Amp one.nam"
         nam.write_bytes(b"{}")
-        monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(nam), "")))
+        monkeypatch.setattr(QFileDialog, "getOpenFileNames", staticmethod(lambda *a, **k: ([str(nam)], "")))
         monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("My amp", True)))
         monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.Yes)
         dialog = CapturesDialog(page)

@@ -60,6 +60,9 @@ TRIES, TRIES_S = 3, 60.0        # opened anew so often within so many seconds: t
 SLOW = "the headphones take the sound too slowly"
 MAX_CLOCKS = 0.0005              # how far apart the two sound cards' clocks can be
 PROPORTIONAL, INTEGRAL = 0.3, 0.001                                  # of the control: settles in about ten seconds
+FADE = 8                        # blocks from silent to full (6 ms): the start, the end, a new volume, the sound after a gap. A step is heard as a click
+BRIDGE = 256                    # frames over which the sound is led across a place where some of it is missing
+QUIT_S = 0.1                    # what waits in the output is still heard at the end, but no longer than this
 PEDAL = "hw:CARD=OpenGP100"
 CAPTURE_STREAM, PLAYBACK_STREAM, NONBLOCK, INTERLEAVED = 1, 0, 1, 3
 S16, S32, FLOAT = 2, 10, 14     # snd_pcm_format_t, little endian
@@ -87,6 +90,7 @@ class Resampler:
 
     def __init__(self):
         self.table = sinc_table()
+        self.slope = np.diff(self.table, axis=0)                      # from each row to the next
         self.kept = np.zeros((TAPS, CHANNELS), np.float32)
         self.at = 0.0                                                 # where the next output frame lies, in `kept`
 
@@ -98,14 +102,50 @@ class Resampler:
         phase = (at - first) * PHASES
         row = phase.astype(np.int64)
         part = (phase - row).astype(np.float32)[:, None]
-        weights = self.table[row]
-        weights += (self.table[row + 1] - weights) * part
+        weights = self.table.take(row, 0)                             # take: the same rows as [row], faster
+        weights += self.slope.take(row, 0) * part
         windows = np.lib.stride_tricks.as_strided(x, (len(x) - TAPS + 1, CHANNELS, TAPS), (x.strides[0], x.strides[1], x.strides[0]))
         out = (windows[first] @ weights[:, :, None])[:, :, 0]
         used = min(len(x) - TAPS, int(self.at + step * count))
         self.at += step * count - used
         self.kept = x[used:]
         return out
+
+
+class Bridge:
+    """Where frames are missing the sound jumps. What follows begins where the sound would have gone on, and the difference dies away."""
+    DOWN = ((1 + np.cos(np.pi * np.arange(BRIDGE) / BRIDGE)) / 2).astype(np.float32)[:, None]
+
+    def __init__(self):
+        self.end = np.zeros((1, 1), np.float32)                       # the last two frames, or the last one
+        self.jump, self.at, self.cut = None, 0, False
+
+    def run(self, frames: np.ndarray) -> np.ndarray:
+        """`cut` was set: something is missing before these frames."""
+        if not len(frames):
+            return frames
+        if self.cut:
+            self.cut, self.jump, self.at = False, 2 * self.end[-1] - self.end[0] - frames[0], 0
+        if self.jump is not None:
+            down = self.DOWN[self.at:self.at + len(frames)]
+            frames = frames.copy()
+            frames[:len(down)] += self.jump * down
+            self.at += len(frames)
+            if self.at >= BRIDGE:
+                self.jump = None
+        self.end = frames[-2:]
+        return frames
+
+
+def towards(now, wanted, count: int):
+    """A volume on its way: (for each of the next `count` frames, where it is then). From 0 to 1 it takes FADE blocks. Both sides arrive
+    together, so a balance between them holds all the way. Already there: one row for all of them."""
+    if type(now) is type(wanted) is float and now == wanted:
+        return np.array(((now,),), np.float32), wanted
+    way = np.subtract(wanted, now, dtype=np.float32)
+    far = float(np.abs(way).max()) * FADE
+    after = wanted if far <= 1 else now + way / np.float32(far)
+    return now + (after - now) * (np.arange(1, count + 1, dtype=np.float32) / max(1, count))[:, None], after
 
 
 class Pace:
@@ -371,8 +411,10 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
         raw, scale = np.zeros((BLOCK, CHANNELS), kind), np.float32(scale)
         source.beside = sink
         more = {**(more or {}), **({"system": [sink.period, RATE]} if WINDOWS else {})}          # on Linux PipeWire is asked (app/sound_buffers.py)
-        ramp = (np.arange(1, 4 * BLOCK + 1, dtype=np.float32) / BLOCK).clip(0, 1)[:, None]
-        resampler, pace = Resampler(), Pace(spare, fixed)
+        resampler, pace, came, went = Resampler(), Pace(spare, fixed), Bridge(), Bridge()
+        chosen = sides[0] if sides else "both"
+        before_it = side = SIDES[chosen]
+        turned, ending = 1.0, None                                    # how far from the side before it to this one; frames until the end is out
         gain, gaps, peak, told = 0.0, 0, 0.0, time.perf_counter()
         level, level_told = 0.0, told
         opened = []                                                   # when the output was opened anew
@@ -382,36 +424,55 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
             more["fast"] = "all" if fast.alone else "shared" if fast.share else "output"
         sink.begin(pace.spare + start)
         before, late = time.perf_counter(), 0.0
-        while not stop.is_set():
+        while True:
+            if stop.is_set() and not np.any(gain):                    # it has faded out
+                ending = min(sink.delay() + sink.period, QUIT_S * RATE) if ending is None else ending - BLOCK
+                if ending <= 0:
+                    break
             got = source.read(raw)
             if not got:
                 gaps += pace.windows >= START                         # before that nothing is heard
+                came.cut = True
                 if tap:
                     tap.lost()
                 continue
             heard = raw[:got].astype(np.float32) * scale
             if tap:
                 tap.add(heard)
-            if sides and sides[0] != "both":
-                heard = heard[:, SIDES[sides[0]]]
+            heard = came.run(heard)
+            if sides and turned == 1 and sides[0] != chosen:
+                chosen = sides[0]
+                before_it, side, turned = side, SIDES[chosen], 0.0
+            if turned < 1:
+                turning, turned = towards(turned, 1.0, got)
+                heard = heard[:, before_it] * (1 - turning) + heard[:, side] * turning
+            elif side != SIDES["both"]:
+                heard = heard[:, side]
             level = max(level, float(np.abs(heard).max()))                # as the pedal sends it, before every volume here
             if fast:
                 heard = fast.mix(heard, volume[0])
             queued = sink.queued()
             frames = resampler.run(heard, pace.look(max(0, queued)) * RATE / sink.rate)
-            wanted = np.float32((fast.gain * fast.sides if fast else volume[0]) if pace.windows >= START else 0)
+            wanted = np.float32((fast.gain * fast.sides if fast else volume[0]) if pace.windows >= START and not stop.is_set() else 0)
             if pace.leave_out:
+                went.cut = bool(np.any(gain))
                 left, frames = min(pace.leave_out, len(frames)), frames[min(pace.leave_out, len(frames)):]
                 pace.leave_out -= left
             if len(frames):
-                frames = frames * (gain + (wanted - gain) * ramp[:len(frames)])
-                gain = wanted
+                frames = went.run(frames)
+                if queued < 0:                                        # it was silent for a moment: begin softly
+                    gain = np.zeros_like(gain)
+                if np.any(gain != wanted):
+                    volumes, gain = towards(gain, wanted, len(frames))
+                    frames = frames * volumes
+                else:
+                    frames = frames * gain
                 peak = max(peak, float(np.abs(frames).max()))
             if queued < 0 or not sink.write(frames):
                 gaps += pace.windows >= START
                 pace.gap()
                 sink.begin(pace.spare + start)
-                sink.write(frames)
+                sink.write(frames if queued < 0 else frames * np.linspace(0, 1, len(frames), dtype=np.float32)[:, None])
             now = time.perf_counter()
             if pace.piles >= STUCK:
                 # Headphones that missed a moment may go on slowly for good: what they do not take is left out again and again, a loud crackle.
@@ -422,6 +483,7 @@ def listen(capture: str, playback: str, volume: list, say, stop: threading.Event
                     sink.close()
                     sink = source.beside = output()
                     pace.again()
+                    gain = np.zeros_like(gain)
                     sink.begin(pace.spare + start)
                 elif fast:
                     raise fast.refused(SLOW)

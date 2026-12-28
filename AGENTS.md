@@ -62,6 +62,11 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | each effect alone, all others removed from the firmware | `.venv/bin/python .agent-kit/tools/emubench/alone.py FIRMWARE_BUILD EMU_NAME`: what-works §1.21 | 1 min |
 | does the installed firmware have its effects, do our own ones run | `.venv/bin/python .agent-kit/tools/hwbench/livecheck.py [LEFT_OUT ...]` | 30 s |
 | the tuner, on made-up strings | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/tunertest.py`: what-works §2.6 | 30 s |
+| all strings at once, on made-up strums, against the same C code on the computer | after an `hwtest.py` install: `strums.py STRUMS.npz`, then `.venv/bin/python .agent-kit/tools/hwbench/strumtest.py STRUMS.npz` | 1 min |
+| a preset change by footswitch and by SysEx next to a heavy chain: late blocks | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/footpress.py`: recurring-mistakes §3.23 | 40 s |
+| the hole in the sound at a preset change (Linux) | `.venv/bin/python .agent-kit/tools/hwbench/presetgap.py [--series]`: what-works §2.14 | 30 s |
+| is the DSP limit honest: random full presets, knobs moving, late blocks (Linux) | `.venv/bin/python .agent-kit/tools/hwbench/fullchains.py standalone\|usb LIMIT ...`: recurring-mistakes §3.24 | 1 min |
+| what a block of a user effect costs on the pedal, beside its charge | `.venv/bin/python .agent-kit/tools/hwbench/fxcost.py [shaper:curve=3 ...]` | 30 s |
 | room left in every memory | `python3 .agent-kit/tools/memreport.py NAME --build DIR --vs 0.14.0` (DIR has `gp100_stock_slot.elf` and `.map`) | seconds |
 | effects that push themselves out of the cache | `python3 .agent-kit/tools/icache.py BUILD_DIR`: what-works §1.18, after every firmware build | seconds |
 | does a build start: its own start-up code in the emulator, also with a damaged flash | `.venv/bin/python .agent-kit/tools/loadtest.py BUILD_DIR` (`cmake-build` of an `opengp100-build --workdir`) | 1 min |
@@ -73,11 +78,11 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 ## Firmware facts
 
 * i.MX RT1052, Cortex-M7 at 600 MHz. Audio: 44.1 kHz in 64-frame blocks, so one block has 870,748 cycles. The chain limit
-  counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (65 with USB audio in Auto mode) may be charged
+  counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (70 with USB audio in Auto mode) may be charged
   (`storage/patch_chain.c`, `cpu_cost()`). Charges are a static table, not a measurement; the Editor's "uses X %" is the
   charge over 76.
-* Memory, free in 0.20.0: flash for code **270 of 719 KB** (compressed, `tools/pack_code.py`), ITCM (hot code, `.ram_function`) 20 of 128, DTCM (engine data, first cabinet, stack) **6.6 of
-  128**, cached OCRAM (NAM, the first cabinet's extras) 44 of 192, OCRAM for DMA 59 of 64, SDRAM **0.6 of 32 MB** (looper 15.3, effect state 14: a bump allocator from
+* Memory, free in 0.21.0: flash for code **251 of 719 KB** (compressed, `tools/pack_code.py`), ITCM (hot code, `.ram_function`) 14 of 128, DTCM (engine data, first cabinet, stack) **24 of
+  128**, cached OCRAM (NAM, the first cabinet's extras) 44 of 192, OCRAM for DMA 59 of 64, SDRAM **0.7 of 32 MB** (looper 15.3, effect state 14: a bump allocator from
   `__effect_state_start__`). What fills each, by release, and the map of the flash chip: [`docs/memory.md`](docs/memory.md). Look there before you add
   a table, a buffer or an effect. The D-cache makes SDRAM-heavy effects (delays, reverbs) vary from run to run.
 * The emulator bench and the pedal give the same output hash for every algorithm (258 of 258 checked), so a change that
@@ -156,6 +161,7 @@ Keep the build (`opengp100-build --workdir $GP100_DEPS/release-VERSION`), then, 
    measured on the pedal, never estimated.
 3. Give the version its date in `src/gp100mods/data/whats_new.json` (the app's *What's new*): what a player notices, for the app and the firmware apart, in
    English and Russian. Add the lines with the feature, not at the release; `tests/test_whats_new.py` fails when the running version is missing.
+   `packaging/release-notes.md`, the text of the release on GitHub, is about this version only; the app's window lists every version (the human, 2026-12-28).
 4. Tell the human what got tighter.
 5. Push `main`, then tag that very commit (`git tag vVERSION && git push origin vVERSION`): `release.yml` waits for the commit's `app` run and publishes
    the packages it made, without testing again. A tag on another commit is tested and built from scratch.

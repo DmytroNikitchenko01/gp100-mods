@@ -186,6 +186,7 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
     float feedback_delta;
     float time_delta;
     float tone_delta;
+    float mod_delta;
     size_t frame;
 
     if (echo == NULL || !echo->configured ||
@@ -198,7 +199,6 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
     echo->target_feedback = (float)feedback * 0.01f;
     echo->target_delay_samples =
         gp100_effect_delay_samples((uint32_t)time, tempo_sync, tempo_period_ms);
-    echo->current_mod = (float)modulation * 0.01f;
     echo->target_tone = (float)tone * 0.01f;
     /* In Sync too the time glides to a new tempo or division, like a Time
      * change in free mode; only the first block starts at the target. */
@@ -216,6 +216,12 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
                                    VIN_RACK_CONTROL_GLIDE, frames);
     tone_delta = (echo->target_tone - echo->current_tone) *
                  VIN_RACK_CONTROL_GLIDE;
+    /* Mod moves the tap by up to 91 samples: it glides there, at the end onto the value itself. */
+    mod_delta = ((float)modulation * 0.01f - echo->current_mod) * VIN_RACK_CONTROL_GLIDE;
+    if (fabsf(mod_delta) < 1.0e-4f * VIN_RACK_CONTROL_GLIDE) {
+        echo->current_mod = (float)modulation * 0.01f;
+        mod_delta = 0.0f;
+    }
 
     for (frame = 0u; frame < frames; ++frame) {
         float input[2] = {audio[frame * 2u], audio[frame * 2u + 1u]};
@@ -225,6 +231,7 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
         echo->current_delay_samples += time_delta;
+        echo->current_mod += mod_delta;
         if (echo->current_tone != echo->target_tone) {
             /* In float32 the glide stops about 1.3e-4 short of the target
              * (the step rounds to nothing): recompute only when it moved. */
@@ -248,12 +255,18 @@ bool gp100_vin_rack_process(gp100_vin_rack_t *echo,
             continue;
         }
         echo->rings_active = true;
+        /* Off with Trail on, what is still in the modulation line plays out: cut off there, it left a step in the echoes. */
+        if (enabled) {
+            echo->mod_left = GP100_VIN_RACK_MOD_SAMPLES;
+        } else if (echo->mod_left != 0u) {
+            --echo->mod_left;
+        }
         for (channel = 0u; channel < 2u; ++channel) {
             float write_value = echo->feedback_sample[channel] *
                                 echo->current_feedback;
 
-            if (enabled) {
-                write_value += modulate(echo, channel, input[channel]);
+            if (echo->mod_left != 0u) {
+                write_value += modulate(echo, channel, enabled ? input[channel] : 0.0f);
             }
             echo->feedback_sample[channel] =
                 main_delay(echo, channel, write_value);

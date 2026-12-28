@@ -87,6 +87,13 @@ static void reset(void *state, const float *knobs)
     }
 }
 
+/* As gp100_knob_follow, but 7 ms instead of 1.5: a jump of a level or the feedback on a low note clicked. */
+static float follow(float now, float target)
+{
+    const float next = now + (target - now) * 0.025f;
+    return next == now || fabsf(target - next) <= 1e-4f * fabsf(target) + 1e-6f ? target : next;
+}
+
 static void process(void *state, const float *knobs, float *audio, size_t frame_count, bool on)
 {
     flanger_t *flanger = state;
@@ -98,29 +105,32 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         const size_t frames = frame_count - start < STRIDE ? frame_count - start : STRIDE;
         const float per_frame = 1.0f / (float)frames;
         const float thru_from = flanger->thru, dry_from = flanger->dry, wet_from = flanger->wet;
+        const float feedback_from = flanger->feedback;
         flanger->phase += step * (uint32_t)frames;
         /* The delay itself takes longer over a new setting (20 ms): it bends the pitch while it moves. */
         flanger->slow_clock += 0.009f * (to.slow_clock - flanger->slow_clock);
         flanger->fast_clock += 0.009f * (to.fast_clock - flanger->fast_clock);
-        flanger->thru = gp100_knob_follow(flanger->thru, to.thru);
-        flanger->feedback = gp100_knob_follow(flanger->feedback, to.feedback);
-        flanger->dry = gp100_knob_follow(flanger->dry, to.dry);
-        flanger->wet = gp100_knob_follow(flanger->wet, to.wet);
+        flanger->thru = follow(flanger->thru, to.thru);
+        flanger->feedback = follow(flanger->feedback, to.feedback);
+        flanger->dry = follow(flanger->dry, to.dry);
+        flanger->wet = follow(flanger->wet, to.wet);
 
         const float delay_slope = (delay_of(flanger) - flanger->delay) * per_frame;
         const float thru_slope = (flanger->thru - thru_from) * per_frame;
         const float dry_slope = (flanger->dry - dry_from) * per_frame;
         const float wet_slope = (flanger->wet - wet_from) * per_frame;
-        const float feedback = flanger->feedback;
+        const float feedback_slope = (flanger->feedback - feedback_from) * per_frame;
 
         for (size_t side = 0u; side < 2u; ++side) {
             float delay = flanger->delay, thru = thru_from, dry = dry_from, wet = wet_from, loop = flanger->loop[side];
+            float feedback = feedback_from;
             for (size_t i = start; i < start + frames; ++i) {
                 const float in = audio[2u * i + side];
                 delay += delay_slope;
                 thru += thru_slope;
                 dry += dry_slope;
                 wet += wet_slope;
+                feedback += feedback_slope;
                 gp100_extra_line_write(&flanger->dry_line[side], flanger->dry_samples[side], LINE_SIZE, in);
                 const float late = gp100_extra_line_read(&flanger->dry_line[side], flanger->dry_samples[side], LINE_SIZE,
                                                          (uint32_t)THRU_DELAY + 1u);

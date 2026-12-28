@@ -3,6 +3,7 @@
 #include "audio/dsp/oversample_block.h"
 
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -68,10 +69,18 @@ static float filter_sample(gp100_scream_filter_t *state,
     return output;
 }
 
-static scream_coefficients_t gain_coefficients(float gain, bool fat)
+static scream_coefficients_t gain_coefficients(float gain, float fat)
 {
     scream_coefficients_t c;
-    if (!fat) {
+    if (fat > 0.0f && fat < 1.0f) {
+        /* the switch on its way */
+        const scream_coefficients_t lean = gain_coefficients(gain, 0.0f), full = gain_coefficients(gain, 1.0f);
+        c.b0 = lean.b0 + fat * (full.b0 - lean.b0);
+        c.b1 = lean.b1 + fat * (full.b1 - lean.b1);
+        c.b2 = lean.b2 + fat * (full.b2 - lean.b2);
+        c.a1 = lean.a1 + fat * (full.a1 - lean.a1);
+        c.a2 = lean.a2 + fat * (full.a2 - lean.a2);
+    } else if (fat <= 0.0f) {
         c.b0 = gain * 45.99104f + 5.135709f;
         c.b1 = gain * -1.90236f - 0.1506277f;
         c.b2 = gain * -44.08868f - 4.898255f;
@@ -125,6 +134,8 @@ bool gp100_scream_overdrive_reset(gp100_scream_overdrive_t *effect,
     effect->volume_target = effect->volume;
     effect->fat = fat;
     effect->air = air;
+    effect->fat_share = fat ? 1.0f : 0.0f;
+    effect->air_share = air ? 1.0f : 0.0f;
     effect->configured = true;
     return true;
 }
@@ -146,6 +157,7 @@ bool gp100_scream_overdrive_process(
     effect->volume_target = (float)volume * 0.01f;
     effect->fat = fat;
     effect->air = air;
+    const float volume_before = effect->volume;
     if (effect->volume < effect->volume_target) {
         effect->volume += 0.005f;
         if (effect->volume > effect->volume_target) effect->volume = effect->volume_target;
@@ -157,20 +169,26 @@ bool gp100_scream_overdrive_process(
         /* Off: the knobs sit at their targets, so switching on does not glide them in. */
         effect->gain = gain_target;
         effect->tone = tone_target;
+        effect->fat_share = fat ? 1.0f : 0.0f;
+        effect->air_share = air ? 1.0f : 0.0f;
         return true;
     }
-    gain_filter = normalized(gain_coefficients(effect->gain, fat));
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, effect->volume, frames);
+    const float fat_target = fat ? 1.0f : 0.0f, air_target = air ? 1.0f : 0.0f;
+    gain_filter = normalized(gain_coefficients(effect->gain, effect->fat_share));
     tone_filter = normalized(tone_coefficients(effect->tone));
     for (start = 0u; start < frames; start = end) {
-        if (effect->gain != gain_target) {
+        if (effect->gain != gain_target || effect->fat_share != fat_target) {
             effect->gain = gp100_knob_follow(effect->gain, gain_target);
-            gain_filter = normalized(gain_coefficients(effect->gain, fat));
+            effect->fat_share = gp100_knob_follow(effect->fat_share, fat_target);
+            gain_filter = normalized(gain_coefficients(effect->gain, effect->fat_share));
         }
         if (effect->tone != tone_target) {
             effect->tone = gp100_knob_follow(effect->tone, tone_target);
             tone_filter = normalized(tone_coefficients(effect->tone));
         }
-        end = gp100_knob_run_end(start, frames, effect->gain != gain_target || effect->tone != tone_target);
+        end = gp100_knob_run_end(start, frames, effect->gain != gain_target || effect->tone != tone_target ||
+                                 effect->fat_share != fat_target);
         const gp100_diode_clip_t clip = {
             effect->gain * 0.5f + 2.5f, 0.42f - effect->gain * 0.13f,
             effect->gain * 0.5f + 2.5f, 0.42f - effect->gain * 0.13f,
@@ -185,8 +203,18 @@ bool gp100_scream_overdrive_process(
             float output = audio[frame * 2u] +
                            gp100_dry_delay(&effect->dry_delay, audio[frame * 2u + 1u], GP100_CLIP_PATH_DELAY) * 0.5f;
             output = filter_sample(&effect->tone_filter, tone_filter, output);
-            if (air) output = filter_sample(&effect->air_filter, air_coefficients, output);
-            output *= 1.65f * effect->volume;
+            if (effect->air_share != air_target) {
+                if (effect->air_share == 0.0f) {
+                    /* as if it had passed this value on all along (its gain at 0 Hz is 1) */
+                    effect->air_filter = (gp100_scream_filter_t){output, output, output, output};
+                }
+                effect->air_share = gp100_switch_follow(effect->air_share, air);
+                const float airy = filter_sample(&effect->air_filter, air_coefficients, output);
+                output += effect->air_share * (airy - output);
+            } else if (air) {
+                output = filter_sample(&effect->air_filter, air_coefficients, output);
+            }
+            output *= 1.65f * gp100_gain_ramp_next(&volume_ramp);
             output = filter_sample(&effect->post_filter[0], post_coefficients[0], output);
             output = filter_sample(&effect->post_filter[1], post_coefficients[1], output);
             output = filter_sample(&effect->post_filter[2], low_pass, output);

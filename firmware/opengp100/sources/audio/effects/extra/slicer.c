@@ -32,7 +32,7 @@ typedef struct slicer {
     uint32_t rest;  /* samples without a note */
     uint32_t side;  /* Pan: where this step sounds */
     float gate[2], punch[2], gain[2];
-    float dry, wet; /* Mix and Level on their way */
+    float dry, wet, attack; /* Mix, Level and Attack on their way */
     bool open[2];
 } slicer_t;
 
@@ -46,10 +46,15 @@ static float dry_of(const float *knobs)
     return (1.0f - knobs[MIX] * 0.01f) * powf(10.0f, knobs[LEVEL] * 0.05f);
 }
 
+static float attack_of(const float *knobs)
+{
+    return knobs[ATTACK] * (0.01f * PUNCH_GAIN);
+}
+
 static void reset(void *state, const float *knobs)
 {
     const float dry = dry_of(knobs);
-    *(slicer_t *)state = (slicer_t){.dry = dry, .wet = wet_of(knobs), .gain = {dry, dry}};
+    *(slicer_t *)state = (slicer_t){.dry = dry, .wet = wet_of(knobs), .attack = attack_of(knobs), .gain = {dry, dry}};
 }
 
 static void process(void *state, const float *knobs, float *audio, size_t frame_count, bool on)
@@ -58,7 +63,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
     const uint32_t speed = gp100_lfo_increment(knobs[RATE] * (1.0f / 44100.0f));
     const uint32_t duty = (uint32_t)(knobs[DUTY] * (0.01f * 16777216.0f)); /* of 2^24 */
     const uint32_t pattern = patterns[(uint32_t)knobs[PATTERN] - 1u];
-    const float punch_gain = knobs[ATTACK] * (0.01f * PUNCH_GAIN);
+    const float attack = attack_of(knobs);
     const bool pan = knobs[PAN] >= 0.5f;
     const float wet = wet_of(knobs), dry = dry_of(knobs);
 
@@ -78,6 +83,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
 
         slicer->dry += KNOB_FOLLOW * (dry - slicer->dry);
         slicer->wet += KNOB_FOLLOW * (wet - slicer->wet);
+        slicer->attack += KNOB_FOLLOW * (attack - slicer->attack);
         const bool sounds = ((pattern >> (15u - slicer->step)) & 1u) != 0u && (slicer->phase >> 8) < duty;
         for (uint32_t side = 0u; side < 2u; ++side) {
             const bool open = sounds && (!pan || side == slicer->side);
@@ -89,7 +95,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
             gate = gate > 1.0f ? 1.0f : gate < 0.0f ? 0.0f : gate;
             slicer->gate[side] = gate;
             slicer->punch[side] *= PUNCH_DECAY;
-            const float shape = gate * gate * (3.0f - 2.0f * gate) * (1.0f + punch_gain * slicer->punch[side]);
+            const float shape = gate * gate * (3.0f - 2.0f * gate) * (1.0f + slicer->attack * slicer->punch[side]);
             const float target = slicer->dry + slicer->wet * shape;
             slicer->gain[side] += GAIN_FOLLOW * (target - slicer->gain[side]);
             audio[2u * i + side] *= slicer->gain[side];

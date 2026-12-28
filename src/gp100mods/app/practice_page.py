@@ -13,6 +13,7 @@ from gp100mods.music.exercises import BEGINNER, BY_ID, EXERCISES, LEVELS, TOPICS
 from gp100mods.music.theory import SCALES, SHARPS
 
 from .bend_page import BendPage
+from .jam_page import JamPage
 from .learn_widgets import InstrumentBox, ResultCard, RootBox, Segments, TabStrip, button, heading, percent, scrolled
 from .neck import Mark, Neck, scale_marks
 from .session import Session, exercise_plan
@@ -22,24 +23,24 @@ from .widgets import Card, NoWheelSlider, app_settings, label
 
 ANY_LEVEL, FAVOURITES = 0, -1
 QUESTIONS = 12
+JAM = "jam"                                  # opens the page without exercises: playing freely over chords
 
 
-class ExerciseTile(QFrame):
+class Tile(QFrame):
     clicked = Signal(str)
 
-    def __init__(self, exercise, best, favourite: bool):
+    def __init__(self, id_: str, title: str, about: str, star=""):
         super().__init__()
-        self.id = exercise.id
+        self.id = id_
         self.setObjectName("card")
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
-        self.setAccessibleName(tr(exercise.title))
+        self.setAccessibleName(title)
         v = QVBoxLayout(self)
         v.setContentsMargins(14, 11, 14, 11)
         v.setSpacing(3)
-        v.addWidget(label(("★ " if favourite else "") + tr(exercise.title), role="strong"))
-        done = tr("best {result}", result=percent(best)) if best is not None else tr("new")
-        v.addWidget(label(f"{tr(LEVELS[exercise.level])}  ·  {done}", role="small", wrap=False))
+        v.addWidget(label(star + title, role="strong"))
+        v.addWidget(label(about, role="small", wrap=False))
         v.addStretch(1)
 
     def mouseReleaseEvent(self, e):
@@ -51,6 +52,12 @@ class ExerciseTile(QFrame):
             self.clicked.emit(self.id)
         else:
             super().keyPressEvent(e)
+
+
+class ExerciseTile(Tile):
+    def __init__(self, exercise, best, favourite: bool):
+        done = tr("best {result}", result=percent(best)) if best is not None else tr("new")
+        super().__init__(exercise.id, tr(exercise.title), f"{tr(LEVELS[exercise.level])}  ·  {done}", "★ " if favourite else "")
 
 
 class PracticePage(QWidget):
@@ -70,10 +77,16 @@ class PracticePage(QWidget):
         self.bends = BendPage(studio)
         self.bends.back.connect(self._back)
         self.stack.addWidget(self.bends)
+        self.jam = JamPage(studio)
+        self.jam.back.connect(self._back)
+        self.stack.addWidget(self.jam)
         studio.practise.connect(self.open)
 
     def open(self, id_: str, root: str = ""):
-        if id_ in BY_ID and BY_ID[id_].bends:
+        if id_ == JAM:
+            self.jam.open(root)
+            self.stack.setCurrentWidget(self.jam)
+        elif id_ in BY_ID and BY_ID[id_].bends:
             self.bends.open(BY_ID[id_])
             self.stack.setCurrentWidget(self.bends)
         elif id_ in BY_ID:
@@ -95,6 +108,10 @@ class Library(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(14)
         v.addLayout(heading(tr("Practice"), InstrumentBox(studio)))
+        self.jam = Tile(JAM, tr("Play over chords"), tr("Improvise over a chord loop. Nothing is marked."))
+        self.jam.setProperty("choice", "main")                       # it stands out: no level, no topic, always there
+        self.jam.clicked.connect(self.chosen)
+        v.addWidget(self.jam)
         self.level = Segments([(ANY_LEVEL, tr("All levels"))] + [(k, tr(t)) for k, t in LEVELS.items()] + [(FAVOURITES, tr("★ Favourites"))],
                               app_settings().value("practice/level", BEGINNER, int))
         self.level.changed.connect(self._level_chosen)

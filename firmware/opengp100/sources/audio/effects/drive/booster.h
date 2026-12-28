@@ -42,6 +42,7 @@ typedef struct gp100_boost {
     uint8_t gain;
     bool bright;
     bool configured;
+    float bright_share; /* 0 .. 1 while the switch turns */
 } gp100_boost_t;
 
 typedef struct gp100_boost14 {

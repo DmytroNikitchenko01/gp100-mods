@@ -344,6 +344,24 @@ static void gp100_hw_bench_tuner_look(int result, uint32_t cycles, bool attack)
     }
 }
 
+/* What one step of a look at a strum costs (strumtest.py). */
+static uint32_t s_hwBenchStrumSteps, s_hwBenchStrumSum, s_hwBenchStrumMax, s_hwBenchStrumLooks;
+
+void gp100_hw_bench_tuner_strum(uint32_t cycles, uint32_t step)
+{
+    static uint32_t before;
+
+    if (step == 0u && before > 2u) {              /* a look is finished: */
+        ++s_hwBenchStrumLooks;
+    }
+    before = step;
+    if (step != 0u) {
+        ++s_hwBenchStrumSteps;
+        s_hwBenchStrumSum += cycles / 64u;
+        s_hwBenchStrumMax = cycles > s_hwBenchStrumMax ? cycles : s_hwBenchStrumMax;
+    }
+}
+
 void gp100_hw_bench_tuner(uint32_t values[8])
 {
     const gp100_tuner_reading_t *reading = &s_runtime.ui.tuner.reading;
@@ -356,6 +374,19 @@ void gp100_hw_bench_tuner(uint32_t values[8])
     values[5] = s_hwBenchLookSum;               /* in 64 cycles */
     values[6] = s_hwBenchDraws;
     values[7] = s_hwBenchDrawSum;
+    if (gp100_tuner_wants_strum(&s_runtime.ui.tuner)) {
+        const gp100_tuner_model_t *model = &s_runtime.ui.tuner;
+
+        values[0] = s_hwBenchStrumLooks;
+        if (model->strum_shown) {                /* 0x100 | the strings that ring, and the cents of six strings */
+            values[1] = 0x100u | model->strum.sounding;
+            memcpy(&values[2], model->strum.cents, 6u * 4u);
+        } else {
+            values[4] = s_hwBenchStrumSteps;
+            values[5] = s_hwBenchStrumSum;
+            values[6] = s_hwBenchStrumMax;
+        }
+    }
 }
 #else
 void gp100_hw_bench_tuner(uint32_t values[8])
@@ -373,6 +404,58 @@ void gp100_hw_bench_pins(uint32_t values[8])
     for (size_t i = 0u; i < 4u; ++i) {
         values[i] = ports[i]->PSR;
         values[4u + i] = ports[i]->GDIR;
+    }
+}
+
+/* pins.py. Page 0: the latest two ADC values (u16). Pages 1 to 4: 32 pads each, in the order of IOMUXC's registers, then the
+ * three of GPIO5: [function | forced input << 3, pull and keeper bits (PAD_CTL 12 to 16)]. */
+size_t gp100_hw_bench_pads(uint8_t page, uint8_t out[64])
+{
+    if (page == 0u) {
+        uint16_t samples[GP100_ADC_CHANNEL_COUNT] = {0u};
+        (void)GP100_AnalogReadLatest(samples, NULL);
+        for (size_t i = 0u; i < 2u; ++i) {
+            out[2u * i] = (uint8_t)samples[i];
+            out[2u * i + 1u] = (uint8_t)(samples[i] >> 8);
+        }
+        return 4u;
+    }
+    size_t n = 0u;
+    for (size_t pad = (page - 1u) * 32u; pad < page * 32u && pad < 127u; ++pad) {
+        const volatile uint32_t *const snvs = (const volatile uint32_t *)IOMUXC_SNVS_BASE;
+        const uint32_t mux = pad < 124u ? IOMUXC->SW_MUX_CTL_PAD[pad] : snvs[pad - 124u];
+        const uint32_t control = pad < 124u ? IOMUXC->SW_PAD_CTL_PAD[pad] : snvs[pad - 124u + 6u];
+        out[n++] = (uint8_t)((mux & 7u) | ((mux >> 4) & 1u) << 3);
+        out[n++] = (uint8_t)((control >> 12) & 0x1fu);
+    }
+    return n;
+}
+
+/* A weak pull-up (100 kOhm, 33 uA into a short) on pads that nothing uses, neither here nor in Valeton's firmware: a contact to
+ * ground shows only with one. Only while the pad is a GPIO input; `false` puts back what was there. */
+void gp100_hw_bench_pull_up(bool on)
+{
+    static const struct { uint8_t pad, port, bit; } pads[] = {
+        {54u, 1u, 12u},                                                        /* AD_B0_12 */
+        {102u, 2u, 28u}, {103u, 2u, 29u}, {104u, 2u, 30u}, {105u, 2u, 31u},    /* B1_12 to B1_15 */
+        {112u, 3u, 0u}, {113u, 3u, 1u}, {114u, 3u, 2u}, {115u, 3u, 3u},        /* SD_B1_00 to SD_B1_03 */
+    };
+    GPIO_Type *const ports[4] = {NULL, GPIO1, GPIO2, GPIO3};
+    static uint32_t before[ARRAY_SIZE(pads)];
+    static uint16_t changed;
+
+    for (size_t i = 0u; i < ARRAY_SIZE(pads); ++i) {
+        volatile uint32_t *const control = &IOMUXC->SW_PAD_CTL_PAD[pads[i].pad];
+        const bool input = (IOMUXC->SW_MUX_CTL_PAD[pads[i].pad] & 7u) == 5u &&
+            (ports[pads[i].port]->GDIR >> pads[i].bit & 1u) == 0u;
+        if (on && input && (changed >> i & 1u) == 0u) {
+            before[i] = *control;
+            changed |= (uint16_t)(1u << i);
+            *control = (before[i] & ~UINT32_C(0x1f000)) | UINT32_C(0x1b000);   /* hysteresis, 100 K up, pull, enabled */
+        } else if (!on && (changed >> i & 1u) != 0u) {
+            *control = before[i];
+            changed &= (uint16_t)~(1u << i);
+        }
     }
 }
 

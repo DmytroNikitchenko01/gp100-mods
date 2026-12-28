@@ -402,6 +402,30 @@ def test_opengp100_left_hold_tap_tempo_checkbox_sets_the_flag(qapp, tmp_path, di
 
 
 @needs_official
+def test_opengp100_looper_switches_set_their_flags(qapp, tmp_path, dialogs, monkeypatch):
+    """The Looper and the drums are there unless switched off; the loud count-in is off unless switched on."""
+    from gp100mods import features, update_file as U
+    monkeypatch.setattr(features, "supports_loud_count_in", lambda sec0: True)
+    monkeypatch.setattr(features, "supports_leaving_out", lambda sec0: True)
+    w = MainWindow(firmwares=bundle.load_manifest(), valeton_dir=tmp_path / "vreal")
+    w.settings.clear()
+    w.set_valeton(V21_FILE)
+    w.show_page(0)
+    default_ready(w)
+    page = w.og
+    rows = {features.NO_LOOPER: page.has_looper, features.NO_DRUMS: page.has_drum_machine, features.LOUD_COUNT_IN: page.loud_count_in}
+    assert [r.isVisibleTo(page) for r in rows.values()] == [True] * 3 and [r.isChecked() for r in rows.values()] == [True, True, False]
+    for turned in ((), (0,), (1,), (2,)):
+        for i, row in enumerate(rows.values()):
+            row.setChecked((i < 2) != (i in turned))
+        out = tmp_path / f"loop{turned}.bin"; save_to(monkeypatch, out)
+        page.generate_file()
+        flags = features.read(U.section0_of(out.read_bytes()))
+        assert [bool(flags & bit) for bit in rows] == [i in turned for i in range(3)]
+    w.close()
+
+
+@needs_official
 def test_opengp100_global_bpm_checkbox_sets_the_flag(qapp, tmp_path, dialogs, monkeypatch):
     """Ticked by default (new installs start with Global BPM on, no flag); unticking sets flag bit 4. The box only shows for builds
     that have the switch (the marker is faked here so the test does not depend on the bundled build)."""

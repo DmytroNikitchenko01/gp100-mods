@@ -18,6 +18,7 @@ from gp100mods import __version__, pedal, update_check, update_file, valeton, we
 from gp100mods.bootanim.encode import IMAGE_EXT, VIDEO_EXT
 from gp100mods.bundle import load_manifest
 from gp100mods.i18n import language, tr
+from gp100mods.music import audio
 from gp100mods.music.exercises import BY_ID
 
 from . import scale, tab_view, theme, tips
@@ -708,6 +709,7 @@ def run(argv=None):
     w.close_tabs()
     w.deleteLater()
     app.processEvents()
+    audio.settle()                                     # what played a moment ago fades out
     del w
     reporter.remove()
     pictures.cleanup()

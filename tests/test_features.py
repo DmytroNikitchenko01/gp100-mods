@@ -1,4 +1,6 @@
 """Feature-flag block and the fine-MASTER switch (flag bit 1)."""
+import pytest
+
 from gp100mods import features
 
 
@@ -32,6 +34,19 @@ def test_left_hold_tap_tempo_is_its_own_bit_and_needs_the_marker():
     sec0 = bytearray(features.REL + 64)
     sec0[100:100 + 21] = b"GP100-LEFT-HOLD-TAP-1"
     assert features.supports_left_hold_tap_tempo(bytes(sec0))
+
+
+@pytest.mark.parametrize("bits,marker,supports", [
+    ((features.LOUD_COUNT_IN,), b"GP100-LOUD-COUNT-IN-1", features.supports_loud_count_in),
+    ((features.NO_LOOPER, features.NO_DRUMS), b"GP100-LEAVE-OUT-1", features.supports_leaving_out)])
+def test_a_looper_switch_is_its_own_bit_and_needs_the_marker(bits, marker, supports):
+    others = [v for k, v in vars(features).items() if isinstance(v, int) and k in (
+        "FINE_MASTER_VOLUME", "NO_LIVE_PREVIEW", "LEFT_HOLD_TAP_TEMPO", "PATCH_BPM_DEFAULT", "CLASSIC_NAMES", "LOUD_COUNT_IN", "NO_LOOPER", "NO_DRUMS")]
+    assert len(set(others)) == len(others) == 8
+    for bit in bits:
+        assert features.parse_block(features.build_block(bit)) == bit
+    empty = bytes(features.REL + 64)
+    assert not supports(empty) and supports(empty[:100] + marker + empty[100 + len(marker):])
 
 
 def test_global_bpm_default_is_its_own_bit_and_needs_the_marker():

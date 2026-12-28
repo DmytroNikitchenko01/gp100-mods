@@ -23,7 +23,7 @@ typedef struct gp100_m_echo2 {
     float mod_line[GP100_M_ECHO2_MOD_SAMPLES];
     gp100_m_echo2_filter_t tap_filter[4];
     gp100_m_echo2_filter_t main_filter;
-    float tap_previous[4];
+    float tap_offset;   /* the first tap plays this much later than a quarter of Time */
     float filter_b[3];
     float filter_a[2];
     float main_output;
@@ -44,6 +44,7 @@ typedef struct gp100_m_echo2 {
     bool trail;
     bool rings_active;
     bool configured;
+    bool tap_moves;
     bool tap_full;
     bool main_full;
     float tap_line[GP100_M_ECHO2_SAMPLES];

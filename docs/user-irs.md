@@ -17,6 +17,11 @@ Your cabinets have the same knobs as the built-in ones and can be the second one
 
 An empty slot is silent. A factory reset erases your IRs. Backups (`.ogpbackup`) keep them.
 
+## Ready-made cabinets
+
+**Cab IRs... → Ready-made...** has 16 cabinets that are unlike the 40 built-in ones: 10 for guitar, 6 for bass. Tick the ones you want; they go into empty slots,
+and each takes one of the 20. They are computed, not recorded from a real cabinet, so they are named after their size. IR: Darwin's Cat, darwinscat.com (CC BY 4.0).
+
 ## Command line
 
 ```sh

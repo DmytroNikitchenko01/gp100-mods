@@ -42,12 +42,14 @@ void gp100_usb_capture_clear_buffer(
 {
     if (capture != NULL) {
         const float gain = capture->current_gain;
+        const float heard_gain = capture->heard_gain;
         const uint32_t restarts = capture->restarts;
         const uint32_t short_packets = capture->short_packets;
         const uint16_t effects_need = capture->effects_need;
 
         gp100_usb_capture_reset(capture);
         capture->current_gain = gain;
+        capture->heard_gain = heard_gain;
         capture->restarts = restarts;
         capture->short_packets = short_packets;
         capture->effects_need = effects_need;
@@ -143,9 +145,9 @@ bool gp100_usb_capture_publish(
         size_t ring_index = capture->write_index;
 
         capture->left[ring_index] = capture_sample(
-            interleaved_stereo[sample], capture->current_gain);
+            interleaved_stereo[sample], capture->heard_gain);
         capture->right[ring_index] = capture_sample(
-            interleaved_stereo[sample + 1u], capture->current_gain);
+            interleaved_stereo[sample + 1u], capture->heard_gain);
 
         /* The shipped code performs these as two sequential comparisons. */
         if (capture->current_gain < target_gain) {
@@ -154,6 +156,7 @@ bool gp100_usb_capture_publish(
         if (capture->current_gain > target_gain) {
             capture->current_gain -= GP100_USB_CAPTURE_GAIN_STEP;
         }
+        capture->heard_gain = gp100_usb_audio_gain_follow(capture->heard_gain, capture->current_gain);
 
         ++capture->write_index;
         if (capture->write_index >= GP100_USB_CAPTURE_RING_FRAMES) {
@@ -191,6 +194,7 @@ bool gp100_usb_capture_advance_gain(
             break;   /* settled: every further frame leaves it there */
         }
     }
+    capture->heard_gain = capture->current_gain;   /* nobody listens */
     return true;
 }
 

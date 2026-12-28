@@ -1179,8 +1179,7 @@ class FxPage(QWidget):
         if self.engine is not None:
             self.engine.set_tempo(audition.RIFF_BPM if i == 0 else 120.0)
         if self.player is not None:
-            self.player.source = self._source_samples()
-            self.player.pos = 0
+            self.player.play(self._source_samples())
 
     def _fill_devices(self):
         self.device_box.clear()
@@ -1266,10 +1265,11 @@ class FxPage(QWidget):
         self.scene.level = self.player.level if self.player is not None and self.player.playing else 0.0
 
     def _stop_player(self):
-        """Silence now (no ring-out)."""
+        """Silence now (no ring-out, only a short fade)."""
         if self.player is not None:
             self.player.stop()
             self.player = None
+            self.engine.forget()
         self.play.setText(tr("▶  Play riff"))
 
     def export_wav(self):

@@ -3,6 +3,7 @@
 #include "audio/dsp/oversample_block.h"
 
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -121,6 +122,7 @@ bool gp100_sm_distortion_process(gp100_sm_distortion_t *effect,
     gain_c = gain_coefficients(effect->gain);
     tone_c = tone_coefficients(effect->tone);
     effect->volume_target = (float)volume * 0.01f;
+    const float volume_before = effect->volume;
     effect->volume = glide(effect->volume, effect->volume_target);
     if (!enabled) {
         /* Off: the knobs sit at their targets, so switching on does not glide them in. */
@@ -128,6 +130,7 @@ bool gp100_sm_distortion_process(gp100_sm_distortion_t *effect,
         effect->tone = tone_value;
         return true;
     }
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, effect->volume, frames);
     for (start = 0u; start < frames; start = end) {
         if (effect->gain != gain_target) {
             effect->gain = gp100_knob_follow(effect->gain, gain_target);
@@ -155,7 +158,7 @@ bool gp100_sm_distortion_process(gp100_sm_distortion_t *effect,
         for (n = start; n < end; ++n) {
             float output = audio[n * 2u];
             output = filter(&effect->tone_filter, tone_c, output);
-            output *= effect->volume * 1.5f;
+            output *= gp100_gain_ramp_next(&volume_ramp) * 1.5f;
             audio[n * 2u] = output;
             audio[n * 2u + 1u] = output;
         }

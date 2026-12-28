@@ -93,12 +93,14 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
     float mono[64], out[4][64];
 
     (void)on;
-    room->tone = gp100_tank_follow(room->tone, gp100_tank_pole(knobs[TONE]));
-    room->late_tone = gp100_tank_follow(room->late_tone, gp100_tank_pole(knobs[TONE] * 0.5f));
+    const float tone = gp100_tank_follow(room->tone, gp100_tank_pole(knobs[TONE]));
+    const float late_tone = gp100_tank_follow(room->late_tone, gp100_tank_pole(knobs[TONE] * 0.5f));
+    const float tone_slope = (tone - room->tone) * share, late_slope = (late_tone - room->late_tone) * share;
     room->cut = gp100_tank_follow(room->cut, gp100_tank_pole(knobs[LOW_CUT]));
     for (size_t i = 0u; i < frame_count; ++i) {
         const float in = 0.5f * (audio[2u * i] + audio[2u * i + 1u]);
         room->low_cut += room->cut * (in - room->low_cut);
+        room->tone += tone_slope;
         room->low += room->tone * (in - room->low_cut - room->low);
         mono[i] = room->low;
     }
@@ -117,11 +119,13 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         play(room, next, frame_count);
         for (size_t set = 0u; set < 4u; ++set) {
             for (size_t i = 0u; i < frame_count; ++i) {
-                out[set][i] += (float)(i + 1u) * share * (next[set][i] - out[set][i]);
+                const float t = (float)(i + 1u) * share;
+                out[set][i] += t * t * (3.0f - 2.0f * t) * (next[set][i] - out[set][i]);
             }
         }
     }
     for (size_t i = 0u; i < frame_count; ++i) {
+        room->late_tone += late_slope;
         room->late[0] += room->late_tone * (out[2][i] - room->late[0]);
         room->late[1] += room->late_tone * (out[3][i] - room->late[1]);
         room->dry += dry_slope;
@@ -135,6 +139,8 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
     room->dry = dry;
     room->wet = wet;
     room->width = width;
+    room->tone = tone;
+    room->late_tone = late_tone;
 }
 
 static const gp100_extra_parameter_t parameters[KNOBS] = {
@@ -149,7 +155,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_ambience = {
     .id = UINT32_C(0x4f470261), .name = "Ambience", .short_name = "Ambie",
-    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_HAS_LINES, .cost = 9u,
+    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_HAS_LINES, .cost = 7u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(ambience_t),
     .color = GP100_EXTRA_RGB(96, 128, 134),

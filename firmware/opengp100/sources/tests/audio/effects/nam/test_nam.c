@@ -17,6 +17,7 @@
 #include <string.h>
 
 #define FRAMES 256u
+#define WARM_SAMPLES 8192u      /* more than the network looks back */
 
 static gp100_nam_t *new_nam(const float controls[GP100_NAM_CONTROL_COUNT])
 {
@@ -37,11 +38,11 @@ static void guitar(float *stereo, size_t frames, size_t first_frame)
     }
 }
 
-/* Runs the network through its muted settling time and fade-in, on the same guitar signal every time. */
+/* Fills the network's memory, on the same guitar signal every time. */
 static void warm(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT])
 {
     float block[2u * 64u];
-    for (size_t first = 0u; first < GP100_NAM_SETTLE_SAMPLES + GP100_NAM_FADE_SAMPLES; first += 64u) {
+    for (size_t first = 0u; first < WARM_SAMPLES; first += 64u) {
         guitar(block, 64u, first);
         gp100_nam_process(nam, controls, block, 64u, true);
     }
@@ -117,25 +118,22 @@ static void test_gain_and_fade(void)
     float quiet[2u * FRAMES], loud[2u * FRAMES];
     gp100_nam_t *nam = new_nam(controls);
 
-    /* After switching on, the output stays silent while the network settles, then fades in without a thump:
-     * no block of the start is louder than the settled output. */
+    /* After switching on it plays at once, with a short fade and without a thump: no block of the start is louder than the
+     * settled output, and the first ones are not silent. */
     double settled_peak = 0.0, start_peak = 0.0;
     for (size_t first = 0u; first < 8192u; first += 64u) {
         guitar(loud, 64u, first);
         gp100_nam_process(nam, controls, loud, 64u, true);
         for (size_t i = 0u; i < 64u; ++i) {
             const double v = fabs(loud[2u * i]);
-            if (first + i < GP100_NAM_SETTLE_SAMPLES) {
-                assert(v == 0.0);
-            }
-            if (first < GP100_NAM_SETTLE_SAMPLES + GP100_NAM_FADE_SAMPLES) {
+            if (first < 1024u) {
                 start_peak = v > start_peak ? v : start_peak;
             } else if (first >= 4096u) {
                 settled_peak = v > settled_peak ? v : settled_peak;
             }
         }
     }
-    assert(settled_peak > 0.0 && start_peak <= 1.2 * settled_peak);
+    assert(settled_peak > 0.0 && start_peak <= 1.2 * settled_peak && start_peak >= 0.5 * settled_peak);
     free(nam);
 
     /* Output -12 dB is about a quarter of the amplitude of 0 dB once the network has settled. */
@@ -154,6 +152,46 @@ static void test_gain_and_fade(void)
         free(nam);
     }
     assert(rms[0] > 0.0 && fabs(sqrt(rms[1] / rms[0]) - 0.2512) < 0.01);
+}
+
+/* The history of silence, computed in one pass, is the one real silence leaves: the same samples from the first one on, whether
+ * the network was silent for longer than it looks back or was given that history after it had played something. */
+static void test_rest(void)
+{
+    static nam_a2lite_state_t state[2];
+    static nam_a2lite_weights_t weights;
+    static nam_a2lite_t engine[2];
+    const float *values = NULL;
+    size_t size = 0u;
+    const uint8_t *blob = test_capture(&size);
+    float in[60], out[2][60];
+
+    assert(a2f_capture_parse(blob, (unsigned)size, &values, NULL) == 0);
+    assert(nam_a2lite_load_weights(&weights, values, (int)A2F_WEIGHTS) == 0);
+    for (unsigned e = 0u; e < 2u; ++e) {
+        nam_a2lite_init(&engine[e], &weights, &state[e]);
+    }
+    for (unsigned block = 0u; block < 400u; ++block) {
+        const float *const from[1] = {in};
+        float *const to[2][1] = {{out[0]}, {out[1]}};
+        for (size_t i = 0u; i < 60u; ++i) {
+            in[i] = block < 200u ? 0.0f : 0.3f * sinf((float)(block * 60u + i) * 0.02f);
+        }
+        if (block < 200u) {
+            nam_a2lite_process(&engine[0], from, to[0], 60);
+            for (size_t i = 0u; i < 60u; ++i) {
+                in[i] = 0.5f * sinf((float)(block * 60u + i) * 0.05f);
+            }
+            nam_a2lite_process(&engine[1], from, to[1], 60);
+            continue;
+        }
+        if (block == 200u) {
+            nam_a2lite_idle(&engine[1]);
+        }
+        nam_a2lite_process(&engine[0], from, to[0], 60);
+        nam_a2lite_process(&engine[1], from, to[1], 60);
+        assert(memcmp(out[0], out[1], sizeof(out[0])) == 0);
+    }
 }
 
 /* Level of the network's answer to a quiet tone, the network alone at `rate`. */
@@ -454,6 +492,78 @@ static void test_reload_triggers(void)
     free(nam);
 }
 
+/* With the main loop doing the slow part: the audio never loads, a new capture comes in through a fade out, silence and a fade in,
+ * and a block switched off is ready again before it is switched on. */
+static void test_service(void)
+{
+    float controls[GP100_NAM_CONTROL_COUNT] = {1.0f, 0.0f, 0.0f};
+    uint8_t *file = (uint8_t *)(uintptr_t)test_capture(NULL);
+    float block[2u * 64u], start[2u * 64u];
+    gp100_nam_t *nam = new_nam(controls);
+
+    gp100_nam_defer_to_service(true);
+    guitar(start, 64u, 0u);
+    gp100_nam_process(nam, controls, start, 64u, true);
+    for (unsigned i = 1u; i < 100u; ++i) {
+        guitar(block, 64u, i * 64u);
+        gp100_nam_process(nam, controls, block, 64u, true);
+        assert(!gp100_nam_service());
+    }
+    rewrite_capture(file);
+    gp100_nam_captures_changed();
+    float last = fabsf(block[126]);
+    for (unsigned i = 100u; i < 110u; ++i) {
+        guitar(block, 64u, i * 64u);
+        gp100_nam_process(nam, controls, block, 64u, true);
+        for (size_t frame = 0u; frame < 64u; ++frame) {
+            assert(i < 102u || block[2u * frame] == 0.0f);      /* two blocks of fade, then silent for as long as it takes */
+        }
+        assert(gp100_nam_needs_reload(nam, controls));
+        last = fabsf(block[126]);
+    }
+    assert(last == 0.0f && gp100_nam_service() && !gp100_nam_service());
+    assert(!gp100_nam_needs_reload(nam, controls));
+    guitar(block, 64u, 0u);
+    gp100_nam_process(nam, controls, block, 64u, true);
+    assert(block[0] == 0.0f && block[126] != 0.0f);
+
+    /* Off: untouched, and got ready in the background. On again: the very samples of the first start. */
+    rewrite_capture(file);
+    gp100_nam_captures_changed();
+    guitar(block, 64u, 0u);
+    gp100_nam_process(nam, controls, block, 64u, false);
+    assert(block[2] != 0.0f && gp100_nam_service());
+    guitar(block, 64u, 0u);
+    gp100_nam_process(nam, controls, block, 64u, true);
+    assert(memcmp(block, start, sizeof(block)) == 0);
+    guitar(block, 64u, 0u);
+    gp100_nam_process(nam, controls, block, 64u, false);
+    assert(gp100_nam_service() && !gp100_nam_service());
+    gp100_nam_process(nam, controls, block, 64u, false);
+    assert(!gp100_nam_service());
+    guitar(block, 64u, 0u);
+    gp100_nam_process(nam, controls, block, 64u, true);
+    assert(memcmp(block, start, sizeof(block)) == 0);
+
+    /* Off and on faster than the main loop comes by: silent, not wrong. */
+    gp100_nam_process(nam, controls, block, 64u, false);
+    guitar(block, 64u, 0u);
+    gp100_nam_process(nam, controls, block, 64u, true);
+    assert(block[20] == 0.0f && gp100_nam_service());
+
+    /* An empty slot passes the audio, before and after the service. */
+    controls[GP100_NAM_CAPTURE] = 2.0f;
+    gp100_nam_process(nam, controls, block, 64u, false);
+    assert(gp100_nam_service());
+    guitar(block, 64u, 0u);
+    gp100_nam_process(nam, controls, block, 64u, true);
+    guitar(start, 64u, 0u);
+    assert(memcmp(block, start, sizeof(block)) == 0);
+    gp100_nam_defer_to_service(false);
+    gp100_nam_chain_reset();
+    free(nam);
+}
+
 /* A capture that passed the full check is not read again until a capture write (gp100_nam_captures_changed). */
 static void test_capture_check_after_write(void)
 {
@@ -476,6 +586,8 @@ int main(void)
     test_capture_files();
     test_process();
     test_gain_and_fade();
+    test_rest();
+    test_service();
     test_network_rate();
     test_invalid_capture_passes_audio();
     test_catalog_entry();

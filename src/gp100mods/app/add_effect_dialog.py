@@ -2,12 +2,14 @@
 what still fits into the pedal's power."""
 from __future__ import annotations
 
+from html import escape
+
 from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
-from gp100mods.i18n import tr, trn
+from gp100mods.i18n import language, tr, trn
 
 from . import effect_icons
 from .power import usage_pixmap
@@ -45,7 +47,8 @@ class AddEffectDialog(QDialog):
         self.group_before_search = None
         title = tr("Change effect") if current else tr("Add effect")
         self.setWindowTitle(title)
-        self.setMinimumSize(860, 620)
+        self.setMinimumSize(1060, 660)
+        self.genre = None                        # a key of Catalog.genres, None = all
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 18, 20, 18)
         outer.setSpacing(12)
@@ -88,7 +91,24 @@ class AddEffectDialog(QDialog):
         tools.addWidget(self.fits)
         outer.addLayout(tools)
 
+        self.genres = QButtonGroup(self)
+        chips = QHBoxLayout()
+        chips.setSpacing(6)
+        for key, text in ((None, tr("Any genre")), *catalog.genres.items()):
+            chip = QPushButton(text)
+            chip.setProperty("chip", True)
+            chip.setProperty("genre", key)
+            chip.setCheckable(True)
+            chip.setChecked(key is None)
+            chip.setAutoDefault(False)
+            self.genres.addButton(chip)
+            chips.addWidget(chip)
+        chips.addStretch(1)
+        self.genres.buttonClicked.connect(self._genre_chosen)
+        outer.addLayout(chips)
+
         row = QHBoxLayout()
+        row.setSpacing(12)
         self.groups = QListWidget()
         self.groups.setAccessibleName(tr("Groups"))
         self.groups.setFixedWidth(200)
@@ -118,6 +138,7 @@ class AddEffectDialog(QDialog):
         self.nothing.setAlignment(Qt.AlignCenter)
         right.addWidget(self.nothing, 1)
         row.addLayout(right, 1)
+        row.addWidget(self._story_panel())
         outer.addLayout(row, 1)
 
         foot = QHBoxLayout()
@@ -126,11 +147,7 @@ class AddEffectDialog(QDialog):
         self.star.setAutoDefault(False)          # Enter adds the effect, whatever was clicked last
         self.star.clicked.connect(self._toggle_favorite)
         foot.addWidget(self.star, 0, Qt.AlignVCenter)
-        self.info = QLabel()
-        self.info.setWordWrap(True)
-        self.info.setTextFormat(Qt.RichText)
-        self.info.setMinimumHeight(self.info.fontMetrics().lineSpacing() * 3 + 4)       # no jump when a text is longer
-        foot.addWidget(self.info, 1)
+        foot.addStretch(1)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
         self.add_btn = self.buttons.addButton(tr("Change") if current else tr("Add"), QDialogButtonBox.AcceptRole)
         self.add_btn.setProperty("primary", True)
@@ -150,7 +167,44 @@ class AddEffectDialog(QDialog):
         self._open_group(start)
         self.search.setFocus()
 
+    def _story_panel(self) -> QWidget:
+        """The chosen effect at the right: its picture, what it is, what it sounds like and who played it."""
+        self.picture, self.title, self.info = QLabel(), label("", role="h2"), QLabel()
+        self.title.setTextFormat(Qt.PlainText)
+        self.info.setWordWrap(True)
+        self.info.setTextFormat(Qt.RichText)
+        inside = QWidget()
+        column = QVBoxLayout(inside)
+        column.setContentsMargins(14, 14, 14, 14)
+        column.setSpacing(10)
+        head = QHBoxLayout()
+        head.setSpacing(12)
+        head.addWidget(self.picture, 0, Qt.AlignTop)
+        head.addWidget(self.title, 1, Qt.AlignVCenter)
+        column.addLayout(head)
+        column.addWidget(self.info)
+        column.addStretch(1)
+        self.panel = QScrollArea()                      # a long story in a small window
+        self.panel.setAccessibleName(tr("About the effect"))
+        self.panel.setWidgetResizable(True)
+        self.panel.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.panel.setFixedWidth(270)
+        self.panel.setFrameShape(QFrame.NoFrame)
+        self.panel.setWidget(inside)
+        inside.setObjectName("story")
+        self.panel.setStyleSheet(f"QScrollArea, #story {{ background: {C['card']}; border-radius: 10px; }}")
+        return self.panel
+
     # ---------------------------------------------------------------- what is listed
+    def _has_genres(self, name) -> bool:
+        """Amps, cabinets and drives have them. A delay fits everywhere, so its group stays whole."""
+        return any("genres" in self.cat.story(e) for e in self._members(name)) if name not in (ALL, FAVORITES) else True
+
+    def _genre_chosen(self, chip):
+        self.genre = chip.property("genre")
+        self._show_groups()
+        self._fill()
+
     def _saved(self, key, default):
         return self.settings.value(f"effects/{key}", default)
 
@@ -172,6 +226,8 @@ class AddEffectDialog(QDialog):
         """A group's effects after the search and the filter."""
         query = self.search.text().strip()
         found = [e for e in self._members(name) if not query or self.cat.matches(e, query)]
+        if self.genre and self._has_genres(name):
+            found = [e for e in found if self.genre in self.cat.story(e).get("genres", ())]
         return [e for e in found if self._need(e) <= self.free] if self.fits.isChecked() else found
 
     def _sorted(self, effects) -> list:
@@ -211,6 +267,10 @@ class AddEffectDialog(QDialog):
 
     def _fill(self):
         chosen = self._chosen() or self.current
+        usable = self._has_genres(self._group())
+        for chip in self.genres.buttons():
+            chip.setEnabled(usable)
+            chip.setToolTip("" if usable else tr("Genres are for amps, cabinets and drives"))
         self.effects.clear()
         for e in self._sorted(self._listed(self._group())):
             picture = usage_pixmap(effect_icons.pixmap(e.family, e.index, 2), self.cat.percent(self._need(e)))
@@ -232,6 +292,8 @@ class AddEffectDialog(QDialog):
         self._show_info()
 
     def _why_nothing(self) -> str:
+        if self.genre and self._has_genres(self._group()):
+            return tr("Nothing here for this genre. “Any genre” shows everything.")
         if self.search.text().strip():
             query = self.search.text().strip()
             return (tr("No effect is called “{name}”. Effects that do not fit are hidden.", name=query) if self.fits.isChecked()
@@ -252,15 +314,33 @@ class AddEffectDialog(QDialog):
         self.star.setVisible(e is not None)
         self.add_btn.setEnabled(e is not None and self._need(e) <= self.free)
         if e is None:
-            self.info.setText("")
+            for part in (self.info, self.title, self.picture):
+                part.clear()
             return
+        self.picture.setPixmap(effect_icons.pixmap(e.family, e.index, 2))
+        self.title.setText(self.cat.label(e))
         starred = (e.family, e.index) in self.favorites
         self.star.setText(tr("★ Favorite") if starred else tr("☆ Favorite"))
         self.star.setToolTip(tr("Remove it from the favorites") if starred else tr("Put it into the group Favorites"))
-        text = f"<b>{self.cat.label(e)}</b><br>{self.cat.about(e)}"
+        self.info.setText(self._story(e))
+        self.panel.verticalScrollBar().setValue(0)
+
+    def _story(self, e) -> str:
+        story, small = self.cat.story(e), f"color:{C['muted']}"
+        part = lambda head, text: f"<p style='margin-top:12px;margin-bottom:0'><span style='{small};font-size:11px'><b>{head}</b></span><br>{text}</p>"
+        text = f"<span style='{small}'>{escape(self.cat.about(e))}</span>"
         if self._need(e) > self.free:
-            text += f" <span style='color:{C['accent']}'>{self._too_much(e)}</span>"
-        self.info.setText(text)
+            text += f"<p style='color:{C['accent']}'>{self._too_much(e)}</p>"
+        if "genres" in story:
+            text += part(tr("GOOD FOR"), " · ".join(self.cat.genres[g] for g in story["genres"]))
+        if "sound" in story:
+            text += part(tr("SOUND"), escape(story["sound"][language()]))
+        if "known" in story:
+            text += part(tr("KNOWN FOR"), escape(story["known"][language()]))
+        if story.get("heard"):
+            text += part(tr("THE ORIGINAL WAS PLAYED BY"), "<br>".join(
+                f"<b>{escape(h['who'])}</b>" + (f"<br><span style='{small}'>{escape(h['on'])}</span>" if h["on"] else "") for h in story["heard"]))
+        return text
 
     def _too_much(self, e) -> str:
         if e.name == "NAM" and any(x is not None and x.name == "NAM" for x in self.chain):

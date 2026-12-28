@@ -42,8 +42,9 @@ class FakeOg:
         self.outputs, self.output = [list(self.OUTPUT), None], P.JACKS       # both sets of output settings, the one that plays
         self.tuner = {"open": 0, "sounds": 0, "note": 0, "target": 0, "string": 0, "chosen": 255, "tuning": 0, "output": 0,
                       "tuned": 0, "reference": 440, "note_cents": 0.0, "cents": 0.0, "capo": 0, "view": 0}
+        self.strum = []                              # cents of every string of the last strum, None = not heard
         self.own_tunings = [[24, 29, 34, 39, 43, 48], [24, 29, 34, 39, 43, 48]]
-        self.version = "0.20.0"
+        self.version = "0.21.0"
         self.pedal = [90, 0, 10, 200, 215]       # position, highest since asked, heel, toe, where the switch acts
         self.loop = {"state": 0, "flags": 0, "beat": 0, "beats": 4, "length": 0, "at": 0, "room": 44100 * 60}
         self.erased = False
@@ -300,6 +301,10 @@ class FakeOg:
             return bytes([0, raw[0], len(tunings), len(notes), *notes]).ljust(11, b"\0") + name.encode().ljust(12, b"\0")
         if address == P.READ_TUNER:
             reply = bytes([0]) + struct.pack("<9BH2f", *list(t.values())[:12])
+            if raw == b"\x02" and self.protocol >= P.TUNER_STRUM_PROTOCOL:
+                strum = self.strum if t["view"] == 2 else []
+                return (reply + bytes([t["capo"], t["view"], len(strum), sum(1 << i for i, c in enumerate(strum) if c is not None)])
+                        + struct.pack("<7h", *([round(10 * (c or 0)) for c in strum] + [0] * 7)[:7]))
             return reply + bytes([t["capo"], t["view"]]) if raw == b"\x01" and more else bytes([1]) if raw else reply
         what, value = struct.unpack("<BH", raw)
         if what == P.TUNER_OPEN:
@@ -310,7 +315,7 @@ class FakeOg:
             return bytes([8])
         if (what == P.TUNER_TUNING and value >= len(tunings) or what == P.TUNER_OUTPUT and value > 2
                 or what == P.TUNER_REFERENCE and not 435 <= value <= 445 or what == P.TUNER_STRING and value != 255 and value >= strings
-                or what == P.TUNER_CAPO and value > 12 or what == P.TUNER_VIEW and value > 1 or what > P.TUNER_STRING and not more):
+                or what == P.TUNER_CAPO and value > 12 or what == P.TUNER_VIEW and value > (2 if self.protocol >= P.TUNER_STRUM_PROTOCOL else 1) or what > P.TUNER_STRING and not more):
             return bytes([4])
         own = t["tuning"] - len(self.TUNINGS)
         if what in (P.TUNER_OWN_NOTE, P.TUNER_OWN_STRINGS):
@@ -360,11 +365,17 @@ class FakeOg:
         if address == P.READ_LOOPER:
             return bytes([0]) + struct.pack("<4B3I", *loop.values())
         if address == P.LOOPER_BUTTON:
-            if raw[0] == P.LOOP_CLEAR:
-                loop.update(state=P.LOOP_IDLE, length=0, at=0)
+            if raw[0] == P.LOOP_UNDO:
+                if not loop["flags"] & 4 or loop["state"] not in (P.LOOP_PLAY, P.LOOP_STOPPED):
+                    return bytes([5])
+                loop["flags"] ^= 8
+            elif raw[0] == P.LOOP_CLEAR:
+                loop.update(state=P.LOOP_IDLE, length=0, at=0, flags=0)
             elif raw[0] == P.LOOP_STOP:
                 loop["state"] = P.LOOP_STOPPED if loop["state"] != P.LOOP_IDLE else P.LOOP_IDLE
             else:
+                if loop["state"] == P.LOOP_OVERDUB:
+                    loop["flags"] = 4
                 loop["state"] = {P.LOOP_IDLE: P.LOOP_RECORD, P.LOOP_PLAY: P.LOOP_OVERDUB}.get(loop["state"], P.LOOP_PLAY)
             return bytes([0])
         source, target = raw

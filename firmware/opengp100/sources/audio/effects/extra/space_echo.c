@@ -175,7 +175,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_space_echo = {
     .id = UINT32_C(0x4f470253), .name = "Roland RE-201", .short_name = "RE201",
-    .shelf = GP100_EXTRA_DELAY, .flags = GP100_EXTRA_HAS_LINES, .cost = 15u,
+    .shelf = GP100_EXTRA_DELAY, .flags = GP100_EXTRA_HAS_LINES, .cost = 12u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(space_echo_t),
     .color = GP100_EXTRA_RGB(44, 118, 78),

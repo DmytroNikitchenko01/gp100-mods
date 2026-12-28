@@ -809,6 +809,7 @@ def test_draw_a_curve_with_the_mouse(page, qapp):
     assert curve_node(page)["points"][0][0] == 0
     w.use_shape("Triangle")
     QTest.mouseDClick(c, Qt.LeftButton, Qt.NoModifier, at(0.5, 1.0))
+    QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, at(0.5, 1.0))                       # else the button stays down for the next test
     assert len(curve_node(page)["points"]) == 2
     page.graph.remove_node(node["id"])                                                      # the block goes: so does its window
     page.scene.rebuild()

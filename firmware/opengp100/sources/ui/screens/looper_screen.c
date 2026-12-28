@@ -303,8 +303,11 @@ bool gp100_looper_screen_press(gp100_looper_engine_t *engine, const gp100_settin
 {
     bool changed;
 
-    if (engine == NULL || settings == NULL || (unsigned)button > GP100_LOOPER_BUTTON_CLEAR) {
+    if (engine == NULL || settings == NULL || (unsigned)button > GP100_LOOPER_BUTTON_UNDO) {
         return false;
+    }
+    if (button == GP100_LOOPER_BUTTON_UNDO) {
+        return gp100_looper_undo(engine);
     }
     if (button != GP100_LOOPER_BUTTON_RECORD_PLAY) {
         return gp100_looper_screen_handle_footswitch(engine, GP100_LOOPER_FOOTSWITCH_STOP_CLEAR,

@@ -74,10 +74,13 @@ typedef struct gp100_room_reverb {
     gp100_room_biquad_coefficients_t diffusion_coefficients;
     float line_gain[GP100_REVERB_LINES];
     float line_gain_decay;
+    float line_gain_target[GP100_REVERB_LINES];   /* a turned Decay takes line_gain there */
+    bool line_gain_moves;
     float injection_gain;
     /* Switched off without trails, the delay memory is cleared a few KB per block; clear_offset: bytes done. */
     bool clear_pending;
     size_t clear_offset;
+    size_t input_fade;   /* frames until the input is all in again, after a wait for the clearing */
 } gp100_room_reverb_t;
 
 bool gp100_room_reverb_reset(gp100_room_reverb_t *reverb,
