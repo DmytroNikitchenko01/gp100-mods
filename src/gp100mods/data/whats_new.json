@@ -64,6 +64,10 @@
    {
     "en": "The computer can undo the last overdub of the Looper and read every string of a strum (live-edit protocol 21)",
     "ru": "С компьютера можно отменить последний слой лупера и увидеть строй каждой струны (протокол редактирования 21)"
+   },
+   {
+    "en": "Turning a knob clicks much less: Decay of the reverbs, Gated Reverb, Ambience, Harmonic Trem, Electric Mistress and every knob of the effects from the Effect builder. 80s Rack Delay and Solid-State Tape Echo with Trail on no longer click when you switch them off",
+    "ru": "Поворот ручки почти не щёлкает: Decay у ревербераций, Gated Reverb, Ambience, Harmonic Trem, Electric Mistress и все ручки эффектов из конструктора. 80s Rack Delay и Solid-State Tape Echo с включённым Trail больше не щёлкают при выключении"
    }
   ]
  },
