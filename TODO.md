@@ -102,6 +102,20 @@ there.
 
 ## Speed and memory
 
+### T78 Cheap speed in the firmware ❓ M
+* **Why:** the owner asked for quick wins (2026-12-28). More effects fit into a preset, and a full one stands further from a click. Found by reading; nothing built. Gains marked (e) are estimates.
+* **What, best first** (paths below `sources/`):
+  * Charges above the measured cost (`storage/patch_chain.c` `cpu_cost()`): Guv'nor 11, needs 8; RAT, DS-1, ODB-3, Big Muff and JMP50 2 too high; about 24 more drives and amps 1. Bogner Red and others gain too.
+    Klon (charged 12, one run of two said 13.2 with a knob moving) and Fender Custom 2x12 (4, a run said 7.3) may be too low: measure these again first. `.agent-kit/tools/charges.py`, recurring-mistakes §2.6, §2.9.
+  * Six drives compute one mono signal twice (`audio/effects/extra/`: chainsaw, octave_fuzz, metal_area, oxide_drive, blues_drive, treble_boost): about half of their load (e). As `is_dual_mono` in `tone/equalizer.c`.
+    Their charges stay: stereo in front of them costs the same as now.
+  * `extra/tank.c` reads SDRAM without `__builtin_prefetch`, `reverb/room_reverb.c` has it: Bloom, RE-201, Swell 20 to 30 % (e), Gated and Ambience less. Only the pedal shows it, not the emulator.
+  * 19.7 KB of DTCM (4.8 KB are free): `s_midiStream`, `s_flashWorkspace` (`app/application.c`) and the font buffers (`assets/ui/development_font.c`) into `.sdram_bss`. Check that no DMA or flash routine needs them there.
+  * Small, each 0.1 to 0.2 of a unit (e): gain 1.0 still multiplies (`audio_transition.c` apply_gain, `audio_output.c`), three passes over the input, the post biquad on two equal sides, twiddle 1+0j in the cabinet's FFT.
+  * `extra/pitch_track.c` `take()` rewrites 192 floats in SDRAM every 4th sample: Key Harmony and Mono Synth 5 to 10k cycles (e).
+* **Not without the owner's yes** ❓: sound before the boot picture, about 6 s sooner (with T75); Gated and Ambience play their taps twice while a knob moves (a fix changes the sound of the move).
+* **Proof:** equal emubench hashes and a run of some hundred blocks, cycles from `hwtest.py` before and after, `test_patch_chain`, `hunt` for late blocks with a chain filled up to the new charges.
+
 ### T72 Real recordings of cabinets, beside the computed ones ❓ 🎧 S
 * **Why:** (the owner, 2026-12-28) the app has 16 computed cabinets since 0.21.0. A recording of a real one has a character that is not computed. Missing against Helix, Quad Cortex and HeadRush: Vox AC30 2x12, Fender Deluxe
   Reverb 1x12, Mesa Oversized 4x12 V30, a Zilla 2x12.
@@ -139,7 +153,25 @@ there.
 * **On the pedal:** stories do not fit on 160 x 128 pixels. A genre filter in `sources/ui/screens/effect_picker.c` would be one bit mask per effect, but it is one more thing to turn past on the way to an amp:
   favorites (T21) help more. Do T21 first.
 
+### T79 Cheap speed in the app S
+* **Why:** the owner asked for quick wins (2026-12-28). (m) is measured on Linux, the rest is an estimate.
+* **What, best first** (paths below `src/gp100mods/`):
+  * A new theme takes 1.0 to 1.1 s, 0.3 s (m) with `app.setStyleSheet("")` before the new sheet (`app/theme.py`). Look at it on Windows, with a dialog open.
+  * Save as reads all 198 names again: 25 requests, 1 is enough (`app/editor_worker.py` `save_as`: `slotNameLoaded` as delete does).
+  * Undo, Redo and A/B read the whole preset 4 to 5 times: 39 requests, about 21 are enough (`_become`, `_become_switches`, `_plays`). Read again after blocks were added, removed or moved: their ids change.
+  * Save and copy sleep 0.4 s: ask `status()["modified"]` every 50 ms, as `clear_preset` does. **First find out** on the pedal that it clears after the flash write, not before.
+  * Live guitar: the resampler 28 -> 18 us of each 726 (m, same output: `listen.py`, `take` and a ready `np.diff(table)`); `towards()` at rest returns at once.
+  * Pitch: an FFT of `n + longest - 1` instead of `2 n - 1`, 175 -> 117 us (m, `music/pitch.py`); `_look_quickly` only for the bends page.
+  * `Take.since` joins the whole recording at every step: 3 ms after 5 minutes (m, `music/audio.py`). Spectrum: `_path` computes each point twice (`app/spectrum_card.py`).
+* **Proof:** the same output on random blocks, requests counted with `tests/fake_og.py`, `w.grab()` per page for the theme, `test_listen`, `test_clicks`, `test_music_score`, `test_editor_gui`.
+
 ## Project
+
+### T80 The tests on GitHub in half the time S
+* **Why:** a push waits 11.5 minutes for its answer; Windows sets it (tests 464 s, then the package 134 s).
+* **How:** `.github/workflows/app.yml`: tests and package as jobs of their own side by side, the tests of each system in two halves (every second file, still `-n 0`: a runner shares no sound test). About 6 minutes, an estimate.
+  `release.yml` waits for the whole run and takes the packages from it: keep their names, and `[skip tests]` for the test job only.
+* **Proof:** passed + skipped of both halves is today's total, three runs in a row, `zip-*` of both systems there.
 
 ### T37 The author's repository and this fork stay one project M
 * **Why:** players of both get everything, and nobody has to choose.
