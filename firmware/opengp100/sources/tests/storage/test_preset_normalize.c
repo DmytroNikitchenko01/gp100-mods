@@ -254,6 +254,43 @@ static int test_catalog_repairs(void)
     return 0;
 }
 
+/* A cabinet of a Valeton-format record: the places behind VOL, as old files have them and as the knobs can be turned. */
+static int test_cabinet_leftovers(void)
+{
+    static const float leftovers[10] = {72, 50, 65280, 65535, 65535, 65535, 50, 50, 1535, 12800};
+    static const float turned[10] = {0, 40, 30, 20, -50, 99, 15, -20, 70, 40};
+    gp100_effect_catalog_t catalog = gp100_effect_catalog_core();
+    gp100_preset_record_t record;
+    gp100_preset_record_t before;
+    uint8_t *const knobs = &record.bytes[0x044u + (size_t)GP100_EFFECT_CABINET * 60u];
+    size_t slot;
+
+    memset(&record, 0, sizeof(record));
+    (void)gp100_preset_normalize(&record, &catalog);          /* a record with nothing else to repair */
+    for (slot = 0u; slot < 10u; ++slot) {
+        write_float(knobs + 4u * slot, leftovers[slot]);
+    }
+    if ((gp100_preset_normalize(&record, &catalog) & GP100_PRESET_REPAIRED_PARAMETER) == 0u ||
+        read_float(knobs) != 72.0f || read_float(knobs + 4u) != 50.0f) {
+        return 1;
+    }
+    for (slot = 2u; slot < 10u; ++slot) {
+        if (read_float(knobs + 4u * slot) != 0.0f) {
+            return 2;
+        }
+    }
+    for (slot = 1u; slot < 10u; ++slot) {
+        write_float(knobs + 4u * slot, turned[slot]);
+    }
+    gp100_preset_update_crc(&record);
+    before = record;
+    if ((gp100_preset_normalize(&record, &catalog) & GP100_PRESET_REPAIRED_PARAMETER) != 0u ||
+        memcmp(knobs, &before.bytes[0x044u + (size_t)GP100_EFFECT_CABINET * 60u], 60u) != 0) {
+        return 3;
+    }
+    return 0;
+}
+
 static int test_factory_dump(const char *path)
 {
     gp100_preset_record_t record;
@@ -281,6 +318,24 @@ static int test_factory_dump(const char *path)
         repairs = gp100_preset_normalize(&record, &catalog);
         if (index == 41u) {
             expected |= GP100_PRESET_REPAIRED_SELECTOR_CACHE;
+        }
+        /* Valeton's cabinet has VOL alone: what lies behind it (65535 and the like) is not the knobs that came later. All of
+         * it becomes "off", and no other parameter of any effect changes. */
+        const size_t behind_vol = 0x044u + 4u * 60u + 2u * 4u;
+        const size_t behind_end = behind_vol + 8u * 4u;
+        for (size_t at = behind_vol; at < behind_end; at += 4u) {
+            if (read_float(&before.bytes[at]) != 0.0f) {
+                expected |= GP100_PRESET_REPAIRED_PARAMETER;
+            }
+            if (read_float(&record.bytes[at]) != 0.0f) {
+                fclose(file);
+                return 5;
+            }
+        }
+        if (memcmp(before.bytes + 0x044u, record.bytes + 0x044u, behind_vol - 0x044u) != 0 ||
+            memcmp(before.bytes + behind_end, record.bytes + behind_end, 0x044u + 9u * 60u - behind_end) != 0) {
+            fclose(file);
+            return 6;
         }
         if (repairs != expected) {
             size_t byte_index;
@@ -323,6 +378,11 @@ int main(int argc, char **argv)
     if (result != 0) {
         fprintf(stderr, "catalog repair test failed: %d\n", result);
         return 30 + result;
+    }
+    result = test_cabinet_leftovers();
+    if (result != 0) {
+        fprintf(stderr, "cabinet leftovers test failed: %d\n", result);
+        return 50 + result;
     }
     if (argc == 2) {
         result = test_factory_dump(argv[1]);

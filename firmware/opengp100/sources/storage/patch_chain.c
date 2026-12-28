@@ -348,6 +348,23 @@ static bool expression_targets(const gp100_preset_record_t *preset, uint8_t id)
     return false;
 }
 
+/* A cabinet's places behind VOL can hold anything in presets from before it had more knobs (converted Valeton files: 65535
+ * and the like), some of it possible by chance. One value that no knob can have gives it away: then none of them counts. */
+static void drop_cabinet_leftovers(gp100_patch_block_t *block)
+{
+    gp100_parameter_rule_t rule;
+
+    for (size_t knob = GP100_CABINET_LOW_CUT; knob < GP100_CABINET_PARAMETER_COUNT; ++knob) {
+        if (gp100_effect_parameter_rule(GP100_EFFECT_CABINET, block->algorithm, knob, block->parameters, &rule) &&
+            !(block->parameters[rule.storage_slot] >= rule.minimum &&
+              block->parameters[rule.storage_slot] <= rule.maximum)) {
+            memset(&block->parameters[1u + GP100_CABINET_LOW_CUT], 0,
+                   (GP100_CABINET_PARAMETER_COUNT - 1u) * sizeof(block->parameters[0]));
+            return;
+        }
+    }
+}
+
 static bool read_block(const gp100_preset_record_t *preset, uint8_t id,
                        gp100_patch_block_t *block)
 {
@@ -410,6 +427,9 @@ static bool read_block(const gp100_preset_record_t *preset, uint8_t id,
         if (!isfinite(block->parameters[i])) {
             return false;
         }
+    }
+    if (family == GP100_EFFECT_CABINET) {
+        drop_cabinet_leftovers(block);
     }
     return true;
 }

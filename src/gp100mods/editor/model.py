@@ -204,6 +204,7 @@ class Catalog:
                 self._by_index[(f["id"], a["index"])] = e
                 self._by_id[(f["id"], a["id"])] = e
         self._cabinets = {place: e for place, e in self._by_index.items() if e.family == CABINET_FAMILY}
+        self.cabinet_knobs = next((e.params[1:] for e in self._cabinets.values()), ())      # behind VOL; also for a pedal with VOL alone
         for title, members in self.shelves():
             for e in members:
                 self._group_names[(e.family, e.index)] = self._group_names.get((e.family, e.index), "") + " " + _squeeze(title)
@@ -449,6 +450,24 @@ def _read_fork_chain(record, count) -> list | None:
 
 def read_chain(record) -> list:
     """The effects of a record in signal order, as Blocks without their Effect. ValueError = not a chain."""
+    blocks = _stored_chain(record)
+    for block in blocks:
+        if block.family == CABINET_FAMILY:
+            _drop_cabinet_leftovers(block.values)
+    return blocks
+
+
+def _drop_cabinet_leftovers(values: list):
+    """A cabinet's places behind VOL can hold anything in presets from before it had more knobs (converted Valeton files: 65535 and the
+    like), some of it possible by chance. One value that no knob can have gives it away: then none of them counts. As the pedal reads it."""
+    knobs = catalog().cabinet_knobs
+    if any(not k.min <= values[k.slot] <= k.max for k in knobs):
+        for k in knobs:
+            values[k.slot] = 0.0
+
+
+def _stored_chain(record) -> list:
+    """read_chain() as the record says."""
     version, count = record[CHAIN_AT], record[CHAIN_AT + 1]
     blocks = []
     if version == CHAIN_FIXED and count <= FIXED_BLOCKS:

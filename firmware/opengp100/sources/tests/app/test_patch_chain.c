@@ -2281,6 +2281,38 @@ static void test_first_cabinet_is_cheaper(void)
 
 /* The running chain never exceeds the limit of the moment, whatever was stored or switched on afterwards: this is what
  * keeps a heavy standalone preset from freezing the pedal when USB audio starts. */
+/* Presets from before a cabinet had more knobs than VOL can hold anything behind it: Valeton's converted files have numbers
+ * like these, a few of them possible ones. None of them is a knob. What the knobs can do is never taken away. */
+static void test_cabinet_leftovers(void)
+{
+    static const float leftovers[10] = {72, 50, 65280, 65535, 65535, 65535, 50, 50, 1535, 12800};
+    static const float turned[10] = {0, 40, 30, 20, -50, 99, 15, -20, 70, 40};
+    static const float ends[10] = {0, 99, 99, 99, 50, 99, 60, -50, 99, 99};
+    gp100_preset_record_t preset;
+    gp100_patch_block_t block;
+
+    empty_patch(&preset);
+    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_CABINET, 0u) == GP100_PATCH_OK);
+    assert(gp100_patch_block_at(&preset, 0u, &block));
+    memcpy(block.parameters, leftovers, sizeof(leftovers));
+    assert(gp100_patch_update(&preset, &block));              /* stored as an older app stored it */
+    const unsigned plain = gp100_patch_effect_cpu_cost(GP100_EFFECT_CABINET, 0u);
+    assert(gp100_patch_block_at(&preset, 0u, &block));
+    assert(block.parameters[0] == 72.0f && block.parameters[1] == 50.0f);     /* VOL stays */
+    for (size_t slot = 2u; slot < 10u; ++slot) {
+        assert(block.parameters[slot] == 0.0f);
+    }
+    assert(gp100_patch_chain_cpu(&preset) == plain && gp100_patch_validate(&preset));
+
+    const float *const good[] = {turned, ends};
+    for (size_t i = 0u; i < 2u; ++i) {
+        memcpy(block.parameters, good[i], 10u * sizeof(float));
+        assert(gp100_patch_update(&preset, &block));
+        assert(gp100_patch_block_at(&preset, 0u, &block));
+        assert(memcmp(block.parameters, good[i], 10u * sizeof(float)) == 0);
+    }
+}
+
 /* The other knobs of a cabinet cost power only while they are in use, and no knob takes the chain over the limit. */
 static void test_cabinet_knobs_cost(void)
 {
@@ -2489,6 +2521,7 @@ int main(void)
     test_experimental_limits();
     test_first_cabinet_is_cheaper();
     test_cabinet_knobs_cost();
+    test_cabinet_leftovers();
     test_cabinet_in_a_full_long_chain();
     test_shed_keeps_the_pedal_alive();
     test_independent_processors();
