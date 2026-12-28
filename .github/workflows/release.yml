@@ -1,4 +1,4 @@
-# A tag publishes the packages that app.yml tested and built for the same commit on main. Only without them it tests and builds itself.
+# A tag publishes the packages that app.yml built for the same commit on main (tested in its pull request). Only without them it tests and builds itself.
 name: release
 on:
   push:

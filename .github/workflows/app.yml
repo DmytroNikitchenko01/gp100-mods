@@ -1,4 +1,4 @@
-# Tests the app and builds its packages: once for every commit on main and every pull request. A release takes the packages from here.
+# A pull request is tested and packaged. A push to main only makes the packages, for the release: its tests ran in the pull request.
 name: app
 on:
   push:
@@ -22,7 +22,7 @@ env:
   PYTEST_SHARDS: 4
 jobs:
   shards:
-    if: ${{ !contains(github.event.head_commit.message, '[skip tests]') }}
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       list: ${{ steps.list.outputs.list }}
