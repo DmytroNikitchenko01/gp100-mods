@@ -224,6 +224,7 @@ bool gp100_ac_sim_process(gp100_ac_sim_t *simulator,
         float output2;
         float output3;
         float output_sample;
+        float mode_fade = 1.0f;
         size_t parallel_mode;
         size_t group;
 
@@ -237,7 +238,11 @@ bool gp100_ac_sim_process(gp100_ac_sim_t *simulator,
 
         input = (interleaved_stereo[frame * 2u] + interleaved_stereo[frame * 2u + 1u]) * 0.5f;
         if (simulator->mode != simulator->mode_target) {
-            simulator->fading_out = true;
+            if (!simulator->fading_out) {
+                simulator->fading_out = true;
+                simulator->mode_fade_out_gain = simulator->mode_gain; /* below 1 when the last change still fades in */
+            }
+            mode_fade = simulator->mode_fade_out_gain;
             input *= simulator->mode_fade_out_gain;
             simulator->mode_fade_out_gain -= AC_MODE_STEP;
             if (simulator->mode_fade_out_gain < 0.0f) {
@@ -245,13 +250,24 @@ bool gp100_ac_sim_process(gp100_ac_sim_t *simulator,
                 simulator->mode_fade_out_gain = 1.0f;
                 simulator->mode = simulator->mode_target;
                 simulator->fading_out = false;
+                simulator->mode_changed = true;
             }
         } else {
-            simulator->fading_out = false;
+            if (simulator->fading_out) {
+                /* changed its mind on the way out */
+                simulator->fading_out = false;
+                simulator->mode_gain = simulator->mode_fade_out_gain;
+                simulator->mode_fade_out_gain = 1.0f;
+                simulator->mode_changed = true;
+            }
+            if (simulator->mode_changed) {
+                mode_fade = simulator->mode_gain;
+            }
             input *= simulator->mode_gain;
             simulator->mode_gain += AC_MODE_STEP;
             if (simulator->mode_gain > 1.0f) {
                 simulator->mode_gain = 1.0f;
+                simulator->mode_changed = false;
             }
         }
 
@@ -310,6 +326,10 @@ bool gp100_ac_sim_process(gp100_ac_sim_t *simulator,
             (branch1 + branch2 + branch3) *
                 (simulator->body * 0.9999f + 0.00009999f));
         output_sample = (output1 + output2 + output3) * simulator->volume * ACOUSTIC_SIMULATOR_LEVEL;
+        if (mode_fade != 1.0f) {
+            /* The filters ring on after their input has faded, and the new mode's still hold what they had when last in use. */
+            output_sample *= mode_fade;
+        }
         interleaved_stereo[frame * 2u] = output_sample;
         interleaved_stereo[frame * 2u + 1u] = output_sample;
     }
