@@ -156,6 +156,7 @@ Keep the build (`opengp100-build --workdir $GP100_DEPS/release-VERSION`), then, 
    measured on the pedal, never estimated.
 3. Give the version its date in `src/gp100mods/data/whats_new.json` (the app's *What's new*): what a player notices, for the app and the firmware apart, in
    English and Russian. Add the lines with the feature, not at the release; `tests/test_whats_new.py` fails when the running version is missing.
+   `packaging/release-notes.md`, the text of the release on GitHub, is about this version only; the app's window lists every version (the human, 2026-12-28).
 4. Tell the human what got tighter.
 5. Push `main`, then tag that very commit (`git tag vVERSION && git push origin vVERSION`): `release.yml` waits for the commit's `app` run and publishes
    the packages it made, without testing again. A tag on another commit is tested and built from scratch.
