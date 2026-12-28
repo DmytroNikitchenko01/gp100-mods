@@ -22,7 +22,7 @@ Standalone GP-100 Firmware Builder for Windows and Linux. Unzip and run. You nee
 
 ## Fixed
 
-* **No sound at all on some pedals** (#53). They have another hardware revision. I could not try the fix on such a pedal, so please report how it goes.
+* **No sound at all on some pedals** (#53). They have another hardware revision.
 * The pedal could stop answering over USB, and the app on Windows froze then (#39).
 * Skips in the sound when changing presets.
 * Your own effect was shown as "(empty)" after connecting.

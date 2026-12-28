@@ -182,7 +182,7 @@
   ],
   "firmware": [
    {
-    "en": "Pedals of another hardware revision had no sound at all with OpenGP100: they are started the way Valeton does it now. Not tried on such a pedal yet, so please report how it goes"
+    "en": "Pedals of another hardware revision had no sound at all with OpenGP100: they are started the way Valeton does it now"
    },
    {
     "en": "Effects made in the Effect builder can have switches with named options"
