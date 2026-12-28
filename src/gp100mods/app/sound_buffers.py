@@ -6,13 +6,15 @@ import shutil
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from gp100mods import listen
 from gp100mods.i18n import tr
 
+from . import short_output
 from .theme import C
 from .widgets import NoWheelComboBox, NoWheelSlider, app_settings, label
+from .workers import Job
 
 MODE, BUFFER, RESERVE = "editor/computer_buffers", "editor/computer_buffer", "editor/computer_reserve"
 HEADPHONES, OTHERS, SHARE = "editor/computer_headphones", "editor/computer_others", "editor/computer_share"
@@ -91,11 +93,11 @@ def read_graph(text: str) -> tuple | None:
 
 class GraphWatch(QObject):
     """Asks PipeWire now and then, in a process of its own, while somebody looks at it."""
-    seen = Signal(object)                                    # (frames, rate) or None
+    seen = Signal(object)                                    # what `read` makes of the answer: (frames, rate) or None
 
-    def __init__(self, parent=None, command=("pw-top", "-b", "-n", "2")):
+    def __init__(self, parent=None, command=("pw-top", "-b", "-n", "2"), read=read_graph):
         super().__init__(parent)
-        self.command, self.process = command, None
+        self.command, self.read, self.process = command, read, None
         self.timer = QTimer(self)
         self.timer.setInterval(LOOK_MS)
         self.timer.timeout.connect(self.ask)
@@ -123,7 +125,7 @@ class GraphWatch(QObject):
         p, self.process = self.process, None
         if p is None:
             return
-        self.seen.emit(read_graph(bytes(p.readAllStandardOutput().data()).decode(errors="replace")))
+        self.seen.emit(self.read(bytes(p.readAllStandardOutput().data()).decode(errors="replace")))
         p.deleteLater()
 
     def close(self):
@@ -132,6 +134,74 @@ class GraphWatch(QObject):
         if p is not None:
             p.kill()
             p.waitForFinished(500)
+
+
+class OtherMusic(QWidget):
+    """Offers the short delay for headphones that another program opened with a long buffer, and to take that back (short_output)."""
+
+    def __init__(self, sound, watch: GraphWatch | None = None):
+        super().__init__()
+        self.sound, self.output, self.job, self.error = sound, None, None, ""
+        self.possible = None                                 # not asked yet
+        self.watch = watch or GraphWatch(self, short_output.LOOK, short_output.read_output)
+        self.watch.seen.connect(self._seen)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        self.text = label("", role="small")
+        row.addWidget(self.text, 1)
+        self.button = QPushButton()
+        self.button.setAutoDefault(False)
+        self.button.clicked.connect(self._clicked)
+        row.addWidget(self.button, 0, Qt.AlignTop)
+        self.show_state()
+
+    def look(self, on: bool):
+        if on and self.possible is None:
+            self.possible = short_output.possible()
+        self.watch.watch(bool(on and self.possible))
+        self.show_state()
+
+    def _seen(self, output):
+        self.output = output
+        self.show_state()
+
+    def _long(self) -> bool:
+        return bool(self.sound.on and self.output and self.output[1] > short_output.LONG and self.output[0] not in short_output.with_rule())
+
+    def show_state(self):
+        there = bool(self.possible and short_output.with_rule())
+        long = bool(self.possible and self._long())
+        self.setVisible(bool(self.job or self.error or there or long))
+        self.button.setEnabled(self.job is None)
+        self.button.setVisible(there or long)
+        self.button.setText(tr("Shorten…") if long else tr("Undo…"))
+        self.text.setText(tr("The sound system starts again…") if self.job else self.error or (
+            tr("Another program opened the headphones first, with a long buffer. The guitar comes about 10 ms later.") if long else
+            tr("The headphones keep a short buffer, also while other music plays.")))
+
+    def _clicked(self):
+        on = self._long()
+        name = self.output[0] if on else short_output.with_rule()[0]
+        text = tr("The app writes a small settings file for these headphones and starts the computer's sound system again. All sound stops for a moment, "
+                  "and some programs have to be started again. You can undo it here.") if on else tr(
+            "The app deletes its settings file and starts the computer's sound system again. All sound stops for a moment.")
+        if QMessageBox.question(self, tr("Short delay while other music plays"), text) != QMessageBox.Yes:
+            return
+        again = self.sound.on
+        self.sound.stop()
+        self.error, self.output = "", None
+        self.job = job = Job(0, lambda _progress: short_output.change(name, on), self)
+        job.signals.done.connect(lambda *_: self._changed("", again))
+        job.signals.failed.connect(lambda _id, why: self._changed(why, again))
+        self.show_state()
+        job.start()
+
+    def _changed(self, error: str, again: bool):
+        self.job, self.error = None, error
+        if again:
+            self.sound.start()
+        self.show_state()
 
 
 class BufferBar(QWidget):
@@ -283,6 +353,8 @@ class BuffersView(QWidget):
         self.text = label("", role="small")
         self.text.setMinimumHeight(2 * self.text.fontMetrics().lineSpacing() + 4)       # the window does not jump when the text gets longer
         lay.addWidget(self.text)
+        self.music = OtherMusic(sound)
+        lay.addWidget(self.music)
         self.mode.activated.connect(lambda _: self._chosen())
         self.buffer.activated.connect(lambda _: self._chosen())
         self.reserve.activated.connect(lambda _: self._chosen())
@@ -337,14 +409,17 @@ class BuffersView(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         self.watch.watch(self.sound.on)
+        self.music.look(True)
 
     def hideEvent(self, e):
         super().hideEvent(e)
         self.watch.watch(False)
+        self.music.look(False)
 
     def show_state(self):
         s = self.sound.state if self.sound.on else {}
         self.watch.watch(self.sound.on and self.isVisible())
+        self.music.show_state()
         if not self.sound.on:
             self.graph = None
         elif "system" in s:                                  # Windows: the process that plays knows it

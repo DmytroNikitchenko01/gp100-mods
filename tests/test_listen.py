@@ -358,3 +358,69 @@ def test_what_is_recorded_is_handed_on_and_one_side_can_play_in_both_ears(monkey
     L.listen("pedal", "output", [1.0], lambda **_: None, cards.stop, tap=OneSide(path), sides=["right"])
     out = np.concatenate(cards.out)
     assert np.array_equal(out[:, 0], out[:, 1]) and np.abs(out).max() > .4
+
+
+# ---- Linux: headphones that another program opened with a long buffer
+PACTL = """Default Sink: alsa_output.usb-Headset-00.analog-stereo
+Sink #1
+	Name: alsa_output.pci-0000.analog-stereo
+	Properties:
+		api.alsa.headroom = "0"
+Sink #2
+	Name: alsa_output.usb-Headset-00.analog-stereo
+	Properties:
+		api.alsa.period-size = "512"
+		api.alsa.headroom = "512"
+"""
+
+
+def test_the_default_outputs_buffer_is_read():
+    from gp100mods.app import short_output as S
+    name = "alsa_output.usb-Headset-00.analog-stereo"
+    assert S.read_output(PACTL) == (name, 512) and S.read_output("") is None
+    assert S.read_output(PACTL.replace('api.alsa.headroom = "512"', "")) is None                     # nobody has opened it yet
+    assert S.read_output(PACTL.replace(f"Sink: {name}", "Sink: bluez_output.AA")) is None
+
+
+def test_the_rule_is_written_and_taken_away(monkeypatch, tmp_path):
+    from gp100mods.app import short_output as S
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    back = [True]
+    monkeypatch.setattr(S, "_restart", lambda name: back[0])
+    S.change("alsa_output.a", True)
+    S.change("alsa_output.b", True)
+    S.change("alsa_output.a", True)
+    assert S.with_rule() == ["alsa_output.b", "alsa_output.a"] and '["api.alsa.period-size"] = 64' in S.rule_file().read_text(encoding="utf-8")
+    back[0] = False                                                   # the sound does not come back: as it was
+    with pytest.raises(RuntimeError):
+        S.change("alsa_output.c", True)
+    assert S.with_rule() == ["alsa_output.b", "alsa_output.a"]
+    S.change("alsa_output.a", False)
+    assert not S.rule_file().exists() and S.with_rule() == []
+
+
+def test_the_short_buffer_is_offered_only_when_it_is_long(sound, qapp, monkeypatch, tmp_path):     # noqa: F811
+    from PySide6.QtWidgets import QMessageBox
+
+    from gp100mods.app import short_output as S, sound_buffers as B
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(S, "_restart", lambda name: True)
+    row = B.OtherMusic(sound, B.GraphWatch(command=("no such program",)))
+    row.possible = True
+    sound.start()
+    row._seen(("alsa_output.a", 64))
+    assert row.isHidden()
+    row._seen(("alsa_output.a", 512))
+    assert not row.isHidden() and "10 ms later" in row.text.text()
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.No)
+    row.button.click()
+    assert not S.with_rule() and sound.on                             # nothing without a yes
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    row.button.click()
+    assert not sound.on and wait_for(lambda: row.job is None, qapp)
+    assert S.with_rule() == ["alsa_output.a"] and sound.on and "keep a short buffer" in row.text.text()
+    row.button.click()
+    assert wait_for(lambda: row.job is None, qapp) and not S.with_rule() and row.isHidden()
+    row.possible = False                                              # WirePlumber 0.5
+    row._seen(("alsa_output.a", 512))
+    assert row.isHidden()

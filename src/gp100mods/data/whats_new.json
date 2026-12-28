@@ -36,6 +36,10 @@
     "ru": "«Прошивка → Сборка»: громкий отсчёт для лупера, а также прошивка без лупера или без драм-машины"
    },
    {
+    "en": "Linux: when another program already plays, the guitar in the headphones came about 10 ms later. The window Sound on this computer now offers to shorten that, and to undo it",
+    "ru": "Linux: если уже играла другая программа, гитара в наушниках звучала примерно на 10 мс позже. Теперь окно «Звук на этом компьютере» предлагает это сократить, и это можно отменить"
+   },
+   {
     "en": "Effect builder: turning a time knob no longer clicks, and distortion blocks are cleaner on high notes",
     "ru": "Конструктор эффектов: ручка времени больше не щёлкает, а блоки искажения чище на высоких нотах"
    }

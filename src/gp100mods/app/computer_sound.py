@@ -263,4 +263,4 @@ class ComputerSoundDialog(QDialog):
         keyboard_focus(self)
         width = max(800, self.sizeHint().width())            # the texts wrap, so the height a window needs follows from its width
         self.setMinimumSize(width, lay.heightForWidth(width))
-        self.finished.connect(lambda _: self.card.buffers.watch.close())
+        self.finished.connect(lambda _: (self.card.buffers.watch.close(), self.card.buffers.music.watch.close()))

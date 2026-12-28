@@ -575,5 +575,14 @@
  "Off: the Looper cannot be opened, not even by accident. It frees no memory for effects.": "Выключено: лупер нельзя открыть, даже случайно. Памяти для эффектов это не добавляет.",
  "Drum machine": "Драм-машина",
  "The DRUM button starts and stops it.": "Её включает и выключает кнопка DRUM.",
- "Off: the DRUM button does nothing and the drums never play.": "Выключено: кнопка DRUM ничего не делает, ударные никогда не играют."
+ "Off: the DRUM button does nothing and the drums never play.": "Выключено: кнопка DRUM ничего не делает, ударные никогда не играют.",
+ "Shorten…": "Сократить…",
+ "Undo…": "Отменить…",
+ "The sound system starts again…": "Звуковая система перезапускается…",
+ "Another program opened the headphones first, with a long buffer. The guitar comes about 10 ms later.": "Другая программа открыла наушники первой, с длинным буфером. Из-за этого гитара звучит примерно на 10 мс позже.",
+ "The headphones keep a short buffer, also while other music plays.": "У наушников короткий буфер, даже когда играет другая музыка.",
+ "The app writes a small settings file for these headphones and starts the computer's sound system again. All sound stops for a moment, and some programs have to be started again. You can undo it here.": "Приложение запишет небольшой файл настроек для этих наушников и перезапустит звуковую систему компьютера. Весь звук на мгновение пропадёт, а некоторые программы придётся запустить заново. Отменить это можно здесь же.",
+ "The app deletes its settings file and starts the computer's sound system again. All sound stops for a moment.": "Приложение удалит свой файл настроек и перезапустит звуковую систему компьютера. Весь звук на мгновение пропадёт.",
+ "Short delay while other music plays": "Короткая задержка, когда играет другая музыка",
+ "The headphones did not come back with the new setting, so it was taken away again.": "С новой настройкой наушники не появились, поэтому приложение её убрало."
 }
