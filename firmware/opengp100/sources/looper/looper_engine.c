@@ -54,10 +54,14 @@ static int32_t scale_sample(int32_t sample, uint8_t level)
     return (int32_t)(product / 100);
 }
 
-static int32_t scale_q8(int32_t sample, uint16_t gain)
+/* A level that moves by a step in this block goes there in a straight line: a step at the block's start clicks. */
+static int32_t scale_moving(int32_t sample, uint8_t from, uint8_t to, size_t frame, size_t frame_count)
 {
-    return (int32_t)(((int64_t)sample * gain) /
-                     GP100_LOOPER_TRANSITION_FRAMES);
+    if (from == to) {
+        return scale_sample(sample, to);
+    }
+    const int64_t level = (int64_t)from * (int64_t)(frame_count - 1u - frame) + (int64_t)to * (int64_t)(frame + 1u);
+    return (int32_t)((int64_t)sample * level / (int64_t)(frame_count * 100u));
 }
 
 static bool state_is_audible(gp100_looper_state_t state)
@@ -92,6 +96,8 @@ static int32_t overdub_add(int32_t loop, int32_t live)
     return (int32_t)sum;
 }
 
+static void request_clear(gp100_looper_engine_t *engine);
+
 static void forget_undo(gp100_looper_engine_t *engine)
 {
     if (engine->undo_saved != NULL && (engine->undo_ready || engine->undo_dubbing)) {
@@ -114,6 +120,7 @@ static void clear_loop(gp100_looper_engine_t *engine)
     engine->stop_at_end = false;
     engine->dub_at_end = false;
     engine->synced_loop = false;
+    engine->dub_gain = 0u;
     engine->count_in_wait = false;
     engine->recorded_samples = 0u;
     engine->playback_position = 0u;
@@ -175,8 +182,8 @@ bool gp100_looper_set_position(
         return false;
     }
     if (engine->position != position) {
+        request_clear(engine);  /* what still sounds fades out in the old position */
         engine->position = position;
-        clear_loop(engine);
     }
     return true;
 }
@@ -334,26 +341,35 @@ static void begin_playback_gain(gp100_looper_engine_t *engine)
 static void request_clear(gp100_looper_engine_t *engine)
 {
     size_t start = engine->playback_position;
+    const size_t length = engine->recorded_samples;
+    const size_t base = engine->loop_start;
+    const uint16_t gain = engine->playback_gain_q8;
+    const bool synced = engine->synced_loop;
     size_t frames = 0u;
     bool active = engine->state != GP100_LOOPER_IDLE;
-    bool finish_transition = active && engine->last_callback_was_factory_block;
+    bool finish_transition = active && (engine->last_callback_was_factory_block || synced);
 
     if (!active && engine->recorded_samples == 0u && engine->clear_blocks != 0u) {
         return;
     }
     if (finish_transition && engine->recording_exit_blocks == 0u &&
-        engine->playback_entry_blocks <= 1u && start < engine->recorded_samples &&
+        engine->playback_entry_blocks <= 1u && start < length &&
         (state_is_audible(engine->state) || engine->fade_out_active)) {
         size_t channels = engine->position == GP100_LOOPER_PRE_EFFECTS ? 1u : 2u;
-        frames = (engine->recorded_samples - start) / channels;
-        if (frames > GP100_LOOPER_FACTORY_BLOCK_FRAMES) {
-            frames = GP100_LOOPER_FACTORY_BLOCK_FRAMES;
+        /* A synced loop runs on over its end, the other one is silent there. */
+        frames = (synced ? length : length - start) / channels;
+        if (frames > CLEAR_EXIT_BLOCKS * GP100_LOOPER_FACTORY_BLOCK_FRAMES) {
+            frames = CLEAR_EXIT_BLOCKS * GP100_LOOPER_FACTORY_BLOCK_FRAMES;
         }
     }
     clear_loop(engine);
     if (finish_transition) {
         /* The public loop is empty while the audio path finishes its fade. */
         engine->clear_tail_start = start;
+        engine->clear_tail_length = length;
+        engine->clear_tail_base = base;
+        engine->clear_tail_gain = gain;
+        engine->clear_tail_position = engine->position;
         engine->clear_tail_frames = (uint8_t)frames;
         engine->clear_blocks = CLEAR_EXIT_BLOCKS;
     }
@@ -550,6 +566,11 @@ bool gp100_looper_handle_event(
     return true;
 }
 
+gp100_looper_position_t gp100_looper_sounding_position(const gp100_looper_engine_t *engine)
+{
+    return engine->clear_blocks != 0u ? engine->clear_tail_position : engine->position;
+}
+
 /* A subdivision may start partway through the retained quarter. Rotate
  * indices instead of copying up to several seconds of audio in the ISR. */
 static size_t storage_index(const gp100_looper_engine_t *engine, size_t index)
@@ -571,20 +592,15 @@ static bool append_recording_sample(
     return true;
 }
 
-static int32_t multiply_transition_q8(int32_t sample, size_t gain)
+/* All fades: the gain counts 0 to 256 in a straight line, a word a step, and the curve is level at both ends
+ * (smoothstep). The factory's was the square of the line, with a corner at full level and with the first word of each
+ * block at the line itself: one sample that stuck out in the middle of the fade. */
+static int32_t apply_transition_q8(int32_t sample, size_t gain)
 {
-    int64_t product = (int64_t)sample * (int64_t)gain;
+    const int32_t g = (int32_t)gain;
+    const int32_t gain_q24 = g * g * (3 * (int32_t)GP100_LOOPER_TRANSITION_FRAMES - 2 * g);
 
-    /* ASR rounds negative products down. Widening also accepts int32 inputs
-     * outside the factory's signed 24-bit work range. */
-    return (int32_t)((product < 0 ? product - 255 : product) / 256);
-}
-
-static int32_t apply_transition_q8(
-    int32_t sample, size_t gain, size_t preceding_gain)
-{
-    return multiply_transition_q8(
-        multiply_transition_q8(sample, preceding_gain), gain);
+    return (int32_t)((int64_t)sample * gain_q24 / (INT32_C(1) << 24));
 }
 
 static int32_t apply_recording_entry_fade(int32_t sample, size_t word)
@@ -599,18 +615,24 @@ static int32_t apply_recording_entry_fade(int32_t sample, size_t word)
         return sample;
     }
 
-    /* Adjacent operations overlap in the factory work block. Every word
-     * after a block's first receives the preceding and current Q8 gains. */
-    return apply_transition_q8(sample, word, word % block_words == 0u
-        ? GP100_LOOPER_TRANSITION_FRAMES : word - 1u);
+    return apply_transition_q8(sample, word);
 }
 
 static int32_t apply_falling_block(int32_t sample, size_t word, size_t start_gain)
 {
-    size_t gain = start_gain - word - 1u;
+    size_t gain = start_gain > word + 1u ? start_gain - word - 1u : 0u;
 
-    return apply_transition_q8(sample, gain, word == 0u
-        ? GP100_LOOPER_TRANSITION_FRAMES : gain + 1u);
+    return apply_transition_q8(sample, gain);
+}
+
+/* The loop's end has one block to fade out: 1 to 0 over it, level at both ends (smoothstep). The factory's fade
+ * stopped at a quarter there, and the loop clicked every time it came round. */
+static int32_t apply_ending_block(int32_t sample, size_t frame)
+{
+    const int32_t left = (int32_t)(GP100_LOOPER_FACTORY_BLOCK_FRAMES - 1u - frame);
+    const int32_t gain_q18 = left * left * (3 * (int32_t)GP100_LOOPER_FACTORY_BLOCK_FRAMES - 2 * left);
+
+    return (int32_t)((int64_t)sample * gain_q18 / (INT32_C(1) << 18));
 }
 
 static int32_t apply_block_transition(int32_t sample, size_t word, uint8_t blocks)
@@ -646,8 +668,7 @@ static void record_falling_block(
             int32_t sample =
                 scale_sample(interleaved_stereo[word], engine->record_level);
 
-            *output++ = apply_falling_block(
-                sample, word, GP100_LOOPER_TRANSITION_FRAMES);
+            *output++ = apply_ending_block(sample, frame);
         }
     }
 }
@@ -700,12 +721,12 @@ static void apply_factory_wet_transition(
     int32_t *left,
     int32_t *right)
 {
-    const size_t unity = GP100_LOOPER_TRANSITION_FRAMES;
     size_t gain = engine->playback_gain_q8;
 
     if (switch_fall) {
-        *left = apply_falling_block(*left, frame * 2u, unity);
-        *right = apply_falling_block(*right, frame * 2u + 1u, unity);
+        /* From where the gain is: a loop that is still fading in must not jump to full level first. */
+        *left = apply_falling_block(*left, frame * 2u, gain);
+        *right = apply_falling_block(*right, frame * 2u + 1u, gain);
     } else if (engine->fade_out_active) {
         size_t elapsed = frame * 2u;
 
@@ -715,11 +736,11 @@ static void apply_factory_wet_transition(
             return;
         }
         gain -= elapsed + 1u;
-        *left = apply_transition_q8(*left, gain, frame == 0u ? unity : gain + 1u);
-        *right = apply_transition_q8(*right, gain == 0u ? 0u : gain - 1u, gain);
+        *left = apply_transition_q8(*left, gain);
+        *right = apply_transition_q8(*right, gain == 0u ? 0u : gain - 1u);
     } else if (gain < engine->playback_gain_target_q8) {
-        *left = apply_transition_q8(*left, gain, frame == 0u ? unity : gain - 1u);
-        *right = apply_transition_q8(*right, gain + 1u, gain);
+        *left = apply_transition_q8(*left, gain);
+        *right = apply_transition_q8(*right, gain + 1u);
         slew_playback_gain(engine, 2u);
     } else if (gain == 0u) {
         *left = 0;
@@ -735,44 +756,62 @@ static void finish_playback_fade_out(gp100_looper_engine_t *engine)
     engine->seam_frames_remaining = 0u;
 }
 
-static void mix_switch_settle_block(
-    const gp100_looper_engine_t *engine,
-    int32_t *interleaved_stereo)
+/* The block after a switch. The read head waits, as in the factory's looper; what the loop plays next goes on fading
+ * from where apply_factory_wet_transition left it, and so does the end of an overdub on its way into the loop. The
+ * factory put the live input here instead: a jump in the sound at every press of a footswitch, and in the dub too. */
+static void mix_switch_settle_block(gp100_looper_engine_t *engine, int32_t *interleaved_stereo, bool dubbing)
 {
+    const size_t channels = engine->position == GP100_LOOPER_PRE_EFFECTS ? 1u : 2u;
     const size_t half_gain = GP100_LOOPER_TRANSITION_FRAMES / 2u;
-    size_t word;
+    const size_t gain = engine->playback_gain_q8 > half_gain ? engine->playback_gain_q8 - half_gain : 0u;
+    size_t place = engine->playback_position;
 
-    for (word = 0u; word < GP100_LOOPER_FACTORY_BLOCK_FRAMES * 2u; ++word) {
-        int32_t input = interleaved_stereo[word];
-        int32_t wet = scale_sample(input, engine->record_level);
+    for (size_t frame = 0u; frame < GP100_LOOPER_FACTORY_BLOCK_FRAMES && place < engine->recorded_samples; ++frame) {
+        int32_t loop = 0;
 
-        /* The processor holds the read head while the work input passes
-         * through the remaining halves of both transition envelopes. */
-        wet = apply_falling_block(wet, word, half_gain);
-        wet = apply_falling_block(wet, word, half_gain);
-        interleaved_stereo[word] = saturating_add(
-            input, scale_sample(wet, engine->playback_level));
+        for (size_t side = 0u; side < 2u; ++side) {
+            const size_t word = frame * 2u + side;
+            const int32_t input = interleaved_stereo[word];
+
+            if (side < channels) {
+                int32_t *stored = &engine->storage[storage_index(engine, place++)];
+
+                loop = *stored;
+                if (dubbing) {
+                    *stored = overdub_add(loop, apply_falling_block(
+                        scale_sample(input, engine->record_level), word, half_gain));
+                }
+            }
+            interleaved_stereo[word] = saturating_add(
+                input, scale_sample(apply_falling_block(loop, word, gain), engine->playback_level));
+        }
     }
 }
 
+/* What is left to hear of a loop that was cleared: its next two blocks, fading. */
 static void mix_clear_tail(
     gp100_looper_engine_t *engine,
     int32_t *interleaved_stereo)
 {
-    size_t channels = engine->position == GP100_LOOPER_PRE_EFFECTS ? 1u : 2u;
-    size_t start = engine->clear_tail_start;
-    size_t frame;
+    const size_t block_words = GP100_LOOPER_FACTORY_BLOCK_FRAMES * 2u;
+    const size_t channels = engine->clear_tail_position == GP100_LOOPER_PRE_EFFECTS ? 1u : 2u;
+    const size_t first = (CLEAR_EXIT_BLOCKS - (size_t)engine->clear_blocks) * GP100_LOOPER_FACTORY_BLOCK_FRAMES;
+    const size_t played = first * 2u;
+    const size_t gain = engine->clear_tail_gain > played ? engine->clear_tail_gain - played : 0u;
+    size_t word;
 
-    for (frame = 0u; frame < engine->clear_tail_frames; ++frame) {
-        size_t word = frame * 2u;
-        int32_t left = engine->storage[start + frame * channels];
-        int32_t right = engine->storage[start + frame * channels + channels - 1u];
+    for (word = 0u; word < block_words && first + word / 2u < engine->clear_tail_frames; ++word) {
+        size_t place = engine->clear_tail_start + (first + word / 2u) * channels + word % 2u * (channels - 1u);
 
-        apply_factory_wet_transition(engine, frame, true, &left, &right);
-        interleaved_stereo[word] = saturating_add(
-            interleaved_stereo[word], scale_sample(left, engine->playback_level));
-        interleaved_stereo[word + 1u] = saturating_add(
-            interleaved_stereo[word + 1u], scale_sample(right, engine->playback_level));
+        if (place >= engine->clear_tail_length) {
+            place -= engine->clear_tail_length;
+        }
+        place += engine->clear_tail_base;
+        if (place >= engine->storage_capacity_samples) {
+            place -= engine->storage_capacity_samples;
+        }
+        interleaved_stereo[word] = saturating_add(interleaved_stereo[word], scale_sample(
+            apply_falling_block(engine->storage[place], word, gain), engine->playback_level));
     }
 }
 
@@ -854,7 +893,7 @@ static bool prepare_undo(gp100_looper_engine_t *engine, size_t frame_count, gp10
 {
     const size_t length = engine->recorded_samples;
     const size_t channels = engine->position == GP100_LOOPER_PRE_EFFECTS ? 1u : 2u;
-    const bool dubbing = playback_state == GP100_LOOPER_OVERDUBBING;
+    const bool dubbing = playback_state == GP100_LOOPER_OVERDUBBING || engine->dub_gain != 0u;
     const bool heard = state_is_audible(playback_state) || engine->fade_out_active;
     const size_t start = engine->playback_position < length ? engine->playback_position : 0u;
     size_t count = frame_count * channels;
@@ -924,14 +963,20 @@ static void save_mono_overdub_block(gp100_looper_engine_t *engine)
     engine->mono_overdub_backup_samples = saved + GP100_LOOPER_FACTORY_BLOCK_FRAMES;
 }
 
+/* STOP soon after an overdub began drops it, as in the factory's looper. */
+static bool mono_overdub_is_dropped(const gp100_looper_engine_t *engine)
+{
+    return engine->state == GP100_LOOPER_STOPPED && engine->mono_overdub_backup_samples != 0u &&
+           engine->mono_overdub_backup_samples < GP100_LOOPER_MONO_BACKUP_SAMPLES;
+}
+
 static void finish_mono_overdub(gp100_looper_engine_t *engine)
 {
     size_t count = engine->mono_overdub_backup_samples;
     size_t start = engine->mono_overdub_backup_start;
     size_t length = engine->recorded_samples;
 
-    if (engine->state == GP100_LOOPER_STOPPED && count != 0u &&
-        count < GP100_LOOPER_MONO_BACKUP_SAMPLES && start <= length) {
+    if (mono_overdub_is_dropped(engine) && start <= length) {
         size_t tail = length - start;
         size_t first = count < tail ? count : tail;
         size_t restart = tail + 1u;
@@ -949,6 +994,15 @@ static void finish_mono_overdub(gp100_looper_engine_t *engine)
     engine->mono_overdub_backup_samples = 0u;
 }
 
+/* 0 to 1 and back over GP100_LOOPER_SEAM_FRAMES, level at both ends (smoothstep). */
+static int32_t apply_dub_gain(int32_t sample, uint8_t position)
+{
+    const int32_t x = position;
+    const int32_t gain_q21 = x * x * (3 * (int32_t)GP100_LOOPER_SEAM_FRAMES - 2 * x);
+
+    return (int32_t)((int64_t)sample * gain_q21 / (INT32_C(1) << 21));
+}
+
 static bool process_frames(
     gp100_looper_engine_t *engine,
     int32_t *interleaved_stereo,
@@ -963,6 +1017,9 @@ static bool process_frames(
     bool mute_playback;
     bool past_recording;
     bool undo_fades;
+    bool dub_moves;
+    uint8_t record_from;
+    uint8_t playback_from;
 
     if (engine == NULL || interleaved_stereo == NULL || result == NULL ||
         engine->storage == NULL || !position_is_valid(engine->position) ||
@@ -970,6 +1027,8 @@ static bool process_frames(
         return false;
     }
     memset(result, 0, sizeof(*result));
+    record_from = engine->record_level;
+    playback_from = engine->playback_level;
     engine->record_level = slew_level(
         engine->record_level, engine->record_level_target);
     engine->playback_level = slew_level(
@@ -977,11 +1036,7 @@ static bool process_frames(
     engine->last_callback_was_factory_block = factory_block;
 
     if (factory_block && engine->clear_blocks != 0u) {
-        if (engine->clear_blocks == CLEAR_EXIT_BLOCKS) {
-            mix_clear_tail(engine, interleaved_stereo);
-        } else {
-            mix_switch_settle_block(engine, interleaved_stereo);
-        }
+        mix_clear_tail(engine, interleaved_stereo);
         --engine->clear_blocks;
         result->frames_processed = frame_count;
         return true;
@@ -1000,8 +1055,6 @@ static bool process_frames(
     if (factory_block && engine->recording_exit_blocks != 0u) {
         if (engine->recording_exit_blocks == RECORDING_EXIT_BLOCKS) {
             record_falling_block(engine, interleaved_stereo);
-        } else {
-            mix_switch_settle_block(engine, interleaved_stereo);
         }
         --engine->recording_exit_blocks;
         result->frames_processed = frame_count;
@@ -1021,10 +1074,14 @@ static bool process_frames(
         }
     }
     if (switch_blocks == FACTORY_TRANSITION_FALL_LAST) {
+        /* The block that fades is written and heard like any other: the undo has to know. */
+        (void)prepare_undo(engine, frame_count, engine->playback_mode_before_switch, true);
+        mix_switch_settle_block(engine, interleaved_stereo,
+                                engine->playback_mode_before_switch == GP100_LOOPER_OVERDUBBING &&
+                                    !mono_overdub_is_dropped(engine));
         if (engine->playback_mode_before_switch == GP100_LOOPER_OVERDUBBING) {
             finish_mono_overdub(engine);
         }
-        mix_switch_settle_block(engine, interleaved_stereo);
         if (state_is_audible(engine->state)) {
             begin_playback_gain(engine);
             engine->playback_entry_blocks = 1u;
@@ -1036,9 +1093,6 @@ static bool process_frames(
         return true;
     }
     if (engine->playback_entry_blocks > 1u) {
-        if (engine->playback_entry_blocks == 2u) {
-            mix_switch_settle_block(engine, interleaved_stereo);
-        }
         --engine->playback_entry_blocks;
         result->frames_processed = frame_count;
         return true;
@@ -1057,6 +1111,9 @@ static bool process_frames(
     past_recording = factory_block && engine->recorded_samples != 0u &&
                      engine->playback_position == engine->recorded_samples &&
                      (state_is_audible(playback_state) || engine->fade_out_active);
+    /* A synced loop does not pause for an overdub, so there the overdub itself fades in and out. */
+    dub_moves = !factory_block && engine->synced_loop &&
+                engine->dub_gain != (playback_state == GP100_LOOPER_OVERDUBBING ? GP100_LOOPER_SEAM_FRAMES : 0u);
     undo_fades = prepare_undo(engine, frame_count, playback_state, switch_blocks != 0u);
     if (factory_block && playback_state == GP100_LOOPER_OVERDUBBING) {
         save_mono_overdub_block(engine);
@@ -1068,8 +1125,8 @@ static bool process_frames(
 
         if (engine->state == GP100_LOOPER_RECORDING) {
             bool mono = engine->position == GP100_LOOPER_PRE_EFFECTS;
-            int32_t record_left = scale_sample(input_left, engine->record_level);
-            int32_t record_right = scale_sample(input_right, engine->record_level);
+            int32_t record_left = scale_moving(input_left, record_from, engine->record_level, frame, frame_count);
+            int32_t record_right = scale_moving(input_right, record_from, engine->record_level, frame, frame_count);
             bool stored;
 
             if (factory_block) {
@@ -1132,12 +1189,19 @@ static bool process_frames(
                 loop_right = before[channels - 1u] +
                              (int32_t)(((int64_t)loop_right - before[channels - 1u]) * (int64_t)frame / (int64_t)frame_count);
             }
-            if (playback_state == GP100_LOOPER_OVERDUBBING) {
-                int32_t record_left = scale_sample(
-                    input_left, engine->record_level);
-                int32_t record_right = scale_sample(
-                    input_right, engine->record_level);
+            if (playback_state == GP100_LOOPER_OVERDUBBING || dub_moves) {
+                int32_t record_left = scale_moving(
+                    input_left, record_from, engine->record_level, frame, frame_count);
+                int32_t record_right = scale_moving(
+                    input_right, record_from, engine->record_level, frame, frame_count);
 
+                if (dub_moves) {
+                    engine->dub_gain = playback_state == GP100_LOOPER_OVERDUBBING
+                        ? (uint8_t)(engine->dub_gain + (engine->dub_gain < GP100_LOOPER_SEAM_FRAMES))
+                        : (uint8_t)(engine->dub_gain - (engine->dub_gain != 0u));
+                    record_left = apply_dub_gain(record_left, engine->dub_gain);
+                    record_right = apply_dub_gain(record_right, engine->dub_gain);
+                }
                 if (factory_block) {
                     record_left = apply_block_transition(
                         record_left, frame * 2u, record_transition_blocks);
@@ -1180,15 +1244,15 @@ static bool process_frames(
                 apply_factory_wet_transition(
                     engine, frame, switch_blocks == FACTORY_TRANSITION_FALL_FIRST,
                     &loop_left, &loop_right);
-                loop_left = scale_sample(loop_left, engine->playback_level);
-                loop_right = scale_sample(loop_right, engine->playback_level);
+                loop_left = scale_moving(loop_left, playback_from, engine->playback_level, frame, frame_count);
+                loop_right = scale_moving(loop_right, playback_from, engine->playback_level, frame, frame_count);
             } else {
                 slew_playback_gain(engine, 1u);
-                loop_left = scale_q8(
-                    scale_sample(loop_left, engine->playback_level),
+                loop_left = apply_transition_q8(
+                    scale_moving(loop_left, playback_from, engine->playback_level, frame, frame_count),
                     engine->playback_gain_q8);
-                loop_right = scale_q8(
-                    scale_sample(loop_right, engine->playback_level),
+                loop_right = apply_transition_q8(
+                    scale_moving(loop_right, playback_from, engine->playback_level, frame, frame_count),
                     engine->playback_gain_q8);
             }
             interleaved_stereo[frame * 2u] = saturating_add(

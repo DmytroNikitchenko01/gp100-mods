@@ -719,7 +719,7 @@ static void GP100_AudioBindingProcess(
     bool masterApplied;
     bool looperWetReady = false;
     const bool preLooper = s_looper != NULL &&
-        s_looper->position == GP100_LOOPER_PRE_EFFECTS;
+        gp100_looper_sounding_position(s_looper) == GP100_LOOPER_PRE_EFFECTS;
     const bool monitorEffects = s_monitorMode == GP100_AUDIO_MODE_EFFECTS;
     const bool monitorMuted = s_monitorMode == GP100_AUDIO_MODE_STOPPED;
     const bool effectsActive = s_engine.transition.mode == GP100_AUDIO_MODE_EFFECTS;
