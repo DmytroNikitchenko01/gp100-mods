@@ -752,6 +752,68 @@ static void test_click_settings(void)
     assert(gp100_settings_get_i16(&record, GP100_SETTINGS_CLICK_OTHER, &word) && word == 3);
 }
 
+static void put_settings(size_t slot, const gp100_settings_record_t *record, size_t size, uint32_t tag, uint32_t generation)
+{
+    assert(gp100_flash_commit_write(&hooks, GP100_SETTINGS_STORE_BASE + (uint32_t)(slot * GP100_SETTINGS_STORE_SLOT_BYTES),
+                                    record->bytes, size, tag, generation));
+}
+
+static bool stored_as(size_t slot, size_t size, uint32_t tag)
+{
+    uint32_t generation;
+    return gp100_flash_commit_read(at(GP100_SETTINGS_STORE_BASE) + slot * GP100_SETTINGS_STORE_SLOT_BYTES, size, tag, &generation);
+}
+
+/* One OGS8: OGS7, then the count-in's bytes, then the tuner's. Builds between 0.6.0 and the release wrote two other ones:
+ * the count-in's alone (235 bytes), which is read, and the tuner's alone at the count-in's place (247 bytes, PR #49),
+ * which is never read: it would be misread, so the record before it plays. */
+static void test_settings_formats(void)
+{
+    const uint32_t ogs7 = UINT32_C(0x3753474f), ogs8 = UINT32_C(0x3853474f);
+    const size_t his_size = GP100_SETTINGS_OUTPUTS_RECORD_SIZE + GP100_SETTINGS_TUNER_BYTES;
+    gp100_settings_record_t old = {0}, ours, his, loaded;
+    int16_t word = 0;
+
+    assert(GP100_SETTINGS_OUTPUTS_RECORD_SIZE == 0xe5u && GP100_SETTINGS_CLICK_RECORD_SIZE == 0xebu && his_size == 0xf7u &&
+           GP100_SETTINGS_TUNER_RECORD_SIZE == 0xfdu);
+    memset(flash.bytes, 0xff, sizeof(flash.bytes));
+    reset_controller(0u, CUT_BEFORE);
+    assert(gp100_settings_set_i16(&old, GP100_SETTINGS_MASTER_VOLUME, 70));
+    gp100_settings_update_crc(&old);
+    put_settings(0u, &old, GP100_SETTINGS_OUTPUTS_RECORD_SIZE, ogs7, 1u);
+    expect_settings(&old);                                                /* OGS7 */
+
+    ours = old;
+    assert(gp100_settings_set_i16(&ours, GP100_SETTINGS_CLICK_VOLUME, 180));
+    gp100_settings_update_crc(&ours);
+    put_settings(1u, &ours, GP100_SETTINGS_CLICK_RECORD_SIZE, ogs8, 2u);
+    expect_settings(&ours);                                               /* the count-in's alone */
+
+    his = old;
+    his.bytes[GP100_SETTINGS_OUTPUTS_RECORD_SIZE] = 3u;                   /* his capo, where the count-in's first sound is */
+    put_settings(2u, &his, his_size, ogs8, 3u);
+    expect_settings(&ours);                                               /* not read: nothing is taken from it */
+
+    loaded = ours;
+    loaded.bytes[GP100_SETTINGS_TUNER_OFFSET] = 2u;                       /* capo */
+    gp100_settings_update_crc(&loaded);
+    assert(write_settings(&loaded) == GP100_SETTINGS_WRITER_WRITTEN);     /* behind the three, in the whole OGS8 */
+    assert(stored_as(3u, GP100_SETTINGS_TUNER_RECORD_SIZE, ogs8));
+    expect_settings(&loaded);
+
+    /* The count-in alone is written in the whole OGS8 too, never in the short one. */
+    assert(write_settings(&ours) == GP100_SETTINGS_WRITER_WRITTEN);
+    assert(stored_as(4u, GP100_SETTINGS_TUNER_RECORD_SIZE, ogs8) && !stored_as(4u, GP100_SETTINGS_CLICK_RECORD_SIZE, ogs8));
+    expect_settings(&ours);
+    assert(gp100_settings_get_i16(&ours, GP100_SETTINGS_CLICK_VOLUME, &word) && word == 180);
+
+    /* His record alone: as on a pedal without settings of its own. */
+    memset(flash.bytes, 0xff, sizeof(flash.bytes));
+    reset_controller(0u, CUT_BEFORE);
+    put_settings(0u, &his, his_size, ogs8, 1u);
+    assert(!gp100_settings_store_has_record(at(GP100_SETTINGS_STORE_BASE)) && !load_settings(&loaded));
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 1 || argc == 2);
@@ -760,6 +822,7 @@ int main(int argc, char **argv)
     test_settings();
     test_settings_wait_for_rest();
     test_click_settings();
+    test_settings_formats();
     test_settings_prepared_at_start();
     test_preset_order();
     test_drum_settings_checkpoint();

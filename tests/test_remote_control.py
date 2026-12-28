@@ -40,8 +40,19 @@ def test_addresses_and_settings_match_the_firmware():
     text = open(header, encoding="utf-8").read()
     for name in ("READ_PEDAL", "SET_CALIBRATION", "READ_LOOPER", "LOOPER_BUTTON", "MOVE_PRESET"):
         assert f"GP100_OG_EDIT_{name} UINT32_C(0x{getattr(P, name):08x})" in text
-    listed = text[text.index("GP100_OG_EDIT_SETTING_USB_RECORD_LEFT"):text.index("GP100_OG_EDIT_SETTING_COUNT")]
-    assert listed.count("GP100_OG_EDIT_SETTING_") == len(P.SETTINGS)
+    # one id, one meaning: the pedal's list and the app's, place by place
+    listed = text[text.index("typedef enum gp100_og_edit_setting {"):text.index("} gp100_og_edit_setting_t;")]
+    ids = [line.strip().split(",")[0].split()[0] for line in listed.splitlines() if line.strip().startswith("GP100_OG_EDIT_SETTING_")]
+    pedal = dict(usb_left="USB_RECORD_LEFT", usb_right="USB_RECORD_RIGHT", usb_record_db="USB_RECORD_LEVEL", usb_monitor_db="USB_MONITOR_LEVEL",
+                 input_db="INPUT_LEVEL", stomp="FOOTSWITCH_MODE", tap_pre="TAP_PRE", tap_mod="TAP_MODULATION", tap_delay="TAP_DELAY",
+                 global_tempo="TEMPO_SOURCE", global_bpm="GLOBAL_BPM", limiter="LIMITER", limiter_threshold="LIMITER_THRESHOLD",
+                 limiter_ceiling="LIMITER_CEILING", limiter_release="LIMITER_RELEASE", quick_remove="QUICK_REMOVE",
+                 no_unsaved_warning="NO_UNSAVED_WARNING", count_in="COUNT_IN", after_rec="AFTER_REC", loop_sync="LOOP_SYNC",
+                 click_first="CLICK_FIRST", click_other="CLICK_OTHER", click_volume="CLICK_VOLUME", loop_record="LOOPER_RECORD_LEVEL",
+                 loop_play="LOOPER_PLAY_LEVEL", loop_before="LOOPER_POSITION", loop_no_drums="LOOPER_DRUMS_OUT", loop_bar="LOOPER_DRUM_BAR",
+                 drums_follow="DRUM_FROM_PRESET")
+    assert ids == [f"GP100_OG_EDIT_SETTING_{pedal[name]}" for name in P.SETTINGS] + ["GP100_OG_EDIT_SETTING_COUNT"]
+    assert len({pedal[name] for name in P.SETTINGS}) == len(P.SETTINGS) == len(pedal)
 
 
 def test_client_calibrates():

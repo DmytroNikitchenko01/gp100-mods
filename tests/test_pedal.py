@@ -849,3 +849,49 @@ def test_backup_keeps_the_count_in_sounds(monkeypatch):
     for wrong in ([14, 0, 0], [0, 0, 24], [0, 0, 201], [1, 2]):
         with pytest.raises(ValueError):
             round_trip({"count_in_clicks": wrong})
+
+
+def test_backup_and_the_settings_records_of_both_sides(monkeypatch):
+    """One OGS8 of 253 bytes holds the count-in and the tuner. The count-in's alone (235) is read; the one of PR #49 with the tuner at the
+    count-in's place (247) is not: it would be misread, so the record before it plays. As settings_store.c reads them."""
+    monkeypatch.syspath_prepend(str(TOOLS))
+    ud = importlib.import_module("user_data_v1")
+    settings = {name: 0 for name in ud.SETTINGS_FIELDS.values() if name}
+    settings.update(limiter_release_db_per_sec=15, global_eq={name: 0.0 for name in ud.EQ_FIELDS})
+    tuner = {"capo": 2, "view": 1, "own_tunings": [[7, 12, 17, 22], []]}
+    image = bytearray(b"\xff" * ud.IMAGE_BYTES)
+
+    def store(slot, payload, tag, generation):
+        checksum = ud.crc32(payload)
+        trailer = struct.pack("<4s4I", tag, generation, generation ^ 0xffffffff, checksum, checksum ^ 0xffffffff)
+        ud.write(image, ud.SETTINGS_STORE + 512 * slot, bytes(payload).ljust(256, b"\xff") + trailer)
+
+    def payload(extra, size):
+        return ud.encode_settings({**settings, **extra})[:size]
+
+    store(0, payload({"balance": 3, "other_output": None}, 0x99), b"OGS6", 1)
+    seven = payload({"count_in_clicks": [0, 0, 0]}, 0xe5)                              # the OGS7 size: no other output set
+    store(1, seven, b"OGS7", 2)
+    back = ud.decode_settings(bytes(image))
+    assert "count_in_clicks" not in back and "tuner_more" not in back
+
+    ours = payload({"count_in_clicks": [3, 5, 180]}, ud.CLICK_END)
+    store(2, ours, b"OGS8", 3)
+    back = ud.decode_settings(bytes(image))
+    assert back["count_in_clicks"] == [3, 5, 180] and "tuner_more" not in back
+
+    his = bytes(seven) + bytes((5, 1, 4, 7, 12, 17, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    assert len(his) == 0xf7
+    store(3, his, b"OGS8", 4)
+    assert ud.decode_settings(bytes(image)) == back                                     # nothing is taken from it
+
+    whole = ud.encode_settings({**back, "tuner_more": tuner})
+    assert whole[256:260] == b"OGS8" and ud.crc32(whole[:ud.TUNER_END]) == struct.unpack_from("<I", whole, 268)[0]
+    image[:] = b"\xff" * ud.IMAGE_BYTES
+    ud.write(image, ud.SETTINGS_STORE, whole)
+    again = ud.decode_settings(bytes(image))
+    assert again["count_in_clicks"] == [3, 5, 180] and again["tuner_more"] == tuner
+    for wrong in ({"capo": 13, "view": 0, "own_tunings": [[], []]}, {"capo": 0, "view": 2, "own_tunings": [[], []]},
+                  {"capo": 0, "view": 0, "own_tunings": [[1, 2, 3, 4], []]}):
+        with pytest.raises(ValueError):
+            ud.encode_settings({**settings, "tuner_more": wrong})
