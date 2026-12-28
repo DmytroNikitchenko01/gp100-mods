@@ -43,41 +43,13 @@ there.
 * **How:** first find out: a bench build that keeps which of the steps failed, the codec's address and the registers written, then many restarts. Then try again from the main loop, a few times a second, until it runs.
 * **Proof:** the fault as a rate before and after (what-works §2.8), on the pedal.
 
-### T76 A preset change without a hole ❓ 🎧 L
-* **Why:** issue #1 of the author's repository asks for it three times (16 to 28 December), "especially with NAM". Measured on the pedal, 2026-12-28 (`presetgap.py`, a tone through
-  the chain, time below -6 dB):
-
-  | | 0.20.0 / this branch | prototype |
-  |---|---|---|
-  | two stored presets of 7 blocks | 19.4 ms, 13.5 of it silent | **3.7 ms, never silent** (-27 dB for a moment) |
-  | NAM alone | **65.6 ms**, 51 silent | **6.2 ms**, 1.5 silent |
-  | comp, NAM, cabinet, chorus, Dual Echo, Hall | **75 ms**, 59 silent | 6.0 to 8.2 ms |
-  | comp, amp, cabinet, chorus, Dual Echo, Hall | 14 to 16 ms | 2.7 to 3.5 ms |
-
-  The prototype is the local branch `preset-gap` (three WIP commits with time stamps and test commands in them: a source, not for merging).
-* **Where the time goes** (stamps with the cycle counter): fade out 5.5; **5.1 waiting for the main loop, which stores the number of the preset in the flash**; 7.9 preparing, 4.9 of it
-  clearing the 1.4 MB of a delay and 1 clearing the 32 processors (400 KB, nearly all two scratch buffers); 1 to the next block; fade in 5.8. NAM on top: 2,048 samples muted on purpose and 1,024 of fade.
-* **How**, each step useful alone, in this order:
-  1. **NAM starts at rest.** The mute hides the thump of a network whose memory is all zeros. After endless silence every ring holds one constant column: `nam_a2lite_idle()` computes it layer by layer
-     in one pass of 6 frames and fills the rings. Bit for bit the state after real silence (two captures on the computer, error 0). `GP100_NAM_SETTLE_SAMPLES` 0, fade 128. Do it in the main loop
-     (`gp100_nam_reset`), not in the audio interrupt. `test_nam.c` asserts the mute.
-  2. **The number of the preset is stored in a pause.** `GP100_ApplicationQueueSettings()` marks it "now"; the write mutes the **whole** output, Looper and drums too
-     (`GP100_AudioTransportBeginFlashWrite`), at every change. And the journal (9 sectors of 8 records) is only erased at the start: after about 64 changes every 8th one waits for an erase of 55 ms with
-     the interrupts off (seen twice in 40 changes: main loop pass 70 to 75 ms instead of 12). Write when the output has been silent for about 2 s and Looper and drums stand; at the latest after 30 s without a
-     change. Many changes then make one write. Erase the next sector in such a pause too.
-     Tried and wrong: writing without the mute. A page takes 1.6 ms, also with two bytes in it, longer than a block (1.45): 23 late blocks in 12 changes.
-  3. **The next chain is built beside the playing one** (`audio_binding.c`: `Stage`, `FinishStaged`, two banks of processors). The pool has 14 MB, a usual preset needs 1.5 to 2: one chain sits at its start, the
-     next at its end. Fade out, exchange the pointer, fade in. Only the first cabinet and NAM wait for the switch, as each has one fast memory (0.7 and 1.0 ms). No room (more than about 5 delays in both
-     together), a user effect rewritten or a cabinet reloaded: the way of today. A second sync before the switch must not throw the built chain away if the models are the same (it cost 9 ms in 2 of 3 tries).
-     The second bank needs 400 KB and 349 are free: move `cabinet_record` and `user_amp_blob` out of `gp100_effect_processor_t` (12.5 KB each, 32 times); do not shrink the pool as the prototype did.
-  4. **Fades of 128 frames instead of 256**, the length the switch of a block has.
-  5. **From the foot to the new sound.** The old preset now plays on while the new one is built: 12 ms, up to 37 with a chain of 75 % load. Clear the free half of the pool in slices while nothing happens,
-     and the 5 ms for the delay are gone, with step 3's smaller processors 1 more.
-  6. Later, a feature of its own: the echo and reverb of the old preset ring on (both chains are in memory, the old one gets silence). Only where the load of both fits.
-* **First find out:** what Valeton's firmware does. "No gap at all" is what the reporter says; nobody measured it. It needs the official firmware on a pedal and `presetgap.py` cannot talk to it: play and record by cable.
-* **What can go wrong:** expression pedal and tap tempo between the build and the switch; the gate's detector and `gp100_effect_transition_*` must see the new bank only after the exchange; USB's lower limit shedding blocks in between.
-* **Proof:** `presetgap.py` before and after, `--series` for the erases, late blocks 0; all hashes of emubench the same (no effect is touched); a host test for step 1 against 6,347 frames of real silence and for step 3 with
-  random pairs of presets against the way of today; Looper and drums playing through 100 changes, recorded by cable; the owner's ears.
+### T76 The echo of the old preset rings on over a preset change ❓ 🎧 M
+* **Why:** the hole itself is gone (0.21.0: 4 ms). What is still cut is the tail: a long echo or reverb stops at the change. Expensive pedals call this spillover.
+* **How:** both chains are in memory at the change (`GP100_AudioBindingService`, two banks). Keep the old bank's delays and reverbs with Trail on running with silence at the input, mixed to the new chain's
+  output, until they are below -60 dB or the next change comes. Only while the load of both fits (`gp100_patch_cpu_budget`); else fade them out over 50 ms. The pool must not be cleared ahead or staged into meanwhile
+  (`effect_pool.c` needs a third part). ❓ always, or a switch in Global.
+* **First find out:** what Valeton's firmware does at a change, by cable: the reporter of the author's issue #1 says "no gap", nobody measured it.
+* **Proof:** `presetgap.py`, a decay curve over the change, late blocks 0 with two chains at 40 %, the owner's ears.
 
 ### T77 No clicks anywhere: the whole pedal and the app gone through 🎧 L
 * **Why:** (the owner, 2026-12-28: "minimise clicks of every kind, test it in all positions") a click is what a player remembers.

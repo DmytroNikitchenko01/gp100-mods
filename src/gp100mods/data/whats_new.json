@@ -46,6 +46,14 @@
   ],
   "firmware": [
    {
+    "en": "A preset change without a hole in the sound: 4 ms instead of 19, with NAM 6 to 9 ms instead of 65 to 75",
+    "ru": "Пресеты переключаются без провала в звуке: 4 мс вместо 19, с NAM от 6 до 9 мс вместо 65–75"
+   },
+   {
+    "en": "The Looper and the drums play on without a hole when you change the preset or a setting. The pedal stores the change when it is quiet, so let the strings fall silent for a second before you pull the plug",
+    "ru": "Лупер и барабаны играют без провалов, когда вы меняете пресет или настройку. Процессор запоминает их, когда звук стихнет, поэтому перед выключением дайте струнам секунду тишины"
+   },
+   {
     "en": "Pre Delay of Room, Hall, Church, Mod Verb and Shimmer moves the whole reverb, so the note stays clear. Presets with one of these reverbs sound different: at 50 the reverb comes 50 ms later",
     "ru": "Pre Delay у Room, Hall, Church, Mod Verb и Shimmer сдвигает всю реверберацию, и нота остаётся чёткой. Пресеты с этими ревербами звучат иначе: при значении 50 реверберация начинается на 50 мс позже"
    },
