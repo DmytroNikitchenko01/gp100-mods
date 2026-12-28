@@ -21,7 +21,6 @@ A pull request made with the usual `github.token` would start no tests. The issu
 `.github/workflows/stale.yml` runs every Monday before Renovate.
 
 * It closes pull requests without a new commit for 30 days, with a comment that says how to bring them back. Those of Renovate stay, and those with *On hold* ticked in the description.
-* It deletes branches that are in `main` already or had no commit for 30 days. It keeps `main`, protected branches, every branch with an open pull request here or in the author's repository,
-  and the names in `KEEP_BRANCHES`.
+* It deletes branches that are in `main` already or had no commit for 30 days. It keeps `main`, protected branches, every branch with an open pull request here or in the author's repository.
 
 By hand it only lists them, until you switch *Only list* off. A branch comes back with the commit from the run's summary: `git push origin COMMIT:refs/heads/NAME`.
