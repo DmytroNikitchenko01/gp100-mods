@@ -199,12 +199,12 @@ written anew: 51, fixed: 138, checked, fine: 12.
 | 6:10 | Triangle Trem | fixed | 0.17.0: stereo passes |  |
 | 6:11 | Bias Trem | fixed | 0.17.0: no ticks, Bias sets the edge |  |
 | 6:12 | Rotary Speaker | fixed | ours; 0.17.0: 6 dB less, level with the rest |  |
-| 6:29 | Harmonic Trem | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 6:30 | Pattern Slicer | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 6:31 | EHX Small Stone | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 6:32 | Electric Mistress | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 6:33 | Roland Dimension D | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 6:34 | String Ensemble | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 6:29 | Harmonic Trem | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs and Mode glide | listen on a guitar |
+| 6:30 | Pattern Slicer | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: Attack glides | listen on a guitar |
+| 6:31 | EHX Small Stone | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs glide in 7 ms | listen on a guitar |
+| 6:32 | Electric Mistress | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs glide in 7 ms | listen on a guitar |
+| 6:33 | Roland Dimension D | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: levels glide in 7 ms | listen on a guitar |
+| 6:34 | String Ensemble | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: levels glide in 7 ms | listen on a guitar |
 | 6:35 | Lo-Fi Player | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
 
 ## Delay
@@ -213,15 +213,15 @@ written anew: 51, fixed: 138, checked, fine: 12.
 | --- | --- | --- | --- | --- |
 | 7:0 | Boss DM-2 Delay | fixed | 0.17.0: repeats stay clear at any Time, stereo, long repeats at high FdBk |  |
 | 7:1 | Digital Delay | fixed | 0.17.0: repeats stay clear at any Time |  |
-| 7:2 | Solid-State Tape Echo | fixed | 0.17.0: no runaway at FdBk 99, tape loop, first echo independent of FdBk |  |
+| 7:2 | Solid-State Tape Echo | fixed | 0.17.0: no runaway at FdBk 99, tape loop, first echo independent of FdBk; 0.21.0: no step in the tail when switched off with Trail |  |
 | 7:3 | Tube Tape Echo | fixed | 0.17.0: darker with every repeat, soft saturation |  |
 | 7:4 | Maxon AD900 Delay | fixed | 0.17.0: repeats stay clear at any Time, stereo, level |  |
 | 7:5 | Reverse Echo | fixed | 0.17.0: repeats stay clear at any Time |  |
 | 7:6 | Slapback Echo | fixed | 0.17.0: darker with every repeat, soft saturation |  |
-| 7:7 | 80s Rack Delay | fixed | 0.17.0: repeats stay clear at any Time |  |
+| 7:7 | 80s Rack Delay | fixed | 0.17.0: repeats stay clear at any Time; 0.21.0: Mod glides, no step in the tail when switched off with Trail |  |
 | 7:8 | Sweep Echo | fixed | 0.17.0: repeats stay clear at any Time |  |
 | 7:9 | Ping Pong | fixed | 0.17.0: repeats stay clear at any Time, sides no longer swapped |  |
-| 7:10 | Multi-Tap Echo | fixed | 0.17.0: dies away at FdBk 99, stereo | first echo at a quarter of Time, as in Valeton's |
+| 7:10 | Multi-Tap Echo | fixed | 0.17.0: dies away at FdBk 99, stereo; 0.21.0: Time and Tone glide without steps | first echo at a quarter of Time, as in Valeton's |
 | 7:11 | Dual Echo | fixed | 0.17.0: repeats stay clear at any Time |  |
 | 7:12 | Psyche | checked, fine | ours; time, feedback |  |
 | 7:13 | Lo-Fi Delay | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
@@ -234,18 +234,18 @@ written anew: 51, fixed: 138, checked, fine: 12.
 
 | | Effect | State | What was done | Open |
 | --- | --- | --- | --- | --- |
-| 8:0 | Room | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
-| 8:1 | Hall | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
-| 8:2 | Church | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
-| 8:3 | Plate | **written anew** | 0.17.0: denser network, less ringing |  |
-| 8:4 | Spring | **written anew** | 0.17.0: denser network, less ringing |  |
-| 8:5 | N-Star | **written anew** | 0.17.0: denser network, less ringing |  |
-| 8:6 | Deep Sea | **written anew** | 0.17.0: denser network, less ringing |  |
-| 8:7 | Mod Verb | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
-| 8:8 | Clear Sky | **written anew** | 0.17.0: denser network, less ringing |  |
-| 8:9 | Shimmer | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
-| 8:10 | Gated Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 8:11 | Ambience | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 8:12 | Swell Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 8:13 | Bloom Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 8:14 | EHX Freeze | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 8:0 | Room | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb; 0.21.0: Decay glides | listen on a guitar |
+| 8:1 | Hall | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb; 0.21.0: Decay glides | listen on a guitar |
+| 8:2 | Church | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb; 0.21.0: Decay glides | listen on a guitar |
+| 8:3 | Plate | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Decay glides |  |
+| 8:4 | Spring | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Decay glides |  |
+| 8:5 | N-Star | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Decay glides |  |
+| 8:6 | Deep Sea | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Decay glides |  |
+| 8:7 | Mod Verb | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb; 0.21.0: Decay glides | listen on a guitar |
+| 8:8 | Clear Sky | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Decay glides |  |
+| 8:9 | Shimmer | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb; 0.21.0: Decay glides | listen on a guitar |
+| 8:10 | Gated Reverb | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: no click when a knob or the tempo changes | listen on a guitar |
+| 8:11 | Ambience | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: no click when a knob changes | listen on a guitar |
+| 8:12 | Swell Reverb | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: Tone glides evenly | listen on a guitar |
+| 8:13 | Bloom Reverb | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: Tone glides evenly | listen on a guitar |
+| 8:14 | EHX Freeze | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: Tone glides evenly | listen on a guitar |

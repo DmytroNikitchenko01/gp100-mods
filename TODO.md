@@ -55,6 +55,8 @@ there.
 * **Why:** (the owner, 2026-12-28: "minimise clicks of every kind, test it in all positions") a click is what a player remembers.
 * **How:** four areas, each measured before and after: knobs and switches of drives, amps, EQ, cabinets, NAM; the same for modulation, delay, reverb, user effects and tempo; the engine (Looper, drums,
   count-in, tuner, volumes, outputs, live edits, USB); the app's own sounds (metronome, tabs, recordings, previews). Working branches `clicks-tone`, `clicks-time`, `clicks-engine`, `clicks-app`.
+* **Left in modulation, delay, reverb** (branch `clicks-time`): Reverse Echo's Time (its two turnaround fades break up while the piece's length moves; needs a new way to
+  turn), Boss DM-2 with Trail on when switched, Pattern Slicer's Duty (a step opens again before it has closed; a fix changes the sound at Duty near 100).
 * **Proof:** the largest second difference around an event against that of steady playing (commit c3fff98 has the method); hashes of emubench the same while nothing is switched; the owner's ears.
 
 ## Sound

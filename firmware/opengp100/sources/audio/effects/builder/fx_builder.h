@@ -370,6 +370,9 @@ typedef struct gp100_fx_builder {
     float table[GP100_FXB_MAX_CURVES + 1u][GP100_FXB_CURVE_STEPS + 1u];   /* the drawn curves; the last one is the straight line */
     uint8_t table_of[GP100_FXB_MAX_BLOCKS];
     uint32_t ring_frames[GP100_FXB_MAX_BLOCKS];   /* per block, 0 = none */
+    float knob[GP100_FXB_MAX_MAPS];   /* what each map gives its parameter now, on its way to what the control asks for */
+    float before[GP100_FXB_MAX_BLOCKS][GP100_FXB_BLOCK_PARAMS];   /* `param` at the end of the last chunk: the blocks go straight from it to `param` */
+    bool knobs_jump;       /* the next chunk starts at the controls: after a reset and while switched off */
     float bpm;             /* the pedal's tempo (sync); GP100_FXB_DEFAULT_BPM until set */
     uint8_t *memory;       /* the rings, as given to reset */
     uint16_t muted;        /* chunks of silence left after the recipe blew up */

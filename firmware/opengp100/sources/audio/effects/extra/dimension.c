@@ -14,6 +14,7 @@ enum { MODE, WIDTH, TONE, MIX, LEVEL, KNOBS };
 
 #define LINE_SIZE 1024u
 #define STRIDE 16u
+#define KNOB_FOLLOW 0.05f /* of the way per STRIDE: 7 ms; at 0.2 the corners of the line clicked */
 #define WET_GAIN 0.8f
 #define HIGH_PASS 0.0113f  /* 80 Hz before the lines */
 #define WIDTH_PASS 0.0418f /* 300 Hz for what crosses over */
@@ -91,16 +92,16 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         chorus->phase += step * (uint32_t)frames;
         chorus->centre += GLIDE * (modes[mode].centre - chorus->centre);
         chorus->swing += GLIDE * (modes[mode].swing - chorus->swing);
-        chorus->pole += 0.2f * (to.pole - chorus->pole);
+        chorus->pole += KNOB_FOLLOW * (to.pole - chorus->pole);
 
         const float move = chorus->swing * gp100_lfo_triangle(chorus->phase);
         const float slope[2] = {(chorus->centre + move - chorus->delay[0]) * per_frame,
                                 (chorus->centre - move - chorus->delay[1]) * per_frame};
-        /* The gains take 1/5 of the way in each stride, in a straight line. */
-        const float own_slope = 0.2f * (to.own - chorus->own) * per_frame;
-        const float other_slope = 0.2f * (to.other - chorus->other) * per_frame;
-        const float wet_slope = 0.2f * (to.wet - chorus->wet) * per_frame;
-        const float cross_slope = 0.2f * (to.cross - chorus->cross) * per_frame;
+        /* The gains go in a straight line through each stride. */
+        const float own_slope = KNOB_FOLLOW * (to.own - chorus->own) * per_frame;
+        const float other_slope = KNOB_FOLLOW * (to.other - chorus->other) * per_frame;
+        const float wet_slope = KNOB_FOLLOW * (to.wet - chorus->wet) * per_frame;
+        const float cross_slope = KNOB_FOLLOW * (to.cross - chorus->cross) * per_frame;
         const float pole = chorus->pole;
 
         for (size_t i = start; i < start + frames; ++i) {

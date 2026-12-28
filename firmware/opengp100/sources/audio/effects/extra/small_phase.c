@@ -76,6 +76,13 @@ static void reset(void *state, const float *knobs)
     phaser->pole[1] = sweep(phaser, (uint32_t)(to.spread * 4294967296.0f));
 }
 
+/* As gp100_knob_follow, but 7 ms instead of 1.5: a jump of a level or the feedback on a low note clicked. */
+static float follow(float now, float target)
+{
+    const float next = now + (target - now) * 0.025f;
+    return next == now || fabsf(target - next) <= 1e-4f * fabsf(target) + 1e-6f ? target : next;
+}
+
 static void process(void *state, const float *knobs, float *audio, size_t frame_count, bool on)
 {
     small_phase_t *phaser = state;
@@ -87,11 +94,11 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         const size_t frames = frame_count - start < STRIDE ? frame_count - start : STRIDE;
         const float per_frame = 1.0f / (float)frames;
         const float level_from = phaser->level, feedback_from = phaser->feedback;
-        phaser->low = gp100_knob_follow(phaser->low, to.low);
-        phaser->octaves = gp100_knob_follow(phaser->octaves, to.octaves);
-        phaser->feedback = gp100_knob_follow(phaser->feedback, to.feedback);
-        phaser->level = gp100_knob_follow(phaser->level, to.level);
-        phaser->spread = gp100_knob_follow(phaser->spread, to.spread);
+        phaser->low = follow(phaser->low, to.low);
+        phaser->octaves = follow(phaser->octaves, to.octaves);
+        phaser->feedback = follow(phaser->feedback, to.feedback);
+        phaser->level = follow(phaser->level, to.level);
+        phaser->spread = follow(phaser->spread, to.spread);
         phaser->phase += step * (uint32_t)frames;
         const float level_slope = (phaser->level - level_from) * per_frame;
         const float loop_slope = (phaser->feedback - feedback_from) * (1.0f - LOOP_HIGH_PASS) * per_frame;

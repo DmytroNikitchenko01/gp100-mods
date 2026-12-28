@@ -232,6 +232,16 @@ setting of the new knobs. Filters add up in dB, so one curve per knob position i
 
 **Evidence:** 0.20.0: 2.14 dB by choosing, 1.63 with the filters, 1.62 with a second cabinet, 1.36 with both; the worst tenth 3.53 -> 2.13.
 
+### 1.24 Find the clicks of every knob, switch and tempo by script
+
+**Use when:** you touch a knob's smoothing, Trail or on/off of a block, or a user says "it clicks".
+
+**Do:** `.agent-kit/tools/render/clicklab.py build NAME --worktree`, then `scan NAME 6 7 8 fx --json OUT` (a minute per family), `vs OLD NEW`; `same NAME OLD`
+proves nothing changes while no knob turns, `long NAME` looks at ring wraps and dying tails. It counts what an event adds above 5 kHz. Time jumps of a delay
+over seconds are read at 40 times the speed and are listed though they are no steps: look at moves of 20 %.
+
+**Evidence:** branch `clicks-time`: 4,098 cases, 354 listed before, 150 after, of which 53 are Time and Bits; `same`: 788 settings, 0 differ.
+
 ## 2. The pedal
 
 ### 1.23 Run a job of the main loop on the computer at the pedal's pace
