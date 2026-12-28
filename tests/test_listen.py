@@ -426,3 +426,32 @@ def test_the_short_buffer_is_offered_only_when_it_is_long(sound, qapp, monkeypat
     row.possible = False                                              # WirePlumber 0.5
     row._seen(("alsa_output.a", 512))
     assert row.isHidden()
+
+
+def test_the_resampler_gives_what_its_formula_says_to_the_last_bit():
+    class Plain(L.Resampler):
+        def run(self, block, step):
+            x = np.concatenate((self.kept, block))
+            count = max(0, int(np.ceil((len(x) - L.TAPS - self.at) / step)))
+            at = self.at + step * np.arange(count)
+            first = at.astype(np.int64)
+            row = ((at - first) * L.PHASES).astype(np.int64)
+            part = ((at - first) * L.PHASES - row).astype(np.float32)[:, None]
+            weights = self.table[row] + (self.table[row + 1] - self.table[row]) * part
+            windows = np.lib.stride_tricks.sliding_window_view(x, L.TAPS, axis=0)
+            used = min(len(x) - L.TAPS, int(self.at + step * count))
+            self.at += step * count - used
+            self.kept = x[used:]
+            return (windows[first] @ weights[:, :, None])[:, :, 0]
+    rng, plain, real = np.random.default_rng(1), Plain(), L.Resampler()
+    for _ in range(500):
+        block, step = rng.normal(0, .3, (int(rng.integers(1, 200)), 2)).astype(np.float32), float(rng.uniform(.9, 1.1))
+        want, got = plain.run(block, step), real.run(block, step)
+        assert got.dtype == np.float32 and np.array_equal(got, want)
+
+
+def test_a_volume_that_has_arrived_costs_nothing_and_still_fits():
+    sound = np.random.default_rng(1).normal(0, .3, (32, 2)).astype(np.float32)
+    volumes, now = L.towards(.3, .3, 32)
+    assert volumes.size == 1 and now == .3
+    assert (sound * volumes).dtype == np.float32 and np.array_equal(sound * volumes, sound * np.full((32, 1), .3, np.float32))
