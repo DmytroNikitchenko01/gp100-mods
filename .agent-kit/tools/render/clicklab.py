@@ -224,7 +224,7 @@ def work(job):
         fam, alg, label = 6, 13, f"fx {a}"
     else:
         fam, alg = f, a
-        label = f"{f}:{a} {LIB.lab_name(f, a).decode()}"
+        label = f"{f}:{a} {(LIB.lab_name(f, a) or b"?").decode()}"
     out = []
     for c in cases(fam, alg, only):
         x = {"sines": sines, "pluck": pluck, "slow": slow}[c["signal"]](c["blocks"])
@@ -243,7 +243,7 @@ def pick(what):
     if f == "fx":
         recipe(a)
         return 6, 13, f"fx {a}"
-    return f, a, f"{f}:{a} {LIB.lab_name(f, a).decode()}"
+    return f, a, f"{f}:{a} {(LIB.lab_name(f, a) or b"?").decode()}"
 
 
 def settings(ks, count=5):

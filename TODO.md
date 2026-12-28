@@ -51,13 +51,18 @@ there.
 * **First find out:** what Valeton's firmware does at a change, by cable: the reporter of the author's issue #1 says "no gap", nobody measured it.
 * **Proof:** `presetgap.py`, a decay curve over the change, late blocks 0 with two chains at 40 %, the owner's ears.
 
-### T77 No clicks anywhere: the whole pedal and the app gone through 🎧 L
-* **Why:** (the owner, 2026-12-28: "minimise clicks of every kind, test it in all positions") a click is what a player remembers.
-* **How:** four areas, each measured before and after: knobs and switches of drives, amps, EQ, cabinets, NAM; the same for modulation, delay, reverb, user effects and tempo; the engine (Looper, drums,
-  count-in, tuner, volumes, outputs, live edits, USB); the app's own sounds (metronome, tabs, recordings, previews). Working branches `clicks-tone`, `clicks-time`, `clicks-engine`, `clicks-app`.
-* **Left in modulation, delay, reverb** (branch `clicks-time`): Reverse Echo's Time (its two turnaround fades break up while the piece's length moves; needs a new way to
-  turn), Boss DM-2 with Trail on when switched, Pattern Slicer's Duty (a step opens again before it has closed; a fix changes the sound at Duty near 100).
-* **Proof:** the largest second difference around an event against that of steady playing (commit c3fff98 has the method); hashes of emubench the same while nothing is switched; the owner's ears.
+### T77 The clicks that are left 🎧 M
+* **Why:** (the owner, 2026-12-28: "minimise clicks of every kind, test it in all positions") a click is what a player remembers. 0.21.0 removed most of them; these are left.
+* **What, worst first** (dB over the steady sound / dBFS, host):
+  * NAM: another Capture 65 / -14, OUTPUT 20 / -30. A capture is swapped inside a block that plays (`audio/effects/nam/nam.c`): fade it out and in as a switch does.
+  * Bassballs: Response 59 / -34, on/off 54 / -34. It is the envelope charging; a fix changes the sound ❓.
+  * Reverse Echo's Time: its two turnaround fades break up while the piece's length moves; needs a new way to turn. Boss DM-2 with Trail on when switched -33 dBFS.
+  * Cabinet 4:38 on/off 47 / -40 (**First find out** why this one), Butler Tube Driver Gain 51 / -45, Metal Zone High and on/off, Big Muff '74 Sustain 18 / -33.
+  * Pattern Slicer's Duty (a step opens again before it has closed; a fix changes the sound at Duty near 100).
+  * Looper and drums: a free loop has 5 ms of silence at each round (the factory's timing ❓), the seam of a synced loop +29 to +44 dB; starting, stopping or changing the source of the USB recording steps.
+* **How to measure:** `render/clicks.py` (families 0 to 5), `render/clicklab.py` (6 to 8, user effects), `test_audio_binding.c` with `SHOW=1` (the engine), `tests/test_clicks.py` (the app). Not tried at all:
+  the jack output by cable, a real expression pedal, two knobs at once, the app's sound on Windows.
+* **Proof:** the same tools; emubench hashes the same while nothing is moved; the owner's ears.
 
 ## Sound
 

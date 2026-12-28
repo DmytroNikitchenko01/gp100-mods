@@ -121,8 +121,9 @@ The pedal has 1.45 ms for each block of 64 samples. A chain that needs longer cr
 | Screen | 33 ms for every change | only what changed: 6 to 15 ms for the tuner | 0.8.0 |
 | The longest a press waits for the screen | 33 ms, a whole picture | 2.4 ms while a knob turns (measured): the picture goes out in eight strips, and the controls are looked at in between | 0.20.0 |
 | Preset changes that make the sound skip | 7 to 9 in 198 (0.19.0) | 0 in 396, 0.12 and 0.25 s apart | 0.20.0 |
-| The hole in the sound at a preset change | not measured | 19 ms → 4 (0.20.0 → now; time below half of the level, a tone through two presets of 7 blocks, USB recording); with NAM 66 to 75 → 6 to 9 | 0.21.0 |
-| Looper and drums at a preset change | not measured | they no longer go silent while the number of the preset is stored: that waits until nothing sounds | 0.21.0 |
+| The hole in the sound at a preset change | not measured | 19 ms → 4 (0.20.0 → now; time below half of the level, a tone through two presets of 7 blocks, USB recording); with NAM 66 to 75 → 5 to 8 | 0.21.0 |
+| Looper and drums at a preset change | not measured | they play on: not one sample differs (host; a loop played before the effects goes through the change with the guitar) | 0.21.0 |
+| Knobs and switches without clicks | not measured | drives, amps, EQ, pitch: groups with a step over 30 dB above the steady sound 113 → 22 of all knobs; modulation, delay, reverb, user effects: 354 → 150 cases (host) | 0.21.0 |
 | Drawing for a knob step | 1.16 million instructions | 0.19 million; steps that wait are heard first and drawn once (emulator, against 0.11.0) | 0.12.0 |
 
 The second and third row compare with 0.5.4 plus the first two speed-ups (its own numbers are higher). The units are what the pedal charges an
