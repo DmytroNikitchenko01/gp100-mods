@@ -1,0 +1,129 @@
+# Once a week: pull requests without a new commit for 30 days are closed; branches that are in main already, or had no commit for 30 days, are deleted.
+# By hand (Actions, stale, Run workflow) it only lists them, unless "dry_run" is switched off.
+# Never closed: a pull request of a bot (Renovate looks after its own), or with "On hold" ticked in its description.
+# Never deleted: main, a protected branch, a branch with an open pull request, here or in the repository this one was forked from. The names and commits of
+# deleted branches stay in the run's summary: git push origin COMMIT:refs/heads/NAME brings one back.
+name: stale
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would be closed and deleted
+        type: boolean
+        default: true
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: stale
+  cancel-in-progress: false
+jobs:
+  clean:
+    if: ${{ github.repository_owner == 'DmytroNikitchenko01' }}      # the author's repository gets this file too some day: his pull requests and branches are his
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DAYS: 30
+      DRY_RUN: ${{ inputs.dry_run == true }}
+      KEEP_BRANCHES: "main"          # names or patterns, with spaces between them
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, filter: "blob:none" }
+      - name: Close pull requests without commits for 30 days
+        env:
+          COMMENT: |
+            Closed automatically: no new commits for 30 days.
+
+            To go on with it, press **Restore branch** below if the branch is gone, and reopen the pull request: it then has another 30 days. If it only waits, tick `On hold` in the description (or add the line `- [x] On hold`) and it stays open.
+        run: |
+          set -euo pipefail
+          cutoff=$(date -u -d "$DAYS days ago" +%FT%TZ)
+          gh api graphql --paginate -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
+            -f query='
+              query($owner: String!, $name: String!, $endCursor: String) {
+                repository(owner: $owner, name: $name) {
+                  pullRequests(states: OPEN, first: 50, after: $endCursor) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes {
+                      number
+                      headRefName
+                      body
+                      createdAt
+                      author { __typename }
+                      commits(last: 1) { nodes { commit { committedDate } } }
+                      timelineItems(itemTypes: [REOPENED_EVENT], last: 1) { nodes { ... on ReopenedEvent { createdAt } } }
+                    }
+                  }
+                }
+              }' \
+            --jq '.data.repository.pullRequests.nodes[] | [
+                .number,
+                .headRefName,
+                ((.author.__typename == "Bot") or ((.body // "") | test("\\[[xX]\\] *On hold"))),
+                ([.createdAt, .commits.nodes[0].commit.committedDate, .timelineItems.nodes[0].createdAt] | map(select(. != null)) | max)
+              ] | @tsv' > "$RUNNER_TEMP/prs"
+          : > "$RUNNER_TEMP/close"
+          while IFS=$'\t' read -r number head keep last; do
+            if [ "$keep" = false ] && [[ "$last" < "$cutoff" ]]; then
+              echo "#$number $head $last" >> "$RUNNER_TEMP/close"
+            fi
+          done < "$RUNNER_TEMP/prs"
+          {
+            echo "### $(wc -l < "$RUNNER_TEMP/close") pull requests to close, only a list: $DRY_RUN"
+            echo '```'
+            cat "$RUNNER_TEMP/close"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY_RUN" = false ]; then
+            cut -d' ' -f1 "$RUNNER_TEMP/close" | tr -d '#' | while read -r number; do
+              gh pr close "$number" -R "$GITHUB_REPOSITORY" --comment "$COMMENT"
+            done
+          fi
+      # A branch whose pull request was closed just now has had no commits for 30 days either, and goes with it.
+      - name: Delete branches that are in main or without commits for 30 days
+        run: |
+          set -euo pipefail
+          repo=$(gh api "repos/$GITHUB_REPOSITORY")
+          default=$(jq -r .default_branch <<< "$repo")
+          parent=$(jq -r '.parent.full_name // empty' <<< "$repo")
+          cutoff=$(date -u -d "$DAYS days ago" +%s)
+          read -r -a patterns <<< "$KEEP_BRANCHES"
+          # any of these that fails stops the job before anything is deleted
+          printf '%s\n' HEAD "$default" > "$RUNNER_TEMP/keep"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/branches?protected=true&per_page=100" --jq '.[].name' >> "$RUNNER_TEMP/keep"
+          for where in "$GITHUB_REPOSITORY" $parent; do
+            gh api --paginate "repos/$where/pulls?state=open&per_page=100" \
+              --jq ".[] | (select(.head.repo.full_name == \"$GITHUB_REPOSITORY\") | .head.ref), (select(.base.repo.full_name == \"$GITHUB_REPOSITORY\") | .base.ref)" \
+              >> "$RUNNER_TEMP/keep"
+          done
+          : > "$RUNNER_TEMP/delete"
+          git for-each-ref --format='%(refname:lstrip=3) %(objectname) %(committerdate:unix)' refs/remotes/origin |
+            while read -r branch sha date; do
+              for pattern in "${patterns[@]}"; do
+                case "$branch" in
+                  $pattern) continue 2 ;;
+                esac
+              done
+              if grep -qxF -- "$branch" "$RUNNER_TEMP/keep"; then
+                continue
+              elif git merge-base --is-ancestor "$sha" "origin/$default"; then
+                reason="in $default"
+              elif [ "$date" -lt "$cutoff" ]; then
+                reason="no commits for $DAYS days"
+              else
+                continue
+              fi
+              echo "$branch $sha $reason" >> "$RUNNER_TEMP/delete"
+            done
+          {
+            echo "### $(wc -l < "$RUNNER_TEMP/delete") branches to delete, only a list: $DRY_RUN"
+            echo '```'
+            cat "$RUNNER_TEMP/delete"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY_RUN" = false ] && [ -s "$RUNNER_TEMP/delete" ]; then
+            cut -d' ' -f1 "$RUNNER_TEMP/delete" | xargs -n 50 git push origin --delete
+          fi

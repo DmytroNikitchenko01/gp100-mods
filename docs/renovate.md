@@ -1,4 +1,4 @@
-# Renovate and old branches
+# Renovate, old pull requests and branches
 
 Two workflows of the fork that look after the repository. Neither runs in the author's repository.
 
@@ -16,9 +16,12 @@ Two workflows of the fork that look after the repository. Neither runs in the au
 It signs in as a GitHub App of the fork's owner, *gp100-mods-renovate*, installed in this repository only. The secrets `RENOVATE_APP_CLIENT_ID` and `RENOVATE_APP_PRIVATE_KEY` hold its key.
 A pull request made with the usual `github.token` would start no tests. The issues of the repository must stay switched on, or there is no dashboard.
 
-## Old branches are deleted
+## Old pull requests are closed, old branches deleted
 
-`.github/workflows/old-branches.yml` deletes, every night, branches that are in `main` already or had no commit for 30 days. It keeps `main`, protected branches, every branch with an open pull
-request here or in the author's repository, and the names in `KEEP_BRANCHES`. By hand it only lists them, until you switch *Only list* off.
+`.github/workflows/stale.yml` runs every Monday before Renovate.
 
-A branch comes back with the commit from the run's summary: `git push origin COMMIT:refs/heads/NAME`.
+* It closes pull requests without a new commit for 30 days, with a comment that says how to bring them back. Those of Renovate stay, and those with *On hold* ticked in the description.
+* It deletes branches that are in `main` already or had no commit for 30 days. It keeps `main`, protected branches, every branch with an open pull request here or in the author's repository,
+  and the names in `KEEP_BRANCHES`.
+
+By hand it only lists them, until you switch *Only list* off. A branch comes back with the commit from the run's summary: `git push origin COMMIT:refs/heads/NAME`.
