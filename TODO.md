@@ -142,12 +142,23 @@ there.
 ## The app
 
 ### T73 Genres and stories: what is left 🎧 M
-* **Why:** (the owner, 2026-12-28) since 0.21.0 the app narrows amps, cabinets and drives by genre and tells what each sounds like, what it is known for and who played it. The other groups have a story for a few only.
+* **Why:** (the owner, 2026-12-28) since 0.21.0 the app narrows amps, cabinets and drives by genre and tells what each sounds like, what it is known for and who played it. The other groups say what each effect sounds like (0.21.1), but who played it for a few only.
 * **First:** the owner looks through the genres and the texts: they are our judgement (`src/gp100mods/data/effect_stories.json`, one line per effect).
-* **How:** delays, reverbs and modulation get lines in the same file. A band or an album only with a page that says so (`source`, checked by `tests/test_effect_names.py`); disputed ones stay out.
+* **How:** delays, reverbs and modulation get players in the same file. A band or an album only with a page that says so (`source`, checked by `tests/test_effect_names.py`); disputed ones stay out.
   Left out on 2026-12-28 for a weak source: Gilmour and the Tube Driver, Tommy Emmanuel and the Colourizer 2 (his was the first model), Mayer and the Klon.
 * **On the pedal:** stories do not fit on 160 x 128 pixels. A genre filter in `sources/ui/screens/effect_picker.c` would be one bit mask per effect, but it is one more thing to turn past on the way to an amp:
   favorites (T21) help more. Do T21 first.
+
+### T81 Hear an effect while choosing it 🎧 M
+* **Why:** the window says how an effect sounds, but one wants to hear it: walk through the amps with the arrows and play.
+* **How:** a switch in `app/add_effect_dialog.py`; `EditorPage._browse_effects` sends the chosen effect to the pedal as a change nobody saved and puts the old block back on Cancel (the way of *Compare*).
+  Wait about 200 ms after the last arrow. Each step is a preset rebuild, so it has the short hole of a changed chain. What can go wrong: Cancel after the cable was pulled, the undo history (one step, not twenty).
+* **Proof:** a test with `fake_og.py`: ten steps and Cancel leave the pedal's preset byte for byte as it was.
+
+### T82 "Something like this" in the story of an effect S
+* **Why:** one knows the Tube Screamer and looks for the next one; an amp that does not fit has a lighter sister.
+* **How:** a line of links under `_story()` in `app/add_effect_dialog.py`. First find out what "like" is: by hand in `data/effect_stories.json` (best), or same group and genres, sorted by cost.
+* **Proof:** `tests/test_effect_names.py`: every link leads to an effect that exists and is not the same one.
 
 ### T79 Save as and copy without the fixed wait S
 * **Why:** after Save as and after each copy the app sleeps 0.4 s, whether the pedal needs it or not. Save and Match volume ask the pedal now (80 ms).

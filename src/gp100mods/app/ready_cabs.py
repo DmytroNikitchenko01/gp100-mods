@@ -4,12 +4,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QListWidgetItem, QPushButton, QVBoxLayout
 
 from gp100mods.i18n import language, tr
 
+from .search_field import TickList
 from .widgets import label
 
 FOLDER = Path(__file__).resolve().parents[1] / "data/cabs"
@@ -30,7 +30,7 @@ class ReadyCabsDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.addWidget(label(tr("Cabinets the 40 of the pedal do not have. They are computed, not recorded from one real cabinet. "
                                "Each takes one of the 20 places for your own cabinets.")))
-        self.list = QListWidget()
+        self.list = TickList()
         self.list.setMinimumHeight(430)
         self.list.setToolTip(tr("Shift and a click: all lines up to there. Ctrl+A: all"))
         group = ""
@@ -47,10 +47,6 @@ class ReadyCabsDialog(QDialog):
             item.setCheckState(Qt.Checked if on_pedal else Qt.Unchecked)
             self.list.addItem(item)
         self.list.itemChanged.connect(lambda _item: self._count())
-        self.list.setSelectionMode(QListWidget.NoSelection)  # the ticks are the choice: a second marking beside them only confuses
-        self.last = None                                     # the row ticked last: Shift goes from there
-        self.list.viewport().installEventFilter(self)
-        self.list.installEventFilter(self)
         lay.addWidget(self.list)
         self.status = label("")
         self.all_btn = QPushButton()
@@ -75,49 +71,9 @@ class ReadyCabsDialog(QDialog):
         self.setMinimumSize(520, lay.heightForWidth(520))    # the texts wrap, so the height follows from the width
         self._count()
 
-    def _rows(self) -> list[int]:
-        """The rows that can be ticked: no headings, nothing that is on the pedal already."""
-        return [i for i in range(self.list.count()) if self.list.item(i).flags() & Qt.ItemIsUserCheckable]
-
-    def _tick(self, rows, on: bool):
-        for i in rows:
-            self.list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
-
-    def click(self, row: int, shift: bool = False):
-        """A click anywhere on a line ticks it, another one takes the tick away, with or without Ctrl. With Shift all lines from the last
-        click to this one become like that one."""
-        rows = self._rows()
-        if row not in rows:
-            return
-        if shift and self.last is not None:
-            low, high = sorted((self.last, row))
-            self._tick([i for i in rows if low <= i <= high], self.list.item(self.last).checkState() == Qt.Checked)
-        else:
-            self._tick([row], self.list.item(row).checkState() != Qt.Checked)
-            self.last = row
-
     def _all_or_none(self):
-        self._tick(self._rows(), not self.chosen())
-        self.last = None
-
-    def eventFilter(self, watched, event):
-        if watched is self.list.viewport() and event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) and event.button() == Qt.LeftButton:
-            item = self.list.itemAt(event.position().toPoint())
-            if item:
-                self.list.setCurrentItem(item)
-                self.click(self.list.row(item), bool(event.modifiers() & Qt.ShiftModifier))
-            self.list.setFocus()
-            return True                                      # the list itself would tick the box a second time
-        if watched is self.list.viewport() and event.type() == QEvent.MouseButtonRelease:
-            return True
-        if watched is self.list and event.type() == QEvent.KeyPress:
-            if event.matches(QKeySequence.SelectAll):
-                self._tick(self._rows(), True)
-                return True
-            if event.key() == Qt.Key_Space:
-                self.click(self.list.currentRow(), bool(event.modifiers() & Qt.ShiftModifier))
-                return True
-        return super().eventFilter(watched, event)
+        self.list.tick(self.list.rows(), not self.chosen())
+        self.list.last = None
 
     def chosen(self) -> list[dict]:
         items = (self.list.item(i) for i in range(self.list.count()))
@@ -128,5 +84,5 @@ class ReadyCabsDialog(QDialog):
         text = tr("Chosen: {n}. Empty places on the pedal: {free}.", n=n, free=self.free)
         self.status.setText(text + (" " + tr("Untick {n}.", n=n - self.free) if n > self.free else ""))
         self.all_btn.setText(tr("Untick all") if n else tr("Tick all"))
-        self.all_btn.setVisible(bool(self._rows()))
+        self.all_btn.setVisible(bool(self.list.rows()))
         self.ok.setEnabled(0 < n <= self.free)

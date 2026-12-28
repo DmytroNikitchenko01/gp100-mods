@@ -1,35 +1,65 @@
-"""The screen that picks an effect, to add one or to change one: search by any of its names, the pedal's groups on the left, and
-what still fits into the pedal's power."""
+"""The screen that picks an effect, to add one or to change one: the groups at the left, the effects with their sound and their cost, and the story of
+the chosen one at the right.
+
+How things are chosen and un-chosen, everywhere the same: a filter is cleared where it is set; the numbers of the groups are what a click will
+show; what the person chose comes back when a filter that hid it goes; nothing is hidden without a word: what does not fit stands at the end."""
 from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtGui import QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QPushButton, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
+                               QWidget)
 
 from gp100mods.i18n import language, tr, trn
 
 from . import effect_icons
-from .power import usage_pixmap
+from .effect_list import PLACE, STARRED, EffectList, GroupList
+from .search_field import Nothing, SearchField, step
 from .theme import C
 from .widgets import NoWheelComboBox, app_settings, label
 
 ALL, FAVORITES = "All effects", "Favorites"        # the names in the settings; the screen shows TITLES
-TITLES = {ALL: tr("All effects"), FAVORITES: "★ " + tr("Favorites")}
-BY_GROUP, BY_NAME, LIGHT_FIRST, HEAVY_FIRST = range(4)
-SORTS = (tr("By group"), tr("By name"), tr("Least power first"), tr("Most power first"))
+TITLES = {ALL: tr("All effects"), FAVORITES: tr("Favorites")}
+BY_GROUP, BY_NAME, LIGHT_FIRST = range(3)
+SORTS = (tr("By group"), tr("By name"), tr("Least power first"))
 
 
-def _dimmed(picture: QPixmap) -> QPixmap:
-    out = QPixmap(picture.size())
-    out.fill(Qt.transparent)
-    p = QPainter(out)
-    p.setOpacity(0.35)
-    p.drawPixmap(0, 0, picture)
-    p.end()
-    return out
+class PowerLine(QWidget):
+    """What the preset uses of the pedal's power, and what the chosen effect adds."""
+
+    def __init__(self):
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        self.bar = QWidget()
+        self.bar.setFixedSize(190, 8)
+        self.bar.paintEvent = self._paint
+        self.text = label("", role="small")
+        self.text.setWordWrap(False)
+        row.addWidget(self.bar, 0, Qt.AlignVCenter)
+        row.addWidget(self.text, 1, Qt.AlignVCenter)
+        self.used, self.more = 0, 0
+
+    def show_use(self, used: int, more: int | None):
+        """Percent of the pedal's power; `more`: None = nothing is chosen."""
+        self.used, self.more = used, more or 0
+        self.text.setText(tr("{free} % of the pedal's power is free", free=max(0, 100 - used)) if more is None else
+                          tr("{used} + {more} = {sum} % of the pedal's power", used=used, more=more, sum=used + more))
+        self.bar.update()
+
+    def _paint(self, _e):
+        p = QPainter(self.bar)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        w, h, whole = self.bar.width(), self.bar.height(), max(100, self.used + self.more)
+        for percent, color in ((whole, "track"), (self.used + self.more, "danger" if self.used + self.more > 100 else "accent"), (self.used, "led_off")):
+            if percent:
+                p.setBrush(QColor(C[color]))
+                p.drawRoundedRect(QRectF(0, 0, max(h, w * percent / whole), h), h / 2, h / 2)
+        p.end()
 
 
 class AddEffectDialog(QDialog):
@@ -39,18 +69,24 @@ class AddEffectDialog(QDialog):
     def __init__(self, catalog, parent=None, position_text: str = "", chain=(), current=None):
         super().__init__(parent)
         self.cat, self.chain, self.current = catalog, list(chain), current
-        self.free = catalog.cpu_budget - catalog.chain_cost(self.chain)
+        self.used = catalog.chain_cost(self.chain)
+        self.free = catalog.cpu_budget - self.used
         self.settings = app_settings()
         self.favorites = {tuple(map(int, k.split(":"))) for k in self._saved("favorites", "").split() if k.count(":") == 1}
+        self.shown_stars = set(self.favorites)   # an effect that loses its star stays in the group until one leaves it: a slip can be undone
         self.choice = None                       # (family, algorithm index)
         self.build = False                       # closed to go to the Effect builder
+        self.genre = None                        # a key of Catalog.genres, None = all
+        self.picked = current                    # what the person chose, also while a filter hides it
+        self.hit = None                          # what the person chose among the hits of this search; without it the best one is chosen
         self.group_before_search = None
+        self.filling = False
+        self.needs = {}
         title = tr("Change effect") if current else tr("Add effect")
         self.setWindowTitle(title)
         self.setMinimumSize(1060, 660)
-        self.genre = None                        # a key of Catalog.genres, None = all
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 18, 20, 18)
+        outer.setContentsMargins(20, 16, 20, 16)
         outer.setSpacing(12)
         self.build_btn = QPushButton(tr("Make your own effect…"))
         self.build_btn.setProperty("link", True)
@@ -59,96 +95,107 @@ class AddEffectDialog(QDialog):
         self.build_btn.setToolTip(tr("Opens the Effect builder: effects wired from blocks, for those who like to tinker"))
         self.build_btn.clicked.connect(self._build_one)
         top = QHBoxLayout()
-        top.addWidget(label(title, role="h2"), 1)
+        top.setSpacing(14)
+        head = label(title, role="h2")
+        head.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        head.setWordWrap(False)
+        top.addWidget(head)
+        absent = sum(catalog.missing(e) for e in catalog._by_index.values() if catalog.listed(e))
+        about = position_text
+        if absent:
+            about += " " + trn(absent, "{n} effect is not in the pedal's firmware: Firmware → Build adds it.",
+                               "{n} effects are not in the pedal's firmware: Firmware → Build adds them.")
+        top.addWidget(label(about.strip(), role="small"), 1)
         top.addWidget(self.build_btn)
         outer.addLayout(top)
-        free = tr("{percent} % of the pedal's power is free.", percent=max(0, catalog.percent(self.free)))
-        absent = sum(catalog.missing(e) for e in catalog._by_index.values() if catalog.listed(e))
-        if absent:
-            free += " " + trn(absent, "{n} effect is not in the pedal's firmware: Firmware → Build adds it.",
-                              "{n} effects are not in the pedal's firmware: Firmware → Build adds them.")
-        outer.addWidget(label(f"{position_text} {free}".strip(), role="small"))
 
+        self.effects, self.groups = EffectList(), GroupList()
         tools = QHBoxLayout()
-        tools.setSpacing(12)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Search: Marshall, TS808, chorus ... or Valeton's name"))
-        self.search.setAccessibleName(tr("Search effects"))
-        self.search.setClearButtonEnabled(True)
+        tools.setSpacing(10)
+        self.search = SearchField(tr("Name, sound or artist: Marshall, chorus, Metallica"), tr("Search effects"), self, self.effects)
+        self.search.setMinimumHeight(36)
         self.search.textChanged.connect(self._searched)
-        self.search.installEventFilter(self)
+        self.search.entered.connect(self._accept)
         tools.addWidget(self.search, 1)
-        self.sort = NoWheelComboBox()
-        self.sort.setAccessibleName(tr("Order"))
-        self.sort.addItems(SORTS)
-        self.sort.setCurrentIndex(min(max(int(self._saved("sort", 0)), 0), len(SORTS) - 1))
-        self.sort.currentIndexChanged.connect(lambda i: (self.settings.setValue("effects/sort", i), self._fill()))
-        tools.addWidget(self.sort)
-        self.fits = QCheckBox(tr("Only what still fits"))
-        self.fits.setToolTip(tr("Hide the effects that need more power than the pedal has left"))
-        self.fits.setChecked(str(self._saved("fits", "false")).lower() == "true")
-        self.fits.toggled.connect(lambda on: (self.settings.setValue("effects/fits", on), self._show_groups(), self._fill()))
-        tools.addWidget(self.fits)
-        outer.addLayout(tools)
-
-        self.genres = QButtonGroup(self)
-        chips = QHBoxLayout()
-        chips.setSpacing(6)
+        self.genre_btn = QPushButton()
+        self.genre_btn.setProperty("chip", True)
+        self.genre_btn.setCheckable(True)
+        self.genre_btn.setMinimumHeight(34)
+        self.genre_btn.setAutoDefault(False)
+        self.genre_menu = QMenu(self)
         for key, text in ((None, tr("Any genre")), *catalog.genres.items()):
-            chip = QPushButton(text)
-            chip.setProperty("chip", True)
-            chip.setProperty("genre", key)
-            chip.setCheckable(True)
-            chip.setChecked(key is None)
-            chip.setAutoDefault(False)
-            self.genres.addButton(chip)
-            chips.addWidget(chip)
-        chips.addStretch(1)
-        self.genres.buttonClicked.connect(self._genre_chosen)
-        outer.addLayout(chips)
+            action = self.genre_menu.addAction(text, lambda key=key: self.set_genre(None if key == self.genre else key))
+            action.setData(key)
+            action.setCheckable(True)
+        self.genre_btn.clicked.connect(self._genre_clicked)
+        tools.addWidget(self.genre_btn)
+        self.genre_off = QPushButton("×")
+        self.genre_off.setProperty("chip", True)
+        self.genre_off.setFixedSize(34, 34)
+        self.genre_off.setAutoDefault(False)
+        self.genre_off.setToolTip(tr("Remove genre"))
+        self.genre_off.setAccessibleName(tr("Remove genre"))
+        self.genre_off.clicked.connect(lambda: self.set_genre(None))
+        tools.addWidget(self.genre_off)
+        outer.addLayout(tools)
 
         row = QHBoxLayout()
         row.setSpacing(12)
-        self.groups = QListWidget()
         self.groups.setAccessibleName(tr("Groups"))
         self.groups.setFixedWidth(200)
-        self.groups.setIconSize(QSize(27, 25))
-        self.groups.setStyleSheet("QListWidget::item { padding: 3px 8px; }")          # all of them without a scroll bar
-        self.effects = QListWidget()
-        self.effects.setAccessibleName(tr("Effects"))
-        self.effects.setIconSize(QSize(104, 84))
-        self.effects.setViewMode(QListWidget.IconMode)
-        self.effects.setMovement(QListWidget.Static)
-        self.effects.setResizeMode(QListWidget.Adjust)
-        self.effects.setWordWrap(True)
-        self.effects.setGridSize(QSize(124, 138))
-        self.effects.setStyleSheet("QListWidget::item { padding: 6px 2px; border: 2px solid transparent; }"
-                                   f"QListWidget::item:selected {{ border-color: {C['accent']}; }}")
-        for name in (ALL, FAVORITES, *(title for title, _ in catalog.shelves())):
-            item = QListWidgetItem()
-            item.setData(Qt.UserRole, name)
-            members = self._members(name)
-            if name not in (ALL, FAVORITES) and members:
-                item.setIcon(effect_icons.icon(members[0].family, members[0].index))
-            self.groups.addItem(item)
+        shelves = [title for title, _ in catalog.shelves()]
+        for name in (ALL, FAVORITES, *shelves):
+            members = next((m for t, m in catalog.shelves() if t == name), ())
+            sign = "▦" if name == ALL else "★" if name == FAVORITES else (members[0].family, members[0].index) if members else "✎"
+            self.groups.group(name, TITLES.get(name, name), sign, rule=name in (shelves[0], "OpenGP100"))
         row.addWidget(self.groups)
-        right = QVBoxLayout()
-        right.addWidget(self.effects, 1)
-        self.nothing = label("", muted=True)
-        self.nothing.setAlignment(Qt.AlignCenter)
-        right.addWidget(self.nothing, 1)
-        row.addLayout(right, 1)
+        middle = QVBoxLayout()
+        middle.setSpacing(6)
+        above = QWidget()
+        above.setFixedHeight(34)                 # the list below must not jump when the order's box goes
+        status = QHBoxLayout(above)
+        status.setContentsMargins(0, 0, 0, 0)
+        status.setSpacing(12)
+        self.count = label("", role="small")
+        self.count.setWordWrap(False)
+        status.addWidget(self.count)
+        self.reset_btn = QPushButton(tr("Reset all"))
+        self.reset_btn.setProperty("link", True)
+        self.reset_btn.setAutoDefault(False)
+        self.reset_btn.setToolTip(tr("No search, any genre, all groups"))
+        self.reset_btn.clicked.connect(self._reset)
+        status.addWidget(self.reset_btn)
+        status.addStretch(1)
+        self.sort = NoWheelComboBox()
+        self.sort.setAccessibleName(tr("Order"))
+        self.sort.addItems(SORTS)
+        saved = str(self._saved("sort", 0))
+        self.sort.setCurrentIndex(int(saved) if saved.isdigit() and int(saved) < len(SORTS) else BY_GROUP)
+        self.sort.currentIndexChanged.connect(lambda i: (self.settings.setValue("effects/sort", i), self._fill()))
+        self.best_first = label(tr("Best match first"), role="small")
+        self.best_first.setWordWrap(False)
+        status.addWidget(self.best_first)
+        status.addWidget(self.sort)
+        middle.addWidget(above)
+        self.effects.setAccessibleName(tr("Effects"))
+        middle.addWidget(self.effects, 1)
+        self.nothing = Nothing()
+        self.no_genre_btn = self.nothing.way_out(tr("Remove genre"), lambda: self.set_genre(None))
+        self.no_search_btn = self.nothing.way_out(tr("Clear search"), self.search.clear)
+        self.all_groups_btn = self.nothing.way_out(tr("Look in all groups"), lambda: self._open_group(ALL))
+        middle.addWidget(self.nothing, 1)
+        row.addLayout(middle, 1)
         row.addWidget(self._story_panel())
         outer.addLayout(row, 1)
 
         foot = QHBoxLayout()
         foot.setSpacing(12)
-        self.star = QPushButton()
-        self.star.setAutoDefault(False)          # Enter adds the effect, whatever was clicked last
-        self.star.clicked.connect(self._toggle_favorite)
-        foot.addWidget(self.star, 0, Qt.AlignVCenter)
-        foot.addStretch(1)
+        self.power = PowerLine()
+        foot.addWidget(self.power, 1)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        cancel = self.buttons.button(QDialogButtonBox.Cancel)
+        cancel.setText(tr("Cancel"))
+        cancel.setAutoDefault(False)
         self.add_btn = self.buttons.addButton(tr("Change") if current else tr("Add"), QDialogButtonBox.AcceptRole)
         self.add_btn.setProperty("primary", True)
         self.buttons.accepted.connect(self._accept)
@@ -157,86 +204,90 @@ class AddEffectDialog(QDialog):
         outer.addLayout(foot)
         self.add_btn.setDefault(True)            # after the layout: a button outside the dialog cannot be its default
 
-        self._show_groups()
-        self.groups.currentItemChanged.connect(lambda *_: self._fill())
-        self.effects.currentItemChanged.connect(lambda *_: self._show_info())
+        self.groups.currentItemChanged.connect(self._group_chosen)
+        self.effects.currentItemChanged.connect(self._effect_chosen)
+        self.effects.itemClicked.connect(self._effect_chosen)      # a click on the best hit, which is chosen already, is a choice too
         self.effects.itemDoubleClicked.connect(lambda _: self._accept())
-        start = self._saved("group", ALL)
+        self.effects.starred.connect(self._toggle_favorite)
+        self.effects.typed.connect(self._typed)
+        for keys, by in (("Ctrl+Down", 1), ("Ctrl+Up", -1)):
+            QShortcut(QKeySequence(keys), self, lambda by=by: step(self.groups, by))
+        QShortcut(QKeySequence("Ctrl+D"), self, self._toggle_favorite)
+        start = ALL
         if current:                              # its own group, unless it is only in one that lists effects twice
             start = next((name for name, members in catalog.shelves() if current in members), ALL)
+        self._show_genre()
         self._open_group(start)
         self.search.setFocus()
 
     def _story_panel(self) -> QWidget:
         """The chosen effect at the right: its picture, what it is, what it sounds like and who played it."""
         self.picture, self.title, self.info = QLabel(), label("", role="h2"), QLabel()
+        self.picture.setStyleSheet("background: transparent;")
         self.title.setTextFormat(Qt.PlainText)
         self.info.setWordWrap(True)
         self.info.setTextFormat(Qt.RichText)
+        self.star = QPushButton()
+        self.star.setProperty("link", True)
+        self.star.setAutoDefault(False)          # Enter adds the effect, whatever was clicked last
+        self.star.clicked.connect(lambda: self._toggle_favorite())
         inside = QWidget()
         column = QVBoxLayout(inside)
-        column.setContentsMargins(14, 14, 14, 14)
-        column.setSpacing(10)
+        column.setContentsMargins(16, 16, 16, 16)
+        column.setSpacing(8)
         head = QHBoxLayout()
         head.setSpacing(12)
         head.addWidget(self.picture, 0, Qt.AlignTop)
         head.addWidget(self.title, 1, Qt.AlignVCenter)
         column.addLayout(head)
+        column.addWidget(self.star)
         column.addWidget(self.info)
         column.addStretch(1)
         self.panel = QScrollArea()                      # a long story in a small window
         self.panel.setAccessibleName(tr("About the effect"))
         self.panel.setWidgetResizable(True)
         self.panel.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.panel.setFixedWidth(270)
+        self.panel.setFixedWidth(286)
         self.panel.setFrameShape(QFrame.NoFrame)
         self.panel.setWidget(inside)
         inside.setObjectName("story")
         self.panel.setStyleSheet(f"QScrollArea, #story {{ background: {C['card']}; border-radius: 10px; }}")
         return self.panel
 
-    # ---------------------------------------------------------------- what is listed
-    def _has_genres(self, name) -> bool:
-        """Amps, cabinets and drives have them. A delay fits everywhere, so its group stays whole."""
-        return any("genres" in self.cat.story(e) for e in self._members(name)) if name not in (ALL, FAVORITES) else True
-
-    def _genre_chosen(self, chip):
-        self.genre = chip.property("genre")
-        self._show_groups()
-        self._fill()
-
+    # ---------------------------------------------------------------- the filters
     def _saved(self, key, default):
         return self.settings.value(f"effects/{key}", default)
 
-    def _members(self, name) -> list:
-        """The effects of a group that the pedal has. "All effects" has each one once, and only the user cabs that hold an impulse response."""
-        shelves = [(title, [e for e in members if e == self.current or not self.cat.missing(e)]) for title, members in self.cat.shelves()]
-        if name not in (ALL, FAVORITES):
-            return next((members for title, members in shelves if title == name), [])
-        every = list({(e.family, e.index): e for _, members in shelves for e in members}.values())
-        if name == FAVORITES:
-            return [e for e in every if (e.family, e.index) in self.favorites]
-        return [e for e in every if e == self.current or not (e.name.startswith("User ") and self.cat.label(e) == e.name)]
+    def set_genre(self, key):
+        self.genre = key
+        self._show_genre()
+        self._fill()
+        self.search.setFocus()
 
-    def _need(self, effect) -> int:
-        """What the pedal charges for this effect in this preset."""
-        return self.cat.chain_cost([*self.chain, effect]) - self.cat.chain_cost(self.chain)
+    def _show_genre(self):
+        self.genre_btn.setText((self.cat.genres[self.genre] if self.genre else tr("Any genre")) + "  ▾")
+        self.genre_btn.setChecked(self.genre is not None)
+        self.genre_off.setVisible(self.genre is not None)
+        for action in self.genre_menu.actions():
+            action.setChecked(action.data() == self.genre)
 
-    def _listed(self, name) -> list:
-        """A group's effects after the search and the filter."""
-        query = self.search.text().strip()
-        found = [e for e in self._members(name) if not query or self.cat.matches(e, query)]
-        if self.genre and self._has_genres(name):
-            found = [e for e in found if self.genre in self.cat.story(e).get("genres", ())]
-        return [e for e in found if self._need(e) <= self.free] if self.fits.isChecked() else found
+    def _genre_clicked(self):
+        self.genre_btn.setChecked(self.genre is not None)     # the click has turned it over
+        self.genre_menu.exec(self.genre_btn.mapToGlobal(self.genre_btn.rect().bottomLeft()))
+        self._show_genre()                                    # the entry clicked may have been the one that is on
 
-    def _sorted(self, effects) -> list:
-        order, name = self.sort.currentIndex(), lambda e: self.cat.label(e).lower()
-        if order == BY_NAME:
-            return sorted(effects, key=name)
-        if order in (LIGHT_FIRST, HEAVY_FIRST):
-            return sorted(effects, key=lambda e: (e.cost if order == LIGHT_FIRST else -e.cost, name(e)))
-        return effects
+    def _reset(self):
+        self.genre = None
+        self._show_genre()
+        self.group_before_search = None
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
+        self.groups.blockSignals(True)
+        self._open_group(ALL)
+        self.groups.blockSignals(False)
+        self._fill()
+        self.search.setFocus()
 
     def _open_group(self, name):
         row = next((i for i in range(self.groups.count()) if self.groups.item(i).data(Qt.UserRole) == name), 0)
@@ -246,76 +297,176 @@ class AddEffectDialog(QDialog):
         item = self.groups.currentItem()
         return item.data(Qt.UserRole) if item else ALL
 
-    def _searched(self, text):
-        """A search looks through everything first; the groups then show how many of the hits are theirs."""
-        if text.strip() and self.group_before_search is None:
-            self.group_before_search = self._group()
-            self._open_group(ALL)
-        elif not text.strip() and self.group_before_search is not None:
-            before, self.group_before_search = self.group_before_search, None
-            self._open_group(before)
-        self._show_groups()
+    def _group_chosen(self, *_):
+        self.group_before_search = None          # chosen during a search: this one stays when the search goes
+        self.shown_stars = set(self.favorites)
         self._fill()
 
-    def _show_groups(self):
-        for i in range(self.groups.count()):
-            item = self.groups.item(i)
-            name = item.data(Qt.UserRole)
-            n = len(self._listed(name))
-            item.setText(f"{TITLES.get(name, name)}  ({n})")
-            item.setForeground(self.palette().text() if n else Qt.darkGray)
+    def _searched(self, text):
+        """A search looks through everything first; the groups then show how many of the hits are theirs."""
+        before = self.group_before_search
+        kept, self.hit = self.hit, None
+        self.groups.blockSignals(True)
+        if text.strip() and before is None and not self.searching:
+            self.group_before_search = self._group()
+            self._open_group(ALL)
+        elif not text.strip() and before is not None:
+            self.group_before_search = None
+            self._open_group(before if kept is None or kept in self._members(before) else ALL)      # an effect clicked in the search stays chosen
+        self.groups.blockSignals(False)
+        self.searching = bool(text.strip())
+        self._fill()
+
+    searching = False
+
+    def _typed(self, text):
+        self.search.setFocus()
+        self.search.insert(text)
+
+    # ---------------------------------------------------------------- what is listed
+    def _members(self, name) -> list:
+        """The effects of a group that the pedal has. "All effects" has each one once; places for cabinets of your own are there once they hold one."""
+        shelves = [(title, [e for e in members if e == self.current or not (self.cat.missing(e) or self._empty_place(e))]) for title, members in self.cat.shelves()]
+        if name not in (ALL, FAVORITES):
+            return next((members for title, members in shelves if title == name), [])
+        every = list({(e.family, e.index): e for _, members in shelves for e in members}.values())
+        return [e for e in every if (e.family, e.index) in self.shown_stars] if name == FAVORITES else every
+
+    def _empty_place(self, e) -> bool:
+        """A place for a cabinet of one's own with nothing in it: only for who asks for "user"."""
+        return e.name.startswith("User ") and self.cat.label(e) == e.name and not self.search.text().strip().lower().startswith("user")
+
+    def _need(self, effect) -> int:
+        """What the pedal charges for this effect in this preset."""
+        key = effect.family, effect.index
+        if key not in self.needs:
+            self.needs[key] = self.cat.chain_cost([*self.chain, effect]) - self.used
+        return self.needs[key]
+
+    def _look(self):
+        """What the search and the genre leave of all effects: {place: Hit or None}, the best first."""
+        every = self._members(ALL)
+        query = self.search.text().strip()
+        found = self.cat.search(every, query) if query else None
+        self.similar = bool(found and found.similar)
+        left = {(h.key.family, h.key.index): h for h in found.hits} if found else {(e.family, e.index): None for e in every}
+        if self.genre:
+            left = {place: h for place, h in left.items() if self.genre in self.cat.story(self.cat._by_index[place]).get("genres", ())}
+        return left
+
+    def _sorted(self, effects, left) -> list:
+        order, name = self.sort.currentIndex(), lambda e: self.cat.label(e).lower()
+        if self.searching:
+            rank = {place: i for i, place in enumerate(left)}
+            return sorted(effects, key=lambda e: rank[e.family, e.index])
+        if order == BY_NAME:
+            return sorted(effects, key=name)
+        if order == LIGHT_FIRST:
+            return sorted(effects, key=lambda e: (self._need(e), name(e)))
+        return effects
+
+    def _line(self, e, hit) -> str:
+        """The second line: who played it if that is why it was found, else its sound, else what it is modelled on."""
+        story = self.cat.story(e)
+        if hit is not None and hit.kind == "artist":
+            return next((f"{h['who']}, {h['on']}" if h["on"] else h["who"] for h in story.get("heard", ()) if f"{h['who']} {h['on']}" == hit.text), hit.text)
+        if "sound" in story:
+            return story["sound"][language()]
+        return e.gear or ("" if self.cat.classic or not e.old_name else tr("Valeton calls it: {name}.", name=e.old_name))
 
     def _fill(self):
-        chosen = self._chosen() or self.current
-        usable = self._has_genres(self._group())
-        for chip in self.genres.buttons():
-            chip.setEnabled(usable)
-            chip.setToolTip("" if usable else tr("Genres are for amps, cabinets and drives"))
+        self.filling = True
+        left, group = self._look(), self._group()
+        for i in range(self.groups.count()):
+            name = self.groups.item(i).data(Qt.UserRole)
+            self.groups.set_count(i, sum((e.family, e.index) in left for e in self._members(name)))
+        listed = self._sorted([e for e in self._members(group) if (e.family, e.index) in left], left)
+        fitting = [e for e in listed if self._need(e) <= self.free]
+        heavy = [e for e in listed if self._need(e) > self.free]
         self.effects.clear()
-        for e in self._sorted(self._listed(self._group())):
-            picture = usage_pixmap(effect_icons.pixmap(e.family, e.index, 2), self.cat.percent(self._need(e)))
-            it = QListWidgetItem(QIcon(picture if self._need(e) <= self.free else _dimmed(picture)), self.cat.label(e))
-            it.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
-            it.setSizeHint(QSize(120, 134))
-            it.setToolTip(self.cat.about(e))
-            it.setData(Qt.UserRole, (e.family, e.index))
-            self.effects.addItem(it)
-            if e == chosen:
-                self.effects.setCurrentItem(it)
-        empty = self.effects.count() == 0
-        if empty:
-            self.nothing.setText(self._why_nothing())
-        elif self.effects.currentItem() is None:
-            self.effects.setCurrentRow(0)
-        self.effects.setVisible(not empty)
-        self.nothing.setVisible(empty)
+        rows, shelf = {}, None
+        headings = group == ALL and not self.searching and self.sort.currentIndex() == BY_GROUP
+        for e in (*fitting, *heavy):
+            if heavy and e is heavy[0]:
+                self.effects.heading(tr("Does not fit: {free} % is free", free=self._percent_free()))
+            elif headings and e in fitting and self.cat.group(e) != shelf:
+                shelf = self.cat.group(e)
+                self.effects.heading(shelf)
+            place = e.family, e.index
+            rows[place] = self.effects.entry(self.cat.label(e), place, self._line(e, left[place]), self._percent(e), e in fitting, place in self.favorites,
+                                             e == self.current)
+        wanted = self.hit if self.searching else self.picked
+        choose = rows.get((wanted.family, wanted.index)) if wanted else None
+        if choose is None and self.searching and listed:      # Enter takes the best hit
+            choose = rows[(fitting or heavy)[0].family, (fitting or heavy)[0].index]
+        self.effects.setCurrentItem(choose)
+        if choose is not None:
+            self.effects.scrollToItem(choose)
+        self.filling = False
+        self._show_state(listed, heavy)
         self._show_info()
 
+    def _show_state(self, listed, heavy):
+        text = trn(len(listed), "{n} effect", "{n} effects")
+        if self.similar and listed:
+            text = tr("Nothing is spelled like that. Similar: {n}", n=len(listed))
+        elif heavy:
+            text += "  ·  " + tr("{n} do not fit", n=len(heavy))
+        self.count.setText(text)
+        self.reset_btn.setVisible(sum((self.searching, self.genre is not None, self._group() != ALL)) > 1)
+        self.sort.setVisible(not self.searching and bool(listed))
+        self.best_first.setVisible(self.searching and len(listed) > 1)
+        self.effects.setVisible(bool(listed))
+        self.nothing.setVisible(not listed)
+        if not listed:
+            self.nothing.setText(self._why_nothing())
+            elsewhere = self.groups.item(0).data(Qt.UserRole + 1) > 0 and self._group() not in (ALL, FAVORITES) and self.searching
+            self.no_genre_btn.setVisible(self.genre is not None)
+            self.no_search_btn.setVisible(self.searching)
+            self.all_groups_btn.setVisible(elsewhere)
+
     def _why_nothing(self) -> str:
-        if self.genre and self._has_genres(self._group()):
-            return tr("Nothing here for this genre. “Any genre” shows everything.")
-        if self.search.text().strip():
-            query = self.search.text().strip()
-            return (tr("No effect is called “{name}”. Effects that do not fit are hidden.", name=query) if self.fits.isChecked()
-                    else tr("No effect is called “{name}”.", name=query))
-        if self._group() == FAVORITES and not self.favorites:
-            return tr("No favorites yet. Choose an effect and press ☆ Favorite.")
-        if self._group() == self.cat.USER_FX and not self.cat.user_fx_effects():
+        query, group = self.search.text().strip(), self._group()
+        if query and self.genre:
+            return tr("Nothing found for “{name}” in the genre “{genre}”.", name=query, genre=self.cat.genres[self.genre])
+        if query:
+            return tr("Nothing found for “{name}”.", name=query)
+        if self.genre and group != FAVORITES:
+            return tr("Nothing here for this genre. Only amps, cabinets and drives have genres.")
+        if group == FAVORITES:
+            return tr("No favorites yet. Click the ☆ of an effect.")
+        if group == self.cat.USER_FX:
             return tr("No effects of your own on the pedal yet. “Make your own effect…” opens the Effect builder.")
-        return tr("Nothing here fits into the power the pedal has left.")
+        return tr("Nothing here.")
 
     # ---------------------------------------------------------------- the chosen effect
     def _chosen(self):
         item = self.effects.currentItem()
-        return self.cat._by_index[tuple(item.data(Qt.UserRole))] if item else None
+        return self.cat._by_index[tuple(item.data(PLACE))] if item and item.data(PLACE) else None
+
+    def _effect_chosen(self, *_):
+        if not self.filling:
+            self.picked = self._chosen() or self.picked
+            self.hit = self.picked if self.searching else None
+            self._show_info()
+
+    def _percent_free(self) -> int:
+        return max(0, self.cat.percent(self.free))
+
+    def _percent(self, e) -> int:
+        """Never the same number as what is free when it does not fit."""
+        percent = self.cat.percent(self._need(e))
+        return max(percent, self._percent_free() + 1) if self._need(e) > self.free else percent
 
     def _show_info(self):
         e = self._chosen()
         self.star.setVisible(e is not None)
-        self.add_btn.setEnabled(e is not None and self._need(e) <= self.free)
+        self.add_btn.setEnabled(e is not None and self._need(e) <= self.free and e != self.current)
+        self.power.show_use(100 - self._percent_free() if self.free >= 0 else self.cat.percent(self.used), None if e is None else self._percent(e))
+        self.picture.setVisible(e is not None)
+        self.title.setVisible(e is not None)
         if e is None:
-            for part in (self.info, self.title, self.picture):
-                part.clear()
+            self.info.setText(f"<span style='color:{C['muted']}'>{tr('Choose an effect to see what it is, what it sounds like and who played it.')}</span>")
             return
         self.picture.setPixmap(effect_icons.pixmap(e.family, e.index, 2))
         self.title.setText(self.cat.label(e))
@@ -330,7 +481,7 @@ class AddEffectDialog(QDialog):
         part = lambda head, text: f"<p style='margin-top:12px;margin-bottom:0'><span style='{small};font-size:11px'><b>{head}</b></span><br>{text}</p>"
         text = f"<span style='{small}'>{escape(self.cat.about(e))}</span>"
         if self._need(e) > self.free:
-            text += f"<p style='color:{C['accent']}'>{self._too_much(e)}</p>"
+            text += f"<p style='color:{C['warn']}'>{self._too_much(e)}</p>"
         if "genres" in story:
             text += part(tr("GOOD FOR"), " · ".join(self.cat.genres[g] for g in story["genres"]))
         if "sound" in story:
@@ -346,26 +497,23 @@ class AddEffectDialog(QDialog):
         if e.name == "NAM" and any(x is not None and x.name == "NAM" for x in self.chain):
             return tr("The pedal can run only one NAM at a time.")
         return tr("It needs {need} % of the pedal's power, {free} % is free. Remove an effect first, or change one for a lighter one.",
-                  need=self.cat.percent(self._need(e)), free=max(0, self.cat.percent(self.free)))
+                  need=self._percent(e), free=self._percent_free())
 
-    def _toggle_favorite(self):
-        e = self._chosen()
+    def _toggle_favorite(self, place=None):
+        e = self.cat._by_index[tuple(place)] if place else self._chosen()
         if e is None:
             return
-        self.favorites ^= {(e.family, e.index)}
+        place = e.family, e.index
+        self.favorites ^= {place}
         self.settings.setValue("effects/favorites", " ".join(f"{f}:{i}" for f, i in sorted(self.favorites)))
-        self._show_groups()
-        if self._group() == FAVORITES:
-            self._fill()
-        else:
-            self._show_info()
-
-    def eventFilter(self, watched, event):
-        """Down in the search box goes on to the results."""
-        if watched is self.search and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Down and self.effects.count():
-            self.effects.setFocus()
-            return True
-        return super().eventFilter(watched, event)
+        if self._group() != FAVORITES:
+            self.shown_stars = set(self.favorites)
+        for i in range(self.effects.count()):
+            if self.effects.item(i).data(PLACE) and tuple(self.effects.item(i).data(PLACE)) == place:
+                self.effects.item(i).setData(STARRED, place in self.favorites)
+        left = self._look()
+        self.groups.set_count(1, sum(p in left for p in self.shown_stars))
+        self._show_info()
 
     def _build_one(self):
         self.build = True
@@ -373,8 +521,6 @@ class AddEffectDialog(QDialog):
 
     def _accept(self):
         e = self._chosen()
-        if e and self._need(e) <= self.free:
+        if e and self._need(e) <= self.free and e != self.current:
             self.choice = (e.family, e.index)
-            if self.group_before_search is None and not self.current:
-                self.settings.setValue("effects/group", self._group())
             self.accept()

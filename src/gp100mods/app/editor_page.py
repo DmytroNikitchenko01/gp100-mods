@@ -11,6 +11,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QKeySeque
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
+from gp100mods import finding
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, copy, key
 from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, REMOTE_PROTOCOL, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
@@ -32,6 +33,7 @@ from .editor_worker import NO_PEDAL, EditorWorker, real_connector
 from .power import PowerCard
 from .pedal_presets import PedalPresets
 from .preset_marks import Nameless, PresetMarks, clean_tag
+from .search_field import Nothing, SearchField
 from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog
 from .widgets import PEDAL_TEXT_HINT, Card, app_settings, ask_save_path, label, pedal_name_box
 
@@ -438,18 +440,17 @@ class EditorPage(QWidget):
         self.preset_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.preset_list.customContextMenuRequested.connect(self._preset_menu)
         self.preset_list.addAction(tr("Read everything from the pedal again (F5)"), self._refresh_current)
-        self.preset_search = QLineEdit()
-        self.preset_search.setPlaceholderText(tr("Find a preset"))
-        self.preset_search.setAccessibleName(tr("Find a preset"))
+        self.preset_search = SearchField(tr("Find a preset"), owner=self)
         self.preset_search.setToolTip(tr("Part of a name, a number, or a tag"))
-        self.preset_search.setClearButtonEnabled(True)
         self.preset_search.textChanged.connect(self._filter_presets)
         find = QHBoxLayout()
         find.setSpacing(4)
         find.addWidget(self.preset_search, 1)
         self.only_btn = QPushButton(STAR)
         self.only_btn.setProperty("chip", True)
-        self.only_btn.setFixedSize(38, 32)
+        self.only_btn.setFixedHeight(32)
+        self.only_btn.setMinimumWidth(38)
+        self.only_btn.setMaximumWidth(96)
         self.only_btn.setAccessibleName(tr("Show favorites or a tag"))
         self.only_btn.clicked.connect(self._filter_menu)
         find.addWidget(self.only_btn)
@@ -460,6 +461,10 @@ class EditorPage(QWidget):
         self.hide_empty.toggled.connect(lambda on: (app_settings().setValue("editor/hide_empty", on), self._filter_presets()))
         self.preset_list.addAction(self.hide_empty)
         presets.body.addWidget(self.preset_list)
+        self.no_preset = Nothing()                          # a list that is empty says why
+        self.no_preset.way_out(tr("Clear search"), self.preset_search.clear)
+        self.no_preset.hide()
+        presets.body.addWidget(self.no_preset, 1)
         self.file_btn = QPushButton(tr("Preset file ▾"))
         self.file_btn.setToolTip(tr("Open a preset from a file (.ogpreset, or .prst of Valeton's editor), or save this one to a file"))
         self.file_btn.clicked.connect(self._file_menu)
@@ -1512,20 +1517,27 @@ class EditorPage(QWidget):
         """Hide the rows the search does not mean, and empty slots if the list's menu says so. The preset that plays stays, unless
         a search is on."""
         words = self.preset_search.text().lower().split()
+        tagged, query = [w for w in words if w.startswith("#")], " ".join(w for w in words if not w.startswith("#"))
         if self.only not in (None, STAR, *self.labels.all_tags()):
             self.only = None                                 # its last preset lost the tag
         self.only_btn.setCheckable(self.only is not None)
         self.only_btn.setChecked(self.only is not None)
+        self.only_btn.setText(STAR if self.only in (None, STAR) else "#" + self.only)
         self.only_btn.setToolTip(tr("Show favorites or a tag") if self.only is None else
                                  tr("Shown: {what}", what=tr("Favorites") if self.only == STAR else "#" + self.only))
         for i in range(self.preset_list.count()):
             name = (self.patch.name if self.patch and i == self.position else self.names[i]) if i < len(self.names) else ""
-            tags = " ".join("#" + t for t in self.labels.tags(i))
-            text = f"{i + 1:02d} p{i + 1:02d} {name.lower()} {tags}"
-            hidden = not self._wanted(i) or (not all(w in text for w in words) if words else
-                                             self.hide_empty.isChecked() and self._is_empty(i) and i != self.position)
+            tags = self.labels.tags(i)
+            texts = f"{i + 1:02d}", f"P{i + 1:02d}", name, *tags
+            hidden = not self._wanted(i) or (
+                not (all(any(("#" + t.lower()).startswith(w) for t in tags) for w in tagged) and (not query or finding.matches(query, *texts))) if words
+                else self.hide_empty.isChecked() and self._is_empty(i) and i != self.position)
             if self.preset_list.isRowHidden(i) != hidden:
                 self.preset_list.setRowHidden(i, hidden)
+        nothing = bool(words) and all(self.preset_list.isRowHidden(i) for i in range(self.preset_list.count()))
+        self.no_preset.setText(tr("Nothing found for “{name}”.", name=self.preset_search.text().strip()))
+        self.no_preset.setVisible(nothing)
+        self.preset_list.setVisible(not nothing)
 
     def _on_patch(self, record, status, inserted=None):
         selected_id = None

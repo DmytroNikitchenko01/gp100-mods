@@ -11,11 +11,13 @@ from functools import lru_cache
 from pathlib import Path
 
 from gp100mods.fxbuilder.compile import block_by_name
+from gp100mods import finding
 from gp100mods.i18n import language, tr
 
 CABINET_FAMILY, FACTORY_CABINETS, SECOND_CABINET = 4, 40, 5     # its knob "Cab 2": 0 = off, 1..40 factory, 41..60 the user's
 CABINET_PROTOCOL = 18        # the first protocol whose cabinets have more knobs than VOL
 USER_FX_FIRST, USER_FX_COUNT, MODULATION_FAMILY = 13, 16, 6     # user effects (effect builder): Modulation algorithms 13..28
+AMP_FAMILY = 2
 RECORD_BYTES = 0x30E
 EMPTY_NAME = "Empty"                # what the pedal calls a slot nobody has used, and what a deleted preset leaves behind
 NATIVE_MAGIC_AT = 0x308
@@ -160,10 +162,6 @@ def second_cabinet(block) -> int:
     return round(block.value(block.effect.params[SECOND_CABINET]))
 
 
-def _squeeze(text: str) -> str:
-    return "".join(c for c in text.lower() if c.isalnum())
-
-
 def is_user_fx(effect) -> bool:
     """One of the 16 places for effects from the Effect builder. Our own effects come behind them."""
     return effect.family == MODULATION_FAMILY and USER_FX_FIRST <= effect.index < USER_FX_FIRST + USER_FX_COUNT
@@ -173,6 +171,7 @@ class Catalog:
     def __init__(self, data: dict, origins: dict | None = None, stories: dict | None = None):
         stories = stories or {"genres": {}, "effects": {}}
         self.genres = {k: names[language()] for k, names in stories["genres"].items()}
+        self.genre_names = stories["genres"]
         self.stories = {tuple(map(int, k.split(":"))): s for k, s in stories["effects"].items()}      # see story()
         self.families = [f["name"] for f in data["families"]]
         self.cpu_budget = data.get("cpu_budget", 76)           # the pedal's limit for one chain, in the same units as Effect.cost
@@ -183,7 +182,7 @@ class Catalog:
         self.cpu_ref = self.cpu_budget     # 100 % in every percentage shown to people: the recommended limit, fixed even if the user lowers the limits
         self.groups = [(g["name"], [(e["family"], e["index"]) for e in g["effects"]]) for g in data.get("groups", [])]
         self._by_index, self._by_id = {}, {}
-        self._group_names = {}           # (family, index) -> the groups it is in, squeezed: "amp"
+        self._group_names = {}           # (family, index) -> the titles of the groups it is in
         self.cab_names = {}              # user cab slot (1-20) -> name stored on the pedal; see label()
         self.on_pedal = None             # {(family, index)} of the effects in the connected pedal's firmware, None = not known
         self.classic = False             # the pedal shows the names until 0.5.5: so does label()
@@ -207,7 +206,7 @@ class Catalog:
         self._cabinets = {place: e for place, e in self._by_index.items() if e.family == CABINET_FAMILY}
         for title, members in self.shelves():
             for e in members:
-                self._group_names[(e.family, e.index)] = self._group_names.get((e.family, e.index), "") + " " + _squeeze(title)
+                self._group_names[(e.family, e.index)] = (*self._group_names.get((e.family, e.index), ()), title)
 
     def set_user_fx(self, slots: dict):
         """The user effects stored on the pedal (effect builder): {slot 0-15: recipe dict from blob_to_recipe, or {"name": text} for
@@ -292,14 +291,26 @@ class Catalog:
         other = self.stories.get(tuple(map(int, own["same_as"].split(":"))), {}) if "same_as" in own else {}
         return {**{k: v for k, v in other.items() if k in ("known", "heard")}, **own}
 
+    def _searchable(self, effect) -> list:
+        """[(weight, what it is, text)] for finding.find()."""
+        story = self.story(effect)
+        out = [(100, "name", self.label(effect)), (100, "name", effect.name), (95, "name", effect.old_name), (70, "name", effect.gear), (60, "name", effect.short)]
+        out += [(96, "group", g) for g in self._group_names.get((effect.family, effect.index), ())]
+        out += [(45, "artist", f"{h['who']} {h['on']}") for h in story.get("heard", ())]
+        out += [(40, "genre", name) for g in story.get("genres", ()) for name in self.genre_names.get(g, {}).values()]
+        out += [(25, "sound", text) for text in story.get("sound", {}).values()]
+        return [x for x in out if x[2]]
+
+    def search(self, effects, query: str) -> finding.Found:
+        """The effects a query means, the best first; `Hit.key` is the effect. By any of its names, new or old, its group, who played the original, a
+        genre or a word about its sound. Of what an artist played the amplifiers come first."""
+        found = finding.find([(e, self._searchable(e)) for e in effects], query)
+        artist_order = {AMP_FAMILY: 0, 1: 1}
+        found.hits.sort(key=lambda h: (-round(h.points), artist_order.get(h.key.family, 2) if h.kind == "artist" else 0))
+        return found
+
     def matches(self, effect, query: str) -> bool:
-        """Every word of the query is in one of the effect's names, new or old, or starts the name of its group or a word of who played it. Case, spaces and signs do not count: "ts 808",
-        "TS808" and "ts-808" are the same."""
-        names = [_squeeze(n) for n in (self.label(effect), effect.name, effect.short, effect.gear, effect.old_name)]
-        groups = self._group_names.get((effect.family, effect.index), "").split()
-        heard = [_squeeze(w) for h in self.story(effect).get("heard", ()) for w in f"{h['who']} {h['on']}".split()]
-        return all(any(word in n for n in names) or any(g.startswith(word) for g in groups) or (len(word) > 2 and any(w.startswith(word) for w in heard))
-                   for word in map(_squeeze, query.split()))
+        return bool(finding.find([(effect, self._searchable(effect))], query, guess=False).hits)
 
     def listed(self, effect) -> bool:
         """Is it in one of the pedal's groups? Two boosters are in two families, and the groups have each of them once."""

@@ -14,7 +14,7 @@ from PySide6.QtGui import QActionGroup, QDesktopServices, QKeySequence, QShortcu
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QApplication, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMenu, QMessageBox, QProgressBar, QPushButton,
                                QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
-from gp100mods import web_engine
+from gp100mods import finding, web_engine
 from gp100mods.i18n import tr
 from gp100mods.music import midi_tab, score, tabs
 from gp100mods.music.theory import note_name
@@ -22,6 +22,7 @@ from gp100mods.music.theory import note_name
 from . import tab_view
 from .learn_widgets import ResultCard, button, heading, percent, scrolled, verdict_color
 from .neck import Neck
+from .search_field import SearchField
 from .session import Plan, Session
 from .song_parts import SongMap, TrackPanel
 from .studio import TAB_FILES, read_json, report_entry, write_json
@@ -244,8 +245,7 @@ class SongLibrary(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(14)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Search"))
+        self.search = SearchField(tr("Find in my songs"), owner=self)
         self.search.setFixedWidth(200)
         self.search.textChanged.connect(self.refresh)
         self.add = button(tr("Add tabs…"), self._choose, primary=True)
@@ -290,7 +290,7 @@ class SongLibrary(QWidget):
             if w:
                 w.hide()
                 w.deleteLater()
-        songs, words = self.page.songs.all, self.search.text().lower().split()
+        songs, query = self.page.songs.all, self.search.text().strip()
         self.search.setVisible(bool(songs))
         if not songs:
             card = Card()
@@ -303,7 +303,7 @@ class SongLibrary(QWidget):
             if h.get("kind") == "tab" and h.get("overall") is not None:
                 best[h["id"]] = max(best.get(h["id"], 0), h["overall"])
         for id_, s in sorted(songs.items(), key=lambda x: -x[1].get("opened", x[1].get("added", 0))):
-            if all(w in f"{s['title']} {s['artist']}".lower() for w in words):
+            if not query or finding.matches(query, s["title"], s["artist"]):
                 row = SongRow(id_, s, best.get(id_))
                 row.open.connect(self.page.open)
                 row.remove.connect(self._remove)

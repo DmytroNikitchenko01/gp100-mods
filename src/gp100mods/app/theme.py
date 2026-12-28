@@ -204,6 +204,7 @@ QCheckBox {{ spacing: 10px; background: transparent; }}
 QCheckBox::indicator, QListWidget::indicator {{ width: 18px; height: 18px; border-radius: 5px; background: {C['input']}; border: 1px solid {C['edge_hover']}; }}
 QCheckBox::indicator:hover {{ border-color: {C['accent']}; }}
 QCheckBox::indicator:checked, QListWidget::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; image: url({a['check']}); }}
+QListWidget::indicator:checked:disabled {{ background: {C['off']}; border-color: {C['off']}; }}
 
 QRadioButton {{ spacing: 8px; background: transparent; font-weight: 600; }}
 QRadioButton::indicator {{ width: 16px; height: 16px; border-radius: 9px; background: {C['input']}; border: 1px solid {C['muted']}; }}

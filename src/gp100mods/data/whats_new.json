@@ -1,5 +1,28 @@
 [
  {
+  "version": "0.21.1",
+  "date": "",
+  "app": [
+   {
+    "en": "Choosing an effect is new: a list with the sound of every effect and what it costs. The genre is one button, × takes it off. What does not fit stands at the end instead of vanishing, and your choice comes back after a search",
+    "ru": "Выбор эффекта сделан заново: список, где у каждого эффекта написано, как он звучит и сколько мощности берёт. Жанр теперь одна кнопка, × его снимает. То, что не поместится, не исчезает, а стоит в конце. Ваш выбор возвращается после поиска"
+   },
+   {
+    "en": "The search understands slips, words in Russian and the wrong keyboard layout, and shows the best match first",
+    "ru": "Поиск понимает опечатки, русские слова («маршал», «хорус») и забытую раскладку, самое подходящее стоит первым"
+   },
+   {
+    "en": "Every search in the app works alike: Ctrl+F goes to it, Esc clears it",
+    "ru": "Все поиски в приложении работают одинаково: Ctrl+F открывает, Esc очищает"
+   },
+   {
+    "en": "Lists with ticks (ready-made cabinets, effects of the firmware): a click on the line ticks it, Shift and a click ticks all lines up to there, Ctrl+A ticks all",
+    "ru": "Списки с галочками (готовые кабинеты, эффекты прошивки): щелчок по строке ставит галочку, с Shift сразу до этой строки, Ctrl+A отмечает все"
+   }
+  ],
+  "firmware": []
+ },
+ {
   "version": "0.21.0",
   "date": "2026-12-28",
   "app": [
