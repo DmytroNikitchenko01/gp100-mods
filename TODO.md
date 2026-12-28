@@ -19,7 +19,9 @@ there.
 * **T56** ❓ 🎧 Pre Delay of Room, Hall, Church, Mod Verb and Shimmer moves the whole reverb now (`process_chunk()` in `reverb/room_reverb.c`). Presets with one of them change:
   at 50, the default, the reverb comes 50 ms later. Does it sound right, and does it stay?
 * **T20** 🎧 ❓ The tuner for all strings on a real guitar: EDIT in the tuner, View, All strings, or the tuner window of the app. Strums mixed by the computer give the pedal the same answer
-  as the computer. Weak: a string more than 60 cents off. Before it is published: there are patents on tuners of this kind (US 8,334,449 and its family); whether they hold is not looked up.
+  as the computer. Weak: a string more than 60 cents off. **Not to be published before the owner decides** (looked up 2026-12-28, no lawyer asked):
+  the PolyTune patents (Empower Tribe, Behringer's parent) claim what a tuner shows, not how it computes, and ours fits the words: several strings at once, one string goes to the needle by itself (US 8,350,141 claim 1, EP 2,462,584 claim 1).
+  Google Patents has all of them in force until 2030 or 2031. A US court found one of them, 8,338,683, not patentable in July 2026 (their suit against Roland; Google lists an appeal, 26-2147, not confirmed); the others and Europe were not decided.
 * **T48** 🎧 A MIDI file exported by Guitar Pro on the Tabs page: are the notes and the places on the neck sensible? Tried with files the tests make and with the three of Windows.
 * **T50** 🎧 *Play over chords*: do the strums sound nice, are they as loud as the guitar?
 * **T58, T59** 🎧 Effects of the builder: turning a time knob without clicks, and distortion with fewer false tones. Effects with a Shaper block that somebody stored sound a little cleaner.
