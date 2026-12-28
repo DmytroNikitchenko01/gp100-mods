@@ -437,11 +437,12 @@ def test_every_story_is_complete(cat):
         assert set(s.get("genres", ())) <= set(stories["genres"]), place
         assert "sound" not in s or set(s["sound"]) == set(LANGUAGES), place
         assert "same_as" not in s or "same_as" not in stories["effects"][s["same_as"]], place
-        assert len(s.get("heard", ())) <= 3, place
+        assert len(s.get("heard", ())) <= 5 and len({h["who"] for h in s.get("heard", ())}) == len(s.get("heard", ())), place
+        assert all({"who", "on", "source"} <= set(h) <= {"who", "on", "source", "with", "like"} for h in s.get("heard", ())), place
         if "known" in s:
             assert set(s["known"]) == {*LANGUAGES, "source"}, place
         for fact in ([s["known"]] if "known" in s else []) + s.get("heard", []):        # nobody is named without a page that says so
-            assert fact["source"].startswith("https://") and all(isinstance(t, str) for t in fact.values()), place
+            assert fact["source"].startswith("https://") and all(isinstance(t, str) for k, t in fact.items() if k != "like"), place
     for title, members in cat.shelves():
         if title in ("Drive", "Amp", "Cabinet"):
             assert all({"genres", "sound"} <= set(cat.story(e)) for e in members if not e.name.startswith("User ")), title
@@ -474,7 +475,8 @@ def test_a_genre_narrows_the_list(qapp, cat):
 
 def test_the_story_of_the_chosen_effect(qapp, cat):
     cat.stories = {(2, 13): {"genres": ["rock"], "sound": {"en": "Bright <b>", "ru": "-"}, "known": {"en": "Old and loud", "ru": "-", "source": "https://x"},
-                             "heard": [{"who": "Some Band", "on": "First Record (1984)", "source": "https://x"}]},
+                             "heard": [{"who": "Some Band", "on": "First Record (1984)", "source": "https://x"},
+                                       {"who": "Another", "on": "", "with": "Their <Box>", "like": True, "source": "https://x"}]},
                    (2, 39): {"genres": ["metal"], "sound": {"en": "Sharper", "ru": "-"}, "same_as": "2:13"}}
     d = AddEffectDialog(cat)
     d.search.setText("some band")                                # finds the original's player, and the channel that shares the story
@@ -485,4 +487,5 @@ def test_the_story_of_the_chosen_effect(qapp, cat):
     d.search.setText("jcm800")
     assert "Bright &lt;b&gt;" in d.info.text() and not d.picture.pixmap().isNull()
     d.search.setText("Klon")
+    assert "LISTEN TO" not in text.split("Some Band")[0] and "Their &lt;Box&gt;" in text.split("LISTEN TO")[1]
     assert "SOUND" not in d.info.text() and d.title.text() == "Klon Centaur"

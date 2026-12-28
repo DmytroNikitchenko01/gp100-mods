@@ -537,9 +537,15 @@ class AddEffectDialog(QDialog):
             text += part(tr("SOUND"), escape(story["sound"][language()]))
         if "known" in story:
             text += part(tr("KNOWN FOR"), escape(story["known"][language()]))
-        if story.get("heard"):
-            text += part(tr("THE ORIGINAL WAS PLAYED BY"), "<br>".join(
-                f"<b>{escape(h['who'])}</b>" + (f"<br><span style='{small}'>{escape(h['on'])}</span>" if h["on"] else "") for h in story["heard"]))
+        for head, like in ((tr("THE ORIGINAL WAS PLAYED BY"), False), (tr("THIS KIND OF SOUND: LISTEN TO"), True)):
+            lines = []
+            for h in story.get("heard", ()):
+                if h.get("like", False) == like:
+                    more = " · ".join(escape(t) for t in (h["on"], h.get("with", "")) if t)
+                    lines.append(f"<p style='margin-top:{5 if lines else 0}px;margin-bottom:0'><b>{escape(h['who'])}</b>"
+                                 + (f"<br><span style='{small}'>{more}</span>" if more else "") + "</p>")
+            if lines:
+                text += f"<p style='margin-top:12px;margin-bottom:0'><span style='{small};font-size:11px'><b>{head}</b></span></p>" + "".join(lines)
         return text
 
     def _too_much(self, e) -> str:

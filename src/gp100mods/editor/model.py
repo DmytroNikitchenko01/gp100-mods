@@ -296,7 +296,8 @@ class Catalog:
 
     def story(self, effect) -> dict:
         """What there is to tell about an effect (data/effect_stories.json): "genres" (keys of `genres`) and "sound" are our own judgement, "known" and "heard"
-        (who played the original, on which album) have a source each. Two channels of one amplifier share the last two. {} for one without a story."""
+        (who played the original, on which album) have a source each. In "heard", "like" is an example of that kind of sound for
+        an effect without a named original, and "with" the device when it was another one than the effect is modelled on. Two channels of one amplifier share the last two. {} for one without a story."""
         own = self.stories.get((effect.family, effect.index), {}) if effect else {}
         other = self.stories.get(tuple(map(int, own["same_as"].split(":"))), {}) if "same_as" in own else {}
         return {**{k: v for k, v in other.items() if k in ("known", "heard")}, **own}
@@ -313,10 +314,13 @@ class Catalog:
 
     def search(self, effects, query: str) -> finding.Found:
         """The effects a query means, the best first; `Hit.key` is the effect. By any of its names, new or old, its group, who played the original, a
-        genre or a word about its sound. Of what an artist played the amplifiers come first."""
+        genre or a word about its sound. Of what an artist played the amplifiers come first, and those with a song or an album. Who writes the name of an
+        effect does not mean a player or a song with that word: "NAM" is not "My Name Is Jonas"."""
         found = finding.find([(e, self._searchable(e)) for e in effects], query)
         artist_order = {AMP_FAMILY: 0, 1: 1}
-        found.hits.sort(key=lambda h: (-round(h.points), artist_order.get(h.key.family, 2) if h.kind == "artist" else 0))
+        if any(h.kind == "name" and h.points >= 95 for h in found.hits):
+            found.hits[:] = [h for h in found.hits if h.kind != "artist"]
+        found.hits.sort(key=lambda h: (-round(h.points), *((artist_order.get(h.key.family, 2), h.text.endswith(" ")) if h.kind == "artist" else (0, 0))))
         return found
 
     def matches(self, effect, query: str) -> bool:

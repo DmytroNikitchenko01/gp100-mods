@@ -25,6 +25,11 @@ def test_the_name_comes_before_the_story():
     assert names("metallica")[0].startswith("Mesa Mark IIC+")        # an amp first: that is the sound of a band
 
 
+def test_the_name_of_an_effect_is_not_a_song():
+    assert names("nam")[0] == "NAM" and "Acoustic Sim" not in names("nam")
+    assert "Lo-Fi Player" in names("wish you were here") and "Roland RE-201" in names("portishead")
+
+
 def test_nothing_is_nothing():
     assert names("qwertzuiop") == [] and names("no such thing") == []
 
