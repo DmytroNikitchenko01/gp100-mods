@@ -76,7 +76,7 @@ static int test_gain_slew_and_sample_conversion(void)
     gp100_usb_capture_reset(&capture);
     if (!gp100_usb_capture_publish(&capture, samples, 2u, 0) ||
         capture.left[0] != 0 || capture.right[0] != 0 ||
-        capture.left[1] != 83886 || capture.right[1] != -83886 ||
+        capture.left[1] != 655 || capture.right[1] != -655 ||     /* 1/128 of the way to 0.01 */
         capture.write_index != 2u ||
         !close_enough(capture.current_gain, 0.02f)) {
         return 1;
@@ -129,7 +129,7 @@ static int test_saturation_wrap_and_validation(void)
     };
 
     gp100_usb_capture_reset(&capture);
-    capture.current_gain = 10.0f;
+    capture.current_gain = capture.heard_gain = 10.0f;
     capture.write_index = GP100_USB_CAPTURE_RING_FRAMES - 1u;
     if (!gp100_usb_capture_publish(&capture, samples, 2u, 20) ||
         capture.left[319] != 8388607 || capture.right[319] != -8388607 ||
@@ -233,7 +233,7 @@ static int run_stream(gp100_usb_capture_ring_t *capture, unsigned blocks, unsign
         next_in = 1;
         next_out = 0;
         due = 0.0;
-        capture->current_gain = 1.0f;
+        capture->current_gain = capture->heard_gain = 1.0f;
     }
     for (unsigned block = 0u; block < blocks; ++block) {
         for (unsigned frame = 0u; frame < 64u; ++frame) {
@@ -373,7 +373,7 @@ static int test_clear_live_buffer(void)
     size_t index;
 
     gp100_usb_capture_reset(&capture);
-    capture.current_gain = 0.5f;
+    capture.current_gain = capture.heard_gain = 0.5f;
     capture.left[319] = 1;
     capture.right[319] = -1;
     capture.write_index = 23u;

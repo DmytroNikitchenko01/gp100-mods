@@ -322,6 +322,7 @@ void gp100_audio_input_level_reset(
 {
     if (level != NULL) {
         level->current_gain = 0.0f;
+        level->applied_gain = 0.0f;
         level->target_db = 0;
     }
 }
@@ -358,32 +359,42 @@ bool gp100_audio_input_level_apply(
             level->target_db, &target_gain)) {
         return false;
     }
+    /* The factory performs two comparisons, preserving its near-target
+     * no-progress quirk when the remaining difference is below 0.01. */
+    float before = level->applied_gain;
     for (frame = 0u; frame < frame_count; ++frame) {
-        const size_t sample = frame * 2u;
-        float left = interleaved_stereo[sample] * level->current_gain;
-        float right = interleaved_stereo[sample + 1u] * level->current_gain;
+        const float gain = level->current_gain;
 
-        if (left > 1.0f) {
-            left = 1.0f;
-        } else if (left < -1.0f) {
-            left = -1.0f;
-        }
-        if (right > 1.0f) {
-            right = 1.0f;
-        } else if (right < -1.0f) {
-            right = -1.0f;
-        }
-        interleaved_stereo[sample] = left;
-        interleaved_stereo[sample + 1u] = right;
-
-        /* The factory performs two comparisons, preserving its near-target
-         * no-progress quirk when the remaining difference is below 0.01. */
         if (level->current_gain < target_gain) {
             level->current_gain += GP100_AUDIO_INPUT_GAIN_STEP;
         }
         if (level->current_gain > target_gain) {
             level->current_gain -= GP100_AUDIO_INPUT_GAIN_STEP;
         }
+        if (level->current_gain == gain) {
+            break;      /* settled: every further frame leaves it there */
+        }
+    }
+    /* Its walk is over in 12 frames for 1 dB, a corner that ticks at every step of the knob. What plays follows it, a
+     * quarter of the way per block, and lands on it. */
+    if (before != level->current_gain) {
+        const float rest = level->current_gain - before;
+        const float after = fabsf(rest) <= 0.0005f * level->current_gain ? level->current_gain : before + 0.25f * rest;
+        const float step = frame_count != 0u ? (after - before) / (float)frame_count : 0.0f;
+
+        for (frame = 0u; frame < frame_count; ++frame) {
+            const float gain = before + step * (float)(frame + 1u);
+            for (size_t side = 0u; side < 2u; ++side) {
+                const float sample = interleaved_stereo[frame * 2u + side] * gain;
+                interleaved_stereo[frame * 2u + side] = sample > 1.0f ? 1.0f : sample < -1.0f ? -1.0f : sample;
+            }
+        }
+        level->applied_gain = frame_count != 0u ? after : before;
+        return true;
+    }
+    for (frame = 0u; frame < frame_count * 2u; ++frame) {
+        const float sample = interleaved_stereo[frame] * before;
+        interleaved_stereo[frame] = sample > 1.0f ? 1.0f : sample < -1.0f ? -1.0f : sample;
     }
     return true;
 }

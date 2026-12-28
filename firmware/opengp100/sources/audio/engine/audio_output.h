@@ -17,6 +17,7 @@ typedef struct gp100_audio_output_level {
 typedef struct gp100_audio_input_level {
     float current_gain;
     int16_t target_db;
+    float applied_gain;         /* follows current_gain without corners; equal to it at rest */
 } gp100_audio_input_level_t;
 
 typedef struct gp100_audio_volume_pedal {
