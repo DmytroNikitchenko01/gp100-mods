@@ -166,6 +166,30 @@ size_t gp100_settings_store_prepare(const uint8_t *region, const gp100_flash_upd
     return erased;
 }
 
+static size_t next_sector_offset(const uint8_t *region)
+{
+    uint32_t generation;
+    const size_t latest = find_latest(region, &generation, NULL);
+
+    return latest == SETTINGS_STORE_SLOT_COUNT ? SIZE_MAX :
+        (latest / GP100_SETTINGS_STORE_SLOTS_PER_SECTOR + 1u) % GP100_SETTINGS_SECTOR_COUNT * GP100_FLASH_SECTOR_SIZE;
+}
+
+bool gp100_settings_store_next_sector_ready(const uint8_t *region)
+{
+    const size_t offset = region != NULL ? next_sector_offset(region) : SIZE_MAX;
+    return offset == SIZE_MAX || gp100_flash_bytes_are_erased(region + offset, GP100_FLASH_SECTOR_SIZE);
+}
+
+bool gp100_settings_store_erase_next_sector(const uint8_t *region, const gp100_flash_update_hooks_t *hooks)
+{
+    if (gp100_settings_store_next_sector_ready(region)) {
+        return true;
+    }
+    return hooks != NULL && hooks->erase_sector != NULL &&
+        hooks->erase_sector(hooks->context, GP100_SETTINGS_STORE_BASE + (uint32_t)next_sector_offset(region));
+}
+
 void gp100_settings_writer_mark_dirty(gp100_settings_writer_t *writer)
 {
     writer->dirty_countdown = SETTINGS_WRITE_DELAY_TICKS;
