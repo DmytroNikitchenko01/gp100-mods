@@ -168,7 +168,8 @@ def is_user_fx(effect) -> bool:
 
 
 class Catalog:
-    def __init__(self, data: dict, origins: dict | None = None, stories: dict | None = None):
+    def __init__(self, data: dict, origins: dict | None = None, stories: dict | None = None, popularity: dict | None = None):
+        self._popularity = {tuple(map(int, place.split(":"))): i / len(places) for places in (popularity or {}).values() for i, place in enumerate(places)}
         stories = stories or {"genres": {}, "effects": {}}
         self.genres = {k: names[language()] for k, names in stories["genres"].items()}
         self.genre_names = stories["genres"]
@@ -316,6 +317,10 @@ class Catalog:
         """Is it in one of the pedal's groups? Two boosters are in two families, and the groups have each of them once."""
         return (effect.family, effect.index) in self._group_names
 
+    def popularity(self, effect) -> float:
+        """0 = what most guitarists use in its group, 1 = hardly anybody (data/effect_popularity.json); one's own effects and cabinets come last."""
+        return self._popularity.get((effect.family, effect.index), 2)
+
     def group(self, effect) -> str:
         """The title of the group an effect belongs to. OpenGP100's own effects are in two: this is the one named after what they do."""
         titles = [title for title, members in self.shelves() if effect in members]
@@ -390,7 +395,8 @@ def catalog() -> Catalog:
     data = Path(__file__).resolve().parent.parent / "data"
     return Catalog(json.loads((data / "opengp100_params.json").read_text(encoding="utf-8")),
                    json.loads((data / "effect_origins.json").read_text(encoding="utf-8")),
-                   json.loads((data / "effect_stories.json").read_text(encoding="utf-8")))
+                   json.loads((data / "effect_stories.json").read_text(encoding="utf-8")),
+                   json.loads((data / "effect_popularity.json").read_text(encoding="utf-8")))
 
 
 @dataclass

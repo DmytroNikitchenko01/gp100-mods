@@ -298,6 +298,43 @@ def test_change_shows_what_plays_now(qapp, cat):
     assert d.add_btn.isEnabled()
 
 
+def test_list_or_tiles(qapp, cat):
+    d = AddEffectDialog(cat)
+    d.show()
+    d._open_group("Drive")
+    d.effects.setCurrentRow(0)
+    left = lambda: len({d.effects.visualItemRect(d.effects.item(i)).left() for i in range(d.effects.count())})
+    assert left() == 1
+    d.views.button(1).click()
+    assert left() >= 3 and d._chosen() and d.effects.item(0).toolTip()       # the line about the sound is in the tip now
+    columns, first = left(), d.effects.currentRow()
+    press(d.search, Qt.Key_Down)
+    assert d.effects.currentRow() == first + columns                         # the tile below
+    press(d.search, Qt.Key_Up)
+    assert d.effects.currentRow() == first
+    again = AddEffectDialog(cat)
+    assert again.effects.tiles and again.views.checkedId() == 1              # remembered
+    again.show()
+    heading = again.effects.item(0)
+    assert not heading.data(PLACE) and again.effects.visualItemRect(heading).width() > again.effects.viewport().width() * .9
+    again.views.button(0).click()
+    assert not AddEffectDialog(cat).effects.tiles
+
+
+def test_the_most_used_come_first(qapp, cat):
+    ranks = json.loads((DATA / "effect_popularity.json").read_text(encoding="utf-8"))
+    for title, members in cat.shelves():
+        if title in ranks:                                                   # every effect once, none that is gone
+            assert sorted(ranks[title]) == sorted(f"{e.family}:{e.index}" for e in members if cat.group(e) == title and not e.name.startswith("User ")), title
+    assert set(ranks) == {t for t, _ in cat.shelves()} - {cat.USER_FX}
+    cat.cab_names = {2: "My cab"}
+    d = AddEffectDialog(cat)
+    for title in ("Drive", "Cabinet"):
+        d._open_group(title)
+        assert [f"{e.family}:{e.index}" for e, _ in listed(d) if not e.name.startswith("User ")] == ranks[title]
+    assert shown(d)[-1] == "My cab"
+
+
 def test_reset_clears_every_filter(qapp, cat):
     d = AddEffectDialog(cat)
     d.show()

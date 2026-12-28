@@ -57,7 +57,7 @@ def test_add_dialog_lists_opengp100(qapp, cat):
     d.groups.setCurrentRow(texts.index(f"OpenGP100  ({own})"))
     assert d.effects.count() == own
     names = [d.effects.item(i).text() for i in range(own)]
-    assert names == sorted(names, key=str.lower)                # the pedal lists them by name too
+    assert names[0] == "NAM" and sorted(names) == sorted(e.name for e in cat.og_effects())
     d.effects.setCurrentRow(names.index("NAM"))
     d._accept()
     assert d.choice == (0, next(e.index for e in cat.og_effects() if e.name == "NAM"))

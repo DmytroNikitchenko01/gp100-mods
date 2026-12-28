@@ -44,6 +44,10 @@ def step(entries: QListWidget, by: int):
     rows = [i for i in range(entries.count()) if entries.item(i).flags() & Qt.ItemIsSelectable and not entries.isRowHidden(i)]
     if rows:
         now = entries.currentRow()
+        if now in rows and getattr(entries, "tiles", False):
+            entries.step_by(by)
+            entries.scrollToItem(entries.currentItem())
+            return
         at = rows.index(now) + by if now in rows else 0
         entries.setCurrentRow(rows[min(max(at, 0), len(rows) - 1)])
         entries.scrollToItem(entries.currentItem())

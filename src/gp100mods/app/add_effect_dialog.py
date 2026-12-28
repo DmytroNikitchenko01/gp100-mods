@@ -8,8 +8,8 @@ from __future__ import annotations
 from html import escape
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from gp100mods.i18n import language, tr, trn
@@ -22,8 +22,23 @@ from .widgets import NoWheelComboBox, app_settings, label
 
 ALL, FAVORITES = "All effects", "Favorites"        # the names in the settings; the screen shows TITLES
 TITLES = {ALL: tr("All effects"), FAVORITES: tr("Favorites")}
-BY_GROUP, BY_NAME, LIGHT_FIRST = range(3)
-SORTS = (tr("By group"), tr("By name"), tr("Least power first"))
+BY_GROUP, BY_NAME, LIGHT_FIRST = range(3)           # by group: in each one the effects most guitarists use come first
+SORTS = (tr("Popular first"), tr("By name"), tr("Least power first"))
+
+
+def _view_icon(tiles: bool) -> QIcon:
+    """Four squares, or three lines."""
+    pm = QPixmap(32, 32)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(C["text"]))
+    for box in ([(1, 1, 6, 6), (9, 1, 6, 6), (1, 9, 6, 6), (9, 9, 6, 6)] if tiles else [(1, y, 14, 2) for y in (2, 7, 12)]):
+        p.drawRoundedRect(QRectF(*box), 1, 1)
+    p.end()
+    return QIcon(pm)
 
 
 class PowerLine(QWidget):
@@ -176,6 +191,24 @@ class AddEffectDialog(QDialog):
         self.best_first.setWordWrap(False)
         status.addWidget(self.best_first)
         status.addWidget(self.sort)
+        self.views, both = QButtonGroup(self), QHBoxLayout()
+        both.setSpacing(4)
+        for tiles, name in ((False, tr("List")), (True, tr("Tiles"))):
+            button = QPushButton(_view_icon(tiles), "")
+            button.setProperty("chip", True)
+            button.setCheckable(True)
+            button.setFixedSize(34, 30)
+            button.setStyleSheet("padding: 0; border-radius: 8px;")
+            button.setAutoDefault(False)
+            button.setToolTip(name)
+            button.setAccessibleName(name)
+            self.views.addButton(button, int(tiles))
+            both.addWidget(button)
+        tiles = str(self._saved("tiles", 0)) == "1"
+        self.views.button(int(tiles)).setChecked(True)
+        self.effects.show_tiles(tiles)
+        self.views.idClicked.connect(self._show_as)
+        status.addLayout(both)
         middle.addWidget(above)
         self.effects.setAccessibleName(tr("Effects"))
         middle.addWidget(self.effects, 1)
@@ -195,6 +228,7 @@ class AddEffectDialog(QDialog):
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
         cancel = self.buttons.button(QDialogButtonBox.Cancel)
         cancel.setText(tr("Cancel"))
+        cancel.setIcon(QIcon())                  # some desktops put one there
         cancel.setAutoDefault(False)
         self.add_btn = self.buttons.addButton(tr("Change") if current else tr("Add"), QDialogButtonBox.AcceptRole)
         self.add_btn.setProperty("primary", True)
@@ -323,6 +357,14 @@ class AddEffectDialog(QDialog):
         self.search.setFocus()
         self.search.insert(text)
 
+    def _show_as(self, tiles: int):
+        self.settings.setValue("effects/tiles", tiles)
+        self.effects.show_tiles(bool(tiles))
+        self.effects.doItemsLayout()
+        if self.effects.currentItem():
+            self.effects.scrollToItem(self.effects.currentItem())
+        self.search.setFocus()
+
     # ---------------------------------------------------------------- what is listed
     def _members(self, name) -> list:
         """The effects of a group that the pedal has. "All effects" has each one once; places for cabinets of your own are there once they hold one."""
@@ -363,7 +405,9 @@ class AddEffectDialog(QDialog):
             return sorted(effects, key=name)
         if order == LIGHT_FIRST:
             return sorted(effects, key=lambda e: (self._need(e), name(e)))
-        return effects
+        shelf = {title: i for i, (title, _) in enumerate(self.cat.shelves())}
+        whole = self._group() == ALL
+        return sorted(effects, key=lambda e: (shelf.get(self.cat.group(e), 99) if whole else 0, self.cat.popularity(e)))
 
     def _line(self, e, hit) -> str:
         """The second line: who played it if that is why it was found, else its sound, else what it is modelled on."""
