@@ -10,7 +10,7 @@ import time
 from PySide6.QtCore import QObject, Signal, Slot
 
 from gp100mods.editor import loudness, model, protocol
-from gp100mods.editor.history import key
+from gp100mods.editor.history import copy, key
 from gp100mods.i18n import tr
 from gp100mods.music import riff
 
@@ -153,8 +153,8 @@ class EditorWorker(QObject):
             self._lost(e)
         return False
 
-    def _read_patch(self):
-        record, status = self.client.read_patch(), self.client.status()
+    def _read_patch(self, record=None):
+        record, status = record or self.client.read_patch(), self.client.status()
         # READ_NAMES returns the live edit for the active slot. Only after leaving
         # can we distinguish its saved name from a discarded edit or an empty slot.
         if self._position is not None and self._position != status["position"]:
@@ -162,14 +162,15 @@ class EditorWorker(QObject):
         self._position = status["position"]
         return record, status
 
-    def _send_patch(self):
-        return self._run(lambda: self.patchLoaded.emit(*self._read_patch()))
+    def _send_patch(self, record=None):
+        return self._run(lambda: self.patchLoaded.emit(*self._read_patch(record)))
 
     SWITCHED = tr("The pedal switched to another preset. Nothing was changed.")
 
-    def _edit(self, fn, preset=None, switched=SWITCHED) -> bool:
+    def _edit(self, fn, preset=None, switched=SWITCHED, known=lambda: None) -> bool:
         """Make one change to the patch, then send the window what the pedal has now, also after a refusal: it may already show the
-        change. `preset`: the change was meant for this preset, and the pedal may have switched since (a footswitch)."""
+        change. `preset`: the change was meant for this preset, and the pedal may have switched since (a footswitch). `known()`: the
+        record, if `fn` has read it after its last change."""
         if self.client is None:
             return False
         problem = ""
@@ -183,7 +184,7 @@ class EditorWorker(QObject):
         except (TimeoutError, OSError, RuntimeError) as e:
             self._lost(e)
             return False
-        read = self._send_patch()
+        read = self._send_patch(known())
         if problem and self.client is not None:
             self.failed.emit(problem)              # last: a new patch clears the window's message
         return read and not problem
@@ -322,7 +323,7 @@ class EditorWorker(QObject):
                 return
             self.client.save_as(slot, name)
             time.sleep(0.4)                    # the pedal writes its flash after answering
-            self.namesLoaded.emit(self.client.names())
+            self.slotNameLoaded.emit(slot, self.client.names(slot, 1)[0])
             self.savedAs.emit(slot, name)
         self._run(go)
 
@@ -965,10 +966,10 @@ class EditorWorker(QObject):
         """Make the preset that plays like `patch`, sending only what differs: the rest goes on sounding. None = as it is stored.
         `stored`: `patch` is what the slot holds. Loading it would silence the pedal and start every effect anew, which is heard as a
         click; it is only done when the changes alone do not lead there."""
-        done = False
+        done, record = False, None
 
         def go():
-            nonlocal done
+            nonlocal done, record
             if patch is None:
                 self.client.recall(preset)
             else:
@@ -978,9 +979,12 @@ class EditorWorker(QObject):
                     self.client.new_patch()
                     before = None
                 try:
-                    self._become(patch)
-                    if stored and not self._plays(patch):
-                        self.client.recall(preset)
+                    self._become(patch, before)
+                    if stored:
+                        record = self.client.read_patch()
+                        if not self._plays(record, patch):
+                            record = None
+                            self.client.recall(preset)
                 except protocol.PedalError:
                     if stored:
                         self.client.recall(preset)
@@ -989,19 +993,20 @@ class EditorWorker(QObject):
                             self._become(before)
                         raise
             done = True
-        self._edit(go, preset)
+        self._edit(go, preset, known=lambda: record)
         self.patchApplied.emit(done)
 
-    def _plays(self, patch) -> bool:
-        """The pedal's working copy is like `patch`."""
-        now = model.parse_record(self.client.read_patch())
+    def _plays(self, record, patch) -> bool:
+        """The pedal's working copy, just read, is like `patch`."""
+        now = model.parse_record(record)
         for block, want in zip(now.blocks, patch.blocks):    # the page may know effects that this thread does not
             if block.algorithm_id == want.algorithm_id:
                 block.effect = want.effect
         return key(now) == key(patch)
 
-    def _become(self, patch):
-        now = model.parse_record(self.client.read_patch())
+    def _become(self, patch, now=None):
+        """`now`: what the pedal has, if it was read a moment ago."""
+        now = copy(now) if now else model.parse_record(self.client.read_patch())          # a copy: its ids are changed below
         left, same = list(now.blocks), {}                    # position in `patch` -> the block that is there already
         for alike in (lambda a, b: (a.id, a.algorithm_id) == (b.id, b.algorithm_id), lambda a, b: a.algorithm_id == b.algorithm_id):
             for i, want in enumerate(patch.blocks):
@@ -1012,6 +1017,7 @@ class EditorWorker(QObject):
         if any(want.effect is None for i, want in enumerate(patch.blocks) if i not in same):
             raise protocol.PedalError(8)                     # an effect this app does not know cannot be added again
         order = [b.id for b in now.blocks]
+        same_chain = len(same) == len(patch.blocks) and not left and [same[i].id for i in range(len(same))] == order
         for block in left:                                   # first: it makes room for what comes
             self.client.remove_block(order.index(block.id))
             order.remove(block.id)
@@ -1036,11 +1042,12 @@ class EditorWorker(QObject):
                 if have is None or p.slot in fresh or abs(have.value(p) - want.value(p)) > 0.004:
                     self.client.set_param(order[i], p.index, want.value(p))
                     fresh |= {q.slot for q in want.synced_by(p)}
-        self._become_switches(patch, order)
+        self._become_switches(patch, order, now if same_chain else None)
 
-    def _become_switches(self, patch, order):
-        """The expression pedal, the footswitches, on and off, name, volume and tempo. `order`: the ids the blocks of `patch` have now."""
-        now = model.parse_record(self.client.read_patch())
+    def _become_switches(self, patch, order, now=None):
+        """The expression pedal, the footswitches, on and off, name, volume and tempo. `order`: the ids the blocks of `patch` have now.
+        `now`: what was read before, if only knobs were turned since. They change nothing of all this; another chain does."""
+        now = now or model.parse_record(self.client.read_patch())
         ids = {b.id: new for b, new in zip(patch.blocks, order)}
         wanted = {(ids[x.block_id], x.parameter): (x.heel, x.toe) for x in patch.links if x.block_id in ids}
         wanted = dict(list(wanted.items())[:self.client.expression_links])

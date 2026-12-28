@@ -10,9 +10,10 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QMenu  # noqa: E402
 
 from fake_og import make_record  # noqa: E402
+from gp100mods.app.editor_worker import EditorWorker  # noqa: E402
 from gp100mods.app.preset_marks import Nameless, PresetMarks, clean_tag  # noqa: E402
 from gp100mods.editor import model, protocol as P  # noqa: E402
-from gp100mods.editor.history import History, key  # noqa: E402
+from gp100mods.editor.history import History, copy, key  # noqa: E402
 from test_editor_gui import qapp, value, wait_for  # noqa: E402,F401
 from test_editor_sync import Pedal, chain_of, open_page, page, settle  # noqa: E402,F401
 
@@ -179,6 +180,33 @@ def test_a_lost_cable_keeps_the_steps(page, qapp):                              
     assert page.undo_btn.isEnabled()
     go(page, qapp, page._undo)
     assert value(page.fake, 0, 0) != 11
+
+
+def test_the_preset_is_read_only_after_something_was_written(page):                                 # noqa: F811
+    """Each reading is nine requests, during which the player waits. Another chain has other ids: there it is read once more."""
+    worker, fake, applied = EditorWorker(connector=page.fake.connector), page.fake, []
+    worker.connect_pedal()
+    worker.patchApplied.connect(applied.append)
+    first = model.parse_record(bytes(fake.record), page.cat)
+    turned, shorter, switched = copy(first), copy(first), copy(first)
+    turned.blocks[0].values[0] += 7
+    del shorter.blocks[1]
+    switched.blocks[0].enabled, switched.blocks[1].footswitch, switched.tempo = False, model.FS_PLUS, 99
+    for patch, stored, readings in ((turned, False, 2), (first, True, 2), (switched, False, 2), (first, True, 2), (shorter, False, 3), (first, False, 3)):
+        fake.calls.clear()
+        worker.apply_patch(0, patch, stored)
+        assert applied.pop() and key(model.parse_record(bytes(fake.record), page.cat)) == key(patch)
+        whole = [raw for address, _, raw in fake.calls if address == P.READ_PATCH and raw[0] == 8]            # the last piece
+        assert len(whole) == readings
+
+
+def test_save_as_reads_one_name(page):                                                              # noqa: F811
+    worker, names = EditorWorker(connector=page.fake.connector), []
+    worker.connect_pedal()
+    worker.slotNameLoaded.connect(lambda slot, name: names.append((slot, name)))
+    page.fake.calls.clear()
+    worker.save_as(0, 5, "COPY", "")
+    assert names == [(5, "COPY")] and [raw for address, _, raw in page.fake.calls if address == P.READ_NAMES] == [bytes([5, 1])] * 2
 
 
 def test_ids_that_come_back_do_not_mix_effects_up():
