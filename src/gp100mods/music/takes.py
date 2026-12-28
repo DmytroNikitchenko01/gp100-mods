@@ -15,6 +15,7 @@ RATE = 44100
 PIECE = 4096                    # frames that are kept or left out together (93 ms)
 MINUTES = 5
 QUIET = 10 ** (-60 / 20)        # a peak below this is a pause; the hum of a high-gain preset may lie above it, then the pause is kept
+SOFT = 220                      # frames of a file that fade in, and out: it may begin in the middle of a note
 PAUSE = 3.0                     # seconds of a pause that stay
 BOTH, LEFT, RIGHT, DRY = "both", "left", "right", "dry"          # which of the two USB sides has the effects; DRY = none of them
 
@@ -30,6 +31,16 @@ def pack(x: np.ndarray) -> np.ndarray:
     """-1 to 1 -> 24 bits, the lowest byte first, as a WAV file has them."""
     n = np.rint(np.clip(x, -1, 1) * 8388607.0).astype("<i4")
     return n.view(np.uint8).reshape(*x.shape, 4)[..., :3].copy()
+
+
+def soft_ends(sound: np.ndarray) -> np.ndarray:
+    """Without the click of a file that begins or ends in the middle of a note. Changes `sound`, which is packed."""
+    n = min(SOFT, len(sound) // 2)
+    for part, ramp in ((sound[:n], np.linspace(0, 1, n)), (sound[len(sound) - n:], np.linspace(1, 0, n))):
+        wide = np.zeros((*part.shape[:2], 4), np.uint8)
+        wide[..., 1:] = part
+        part[...] = pack(wide.view("<i4")[..., 0] / 2 ** 31 * ramp[:, None])
+    return sound
 
 
 class Memory:
@@ -93,7 +104,7 @@ class Memory:
         if all(p.sides in (LEFT, RIGHT) for p in pieces):         # else there is no dry guitar, or nothing but it
             dry = np.concatenate([p.sound[:, [int(p.sides == LEFT)]] for p in pieces])
         first = 0 if seconds is None else max(0, len(heard) - round(seconds * RATE))
-        return heard[first:], None if dry is None else dry[first:]
+        return soft_ends(heard[first:]), None if dry is None else soft_ends(dry[first:])
 
 
 def free_name(folder: Path, name: str) -> str:

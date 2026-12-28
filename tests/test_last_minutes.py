@@ -30,6 +30,11 @@ def values(packed):
     return n.view("<i4")[..., 0] / 2 ** 31
 
 
+def inner(packed):
+    """Without the ends, which fade (test_clicks.py)."""
+    return values(packed)[takes.SOFT:-takes.SOFT]
+
+
 def test_samples_are_kept_exactly_and_the_loudest_do_not_wrap():
     x = np.array([[0, 1], [-1, 1.5], [-2, 2 ** -23]], np.float32)
     assert np.allclose(values(takes.pack(x)), [[0, 1], [-1, 1], [-1, 2 ** -23]], atol=2e-7)
@@ -41,7 +46,7 @@ def test_only_the_last_minutes_stay():
     feed(m, sound(1, .5, .25))
     heard, dry = m.take()
     assert dry is None and abs(len(heard) / RATE - 2) < .1 and abs(m.seconds - 2) < .1
-    assert np.allclose(values(heard)[-RATE // 2:], [.5, .25], atol=1e-6) and np.allclose(values(heard)[:100], .1, atol=1e-6)
+    assert np.allclose(inner(heard)[-RATE // 2:], [.5, .25], atol=1e-6) and np.allclose(inner(heard)[:100], .1, atol=1e-6)
     assert abs(len(m.take(.5)[0]) / RATE - .5) < .001
 
 
@@ -72,8 +77,8 @@ def test_the_side_with_the_effects_is_heard_in_both_ears_and_the_dry_one_is_a_fi
     m = takes.Memory(5)
     feed(m, sound(1), sides)
     heard, dry = m.take()
-    assert np.allclose(values(heard), heard_level, atol=1e-6)
-    assert dry is None if dry_level is None else dry.shape[1] == 1 and np.allclose(values(dry), dry_level, atol=1e-6)
+    assert np.allclose(inner(heard), heard_level, atol=1e-6)
+    assert dry is None if dry_level is None else dry.shape[1] == 1 and np.allclose(inner(dry), dry_level, atol=1e-6)
 
 
 def test_the_side_may_change_while_playing():
@@ -82,7 +87,7 @@ def test_the_side_may_change_while_playing():
     feed(m, sound(1), takes.RIGHT)                                          # a marked session borrowed the left side
     heard, dry = m.take()
     assert dry is None and len(heard) >= 1.9 * RATE
-    assert np.allclose(values(heard)[:1000], [.5, .25], atol=1e-6) and np.allclose(values(heard)[-1000:], .25, atol=1e-6)
+    assert np.allclose(inner(heard)[:1000], [.5, .25], atol=1e-6) and np.allclose(inner(heard)[-1000:], .25, atol=1e-6)
 
 
 def test_files_are_wav_and_never_overwritten(tmp_path):
