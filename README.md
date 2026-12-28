@@ -23,8 +23,6 @@ your presets live and helps you practise.
 * **Your own effects:** wire them from blocks in the app.
 * **Looper and drums that work together:** count-in, sync, drums that follow the loop.
 * **A clearer screen** with a built-in guide (hold GLOBAL), eight color themes and a new tuner.
-* **Separate settings for headphones** and the output jacks.
-* **A USB sound card with a short delay**.
 
 **Trade-off:** the official GP-100 app cannot edit a pedal that runs OpenGP100. Use this app instead.
 
@@ -83,5 +81,5 @@ The official app can erase your presets.
 * [Pedal screens](docs/pedal-ui.md) · [recovery](docs/recovery.md)
 * [Developers](docs/developers.md) · [legal and licenses](docs/legal.md) (this repository's code is MIT)
 
-OpenGP100 was written by Aleksey Khristolyubov (Reddit: Natural-Mechanic7484). The new app pages and much of 0.6 are by
-[DmytroNikitchenko](https://github.com/DmytroNikitchenko01).
+OpenGP100 was written by Aleksey Khristolyubov (Reddit: Natural-Mechanic7484).
+Contributors: [JonSnow1337](https://github.com/JonSnow1337) and [DmytroNikitchenko](https://github.com/DmytroNikitchenko01).
