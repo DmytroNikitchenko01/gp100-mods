@@ -24,8 +24,46 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+env:
+  PYTEST_SHARDS: 4                  # so many machines share the tests, for each system: the only place where the number is
 jobs:
-  test-and-package:
+  shards:
+    if: ${{ !contains(github.event.head_commit.message, '[skip tests]') }}      # they ran before the push; the packages are still built and started
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        run: echo "list=[$(seq -s, 1 "$PYTEST_SHARDS")]" >> "$GITHUB_OUTPUT"
+  # Every shard gets tests that take equally long together (pytest-split, tests/.test_durations: AGENTS.md says how to renew it; a test that is
+  # not in there counts as an average one). One test at a time: many of them play sound in real time.
+  test:
+    name: tests, ${{ matrix.os.name }} ${{ matrix.shard }}
+    needs: shards
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - { image: ubuntu-22.04, name: Linux }
+          - { image: windows-latest, name: Windows }
+        shard: ${{ fromJSON(needs.shards.outputs.list) }}
+    runs-on: ${{ matrix.os.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - &qt-libraries
+        name: Qt system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libportaudio2 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2
+      - &install
+        run: pip install -e ".[app,dev,audition]" ziglang
+      - name: Tests
+        shell: bash
+        run: pytest -q -n 0 --splits "$PYTEST_SHARDS" --group ${{ matrix.shard }} --splitting-algorithm least_duration --durations-path tests/.test_durations --durations 5
+        env: { QT_QPA_PLATFORM: offscreen }
+  package:
+    name: package, ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
@@ -37,14 +75,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
-      - name: Qt system libraries (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libportaudio2 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2
-      - run: pip install -e ".[app,dev,audition]" ziglang
-      - name: Tests
-        if: ${{ !contains(github.event.head_commit.message, '[skip tests]') }}      # they ran before the push; the packages are still built and started
-        run: pytest -q -n 0
-        env: { QT_QPA_PLATFORM: offscreen }
+      - *qt-libraries
+      - *install
       - name: Build standalone app
         shell: bash
         run: |
@@ -92,3 +124,4 @@ jobs:
         with:
           name: zip-${{ matrix.name }}
           path: GP100FirmwareBuilder-${{ matrix.name }}.zip
+          compression-level: 0      # it is a zip already

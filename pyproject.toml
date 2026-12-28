@@ -23,7 +23,7 @@ app = ["PySide6-Essentials==6.11.3",
 audition = ["sounddevice>=0.4"]
 # draws and plays tabs (QtWebEngine, about 170 MB); the app runs without it. The same versions as above.
 tabs = ["PySide6-Addons==6.11.3"]
-dev = ["pytest", "pytest-xdist", "unicorn", "pyelftools", "pyinstaller"]
+dev = ["pytest", "pytest-xdist", "pytest-split", "unicorn", "pyelftools", "pyinstaller"]
 
 [project.scripts]
 gp100-mods = "gp100mods.cli:main"
