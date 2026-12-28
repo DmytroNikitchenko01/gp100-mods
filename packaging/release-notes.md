@@ -9,7 +9,8 @@ Standalone GP-100 Firmware Builder for Windows and Linux. Unzip and run. You nee
 * Windows: about half the delay when you play through the computer's headphones
 * The firmware takes much less room in the pedal, so there is space for new effects
 
-**Fixed:** the pedal could stop answering over USB, and the app on Windows froze then (#39); the expression pedal can leave a preset's volume
+**Fixed:** no sound at all on pedals with another hardware revision (#53; not tried on such a pedal yet, reports are welcome);
+the pedal could stop answering over USB, and the app on Windows froze then (#39); the expression pedal can leave a preset's volume
 alone (#40)
 
 **Your presets can sound a little different:** some dB louder or quieter, brighter or darker. Back them up first. Afterwards you can choose

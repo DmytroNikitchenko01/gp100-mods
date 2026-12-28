@@ -8,6 +8,7 @@ patch files; edit the code like any other. Our changes are the differences from 
 
 | Change | Where | What |
 | --- | --- | --- |
+| the other board | `board/hardware_version.h`, `audio/codec/codec_startup.c`, `board/pin_mux.c` | pedals whose product information has no hardware version, or one below V1.0.0, start their converter like the factory firmware does there (reset pin, other registers); before, they had no sound at all (#53). The rest start as before |
 | boot animation | `ui/boot_animation.[ch]`, `app/application.c` | play a user animation from the reserved flash area (`0x1CC000`) at boot; none installed = his built-in logo |
 | feature flags | `app/feature_flags.[ch]` | a small flag block at `0x1CBF00` that the app switches (all off in a fresh build) |
 | starter preset | `app/starter_preset.[ch]`, `app/application.c` | optional built-in "Starter" preset in slot P01 (flag bit 0); the app no longer offers it |
