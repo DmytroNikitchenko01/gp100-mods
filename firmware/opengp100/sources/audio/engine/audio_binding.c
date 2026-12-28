@@ -1126,17 +1126,7 @@ static bool GP100_AudioBindingSyncRuntime(
     }
     s_engine.output_level.target_percent = runtime->output.target_percent;
     s_engine.cabinet_bypass = cabinetBypass;
-    memcpy(s_globalEqualizer.coefficients,
-           equalizerConfiguration.coefficients,
-           sizeof(s_globalEqualizer.coefficients));
-    memcpy(s_globalEqualizer.parameters,
-           equalizerConfiguration.parameters,
-           sizeof(s_globalEqualizer.parameters));
-    memcpy(s_globalEqualizer.filter_active,
-           equalizerConfiguration.filter_active,
-           sizeof(s_globalEqualizer.filter_active));
-    s_globalEqualizer.enabled = equalizerConfiguration.enabled;
-    s_globalEqualizer.configured = true;
+    gp100_global_equalizer_take(&s_globalEqualizer, &equalizerConfiguration);
     s_outputLeft = (gp100_output_source_t)outputLeft;
     s_outputRight = (gp100_output_source_t)outputRight;
     s_outputLimiterConfig = limiterConfiguration;
