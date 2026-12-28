@@ -5,6 +5,8 @@
 
 #define TEST_FRAMES 300u
 
+static float curve(float x) { return x * x * (3.0f - 2.0f * x); }
+
 static void fill_samples(float samples[TEST_FRAMES * 2u])
 {
     size_t index;
@@ -29,8 +31,8 @@ static int test_fade_out(void)
         transition.mode != GP100_AUDIO_MODE_STOPPED ||
         transition.phase != GP100_AUDIO_TRANSITION_IDLE ||
         transition.gain != 0u || samples[0] != 1.0f ||
-        fabsf(samples[1u * 2u] - (253.0f / 255.0f)) > 0.000001f ||
-        fabsf(samples[127u * 2u] - (1.0f / 255.0f)) > 0.000001f || samples[128u * 2u] != 1.0f) {
+        fabsf(samples[1u * 2u] - curve(253.0f / 255.0f)) > 0.000001f ||
+        fabsf(samples[127u * 2u] - curve(1.0f / 255.0f)) > 0.000001f || samples[128u * 2u] != 1.0f) {
         return 1;
     }
     return 0;
@@ -58,7 +60,7 @@ static int test_fade_in(void)
         transition.mode != GP100_AUDIO_MODE_BYPASS ||
         transition.phase != GP100_AUDIO_TRANSITION_IDLE ||
         transition.gain != 255u || samples[0] != 0.0f ||
-        fabsf(samples[127u * 2u] - (254.0f / 255.0f)) > 0.000001f || samples[128u * 2u] != 1.0f ||
+        fabsf(samples[127u * 2u] - curve(254.0f / 255.0f)) > 0.000001f || samples[128u * 2u] != 1.0f ||
         gp100_audio_transition_begin_fade_in(
             &transition, GP100_AUDIO_MODE_STOPPED)) {
         return 2;

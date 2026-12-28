@@ -60,6 +60,7 @@ static bool s_cabinetReloadPending;   /* a rewritten cabinet waits for GP100_Aud
 static gp100_cabinet_t s_firstCabinet __attribute__((aligned(GP100_PATCH_DSP_ALIGNMENT)));
 /* Its second impulse and its room: too much for the DTCM. */
 static gp100_cabinet_extras_t s_firstCabinetExtras __attribute__((section(".ocram_cached"), aligned(32)));
+static volatile bool s_chainPreparing;   /* stopped for a patch or a cabinet that is being prepared */
 static gp100_effect_chain_ops_t s_effectOps;
 static gp100_global_equalizer_t s_globalEqualizer;
 static gp100_audio_mix_fade_t s_mixFade;
@@ -107,6 +108,7 @@ extern uint8_t __effect_state_start__[];
 extern uint8_t __effect_state_end__[];
 static gp100_effect_pool_t s_effectPool;
 static bool s_stageWanted;            /* the pending patch is to be built beside the playing one */
+static bool s_stageRefused;           /* it does not fit beside the old one: prepared in the silence */
 static bool s_staged;                 /* and is: the chain fades out, then the banks change places */
 /* Blocks since the outputs were last above -72 and above -54 dB of full scale. */
 static volatile uint32_t s_silentBlocks;
@@ -1023,6 +1025,7 @@ static void GP100_AudioBindingProcess(
         {
             s_interleaved[frame] *= GP100_EFFECT_DSP_FULL_SCALE;
         }
+        gp100_audio_transition_fade_input(&s_engine.transition, s_interleaved, GP100_AUDIO_BLOCK_FRAMES);
         if (s_gateLeaving != 0u)
         {
             s_gateLeaving &= (uint8_t)gp100_effect_transition_leaving(
@@ -1082,7 +1085,12 @@ static void GP100_AudioBindingProcess(
         GP100_AudioBindingAddPcm(s_interleaved, s_usbPlaybackPcm);
         /* Foreground publication follows the core acknowledgement. Keep the
          * prior monitor route for the block that changes the core mode. */
-        if (s_engine.transition.mode == s_engine.transition.target_mode)
+        if (s_patchPending || s_cabinetReloadPending || s_chainPreparing)
+        {
+            /* Only the chain stops for another preset: the loop and the drums play on. */
+            s_monitorMode = s_pendingMode;
+        }
+        else if (s_engine.transition.mode == s_engine.transition.target_mode)
         {
             s_monitorMode = s_engine.transition.mode;
         }
@@ -1281,10 +1289,12 @@ static bool GP100_AudioBindingSyncRuntime(
         presetRecalled || GP100_AudioBindingModelsChanged(&s_effects, &patch.effects)))
     {
         /* Knobs and switches of a patch that is built already: it stays, they glide. */
-        s_staged = s_patchPending && s_staged && !presetRecalled &&
+        const bool same = s_patchPending && !presetRecalled &&
             !GP100_AudioBindingModelsChanged(&s_pendingPatch.effects, &patch.effects);
+        s_staged = same && s_staged;
+        s_stageRefused = same && s_stageRefused;
         /* The old chain plays on until the new one is built. */
-        s_stageWanted = !s_staged && !s_cabinetReloadPending;
+        s_stageWanted = !s_staged && !s_stageRefused && !s_cabinetReloadPending;
         s_pendingPatch = patch;
         s_pendingMode = desiredMode;
         s_presetRecallPending |= presetRecalled;
@@ -1365,6 +1375,7 @@ bool GP100_AudioBindingService(void)
     {
         s_stageWanted = false;
         s_staged = GP100_AudioBindingStage();
+        s_stageRefused = !s_staged;
         interruptMask = DisableGlobalIRQ();
         (void)gp100_audio_engine_request_mode(&s_engine, GP100_AUDIO_MODE_STOPPED);
         EnableGlobalIRQ(interruptMask);
@@ -1389,13 +1400,23 @@ bool GP100_AudioBindingService(void)
     }
     if (staged)
     {
+        /* Nothing is heard now: what was switched off since it was built needs no fade, which would cost what the block costs. */
+        uint32_t off = 0u;
+        for (size_t i = 0; i < GP100_PATCH_MAX_BLOCKS; ++i)
+        {
+            off |= s_effects.slots[i].algorithm_loaded && !s_effects.slots[i].enabled ? UINT32_C(1) << i : 0u;
+        }
+        gp100_effect_transition_cut_slots(s_effectProcessors, GP100_PATCH_MAX_BLOCKS,
+                                          s_effects.slots, GP100_PATCH_MAX_BLOCKS, off);
         s_effectLayoutDirty = false;
     }
     s_staged = false;
+    s_stageRefused = false;
     s_stageWanted = false;
     s_patchPending = false;
     s_presetRecallPending = false;
     s_cabinetReloadPending = false;
+    s_chainPreparing = true;
     __DMB();
     EnableGlobalIRQ(interruptMask);
 
@@ -1419,6 +1440,7 @@ bool GP100_AudioBindingService(void)
     {
         ++s_status.processing_errors;
     }
+    s_chainPreparing = false;
     __DMB();
     EnableGlobalIRQ(interruptMask);
     return true;
@@ -1498,6 +1520,7 @@ bool GP100_AudioBindingInitialize(
     memset((void *)&s_status, 0, sizeof(s_status));
     s_patchPending = false;
     s_presetRecallPending = false;
+    s_stageRefused = false;
     s_stageWanted = false;
     s_staged = false;
     if (runtime == NULL)
@@ -1629,6 +1652,7 @@ void GP100_AudioBindingStop(void)
         s_patchPending = false;
         s_presetRecallPending = false;
         s_cabinetReloadPending = false;
+        s_stageRefused = false;
         s_stageWanted = false;
         s_staged = false;
     }

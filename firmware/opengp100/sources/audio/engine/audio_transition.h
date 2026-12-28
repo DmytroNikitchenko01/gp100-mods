@@ -75,6 +75,13 @@ bool gp100_audio_route_core_mode(
     gp100_audio_route_state_t route_state,
     gp100_audio_mode_t *core_mode);
 
+/* What goes into the chain, faded in like what comes out of it: a guitar that starts in the middle of a wave is a step, and a
+ * delay or a reverb repeats it long after the fade of the output. */
+void gp100_audio_transition_fade_input(
+    const gp100_audio_transition_t *transition,
+    float *interleaved_stereo,
+    size_t frame_count);
+
 /*
  * Applies a 0..255 stereo ramp in place, twice as fast as the factory's. The return value is the
  * number of frames touched; factory behavior returns early on the terminal

@@ -2525,10 +2525,11 @@ static bool GP100_ApplicationServiceTuner(void)
     return result != GP100_TUNER_PITCH_WAIT;
 }
 
-/* Something plays without the guitar, also between its sounds: a write would make a hole in it. */
+/* Something plays or listens without a sound of the guitar at the outputs: a write would make a hole in it. */
 static bool GP100_ApplicationPlaysAlone(void)
 {
     return s_runtime.rhythm.enabled || s_runtime.looper.count_in_wait ||
+           s_runtime.ui.mode == GP100_UI_MODE_TUNER ||    /* it is silent, and must not miss a string */
            (s_runtime.looper.state != GP100_LOOPER_IDLE && s_runtime.looper.state != GP100_LOOPER_STOPPED);
 }
 
