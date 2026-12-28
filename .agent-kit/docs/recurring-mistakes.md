@@ -150,6 +150,14 @@ What starts late (an echo network that was off) needs a fade-in as well.
 
 **Evidence:** `cab/cabinet_shape.c`: step 1.3e-2 -> 2.5e-4 of full scale, room switched on 7.4e-2 -> 1.3e-3.
 
+### 1.14 A click comes after a fade that has no click
+
+**Looks like:** the output fades in smoothly after a preset change, and a tick follows 20 to 500 ms later, only with a delay or a reverb.
+
+**Rule:** fade the input of a chain (or an effect) that starts, not only its output: a delay line that gets a wave from its middle stores a step and plays it back at full level.
+
+**Evidence:** `test_preset_change.c` (`SHOW=1`): a chain with Church reverb +65 dB over steady playing, +12 with `gp100_audio_transition_fade_input`.
+
 ## 2. Measuring performance
 
 ### 2.1 Live CPU readings move by more than the change you measure
