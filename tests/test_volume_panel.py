@@ -17,7 +17,7 @@ PHONES, IRIG = ("phones", "Headphones (Realtek Audio)"), ("irig", "Speakers (iRi
 
 class Computer(QObject):
     """A ComputerSound without a process."""
-    changed, volumeChanged = Signal(), Signal()
+    changed, volumeChanged, level = Signal(), Signal(), Signal(float)
     POSSIBLE = True
 
     def __init__(self):
@@ -274,6 +274,18 @@ def test_the_pedals_volume(panel):
     assert sent == [70]
     panel.show_phones(True)
     assert panel.master_level.what.text() == "its headphones"
+
+
+def test_the_guitars_level_and_the_lamp_for_cut_tops(panel):
+    computer = panel.computer
+    panel.listening.choose(HERE)
+    panel.show()
+    computer.level.emit(.3)
+    assert panel.guitar_level.name.text() == "Guitar" and panel.meter.now > -48 and panel.meter.isVisible()
+    computer.level.emit(1.0)                                       # the pedal's tops are cut off
+    assert panel.guitar_level.name.text() == "CLIP" and panel.meter.cut
+    computer.stop()                                                # off: the meter is empty again
+    assert panel.guitar_level.name.text() == "Guitar" and not panel.meter.cut
 
 
 def test_escape_closes_it(panel):

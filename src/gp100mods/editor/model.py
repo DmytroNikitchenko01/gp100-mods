@@ -453,11 +453,11 @@ def read_chain(record) -> list:
     blocks = _stored_chain(record)
     for block in blocks:
         if block.family == CABINET_FAMILY:
-            _drop_cabinet_leftovers(block.values)
+            drop_cabinet_leftovers(block.values)
     return blocks
 
 
-def _drop_cabinet_leftovers(values: list):
+def drop_cabinet_leftovers(values: list):
     """A cabinet's places behind VOL can hold anything in presets from before it had more knobs (converted Valeton files: 65535 and the
     like), some of it possible by chance. One value that no knob can have gives it away: then none of them counts. As the pedal reads it."""
     knobs = catalog().cabinet_knobs

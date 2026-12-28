@@ -117,7 +117,7 @@ def test_a_refusal_in_the_middle_tells_what_was_moved(monkeypatch):
 
 
 def test_older_firmware_tells_the_settings_it_has():
-    old, new = P.Client(fake(19)).settings(), P.Client(fake()).settings()
+    old, new = P.Client(fake(14)).settings(), P.Client(fake()).settings()
     assert "loop_record" not in old and len(old) == 17 and len(new) == len(P.SETTINGS)
 
 

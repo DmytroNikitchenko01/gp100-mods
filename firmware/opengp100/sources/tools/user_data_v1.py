@@ -396,9 +396,9 @@ def decode_settings(image):
         settings["other_output"] = {**dict(zip(OTHER_OUTPUT_FIELDS, values)), "is_jacks": bool(phones),
                                     "global_eq": {name: float_value(record, 0xa9 + 4 * index)
                                                   for index, name in enumerate(EQ_FIELDS)}}
-    if len(record) >= CLICK_END:                                                # count-in: first sound, other sound, volume; 0 = usual
+    if len(record) >= CLICK_END and any(record[CLICK_OFFSET:CLICK_END]):        # count-in: first sound, other sound, volume; 0 = usual
         settings["count_in_clicks"] = list(struct.unpack_from("<3H", record, CLICK_OFFSET))
-    if len(record) >= TUNER_END:
+    if len(record) >= TUNER_END and any(record[TUNER_OFFSET:TUNER_END]):        # one OGS8 has both parts: the untouched one is not named
         own = [record[offset:offset + 1 + TUNER_STRINGS]
                for offset in range(TUNER_OFFSET + 2, TUNER_OFFSET + 2 + OWN_TUNINGS * (1 + TUNER_STRINGS), 1 + TUNER_STRINGS)]
         settings["tuner_more"] = {"capo": record[TUNER_OFFSET], "view": record[TUNER_OFFSET + 1],
