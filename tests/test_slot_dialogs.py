@@ -207,6 +207,43 @@ def test_ready_made_cabinets_go_to_the_empty_slots(page, qapp, monkeypatch):    
     d.accept()
 
 
+def test_ready_made_cabinets_with_shift_ctrl_and_ctrl_a(qapp):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    from gp100mods.app import ready_cabs
+    cabs = [c["name"] for c in ready_cabs.ready_cabs()]
+    d = ready_cabs.ReadyCabsDialog([{"name": cabs[2]}, *[None] * 12])                 # the third is on the pedal, 12 places are free
+    d.show()
+    row = {d.list.item(i).data(Qt.UserRole)["name"]: i for i in range(d.list.count()) if d.list.item(i).data(Qt.UserRole)}
+
+    def click(n, keys=Qt.NoModifier, dx=200):
+        item = d.list.item(row[cabs[n]])
+        d.list.scrollToItem(item)
+        r = d.list.visualItemRect(item)
+        QTest.mouseClick(d.list.viewport(), Qt.LeftButton, keys, QPoint(r.x() + dx, r.center().y()))
+    chosen = lambda: [cabs.index(c["name"]) for c in d.chosen()]
+    click(1)
+    click(4, Qt.ShiftModifier)
+    assert chosen() == [1, 3, 4]                                                      # not the one that is there already
+    click(11, Qt.ControlModifier)
+    click(3, Qt.ControlModifier, 10)                                                  # on the box, and off again
+    assert chosen() == [1, 4, 11]
+    click(4)
+    click(1, Qt.ShiftModifier)                                                        # Shift takes ticks away too, upwards
+    assert chosen() == [11]
+    click(8)
+    click(12, Qt.ShiftModifier)                                                       # over the heading "For bass"
+    assert chosen() == [8, 9, 10, 11, 12] and d.ok.isEnabled()
+    QTest.keyClick(d.list, Qt.Key_A, Qt.ControlModifier)
+    assert len(chosen()) == 15 and not d.ok.isEnabled() and "3" in d.status.text()
+    d.all_btn.click()
+    assert chosen() == [] and not d.ok.isEnabled()
+    d.all_btn.click()
+    assert len(chosen()) == 15
+    d.close()
+
+
 def test_ready_made_cabinets_are_complete():
     from gp100mods.app import ready_cabs
     from gp100mods.cab import convert as cab_convert
