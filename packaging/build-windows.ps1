@@ -43,7 +43,11 @@ $env:QT_QPA_PLATFORM = "offscreen"
 if ($SkipTests) { Write-Host "Tests skipped" } else { & $py -m pytest -q }
 # Qt's web engine (tabs, downloaded later by the app) reads this file. On Windows it is in Essentials, not in the download.
 $icu = & $py -c "import pathlib, PySide6; print(pathlib.Path(PySide6.__file__).parent / 'resources' / 'icudtl.dat')"
-& $py -m PyInstaller --noconfirm --windowed --name GP100FirmwareBuilder --icon packaging\gp100.ico `
+# These files of PySide6-Addons are not in that download either. Installed in the environment, all of Addons would go into the app.
+$qt = & $py -c "import PySide6; print(PySide6.__version__)"
+& $py -m pip install -q --no-deps --target build\addons "PySide6-Addons==$qt"
+$addons = "QtWebChannel.pyd", "Qt6WebChannel.dll", "Qt6Positioning.dll" | ForEach-Object { "--add-data"; "build\addons\PySide6\$_;PySide6" }
+& $py -m PyInstaller --noconfirm --windowed --name GP100FirmwareBuilder --icon packaging\gp100.ico @addons `
     --collect-all imageio_ffmpeg --add-data "$icu;PySide6\resources" --collect-all sounddevice --collect-all _sounddevice_data --add-data "src\gp100mods\fxbuilder\blocks.json;gp100mods\fxbuilder" --add-data "src\gp100mods\fxbuilder\native\gp100fxb.dll;gp100mods\fxbuilder\native" --add-data "src\gp100mods\data;gp100mods\data" --paths src `
     --paths firmware\opengp100\sources\tools --hidden-import stock_usb_update --exclude-module tkinter `
     --add-data "firmware\opengp100\sources\tools\*.py;opengp100\tools" `

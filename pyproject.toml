@@ -21,8 +21,7 @@ app = ["PySide6-Essentials==6.12.1",
 audition = ["sounddevice>=0.4"]
 # draws and plays tabs (QtWebEngine, about 130 MB); the app runs without it. The version above with the Chromium behind it: web_engine.py has both.
 tabs = ["PySide6-WebEngine==6.12.1.140"]
-# PySide6-Addons: two small libraries that the web engine needs go into the packaged app.
-dev = ["PySide6-Addons==6.12.1", "pytest", "pytest-xdist", "pytest-split", "unicorn", "pyelftools", "pyinstaller"]
+dev = ["pytest", "pytest-xdist", "pytest-split", "unicorn", "pyelftools", "pyinstaller"]
 
 [project.scripts]
 gp100-mods = "gp100mods.cli:main"

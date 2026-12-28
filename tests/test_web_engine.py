@@ -156,7 +156,7 @@ def test_the_qt_version_is_fixed():
     """A build with any other Qt would make everybody download the engine again."""
     text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     versions = dict(re.findall(r'"PySide6-(\w+)==([\d.]+)"', text))
-    assert versions == {"Essentials": versions["Addons"], "Addons": versions["Addons"], "WebEngine": f"{versions['Addons']}.{W.CHROMIUM}"}
+    assert versions == {"Essentials": versions["Essentials"], "WebEngine": f"{versions['Essentials']}.{W.CHROMIUM}"}
 
 
 @pytest.mark.parametrize("damage", [lambda d: d[:-10], lambda d: d[:50] + b"x" + d[51:]])

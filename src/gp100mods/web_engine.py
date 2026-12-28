@@ -43,9 +43,9 @@ ENGINE = re.compile(r"PySide6/(Qt/lib/libQt6WebEngineCore\.so\.6|Qt6WebEngineCor
 
 
 def _needed_by_the_engine():
-    """Never called. PyInstaller reads it and packs these parts of Qt: the engine needs them, and they are not in the download. The
-    first two come from PySide6-Addons, which only the build needs."""
-    from PySide6 import QtPositioning, QtPrintSupport, QtQml, QtQuick, QtQuickWidgets, QtWebChannel       # noqa: F401
+    """Never called. PyInstaller reads it and packs these parts of Qt: the engine needs them, and they are not in the download.
+    Neither are QtWebChannel and QtPositioning: packaging/build-app.sh adds them."""
+    from PySide6 import QtPrintSupport, QtQml, QtQuick, QtQuickWidgets                                    # noqa: F401
 
 
 def packaged() -> bool:
