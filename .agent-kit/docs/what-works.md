@@ -232,6 +232,17 @@ setting of the new knobs. Filters add up in dB, so one curve per knob position i
 
 **Evidence:** 0.20.0: 2.14 dB by choosing, 1.63 with the filters, 1.62 with a second cabinet, 1.36 with both; the worst tenth 3.53 -> 2.13.
 
+### 1.24 Find every click of every knob and switch in a minute
+
+**Use when:** a knob, a switch or on/off may click, or a change glides something that jumped.
+
+**Do:** `render.py build NAME --worktree`, then `.agent-kit/tools/render/clicks.py $GP100_DEPS/render/NAME/host-build OUT.txt --flash $GP100_DEPS/synth_flash.bin
+--vs BEFORE.txt`. It takes the largest second difference within 80 ms of the event against the steady sound; read dB and dBFS together. Then prove that
+nothing changed at rest: emubench turns its knobs at blocks 4 and 8 and `--cabinets` switches off and on, so their hashes differ rightly. Copy the driver, keep
+the knobs still, compare several random knob sets.
+
+**Evidence:** 105,364 events; amp Bright 98 dB over the steady sound at 0 dBFS, Key Harmony +560 dBFS; 161 algorithms x 3 knob sets identical afterwards.
+
 ## 2. The pedal
 
 ### 1.23 Run a job of the main loop on the computer at the pedal's pace

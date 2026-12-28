@@ -150,6 +150,16 @@ What starts late (an echo network that was off) needs a fade-in as well.
 
 **Evidence:** `cab/cabinet_shape.c`: step 1.3e-2 -> 2.5e-4 of full scale, room switched on 7.4e-2 -> 1.3e-3.
 
+### 1.14 Code for a moving knob changes the last bit of the sound at rest
+
+**Looks like:** a ramp whose step is 0 at rest, yet the hash with still knobs differs, and only for some knob sets.
+
+**Rule:** Keep the resting path's text as it was and put the moving path into a `noinline` function of its own, chosen by one flag before the loop. A coefficient
+struct that may be written inside the loop is no constant to GCC any more: it fuses multiply and add elsewhere (`-ffp-contract=fast`).
+
+**Evidence:** PRES of Shiva CL and JMP50, `moving_presence()` in `amp/bogsv_cl_amplifier.c` and `amp/uk50jp_amplifier.c`: different in 3 of 3 knob sets, identical
+once moved out, and 1433 -> 919 instructions.
+
 ## 2. Measuring performance
 
 ### 2.1 Live CPU readings move by more than the change you measure
