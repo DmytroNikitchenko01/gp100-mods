@@ -201,9 +201,9 @@ QLabel#slotBadge {{ background: {C['raised']}; border: 1px solid {C['border']}; 
 QLabel#pill {{ background: {C['raised']}; border: 1px solid {C['border']}; border-radius: 12px; padding: 4px 12px; font-size: 12px; }}
 
 QCheckBox {{ spacing: 10px; background: transparent; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px; background: {C['input']}; border: 1px solid {C['edge_hover']}; }}
+QCheckBox::indicator, QListWidget::indicator {{ width: 18px; height: 18px; border-radius: 5px; background: {C['input']}; border: 1px solid {C['edge_hover']}; }}
 QCheckBox::indicator:hover {{ border-color: {C['accent']}; }}
-QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; image: url({a['check']}); }}
+QCheckBox::indicator:checked, QListWidget::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; image: url({a['check']}); }}
 
 QRadioButton {{ spacing: 8px; background: transparent; font-weight: 600; }}
 QRadioButton::indicator {{ width: 16px; height: 16px; border-radius: 9px; background: {C['input']}; border: 1px solid {C['muted']}; }}

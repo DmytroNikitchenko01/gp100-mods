@@ -24,7 +24,6 @@ class ReadyCabsDialog(QDialog):
     def __init__(self, slots, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Ready-made cabinets"))
-        self.setMinimumWidth(520)
         there = {s["name"] for s in slots if s}
         self.free = sum(s is None for s in slots)
         lay = QVBoxLayout(self)
@@ -61,6 +60,7 @@ class ReadyCabsDialog(QDialog):
         row.addWidget(cancel)
         row.addWidget(self.ok)
         lay.addLayout(row)
+        self.setMinimumSize(520, lay.heightForWidth(520))    # the texts wrap, so the height follows from the width
         self._pressed = None
         self.list.itemPressed.connect(self._press)
         self._count()
