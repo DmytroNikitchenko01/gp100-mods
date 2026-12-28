@@ -1,6 +1,7 @@
 #include "audio_transition.h"
 
 #define GP100_AUDIO_GAIN_FULL_SCALE 255u
+#define GP100_AUDIO_GAIN_STEP 2u   /* 128 frames, 2.9 ms, as the switch of one block; the factory takes 256 */
 
 static bool valid_target_mode(gp100_audio_mode_t mode)
 {
@@ -93,20 +94,22 @@ size_t gp100_audio_transition_apply_gain(
         interleaved_stereo[frame * 2u + 1u] *= scale;
 
         if (transition->phase == GP100_AUDIO_TRANSITION_FADE_OUT) {
-            if (transition->gain == 0u) {
+            if (transition->gain < GP100_AUDIO_GAIN_STEP) {
+                transition->gain = 0u;
                 transition->mode = GP100_AUDIO_MODE_STOPPED;
                 transition->phase = GP100_AUDIO_TRANSITION_IDLE;
                 return frame + 1u;
             }
-            --transition->gain;
+            transition->gain -= GP100_AUDIO_GAIN_STEP;
         }
         if (transition->phase == GP100_AUDIO_TRANSITION_FADE_IN) {
             transition->mode = transition->target_mode;
-            if (transition->gain >= GP100_AUDIO_GAIN_FULL_SCALE) {
+            if (transition->gain > GP100_AUDIO_GAIN_FULL_SCALE - GP100_AUDIO_GAIN_STEP) {
+                transition->gain = GP100_AUDIO_GAIN_FULL_SCALE;
                 transition->phase = GP100_AUDIO_TRANSITION_IDLE;
                 return frame + 1u;
             }
-            ++transition->gain;
+            transition->gain += GP100_AUDIO_GAIN_STEP;
         }
     }
     return frame_count;

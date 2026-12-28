@@ -223,6 +223,7 @@ gp100_add_test(clear_sky_reverb audio/effects/reverb/test_clear_sky_reverb.c)
 gp100_add_test(shimmer_reverb audio/effects/reverb/test_shimmer_reverb.c)
 
 gp100_add_test(audio_transition audio/engine/test_audio_transition.c)
+gp100_add_test(effect_pool audio/engine/test_effect_pool.c)
 gp100_add_test(audio_route audio/engine/test_audio_route.c)
 gp100_add_test(audio_output audio/engine/test_audio_output.c)
 gp100_add_test(output_limiter audio/effects/dynamics/test_output_limiter.c)

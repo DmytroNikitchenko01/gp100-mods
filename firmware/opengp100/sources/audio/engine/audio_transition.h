@@ -76,7 +76,7 @@ bool gp100_audio_route_core_mode(
     gp100_audio_mode_t *core_mode);
 
 /*
- * Applies the factory 0..255 stereo ramp in place. The return value is the
+ * Applies a 0..255 stereo ramp in place, twice as fast as the factory's. The return value is the
  * number of frames touched; factory behavior returns early on the terminal
  * zero/full-scale frame, so this can be less than frame_count.
  */
