@@ -19,9 +19,10 @@ there.
 * **T56** ❓ 🎧 Pre Delay of Room, Hall, Church, Mod Verb and Shimmer moves the whole reverb now (`process_chunk()` in `reverb/room_reverb.c`). Presets with one of them change:
   at 50, the default, the reverb comes 50 ms later. Does it sound right, and does it stay?
 * **T20** 🎧 ❓ The tuner for all strings on a real guitar: EDIT in the tuner, View, All strings, or the tuner window of the app. Strums mixed by the computer give the pedal the same answer
-  as the computer. Weak: a string more than 60 cents off. **Not to be published before the owner decides** (looked up 2026-12-28, no lawyer asked):
-  the PolyTune patents (Empower Tribe, Behringer's parent) claim what a tuner shows, not how it computes, and ours fits the words: several strings at once, one string goes to the needle by itself (US 8,350,141 claim 1, EP 2,462,584 claim 1).
-  Google Patents has all of them in force until 2030 or 2031. A US court found one of them, 8,338,683, not patentable in July 2026 (their suit against Roland; Google lists an appeal, 26-2147, not confirmed); the others and Europe were not decided.
+  as the computer. Weak: a string more than 60 cents off.
+  **Patents** (looked up 2026-12-28, no lawyer asked): the PolyTune family (Empower Tribe, Behringer's parent), in force until 2030 or 2031 by Google Patents. EP 2,462,584 and US 8,350,141, 9,070,350, 9,076,416 want something
+  that tells one string from several and chooses the display by it. Ours does not do that, on purpose: the view is the player's choice and always has a mark per string. **Do not add a switch to the needle for one string.**
+  What is left is US 8,338,683 (the player chooses between two views): a US court found it not patentable in July 2026 (their suit against Roland; Google lists an appeal, 26-2147, not confirmed).
 * **T48** 🎧 A MIDI file exported by Guitar Pro on the Tabs page: are the notes and the places on the neck sensible? Tried with files the tests make and with the three of Windows.
 * **T50** 🎧 *Play over chords*: do the strums sound nice, are they as loud as the guitar?
 * **T58, T59** 🎧 Effects of the builder: turning a time knob without clicks, and distortion with fewer false tones. Effects with a Shaper block that somebody stored sound a little cleaner.
@@ -74,15 +75,13 @@ there.
   take it away again. It restarts WirePlumber, which interrupts all sound: only after a yes. WirePlumber 0.5 reads another format.
 * **Proof:** `delay_ms` with a player running: 19.9 -> 8.6 ms on 2026-12-23, 42 s without a gap.
 
-### T72 More cabinets, the ones each genre asks for most ❓ 🎧 M
-* **Why:** (the owner, 2026-12-28) there are 40. Missing against the lists of Helix, Quad Cortex and HeadRush: Vox AC30 2x12, Fender Deluxe Reverb 1x12, Mesa Oversized 4x12 V30, a Zilla 2x12, for bass 1x15, 2x15 and 6x10.
-* **What may be passed on** (licences read on the pages, nothing downloaded): none of those by name was found with a free licence. Real recordings: Orange PPC212V by Darwin's Cat (CC BY 4.0,
-  `darwinscat.com/felitronics/ir/orange-ppc212v`), a Behringer BG412S with V30 by jesterdyne (CC0, `freesound.org/people/jesterdyne/sounds/618897`), "Bristol" by mansardian (CC BY 4.0, `freesound.org/people/mansardian/sounds/648392`);
-  Freesound needs a login. Computed ones, not recorded: 69 guitar and 70 bass cabinets by Darwin's Cat (CC BY 4.0), to be named by their size ("Bass 1x15"), not by a brand. Not allowed: TONE3000, OwnHammer.
-* **❓ The owner decides:** computed ones too, or recordings only? May the files be downloaded, to measure and to hear them? Ask an author for an AC30 or a Deluxe Reverb?
-* **How:** files that come with the app and go into the 20 places for your own cabinets: a button in `app/cabs_dialog.py`, `editor_worker.add_cab()` does the rest; the credit into `docs/legal.md`, beside the files and into the app.
-  They use up the player's places. Built in is harder: only the numbers 60 to 63 are free (`gp100_effect_installed` has 64 bits for a family), and much code takes 40 and above for the player's own.
-* **Proof:** more than about 2 dB from the nearest of the 40 (rms over thirds from 80 Hz to 8 kHz without the level: what-works §1.22; half of ours are nearer than 2.1 dB to another), as loud as they are, and the owner likes it.
+### T72 Real recordings of cabinets, beside the computed ones ❓ 🎧 S
+* **Why:** (the owner, 2026-12-28) the app has 16 computed cabinets since 0.21.0. A recording of a real one has a character that is not computed. Missing against Helix, Quad Cortex and HeadRush: Vox AC30 2x12, Fender Deluxe
+  Reverb 1x12, Mesa Oversized 4x12 V30, a Zilla 2x12.
+* **What may be passed on** (licences read on the pages): Orange PPC212V by Darwin's Cat (CC BY 4.0, `darwinscat.com/felitronics/ir/orange-ppc212v`), a Behringer BG412S with V30 by jesterdyne (CC0,
+  `freesound.org/people/jesterdyne/sounds/618897`), "Bristol" by mansardian (CC BY 4.0, `freesound.org/people/mansardian/sounds/648392`); Freesound needs a login. Not allowed: TONE3000, OwnHammer.
+* **How:** the file into `src/gp100mods/data/cabs/`, a line in its `cabs.json`, the credit in `LICENSE.txt` and `docs/legal.md`; `app/ready_cabs.py` shows what is there. Ask an author for an AC30 or a Deluxe Reverb.
+* **Proof:** more than about 2 dB from the nearest of the 40 (what-works §1.22), `tests/test_slot_dialogs.py`, and the owner likes it. 🎧 The 16 computed ones have not been heard by the owner either.
 
 ## The pedal
 
@@ -104,6 +103,17 @@ there.
   with Q2. The app's favorites could be sent over.
 
 ## The app
+
+### T73 Genres and a short story for every effect ❓ L
+* **Why:** (the owner, 2026-12-28) 46 amps and 40 cabinets are only names. Choosing "Metal" or "Blues" should leave the ones that fit (one effect can be in several genres), and each effect should
+  say what it sounds like, what it is known for, and which bands used it, on which album. On the computer first; the owner wants it to look good, not just to be there.
+* **How:** a file `src/gp100mods/data/effect_stories.json` by "family:index" like `effect_origins.json`: genres, the character, known for, heard on, each in English and Russian, and the source of every band
+  and album (a link, not shown, checked by a test). In `app/add_effect_dialog.py` a row of genre buttons under the search, which works together with the groups, the search and "Only what still fits"; what
+  is now two lines at the bottom becomes a panel on the right with the picture, the character, the genres and the story. `editor/model.py`: `matches()` finds a band and a genre too.
+* **On the pedal:** no stories: 160 x 128 pixels, and the text would take flash. Genres could be one bit mask per effect and a filter in `sources/ui/screens/effect_picker.c`; decide after the app has it, together with T21.
+* **What can go wrong:** invented facts. A band or an album goes in only when a source says that this very device was used; "sounds like" is not "used by". The gear names are what the effect is modelled on, not a
+  recording of it: say "the original was used by". Genres are our judgement and need the owner's eye.
+* **Proof:** a test that every amp, cabinet and drive has genres and both languages and every band a source; the window looked at in both languages; the owner likes it.
 
 ## Project
 
