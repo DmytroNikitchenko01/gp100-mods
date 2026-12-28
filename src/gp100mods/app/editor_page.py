@@ -68,7 +68,7 @@ class EditorPage(QWidget):
     _setParams = Signal(int, object)
     _setEnabled = Signal(int, int, bool)
     _replace = Signal(int, int, int, int)
-    _save = Signal()
+    _save = Signal(int)
     _saveAs = Signal(int, int, str, str)
     _recall = Signal(int)
     _deletePreset = Signal(int, int, str)
@@ -1342,9 +1342,8 @@ class EditorPage(QWidget):
         self._say(message, bad=True)
         self._restore_selection()
 
-    def _on_saved(self):
-        if self.patch:
-            self.labels.renamed(self.position, self.patch.name)
+    def _on_saved(self, slot, name):
+        self.labels.renamed(slot, name)
         self.saved = None                                    # another one now; known again as soon as the page shows it without changes
         self._update_state()
         self._say(tr("Saved to the pedal."))
@@ -1539,8 +1538,10 @@ class EditorPage(QWidget):
     def _on_patch(self, record, status, inserted=None):
         selected_id = None
         self._show_output(status)
+        not_saved = self.position != status["position"] and "save" in self.steps       # it waited for a step that did not come any more
         if self.position != status["position"]:
             self._forget_edits()                             # they were meant for the preset before
+            self.last_edit = 0.0                             # so follow the pedal to the next one at once
             self.marks.clear()
             self.steps.clear()
             self.comparing, self.saved = False, None
@@ -1590,6 +1591,9 @@ class EditorPage(QWidget):
         self._update_state()
         if self.names:
             self._fill_presets()
+        if not_saved:
+            self.after_save = None
+            self._say(tr("The preset was not saved. {error}", error=EditorWorker.SWITCHED), bad=True)
 
     def _first_patch(self):
         """After a new connection: the steps from before are only good for the preset they were made in."""
@@ -1902,7 +1906,7 @@ class EditorPage(QWidget):
             if not self.stepping:
                 self._next_step()
         else:
-            self._save.emit()
+            self._save.emit(self.position)
 
     def _refresh_current(self):
         self._finish_edits()
@@ -2512,7 +2516,7 @@ class EditorPage(QWidget):
         self._note()
         what = self.steps.pop(0)
         if what == "save":
-            self._save.emit()
+            self._save.emit(self.position)
             self._next_step()
             return
         if what == "compare":

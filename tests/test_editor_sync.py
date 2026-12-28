@@ -198,6 +198,7 @@ def test_changing_the_tempo_does_not_write_back_old_values(page, qapp):         
 
 def test_an_action_meant_for_another_preset_is_not_done(page, qapp):                                # noqa: F811
     two = bytes(page.fake.stored[1])
+    page.state_timer.stop()                                # the window does not look what plays
     page.fake.footswitch(1)                                # the window still shows preset 1
     page._insert_block(1, 1, page.cat.effects(1)[0].index)
     assert wait_for(lambda: "Nothing was added" in page.message.text(), qapp)
