@@ -67,6 +67,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | the hole in the sound at a preset change (Linux) | `.venv/bin/python .agent-kit/tools/hwbench/presetgap.py [--series]`: what-works §2.14 | 30 s |
 | is the DSP limit honest: random full presets, knobs moving, late blocks (Linux) | `.venv/bin/python .agent-kit/tools/hwbench/fullchains.py standalone\|usb LIMIT ...`: recurring-mistakes §3.24 | 1 min |
 | what a block of a user effect costs on the pedal, beside its charge | `.venv/bin/python .agent-kit/tools/hwbench/fxcost.py [shaper:curve=3 ...]` | 30 s |
+| compute the app's ready-made cabinets again | `.venv/bin/python .agent-kit/tools/cabmodel/cabmodel.py` (its speakers' curves: `speakers.json` beside it) | 2 s |
 | room left in every memory | `python3 .agent-kit/tools/memreport.py NAME --build DIR --vs 0.14.0` (DIR has `gp100_stock_slot.elf` and `.map`) | seconds |
 | effects that push themselves out of the cache | `python3 .agent-kit/tools/icache.py BUILD_DIR`: what-works §1.18, after every firmware build | seconds |
 | does a build start: its own start-up code in the emulator, also with a damaged flash | `.venv/bin/python .agent-kit/tools/loadtest.py BUILD_DIR` (`cmake-build` of an `opengp100-build --workdir`) | 1 min |
