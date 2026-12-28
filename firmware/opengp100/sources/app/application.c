@@ -2447,11 +2447,20 @@ static bool GP100_ApplicationServiceMidi(void)
                 GP100_ApplicationStoreWaitingSettings();
             }
             GP100_ApplicationReadAhead(s_midiMessage, messageLength);
-            GP100_AudioTransportWaitForSlack();
-            interruptMask = DisableGlobalIRQ();
-            handled = gp100_midi_runtime_handle_message(
-                &s_midiRuntime, s_midiMessage, messageLength, &result);
-            EnableGlobalIRQ(interruptMask);
+            if (gp100_sysex_parse(s_midiMessage, messageLength, &request) && GP100_OG_EDIT_IS_KNOB(request.address))
+            {
+                /* Changes only what the main loop owns; the audio takes it in GP100_AudioBindingSync. */
+                handled = gp100_midi_runtime_handle_message(
+                    &s_midiRuntime, s_midiMessage, messageLength, &result);
+            }
+            else
+            {
+                GP100_AudioTransportWaitForSlack();
+                interruptMask = DisableGlobalIRQ();
+                handled = gp100_midi_runtime_handle_message(
+                    &s_midiRuntime, s_midiMessage, messageLength, &result);
+                EnableGlobalIRQ(interruptMask);
+            }
             s_readAhead.valid = false;
             GP100_ApplicationServiceCaptureJob();
             GP100_ApplicationServiceCabinetDelete();
