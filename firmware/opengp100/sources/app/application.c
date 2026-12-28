@@ -105,10 +105,11 @@ static gp100_event_router_t s_eventRouter;
 static volatile uint16_t s_expressionValue;
 static volatile uint16_t s_expressionPeak;      /* the highest since the computer asked last */
 static volatile uint16_t s_hardwareTestTunerValue;
-static gp100_midi_stream_t s_midiStream;
-static gp100_midi_runtime_t s_midiRuntime;
-/* One message at a time, in the main loop: it does not need the fast memory, the stack does. */
+/* What the main loop has taken from the inputs' own queues, and one message of it: only the main loop reads and writes them, so they
+ * do not need the fast memory, the stack does. */
+GP100_SDRAM_BSS_SECTION_ALIGN(static gp100_midi_stream_t s_midiStream, 32);
 GP100_SDRAM_BSS_SECTION_ALIGN(static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAPACITY], 32);
+static gp100_midi_runtime_t s_midiRuntime;
 static uint8_t s_midiResponse[GP100_SYSEX_FACTORY_MAX_MESSAGE_BYTES];
 static size_t s_midiResponseSize;
 GP100_SDRAM_BSS_SECTION_ALIGN(
@@ -157,7 +158,8 @@ static bool s_audioRhythmEnabled;
 static gp100_genre_writer_t s_genreWriter;
 static gp100_expression_calibration_writer_t s_calibrationWriter;
 static gp100_flash_update_hooks_t s_flashHooks;
-static uint8_t s_flashWorkspace[GP100_FLASH_SECTOR_SIZE];
+/* The flash routines never read it: flash_storage.c hands them a page at a time from its own buffer in the DTCM. */
+GP100_SDRAM_BSS_SECTION_ALIGN(static uint8_t s_flashWorkspace[GP100_FLASH_SECTOR_SIZE], 32);
 static uint32_t s_lastSettingsServiceMs;
 static uint32_t s_settingsWaitSinceMs;     /* the oldest change that is not stored yet */
 static bool s_settingsSpareUnchecked;      /* written since the next sector was last seen empty */

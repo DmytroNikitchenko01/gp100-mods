@@ -101,7 +101,10 @@ static const development_pattern_t patterns[] = {
     {0x7a, {0x00, 0x00, 0xf8, 0x10, 0x20, 0x40, 0xf8}},
 };
 
-static gp100_bitmap_glyph_t glyphs[ASCII_GLYPH_COUNT];
+/* Made once, before the first picture, and read by the main loop only: not worth the DTCM. */
+#define FONT_MEMORY __attribute__((section(".sdram_bss"), aligned(4)))
+
+static gp100_bitmap_glyph_t glyphs[ASCII_GLYPH_COUNT] FONT_MEMORY;
 static gp100_bitmap_font_t font = {
     glyphs, ASCII_GLYPH_COUNT, 8u, 6u
 };
@@ -144,8 +147,8 @@ const gp100_bitmap_font_t *gp100_development_font_5x7(void)
 
 const gp100_bitmap_font_t *gp100_development_font_10x14(void)
 {
-    static gp100_bitmap_glyph_t large_glyphs[ASCII_GLYPH_COUNT];
-    static uint8_t bitmaps[ASCII_GLYPH_COUNT][14u * 2u];
+    static gp100_bitmap_glyph_t large_glyphs[ASCII_GLYPH_COUNT] FONT_MEMORY;
+    static uint8_t bitmaps[ASCII_GLYPH_COUNT][14u * 2u] FONT_MEMORY;
     static const gp100_bitmap_font_t large_font = {
         large_glyphs, ASCII_GLYPH_COUNT, 16u, 12u
     };
