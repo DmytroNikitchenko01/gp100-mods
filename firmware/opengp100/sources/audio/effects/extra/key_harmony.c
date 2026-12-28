@@ -74,6 +74,19 @@ static float pole_of(const float *knobs)
     return 1.0f - expf(-6.2831853f * 1.4f / 44100.0f * knobs[TONE]);
 }
 
+/* The voice reads faster than the input comes, so the fade must be over before a reading point meets the input: a voice that just
+ * went from an octave below to one above may be much nearer to it than the fade's length allows for. */
+static void hurry(key_harmony_t *harmony, float drift)
+{
+    if (harmony->fade <= 0.0f || drift >= 0.0f) {
+        return;
+    }
+    const float room = fmaxf(fminf(harmony->delay, harmony->next_delay) - 4.0f, 1.0f);
+    if (harmony->fade * -drift > room * harmony->fade_step) {
+        harmony->fade_step = harmony->fade * -drift / room;
+    }
+}
+
 static void reset(void *state, const float *knobs)
 {
     key_harmony_t *harmony = state;
@@ -107,13 +120,14 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
     /* A new interval glides in over 5 ms, unless nothing sounds yet. */
     harmony->ratio = was_silent ? harmony->ratio_target
                                 : harmony->ratio + 0.25f * (harmony->ratio_target - harmony->ratio);
-    harmony->pole += 0.5f * (pole_of(knobs) - harmony->pole);
+    harmony->pole += 0.125f * (pole_of(knobs) - harmony->pole);
 
     const float drift = 1.0f - harmony->ratio;
     const float presence_target = harmony->track.valid ? 1.0f : 0.0f;
     const float presence_step = harmony->track.valid ? 1.0f / 132.0f : 1.0f / 1323.0f; /* 3 ms in, 30 ms out */
     const float pole = harmony->pole;
 
+    hurry(harmony, drift);
     for (size_t i = 0u; i < frame_count; ++i) {
         harmony->dry += 0.0156f * (dry_target - harmony->dry);
         harmony->wet += 0.0156f * (wet_target - harmony->wet);
@@ -130,6 +144,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
                 harmony->next_delay = harmony->delay + (too_near ? harmony->period : -harmony->period);
                 harmony->fade = 1.0f;
                 harmony->fade_step = 1.0f / fade_length;
+                hurry(harmony, drift);
             }
         }
         for (size_t side = 0u; side < 2u; ++side) {
