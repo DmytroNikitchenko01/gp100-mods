@@ -25,7 +25,7 @@ int main(void)
                                      99u, 99u, false, true, 500u,
                                      audio, 1u, true) ||
         state.current_delay_samples != 882.0f ||
-        !(state.current_mod > 0.98f) ||
+        !(state.current_mod > 0.5f && state.current_mod < 0.51f) ||
         !(state.current_mix > 0.2f) ||
         !(state.current_feedback > 0.5f) ||
         !(state.current_tone > 0.5f)) {

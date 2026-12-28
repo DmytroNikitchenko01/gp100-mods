@@ -32,6 +32,7 @@ typedef struct gp100_m_echo {
     float current_delay_samples;
     size_t delay_write[2];
     size_t modulation_write[2];
+    size_t modulation_left;   /* frames until the modulation line is empty */
     bool tempo_sync;
     bool trail;
     bool rings_active;
