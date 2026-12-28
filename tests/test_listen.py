@@ -54,7 +54,9 @@ class Cards:
                 card.now += len(raw) + (3000 if card.count // len(raw) in card.late_at else 0)      # the computer had no time
                 if card.count // len(raw) == card.slow_at:
                     card.slow = .6
-                card.stop.set() if card.count >= card.blocks * len(raw) else None
+                if card.count >= card.blocks * len(raw) and not card.stop.is_set():
+                    card.stop.set()
+                    card.until = len(card.out)                    # after that it fades out
                 return len(raw)
 
             def waiting(self):
@@ -92,7 +94,7 @@ class Cards:
         # its reports come by the clock: the cards' own one, or a fast computer is done before the first of them
         monkeypatch.setattr(L, "time", SimpleNamespace(**{**vars(time), "perf_counter": lambda: self.now / L.RATE}))
         L.listen("pedal", "output", [volume], lambda **line: self.lines.append(line), self.stop)
-        return np.concatenate(self.out)[:, 0]
+        return np.concatenate(self.out[:self.until])[:, 0]
 
 
 @pytest.mark.parametrize("ppm", (-200, 0, 90, 300))
@@ -114,7 +116,7 @@ def test_what_piles_up_while_the_output_starts_is_left_out(monkeypatch):
     after = L.START * L.WINDOW + 60                                   # a third of a second
     assert max(cards.low[:after - 60]) > 2500 and max(cards.low[after:]) < L.SPARE + 128 + 90 and cards.empty == 0
     heard = np.flatnonzero(np.abs(y) > 0)[0]
-    assert heard > 2500 and np.abs(y[heard + 200:][2:] - 2 * np.cos(TONE) * y[heard + 200:][1:-1] + y[heard + 200:][:-2]).max() < 1e-4
+    assert heard > 2500 and np.abs(y[heard + 300:][2:] - 2 * np.cos(TONE) * y[heard + 300:][1:-1] + y[heard + 300:][:-2]).max() < 1e-4
 
 
 def test_after_a_gap_it_keeps_more_in_reserve(monkeypatch):

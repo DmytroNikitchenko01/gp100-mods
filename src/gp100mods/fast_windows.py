@@ -246,9 +246,10 @@ class Fast:
 
     def mix(self, guitar: np.ndarray, volume: float) -> np.ndarray:
         """The guitar as loud as the app says, with all the others."""
+        from .listen import towards
         ramp = np.arange(1, len(guitar) + 1, dtype=np.float32)[:, None] / len(guitar)
-        out = guitar * (self._guitar + (np.float32(volume) - self._guitar) * ramp)
-        self._guitar = volume
+        volumes, self._guitar = towards(self._guitar, volume, len(guitar))
+        out = guitar * volumes
         if self.again:
             self._open()
         self._turn = (self._turn + 1) % 4                             # every 3 ms is enough
@@ -261,9 +262,11 @@ class Fast:
                 continue
             theirs = h.take(len(guitar))
             wanted = 0.0 if self.feeding[0] and h.device == self.pedal else self.volumes.get(h.device, 0.0) * self.others[0]
-            if theirs is not None:
-                out = out + theirs * (h.gain + (np.float32(wanted) - h.gain) * ramp)
-            h.gain = wanted
+            if theirs is None:
+                h.gain = wanted
+            else:
+                volumes, h.gain = towards(h.gain, wanted, len(guitar))
+                out = out + theirs * volumes
         peak = float(np.abs(out).max()) * self.gain * float(self.sides.max())
         before, self._hold = self._hold, min(1.0, self._hold * 1.0005, 1 / max(peak, 1e-6))       # too loud together: softer at once, back in a second
         if before < 1 or self._hold < 1:

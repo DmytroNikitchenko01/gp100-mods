@@ -42,6 +42,10 @@
    {
     "en": "Effect builder: turning a time knob no longer clicks, and distortion blocks are cleaner on high notes",
     "ru": "Конструктор эффектов: ручка времени больше не щёлкает, а блоки искажения чище на высоких нотах"
+   },
+   {
+    "en": "No more clicks when something starts, stops, jumps or changes its volume: tabs, metronome, drums, exercises, your guitar on the computer, the effect builder's riff",
+    "ru": "Больше нет щелчков, когда звук начинается, обрывается, перескакивает или меняет громкость: табы, метроном, барабаны, упражнения, гитара на компьютере, рифф в конструкторе эффектов"
    }
   ],
   "firmware": [

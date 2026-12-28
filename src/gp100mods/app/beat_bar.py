@@ -5,6 +5,7 @@ no power for effects. They are not in what the pedal sends over USB, and they kn
 and with a tempo of one's own, the computer plays the same rhythms (music/beats.py)."""
 from __future__ import annotations
 
+import threading
 import time
 
 import numpy as np
@@ -37,6 +38,7 @@ class Clicks:
     def __init__(self, bpm: int, bar: int, parts: int):
         self.bpm, self.bar, self.parts = bpm, bar, parts
         self.beat, self.rest = 0, 0.0
+        self.tail = np.zeros(0, np.float32)                   # what still rings of the rhythm before
 
     def next(self) -> np.ndarray:
         length = 60 / self.bpm * audio.RATE + self.rest
@@ -49,6 +51,9 @@ class Clicks:
             at = whole * i // parts
             x = synth.loud_click(kind)[:whole - at]
             out[at:at + len(x)] += x
+        if len(self.tail):
+            rings, self.tail = np.tanh(self.tail[:whole]), self.tail[whole:]
+            out[:len(rings)] += rings
         self.beat += 1
         return out
 
@@ -144,6 +149,7 @@ class BeatBar(QWidget):
         self.parts_of_valeton = lambda: None                  # valeton.Parts, for the patterns
         self._patterns = None
         self.on, self.where, self.paused = False, None, False
+        self._making = threading.Lock()
         self.preset_bpm, self._taps, self._setting = 120, [], False
         self.pedal, self._pending, self._asked = None, {}, 0  # what the pedal said last; what it was not told yet; answers to come
         self.connected = self.by_foot = False                 # by_foot: the drums were started on the pedal
@@ -377,6 +383,13 @@ class BeatBar(QWidget):
             player.stop()
 
     def _make(self):
+        with self._making:                                    # not while the player's thread computes the next beat
+            before = self.sounds
+            self._make_sounds()
+            if before is not None and before is not self.sounds:
+                self.sounds.tail = before.tail                # a cymbal of the rhythm before rings on: cut off, it clicks
+
+    def _make_sounds(self):
         if self.source == CLICK:
             if not isinstance(self.sounds, Clicks):
                 self.sounds = Clicks(self.bpm.value(), self.bar, self.parts)
@@ -409,9 +422,10 @@ class BeatBar(QWidget):
         player.way, player.gain = way, self._gain()
 
         def more():
-            sounds = self.sounds
-            if sounds is not None:
-                player.add(sounds.next(), done=more)
+            with self._making:
+                sound = self.sounds.next() if self.player is player and self.sounds is not None else None
+            if sound is not None:
+                player.add(sound, done=more)
         player.start()
         more()
 

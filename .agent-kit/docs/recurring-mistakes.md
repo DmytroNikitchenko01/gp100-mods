@@ -726,7 +726,10 @@ the pedal was missing with nobody recording, right after an install: why is not 
 * **Looks like:** `segfault at 8 ... in libpyside6.abi3.so`; `PySide::getWrapperForQObject` below `sendThroughApplicationEventFilters` in the backtrace.
 * **Rule:** Never install a Python event filter on the `QApplication`. It also gets the events of objects the web engine is still constructing. Put it
   on the widgets concerned (`app/tips.py`, `watch`). The tests have no web engine: start the real app several times after such a change.
-* **Evidence:** 2026-12-24, real app offscreen while the pages load: 8 of 8 starts died with the filter, 0 of 8 without.
+* **Evidence:** 2026-12-24, real app offscreen while the pages load: 8 of 8 starts died with the filter, 0 of 8 without. 2026-12-28: a test script
+  that walks through the app brought its own filter, and the user got a crash window. It looks at `QApplication.activePopupWidget()` from a timer instead.
+* **Scripts:** `ulimit -c 0` does not keep that window away (`core_pattern` is a pipe to apport). Run them under `gdb -batch -ex run -ex bt --args ...`:
+  it takes the signal first and prints the native stack. End them with `app.exec()`, or `aboutToQuit` never stops the Editor's thread.
 
 ### 4.17 A test passes here and fails once on the CI, in a check after `wait_for(lambda: False, qapp, 300)`
 

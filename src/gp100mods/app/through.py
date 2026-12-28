@@ -46,8 +46,13 @@ class Through:
         self.cancelled.set()
         self._feeding(False)
         self.studio.release(self)
+        self._silence()
+
+    def _silence(self):
+        """Not only told to stop: once the pedal's effects have the guitar again, the rest of the sound would be heard without them."""
         if self.player is not None:
             self.player.stop()
+            audio.settle()
 
     def _failed(self, text):
         self.error = text
@@ -64,6 +69,9 @@ class Through:
             self._wait(written, len(sound) / RATE + STUCK_S)
             if self.cancelled.wait(LATE_S):
                 raise Cancelled
+        except (Cancelled, NoSound):
+            self._silence()
+            raise
         finally:
             self._keep = False
         if not self._blocks:
