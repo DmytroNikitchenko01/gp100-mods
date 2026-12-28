@@ -153,17 +153,11 @@ there.
 * **On the pedal:** stories do not fit on 160 x 128 pixels. A genre filter in `sources/ui/screens/effect_picker.c` would be one bit mask per effect, but it is one more thing to turn past on the way to an amp:
   favorites (T21) help more. Do T21 first.
 
-### T79 Cheap speed in the app S
-* **Why:** the owner asked for quick wins (2026-12-28). (m) is measured on Linux, the rest is an estimate.
-* **What, best first** (paths below `src/gp100mods/`):
-  * A new theme takes 1.0 to 1.1 s, 0.3 s (m) with `app.setStyleSheet("")` before the new sheet (`app/theme.py`). Look at it on Windows, with a dialog open.
-  * Save as reads all 198 names again: 25 requests, 1 is enough (`app/editor_worker.py` `save_as`: `slotNameLoaded` as delete does).
-  * Undo, Redo and A/B read the whole preset 4 to 5 times: 39 requests, about 21 are enough (`_become`, `_become_switches`, `_plays`). Read again after blocks were added, removed or moved: their ids change.
-  * Save and copy sleep 0.4 s: ask `status()["modified"]` every 50 ms, as `clear_preset` does. **First find out** on the pedal that it clears after the flash write, not before.
-  * Live guitar: the resampler 28 -> 18 us of each 726 (m, same output: `listen.py`, `take` and a ready `np.diff(table)`); `towards()` at rest returns at once.
-  * Pitch: an FFT of `n + longest - 1` instead of `2 n - 1`, 175 -> 117 us (m, `music/pitch.py`); `_look_quickly` only for the bends page.
-  * `Take.since` joins the whole recording at every step: 3 ms after 5 minutes (m, `music/audio.py`). Spectrum: `_path` computes each point twice (`app/spectrum_card.py`).
-* **Proof:** the same output on random blocks, requests counted with `tests/fake_og.py`, `w.grab()` per page for the theme, `test_listen`, `test_clicks`, `test_music_score`, `test_editor_gui`.
+### T79 Save and copy without the fixed wait S
+* **Why:** after Save, Save as, a copy and Match volume the app sleeps 0.4 s for each preset, whether the pedal needs it or not. The rest of this entry (theme, undo, resampler, pitch, recording, spectrum) was built on 2026-12-28.
+* **How:** `src/gp100mods/app/editor_worker.py`: ask `status()["modified"]` every 50 ms, as `clear_preset` does. **First find out** on the pedal that it clears after the flash write, not before.
+* **Proof:** save, read the preset back after a recall, a hundred times on the pedal; the time per save before and after.
+* **Still to look at** 🎧: the new way to change the theme (the old stylesheet is taken off first) was compared picture by picture on Linux only. Change it once on Windows with a dialog open.
 
 ## Project
 

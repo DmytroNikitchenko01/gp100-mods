@@ -131,6 +131,44 @@ def test_the_card_listens_only_while_it_is_seen(page, tmp_path):          # noqa
     studio.close()
 
 
+def test_the_quick_look_at_the_pitch_is_only_for_who_asked(tmp_path, qapp):                 # noqa: F811
+    """It costs a second look 86 times a second. Who listens changes while the sound goes on, and so does the instrument."""
+    from gp100mods.app.studio import Studio
+    card = Card()
+    studio, asked = Studio(None, tmp_path, card.Recorder, card.Player), []
+
+    def last():
+        asked.clear()
+        wait(lambda: len(asked) > 2)
+        return asked[-1]
+
+    def spy():
+        feed = studio._tracker.feed
+        studio._tracker.feed = lambda block, end, quick: asked.append(quick) or feed(block, end, quick)
+    studio.listen("neck")
+    spy()
+    assert last() is False
+    studio.listen("bends", quick=True)
+    assert last() is True
+    studio._new_tracker()
+    spy()
+    assert last() is True
+    studio.release("bends")
+    assert last() is False
+    studio.close()
+
+
+def test_the_curve_has_its_points_where_the_axes_say(qapp):                                 # noqa: F811
+    from gp100mods.app.spectrum_card import Curves
+    from gp100mods.music.spectrum import CENTRES, decibels
+    c = Curves()
+    c.resize(777, c.height())
+    power = 10 ** np.random.default_rng(1).uniform(-9, 0, len(CENTRES))
+    path = c._path(power)
+    assert [(path.elementAt(i).x, path.elementAt(i).y) for i in range(path.elementCount())] == [
+        (c.x_of(f), c.y_of(db)) for f, db in zip(CENTRES, decibels(power))]
+
+
 def test_other_pages_still_hear_the_notes(tmp_path, qapp):                 # noqa: F811
     from gp100mods.app.studio import Studio
     card = Card()

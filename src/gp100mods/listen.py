@@ -90,6 +90,7 @@ class Resampler:
 
     def __init__(self):
         self.table = sinc_table()
+        self.slope = np.diff(self.table, axis=0)                      # from each row to the next
         self.kept = np.zeros((TAPS, CHANNELS), np.float32)
         self.at = 0.0                                                 # where the next output frame lies, in `kept`
 
@@ -101,8 +102,8 @@ class Resampler:
         phase = (at - first) * PHASES
         row = phase.astype(np.int64)
         part = (phase - row).astype(np.float32)[:, None]
-        weights = self.table[row]
-        weights += (self.table[row + 1] - weights) * part
+        weights = self.table.take(row, 0)                             # take: the same rows as [row], faster
+        weights += self.slope.take(row, 0) * part
         windows = np.lib.stride_tricks.as_strided(x, (len(x) - TAPS + 1, CHANNELS, TAPS), (x.strides[0], x.strides[1], x.strides[0]))
         out = (windows[first] @ weights[:, :, None])[:, :, 0]
         used = min(len(x) - TAPS, int(self.at + step * count))
@@ -138,7 +139,9 @@ class Bridge:
 
 def towards(now, wanted, count: int):
     """A volume on its way: (for each of the next `count` frames, where it is then). From 0 to 1 it takes FADE blocks. Both sides arrive
-    together, so a balance between them holds all the way."""
+    together, so a balance between them holds all the way. Already there: one row for all of them."""
+    if type(now) is type(wanted) is float and now == wanted:
+        return np.array(((now,),), np.float32), wanted
     way = np.subtract(wanted, now, dtype=np.float32)
     far = float(np.abs(way).max()) * FADE
     after = wanted if far <= 1 else now + way / np.float32(far)

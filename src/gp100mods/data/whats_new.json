@@ -46,6 +46,10 @@
    {
     "en": "No more clicks when something starts, stops, jumps or changes its volume: tabs, metronome, drums, exercises, your guitar on the computer, the effect builder's riff",
     "ru": "Больше нет щелчков, когда звук начинается, обрывается, перескакивает или меняет громкость: табы, метроном, барабаны, упражнения, гитара на компьютере, рифф в конструкторе эффектов"
+   },
+   {
+    "en": "Another colour theme appears three times as fast, and Undo, Redo, the comparison with the saved preset and Save as wait less for the pedal",
+    "ru": "Цветовая тема меняется втрое быстрее, а отмена, повтор, сравнение с сохранённым пресетом и «Сохранить как» меньше ждут процессор"
    }
   ],
   "firmware": [
