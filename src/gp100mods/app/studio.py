@@ -66,7 +66,7 @@ class Studio(QObject):
         self.index = min(max(0, int(saved.get("current", 0))), len(self.instruments) - 1)
         self.history = self._read_history()
         self.recorder, self.taps, self.owners, self.error = None, [], set(), ""
-        self.wholes, self.deaf, self._pitch = [], set(), False
+        self.wholes, self.deaf, self.bends, self._pitch = [], set(), set(), False
         self._new_tracker()
         self._failed.connect(self._recorder_failed)
         self.channel, self.dry, self.ear = None, None, None            # dry: the side a DryGuitar has borrowed (0 or 1)
@@ -96,14 +96,16 @@ class Studio(QObject):
     def listening(self) -> bool:
         return self.recorder is not None
 
-    def listen(self, owner, tap=None, whole=None, pitch=True) -> None:
+    def listen(self, owner, tap=None, whole=None, pitch=True, quick=False) -> None:
         """Start listening for `owner`; `tap(block, end)` gets the raw sound, in the recording thread, `whole(block)` both sides of it.
-        Without `pitch` nobody has to find out the notes. `release` ends it."""
+        Without `pitch` nobody has to find out the notes; with `quick` Heard.quick follows a bend. `release` ends it."""
         self.owners.add(owner)
         if whole:
             self.wholes.append((owner, whole))
         if not pitch:
             self.deaf.add(owner)
+        if quick:
+            self.bends.add(owner)
         before, self._pitch = self._pitch, bool(self.owners - self.deaf)
         if self._pitch and not before:
             self._new_tracker()                                      # the old one stopped in the middle of another sound
@@ -116,7 +118,7 @@ class Studio(QObject):
                 for _, t in list(taps):
                     t(block, end)
                 if self._pitch:
-                    for h in self._tracker.feed(block, end):
+                    for h in self._tracker.feed(block, end, quick=bool(self.bends)):
                         self.heard.emit(h)
 
             self._feed = heard
@@ -171,6 +173,7 @@ class Studio(QObject):
     def release(self, owner):
         self.owners.discard(owner)
         self.deaf.discard(owner)
+        self.bends.discard(owner)
         self._pitch = bool(self.owners - self.deaf)
         for hooks in (self.taps, self.wholes):
             hooks[:] = [t for t in hooks if t[0] is not owner]
