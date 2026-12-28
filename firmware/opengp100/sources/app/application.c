@@ -223,11 +223,27 @@ static bool GP100_LoadFactoryPreset(void *context, uint16_t position, gp100_pres
             gp100_make_starter_preset(preset));
 }
 
+/* The preset a request is about to recall, read while the interrupts are still on: finding it in the flash takes 0.24 ms, and
+ * a chain that needs most of a block has no such time to give. */
+static struct
+{
+    bool valid;
+    uint16_t position;
+    gp100_application_source_t source;
+    gp100_preset_record_t preset;
+} s_readAhead;
+
 static bool GP100_LoadPreset(void *context,
                              uint16_t logicalPreset,
                              gp100_preset_record_t *preset)
 {
     gp100_application_source_t source = kGP100_ApplicationSourceFlash;
+    if (preset != NULL && s_readAhead.valid && s_readAhead.position == logicalPreset)
+    {
+        *preset = s_readAhead.preset;
+        s_status.preset_source = s_readAhead.source;
+        return true;
+    }
     if (preset == NULL || logicalPreset >= GP100_USER_PRESETS)
     {
         return false;
@@ -247,6 +263,31 @@ static bool GP100_LoadPreset(void *context,
     }
     s_status.preset_source = source;
     return true;
+}
+
+static void GP100_ApplicationReadAhead(const uint8_t *message, size_t length)
+{
+    const gp100_application_source_t playing = s_status.preset_source;
+    gp100_sysex_view_t request;
+    uint8_t raw[1];
+    size_t rawLength;
+
+    if (length >= 2u && (message[0] & 0xf0u) == 0xc0u)
+    {
+        s_readAhead.position = gp100_midi_program_to_preset(s_midiRuntime.message.bank_select, message[1]);
+    }
+    else if (gp100_sysex_parse(message, length, &request) && request.address == GP100_OG_EDIT_RECALL &&
+             gp100_sysex_nibble_decode(request.payload, request.payload_length, raw, sizeof(raw), &rawLength) && rawLength == 1u)
+    {
+        s_readAhead.position = raw[0];
+    }
+    else
+    {
+        return;
+    }
+    s_readAhead.valid = GP100_LoadPreset(NULL, s_readAhead.position, &s_readAhead.preset);
+    s_readAhead.source = s_status.preset_source;
+    s_status.preset_source = playing;
 }
 
 static bool GP100_ApplicationWritePreset(uint32_t address,
@@ -2372,11 +2413,13 @@ static bool GP100_ApplicationServiceMidi(void)
             {
                 GP100_ApplicationStoreWaitingSettings();
             }
+            GP100_ApplicationReadAhead(s_midiMessage, messageLength);
             GP100_AudioTransportWaitForSlack();
             interruptMask = DisableGlobalIRQ();
             handled = gp100_midi_runtime_handle_message(
                 &s_midiRuntime, s_midiMessage, messageLength, &result);
             EnableGlobalIRQ(interruptMask);
+            s_readAhead.valid = false;
             GP100_ApplicationServiceCaptureJob();
             GP100_ApplicationServiceCabinetDelete();
             GP100_ApplicationServiceCalibrationAndOrder();
