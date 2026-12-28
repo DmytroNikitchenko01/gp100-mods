@@ -15,6 +15,7 @@ OG_PROTOTYPES = f"""{MARK}
 bool gp100_hw_bench_request(const uint8_t *raw, size_t length);
 size_t gp100_hw_bench_result(uint8_t *out, size_t capacity);
 extern volatile uint8_t gp100_hw_bench_loopback;
+extern volatile uint8_t gp100_hw_bench_press;
 void gp100_hw_bench_usb(uint32_t values[8]);
 void gp100_hw_bench_tuner(uint32_t values[8]);
 void gp100_hw_bench_pins(uint32_t values[8]);
@@ -60,6 +61,10 @@ OG_COMMANDS = f"""    {MARK}
         }}
         if (!is_read && address == UINT32_C(0x4f47003e)) {{
             gp100_hw_bench_panel_start(raw_length != 0u ? raw[0] : 0u);
+            return done(address, GP100_OG_EDIT_OK, response, capacity, length);
+        }}
+        if (!is_read && raw_length != 0u && (raw[0] & 0xf0u) == 0x10u) {{
+            gp100_hw_bench_press = raw[0];         /* 3a: 0x10 + a button: pressed and let go (footpress.py) */
             return done(address, GP100_OG_EDIT_OK, response, capacity, length);
         }}
         if (!is_read) {{
@@ -137,6 +142,24 @@ TUNER_DRAW_TIMED = f"""        s_tunerRenderMs = now;
         gp100_hw_bench_tuner_draw(DWT->CYCCNT - drawStart);
 """
 
+# A press as the input queue brings it: tools/hwbench/footpress.py.
+PRESS_ANCHOR = "\n    while (GP100_ControlInputPop(&event))\n"
+PRESS = f"""
+    {MARK}
+    {{
+        extern volatile uint8_t gp100_hw_bench_press;
+        if (gp100_hw_bench_press != 0u)
+        {{
+            const uint32_t button = UINT32_C(0x30000000) | (uint32_t)(gp100_hw_bench_press & 7u) << 24;
+            gp100_hw_bench_press = 0u;
+            event = (gp100_event_t){{.code = button | (uint32_t)GP100_BUTTON_PRESS << 16, .value = g_gp100_board_state.milliseconds}};
+            (void)GP100_ApplicationHandleEvent(&event);
+            event = (gp100_event_t){{.code = button | (uint32_t)GP100_BUTTON_RELEASE << 16, .value = g_gp100_board_state.milliseconds}};
+            (void)GP100_ApplicationHandleEvent(&event);
+            sawEvent = true;
+        }}
+    }}"""
+
 USB_STATUS = f"""
 {MARK}
 void gp100_hw_bench_usb(uint32_t values[8]);
@@ -193,7 +216,8 @@ def main():
             binding.write_text(binding.read_text().replace(extras, f"{MARK} extern gp100_cabinet_extras_t s_firstCabinetExtras;\n{extras[7:]}"))
             define += "#define HW_BENCH_CABINET_EXTRAS 1\n"
     app.write_text(app.read_text() + f'\n{MARK}\n{define}#include "app/hw_bench.c"\n')
-    insert(binding, "static bool GP100_AudioBindingWriteUsbCapture(", f"{MARK} volatile uint8_t gp100_hw_bench_loopback;\n",
+    insert(app, PRESS_ANCHOR, PRESS, after=False)
+    insert(binding, "static bool GP100_AudioBindingWriteUsbCapture(", f"{MARK} volatile uint8_t gp100_hw_bench_loopback, gp100_hw_bench_press;\n",
            after=False)
     insert(binding, "        return GP100_USB_CaptureIdle(GP100_AUDIO_BLOCK_FRAMES);\n    }\n", LOOPBACK)
     if DRY_ANCHOR in binding.read_text():       # 0.8.0 and later: the dry guitar is written at the start of the block

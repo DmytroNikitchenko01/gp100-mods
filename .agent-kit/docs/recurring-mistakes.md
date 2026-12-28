@@ -575,6 +575,13 @@ calls `GP100_ApplicationStoreWaitingSettings()` first.
 
 **Evidence:** 2026-12-28, page times by the cycle counter on the pedal; without the mute 23 late blocks in 12 preset changes.
 
+### 3.23 A preset change was tested from the computer only
+
+**Symptom:** no late block in 5,180 changes by SysEx, and the footswitch clicked at every one next to a heavy chain (153 of 153).
+**Cause:** `app/application.c` has two ways in: MIDI (`GP100_ApplicationReadAhead`) and the event queue (`GP100_ApplicationHandleEvent`: footswitches, knobs). Only the first read the preset with interrupts on.
+**Do:** a change in the handling of requests is tested both ways: `footpress.py` presses a footswitch in the bench build and does the same by SysEx.
+**Evidence:** 2026-12-28, pedal, NAM chain at 83 %: foot 153 late of 153 before, 0 of 154 after; SysEx 0 in both.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux

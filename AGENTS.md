@@ -62,6 +62,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | does the installed firmware have its effects, do our own ones run | `.venv/bin/python .agent-kit/tools/hwbench/livecheck.py [LEFT_OUT ...]` | 30 s |
 | the tuner, on made-up strings | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/tunertest.py`: what-works §2.6 | 30 s |
 | all strings at once, on made-up strums, against the same C code on the computer | after an `hwtest.py` install: `strums.py STRUMS.npz`, then `.venv/bin/python .agent-kit/tools/hwbench/strumtest.py STRUMS.npz` | 1 min |
+| a preset change by footswitch and by SysEx next to a heavy chain: late blocks | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/footpress.py`: recurring-mistakes §3.23 | 40 s |
 | the hole in the sound at a preset change (Linux) | `.venv/bin/python .agent-kit/tools/hwbench/presetgap.py [--series]`: what-works §2.14 | 30 s |
 | what a block of a user effect costs on the pedal, beside its charge | `.venv/bin/python .agent-kit/tools/hwbench/fxcost.py [shaper:curve=3 ...]` | 30 s |
 | room left in every memory | `python3 .agent-kit/tools/memreport.py NAME --build DIR --vs 0.14.0` (DIR has `gp100_stock_slot.elf` and `.map`) | seconds |
