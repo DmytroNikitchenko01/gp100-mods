@@ -64,6 +64,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | all strings at once, on made-up strums, against the same C code on the computer | after an `hwtest.py` install: `strums.py STRUMS.npz`, then `.venv/bin/python .agent-kit/tools/hwbench/strumtest.py STRUMS.npz` | 1 min |
 | a preset change by footswitch and by SysEx next to a heavy chain: late blocks | after an `hwtest.py` install: `.venv/bin/python .agent-kit/tools/hwbench/footpress.py`: recurring-mistakes §3.23 | 40 s |
 | the hole in the sound at a preset change (Linux) | `.venv/bin/python .agent-kit/tools/hwbench/presetgap.py [--series]`: what-works §2.14 | 30 s |
+| is the DSP limit honest: random full presets, knobs moving, late blocks (Linux) | `.venv/bin/python .agent-kit/tools/hwbench/fullchains.py standalone\|usb LIMIT ...`: recurring-mistakes §3.24 | 1 min |
 | what a block of a user effect costs on the pedal, beside its charge | `.venv/bin/python .agent-kit/tools/hwbench/fxcost.py [shaper:curve=3 ...]` | 30 s |
 | room left in every memory | `python3 .agent-kit/tools/memreport.py NAME --build DIR --vs 0.14.0` (DIR has `gp100_stock_slot.elf` and `.map`) | seconds |
 | effects that push themselves out of the cache | `python3 .agent-kit/tools/icache.py BUILD_DIR`: what-works §1.18, after every firmware build | seconds |
@@ -76,7 +77,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 ## Firmware facts
 
 * i.MX RT1052, Cortex-M7 at 600 MHz. Audio: 44.1 kHz in 64-frame blocks, so one block has 870,748 cycles. The chain limit
-  counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (65 with USB audio in Auto mode) may be charged
+  counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (70 with USB audio in Auto mode) may be charged
   (`storage/patch_chain.c`, `cpu_cost()`). Charges are a static table, not a measurement; the Editor's "uses X %" is the
   charge over 76.
 * Memory, free in 0.20.0: flash for code **270 of 719 KB** (compressed, `tools/pack_code.py`), ITCM (hot code, `.ram_function`) 20 of 128, DTCM (engine data, first cabinet, stack) **6.6 of
