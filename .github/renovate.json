@@ -1,0 +1,59 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommitsDisabled",
+    "helpers:pinGitHubActionDigestsToSemver"
+  ],
+  "timezone": "Europe/Prague",
+  "commitMessagePrefix": "Deps:",
+  "rebaseWhen": "behind-base-branch",
+  "labels": [
+    "dependencies"
+  ],
+  "packageRules": [
+    {
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "non-major",
+      "groupSlug": "all-minor-patch",
+      "labels": [
+        "dependencies",
+        "minor"
+      ]
+    },
+    {
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "labels": [
+        "dependencies",
+        "major"
+      ]
+    },
+    {
+      "description": "Another Qt makes everybody download the tab support again (web_engine.py), and 6.12.0 loses references (pyproject.toml): only when ticked in the dashboard, both packages together",
+      "matchPackageNames": [
+        "/^pyside6/"
+      ],
+      "groupName": "Qt",
+      "dependencyDashboardApproval": true,
+      "labels": [
+        "dependencies",
+        "major"
+      ]
+    },
+    {
+      "description": "python-rtmidi has ready-made packages up to Python 3.12 (pyproject.toml); the lowest Python is our own decision",
+      "matchPackageNames": [
+        "python"
+      ],
+      "enabled": false
+    }
+  ]
+}

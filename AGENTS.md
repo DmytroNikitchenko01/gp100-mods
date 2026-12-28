@@ -50,6 +50,7 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 |---|---|---|
 | set up | `python3 -m venv .venv && .venv/bin/pip install -e ".[app,tabs,dev]"` | |
 | Python tests | `.venv/bin/pytest -q` (1758 tests with `GP100_V21_FILE` set; 58 skip on Windows, some need `GP100_FW_LIB`: README) | 3 min; about 1 min as 6 processes with a part of the files each and a `--basetemp` of their own |
+| the tests on GitHub | `PYTEST_SHARDS` in `.github/workflows/app.yml`: so many machines for each system. After many new or slower tests: `.venv/bin/pytest -q --store-durations --durations-path tests/.test_durations` | 1-2 min |
 | the app | `.venv/bin/python -m gp100mods.app` | |
 | CLI | `.venv/bin/python -m gp100mods --help` (`info`, `opengp100-build`, `firmware-add`, `pedal`, `edit` ...) | |
 | C host tests | `make -C firmware/opengp100/sources host-check REFERENCE_FLASH=<dump>`: what-works §1.3 | |
@@ -113,7 +114,8 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   `git config --local user.email` is empty.
 * No trace of an AI in commits, tags, PRs and releases: no `Co-Authored-By`, no session links, no "generated with" (the human's decision, 2026-12-23;
   the history was rewritten for it, so hashes from before are gone).
-* Push, open or update a PR only when the human asks. PR text is English, in the author's plain style, with numbers.
+* Push, open or update a PR only when the human asks. PR text is English, in the author's plain style, with numbers. In the fork it follows
+  `.github/pull_request_template.md` (`gh pr create --body` skips it, so fill it in by hand); a PR that waits for long gets *On hold* ticked.
 * Never commit Valeton's data or user data: `*.bin`, `*.frmw`, `*.ogpbackup`, `sources/assets/cabinets|rhythm/*.wav`,
   flash dumps. They are git-ignored; never `git add -f` them.
 * Kit changes (`AGENTS.md`, `.agent-kit/`) are commits of their own, `Kit: ...`.

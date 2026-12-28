@@ -1,0 +1,29 @@
+name: stale
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would be closed and deleted
+        type: boolean
+        default: true
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: stale
+jobs:
+  clean:
+    if: github.repository_owner == 'DmytroNikitchenko01'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DAYS: 30
+      DRY_RUN: ${{ inputs.dry_run == true }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, filter: "blob:none" }
+      - run: .github/scripts/close-old-prs.sh
+      - run: .github/scripts/delete-old-branches.sh
