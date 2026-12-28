@@ -108,7 +108,8 @@
     "ru": "Педаль экспрессии калибруется с компьютера в три шага: пятка, носок, нажатие на переключатель (страница «Процессор», нужна новая прошивка)"
    },
    {
-    "en": "Looper button beside the tuner: record, overdub, stop, clear, both volumes, before or after the effects, and the drums"
+    "en": "Looper button beside the tuner: record, overdub, stop, clear, both volumes, before or after the effects, and the drums",
+    "ru": "Кнопка «Лупер» рядом с тюнером: запись, наложение, стоп, очистка, обе громкости, до или после эффектов и барабаны"
    },
    {
     "en": "Drag a preset in the Editor's list to another slot, or press Alt with the arrow keys. Choose several with Ctrl or Shift and they move together. Stars and tags go with them",
@@ -151,7 +152,8 @@
     "ru": "Windows: если наушники «залипли» после сильной загрузки компьютера и трещат, приложение само открывает их заново"
    },
    {
-    "en": "The level of the guitar below its volume in the sound panel, as on a sound card: a red lamp and the word CLIP say when the tops of the sound are cut off and it crackles"
+    "en": "The level of the guitar below its volume in the sound panel, as on a sound card: a red lamp and the word CLIP say when the tops of the sound are cut off and it crackles",
+    "ru": "Уровень гитары под её громкостью в панели звука, как на звуковой карте: красная лампочка и слово «КЛИП» показывают, когда верхушки звука срезаются и слышен треск"
    },
    {
     "en": "The Firmware page shows the version on the pedal beside the version in the file",
@@ -256,7 +258,8 @@
     "ru": "Тюнер: стробоскоп Peterson, каподастр и два собственных строя (EDIT в тюнере; Q2 меняет ноту выбранной струны)"
    },
    {
-    "en": "The computer can calibrate the expression pedal, run the Looper and change the order of the presets"
+    "en": "The computer can calibrate the expression pedal, run the Looper and change the order of the presets",
+    "ru": "С компьютера можно калибровать педаль экспрессии, управлять лупером и менять порядок пресетов"
    },
    {
     "en": "A press no longer waits until the picture is on the screen, and the screen is drawn half as fast again",

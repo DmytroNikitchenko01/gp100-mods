@@ -192,6 +192,23 @@ def test_the_tuner_and_the_looper_keep_a_name_in_the_narrow_bar(w):
     assert (e.tuner_btn.text(), e.looper_btn.text()) == ("Tuner", "Looper") and e.tuner_btn.icon().isNull()
 
 
+def test_the_bar_fits_in_russian_too(request):
+    from gp100mods import i18n
+    i18n.use("ru")
+    try:
+        w = request.getfixturevalue("w")
+        w.resize(MIN_SIZE)
+        w.until(lambda: False, .1)
+        bar, tuner = w.sound_bar, w.editor_page.tuner_btn
+        assert bar.row.minimumSize().width() + 32 <= bar.width() == MIN_SIZE.width()
+        assert tuner.text() or not tuner.icon().isNull() and tuner.accessibleName() == "Тюнер"
+        w.resize(1600, 820)
+        w.until(lambda: False, .05)
+        assert tuner.text() == "Тюнер" and tuner.icon().isNull()
+    finally:
+        i18n.use("en")
+
+
 def test_the_list_of_rhythms_opens_above_the_bar(w):
     panel = w.sound_bar.beat_panel
     w.editor_page.beat.name.click()

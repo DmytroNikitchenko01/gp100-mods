@@ -1,4 +1,4 @@
-"""The Russian texts of the Editor and its windows (data/i18n/ru/editor.json); a text without one shows in English."""
+"""Every text of the Editor and its windows has a Russian translation in data/i18n/ru/editor.json."""
 import ast
 import json
 import string
@@ -37,11 +37,13 @@ def fields(text: str) -> set:
     return {name for _, name, _, _ in string.Formatter().parse(text) if name is not None}
 
 
-def test_no_translation_is_left_over():
-    assert not RUSSIAN.keys() - used().keys()
+def test_every_text_is_translated_and_no_translation_is_left_over():
+    texts = used()
+    assert not texts.keys() - RUSSIAN.keys()
+    assert not RUSSIAN.keys() - texts.keys()
 
 
-@pytest.mark.parametrize("english, counted", [(text, counted) for text, counted in used().items() if text in RUSSIAN])
+@pytest.mark.parametrize("english, counted", used().items())
 def test_translation_takes_the_same_values(english, counted):
     forms = RUSSIAN[english].split("|") if counted else [RUSSIAN[english]]
     assert len(forms) == (3 if counted else 1)

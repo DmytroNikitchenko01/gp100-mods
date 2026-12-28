@@ -1025,8 +1025,7 @@ def test_the_page_in_russian(russian, qapp, tmp_path):
         p._reload_engine()
         assert p.problem.text() == "Готово: Harm Trem, блоков: 5, ручек: 4."
         texts = [b.text() for b in p.findChildren(QPushButton) if len(b.text()) > 3 and b.text() not in ("LFO",)]
-        # a text nobody has translated shows in English; one that has a translation must show it
-        assert any(map(cyrillic, texts)) and not [t for t in texts if not cyrillic(t) and t in i18n.load("ru")]
+        assert texts and not [t for t in texts if not cyrillic(t)]
         p.graph.disconnect(OUT, 0)
         p._changed()
         p._reload_engine()

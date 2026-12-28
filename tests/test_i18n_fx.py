@@ -46,6 +46,11 @@ def values(text: str) -> set:
     return {name for _, name, _, _ in string.Formatter().parse(text) if name}
 
 
+def test_everything_is_translated():
+    russian = i18n.load("ru")
+    assert not [t for t in used() if t not in russian]
+
+
 def test_translations_fit_their_texts_and_none_is_left_over():
     texts = used()
     assert not FX.keys() - texts.keys()
