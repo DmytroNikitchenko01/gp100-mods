@@ -1,8 +1,23 @@
 /* The tab player's page. It draws and plays; what to play and what the player did is decided in Python (app/tabs_page.py).
    Python calls the functions of `tab`; the page tells what happens through bridge.event(kind, json). */
 'use strict';
-let bridge = null, api = null, track = 0, targets = {}, marks = [], section = null, wanted = null;
+let bridge = null, api = null, track = 0, targets = {}, marks = [], section = null, wanted = null, resting = 0;
 const tell = (kind, data) => bridge.event(kind, JSON.stringify(data === undefined ? null : data));
+
+/* The output is open only while a tab plays: for the pedal an open one is USB audio even if it is silent, and it switches effects off for it. */
+const output = {
+    get context() { return api.player && api.player.output && api.player.output.context; },
+    wake() { clearTimeout(resting); const c = output.context; if (c && c.state === 'suspended') c.resume(); },
+    rest() {
+        clearTimeout(resting);
+        resting = setTimeout(() => {
+            const c = output.context;
+            if (!c || api.playerState === 1) return;
+            c.onstatechange = () => { if (c.state === 'running' && api.playerState !== 1) output.rest(); };      // alphaTab opens it at a click, too
+            if (c.state === 'running') c.suspend();
+        }, 500);
+    },
+};
 
 const tab = {
     start(colors, font64, band64) {
@@ -14,9 +29,12 @@ const tab = {
         tab.css(colors);
         api.error.on(e => tell('error', String(e && e.message || e)));
         api.scoreLoaded.on(score => { track = 0; tab.voices(score); tell('loaded', tab.about(score)); });
-        api.soundFontLoaded.on(() => tell('sound', null));
-        api.playerReady.on(() => tell('ready', { bars: api.tickCache ? api.tickCache.masterBars.length : 0 }));
-        api.playerStateChanged.on(e => tell('state', { playing: e.state === 1, stopped: !!e.stopped }));
+        api.soundFontLoaded.on(() => { output.rest(); tell('sound', null); });
+        api.playerReady.on(() => { output.rest(); tell('ready', { bars: api.tickCache ? api.tickCache.masterBars.length : 0 }); });
+        api.playerStateChanged.on(e => {
+            if (e.state === 1) output.wake(); else output.rest();
+            tell('state', { playing: e.state === 1, stopped: !!e.stopped });
+        });
         api.playerFinished.on(() => tell('finished', null));
         api.playerPositionChanged.on(e => tell('position', { tick: e.currentTick, seek: !!e.isSeek }));
         api.playbackRangeChanged.on(e => tab.rangeChanged(e.playbackRange));
@@ -84,11 +102,12 @@ const tab = {
     },
     seek(n) { api.tickPosition = api.tickCache.masterBars[n].start; if (!api.isReadyForPlayback) return; api.scrollToCursor(); },
     /* Where it sounds (Windows): the output with this in its name, '' = the one chosen in the system's settings. The browser's own entries
-       "default" and "communications" have the name of the same output, but go elsewhere when the system's choice changes. */
+       "default" and "communications" have the name of the same output, but go elsewhere when the system's choice changes.
+       Not with api.setOutputDevice: it opens one more output each time, to see if it can, and never closes it. */
     async output(name) {
         const all = name ? await navigator.mediaDevices.enumerateDevices() : [];
         const found = all.find(d => d.kind === 'audiooutput' && d.label.includes(name) && !['default', 'communications'].includes(d.deviceId));
-        try { await api.setOutputDevice(found ? { deviceId: found.deviceId } : null); } catch (e) { console.warn('output', String(e)); }
+        try { await output.context.setSinkId(found ? found.deviceId : ''); } catch (e) { console.warn('output', String(e)); }
     },
     play() { api.play(); }, pause() { api.pause(); }, stop() { api.stop(); },
     from(first) { api.tickPosition = first === null ? 0 : api.tickCache.masterBars[first].start; api.play(); },

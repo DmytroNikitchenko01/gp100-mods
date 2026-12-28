@@ -419,6 +419,73 @@ os._exit(0)
     assert len(t) == 31 and t[3]["slur"] and t[9]["bend"] == 2 and t[8]["pitches"] == [40, 47, 52, 56, 59, 64] and t[-1]["dead"]
 
 
+@pytest.mark.skipif(importlib.util.find_spec("PySide6.QtWebEngineWidgets") is None, reason="needs PySide6-Addons")
+def test_the_output_is_open_only_while_a_tab_plays(tmp_path):
+    """The pedal takes an open output for USB audio, silent or not, and switches effects off."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    (tmp_path / "s.atex").write_text(SONG)
+    code = """
+import base64, json, os, sys, time
+from conftest import themed_app
+from gp100mods.app import tab_view
+tab_view.prepare()
+app = themed_app()
+view, seen, ticks, got = tab_view.TabView(), [], [], {}
+def heard(k, d):
+    seen.append(k)
+    if k == "position" and not d["seek"]: ticks.append(d["tick"])
+view.event.connect(heard)
+view.show()
+def until(true, seconds=15):
+    end = time.time() + seconds
+    while not true() and time.time() < end:
+        app.processEvents(); time.sleep(.01)
+    return bool(true())
+def ask(js):
+    box = []
+    view.page.runJavaScript(js, 0, box.append)
+    until(lambda: box)
+    return box[0] if box else None
+state = lambda: ask("api.player.output.context.state")
+def becomes(what): return until(lambda: state() == what, 6)
+def moves():
+    n = len(ticks)
+    return until(lambda: len(ticks) > n + 5, 8)
+view.call("load", base64.b64encode(open(sys.argv[1], "rb").read()).decode())
+until(lambda: view.sounds and "ready" in seen)
+got["start"] = becomes("suspended")
+ask("window.opened = 0; window.AudioContext = class extends AudioContext { constructor() { super(); window.opened++; } }; 1")
+ask("document.body.click(); 1")
+until(lambda: False, .2)
+got["click"] = becomes("suspended")
+for name in ("pause", "stop"):
+    view.call("play")
+    got["plays before " + name] = moves() and state() == "running"
+    view.call("output", "")
+    until(lambda: False, .8)
+    got["goes on before " + name] = moves() and state() == "running"
+    view.call(name)
+    got[name] = becomes("suspended")
+view.call("play"); moves(); view.call("pause"); until(lambda: False, .45); view.call("play")       # again just before it closes
+until(lambda: False, 1)
+got["quickly again"] = moves() and state() == "running"
+view.call("options", {"speed": 3})
+got["end"] = until(lambda: "finished" in seen, 15) and becomes("suspended")
+got["no more outputs"] = ask("window.opened") == 0
+print("RESULT" + json.dumps(got)); sys.stdout.flush()
+os._exit(0)
+"""
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in (str(Path(__file__).parent), str(Path(__file__).parents[1] / "src")))}
+    out = subprocess.run([sys.executable, "-c", code, str(tmp_path / "s.atex")], capture_output=True, text=True, timeout=120, env=env)
+    line = next((x for x in out.stdout.splitlines() if x.startswith("RESULT")), None)
+    assert line, out.stderr[-2000:]
+    got = json.loads(line[6:])
+    assert not [k for k, ok in got.items() if not ok]
+
+
 # ---- the guitar goes on sounding on the computer while the app listens
 def test_listening_and_hearing_the_pedal_on_the_computer_go_together(tmp_path, card):
     import types
