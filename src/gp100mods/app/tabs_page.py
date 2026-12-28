@@ -24,6 +24,7 @@ from .learn_widgets import ResultCard, button, heading, percent, scrolled, verdi
 from .neck import Neck
 from .search_field import SearchField
 from .session import Plan, Session
+from .side_panels import SidePanels
 from .song_parts import SongMap, TrackPanel
 from .studio import TAB_FILES, read_json, report_entry, write_json
 from .widgets import Card, NoWheelComboBox, NoWheelSlider, app_settings, label
@@ -506,16 +507,15 @@ class SongPlayer(QWidget):
         v.addWidget(self.result)
         self.view = tab_view.TabView()
         self.view.event.connect(self._event)
-        middle = QHBoxLayout()
-        middle.setSpacing(10)
-        middle.addWidget(self.view, 1)
+        self.sides = middle = SidePanels(10)
+        middle.add_main(self.view, 260)
         self.panel = TrackPanel()
         self.panel.setVisible(self.tracks_btn.isChecked())
         self.panel.show_track.connect(self._choose_track)
         self.panel.changed.connect(self._mixed)
         self.panel.sounds.connect(self._sounds)
-        middle.addWidget(self.panel)
-        v.addLayout(middle, 1)
+        middle.add_panel(self.panel, "tabs/panel_width", 226, 226)
+        v.addWidget(middle, 1)
         self._show_sounds()
         self.neck = Neck(self.studio.instrument)
         v.addWidget(self.neck)

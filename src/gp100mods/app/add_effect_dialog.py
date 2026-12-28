@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import QEvent, QRectF, Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QSplitter, QVBoxLayout,
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from gp100mods.i18n import language, tr, trn
@@ -18,6 +18,7 @@ from . import effect_icons
 from .effect_list import PLACE, STARRED, EffectList, GroupList
 from .search_field import Nothing, SearchField, step
 from .theme import C
+from .side_panels import SidePanels
 from .widgets import NoWheelComboBox, app_settings, label
 
 ALL, FAVORITES = "All effects", "Favorites"        # the names in the settings; the screen shows TITLES
@@ -165,11 +166,8 @@ class AddEffectDialog(QDialog):
             sign = "▦" if name == ALL else "★" if name == FAVORITES else (members[0].family, members[0].index) if members else "✎"
             self.groups.group(name, TITLES.get(name, name), sign, rule=name in (shelves[0], "OpenGP100"))
         row.addWidget(self.groups)
-        self.split = QSplitter(Qt.Horizontal)    # the list and the story: the line between them can be dragged
-        self.split.setHandleWidth(12)
-        self.split.setChildrenCollapsible(False)
+        self.split = SidePanels(12, self.settings)
         listing = QWidget()
-        listing.setMinimumWidth(440)
         middle = QVBoxLayout(listing)
         middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(6)
@@ -224,16 +222,8 @@ class AddEffectDialog(QDialog):
         self.no_search_btn = self.nothing.way_out(tr("Clear search"), self.search.clear)
         self.all_groups_btn = self.nothing.way_out(tr("Look in all groups"), lambda: self._open_group(ALL))
         middle.addWidget(self.nothing, 1)
-        self.split.addWidget(listing)
-        self.split.addWidget(self._story_panel())
-        self.split.setStretchFactor(0, 1)        # a wider window is for the list
-        self.split.setStretchFactor(1, 0)
-        saved = str(self._saved("story_width", STORY_WIDTH))
-        self._set_story_width(int(saved) if saved.isdigit() else STORY_WIDTH)
-        self.split.splitterMoved.connect(lambda *_: self.settings.setValue("effects/story_width", self.panel.width()))
-        handle = self.split.handle(1)
-        handle.setToolTip(tr("Drag to change the width. Double-click: as it was"))
-        handle.installEventFilter(self)
+        self.split.add_main(listing, 440)
+        self.split.add_panel(self._story_panel(), "effects/story_width", STORY_WIDTH, 200)
         row.addWidget(self.split, 1)
         outer.addLayout(row, 1)
 
@@ -297,22 +287,11 @@ class AddEffectDialog(QDialog):
         self.panel.setAccessibleName(tr("About the effect"))
         self.panel.setWidgetResizable(True)
         self.panel.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.panel.setMinimumWidth(200)
         self.panel.setFrameShape(QFrame.NoFrame)
         self.panel.setWidget(inside)
         inside.setObjectName("story")
         self.panel.setStyleSheet(f"QScrollArea, #story {{ background: {C['card']}; border-radius: 10px; }}")
         return self.panel
-
-    def _set_story_width(self, width: int):
-        self.split.setSizes([max(1, (self.split.width() if self.isVisible() else 808) - self.split.handleWidth() - width), width])
-
-    def eventFilter(self, watched, event):
-        if watched is self.split.handle(1) and event.type() == QEvent.MouseButtonDblClick:
-            self._set_story_width(STORY_WIDTH)
-            self.settings.setValue("effects/story_width", STORY_WIDTH)
-            return True
-        return super().eventFilter(watched, event)
 
     # ---------------------------------------------------------------- the filters
     def _saved(self, key, default):

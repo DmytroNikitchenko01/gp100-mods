@@ -27,6 +27,7 @@ from .fx_graph_view import KNOB_COLORS, GraphScene, GraphView
 from .fx_library import AskAiWindow, LibraryWidget
 from .fx_palette import BlockPalette, QuickAdd, block_names
 from .look import help_button
+from .side_panels import SidePanels
 from .widgets import app_settings, ask_save_path, label
 
 C = theme.C
@@ -442,12 +443,10 @@ class FxPage(QWidget):
         self.btn["file"].setMenu(self.file_menu)
         outer.addLayout(head)
 
-        mid = QHBoxLayout()
-        mid.setSpacing(8)
+        self.sides = mid = SidePanels(8)
 
         # ---- left: the blocks, or the effects
         self.left = QWidget()
-        self.left.setFixedWidth(206)
         lv = QVBoxLayout(self.left)
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(6)
@@ -486,7 +485,7 @@ class FxPage(QWidget):
         ask.clicked.connect(self.show_ask_ai)
         self.btn["ask"] = ask
         lv.addWidget(ask)
-        mid.addWidget(self.left)
+        mid.add_panel(self.left, "fx/left_width", 206, 206)
 
         # ---- the canvas
         frame = QFrame()
@@ -501,7 +500,7 @@ class FxPage(QWidget):
                                     "border-top-left-radius: 10px; border-top-right-radius: 10px; padding: 6px 12px; }")
         fl.addWidget(self.open_tag)
         fl.addWidget(self.view, 1)
-        mid.addWidget(frame, 1)
+        mid.add_main(frame, 260)
         self.scene.quick_add.connect(self.quick_add)
         self.view.block_dropped.connect(self.add_block)
 
@@ -526,9 +525,8 @@ class FxPage(QWidget):
         self.right.setFrameShape(QFrame.NoFrame)
         self.right.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.right.setWidget(kn)
-        self.right.setFixedWidth(214)
-        mid.addWidget(self.right)
-        outer.addLayout(mid, 1)
+        mid.add_panel(self.right, "fx/right_width", 214, 214)
+        outer.addWidget(mid, 1)
 
         self.panels_menu = QMenu(self)
         self.panel_actions = {}

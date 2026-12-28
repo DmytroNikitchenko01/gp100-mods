@@ -24,6 +24,7 @@ from . import theme
 from .level_dialog import LevelDialog
 from .beat_bar import BeatBar, BeatPanel
 from .riff_card import RiffCard
+from .side_panels import SidePanels
 from .spectrum_card import SpectrumCard
 from .theme import C, family_color
 from .add_effect_dialog import AddEffectDialog
@@ -422,11 +423,11 @@ class EditorPage(QWidget):
         self._show_offline("")
         outer.addWidget(self.offline, 1)
         self.online = QWidget()
-        body = QHBoxLayout(self.online)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(14)
+        online = QHBoxLayout(self.online)
+        online.setContentsMargins(0, 0, 0, 0)
+        self.sides = body = SidePanels(14)
+        online.addWidget(body)
         presets = Card(tr("Presets"))
-        presets.setFixedWidth(168)
         presets.layout().setContentsMargins(10, 12, 6, 10)
         self.preset_list = PedalPresets()
         self.preset_list.moveAsked.connect(self._move_presets)
@@ -469,9 +470,11 @@ class EditorPage(QWidget):
         self.file_btn.setToolTip(tr("Open a preset from a file (.ogpreset, or .prst of Valeton's editor), or save this one to a file"))
         self.file_btn.clicked.connect(self._file_menu)
         presets.body.addWidget(self.file_btn)
-        body.addWidget(presets)
+        body.add_panel(presets, "editor/presets_width", 168, 168)
 
-        right = QVBoxLayout()
+        beside = QWidget()
+        right = QVBoxLayout(beside)
+        right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(12)
         self.chain_card = chain_card = Card(tr("Signal chain"))
         chain_card.layout().setContentsMargins(14, 12, 14, 12)
@@ -591,7 +594,7 @@ class EditorPage(QWidget):
         middle.addWidget(self.exp_row)
         under.addWidget(self.panel, 1)
         right.addWidget(self.lower, 1)
-        body.addLayout(right, 1)
+        body.add_main(beside)
         outer.addWidget(self.online, 1)
 
         self.footer = QWidget()

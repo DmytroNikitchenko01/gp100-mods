@@ -20,6 +20,10 @@
     "ru": "Два встроенных кабинета больше не предлагаются: Bogner Uber Open 4x12 это та же запись, что Mesa Rectifier 4x12, а Bad Cat Hot Cat 1x12 та же, что Mesa '80s 1x12. Пресеты с ними остаются как были"
    },
    {
+    "en": "Side panels can be made wider: drag the line beside the presets, the blocks and knobs of the Effect builder, the scales and chords, the instruments of a song, the description of an effect. The width is remembered, a double-click puts it back",
+    "ru": "Боковые панели можно расширять: потяните линию рядом с пресетами, с блоками и ручками в конструкторе эффектов, со списком гамм и аккордов, с инструментами песни, с описанием эффекта. Ширина запоминается, двойной щелчок возвращает прежнюю"
+   },
+   {
     "en": "The search understands slips, words in Russian and the wrong keyboard layout, and shows the best match first",
     "ru": "Поиск понимает опечатки, русские слова («маршал», «хорус») и забытую раскладку, самое подходящее стоит первым"
    },

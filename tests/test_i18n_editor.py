@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 SOURCE = Path(__file__).resolve().parent.parent / "src" / "gp100mods"
-FILES = [SOURCE / "app" / f"{name}.py" for name in ("editor_page", "editor_widgets", "editor_worker", "add_effect_dialog", "power",
+FILES = [SOURCE / "app" / f"{name}.py" for name in ("editor_page", "editor_widgets", "editor_worker", "add_effect_dialog", "side_panels", "power",
                                                     "slot_dialog", "tuner_dialog", "expression_dialog", "looper_dialog", "riff_card", "level_dialog", "through", "output_problem", "captures_dialog", "cabs_dialog", "ready_cabs", "effect_icons", "effect_list",
                                                     "search_field")]
 FILES += [SOURCE / "pedal" / "memory_dump.py", SOURCE / "editor" / "protocol.py", SOURCE / "editor" / "model.py", SOURCE / "editor" / "preset_file.py"]
