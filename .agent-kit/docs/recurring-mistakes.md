@@ -546,6 +546,17 @@ does not do it. The likely trigger was our own build on all cores: while the hum
 **Evidence:** 2026-12-27, `tests/test_listen.py::test_an_output_that_got_stuck_is_opened_anew`; with the real loop on
 a monitor's output slowed down on purpose, the sound was right again within a second. Not yet seen on the headphones themselves.
 
+### 3.22 A short write to the flash still makes audio blocks late
+
+**Looks like:** `late_tx_blocks` counts up at every preset change or setting although the write is one page, or two bytes of one.
+
+**Cause:** programming a page takes 1.6 ms whatever is in it, an erase 55 ms, both with interrupts off: more than a block (1.45 ms). Slack between two blocks is never enough.
+
+**Rule:** a write mutes (`GP100_AudioTransportBeginFlashWrite`) and therefore waits for a silent moment (`GP100_ApplicationSettingsMayBeWritten`). What needs the settings in the flash
+calls `GP100_ApplicationStoreWaitingSettings()` first.
+
+**Evidence:** 2026-12-28, page times by the cycle counter on the pedal; without the mute 23 late blocks in 12 preset changes.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
