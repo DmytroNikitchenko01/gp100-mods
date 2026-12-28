@@ -200,6 +200,15 @@ def test_every_page_follows_instrument_language_of_colours_and_theme(studio, car
         theme.set_theme(QApplication.instance(), theme.DEFAULT_THEME)
 
 
+def test_a_new_theme_starts_from_an_empty_sheet(studio, monkeypatch):
+    """With the old one in place every widget is dressed three times: a second instead of a third of one."""
+    from PySide6.QtWidgets import QApplication
+    app, seen, dress = QApplication.instance(), [], theme._dress
+    monkeypatch.setattr(theme, "_dress", lambda a: (seen.append(a.styleSheet()), dress(a)))
+    theme.set_theme(app, theme.DEFAULT_THEME)
+    assert seen == [""] and theme.C["accent"] in app.styleSheet()
+
+
 def test_instrument_dialog_takes_any_tuning(studio):
     from gp100mods.app.learn_widgets import InstrumentDialog
     d = InstrumentDialog(studio)

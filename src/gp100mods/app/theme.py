@@ -299,6 +299,7 @@ def set_theme(app, theme: str):
     _take(theme)
     swap = {value.lower(): C[key] for key, value in reversed(old[0])}
     swap.update({a.lower(): b for a, b in zip(old[1], FAMILY) if a.lower() not in swap})
+    app.setStyleSheet("")                                             # with the old one in place every step below dresses all widgets again: 1 s
 
     def new(text: str) -> str:
         return re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: swap.get(m[0].lower(), m[0]), text)
