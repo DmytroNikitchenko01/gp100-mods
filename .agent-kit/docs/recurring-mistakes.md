@@ -331,6 +331,15 @@ whom; with another build they are other bytes.
 
 **Evidence:** 8:12, 8:13 and 1:20 failed in this way, after a rebuild 161 of 161 passed (2026-12-27).
 
+### 2.16 A shortcut for a mono signal shows no gain on any bench
+
+**Looks like:** a drive should cost half when both sides are equal; emubench and hwtest say +0.1 %, with equal hashes.
+
+**Rule:** Both benches play different signals left and right. Copy the left side in a driver of your own (emulator) or in
+`hwbench/firmware/hw_bench.c` (pedal), and run mono, stereo, mono: equal hashes of the bench alone never ran the shortcut.
+
+**Evidence:** `gp100_circuit_sides`: emubench +0.1 %, with a mono input -40 to -44 % (2026-12-28).
+
 ## 3. The pedal: flashing, USB, MIDI
 
 ### 3.1 A SysEx byte at 0x80 or above: no reply at all
