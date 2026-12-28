@@ -10,7 +10,7 @@ there.
 **Marks:** 🎧 needs the owner's ears or hands · ❓ needs the owner's yes first (changes the sound, adds a dependency or a risk).
 **Size:** S = hours, M = a day, L = days. `sources/` is `firmware/opengp100/sources/`, `GP100_DEPS` the folder outside the repository (AGENTS.md).
 
-**What the owner decided on 2026-12-27.** On hold: T21, T54, T63, T65, T71. The jobs marked to build are on the branch `strum-tuner-predelay`, not released.
+**What the owner decided on 2026-12-27.** On hold: T21, T63, T65, T71. The jobs marked to build are on the branch `strum-tuner-predelay`, not released.
 
 ## To try, nothing to build
 
@@ -19,7 +19,8 @@ there.
 * **T56** ❓ 🎧 Pre Delay of Room, Hall, Church, Mod Verb and Shimmer moves the whole reverb now (`process_chunk()` in `reverb/room_reverb.c`). Presets with one of them change:
   at 50, the default, the reverb comes 50 ms later. Does it sound right, and does it stay?
 * **T20** 🎧 ❓ The tuner for all strings on a real guitar: EDIT in the tuner, View, All strings, or the tuner window of the app. Strums mixed by the computer give the pedal the same answer
-  as the computer. Weak: a string more than 60 cents off.
+  as the computer. Weak: a string more than 60 cents off, and a guitar that is off all over: with six strings up to 15 cents off no ringing string
+  was wrong in 240 made-up strums, with 30 cents one or more were in 12 of 120 (2026-12-28).
   **Patents** (looked up 2026-12-28, no lawyer asked): the PolyTune family (Empower Tribe, Behringer's parent), in force until 2030 or 2031 by Google Patents. EP 2,462,584 and US 8,350,141, 9,070,350, 9,076,416 want something
   that tells one string from several and chooses the display by it. Ours does not do that, on purpose: the view is the player's choice and always has a mark per string. **Do not add a switch to the needle for one string.**
   What is left is US 8,338,683 (the player chooses between two views): a US court found it not patentable in July 2026 (their suit against Roland; Google lists an appeal, 26-2147, not confirmed).
@@ -30,15 +31,17 @@ there.
   output changes, is the loudness right with the volume keys, and does a call go on when the guitar is recorded there. Also a voice message in Telegram while playing (*Other programs may record the pedal*).
   Measured 2026-12-25: a second recording opened and closed 3 times in 55 s, 0 gaps in both.
 
-### T74 The branch `strum-tuner-predelay` on Linux S
-* **Why:** (the owner, 2026-12-28) everything on it was written and tried on Windows only; the Linux part is finished on a Linux computer, on the same branch and its PR.
-* **First:** `git checkout strum-tuner-predelay`, set up as in AGENTS.md, then the whole `pytest`. The tests that skip on Windows run there: `test_listen.py`, `test_riff.py`, `test_pedal.py`, `test_packed_code.py`. Then the
-  C host tests (what-works §1.3): on Windows a crash is listed as `Exit code`, not as `Failed`.
-* **Look at:** the new windows with Linux fonts (*Cab IRs... → Ready-made...*, the genres in *Add effect*, which needs 1060 pixels of width, *Play over chords*), the sound of the chords through PipeWire, choosing several files at once in the
-  desktop's own file window, a build without the looper or the drum machine.
-* **Bench tools:** `.agent-kit/tools/hwbench/strumtest.py` plays through `gp100mods.wasapi` (Windows): give it `aplay` like `tunertest.py`, which in turn needs `fcntl` (Linux). Its strums are not in the repository: copy
-  `gp100-deps/work/keep-2026-12-28` from the Windows computer, with the backups of `gp100-deps/hw/backup`.
-* **Proof:** both suites green there; 13 of 13 strums answered on the pedal, as on Windows.
+### T74 The branch `strum-tuner-predelay` on Linux: what needs ears and hands 🎧 S
+* **Done** on 2026-12-28 on Linux: both test suites, the new windows, the strums on the pedal (13 of 13), the firmware without the Looper and the drums.
+* **Left:** the chords of *Play over chords* through PipeWire by ear; choosing several files at once in the desktop's own file window; the button *Shorten…* (*Sound on this computer*) on a
+  computer with PipeWire's usual buffers, while a player runs: 19.9 -> 8.6 ms was measured by hand on 2026-12-23, the rule the app writes gave 32 frames instead of 512 in a sound system of its own.
+
+### T75 The pedal starts without sound, once in a while M
+* **Why:** 2026-12-28, after an install: screen and USB fine, no sound until the next start. The same file started well the second time.
+* **What is known:** `edit diag` said `peripheral_errors` 0x10000 (`kGP100_ErrorAudioStart`), `app_audio_running` False, `audio_blocks` 0. So `GP100_ApplicationStartAudio()` (`sources/app/application.c`) said no; nothing tries again.
+  Likely `GP100_CodecStartup()` (`sources/audio/`, its three attempts take about 40 ms) after a restart without a power cut, not proven.
+* **How:** first find out: a bench build that keeps which of the steps failed, the codec's address and the registers written, then many restarts. Then try again from the main loop, a few times a second, until it runs.
+* **Proof:** the fault as a rate before and after (what-works §2.8), on the pedal.
 
 ## Sound
 
@@ -77,13 +80,6 @@ there.
   load on the pedal with `hwtest.py`; the owner's blind choice.
 
 ## Speed and memory
-
-### T54 The app offers the short delay while other music plays ❓ S
-* **Why:** listening through the computer takes 9 ms, but 20 when a music player was already playing on the same headphones. A small settings file
-  cures it (`docs/usb-audio.md`, *While other music plays*); a player should not have to write it by hand.
-* **How:** `src/gp100mods/app/computer_sound.py`: when the output's `api.alsa.headroom` is large, offer to write the rule for that output, and to
-  take it away again. It restarts WirePlumber, which interrupts all sound: only after a yes. WirePlumber 0.5 reads another format.
-* **Proof:** `delay_ms` with a player running: 19.9 -> 8.6 ms on 2026-12-23, 42 s without a gap.
 
 ### T72 Real recordings of cabinets, beside the computed ones ❓ 🎧 S
 * **Why:** (the owner, 2026-12-28) the app has 16 computed cabinets since 0.21.0. A recording of a real one has a character that is not computed. Missing against Helix, Quad Cortex and HeadRush: Vox AC30 2x12, Fender Deluxe
