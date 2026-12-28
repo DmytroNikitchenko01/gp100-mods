@@ -113,12 +113,12 @@ there.
 * **Proof:** equal emubench hashes, cycles from `hwtest.py` before and after, `test_patch_chain`, `fullchains.py`.
 
 ### T72 Real recordings of cabinets, beside the computed ones ❓ 🎧 S
-* **Why:** (the owner, 2026-12-28) the app has 16 computed cabinets since 0.21.0. A recording of a real one has a character that is not computed. Missing against Helix, Quad Cortex and HeadRush: Vox AC30 2x12, Fender Deluxe
-  Reverb 1x12, Mesa Oversized 4x12 V30, a Zilla 2x12.
+* **Why:** (the owner, 2026-12-28) the 13 ready-made cabinets are computed (`.agent-kit/tools/cabmodel/cabmodel.py`): right in kind, about 3 dB from any one real cabinet. A recording is that cabinet.
 * **What may be passed on** (licences read on the pages): Orange PPC212V by Darwin's Cat (CC BY 4.0, `darwinscat.com/felitronics/ir/orange-ppc212v`), a Behringer BG412S with V30 by jesterdyne (CC0,
   `freesound.org/people/jesterdyne/sounds/618897`), "Bristol" by mansardian (CC BY 4.0, `freesound.org/people/mansardian/sounds/648392`); Freesound needs a login. Not allowed: TONE3000, OwnHammer.
-* **How:** the file into `src/gp100mods/data/cabs/`, a line in its `cabs.json`, the credit in `LICENSE.txt` and `docs/legal.md`; `app/ready_cabs.py` shows what is there. Ask an author for an AC30 or a Deluxe Reverb.
-* **Proof:** more than about 2 dB from the nearest of the 40 (what-works §1.22), `tests/test_slot_dialogs.py`, and the owner likes it. 🎧 The 16 computed ones have not been heard by the owner either.
+* **How:** the file into `src/gp100mods/data/cabs/`, a line in its `cabs.json`, the credit in `LICENSE.txt` and `docs/legal.md`; `app/ready_cabs.py` shows what is there. For cabinets nobody lets us pass on: a list of
+  free packs with a button that opens the maker's page; the player downloads and loads the file.
+* **Proof:** more than about 2 dB from the nearest of the 40 (what-works §1.22), `tests/test_slot_dialogs.py`, and the owner likes it. 🎧 The 13 computed ones have not been heard by the owner either.
 
 ## The pedal
 

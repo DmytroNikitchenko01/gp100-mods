@@ -28,7 +28,8 @@ class ReadyCabsDialog(QDialog):
         there = {s["name"] for s in slots if s}
         self.free = sum(s is None for s in slots)
         lay = QVBoxLayout(self)
-        lay.addWidget(label(tr("Cabinets the 40 of the pedal do not have. They are computed, not recorded from one real cabinet. "
+        lay.addWidget(label(tr("Famous cabinets the 40 of the pedal do not have. They are computed from the speaker makers' own curves, so they come close to the real ones "
+                               "but are not recordings of them. "
                                "Each takes one of the 20 places for your own cabinets.")))
         self.list = TickList()
         self.list.setMinimumHeight(430)
@@ -57,7 +58,6 @@ class ReadyCabsDialog(QDialog):
         under.addWidget(self.status, 1)
         under.addWidget(self.all_btn)
         lay.addLayout(under)
-        lay.addWidget(label("IR: Darwin's Cat, darwinscat.com (CC BY 4.0)", muted=True))
         row = QHBoxLayout()
         self.ok = QPushButton(tr("Put on the pedal"))
         self.ok.setProperty("primary", True)
@@ -68,7 +68,7 @@ class ReadyCabsDialog(QDialog):
         row.addWidget(cancel)
         row.addWidget(self.ok)
         lay.addLayout(row)
-        self.setMinimumSize(520, lay.heightForWidth(520))    # the texts wrap, so the height follows from the width
+        self.setMinimumSize(620, lay.heightForWidth(620))    # the texts wrap, so the height follows from the width
         self._count()
 
     def _all_or_none(self):

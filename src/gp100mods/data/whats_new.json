@@ -12,6 +12,10 @@
     "ru": "Выбор эффекта: список или плитки, и в каждой группе сначала идут эффекты, которыми гитаристы пользуются чаще всего"
    },
    {
+    "en": "Effects → Cab IRs → Ready-made: 13 famous cabinets instead of the 16 without a name. Vox AC30, Fender Tweed Deluxe, Deluxe Reverb and Vibroverb, Marshall with G12H-30 and G12-65, Mesa Rectifier, Ampeg B-15 and others. Computed from the speaker makers' curves. The ones already on your pedal stay",
+    "ru": "Эффекты → «Импульсы…» → «Готовые…»: 13 знаменитых кабинетов вместо 16 безымянных. Vox AC30, Fender Tweed Deluxe, Deluxe Reverb и Vibroverb, Marshall с G12H-30 и G12-65, Mesa Rectifier, Ampeg B-15 и другие. Рассчитаны по кривым производителей динамиков. То, что уже загружено в процессор, останется"
+   },
+   {
     "en": "The search understands slips, words in Russian and the wrong keyboard layout, and shows the best match first",
     "ru": "Поиск понимает опечатки, русские слова («маршал», «хорус») и забытую раскладку, самое подходящее стоит первым"
    },

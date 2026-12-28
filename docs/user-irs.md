@@ -19,8 +19,12 @@ An empty slot is silent. A factory reset erases your IRs. Backups (`.ogpbackup`)
 
 ## Ready-made cabinets
 
-**Cab IRs... → Ready-made...** has 16 cabinets that are unlike the 40 built-in ones: 10 for guitar, 6 for bass. Tick the ones you want; they go into empty slots,
-and each takes one of the 20. They are computed, not recorded from a real cabinet, so they are named after their size. IR: Darwin's Cat, darwinscat.com (CC BY 4.0).
+**Cab IRs... → Ready-made...** has 13 famous cabinets the 40 built-in ones lack: 10 for guitar (Vox AC30, Fender Tweed Deluxe, Deluxe Reverb and Vibroverb, Marshall with
+G12H-30 and G12-65, Mesa Rectifier and Thiele, Supro, Silvertone), 3 for bass (Ampeg B-15, Eden 4x10, Mesa 2x15). Tick the ones you want; they go into empty slots,
+and each takes one of the 20. They are computed from the curves the makers of the speakers publish, not recorded: about as far from the real
+cabinet as a second recording of it with another microphone (3 dB in thirds of an octave). For the exact sound of one cabinet load a recording of it.
+
+Two pairs of the built-in ones sound the same in Valeton's firmware already: Mesa Rectifier 4x12 and Bogner Uber Open 4x12, Mesa '80s 1x12 and Bad Cat Hot Cat 1x12.
 
 ## Command line
 

@@ -213,7 +213,7 @@ def test_ready_made_cabinets_with_shift_ctrl_and_ctrl_a(qapp):
 
     from gp100mods.app import ready_cabs
     cabs = [c["name"] for c in ready_cabs.ready_cabs()]
-    d = ready_cabs.ReadyCabsDialog([{"name": cabs[2]}, *[None] * 12])                 # the third is on the pedal, 12 places are free
+    d = ready_cabs.ReadyCabsDialog([{"name": cabs[2]}, *[None] * 9])                  # the third is on the pedal, 9 places are free
     d.show()
     row = {d.list.item(i).data(Qt.UserRole)["name"]: i for i in range(d.list.count()) if d.list.item(i).data(Qt.UserRole)}
 
@@ -226,21 +226,21 @@ def test_ready_made_cabinets_with_shift_ctrl_and_ctrl_a(qapp):
     click(1)
     click(4, Qt.ShiftModifier)
     assert chosen() == [1, 3, 4]                                                      # not the one that is there already
-    click(11, Qt.ControlModifier)
+    click(9, Qt.ControlModifier)
     click(3, Qt.ControlModifier, 10)                                                  # on the box, and off again
-    assert chosen() == [1, 4, 11]
+    assert chosen() == [1, 4, 9]
     click(4)
     click(1, Qt.ShiftModifier)                                                        # Shift takes ticks away too, upwards
-    assert chosen() == [11]
+    assert chosen() == [9]
     click(8)
     click(12, Qt.ShiftModifier)                                                       # over the heading "For bass"
     assert chosen() == [8, 9, 10, 11, 12] and d.ok.isEnabled()
     QTest.keyClick(d.list, Qt.Key_A, Qt.ControlModifier)
-    assert len(chosen()) == 15 and not d.ok.isEnabled() and "3" in d.status.text()
+    assert len(chosen()) == 12 and not d.ok.isEnabled() and "3" in d.status.text()
     d.all_btn.click()
     assert chosen() == [] and not d.ok.isEnabled()
     d.all_btn.click()
-    assert len(chosen()) == 15
+    assert len(chosen()) == 12
     d.close()
 
 
@@ -251,12 +251,30 @@ def test_ready_made_cabinets_are_complete():
     cabs = ready_cabs.ready_cabs()
     assert len(cabs) <= 20 and len({c["name"] for c in cabs}) == len(cabs)
     assert {c["file"] for c in cabs} == {p.name for p in ready_cabs.FOLDER.glob("*.wav")}
-    assert "Darwin's Cat" in (ready_cabs.FOLDER / "LICENSE.txt").read_text(encoding="utf-8")
     for c in cabs:
         record = cab_convert.convert_wav((ready_cabs.FOLDER / c["file"]).read_bytes(), c["name"])
         assert cab_convert.cab_name_from_file(c["name"]) == c["name"]                 # nothing cut off
         assert cab_convert.quieter_by(record) < 1.3, c["name"]
         assert set(c["about"]) == set(LANGUAGES) and all(c["about"].values())
+
+
+def test_ready_made_cabinets_differ_from_each_other():
+    """In thirds of an octave, 63 Hz to 6.3 kHz, without the level: two that sound the same would waste a place."""
+    import numpy as np
+
+    from gp100mods.app import ready_cabs
+    from gp100mods.cab import convert as cab_convert
+    f = np.fft.rfftfreq(1 << 16, 1 / 44100)
+    curves = []
+    for c in ready_cabs.ready_cabs():
+        x, rate = cab_convert.read_wav((ready_cabs.FOLDER / c["file"]).read_bytes())
+        assert rate == 44100
+        p = np.abs(np.fft.rfft(x, 1 << 16)) ** 2
+        t = np.array([10 * np.log10(p[(f > m / 2 ** (1 / 6)) & (f < m * 2 ** (1 / 6))].mean()) for m in 63 * 2 ** (np.arange(21) / 3)])
+        curves.append((c["name"], t - t.mean()))
+    for i, (a, x) in enumerate(curves):
+        for b, y in curves[:i]:
+            assert np.sqrt(((x - y) ** 2).mean()) > 1.4, (a, b)
 
 
 def test_a_name_the_pedal_cannot_show_is_asked_again(page, qapp, tmp_path, monkeypatch):             # noqa: F811
