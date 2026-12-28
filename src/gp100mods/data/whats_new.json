@@ -40,10 +40,6 @@
     "ru": "«Выровнять громкость» работает и там, где громкости пресета уже не хватает: пробует на педали ручки громкости всех его эффектов, берёт только те, что не меняют характер звука, и показывает их до сохранения"
    },
    {
-    "en": "Expression pedal → “Pedal changes the volume of this preset”: switch it off for swells, or when the pedal only turns a knob (needs the new firmware)",
-    "ru": "«Педаль экспрессии → Педаль меняет громкость этого пресета»: выключите, если педаль должна крутить только ручку эффекта (нужна новая прошивка)"
-   },
-   {
     "en": "A Home page: what the app can do, where you left off, and your pedal. The app starts there the first time, afterwards on the page used last (App settings can make it always Home)",
     "ru": "Главная страница: что умеет приложение, на чём вы остановились и состояние педали. Первый раз приложение открывается на ней, потом на последней странице (в настройках приложения можно открывать её всегда)"
    },
@@ -64,7 +60,7 @@
     "ru": "Windows: гитара в наушниках компьютера с задержкой примерно вдвое меньше прежней, вместе с Discord и всем остальным звуком (выберите «Быстрый режим» в окне «Задержка и буферы»)"
    },
    {
-    "en": "A metronome and the pedal's 90 drum rhythms in one line above the effects: Space plays and stops, the knobs stay where they are, and you hear them where you hear the guitar",
+    "en": "A metronome and the pedal's 90 drum rhythms: Space plays and stops, the knobs stay where they are, and you hear them where you hear the guitar",
     "ru": "Метроном и 90 ритмов барабанов педали одной строкой над эффектами: пробел включает и выключает, ручки остаются на месте, а слышно их там же, где гитару"
    },
    {
