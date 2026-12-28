@@ -137,8 +137,11 @@ class Bridge:
 
 
 def towards(now, wanted, count: int):
-    """A volume on its way: (for each of the next `count` frames, where it is then). From 0 to 1 it takes FADE blocks."""
-    after = now + np.clip(np.subtract(wanted, now, dtype=np.float32), -1 / FADE, 1 / FADE)
+    """A volume on its way: (for each of the next `count` frames, where it is then). From 0 to 1 it takes FADE blocks. Both sides arrive
+    together, so a balance between them holds all the way."""
+    way = np.subtract(wanted, now, dtype=np.float32)
+    far = float(np.abs(way).max()) * FADE
+    after = wanted if far <= 1 else now + way / np.float32(far)
     return now + (after - now) * (np.arange(1, count + 1, dtype=np.float32) / max(1, count))[:, None], after
 
 

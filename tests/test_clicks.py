@@ -287,6 +287,18 @@ def both(x, right=None):
 START = listen.START * listen.WINDOW                                          # blocks of silence at the start
 
 
+@pytest.mark.parametrize("start, end", [((0, 0), (1, .5)), ((1, .5), (0, 0)), ((1, .5), (.3, .15))])
+def test_the_balance_holds_while_the_volume_moves(start, end):
+    """The sides of a pair of headphones that is not even: both arrive at the same moment, and exactly there."""
+    now, wanted, way = np.float32(start), np.float32(end), []
+    for _ in range(listen.FADE + 1):
+        volumes, now = listen.towards(now, wanted, 32)
+        way.append(volumes)
+    way = np.concatenate(way)
+    assert np.abs(way[:, 1] - way[:, 0] / 2).max() < 1e-6 and np.array_equal(now, wanted)
+    assert np.abs(np.diff(way, axis=0)).max() < 1.01 / (listen.FADE * 32)
+
+
 @SOUNDS
 def test_the_guitar_on_the_computer(monkeypatch, sound):
     x, name = sound(3.0), sound.__name__
