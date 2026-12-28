@@ -64,14 +64,25 @@ static size_t wrapped_index(size_t write, size_t delay, size_t length)
     return write >= delay ? write - delay : write + length - delay;
 }
 
-static float process_graph(gp100_m_echo2_t *echo, float input)
+static float read_tap(const gp100_m_echo2_t *echo, float whole, float fraction)
+{
+    const size_t newer = wrapped_index(echo->tap_write, (size_t)whole, GP100_M_ECHO2_SAMPLES);
+    const size_t older = newer == 0u ? GP100_M_ECHO2_SAMPLES - 1u : newer - 1u;
+    const float now = echo->tap_full || newer < echo->tap_write ? echo->tap_line[newer] : 0.0f;
+    const float before = echo->tap_full || older < echo->tap_write ? echo->tap_line[older] : 0.0f;
+
+    return now * (1.0f - fraction) + before * fraction;
+}
+
+static float process_graph(gp100_m_echo2_t *echo, float input, bool time_moves)
 {
     /* Only the taps at 1/4 and 4/4 of Time reach the output; the 2/4 and 3/4
      * taps only fed their own filters, so they are not computed. */
-    static const float fractions[4] = {0.25f, 0.5f, 0.75f, 1.0f};
-    static const size_t used_taps[2] = {0u, 3u};
     float delay_fraction = echo->current_delay_samples -
                            floorf(echo->current_delay_samples);
+    const float quarter = echo->current_delay_samples * 0.25f;
+    const float quarter_whole = floorf(quarter);
+    const float offset = delay_fraction - (quarter - quarter_whole);
     float taps[4];
     float fixed_delayed;
     float mod_delay;
@@ -81,26 +92,29 @@ static float process_graph(gp100_m_echo2_t *echo, float input)
     float main_input;
     size_t index;
     size_t previous;
-    size_t tap;
 
     gp100_delay_write(echo->tap_line, GP100_M_ECHO2_SAMPLES,
                            &echo->tap_write, &echo->tap_full, input);
-    for (size_t used = 0u; used < 2u; ++used) {
-        size_t tap_delay;
-        float current;
+    /* The first tap takes its fraction from the whole Time. While Time moves that made a sawtooth of up to a sample, so then it
+     * keeps the offset it had and afterwards walks to the new one. */
+    if (echo->tap_moves && !time_moves) {
+        const float left = offset - echo->tap_offset;
 
-        tap = used_taps[used];
-        tap_delay = (size_t)(echo->current_delay_samples * fractions[tap]);
-
-        index = wrapped_index(echo->tap_write, tap_delay,
-                              GP100_M_ECHO2_SAMPLES);
-        current = echo->tap_full || index < echo->tap_write
-            ? echo->tap_line[index] : 0.0f;
-        taps[tap] = current * (1.0f - delay_fraction) +
-                    echo->tap_previous[tap] * delay_fraction;
-        echo->tap_previous[tap] = current;
-        taps[tap] = filter_sample(echo, &echo->tap_filter[tap], taps[tap]);
+        if (fabsf(left) > 1.0f / 256.0f) {
+            echo->tap_offset += copysignf(1.0f / 256.0f, left);
+        } else {
+            echo->tap_moves = false;
+        }
     }
+    echo->tap_moves = echo->tap_moves || time_moves;
+    if (!echo->tap_moves) {
+        echo->tap_offset = offset;
+    }
+    taps[0] = read_tap(echo, echo->tap_moves ? floorf(quarter + echo->tap_offset) : quarter_whole,
+                       echo->tap_moves ? quarter + echo->tap_offset - floorf(quarter + echo->tap_offset) : delay_fraction);
+    taps[3] = read_tap(echo, floorf(echo->current_delay_samples), delay_fraction);
+    taps[0] = filter_sample(echo, &echo->tap_filter[0], taps[0]);
+    taps[3] = filter_sample(echo, &echo->tap_filter[3], taps[3]);
     echo->early_output = (taps[0] + taps[3]) * 0.5f;
 
     echo->early_line[echo->early_write] = echo->early_output;
@@ -204,6 +218,7 @@ bool gp100_m_echo2_process(gp100_m_echo2_t *echo,
     float mix_delta;
     float feedback_delta;
     float time_delta;
+    const float tone_target = (float)tone * 0.01f;
     size_t frame;
 
     if (echo == NULL || !echo->configured ||
@@ -217,10 +232,6 @@ bool gp100_m_echo2_process(gp100_m_echo2_t *echo,
                                     M_ECHO2_LOOP_PEAK);
     echo->target_delay_samples =
         gp100_effect_delay_samples((uint32_t)time, tempo_sync, tempo_period_ms);
-    if (echo->tone != (float)tone * 0.01f) {
-        echo->tone = (float)tone * 0.01f;
-        update_tone(echo);
-    }
     /* In Sync too the time glides to a new tempo or division, like a Time
      * change in free mode; only the first block starts at the target. */
     if (echo->current_delay_samples == 0.0f) {
@@ -244,13 +255,19 @@ bool gp100_m_echo2_process(gp100_m_echo2_t *echo,
         echo->current_mix += mix_delta;
         echo->current_feedback += feedback_delta;
         echo->current_delay_samples += time_delta;
+        if (echo->tone != tone_target && frame % 8u == 0u) {
+            /* 9 ms: the filter clicks when its corner jumps. */
+            const float next = echo->tone + (tone_target - echo->tone) * 0.02f;
+
+            echo->tone = !enabled || fabsf(tone_target - next) < 1e-3f ? tone_target : next;
+            update_tone(echo);
+        }
         if (!enabled && !trail) {
             if (echo->rings_active) {
                 echo->tap_full = false;
                 echo->main_full = false;
                 memset(echo->early_line, 0, sizeof(echo->early_line));
                 memset(echo->mod_line, 0, sizeof(echo->mod_line));
-                memset(echo->tap_previous, 0, sizeof(echo->tap_previous));
                 echo->tap_write = 0u;
                 echo->main_write = 0u;
                 echo->early_write = GP100_M_ECHO2_EARLY_SAMPLES - 1u;
@@ -260,7 +277,7 @@ bool gp100_m_echo2_process(gp100_m_echo2_t *echo,
             continue;
         }
         echo->rings_active = true;
-        wet = process_graph(echo, enabled ? (left + right) * 0.25f : 0.0f);
+        wet = process_graph(echo, enabled ? (left + right) * 0.25f : 0.0f, time_delta != 0.0f);
         audio[frame * 2u] =
             mix_sample(left, wet, echo->current_mix, enabled, trail);
         audio[frame * 2u + 1u] =
