@@ -2485,7 +2485,7 @@ static bool GP100_ApplicationServiceTuner(void)
         gp100_strum_result_t strum;
         const uint8_t count = gp100_tuner_string_hz(model, strings);
 
-        gp100_strum_take(&s_strumPitch, &s_tunerPitch, result, hz, attack);
+        gp100_strum_take(&s_strumPitch, &s_tunerPitch, attack);
         if (gp100_strum_step(&s_strumPitch, strings, count, &strum))
         {
             gp100_tuner_show_strum(model, &strum);

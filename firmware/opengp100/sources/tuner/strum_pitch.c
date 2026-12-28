@@ -10,6 +10,8 @@
 #define QUIET 1.0e-7f            /* mean square of the look: -70 dB full scale */
 #define STOPPED 0.03f            /* power at the end of the look beside that of its first quarter: strings let ring keep a tenth or more */
 #define SOUNDING_DB (-15.0f)
+#define ALONE 0.004f             /* -24 dB beside the loudest string; strings that rang had -15 dB or more, all but some of the two highest */
+#define ALONE_HZ 8.0f            /* two partials nearer than this run into each other under the window */
 #define COARSE_CENTS 3.0f
 #define COARSE_ROUNDS 3u         /* the first one with the strings before it only */
 #define FINE_ROUNDS 2u
@@ -20,9 +22,6 @@
 #define ALL_PARTIALS GP100_STRUM_ALL_PARTIALS
 #define KERNEL_STEPS GP100_STRUM_KERNEL_STEPS
 #define KERNEL_REACH GP100_STRUM_KERNEL_REACH
-#define SINGLE_SHARE 0.95f
-#define STEADY_RATIO 1.03f       /* half a semitone */
-#define LOWEST_RATIO 0.75f       /* a steady note further below the lowest string is the period that several strings share */
 #define HEARD 0.01f           /* power beside the loudest string: a quieter one is not taken out of the others */
 
 static float sinc(float x)
@@ -267,7 +266,7 @@ void gp100_strum_reset(gp100_strum_t *strum)
     make_kernel(strum->kernel);
 }
 
-void gp100_strum_take(gp100_strum_t *strum, const gp100_tuner_pitch_t *pitch, gp100_tuner_pitch_result_t answer, float hz, bool attack)
+void gp100_strum_take(gp100_strum_t *strum, const gp100_tuner_pitch_t *pitch, bool attack)
 {
     const uint32_t end = pitch->written;
 
@@ -282,19 +281,6 @@ void gp100_strum_take(gp100_strum_t *strum, const gp100_tuner_pitch_t *pitch, gp
         strum->picked = true;
         strum->since_pick = 0u;
         strum->since_look = GP100_STRUM_AGAIN;
-        strum->answers = 0u;
-        strum->steady = 0u;
-        strum->last_hz = 0.0f;
-    }
-    if (strum->picked && answer != GP100_TUNER_PITCH_WAIT && strum->since_pick >= GP100_STRUM_AFTER_PICK) {
-        const bool found = answer == GP100_TUNER_PITCH_FOUND;
-
-        ++strum->answers;
-        if (found && hz < strum->last_hz * STEADY_RATIO && hz * STEADY_RATIO > strum->last_hz) {
-            ++strum->steady;
-            strum->steady_hz = hz;
-        }
-        strum->last_hz = found ? hz : 0.0f;
     }
     while (end - strum->taken >= 2u) {
         strum->history[strum->written++ & HISTORY_MASK] = pitch->history[strum->taken & (GP100_TUNER_PITCH_HISTORY - 1u)];
@@ -337,6 +323,32 @@ static bool begin(gp100_strum_t *strum, const float *hz, uint8_t string_count)
     return true;
 }
 
+/* The power of the string's partials that no louder string has near the same place, or -1 when it has fewer than two of them. The sound of
+ * one string can pass for partials of another (B3 is the third of E2), but not for the ones between them. */
+static float alone(const gp100_strum_t *strum, uint32_t string)
+{
+    float power = 0.0f;
+    uint32_t found = 0u;
+
+    for (uint32_t p = 0u; p < strum->partial_count[string]; ++p) {
+        const float hz = partial_hz(strum, string, p, strum->cents[string], strum->stiffness[string]);
+        bool shared = false;
+        float value[2];
+
+        for (uint32_t s = 0u; s < strum->string_count && !shared; ++s) {
+            for (uint32_t q = 0u; strum->score[s] > strum->score[string] && q < strum->partial_count[s] && !shared; ++q) {
+                shared = fabsf(partial_hz(strum, s, q, strum->cents[s], strum->stiffness[s]) - hz) < ALONE_HZ;
+            }
+        }
+        if (!shared) {
+            spectrum(strum, string, p, hz, value);
+            power += value[0] * value[0] + value[1] * value[1];
+            ++found;
+        }
+    }
+    return found < 2u ? -1.0f : power;
+}
+
 bool gp100_strum_step(gp100_strum_t *strum, const float *hz, uint8_t string_count, gp100_strum_result_t *result)
 {
     static const float stiffnesses[] = {0.3e-4f, 0.7e-4f, 1.2e-4f, 2.0e-4f, 3.2e-4f};
@@ -348,11 +360,6 @@ bool gp100_strum_step(gp100_strum_t *strum, const float *hz, uint8_t string_coun
     if (work == 0u) {
         if (strum->picked && string_count != 0u && string_count <= GP100_STRUM_STRINGS && strum->since_look >= GP100_STRUM_AGAIN &&
             strum->since_pick >= GP100_STRUM_AFTER_PICK + GP100_STRUM_WINDOW) {
-            if ((float)strum->steady >= SINGLE_SHARE * (float)strum->answers - 1.0f && strum->steady_hz > LOWEST_RATIO * hz[0]) {
-                strum->since_look = 0u;
-                result->single = true;
-                return true;
-            }
             if (begin(strum, hz, string_count)) {
                 strum->step = 1u;
             }
@@ -394,7 +401,6 @@ bool gp100_strum_step(gp100_strum_t *strum, const float *hz, uint8_t string_coun
     strum->step = 0u;
     result->string_count = (uint8_t)count;
     result->sounding = 0u;
-    result->single = false;
     {
         float loudest = 1.0e-12f;
 
@@ -404,7 +410,11 @@ bool gp100_strum_step(gp100_strum_t *strum, const float *hz, uint8_t string_coun
         for (uint32_t s = 0u; s < count; ++s) {
             result->cents[s] = strum->cents[s];
             result->level[s] = 10.0f * log10f(strum->score[s] / loudest + 1.0e-9f);
-            result->sounding |= (uint8_t)((result->level[s] > SOUNDING_DB ? 1u : 0u) << s);
+            if (result->level[s] > SOUNDING_DB) {
+                const float own = alone(strum, s);
+
+                result->sounding |= (uint8_t)((own < 0.0f || own > ALONE * loudest ? 1u : 0u) << s);
+            }
         }
     }
     return true;

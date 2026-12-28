@@ -116,7 +116,7 @@ int main(int argc, char **argv)
     (void)gp100_tuner_set_view(&runtime.ui.tuner, GP100_TUNER_VIEW_STRUM);
     shot("tuner-strum-silent");
     {
-        const gp100_strum_result_t strum = {false, 6u, 0x3bu, {-1.2f, 4.4f, 0.0f, -23.0f, 48.0f, 2.0f}, {0}};
+        const gp100_strum_result_t strum = {6u, 0x3bu, {-1.2f, 4.4f, 0.0f, -23.0f, 48.0f, 2.0f}, {0}};
         gp100_tuner_show_strum(&runtime.ui.tuner, &strum);
     }
     shot("tuner-strum");

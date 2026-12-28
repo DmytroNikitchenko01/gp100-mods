@@ -578,7 +578,7 @@ static void draw_strings(gp100_display_canvas_t *canvas,
 
     for (uint8_t string = 0u; string < count; ++string) {
         const int32_t x = left + string * pitch;
-        const bool target = !(gp100_tuner_wants_strum(model) && model->strum_shown) &&
+        const bool target = !gp100_tuner_wants_strum(model) &&
                             string == model->reading.target_string;
         const bool tuned = (model->tuned_mask >> string) & 1u;
         char name[3];
@@ -609,11 +609,17 @@ static void draw_strum(gp100_display_canvas_t *canvas,
                        const gp100_tuner_model_t *model,
                        const gp100_tuner_screen_theme_t *theme)
 {
-    const uint8_t count = model->strum.string_count;
+    const uint8_t count = gp100_tuner_tuning(model->tuning)->string_count;
+    const uint8_t sounding = model->strum_shown && model->strum.string_count == count ? model->strum.sounding : 0u;
     const int32_t pitch = 156 / count;
     const int32_t left = 2 + (156 - pitch * count) / 2;
     const int32_t middle = 66;
 
+    if (sounding == 0u) {
+        (void)draw_text(canvas, theme->regular_font, 80, middle - 6, "Strum all strings", GP100_TEXT_ALIGN_CENTER, GP100_UI_MUTED,
+                        theme->background_rgb565);
+        return;
+    }
     (void)gp100_display_fill_rect(canvas, 2, middle - 2, 156u, 5u, GP100_UI_IN_TUNE_ZONE);
     for (uint8_t string = 0u; string < count; ++string) {
         const int32_t x = left + string * pitch + (pitch - 2) / 2;
@@ -624,7 +630,7 @@ static void draw_strum(gp100_display_canvas_t *canvas,
         char number[8];
 
         (void)gp100_display_fill_rect(canvas, x, middle - 27, 1u, 55u, GP100_UI_TRACK);
-        if (((model->strum.sounding >> string) & 1u) == 0u) {
+        if (((sounding >> string) & 1u) == 0u) {
             (void)draw_text(canvas, theme->regular_font, x + 1, 26, "-", GP100_TEXT_ALIGN_CENTER, GP100_UI_MUTED,
                             theme->background_rgb565);
             continue;
@@ -771,7 +777,7 @@ bool gp100_tuner_screen_render(
                         theme->foreground_rgb565, theme->background_rgb565);
     }
 
-    if (gp100_tuner_wants_strum(model) && model->strum_shown && model->strum.string_count == tuning->string_count) {
+    if (gp100_tuner_wants_strum(model)) {
         draw_strum(canvas, model, theme);
     } else if (!reading->valid) {
         if (strings) {
@@ -782,7 +788,7 @@ bool gp100_tuner_screen_render(
                                           theme->control_background_rgb565);
         }
         (void)draw_text(canvas, theme->regular_font, 80, meter_y - 13,
-                        gp100_tuner_wants_strum(model) ? "Strum all strings" : "Play a string",
+                        "Play a string",
                         GP100_TEXT_ALIGN_CENTER, GP100_UI_MUTED, theme->background_rgb565);
         if (strobe) {
             draw_strobe(canvas, theme, meter_y, false, 0.0f, 0.0f);

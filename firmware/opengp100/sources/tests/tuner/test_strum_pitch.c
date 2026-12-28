@@ -1,4 +1,4 @@
-/* Six made-up strings struck together: each one's pitch comes out, a silent string is not heard, and one string alone is left to the needle. */
+/* Six made-up strings struck together: each one's pitch comes out, a silent string is not heard, and of one string alone only its own mark moves. */
 #include "tuner/strum_pitch.h"
 #include "tuner/tuner_model.h"
 
@@ -39,12 +39,11 @@ static bool look(gp100_strum_result_t *result, bool beats)
     for (int i = 0; i + 64 <= FRAMES; i += 64) {
         float hz = 0.0f;
         bool attack = false;
-        gp100_tuner_pitch_result_t answer;
 
         gp100_tuner_pitch_feed(&pitch, &sound[i], 64u, 1u);
-        answer = gp100_tuner_pitch_read(&pitch, &hz, &attack);
+        (void)gp100_tuner_pitch_read(&pitch, &hz, &attack);
         attack |= beats && i > RATE / 4 && i % (RATE / 5) < 64;
-        gp100_strum_take(&strum, &pitch, answer, hz, attack);
+        gp100_strum_take(&strum, &pitch, attack);
         if ((!beats || i / 64 % 4 == 0) && gp100_strum_step(&strum, strings, 6u, result)) {
             return true;
         }
@@ -71,7 +70,7 @@ int main(void)
                 pluck(strings[s], off[s], 0.12f, 0.05f + 0.006f * (float)s, (unsigned int)s + 1u);
             }
         }
-        if (!look(&result, false) || result.single || result.string_count != 6u) {
+        if (!look(&result, false) || result.string_count != 6u) {
             printf("no answer, string %d silent\n", quiet);
             return 1;
         }
@@ -89,15 +88,15 @@ int main(void)
     for (int s = 0; s < 6; ++s) {
         pluck(strings[s], off[s], 0.12f, 0.05f + 0.006f * (float)s, (unsigned int)s + 1u);
     }
-    if (!look(&result, true) || result.single || fabsf(result.cents[3] - off[3]) > 1.5f) {
+    if (!look(&result, true) || fabsf(result.cents[3] - off[3]) > 1.5f) {
         printf("no answer when the strings beat\n");
         return 7;
     }
     for (int s = 0; s < 6; ++s) {
         silence();
         pluck(strings[s], 7.0f, 0.12f, 0.05f, 1u);
-        if (!look(&result, false) || !result.single) {
-            printf("string %d alone is not left to the needle\n", s);
+        if (!look(&result, false) || result.sounding != 1u << s || fabsf(result.cents[s] - 7.0f) > 1.5f) {
+            printf("string %d alone: %.2f cents, ringing %x\n", s, (double)result.cents[s], (unsigned)result.sounding);
             return 3;
         }
     }

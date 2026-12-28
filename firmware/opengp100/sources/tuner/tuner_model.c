@@ -493,8 +493,6 @@ void gp100_tuner_show_strum(gp100_tuner_model_t *model, const gp100_strum_result
     if (model == NULL || result == NULL) {
         return;
     }
-    model->strum_shown = !result->single;
-    if (model->strum_shown) {
-        model->strum = *result;
-    }
+    model->strum_shown = true;
+    model->strum = *result;
 }

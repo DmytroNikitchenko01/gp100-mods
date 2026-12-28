@@ -41,7 +41,7 @@ typedef enum gp100_tuner_output_mode {
 typedef enum gp100_tuner_view {
     GP100_TUNER_VIEW_NEEDLE = 0,
     GP100_TUNER_VIEW_STROBE = 1,    /* bars that stand still when the string is in tune */
-    GP100_TUNER_VIEW_STRUM = 2,     /* every string of a strum at once; the needle for one string alone */
+    GP100_TUNER_VIEW_STRUM = 2,     /* a mark for every string, always: nothing here tells one string from a strum (TODO T20) */
     GP100_TUNER_VIEW_COUNT
 } gp100_tuner_view_t;
 
@@ -97,7 +97,7 @@ typedef struct gp100_tuner_model {
     uint8_t capo;               /* frets; the strings of a tuning sound that much higher */
     uint8_t view;               /* gp100_tuner_view_t */
     float strobe;               /* 0..1: how far the bars have moved, to the right when too high */
-    bool strum_shown;           /* the last pick was a strum: the screen shows `strum` */
+    bool strum_shown;           /* `strum` has the last look; without one the marks are dashes */
     gp100_strum_result_t strum;
     /* Tuner EDIT menu. */
     bool menu_open;

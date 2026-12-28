@@ -138,6 +138,11 @@ class Meter(QWidget):
 
     def _paint_strum(self, p, font):
         """A column per string: up = too high, down = too low."""
+        if all(cents is None for _name, cents in self.strum):
+            font(18, True)
+            p.setPen(QColor(C["muted"]))
+            p.drawText(QRectF(0, 90, self.width(), 30), Qt.AlignCenter, tr("Strum all strings"))
+            return
         middle, reach, pitch = 104.0, 62.0, (self.width() - 40) / len(self.strum)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(C["ok"]))
@@ -368,7 +373,7 @@ class TunerDialog(QDialog):
 
     def _show_pitch(self, state):
         notes = self._notes(state)
-        self.meter.show_strum([(spell(n), cents) for n, cents in zip(notes, state["strum"])])
+        self.meter.show_strum([(spell(n), cents) for n, cents in zip(notes, state["strum"] or [None] * len(notes))] if state["view"] == STRUM else [])
         fixed = bool(self.strings) and state["chosen"] is not None
         if not state["sounds"]:
             self.meter.show_reading(state["target"] if fixed else None, None,

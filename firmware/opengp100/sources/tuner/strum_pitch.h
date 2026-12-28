@@ -31,7 +31,6 @@ extern "C" {
 #define GP100_STRUM_KERNEL_REACH 6u
 
 typedef struct gp100_strum_result {
-    bool single;                             /* one string alone: the needle's detector is the better one, nothing else is set */
     uint8_t string_count;
     uint8_t sounding;                        /* a bit per string: it rings */
     float cents[GP100_STRUM_STRINGS];        /* from the string's note */
@@ -45,11 +44,6 @@ typedef struct gp100_strum {
     uint32_t since_pick;
     uint32_t since_look;
     bool picked;
-    /* What the detector for one string says of this pick: a strum gives it no steady note. */
-    uint32_t answers;
-    uint32_t steady;
-    float last_hz;
-    float steady_hz;
     /* the look that is going on */
     uint16_t step;                           /* 0 = none */
     uint8_t string_count;
@@ -73,8 +67,8 @@ typedef struct gp100_strum {
 
 void gp100_strum_reset(gp100_strum_t *strum);
 
-/* Take the new samples of the detector and what gp100_tuner_pitch_read() has just answered (at least every 150 ms). */
-void gp100_strum_take(gp100_strum_t *strum, const gp100_tuner_pitch_t *pitch, gp100_tuner_pitch_result_t answer, float hz, bool attack);
+/* Take the new samples of the detector, at least every 150 ms. `attack`: what gp100_tuner_pitch_read() has just said. */
+void gp100_strum_take(gp100_strum_t *strum, const gp100_tuner_pitch_t *pitch, bool attack);
 
 /* Do one step of the work, if there is something to do. hz: the notes of the strings, from the lowest up, read when a look begins.
  * True when a look is finished; *result is filled in then. */

@@ -718,7 +718,7 @@ static void test_looper(void)
     (void)gp100_settings_normalize(&rt.settings, 9u);
     (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DRUMS_OUT, 1, read_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DRUMS_OUT) != 1);
     (void)write_setting(&rt, GP100_OG_EDIT_SETTING_DRUM_COUNT_IN, 0, read_setting(&rt, GP100_OG_EDIT_SETTING_DRUM_COUNT_IN) != 0);
-    assert(press(&rt, 3u, false) == GP100_OG_EDIT_BAD_REQUEST);
+    assert(press(&rt, 4u, false) == GP100_OG_EDIT_BAD_REQUEST);
 
     /* No drums, no count-in: it records at once; the second press plays, stop stops, clear clears. */
     assert(press(&rt, GP100_LOOPER_BUTTON_RECORD_PLAY, true) == GP100_OG_EDIT_OK);
