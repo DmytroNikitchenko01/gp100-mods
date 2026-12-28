@@ -54,8 +54,8 @@
     "ru": "Пресеты переключаются без провала в звуке: 4 мс вместо 19, с NAM от 6 до 9 мс вместо 65–75"
    },
    {
-    "en": "The Looper and the drums play on without a hole when you change the preset or a setting. The pedal stores the change when it is quiet, so let the strings fall silent for a second before you pull the plug",
-    "ru": "Лупер и барабаны играют без провалов, когда вы меняете пресет или настройку. Процессор запоминает их, когда звук стихнет, поэтому перед выключением дайте струнам секунду тишины"
+    "en": "The Looper and the drums play on without a hole when you change the preset or a setting. The pedal stores the change when it is quiet, so stop the loop and the drums and let the strings fall silent for a second before you pull the plug",
+    "ru": "Лупер и барабаны играют без провалов, когда вы меняете пресет или настройку. Процессор запоминает их, когда звук стихнет, поэтому перед выключением остановите лупер и барабаны и дайте струнам секунду тишины"
    },
    {
     "en": "Pre Delay of Room, Hall, Church, Mod Verb and Shimmer moves the whole reverb, so the note stays clear. Presets with one of these reverbs sound different: at 50 the reverb comes 50 ms later",
@@ -76,6 +76,10 @@
    {
     "en": "The computer can undo the last overdub of the Looper and read every string of a strum (live-edit protocol 21)",
     "ru": "С компьютера можно отменить последний слой лупера и увидеть строй каждой струны (протокол редактирования 21)"
+   },
+   {
+    "en": "Starting, stopping and overdubbing a loop, opening and closing the tuner, switching the drums, Global EQ, the limiter and the outputs no longer click",
+    "ru": "Больше не щёлкают запуск, остановка и наложение в лупере, вход в тюнер и выход из него, включение барабанов, общий эквалайзер, лимитер и выбор выходов"
    },
    {
     "en": "Turning a knob clicks much less: Decay of the reverbs, Gated Reverb, Ambience, Harmonic Trem, Electric Mistress and every knob of the effects from the Effect builder. 80s Rack Delay and Solid-State Tape Echo with Trail on no longer click when you switch them off",
