@@ -235,7 +235,7 @@ class Player:
         self._pieces, self._ready = [], threading.Condition()
         self._stop = self._end = False
         self._at, self._opened = None, 1.0                        # the gain now; how far it is open again after a gap
-        self._last, self._silent = 0.0, self.LEFT                 # the last sample, before the gain; how much silence was written since a sound
+        self._last, self._silent = np.zeros(2, np.float32), self.LEFT                 # the last sample, before the gain; how much silence was written since a sound
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self):
@@ -243,8 +243,12 @@ class Player:
         self.thread.start()
 
     def add(self, sound: np.ndarray, starts=None, done=None):
+        """`sound`: samples, or samples x 2 sides."""
+        sound = np.asarray(sound, np.float32)
+        if sound.ndim == 1:
+            sound = np.broadcast_to(sound[:, None], (len(sound), 2))
         with self._ready:
-            self._pieces.append((np.asarray(sound, np.float32), starts, done))
+            self._pieces.append((sound, starts, done))
             self._ready.notify()
 
     def finish(self):
@@ -296,7 +300,7 @@ class Player:
             while True:
                 with self._ready:
                     if self._stop:
-                        return self._fade(sink, np.zeros(0, np.float32))
+                        return self._fade(sink, np.zeros((0, 2), np.float32))
                     piece = self._pieces.pop(0) if self._pieces else None
                     if piece is None and self._end:
                         break
@@ -328,7 +332,7 @@ class Player:
                 rest = np.concatenate((rest, sound))
         rest = rest[:self.PERIOD]
         if len(rest):
-            self._write(sink, rest * np.linspace(1, 1 - len(rest) / self.PERIOD, len(rest), dtype=np.float32))
+            self._write(sink, rest * np.linspace(1, 1 - len(rest) / self.PERIOD, len(rest), dtype=np.float32)[:, None])
         self._let_out(sink)
 
     def _let_out(self, sink):
@@ -339,32 +343,31 @@ class Player:
         """Also after a piece that did not end with silence."""
         self._write(sink, np.linspace(self._last, 0, self.PERIOD, dtype=np.float32))
 
-    def _write(self, sink, mono):
-        n, wanted = len(mono), self.gain
+    def _write(self, sink, sound):
+        n, wanted = len(sound), self.gain
         if n:
-            self._last = float(mono[-1])
-            self._silent = 0 if mono.any() else self._silent + n
+            self._last = sound[-1].copy()
+            self._silent = 0 if sound.any() else self._silent + n
         if self._at is None:
             self._at = wanted
         if self._at != wanted:
             step = np.arange(1, n + 1, dtype=np.float32) / self.GAIN
             gain = (self._at + step).clip(max=wanted) if wanted > self._at else (self._at - step).clip(min=wanted)
             self._at = float(gain[-1]) if n and gain[-1] != np.float32(wanted) else wanted if n else self._at
-            mono = mono * gain
+            sound = sound * gain[:, None]
         else:
-            mono = mono * wanted
-        block = np.repeat(self._after_gap(mono).clip(-1, 1)[:, None], 2, axis=1)
-        if not sink.write(block):
+            sound = sound * wanted
+        if not sink.write(self._after_gap(sound).clip(-1, 1)):
             sink.begin(self.PERIOD)
             self._opened = 0.0
-            sink.write(np.repeat(self._after_gap(mono).clip(-1, 1)[:, None], 2, axis=1))
+            sink.write(self._after_gap(sound).clip(-1, 1))
 
-    def _after_gap(self, mono):
+    def _after_gap(self, sound):
         if self._opened >= 1:
-            return mono
-        open_ = (self._opened + np.arange(1, len(mono) + 1, dtype=np.float32) / self.OPEN).clip(max=1)
-        self._opened = float(open_[-1]) if len(mono) else self._opened
-        return mono * open_
+            return sound
+        open_ = (self._opened + np.arange(1, len(sound) + 1, dtype=np.float32) / self.OPEN).clip(max=1)
+        self._opened = float(open_[-1]) if len(sound) else self._opened
+        return sound * open_[:, None]
 
 
 def settle(seconds: float = .5):

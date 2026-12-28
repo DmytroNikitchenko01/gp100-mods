@@ -199,14 +199,25 @@ class Studio(QObject):
             return audio.default_output()
         return audio.pedal_output() if app_settings().value("practice/output", TO_PEDAL, str) == TO_PEDAL else None
 
-    def play(self, sound):
-        """A short example. A new one replaces the one that still plays."""
+    def play(self, sound, starts=None, more=None, failed=None):
+        """A short example. A new one replaces the one that still plays. For a long one `more()` gives (the next piece, its `starts`), or None at the
+        end; it is called in the player's thread, `failed(text)` too. The player."""
         self.stop_playing()
-        self._player = self.player_class(to=self.output())
-        self._player.gain = self.volume()
-        self._player.start()
-        self._player.add(sound)
-        self._player.finish()
+        player = self._player = self.player_class(failed, to=self.output()) if failed else self.player_class(to=self.output())
+
+        def done():
+            following = more()
+            if following is not None:
+                player.add(*following, done)
+        player.gain = self.volume()
+        player.start()
+        player.add(sound, starts, done if more else None)
+        player.finish()
+        return player
+
+    def plays(self, player) -> bool:
+        """Nothing else has taken its place."""
+        return player is not None and getattr(self, "_player", None) is player
 
     def stop_playing(self):
         player, self._player = getattr(self, "_player", None), None

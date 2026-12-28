@@ -210,11 +210,12 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Favorites and tags | mark presets and show only those; kept in the app, they follow a preset that was moved on the pedal | 0.15.0 |
 | Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |
 | Output window | everything for jacks and headphones, Global EQ included | 0.9.0 |
-| Effects by genre, and their stories | ten genres narrow amps, cabinets and drives; the window says what each sounds like, and for 60 devices what the original is known for and who played it, each fact with its source in the data. The search finds players and albums too | 0.21.0 |
+| Effects by genre, and their stories | ten genres narrow amps, cabinets and drives; the window says what each sounds like, and for 175 effects who played it, up to five names with songs and albums, or where that kind of sound is heard; for 134 what it is known for. Each fact has its source in the data. The search finds players and albums too | 0.21.0, most of the names 0.21.1 |
 | The most used effects first | in every group the effects guitarists use most stand at the top, the rare ones at the bottom; by name or by power if you like | 0.21.1 |
 | Effects as a list or as tiles | with the picture of each; the app remembers which you like | 0.21.1 |
 | One way to search everywhere | effects, presets, songs, blocks: the same field, Ctrl+F goes to it, Esc clears it. It understands slips, Russian words and the wrong keyboard layout, and shows the best match first | 0.21.1 |
 | Each cabinet once | two pairs of Valeton's 40 are one recording under two names; the app offers one of each and says so. Presets keep what they have | 0.21.1 |
+| The last minutes, cut to the good moment | the app remembers the last 2 to 30 minutes of playing without the pauses; a window shows the sound and which preset was played when, plays a piece and saves it as WAV, with the dry guitar beside it if the pedal sends it | 0.17.0, the window 0.21.1 |
 | Panels as wide as you like | drag the line beside the presets, the blocks and knobs of the Effect builder, the scales, the instruments of a song, the story of an effect; remembered, a double-click puts it back | 0.21.1 |
 | Several ready-made cabinets at once | Shift, Ctrl and Ctrl+A, as in any list of files | 0.21.1 |
 | Tuner window | big note, needle, strings of the tuning, and which way to turn the peg | 0.10.0 |

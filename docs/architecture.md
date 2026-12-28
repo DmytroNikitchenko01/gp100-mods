@@ -60,6 +60,8 @@ several programs can record at once, so everyone opens the pedal itself.
 
 **The last minutes** (`music/takes.py`, `app/last_minutes.py`) are one more listener of `Studio`, with `whole=` and without pitch. Off by default:
 a pedal that sends its sound has less power for effects. It looks for the pedal again every 5 seconds and lets go of it during an update.
+Every piece knows its preset: `EditorPage.presetPlays` tells it, on other pages than the Effects from a question once a second, so the news count from half a second before (`LATE`).
+`app/clip_dialog.py` cuts a frozen `takes.Clip`; while it plays the memory pauses, because the pedal may send the sound back.
 
 **Equal loudness** (`app/level_dialog.py`, `editor/loudness.py`): the preset's level first, 100 at most; what is missing comes from volume knobs of its effects, from the end of the
 chain, and only from those with nothing behind them that hears the difference. `data/volume_knobs.json` knows which: measured with `.agent-kit/tools/render/levels.py`.

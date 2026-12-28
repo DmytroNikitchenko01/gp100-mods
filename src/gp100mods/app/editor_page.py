@@ -115,6 +115,7 @@ class EditorPage(QWidget):
     _deleteCab = Signal(int)
     _dumpMemory = Signal(object, str)
     _setSettings = Signal(object)
+    presetPlays = Signal(int, str)          # the preset the pedal plays, slot (0..) and name; also when it was changed on the pedal and on any page
     presetRemembered = Signal()             # the Home page shows the last one
     pedalState = Signal(bool, str)          # connected or not, and why not ("" = still looking): for the pages in _wanted_by
     dumpProgress = Signal(str, float)       # memory dump (Pedal settings page): what is read, 0..1
@@ -230,6 +231,7 @@ class EditorPage(QWidget):
         w.diagnosticsLoaded.connect(self._on_diagnostics)
         w.stateLoaded.connect(self._on_state_poll)
         w.outputLoaded.connect(self._output_loaded)
+        w.positionSeen.connect(self._position_seen)
         w.masterLoaded.connect(self._master_loaded)
         w.disconnected.connect(self._on_disconnected)
         w.searching.connect(self._on_searching)
@@ -1157,6 +1159,10 @@ class EditorPage(QWidget):
             self._pollState.emit()
             self.beat.ask()
 
+    def _position_seen(self, slot: int):
+        name = self.patch.name if self.patch and slot == self.position else self.names[slot] if self.names and 0 <= slot < len(self.names) else ""
+        self.presetPlays.emit(slot, name)
+
     def _on_state_poll(self, record, status):
         """The pedal's patch as it is now: footswitch presses and knobs turned on the pedal show up here. If the pedal switched to
         another preset or changed the chain, load it as a whole."""
@@ -1407,6 +1413,7 @@ class EditorPage(QWidget):
             self.position = model.moved_position(self.position, source, target)
             now = [model.moved_position(row, source, target) for row in now]
         self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
+        self._position_seen(self.position)
         self._remember_preset()
         self._fill_presets()
         self._choose_rows(now if len(now) > 1 else [self.position])
@@ -1590,6 +1597,7 @@ class EditorPage(QWidget):
             self.selected = (inserted if inserted is not None and 0 <= inserted < len(self.patch.blocks)
                              else next((i for i, b in enumerate(self.patch.blocks) if b.id == selected_id), fallback))
         self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
+        self._position_seen(self.position)
         self._rebuild()
         self._first_patch()
         self._note_when_quiet()

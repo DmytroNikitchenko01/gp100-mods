@@ -154,8 +154,9 @@ def test_saving_from_the_sidebar(last, studio):                                 
     menu = QMenu(panel)
     panel.fill(menu)
     texts = [a.text() for a in menu.actions() if not a.isSeparator()]
-    assert texts[0] == "Save the last 0:30" and texts[1].startswith("Save everything (0:") and texts[2:] == ["Open the folder", "Stop and forget"]
-    menu.actions()[0].trigger()
+    assert texts[:2] == ["Cut and save…", "Save the last 0:30"] and texts[2].startswith("Save everything (0:")
+    assert texts[3:] == ["Remember the last", "Open the folder", "Stop and forget"]
+    menu.actions()[1].trigger()
     wait(lambda: files)
     assert files[0].name.endswith("P12 Korn 7 low.wav") and panel.text() == "Saved" and files[0].exists()
     with wave.open(str(files[0])) as f:

@@ -20,6 +20,14 @@
     "ru": "Два встроенных кабинета больше не предлагаются: Bogner Uber Open 4x12 это та же запись, что Mesa Rectifier 4x12, а Bad Cat Hot Cat 1x12 та же, что Mesa '80s 1x12. Пресеты с ними остаются как были"
    },
    {
+    "en": "Remember my playing: cut out the good moment before you save it. The window shows the sound and which preset was played when, plays the piece, and saves one after the other. How much is remembered is your choice now: 2, 5, 10, 15 or 30 minutes",
+    "ru": "Запоминание игры: удачный момент можно вырезать перед сохранением. Окно показывает звук и то, какой пресет когда играл, даёт послушать отрывок и сохраняет один за другим. Сколько помнить, теперь выбираете вы: 2, 5, 10, 15 или 30 минут"
+   },
+   {
+    "en": "Who played it: up to five guitarists and bands with songs and albums for almost every effect, now also for delays, reverbs, modulation, wahs, compressors and cabinets. The search finds effects by them",
+    "ru": "Кто на этом играл: до пяти гитаристов и групп с песнями и альбомами почти у каждого эффекта, теперь и у дилеев, ревербов, модуляций, вау, компрессоров и кабинетов. По ним работает и поиск"
+   },
+   {
     "en": "Side panels can be made wider: drag the line beside the presets, the blocks and knobs of the Effect builder, the scales and chords, the instruments of a song, the description of an effect. The width is remembered, a double-click puts it back",
     "ru": "Боковые панели можно расширять: потяните линию рядом с пресетами, с блоками и ручками в конструкторе эффектов, со списком гамм и аккордов, с инструментами песни, с описанием эффекта. Ширина запоминается, двойной щелчок возвращает прежнюю"
    },
