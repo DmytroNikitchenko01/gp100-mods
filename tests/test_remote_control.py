@@ -267,6 +267,7 @@ def test_chosen_presets_move_together(opened, qapp, monkeypatch):               
     assert wait_for(lambda: page.names == order(1, 3, *rest), qapp) and box.may_move
     assert P.Client(f).names() == page.names and sorted(box.row(i) for i in box.selectedItems()) == [0, 1]
     assert page.position == f.position == [1, 3, *rest].index(playing)
+    assert page.slot_badge.text() == f"P{page.position + 1:02d}"                                    # the number at the top follows too
     sent = len([c for c in f.calls if c[0] == P.MOVE_PRESET])
     box.dropped(box.together(0), 1)                                                                 # onto themselves: nothing
     assert box.may_move and len([c for c in f.calls if c[0] == P.MOVE_PRESET]) == sent

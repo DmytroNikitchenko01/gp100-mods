@@ -1406,6 +1406,7 @@ class EditorPage(QWidget):
             self.nameless.moved(source, target)
             self.position = model.moved_position(self.position, source, target)
             now = [model.moved_position(row, source, target) for row in now]
+        self.slot_badge.setText(f"P{self.position + 1:02d}")
         self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
         self._remember_preset()
         self._fill_presets()
