@@ -243,6 +243,15 @@ pedal gets them. Then the computer fails on the same ones, and a fix can be trie
 
 **Evidence:** 0.21.0, tuner for all strings: strums 1 and 9 of 13 without an answer on the pedal and, at its pace, here; at full pace none.
 
+### 1.24 Find clicks around the chain (tuner, looper, drums, EQ, routing) on the computer
+
+**Use when** something switches or moves outside the effects, or you touch `audio_binding.c`.
+**Do:** `tests/audio/engine/binding_rig.h` runs the pedal's whole audio callback on the computer, with drums of its own: `rig_start()`, `rig_set()` + `rig_sync()`,
+`rig_block()`. Look at the largest second difference after the event against that of steady playing, with a **low sine (82 Hz)** and at several moments; a chord
+hides a step 40 dB better. Add the event with its limit to `test_audio_binding.c`; `SHOW=1 gp100_audio_binding_test` prints all of them. For "nothing changes at
+rest" compare a hash of the output with one built from the old sources, and give the guitar silence while the input gain rises, or the filters' last bits differ.
+**Evidence:** 2026-12-28, branch `clicks-engine`: steps of -3 to -26 dBFS at some 25 events nobody had listed, gone; 13 steady cases bit-identical.
+
 ### 2.1 Back up the user's data before the first install
 
 **Use when:** before you flash a pedal that has presets on it.
