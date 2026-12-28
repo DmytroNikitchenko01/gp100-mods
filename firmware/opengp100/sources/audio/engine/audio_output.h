@@ -34,6 +34,37 @@ typedef enum gp100_output_source {
 } gp100_output_source_t;
 
 /* Route the stereo chain and optional mono drums to the two output channels. */
+/* What gp100_audio_mix_output switches, and the looper: when one of these gains changes, all go to the new values in
+ * GP100_AUDIO_MIX_FADE_FRAMES instead of stepping. */
+#define GP100_AUDIO_MIX_FADE_FRAMES 128u
+typedef enum gp100_audio_mix_bus {
+    GP100_AUDIO_MIX_LOOP = 0,       /* the looper, added to the chain */
+    GP100_AUDIO_MIX_CHAIN_LEFT,
+    GP100_AUDIO_MIX_CHAIN_RIGHT,
+    GP100_AUDIO_MIX_DRUMS_LEFT,
+    GP100_AUDIO_MIX_DRUMS_RIGHT,
+    GP100_AUDIO_MIX_BUS_COUNT
+} gp100_audio_mix_bus_t;
+
+typedef struct gp100_audio_mix_fade {
+    float from[GP100_AUDIO_MIX_BUS_COUNT];
+    float to[GP100_AUDIO_MIX_BUS_COUNT];
+    uint8_t position;               /* frames into the fade; GP100_AUDIO_MIX_FADE_FRAMES: done */
+    bool started;                   /* false after a reset: the first gains apply at once */
+} gp100_audio_mix_fade_t;
+
+/* 0 to 1 over the length of a fade, level at both ends (smoothstep). */
+float gp100_audio_fade_curve(unsigned position, unsigned length);
+
+void gp100_audio_mix_fade_reset(gp100_audio_mix_fade_t *fade);
+
+/* The gains for this block. True while they move: then gp100_audio_mix_fade_process mixes the block, else what it
+ * replaces does. */
+bool gp100_audio_mix_fade_set(gp100_audio_mix_fade_t *fade, const float gains[GP100_AUDIO_MIX_BUS_COUNT]);
+void gp100_audio_mix_fade_process(gp100_audio_mix_fade_t *fade, float *interleaved_stereo,
+                                  const int32_t *loop_stereo, const int32_t *drums_mono,
+                                  size_t frame_count, float pcm_scale);
+
 void gp100_audio_mix_output(
     float *interleaved_stereo, const int32_t *drums, size_t frame_count,
     float drum_scale, gp100_output_source_t left, gp100_output_source_t right);

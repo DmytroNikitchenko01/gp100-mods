@@ -227,6 +227,12 @@ gp100_add_test(audio_route audio/engine/test_audio_route.c)
 gp100_add_test(audio_output audio/engine/test_audio_output.c)
 gp100_add_test(output_limiter audio/effects/dynamics/test_output_limiter.c)
 gp100_add_test(audio_engine audio/engine/test_audio_engine.c)
+# The whole audio callback: the board's headers replaced, and a program at a fixed address, for the flash is at one too.
+gp100_add_test(audio_binding audio/engine/test_audio_binding.c)
+target_include_directories(gp100_audio_binding_test BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/audio/engine/host")
+target_compile_options(gp100_audio_binding_test PRIVATE -fno-pie)
+target_link_options(gp100_audio_binding_test PRIVATE -no-pie)
+set_tests_properties(audio_binding PROPERTIES SKIP_RETURN_CODE 77)
 gp100_add_test(audio_dma audio/engine/test_audio_dma.c)
 gp100_add_test(factory_preset_audio audio/engine/test_factory_preset_audio.c "${GP100_FACTORY_FLASH_DUMP}")
 

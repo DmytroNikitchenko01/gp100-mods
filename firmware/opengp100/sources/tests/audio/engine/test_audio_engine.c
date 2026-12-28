@@ -190,6 +190,59 @@ static int test_fade_out_silences_block_tail(void)
     return 0;
 }
 
+static void add_two_in_cabinet(void *context, gp100_effect_family_t family, const gp100_effect_slot_state_t *slot,
+                               float *samples, size_t frame_count)
+{
+    (void)context;
+    (void)slot;
+    for (size_t sample = 0u; family == GP100_EFFECT_CABINET && sample < frame_count * 2u; ++sample) {
+        samples[sample] += 2.0f;
+    }
+}
+
+/* The cabinet goes in and out without a step, on the sides that were asked for. */
+static int test_cabinet_bypass_dips(void)
+{
+    static const gp100_cabinet_bypass_t order[] = {GP100_CABINET_BYPASS_BOTH, GP100_CABINET_BYPASS_LEFT,
+                                                   GP100_CABINET_BYPASS_NONE, GP100_CABINET_BYPASS_RIGHT};
+    const gp100_effect_chain_ops_t ops = {.process_effect = add_two_in_cabinet};
+    gp100_audio_engine_t engine;
+    gp100_effect_chain_t chain;
+    gp100_effect_runtime_t runtime;
+    float before[2] = {3.0f, 3.0f};
+
+    gp100_audio_engine_reset(&engine);
+    identity_chain(&chain);
+    gp100_effect_runtime_reset(&runtime);
+    engine.transition.mode = engine.transition.target_mode = GP100_AUDIO_MODE_EFFECTS;
+    engine.output_level.current_percent = 100.0f;
+    engine.output_level.target_percent = 100u;
+    for (size_t change = 0u; change < 4u; ++change) {
+        engine.cabinet_bypass = order[change];
+        for (size_t block = 0u; block < 3u; ++block) {
+            float samples[128];
+            float scratch[64];
+
+            for (size_t i = 0u; i < 128u; ++i) samples[i] = 1.0f;
+            if (gp100_audio_engine_process_block(&engine, &chain, &runtime, samples, 64u, scratch, 64u, &ops) !=
+                GP100_AUDIO_BLOCK_EFFECTS) {
+                return 1;
+            }
+            for (size_t i = 0u; i < 128u; ++i) {
+                if (fabsf(samples[i] - before[i % 2u]) > 3.0f * 1.51f / 64.0f) {
+                    return 2;
+                }
+                before[i % 2u] = samples[i];
+            }
+        }
+        if (before[0] != ((order[change] & GP100_CABINET_BYPASS_LEFT) != 0 ? 1.0f : 3.0f) ||
+            before[1] != ((order[change] & GP100_CABINET_BYPASS_RIGHT) != 0 ? 1.0f : 3.0f)) {
+            return 3;
+        }
+    }
+    return 0;
+}
+
 int main(void)
 {
     int result = test_modes();
@@ -211,6 +264,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "fade-out tail test failed: %d\n", result);
         return 40 + result;
+    }
+    result = test_cabinet_bypass_dips();
+    if (result != 0) {
+        fprintf(stderr, "cabinet bypass test failed: %d\n", result);
+        return 50 + result;
     }
     return 0;
 }
