@@ -30,6 +30,16 @@ there.
   output changes, is the loudness right with the volume keys, and does a call go on when the guitar is recorded there. Also a voice message in Telegram while playing (*Other programs may record the pedal*).
   Measured 2026-12-25: a second recording opened and closed 3 times in 55 s, 0 gaps in both.
 
+### T74 The branch `strum-tuner-predelay` on Linux S
+* **Why:** (the owner, 2026-12-28) everything on it was written and tried on Windows only; the Linux part is finished on a Linux computer, on the same branch and its PR.
+* **First:** `git checkout strum-tuner-predelay`, set up as in AGENTS.md, then the whole `pytest`. The tests that skip on Windows run there: `test_listen.py`, `test_riff.py`, `test_pedal.py`, `test_packed_code.py`. Then the
+  C host tests (what-works §1.3): on Windows a crash is listed as `Exit code`, not as `Failed`.
+* **Look at:** the new windows with Linux fonts (*Cab IRs... → Ready-made...*, the genres in *Add effect*, which needs 1060 pixels of width, *Play over chords*), the sound of the chords through PipeWire, choosing several files at once in the
+  desktop's own file window, a build without the looper or the drum machine.
+* **Bench tools:** `.agent-kit/tools/hwbench/strumtest.py` plays through `gp100mods.wasapi` (Windows): give it `aplay` like `tunertest.py`, which in turn needs `fcntl` (Linux). Its strums are not in the repository: copy
+  `gp100-deps/work/keep-2026-12-28` from the Windows computer, with the backups of `gp100-deps/hw/backup`.
+* **Proof:** both suites green there; 13 of 13 strums answered on the pedal, as on Windows.
+
 ## Sound
 
 ### T65 Two ways through a preset: two amps at once, split and mixed ❓ 🎧 L
@@ -104,16 +114,13 @@ there.
 
 ## The app
 
-### T73 Genres and a short story for every effect ❓ L
-* **Why:** (the owner, 2026-12-28) 46 amps and 40 cabinets are only names. Choosing "Metal" or "Blues" should leave the ones that fit (one effect can be in several genres), and each effect should
-  say what it sounds like, what it is known for, and which bands used it, on which album. On the computer first; the owner wants it to look good, not just to be there.
-* **How:** a file `src/gp100mods/data/effect_stories.json` by "family:index" like `effect_origins.json`: genres, the character, known for, heard on, each in English and Russian, and the source of every band
-  and album (a link, not shown, checked by a test). In `app/add_effect_dialog.py` a row of genre buttons under the search, which works together with the groups, the search and "Only what still fits"; what
-  is now two lines at the bottom becomes a panel on the right with the picture, the character, the genres and the story. `editor/model.py`: `matches()` finds a band and a genre too.
-* **On the pedal:** no stories: 160 x 128 pixels, and the text would take flash. Genres could be one bit mask per effect and a filter in `sources/ui/screens/effect_picker.c`; decide after the app has it, together with T21.
-* **What can go wrong:** invented facts. A band or an album goes in only when a source says that this very device was used; "sounds like" is not "used by". The gear names are what the effect is modelled on, not a
-  recording of it: say "the original was used by". Genres are our judgement and need the owner's eye.
-* **Proof:** a test that every amp, cabinet and drive has genres and both languages and every band a source; the window looked at in both languages; the owner likes it.
+### T73 Genres and stories: what is left 🎧 M
+* **Why:** (the owner, 2026-12-28) since 0.21.0 the app narrows amps, cabinets and drives by genre and tells what each sounds like, what it is known for and who played it. The other groups have a story for a few only.
+* **First:** the owner looks through the genres and the texts: they are our judgement (`src/gp100mods/data/effect_stories.json`, one line per effect).
+* **How:** delays, reverbs and modulation get lines in the same file. A band or an album only with a page that says so (`source`, checked by `tests/test_effect_names.py`); disputed ones stay out.
+  Left out on 2026-12-28 for a weak source: Gilmour and the Tube Driver, Tommy Emmanuel and the Colourizer 2 (his was the first model), Mayer and the Klon.
+* **On the pedal:** stories do not fit on 160 x 128 pixels. A genre filter in `sources/ui/screens/effect_picker.c` would be one bit mask per effect, but it is one more thing to turn past on the way to an amp:
+  favorites (T21) help more. Do T21 first.
 
 ## Project
 
