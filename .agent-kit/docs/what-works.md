@@ -467,6 +467,17 @@ clean strings of `band.sf3`, send that through the preset with `render.py run`, 
 **Evidence**: 1c617dc. The history said timing 98%, so not the delay; dry 576 of 576 right, behind the high-gain chain 96. Check wrong strokes too: a
 marker that accepts everything also gives 576. Track numbers count from 0 in alphaTab: the first "bass" measured was a guitar.
 
+### 3.8 Prove that a sound starts, stops or changes without a click
+
+**Use when:** something plays, records, or changes the volume of what plays.
+
+**Do:** play a low sine (82.4 Hz, .5) through it with a fake `Pcm` that keeps what is written, and take the largest step between two samples around the
+event: the sine's own is .0059, a click is .1 and more. A plucked string hides steps up to .17, an ocarina (`\instrument 79`) shows those of the tabs.
+`GP100_ONLY_MEASURE=1 pytest -n 0 -s tests/test_clicks.py` prints the numbers without judging: run it on the old tree too. `node tests/clicks_check.js DIR`
+does it for the tabs.
+
+**Evidence:** 2026-12-28: stop .139 -> .0059, volume .426 -> .0059, tabs muted .195 -> .0028; 17 of the first 20 tests fail on the old code.
+
 ## 4. Git and PRs
 
 ### 4.1 Re-author a branch before pushing
