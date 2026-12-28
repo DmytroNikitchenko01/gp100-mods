@@ -163,10 +163,10 @@ Keep the build (`opengp100-build --workdir $GP100_DEPS/release-VERSION`), then, 
    English and Russian. Add the lines with the feature, not at the release; `tests/test_whats_new.py` fails when the running version is missing.
    `packaging/release-notes.md`, the text of the release on GitHub, is about this version only; the app's window lists every version (the human, 2026-12-28).
 4. Tell the human what got tighter.
-5. Push `main`, then tag that very commit (`git tag vVERSION && git push origin vVERSION`): `release.yml` waits for the commit's `app` run and publishes
-   the packages it made, without testing again. A tag on another commit is tested and built from scratch.
-   Only when the human says to skip the tests on the CI (all of them passed here): `[skip tests]` in the message of the commit that is pushed. The packages
-   are still built and started. Say in the release notes that Linux was not tested.
+5. Merge the release's pull request, then tag the commit that `main` has now (`git tag vVERSION origin/main && git push origin vVERSION`): `release.yml` waits for
+   the commit's `app` run and publishes the packages it made. Merge nothing else until the release is out: a newer push to `main` cancels that run.
+   Tests run in pull requests only (the human, 2026-12-28), a push to `main` just makes the packages: nothing goes to `main` without a pull request.
+   A tag whose commit has no packages is tested and built from scratch.
 
 ## Learn from the last agent, teach the next one
 
