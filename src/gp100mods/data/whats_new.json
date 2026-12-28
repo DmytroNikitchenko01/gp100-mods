@@ -48,6 +48,10 @@
     "ru": "Больше нет щелчков, когда звук начинается, обрывается, перескакивает или меняет громкость: табы, метроном, барабаны, упражнения, гитара на компьютере, рифф в конструкторе эффектов"
    },
    {
+    "en": "Tabs: click Download tab support once more after this update. The app has a newer Qt, and the download is smaller now, about 130 MB",
+    "ru": "Табы: после этого обновления один раз снова нажмите «Скачать поддержку табов». В приложении новая версия Qt, а скачивать теперь меньше, около 130 МБ"
+   },
+   {
     "en": "Another colour theme appears three times as fast, and Undo, Redo, the comparison with the saved preset and Save as wait less for the pedal",
     "ru": "Цветовая тема меняется втрое быстрее, а отмена, повтор, сравнение с сохранённым пресетом и «Сохранить как» меньше ждут процессор"
    }
