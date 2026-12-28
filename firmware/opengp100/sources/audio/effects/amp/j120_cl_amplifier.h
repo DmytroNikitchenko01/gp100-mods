@@ -20,6 +20,7 @@ typedef struct gp100_j120_cl_amplifier
     float bass, bass_target;
     float middle, middle_target;
     float treble, treble_target;
+    float bright_share; /* 0 .. 1 while the switch turns */
     bool bright;
     bool configured;
 } gp100_j120_cl_amplifier_t;

@@ -32,6 +32,7 @@ typedef struct gp100_foxy30tb_amplifier
     float bass_target;
     float treble;
     float treble_target;
+    float tone_share; /* 0 .. 1 while the switch turns */
     bool character;
     bool configured;
 } gp100_foxy30tb_amplifier_t;

@@ -1,6 +1,7 @@
 #include "bogsv_od_amplifier.h"
 
 #include "power_envelope_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 #include <math.h>
 #include <string.h>
 typedef struct coefficients
@@ -192,6 +193,7 @@ bool gp100_bogsv_od_amplifier_process(gp100_bogsv_od_amplifier_t *a,
     targets(a, g, p, o, b, m, t);
     /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
     scale = presence_scale(a->presence);
+    gp100_gain_ramp_t scale_ramp = gp100_gain_ramp_to(&a->presence_scale, scale, enabled, frames);
     for (n = 0; n < frames; n++)
     {
         float x, level, angle = .42742759f, k = sinf(angle) / 1.414f, c = cosf(angle);
@@ -233,6 +235,7 @@ bool gp100_bogsv_od_amplifier_process(gp100_bogsv_od_amplifier_t *a,
         x = audio[n * 2] * .15f * stage_level(audio[n * 2 + 1]);
         x = filter(&a->tone, tone(a->bass, a->middle, a->treble), x) * 45 *
             a->master;
+        scale = gp100_gain_ramp_next(&scale_ramp);
         x = filter(&a->presence_filter, presence(scale), x) * 2.49172f;
         audio[n * 2] = x;
         audio[n * 2 + 1] = x;

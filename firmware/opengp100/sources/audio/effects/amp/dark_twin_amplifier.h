@@ -27,6 +27,7 @@ typedef struct gp100_dark_twin_amplifier
     float bass, bass_target;
     float middle, middle_target;
     float treble, treble_target;
+    float bright_share; /* 0 .. 1 while the switch turns */
     bool bright;
     bool configured;
 } gp100_dark_twin_amplifier_t;
