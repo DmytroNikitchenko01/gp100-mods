@@ -158,3 +158,37 @@ def test_long_presets_of_the_fork_are_still_read(codec):
     decoded = codec.decode_preset(with_crc(FORK_RECORD), 0)
     assert [(e["family_id"], e["enabled"], {int(k): v for k, v in e["parameters"].items() if v}) for e in decoded["chain"]] == [
         (b.family, b.enabled, {i: v for i, v in enumerate(b.values) if v}) for b in patch.blocks]
+
+
+def test_three_expression_links_in_a_backup(codec):
+    record = bytearray(FIRMWARE_RECORD)
+    assert codec.decode_preset(with_crc(record), 0).get("expression_more") is None
+    links = [model.Expression(9, 0, 3, 7), model.Expression(2, 1, 0, 50), model.Expression(9, 1, 0.5, 1)]
+    model.write_links(record, links, 2)
+    patch = model.parse_record(bytes(record) if len(record) == model.RECORD_BYTES else with_crc(record))
+    assert patch.links == links and next(b for b in patch.blocks if b.id == 2).footswitch != model.FS_TOE       # it has a footswitch
+    portable = codec.decode_preset(with_crc(record), 0)
+    assert [x["toe_switch"] for x in (portable["expression"], *portable["expression_more"])] == [False, True, False]
+    again = codec.encode_preset(portable)
+    order = [b.id for b in patch.blocks]
+    back = model.read_links(again)
+    assert [(order[x.block_id], x.parameter, x.heel, x.toe) for x in back] == [(x.block_id, x.parameter, x.heel, x.toe) for x in links]
+    assert again[model.EXP_START + model.EXP_TOE_SWITCH] == 2
+    assert codec.decode_preset(again, 0) == portable
+
+
+def test_the_tuner_settings_in_a_backup(codec):
+    settings = {name: 0 for name in codec.SETTINGS_FIELDS.values() if name}
+    settings.update(limiter_release_db_per_sec=15, global_eq={name: 0.0 for name in codec.EQ_FIELDS}, dsp_limits=[0, 0, 0], tempo=[0, 0], balance=0)
+
+    def through(value):
+        stored = codec.encode_settings(value)
+        image = bytearray(b"\xff" * sum(count * codec.SECTOR_BYTES for _, count in codec.RANGES))
+        codec.write(image, codec.SETTINGS_STORE, stored)
+        return codec.decode_settings(image)
+    assert "tuner_more" not in through(settings)
+    settings["tuner_more"] = {"capo": 3, "view": 1, "own_tunings": [[], [24, 28, 34, 39]]}
+    assert through(settings) == settings                              # and no second output set appears out of nothing
+    settings["tuner_more"]["capo"] = 13
+    with pytest.raises(ValueError):
+        codec.encode_settings(settings)

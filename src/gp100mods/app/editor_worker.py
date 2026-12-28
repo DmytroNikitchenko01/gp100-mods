@@ -10,6 +10,7 @@ import time
 from PySide6.QtCore import QObject, Signal, Slot
 
 from gp100mods.editor import loudness, model, protocol
+from gp100mods.editor.history import key
 from gp100mods.i18n import tr
 from gp100mods.music import riff
 
@@ -111,6 +112,9 @@ class EditorWorker(QObject):
     drumsLoaded = Signal(object)          # Client.drums()
     masterLoaded = Signal(int)            # MASTER, 0..99, of the output settings that play
     settingsLoaded = Signal(object, str)  # Client.settings() after a question or a change (None = it did not work), and what the pedal refused
+    pedalLoaded = Signal(object, int)     # Client.pedal() after a question or a calibration with this number; None = it did not work
+    looperLoaded = Signal(object, int)    # Client.looper() after a question or a button with this number; None = it did not work
+    presetsMoved = Signal(list, list)     # [(from, to)] as they were stored, one after the other; the presets that were to move
     failed = Signal(str)
 
     def __init__(self, connector=real_connector):
@@ -226,6 +230,11 @@ class EditorWorker(QObject):
             self._drop(); self.unavailable.emit(tr("This pedal's editing protocol is newer than this app. Update the app.")); return
         if os.environ.get("GP100_EDITOR_DEBUG"):
             print(f"[editor] connected in {time.monotonic() - t0:.2f} s, protocol {hello['protocol']}", flush=True)
+        if hello["protocol"] >= protocol.V15_PROTOCOL:
+            try:
+                hello["effects"] = self.client.effects()
+            except (TimeoutError, OSError, protocol.PedalError):
+                pass                                            # then every effect counts as there; the pedal refuses what is not
         try:
             give_back(self.client)
             hello["settings"] = self.client.settings()          # which sides are recorded dry: ComputerSound wants to know
@@ -574,6 +583,13 @@ class EditorWorker(QObject):
             self.cabsLoaded.emit([i if i["name"] else None for i in self.client.cabs()])
         self.captureFinished.emit(self._run(go))
 
+    @Slot(int)
+    def delete_cab(self, slot):
+        def go():
+            self.client.cab_delete(slot)
+            self.cabsLoaded.emit([i if i["name"] else None for i in self.client.cabs()])
+        self.captureFinished.emit(self._run(go))
+
     @Slot(int, str)
     def rename_cab(self, slot, name):
         def go():
@@ -604,6 +620,35 @@ class EditorWorker(QObject):
             self._lost(e)
             return
         self.settingsLoaded.emit(now, refused)
+
+    @Slot(int, object)
+    def expression(self, number, values):
+        """values: (heel, toe, pressed) to calibrate the expression pedal, None to only read it."""
+        self._answer(self.pedalLoaded, number, lambda: values and self.client.calibrate(*values), lambda client: client.pedal())
+
+    @Slot(int, object)
+    def looper(self, number, button):
+        """button: protocol.LOOP_PRESS, LOOP_STOP or LOOP_CLEAR, None to only read the Looper."""
+        self._answer(self.looperLoaded, number, lambda: button is not None and self.client.looper_press(button), lambda client: client.looper())
+
+    @Slot(list, list)
+    def move_presets(self, moves, rows):
+        """The page hears what was moved also when the pedal refused in the middle: the list must show the order there is."""
+        done = []
+
+        def go():
+            self.client.move_presets(moves, done.append)
+            self._position = self.client.status()["position"]        # the same preset under another number
+        if self.client is not None and not self._run(go) and self._position is not None:
+            for source, target in done:
+                self._position = model.moved_position(self._position, source, target)
+        self.presetsMoved.emit(done, rows)
+
+    @Slot()
+    def factory_reset(self):
+        if self._run(lambda: self.client.factory_reset()):
+            self._drop()
+            self.disconnected.emit(tr("The pedal erases its memory and restarts. Do not unplug it."))
 
     # -- the output settings: the window numbers its questions, so it can tell which answer is older than its last change
     def _answer(self, signal, number, change, read):
@@ -871,16 +916,16 @@ class EditorWorker(QObject):
         if gone and self.client is not None:
             self.blocksRemoved.emit(gone)
 
-    def _put_block(self, position, block, link) -> int:
-        """Insert an effect with everything it had: `block` is a model.Block, `link` its expression pedal link or None. -> its new id"""
+    def _put_block(self, position, block, links) -> int:
+        """Insert an effect with everything it had: `block` is a model.Block, `links` its expression pedal links. -> its new id"""
         self.client.insert_block(position, block.family, block.effect.index)
         new = self.client.chain()[position]
         try:
             for p in sorted(block.effect.params, key=lambda p: not block.synced_by(p)):     # a Sync switch changes others: first
                 self.client.set_param(new, p.index, block.value(p))
-            if link is not None:
-                self.client.set_expression(new, link.parameter, link.heel, link.toe)
-            if block.footswitch and (block.footswitch != model.FS_TOE or link is not None):       # the toe switch needs the link
+            for link in links[:self.client.expression_links]:
+                self.client.set_expression(new, link.parameter, link.heel, link.toe, self.client.expression_links - 1)     # a free one
+            if block.footswitch and (block.footswitch != model.FS_TOE or links):       # the toe switch needs the link
                 self.client.set_footswitch(new, block.footswitch)
             if not block.enabled:
                 self.client.set_enabled(new, False)
@@ -891,7 +936,7 @@ class EditorWorker(QObject):
 
     @Slot(int, object)
     def add_blocks(self, preset, items):
-        """Paste, or put back what was removed: `items` = [(position, model.Block, link or None)], first position first. All of them or,
+        """Paste, or put back what was removed: `items` = [(position, model.Block, its links)], first position first. All of them or,
         if the pedal refuses one, none."""
         result, places = None, []
 
@@ -915,9 +960,11 @@ class EditorWorker(QObject):
     def sync(self):
         self.synced.emit()
 
-    @Slot(int, object)
-    def apply_patch(self, preset, patch):
-        """Make the preset that plays like `patch`, sending only what differs: the rest goes on sounding. None = as it is stored."""
+    @Slot(int, object, bool)
+    def apply_patch(self, preset, patch, stored=False):
+        """Make the preset that plays like `patch`, sending only what differs: the rest goes on sounding. None = as it is stored.
+        `stored`: `patch` is what the slot holds. Loading it would silence the pedal and start every effect anew, which is heard as a
+        click; it is only done when the changes alone do not lead there."""
         done = False
 
         def go():
@@ -932,13 +979,26 @@ class EditorWorker(QObject):
                     before = None
                 try:
                     self._become(patch)
+                    if stored and not self._plays(patch):
+                        self.client.recall(preset)
                 except protocol.PedalError:
-                    if before:
-                        self._become(before)
-                    raise
+                    if stored:
+                        self.client.recall(preset)
+                    else:
+                        if before:
+                            self._become(before)
+                        raise
             done = True
         self._edit(go, preset)
         self.patchApplied.emit(done)
+
+    def _plays(self, patch) -> bool:
+        """The pedal's working copy is like `patch`."""
+        now = model.parse_record(self.client.read_patch())
+        for block, want in zip(now.blocks, patch.blocks):    # the page may know effects that this thread does not
+            if block.algorithm_id == want.algorithm_id:
+                block.effect = want.effect
+        return key(now) == key(patch)
 
     def _become(self, patch):
         now = model.parse_record(self.client.read_patch())
@@ -981,12 +1041,18 @@ class EditorWorker(QObject):
     def _become_switches(self, patch, order):
         """The expression pedal, the footswitches, on and off, name, volume and tempo. `order`: the ids the blocks of `patch` have now."""
         now = model.parse_record(self.client.read_patch())
-        link = patch.expression
         ids = {b.id: new for b, new in zip(patch.blocks, order)}
-        wanted = (ids[link.block_id], link.parameter, link.heel, link.toe) if link and link.block_id in ids else None
-        have = now.expression and (now.expression.block_id, now.expression.parameter, now.expression.heel, now.expression.toe)
+        wanted = {(ids[x.block_id], x.parameter): (x.heel, x.toe) for x in patch.links if x.block_id in ids}
+        wanted = dict(list(wanted.items())[:self.client.expression_links])
+        have = {(x.block_id, x.parameter): (x.heel, x.toe) for x in now.links}
         if wanted != have:
-            self.client.set_expression(*wanted) if wanted else self.client.clear_expression()
+            if wanted.keys() != have.keys():
+                self.client.clear_expression()
+                have = {}
+            numbers = list(have) or list(wanted)
+            for knob in numbers:
+                if wanted[knob] != have.get(knob):
+                    self.client.set_expression(*knob, *wanted[knob], numbers.index(knob))
             now = model.parse_record(self.client.read_patch())
         for want, block in zip(patch.blocks, now.blocks):
             if want.footswitch != block.footswitch:
@@ -995,6 +1061,8 @@ class EditorWorker(QObject):
                 self.client.set_enabled(block.id, want.enabled)
         if patch.pedal_volume != now.pedal_volume:
             self.client.set_pedal_volume(*patch.pedal_volume)
+        if patch.volume_before != now.volume_before:
+            self.client.set_volume_before(patch.volume_before)
         if (patch.name, patch.level, patch.tempo) != (now.name, now.level, now.tempo):
             self.client.set_fields(patch.name, min(patch.level, 100), min(max(patch.tempo, 40), 250))
 
@@ -1006,11 +1074,15 @@ class EditorWorker(QObject):
         def load():
             nonlocal done
             self.client.new_patch()
+            used = 0
             try:
                 for position, block in enumerate(patch.blocks):
-                    link = patch.expression if patch.expression and patch.expression.block_id == block.id else None
-                    self._put_block(position, block, link)
+                    room = max(0, self.client.expression_links - used)
+                    links = patch.links_of(block.id)[:room]
+                    used += len(links)
+                    self._put_block(position, block, links)
                 self.client.set_pedal_volume(*patch.pedal_volume)
+                self.client.set_volume_before(patch.volume_before)
                 self.client.set_fields(patch.name, patch.level, patch.tempo)
             except protocol.PedalError:
                 self.client.recall(preset)
@@ -1031,9 +1103,10 @@ class EditorWorker(QObject):
 
     @Slot(int, object, bool)
     def set_expression(self, preset, link, reread):
-        """link: (block id, parameter index, heel, toe) or None to clear. reread=False while a knob is being dragged."""
+        """link: (block id, parameter index, heel, toe, number of the link), a number to remove that link or None to remove them all.
+        reread=False while a knob is being dragged."""
         def change():
-            self.client.clear_expression() if link is None else self.client.set_expression(*link)
+            self.client.clear_expression(link) if link is None or isinstance(link, int) else self.client.set_expression(*link)
         if reread:
             self._edit(change, preset)
         else:
@@ -1042,6 +1115,10 @@ class EditorWorker(QObject):
     @Slot(int, object)
     def set_pedal_volume(self, preset, volume):
         self._edit(lambda: self.client.set_pedal_volume(*volume), preset)
+
+    @Slot(int, bool)
+    def set_volume_before(self, preset, on):
+        self._edit(lambda: self.client.set_volume_before(on), preset)
 
     @Slot(int, str, int, int)
     def set_fields(self, preset, name, level, tempo):

@@ -1091,7 +1091,7 @@ class GraphView(QGraphicsView):
                 bubble.hide()
                 bubble.owner, bubble.text, bubble.at = self.viewport(), item.toolTip(), e.globalPos()
                 bubble.area = QRect(self.viewport().mapToGlobal(area.topLeft()), area.size())
-                bubble.rest.start()
+                bubble.wait()
         return True
 
     def dragEnterEvent(self, e):

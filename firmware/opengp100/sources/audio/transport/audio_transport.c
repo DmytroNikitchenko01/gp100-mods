@@ -242,10 +242,11 @@ static void GP100_AudioProcessTxHalf(uint32_t startedAt, uint32_t budget)
     {
         GP100_AudioPublishTxHalf(secondHalf);
     }
-    else
+    else if (!s_flashQuietRequested || s_flashSilentHalves != GP100_AUDIO_ALL_TX_HALVES)
     {
         ++s_timing.late_tx_blocks;
     }
+    /* Else the flash was written with interrupts off, and what goes out is the silence that was prepared for it. */
     __DMB();
     s_completedBlocks = sequence;
 }

@@ -2,6 +2,7 @@
 #define GP100_CABINET_H
 
 #include "audio/dsp/partitioned_convolution.h"
+#include "audio/effects/cab/cabinet_shape.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -39,6 +40,12 @@ typedef struct gp100_cabinet {
     bool running;   /* was enabled in the previous block */
 } gp100_cabinet_t;
 
+/* What a cabinet block takes from the effects' memory. */
+typedef struct gp100_cabinet_memory {
+    gp100_cabinet_t cabinet;
+    gp100_cabinet_extras_t extras;
+} gp100_cabinet_memory_t;
+
 /* Returns the absolute offset of a factory (0..39) or user (40..59) record. */
 bool gp100_cabinet_flash_offset(size_t cabinet_index,
                                      uint32_t *flash_offset);
@@ -74,6 +81,20 @@ bool gp100_cabinet_process(gp100_cabinet_t *cabinet,
                                float *interleaved_stereo,
                                size_t frame_count,
                                bool enabled);
+
+/* The same with the other knobs (GP100_CABINET_LOW_CUT ... in cabinet_shape.h; knobs[GP100_CABINET_VOL] is the level). With all
+ * of them at 0 the output is gp100_cabinet_process()'s, bit for bit; Spread and Room make it stereo. */
+bool gp100_cabinet_process_shaped(gp100_cabinet_t *cabinet,
+                                  gp100_cabinet_extras_t *extras,
+                                  const float *knobs,
+                                  float *interleaved_stereo,
+                                  size_t frame_count,
+                                  bool enabled);
+
+/* Makes the record of another cabinet the second one of the block. `choice`: the Second knob's value. first_record is the loaded
+ * cabinet's. NULL or an empty record: none. */
+void gp100_cabinet_load_second(gp100_cabinet_t *cabinet, gp100_cabinet_extras_t *extras, unsigned choice,
+                               const uint8_t *first_record, const uint8_t *second_record);
 
 #ifdef __cplusplus
 }

@@ -74,8 +74,9 @@ static bool names_fit(void)
                 return false;
             }
             for (size_t j = 0u; j < i; ++j) {
+                const char *other = gp100_effect_algorithm_short_name(family, j);   /* none for a builder slot */
                 if (strcmp(name, gp100_effect_algorithm_name(family, j)) == 0 ||
-                    strcmp(label, gp100_effect_algorithm_short_name(family, j)) == 0) {
+                    (other != NULL && strcmp(label, other) == 0)) {
                     fprintf(stderr, "%s / %s: twice\n", name, label);
                     return false;
                 }

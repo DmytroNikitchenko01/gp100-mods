@@ -67,6 +67,7 @@ SECTIONS
         *fsl_edma.c.obj(.text .text.* .rodata .rodata.*)
         *effect_processor.c.obj(.text .text.* .rodata .rodata.*)
         *cabinet.c.obj(.text .text.* .rodata .rodata.*)
+        *cabinet_shape.c.obj(.text .text.* .rodata .rodata.*)
         *partitioned_convolution.c.obj(.text .text.* .rodata .rodata.*)
         *room_reverb.c.obj(.text .text.* .rodata .rodata.*)
         *audio_biquad.c.obj(.text .text.* .rodata .rodata.*)
@@ -199,6 +200,7 @@ SECTIONS
     {
         . = ALIGN(8);
         __bss_start__ = .;
+        *(.bss.qh_buffer)   /* USB: on a 2 KB boundary, as .bss itself then is. Anywhere else it leaves a hole of up to 2 KB */
         *(.bss .bss*)
         *(COMMON)
         . = ALIGN(8);

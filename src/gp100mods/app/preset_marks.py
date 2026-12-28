@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from gp100mods.editor.model import EMPTY_NAME, is_empty_name
+from gp100mods.editor.model import EMPTY_NAME, is_empty_name, moved_position
 
 from .widgets import app_settings
 
@@ -60,6 +60,10 @@ class PresetMarks:
                 self.slots[slot]["name"] = name
             self._store()
 
+    def moved(self, source, target):
+        self.slots = {moved_position(s, source, target): m for s, m in self.slots.items()}
+        self._store()
+
     def copied(self, source, slot, name):
         """A copy was saved into another slot, over what was there: it has the same tags, but is not a favorite yet."""
         tags = list(self.tags(source))
@@ -103,6 +107,10 @@ class Nameless:
         if used != (slot in self.slots):
             (self.slots.add if used else self.slots.discard)(slot)
             app_settings().setValue(NAMELESS, json.dumps(sorted(self.slots)))
+
+    def moved(self, source, target):
+        self.slots = {moved_position(s, source, target) for s in self.slots}
+        app_settings().setValue(NAMELESS, json.dumps(sorted(self.slots)))
 
     def follow(self, names):
         """A slot that has a name now, or nothing stored, needs no note."""

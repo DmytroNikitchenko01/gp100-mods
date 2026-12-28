@@ -13,7 +13,7 @@ SRC = Path(i18n.__file__).parent
 RU = i18n.DIR / "ru"
 TOOLS = SRC.parents[1] / "firmware" / "opengp100" / "sources" / "tools"
 FILES = [SRC / f"{name}.py" for name in (
-    "app/pages", "app/update_page", "app/outputs_dialog", "app/settings_dialog", "app/computer_sound", "app/sound_buffers", "app/screen_theme_card",
+    "app/pages", "app/preset_list", "app/update_page", "app/outputs_dialog", "app/settings_dialog", "app/computer_sound", "app/sound_buffers", "app/screen_theme_card", "app/effect_choice_card",
     "app/widgets", "app/errors", "app/workers", "pedal/__init__", "pedal/official_transfer", "pedal/portable", "update_file", "valeton",
     "features", "frmw", "bundle", "presets", "drums", "screen_themes", "cab/convert", "nam/convert", "bootanim/encode", "bootanim/format")]
 if (RU / "studio.json").exists():                            # main.py's texts about the other pages are in there
@@ -98,7 +98,7 @@ def test_english_only_texts_are_translated_on_arrival(russian):
     assert tr_foreign("something else {x}", FROM_UPDATER) == "something else {x}"
     lost = explain("Pedal disconnected")
     assert lost != "Pedal disconnected" and explain("[Errno 19] " + i18n.tr("Pedal disconnected")) == lost
-    assert explain("No backup response. Install a current OpenGP100 build and try again.").startswith("Педаль не ответила")
+    assert explain("No backup response. Install a current OpenGP100 build and try again.").startswith("Процессор не ответил")
 
 
 def test_a_cut_can_be_typed_in_both_languages(russian):

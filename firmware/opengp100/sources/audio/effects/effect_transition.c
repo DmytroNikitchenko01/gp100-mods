@@ -2,6 +2,7 @@
 
 #include "builder/fx_builder.h"
 #include "builder/fx_slots.h"
+#include "extra/extra_run.h"
 #include "effect_catalog.h"
 #include "effect_processor.h"
 
@@ -96,6 +97,10 @@ static bool trail_on(gp100_effect_family_t family, const gp100_effect_slot_state
     if (family != GP100_EFFECT_DELAY && family != GP100_EFFECT_REVERB) {
         return false;
     }
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, slot->algorithm_index);
+    if (extra != NULL) {
+        return gp100_extra_trail_on(extra, slot->parameters);
+    }
     const size_t count = gp100_effect_parameter_count(family, slot->algorithm_index);
     for (size_t index = 0u; index < count; ++index) {
         const char *name = gp100_effect_parameter_name(family, slot->algorithm_index, index);
@@ -115,6 +120,10 @@ static bool trail_on(gp100_effect_family_t family, const gp100_effect_slot_state
 static bool fades_itself(gp100_effect_family_t family, const gp100_effect_slot_state_t *slot)
 {
     const uint16_t algorithm = slot->algorithm_index;
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm);
+    if (extra != NULL) {
+        return (extra->flags & GP100_EXTRA_ALWAYS_RUNS) != 0u;
+    }
     return (family == GP100_EFFECT_PRE_FX && algorithm == GP100_PRE_FX_LIMITTER) ||
            (family == GP100_EFFECT_AMPLIFIER && algorithm >= 46u && algorithm <= 50u) ||
            (family == GP100_EFFECT_DELAY && (algorithm == 0u || algorithm == 4u) && trail_on(family, slot));
@@ -123,6 +132,10 @@ static bool fades_itself(gp100_effect_family_t family, const gp100_effect_slot_s
 /* Effects that play their input back later: their input fades in when they are switched on. */
 static bool has_lines(gp100_effect_family_t family, uint16_t algorithm)
 {
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, algorithm);
+    if (extra != NULL) {
+        return (extra->flags & GP100_EXTRA_HAS_LINES) != 0u;
+    }
     switch (family) {
     case GP100_EFFECT_PRE_FX:
         return algorithm >= 9u && algorithm <= 12u; /* OCTA, Pitch, P-Bend, Hammy */
@@ -139,9 +152,13 @@ static bool has_lines(gp100_effect_family_t family, uint16_t algorithm)
 
 /* What is left to do once a block has faded out. A delay with Trail off clears its lines itself but keeps
  * the filters on its echoes, which would ring out their last value when it comes back on; its reset clears
- * only that state (the lines count as empty), so it restarts too. Psyche starts empty by itself. */
+ * only that state (the lines count as empty), so it restarts too. Psyche starts empty by itself. Our own effects all
+ * restart, but for one that is still ringing out. */
 static uint8_t cleanup_for(gp100_effect_family_t family, const gp100_effect_slot_state_t *slot)
 {
+    if (gp100_extra_effect(family, slot->algorithm_index) != NULL) {
+        return trail_on(family, slot) || fades_itself(family, slot) ? CLEANUP_NONE : CLEANUP_RESTART;
+    }
     switch (family) {
     case GP100_EFFECT_PRE_FX:
     case GP100_EFFECT_MODULATION:
@@ -159,16 +176,16 @@ static void cleanup(gp100_effect_processor_t *processor, gp100_effect_family_t f
 {
     if (transition->cleanup == CLEANUP_RESTART) {
         /* process_slot resets it before it runs */
-        if (family == GP100_EFFECT_PRE_FX) {
+        if (family != GP100_EFFECT_PRE_FX && family != GP100_EFFECT_MODULATION) {
+            gp100_extra_restart(processor, family); /* any family: delays, and our own effects */
+        } else if (family == GP100_EFFECT_PRE_FX) {
             processor->pre_fx_loaded = false;
         } else if (family == GP100_EFFECT_MODULATION &&
                    gp100_fx_slot_for_algorithm(processor->modulation_algorithm, NULL)) {
             /* from its own copy: the recipe in the slot may be another one by now, with more memory */
             gp100_fx_builder_restart((gp100_fx_builder_t *)(void *)processor->modulation);
-        } else if (family == GP100_EFFECT_MODULATION) {
-            processor->modulation_loaded = false;
         } else {
-            processor->delay_loaded = false;
+            processor->modulation_loaded = false;
         }
         transition->cleanup = CLEANUP_NONE;
     }

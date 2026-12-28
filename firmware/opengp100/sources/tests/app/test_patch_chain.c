@@ -1,7 +1,9 @@
 #include "app/firmware_runtime.h"
 #include "assets/ui/development_font.h"
 #include "audio/dsp/audio_pcm.h"
+#include "audio/effects/cab/cabinet.h"
 #include "audio/effects/effect_processor.h"
+#include "audio/effects/extra/extra_effects.h"
 #include "storage/patch_chain.h"
 #include "ui/firmware_renderer.h"
 #include "ui/render/knob_ui.h"
@@ -297,7 +299,7 @@ static void test_native_render(void)
 static void test_effect_picker_groups(void)
 {
     const char *const names[] = {
-        "Dynamics", "Drive", "Wah", "Pitch", "Tone", "Modulation", "AMP", "OG100", "Cab", "Delay", "Reverb", "User"
+        "Dynamics", "Wah", "Pitch", "Drive", "AMP", "Cab", "Tone", "Modulation", "Delay", "Reverb", "OG100", "User"
     };
     size_t choices = 0u;
     for (gp100_effect_group_t group = 0; group < GP100_EFFECT_GROUP_COUNT; ++group) {
@@ -317,7 +319,8 @@ static void test_effect_picker_groups(void)
             assert((found_group == group && found_index == i) || group == GP100_EFFECT_GROUP_OG100);
         }
     }
-    assert(choices == GP100_TOTAL_EFFECT_ALGORITHMS - 2u - GP100_USER_FX_COUNT + 9u);   /* two boosts shared, nine extras listed twice */
+    assert(choices == GP100_TOTAL_EFFECT_ALGORITHMS - 2u - GP100_USER_FX_COUNT + 9u +
+                      GP100_EXTRA_EFFECT_COUNT)  /* our own ones are on their shelf and on OG100 */;   /* two boosts shared, nine of the early ones listed twice */
     for (gp100_effect_family_t family = 0; family < GP100_EFFECT_FAMILY_COUNT; ++family) {
         for (size_t i = 0u; i < gp100_effect_algorithm_count(family); ++i) {
             gp100_effect_group_t group;
@@ -1454,10 +1457,10 @@ static void test_picker_navigation(void)
     assert(editor->group == GP100_EFFECT_GROUP_DYNAMICS && editor->choice == 0u);
     /* Q1 jumps whole groups. */
     knob(&fixture, GP100_ENCODER_QUICK_1, true);
-    assert(editor->group == GP100_EFFECT_GROUP_DRIVE && editor->choice == 0u);
+    assert(editor->group == GP100_EFFECT_GROUP_WAH && editor->choice == 0u);
     knob(&fixture, GP100_ENCODER_QUICK_1, false);
     knob(&fixture, GP100_ENCODER_QUICK_1, false);
-    assert(editor->group == GP100_EFFECT_GROUP_REVERB);
+    assert(editor->group == GP100_EFFECT_GROUP_OG100);
     /* Quick knobs other than Q1 do nothing inside the picker. */
     const gp100_preset_record_t before = runtime->preset;
     knob(&fixture, GP100_ENCODER_QUICK_2, true);
@@ -1944,6 +1947,105 @@ static void open_expression_editor(patch_fixture_t *fixture)
     assert(fixture->runtime.ui.patch_editor.picker == GP100_PATCH_PICK_EXPRESSION);
 }
 
+/* Three knobs on one pedal, two of them of one effect: stored, moved together, restored, taken off one by one. */
+static void test_three_expression_links(void)
+{
+    static int32_t looper_storage[128];
+    patch_fixture_t fixture = {0};
+    gp100_firmware_runtime_t *runtime = &fixture.runtime;
+    gp100_settings_record_t settings;
+    gp100_patch_expression_t got;
+    gp100_patch_block_t blocks[3];
+    gp100_preset_record_t *stored = &fixture.slots[0];
+
+    empty_patch(stored);
+    empty_patch(&fixture.slots[1]);
+    for (size_t i = 0u; i < 3u; ++i) {
+        assert(gp100_patch_insert(stored, i, GP100_EFFECT_PRE_FX, 0u) == GP100_PATCH_OK);
+        assert(gp100_patch_block_at(stored, i, &blocks[i]));
+    }
+    const gp100_patch_expression_t links[] = {
+        {.block_id = blocks[2].id, .parameter = 0u, .heel = 0.0f, .toe = 99.0f},
+        {.block_id = blocks[0].id, .parameter = 1u, .heel = 80.0f, .toe = 20.0f},
+        {.block_id = blocks[0].id, .parameter = 0u, .heel = 10.0f, .toe = 30.0f},
+        {.block_id = blocks[1].id, .parameter = 0u, .heel = 10.0f, .toe = 30.0f}
+    };
+    const gp100_preset_record_t empty = *stored;
+    for (size_t i = 0u; i < 3u; ++i) {
+        assert(gp100_patch_expression_set_at(stored, 2u, &links[i]));        /* a number too high: behind the others */
+        assert(gp100_patch_expression_at(stored, i, &got, NULL) && memcmp(&got, &links[i], sizeof(got)) == 0);
+        assert(gp100_patch_validate(stored));
+    }
+    const gp100_preset_record_t full = *stored;
+    assert(!gp100_patch_expression_set_at(stored, 3u, &links[3]) && memcmp(stored, &full, sizeof(full)) == 0);
+    assert(gp100_patch_expression_find(stored, blocks[0].id, GP100_PATCH_ANY_KNOB) == 1u);
+    assert(gp100_patch_expression_find(stored, blocks[1].id, GP100_PATCH_ANY_KNOB) == GP100_PATCH_EXPRESSION_LINKS);
+    assert(memcmp(&full.bytes[0x260], &empty.bytes[0x260], 0x272u - 0x260u) == 0);       /* the fields behind stay */
+
+    /* The toe switch belongs to one linked effect, whichever link it has. */
+    blocks[0].footswitches = GP100_PATCH_FOOTSWITCH_EXP;
+    blocks[1].footswitches = GP100_PATCH_FOOTSWITCH_EXP;
+    assert(!gp100_patch_update(stored, &blocks[1]) && gp100_patch_update(stored, &blocks[0]));
+    blocks[2].footswitches = GP100_PATCH_FOOTSWITCH_EXP;
+    assert(gp100_patch_update(stored, &blocks[2]) && gp100_patch_block_at(stored, 0u, &blocks[0]));
+    assert(blocks[0].footswitches == 0u);
+    blocks[0].footswitches = GP100_PATCH_FOOTSWITCH_EXP;
+    assert(gp100_patch_update(stored, &blocks[0]) && gp100_patch_block_at(stored, 2u, &blocks[2]));
+    assert(blocks[2].footswitches == 0u && gp100_patch_update(stored, &blocks[2]));
+    assert(gp100_patch_block_at(stored, 0u, &blocks[0]) && blocks[0].footswitches == GP100_PATCH_FOOTSWITCH_EXP);
+
+    assert(gp100_make_development_settings(&settings));
+    assert(gp100_firmware_runtime_init(runtime, 0u, stored, &settings, looper_storage, 128u, 0u, 239u));
+    dispatch(&fixture, GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX | 250u);
+    assert(!runtime->effects.slots[blocks[0].id].enabled && runtime->effects.slots[blocks[2].id].enabled);
+    assert(runtime->effects.slots[blocks[2].id].parameters[0] == 99.0f);
+    assert(runtime->effects.slots[blocks[0].id].parameters[1] == 20.0f && runtime->effects.slots[blocks[0].id].parameters[0] == 30.0f);
+    assert(runtime->effects.slots[blocks[1].id].parameters[0] == blocks[1].parameters[0]);
+    dispatch(&fixture, GP100_EXPRESSION_POSITION_EVENT_PREFIX | 3u);
+    assert(runtime->effects.slots[blocks[2].id].parameters[0] == 0.0f);
+    assert(runtime->effects.slots[blocks[0].id].parameters[1] == 80.0f && runtime->effects.slots[blocks[0].id].parameters[0] == 10.0f);
+    dispatch(&fixture, GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX | 250u);
+    for (size_t i = 0u; i < 3u; ++i) {
+        assert(memcmp(runtime->effects.slots[blocks[i].id].parameters, blocks[i].parameters, sizeof(blocks[i].parameters)) == 0);
+    }
+    blocks[2].footswitches = GP100_PATCH_FOOTSWITCH_EXP;                  /* the effect of the first link: not the last one that is looked at */
+    assert(gp100_patch_update(stored, &blocks[2]));
+    assert(gp100_firmware_runtime_init(runtime, 0u, stored, &settings, looper_storage, 128u, 0u, 239u));
+    dispatch(&fixture, GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX | 250u);
+    assert(!runtime->effects.slots[blocks[2].id].enabled && runtime->effects.slots[blocks[0].id].enabled);
+    dispatch(&fixture, GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX | 250u);
+    assert(runtime->effects.slots[blocks[2].id].enabled && runtime->effects.slots[blocks[0].id].enabled);
+
+    /* A second link onto one knob replaces the first; a longer chain (another form in the memory) keeps all. */
+    gp100_patch_expression_t again = links[0];
+    again.toe = 50.0f;
+    assert(gp100_patch_expression_set_at(stored, 1u, &again));
+    assert(gp100_patch_expression_at(stored, 0u, &got, NULL) && got.block_id == blocks[2].id && got.toe == 50.0f);
+    assert(gp100_patch_expression_at(stored, 1u, &got, NULL) && got.parameter == 0u && got.block_id == blocks[0].id);
+    assert(!gp100_patch_expression_at(stored, 2u, NULL, NULL));
+    *stored = full;
+    for (size_t i = 3u; i < 12u; ++i) {
+        assert(gp100_patch_insert(stored, 0u, GP100_EFFECT_PRE_FX, 0u) == GP100_PATCH_OK);
+    }
+    for (size_t i = 0u; i < 3u; ++i) {
+        assert(gp100_patch_expression_at(stored, i, &got, NULL) && memcmp(&got, &links[i], sizeof(got)) == 0);
+    }
+    /* An effect that goes takes its links along, the others stay; the last one gives the pedal back to the volume. */
+    *stored = full;
+    assert(gp100_patch_expression_set_mode(stored, GP100_EXPRESSION_PEDAL_EFFECT) && gp100_patch_remove(stored, 0u));
+    assert(gp100_patch_expression_at(stored, 0u, &got, NULL) && got.block_id == blocks[2].id);
+    assert(!gp100_patch_expression_at(stored, 1u, NULL, NULL));
+    gp100_expression_pedal_target_t target;
+    assert(gp100_preset_expression_pedal_target(stored, &target) && target == GP100_EXPRESSION_PEDAL_EFFECT);
+    assert(gp100_patch_expression_set_at(stored, 0u, NULL) && !gp100_patch_expression_get(stored, NULL, NULL));
+    assert(gp100_preset_expression_pedal_target(stored, &target) && target == GP100_EXPRESSION_PEDAL_VOLUME);
+    *stored = full;
+    assert(gp100_patch_expression_set_at(stored, 0u, NULL) && gp100_patch_expression_at(stored, 1u, &got, NULL));
+    assert(memcmp(&got, &links[2], sizeof(got)) == 0 && !gp100_patch_expression_at(stored, 2u, NULL, NULL));
+    *stored = full;
+    assert(gp100_patch_expression_set(stored, NULL) && memcmp(stored, &empty, sizeof(empty)) == 0);
+}
+
 static void test_expression_assignment(void)
 {
     static int32_t looper_storage[128];
@@ -2179,6 +2281,93 @@ static void test_first_cabinet_is_cheaper(void)
 
 /* The running chain never exceeds the limit of the moment, whatever was stored or switched on afterwards: this is what
  * keeps a heavy standalone preset from freezing the pedal when USB audio starts. */
+/* The other knobs of a cabinet cost power only while they are in use, and no knob takes the chain over the limit. */
+static void test_cabinet_knobs_cost(void)
+{
+    gp100_preset_record_t preset;
+    gp100_patch_block_t block;
+    size_t lines;
+    const gp100_patch_cabinet_cost_t *costs = gp100_patch_cabinet_costs(&lines);
+    const unsigned plain = gp100_patch_effect_cpu_cost(GP100_EFFECT_CABINET, 0u);
+    unsigned all = 0u;
+
+    empty_patch(&preset);
+    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_CABINET, 3u) == GP100_PATCH_OK);
+    assert(gp100_patch_chain_cpu(&preset) == plain);
+    for (size_t i = 0u; i < lines; ++i) {
+        for (unsigned slot = 0u; slot < GP100_PARAMETERS_PER_FAMILY; ++slot) {
+            if ((costs[i].slots >> slot & 1u) == 0u) continue;
+            assert(gp100_patch_block_at(&preset, 0u, &block));
+            block.parameters[slot] = 1.0f;
+            assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK);
+            assert(gp100_patch_chain_cpu(&preset) == plain + costs[i].cost);
+            block.parameters[slot] = 0.0f;
+            assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK);
+        }
+        all += costs[i].cost;
+    }
+    /* Blend and Spread alone do nothing and cost nothing. */
+    block.parameters[1u + GP100_CABINET_BLEND] = 9.0f;
+    assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK && gp100_patch_chain_cpu(&preset) == plain);
+
+    /* No room left: the knob stays where it is, VOL still turns, and so does what costs nothing more. */
+    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_AMPLIFIER, 0u) == GP100_PATCH_OK);
+    const unsigned full = gp100_patch_chain_cpu(&preset) + 1u;
+    assert(gp100_patch_set_budgets(full, full));
+    block.parameters[1u + GP100_CABINET_LOW_CUT] = 30.0f;
+    assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK);
+    block.parameters[1u + GP100_CABINET_ROOM] = 30.0f;
+    assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_CPU_LIMIT);
+    assert(gp100_patch_block_at(&preset, 1u, &block) && block.parameters[1u + GP100_CABINET_ROOM] == 0.0f);
+    block.parameters[1u + GP100_CABINET_HIGH_CUT] = 40.0f;
+    block.parameters[1u + GP100_CABINET_VOL] = 80.0f;
+    assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK);
+
+    /* The expression pedal turns Room up at any time, so linking it costs as much as using it; Cab 2 cannot be linked. */
+    gp100_patch_expression_t link = {.block_id = block.id, .parameter = GP100_CABINET_ROOM, .heel = 0.0f, .toe = 50.0f};
+    assert(!gp100_patch_expression_set(&preset, &link) && !gp100_patch_expression_get(&preset, NULL, NULL));
+    assert(gp100_patch_set_budgets(full + 20u, full + 20u));
+    assert(gp100_patch_expression_set(&preset, &link));
+    assert(gp100_patch_chain_cpu(&preset) > full);
+    link.parameter = GP100_CABINET_SECOND;
+    assert(!gp100_patch_expression_set(&preset, &link));
+    assert(gp100_patch_expression_set(&preset, NULL) && gp100_patch_chain_cpu(&preset) == full);
+
+    /* What the running chain is charged is the same number. */
+    gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS] = {0};
+    set_slot(&slots[2], GP100_EFFECT_CABINET, 5u, true);
+    for (unsigned slot = 2u; slot < 10u; ++slot) slots[2].parameters[slot] = 5.0f;
+    assert(gp100_patch_slot_cpu_cost(slots, 2u) == plain + all);
+    assert(gp100_patch_second_cabinet(&slots[2]) == 5u);
+    assert(gp100_patch_set_budgets(76u, 65u));
+}
+
+/* Long chains are stored packed. A cabinet in one that is full to the last byte was stored with VOL alone: its knob still turns. */
+static void test_cabinet_in_a_full_long_chain(void)
+{
+    gp100_preset_record_t preset;
+    gp100_patch_block_t block;
+    size_t blocks = 0u;
+
+    empty_patch(&preset);
+    assert(gp100_patch_set_budgets(200u, 200u));       /* the room in the record is the limit here, not the power */
+    while (gp100_patch_insert(&preset, blocks, GP100_EFFECT_CABINET, 1u) == GP100_PATCH_OK ||
+           gp100_patch_insert(&preset, blocks, GP100_EFFECT_EQUALIZER, 0u) == GP100_PATCH_OK) {
+        ++blocks;
+    }
+    assert(blocks > 8u);
+    for (size_t i = 0u; i < blocks; ++i) {
+        assert(gp100_patch_block_at(&preset, i, &block));
+        if (block.family != GP100_EFFECT_CABINET) continue;
+        block.parameters[1u + GP100_CABINET_VOL] = 33.3f + (float)i;
+        assert(gp100_patch_turn(&preset, &block) == GP100_PATCH_OK);
+        gp100_patch_block_t stored;
+        assert(gp100_patch_block_at(&preset, i, &stored) && memcmp(stored.parameters, block.parameters, sizeof(block.parameters)) == 0);
+    }
+    assert(gp100_patch_validate(&preset));
+    assert(gp100_patch_set_budgets(76u, 65u));
+}
+
 static void test_shed_keeps_the_pedal_alive(void)
 {
     gp100_effect_slot_state_t slots[GP100_PATCH_MAX_BLOCKS];
@@ -2299,9 +2488,12 @@ int main(void)
     test_usb_audio_budget();
     test_experimental_limits();
     test_first_cabinet_is_cheaper();
+    test_cabinet_knobs_cost();
+    test_cabinet_in_a_full_long_chain();
     test_shed_keeps_the_pedal_alive();
     test_independent_processors();
     test_limitter_chain();
+    test_three_expression_links();
     test_expression_assignment();
     return 0;
 }

@@ -28,7 +28,9 @@ AMP_BLOB_STORE = 0x6c1000
 AMP_BLOB_BYTES = 0x2000
 DEFAULT_ORDER = list(range(PRESET_COUNT))
 SETTINGS_FORMATS = ((b"OGS1", 0x84), (b"OGS2", 0x8c), (b"OGS3", 0x90), (b"OGS4", 0x93), (b"OGS5", 0x97),
-                    (b"OGS6", 0x99), (b"OGS7", 0xe5), (b"OGS8", 0xeb))
+                    (b"OGS6", 0x99), (b"OGS7", 0xe5), (b"OGS8", 0xeb), (b"OGS8", 0xfd))     # 0xeb: without the tuner, read only
+CLICK_OFFSET, CLICK_END = 0xe5, 0xeb                                  # the count-in's two sounds and volume
+TUNER_OFFSET, OWN_TUNINGS, TUNER_STRINGS, TUNER_END = 0xeb, 2, 7, 0xfd
 LEGACY_EQ_DEFAULTS = (
     0, 0x41980000, 0x469c4200, 0x42c80000, 0x3f35c28f, 0, 0x43fa0000,
     0x3f35c28f, 0, 0x447a0000, 0x3f35c28f, 0, 0x459c4000, 0x3f35c28f, 0,
@@ -242,6 +244,9 @@ def unpack_fork_blocks(record):
     return blocks
 
 
+EXPRESSION_MORE = (0x24c, 0x256)
+
+
 def decode_preset(record, slot):
     if record[0x308:0x30a] != b"OG" or word(record, PRESET_PAYLOAD) != crc32(record[:PRESET_PAYLOAD]):
         return None
@@ -273,17 +278,24 @@ def decode_preset(record, slot):
             # Each model's parameter IDs are its version 1 slots.
             "parameters": {str(i): float_value(struct.pack("<I", bits), 0) for i, bits in enumerate(knobs)},
         })
-    assignment = None
+    links = []
     if record[0x240] == 0xa1:
-        target, parameter, toggle = record[0x241:0x244]
-        require(target in order and parameter < 15 and toggle <= 1, "Invalid expression assignment")
-        assignment = {
-            "effect_position": order.index(target), "parameter_id": parameter,
-            "toe_switch": bool(toggle), "heel": float_value(record, 0x244), "toe": float_value(record, 0x248),
-        }
+        places = [(record[0x241], record[0x242], 0x244)]
+        for offset in EXPRESSION_MORE:                      # the second and the third link of the expression pedal
+            if not record[offset] & 0x80:
+                break
+            places.append((record[offset] & 0x7f, record[offset + 1], offset + 2))
+        require(record[0x243] <= len(places), "Invalid expression assignment")
+        for number, (target, parameter, offset) in enumerate(places, 1):
+            require(target in order and parameter < 15, "Invalid expression assignment")
+            links.append({
+                "effect_position": order.index(target), "parameter_id": parameter, "toe_switch": record[0x243] == number,
+                "heel": float_value(record, offset), "toe": float_value(record, offset + 4),
+            })
     return {
         "slot": slot, "number": struct.unpack_from("<H", record)[0], "name": text(record[2:14]),
-        "chain": chain, "expression": assignment, "tempo_bpm": struct.unpack_from("<H", record, 0x272)[0],
+        "chain": chain, "expression": links[0] if links else None,
+        **({"expression_more": links[1:]} if links[1:] else {}), "tempo_bpm": struct.unpack_from("<H", record, 0x272)[0],
         "level": struct.unpack_from("<H", record, 0x274)[0], "genre": struct.unpack_from("<H", record, 0x2c0)[0],
         "expression_mode": struct.unpack_from("<H", record, 0x282)[0],
         "volume_position": struct.unpack_from("<H", record, 0x284)[0],
@@ -324,13 +336,19 @@ def encode_preset(preset):
             require(offset + len(data) <= PACKED_END, "Preset has too many effects to fit")
             record[offset:offset + len(data)] = data
             offset += len(data)
-    assignment = preset["expression"]
-    if assignment is not None:
+    links = [link for link in (preset["expression"], *preset.get("expression_more", ())) if link is not None]
+    require(len(links) <= 1 + len(EXPRESSION_MORE), "Invalid portable expression assignment")
+    for number, assignment in enumerate(links):
         position, parameter = assignment["effect_position"], assignment["parameter_id"]
         require(0 <= position < len(chain) and 0 <= parameter < 15 and type(assignment["toe_switch"]) is bool,
                 "Invalid portable expression assignment")
-        struct.pack_into("<4B2I", record, 0x240, 0xa1, position, parameter, assignment["toe_switch"],
-                         float_word(assignment["heel"]), float_word(assignment["toe"]))
+        ends = float_word(assignment["heel"]), float_word(assignment["toe"])
+        if number == 0:
+            struct.pack_into("<4B2I", record, 0x240, 0xa1, position, parameter, 0, *ends)
+        else:
+            struct.pack_into("<2B2I", record, EXPRESSION_MORE[number - 1], position | 0x80, parameter, *ends)
+        if assignment["toe_switch"]:
+            record[0x243] = number + 1
     struct.pack_into("<2H", record, 0x272, preset["tempo_bpm"], preset["level"])
     struct.pack_into("<6H", record, 0x276, *preset["midi_footswitch_families"])
     struct.pack_into("<2H", record, 0x282, preset["expression_mode"], preset["volume_position"])
@@ -378,8 +396,13 @@ def decode_settings(image):
         settings["other_output"] = {**dict(zip(OTHER_OUTPUT_FIELDS, values)), "is_jacks": bool(phones),
                                     "global_eq": {name: float_value(record, 0xa9 + 4 * index)
                                                   for index, name in enumerate(EQ_FIELDS)}}
-    if len(record) >= 0xeb:                                                     # count-in: first sound, other sound, volume; 0 = usual
-        settings["count_in_clicks"] = list(struct.unpack_from("<3H", record, 0xe5))
+    if len(record) >= CLICK_END:                                                # count-in: first sound, other sound, volume; 0 = usual
+        settings["count_in_clicks"] = list(struct.unpack_from("<3H", record, CLICK_OFFSET))
+    if len(record) >= TUNER_END:
+        own = [record[offset:offset + 1 + TUNER_STRINGS]
+               for offset in range(TUNER_OFFSET + 2, TUNER_OFFSET + 2 + OWN_TUNINGS * (1 + TUNER_STRINGS), 1 + TUNER_STRINGS)]
+        settings["tuner_more"] = {"capo": record[TUNER_OFFSET], "view": record[TUNER_OFFSET + 1],
+                                  "own_tunings": [list(tuning[1:1 + tuning[0]]) for tuning in own]}       # [] = never set
     return settings
 
 
@@ -395,34 +418,42 @@ def encode_settings(settings):
     struct.pack_into("<H", record, 0x2c, 0x0012)
     struct.pack_into("<15I", record, 0x44, *(float_word(settings["global_eq"][name]) for name in EQ_FIELDS))
     struct.pack_into("<I", record, 0x80, crc32(record[:0x80]))
-    clicks = settings.get("count_in_clicks")
+    clicks, more = settings.get("count_in_clicks"), settings.get("tuner_more")
     if clicks is not None and not (len(clicks) == 3 and all(0 <= v <= 13 for v in clicks[:2]) and (clicks[2] == 0 or 25 <= clicks[2] <= 200)):
         raise ValueError("Invalid count-in settings")
-    if any(name in settings for name in ("dsp_limits", "tempo", "balance", "other_output", "count_in_clicks")):
+    if any(name in settings for name in ("dsp_limits", "tempo", "balance", "other_output", "count_in_clicks", "tuner_more")):
         normal, usb, full = settings.get("dsp_limits", (0, 0, 0))                 # all zero = not configured yet
         if (normal, usb, full) != (0, 0, 0) and not (8 <= usb <= normal <= 76 and full in (0, 1)):
             raise ValueError("Invalid DSP limits")
         record += bytes((normal, usb, full))
-        if any(name in settings for name in ("tempo", "balance", "other_output", "count_in_clicks")):
+        if any(name in settings for name in ("tempo", "balance", "other_output", "count_in_clicks", "tuner_more")):
             source, bpm = settings.get("tempo", (0, 0))
             if source not in (0, 1) or not (bpm == 0 or 40 <= bpm <= 250):
                 raise ValueError("Invalid global tempo")
             record += struct.pack("<2H", source, bpm)
-            if "balance" in settings or "other_output" in settings or clicks is not None:
+            if any(name in settings for name in ("balance", "other_output", "count_in_clicks", "tuner_more")):
                 other = settings.get("other_output")
                 if not all(-40 <= values.get("balance", 0) <= 40 for values in (settings, other or {})):
                     raise ValueError("Invalid output balance")
                 record += struct.pack("<h", settings.get("balance", 0))
-                if other is None and clicks is None:
+                if other is None and clicks is None and more is None:
                     return committed(record, b"OGS6")
                 if other is None:
-                    record += bytes(0xe5 - len(record))                         # no second output set
+                    record += bytes(CLICK_OFFSET - len(record))                 # no second output set
                 else:
                     record += struct.pack("<2H6h", other["is_jacks"], 1, *(other[name] for name in OTHER_OUTPUT_FIELDS))
                     record += struct.pack("<15I", *(float_word(other["global_eq"][name]) for name in EQ_FIELDS))
-                if clicks is None:
+                if clicks is None and more is None:
                     return committed(record, b"OGS7")
-                record += struct.pack("<3H", *clicks)
+                record += struct.pack("<3H", *(clicks or (0, 0, 0)))
+                own = (more or {}).get("own_tunings", [[]] * OWN_TUNINGS)
+                capo, view = (more or {}).get("capo", 0), (more or {}).get("view", 0)
+                require(0 <= capo <= 12 and view in (0, 1) and len(own) == OWN_TUNINGS
+                        and all(not notes or 4 <= len(notes) <= TUNER_STRINGS and all(7 <= note <= 60 for note in notes)
+                                for notes in own), "Invalid tuner settings")
+                record += bytes((capo, view))
+                for notes in own:
+                    record += bytes((len(notes), *notes)).ljust(1 + TUNER_STRINGS, b"\0")
                 return committed(record, b"OGS8")
             return committed(record, b"OGS5")
         return committed(record, b"OGS4")

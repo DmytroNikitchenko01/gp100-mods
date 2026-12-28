@@ -38,7 +38,7 @@ static void GP100_DisplayDelayMs(uint32_t milliseconds)
  * must not change under that byte, and the driver would refuse the next transfer ("busy"). */
 static bool GP100_DisplayWaitIdle(void)
 {
-    for (uint32_t tries = 0u; tries < 100000u; ++tries)          /* a few milliseconds; a byte takes 0.8 us */
+    for (uint32_t tries = 0u; tries < 100000u; ++tries)          /* a few milliseconds; a byte takes 0.5 us */
     {
         if (LPSPI_GetTxFifoCount(LPSPI1) == 0u &&
             (LPSPI_GetStatusFlags(LPSPI1) & (uint32_t)kLPSPI_ModuleBusyFlag) == 0u)

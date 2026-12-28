@@ -1,7 +1,8 @@
 # New effects in OpenGP100
 
-Ten effects were added to the stock list. They are in the effect list on the pedal
+Forty-one effects were added to the stock list. They are in the effect list on the pedal
 under the group shown in the table. Descriptions follow the OpenGP100 author's documentation.
+You choose which effects your firmware has: [Choose the effects](#choose-the-effects).
 
 | Effect | Group | What it is |
 | --- | --- | --- |
@@ -15,6 +16,37 @@ under the group shown in the table. Descriptions follow the OpenGP100 author's d
 | [Rotary Speaker](#rotary-speaker) | Modulation | Rotating speaker (horn and drum) |
 | [Psyche](#psyche) | Delay | Stereo delay whose feedback shifts pitch, with Sync and tap tempo |
 | [NAM](nam.md) | OG100 | Plays your own Neural Amp Modeler amp captures |
+| Opto Comp | Dynamics | A soft light-cell compressor, after the LA-2A |
+| Slow Swell | Dynamics | Takes the attack off every note, like a hand on the volume knob |
+| Mu-Tron III | Wah | An envelope filter whose sweep follows your picking |
+| Talk Box | Wah | The guitar speaks: it glides from one vowel to another |
+| Key Harmony | Pitch | A second voice that stays in the key you set |
+| Mono Synth | Pitch | A synthesizer that plays your notes |
+| Foxx Tone Machine | Drive | A fuzz with an octave above |
+| Marshall Bluesbreaker | Drive | A soft, open overdrive; many boutique drives grew from it |
+| Fulltone OCD | Drive | A loud, amp-like overdrive with a hard edge |
+| Dallas Rangemaster | Drive | The treble booster in front of a cooking amp |
+| Boss HM-2 Heavy Metal | Drive | The Swedish chainsaw |
+| Boss MT-2 Metal Zone | Drive | High gain with a movable middle |
+| Parametric EQ | Tone | One movable band, a low cut and a high cut |
+| Tilt EQ | Tone | One knob from dark to bright |
+| Harmonic Trem | Modulation | The brown Fender tremolo: lows and highs swell in turn |
+| Pattern Slicer | Modulation | Chops the sound into rhythms |
+| EHX Small Stone | Modulation | A lush four-stage phaser |
+| Electric Mistress | Modulation | The flanger of the late seventies |
+| Roland Dimension D | Modulation | A chorus that widens without wobbling |
+| String Ensemble | Modulation | The shimmering chorus of the old string machines |
+| Lo-Fi Player | Modulation | An old cassette, a record or a small radio |
+| Lo-Fi Delay | Delay | Every repeat is rougher than the last |
+| Ducking Delay | Delay | A clean delay that steps back while you play |
+| EHX Memory Man | Delay | Warm analog echo with chorus or vibrato |
+| Roland RE-201 | Delay | A tape echo with three heads and a reverb |
+| Grain Delay | Delay | Plays the echo back in small, shifted pieces |
+| Gated Reverb | Reverb | The reverb of the eighties: big, then gone |
+| Ambience | Reverb | The air of a small room, without a tail |
+| Swell Reverb | Reverb | The reverb swells up behind every note |
+| Bloom Reverb | Reverb | A reverb that opens slowly behind the note |
+| EHX Freeze | Reverb | Holds a chord while you play over it |
 
 Until 0.5.5 some of them had other names: [effect names](effect-names.md).
 
@@ -35,6 +67,15 @@ Starting with OpenGP100 0.5.1, the pedal remembers the mode and both limits acro
 
 Also new, but not an effect in the chain: **Global > Output Limiter**, a brickwall limiter on the final stereo output
 (PARA switches it on and off; Q1 Threshold, Q2 Ceiling, Q3 Release; off by default).
+
+## Choose the effects
+
+On **Firmware → Build** the card **Effects** opens a list of every effect in the firmware, Valeton's too. Untick what you do not need and the pedal's
+memory for effects gets free; the bar shows at once how much. The choice is part of the update file: to bring an effect back, tick it, build the file
+again and install it.
+
+A preset that uses an effect you left out still loads. Its block lets the sound through and keeps its settings, and the app says so. The card also
+warns when a preset you put into the update file needs an effect you left out.
 
 ## Studio Comp
 

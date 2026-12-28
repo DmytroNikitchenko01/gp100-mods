@@ -103,6 +103,19 @@ bool gp100_looper_screen_handle_footswitch(
     bool *changed,
     bool *clear_feedback);
 
+/* The footswitches with all that the LOOP + DRUMS menu adds to them (count-in, After rec), also for the computer. */
+typedef enum gp100_looper_button {
+    GP100_LOOPER_BUTTON_RECORD_PLAY = 0,
+    GP100_LOOPER_BUTTON_STOP,
+    GP100_LOOPER_BUTTON_CLEAR
+} gp100_looper_button_t;
+bool gp100_looper_screen_press(gp100_looper_engine_t *engine, const gp100_settings_record_t *settings,
+                               gp100_looper_button_t button, bool *clear_feedback);
+
+/* The computer changed the settings: the engine and the drums do what they would do after a change on the screen. */
+bool gp100_looper_screen_take_settings(gp100_looper_engine_t *engine, const gp100_settings_record_t *before,
+                                       const gp100_settings_record_t *settings, bool *drum_enabled);
+
 /* Apply one raw Looper-mode panel event to caller-owned runtime state. */
 gp100_looper_event_result_t gp100_looper_screen_handle_event(
     gp100_looper_engine_t *engine,

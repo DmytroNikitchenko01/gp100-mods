@@ -298,6 +298,68 @@ bool gp100_looper_screen_follow_drums(const gp100_looper_engine_t *engine,
     return true;
 }
 
+bool gp100_looper_screen_press(gp100_looper_engine_t *engine, const gp100_settings_record_t *settings,
+                               gp100_looper_button_t button, bool *clear_feedback)
+{
+    bool changed;
+
+    if (engine == NULL || settings == NULL || (unsigned)button > GP100_LOOPER_BUTTON_CLEAR) {
+        return false;
+    }
+    if (button != GP100_LOOPER_BUTTON_RECORD_PLAY) {
+        return gp100_looper_screen_handle_footswitch(engine, GP100_LOOPER_FOOTSWITCH_STOP_CLEAR,
+                                                     button == GP100_LOOPER_BUTTON_CLEAR, &changed, clear_feedback);
+    }
+    const bool starts_new = engine->state == GP100_LOOPER_IDLE &&
+                            engine->recorded_samples == 0u && !engine->count_in_wait;
+    const bool ends_first_take = engine->state == GP100_LOOPER_RECORDING &&
+                                 !engine->count_in_wait &&
+                                 setting_or_zero(settings, GP100_SETTINGS_LOOPER_DUB_AFTER_REC) == 1;
+    if (!gp100_looper_screen_handle_footswitch(engine, GP100_LOOPER_FOOTSWITCH_RECORD_PLAY,
+                                               false, &changed, clear_feedback)) {
+        return false;
+    }
+    /* After rec: Overdub. The audio callback starts the overdub when the take has ended
+     * (a synced take ends on the grid) and its fade has run; see dub_at_end. */
+    if (ends_first_take && (engine->state == GP100_LOOPER_PLAYING ||
+                            engine->state == GP100_LOOPER_RECORDING)) {
+        engine->dub_at_end = true;
+    }
+    /* A new take waits for the count-in, or for the drums to start from the top
+     * (the audio callback ends the wait; the drums follow, see follow_drums). */
+    if (starts_new && engine->state == GP100_LOOPER_RECORDING &&
+        (gp100_looper_drums_in(settings) ||
+         setting_or_zero(settings, GP100_SETTINGS_DRUM_COUNT_IN) == 1)) {
+        engine->count_in_wait = true;
+    }
+    return true;
+}
+
+bool gp100_looper_screen_take_settings(gp100_looper_engine_t *engine, const gp100_settings_record_t *before,
+                                       const gp100_settings_record_t *settings, bool *drum_enabled)
+{
+    const int16_t record = setting_or_zero(settings, GP100_SETTINGS_LOOP_RECORD_VOLUME);
+    const int16_t play = setting_or_zero(settings, GP100_SETTINGS_LOOP_PLAYBACK_VOLUME);
+    const int16_t position = setting_or_zero(settings, GP100_SETTINGS_LOOPER_POSITION);
+    const bool in = gp100_looper_drums_in(settings);
+    const bool running = engine->state == GP100_LOOPER_RECORDING ||
+                         engine->state == GP100_LOOPER_PLAYING ||
+                         engine->state == GP100_LOOPER_OVERDUBBING;
+
+    gp100_looper_screen_apply_settings(engine, settings);
+    if (in != gp100_looper_drums_in(before) && (!in || running)) {
+        *drum_enabled = in;
+    }
+    if ((record != setting_or_zero(before, GP100_SETTINGS_LOOP_RECORD_VOLUME) ||
+         play != setting_or_zero(before, GP100_SETTINGS_LOOP_PLAYBACK_VOLUME)) &&
+        !gp100_looper_set_levels(engine, (uint8_t)record, (uint8_t)play)) {
+        return false;
+    }
+    /* Another position clears the loop: only when it is this setting that changed. */
+    return position == setting_or_zero(before, GP100_SETTINGS_LOOPER_POSITION) ||
+           gp100_looper_set_position(engine, position == 1 ? GP100_LOOPER_PRE_EFFECTS : GP100_LOOPER_POST_EFFECTS);
+}
+
 gp100_looper_event_result_t gp100_looper_screen_handle_event(
     gp100_looper_engine_t *engine,
     gp100_settings_record_t *settings,
@@ -310,7 +372,6 @@ gp100_looper_event_result_t gp100_looper_screen_handle_event(
     gp100_ui_mode_t *next_mode)
 {
     gp100_ui_control_event_t decoded;
-    bool changed;
     gp100_ui_mode_t target;
 
     if (engine == NULL || settings == NULL || logical_preset_index == NULL ||
@@ -382,38 +443,18 @@ gp100_looper_event_result_t gp100_looper_screen_handle_event(
     }
     if (decoded.control == GP100_BUTTON_FOOTSWITCH_MINUS &&
         decoded.action == GP100_BUTTON_PRESS) {
-        const bool starts_new = engine->state == GP100_LOOPER_IDLE &&
-                                engine->recorded_samples == 0u && !engine->count_in_wait;
-        const bool ends_first_take = engine->state == GP100_LOOPER_RECORDING &&
-                                     !engine->count_in_wait &&
-                                     setting_or_zero(settings, GP100_SETTINGS_LOOPER_DUB_AFTER_REC) == 1;
-        if (!gp100_looper_screen_handle_footswitch(
-                engine, GP100_LOOPER_FOOTSWITCH_RECORD_PLAY,
-                false, &changed, clear_feedback)) {
+        if (!gp100_looper_screen_press(engine, settings, GP100_LOOPER_BUTTON_RECORD_PLAY, clear_feedback)) {
             return GP100_LOOPER_EVENT_INVALID;
-        }
-        /* After rec: Overdub. The audio callback starts the overdub when the take has ended
-         * (a synced take ends on the grid) and its fade has run; see dub_at_end. */
-        if (ends_first_take && (engine->state == GP100_LOOPER_PLAYING ||
-                                engine->state == GP100_LOOPER_RECORDING)) {
-            engine->dub_at_end = true;
-        }
-        /* A new take waits for the count-in, or for the drums to start from the top
-         * (the audio callback ends the wait; the drums follow, see follow_drums). */
-        if (starts_new && engine->state == GP100_LOOPER_RECORDING &&
-            (gp100_looper_drums_in(settings) ||
-             setting_or_zero(settings, GP100_SETTINGS_DRUM_COUNT_IN) == 1)) {
-            engine->count_in_wait = true;
         }
         return GP100_LOOPER_EVENT_ENGINE_ACTION;
     }
     if (decoded.control == GP100_BUTTON_FOOTSWITCH_PLUS &&
         (decoded.action == GP100_BUTTON_PRESS ||
          decoded.action == GP100_BUTTON_HOLD)) {
-        if (!gp100_looper_screen_handle_footswitch(
-                engine, GP100_LOOPER_FOOTSWITCH_STOP_CLEAR,
-                decoded.action == GP100_BUTTON_HOLD,
-                &changed, clear_feedback)) {
+        if (!gp100_looper_screen_press(
+                engine, settings,
+                decoded.action == GP100_BUTTON_HOLD ? GP100_LOOPER_BUTTON_CLEAR : GP100_LOOPER_BUTTON_STOP,
+                clear_feedback)) {
             return GP100_LOOPER_EVENT_INVALID;
         }
         return GP100_LOOPER_EVENT_ENGINE_ACTION;

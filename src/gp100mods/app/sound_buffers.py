@@ -320,7 +320,9 @@ class BuffersView(QWidget):
         self.bar.show_parts([(part.name, ms, C[part.color]) for part, ms, _ in now if ms > 0.05])
         gaps = s.get("gaps", 0)
         notes = [tr("No clicks since it was switched on.") if not gaps else tr("Clicks since it was switched on: {n}.", n=gaps)]
-        if s.get("fast") == "no":
+        if s.get("fast") == "no" and s.get("why") == listen.SLOW:
+            notes.append(tr("In the fast way these headphones took the sound too slowly and it crackled, so it takes the usual one now."))
+        elif s.get("fast") == "no":
             notes.append(tr("The fast way is not possible with these headphones, so the sound takes the usual one. Windows says: {why}.", why=s.get("why", "")))
         elif s.get("fast") == "output":
             notes.append(tr("Another program records the pedal, so about 3 ms cannot be saved."))

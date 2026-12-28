@@ -186,7 +186,7 @@ class Step(QWidget):
 def nav_icon(kind: str, size: int = 44) -> QIcon:
     """Drawn for 20 points, at `size` pixels."""
     icon = QIcon()
-    for state, color in ((QIcon.Off, C["text"] if kind in ("sound", "record") else C["muted"]), (QIcon.On, C["accent"])):      # those are buttons, not places
+    for state, color in ((QIcon.Off, C["text"] if kind in ("sound", "record", "tuner", "looper") else C["muted"]), (QIcon.On, C["accent"])):      # those are buttons, not places
         pm = QPixmap(size, size)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
@@ -232,6 +232,14 @@ def nav_icon(kind: str, size: int = 44) -> QIcon:
             p.drawEllipse(QPointF(10, 10), 7, 7)
             p.setBrush(QColor(color))
             p.drawEllipse(QPointF(10, 10), 3, 3)
+        elif kind == "tuner":                                # a tuning fork
+            p.drawPolyline([QPointF(6.5, 2.5), QPointF(6.5, 9)])
+            p.drawPolyline([QPointF(13.5, 2.5), QPointF(13.5, 9)])
+            p.drawArc(QRectF(6.5, 5.5, 7, 7), 180 * 16, 180 * 16)
+            p.drawLine(QPointF(10, 12.5), QPointF(10, 17.5))
+        elif kind == "looper":                               # round and round
+            p.drawArc(QRectF(3.5, 3.5, 13, 13), 60 * 16, -330 * 16)
+            p.drawPolyline([QPointF(9.5, 1.5), QPointF(13.5, 4.3), QPointF(10.6, 8)])
         elif kind == "tabs":                                 # strings with fret numbers on them
             for y in (4, 8, 12, 16):
                 p.drawLine(QPointF(2, y), QPointF(18, y))

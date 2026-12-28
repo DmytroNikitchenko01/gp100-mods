@@ -144,3 +144,20 @@ def test_the_text_of_both_windows_wraps(page, qapp):                            
         d = opened(kind, page, qapp)
         assert all(text.wordWrap() for text in d.findChildren(QLabel) if len(text.text()) > 60)
         d.accept()
+
+
+def test_a_cab_slot_is_emptied(page, qapp, tmp_path, monkeypatch):                                   # noqa: F811
+    d = opened(CabsDialog, page, qapp)
+    assert d.del_btn.isHidden()                                       # this pedal (protocol 6) cannot do it
+    d.accept()
+    page.fake.protocol = page.protocol = 15
+    d = opened(CabsDialog, page, qapp)
+    d.list.setCurrentRow(4)
+    d._add(cab(tmp_path))
+    assert wait_for(lambda: d.status.text() == "Done." and d.slots[4], qapp) and d.del_btn.isEnabled()
+    monkeypatch.setattr(d, "_ask", lambda *a: False)
+    d.del_btn.click()
+    assert d.slots[4] and not d.busy                                  # Cancel leaves it
+    monkeypatch.setattr(d, "_ask", lambda *a: True)
+    d.del_btn.click()
+    assert wait_for(lambda: d.slots[4] is None and not d.busy, qapp) and not d.del_btn.isEnabled()

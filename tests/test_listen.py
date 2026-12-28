@@ -3,6 +3,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -32,9 +33,13 @@ class Cards:
         self.now = self.due = 0.0
         self.count, self.queue, self.out, self.empty, self.low, self.lines = 0, 0, [], 0, [], []
         self.head_start, self.stop = 0, threading.Event()
+        self.slow, self.slow_at, self.heals, self.outputs = 1.0, None, True, 0      # from this block on it takes less, until it is opened anew
 
     def __call__(self, name, stream, formats, period, buffer, nonblock=False):
         card = self
+        if nonblock:
+            self.outputs += 1
+            self.slow = 1.0 if self.heals else self.slow
 
         class Pcm:
             format, rate, at_once = L.S32, L.RATE, L.BLOCK
@@ -47,6 +52,8 @@ class Cards:
                 raw[:] = (np.sin(TONE * at) * 2 ** 30).astype(raw.dtype)[:, None]
                 card.count += len(raw)
                 card.now += len(raw) + (3000 if card.count // len(raw) in card.late_at else 0)      # the computer had no time
+                if card.count // len(raw) == card.slow_at:
+                    card.slow = .6
                 card.stop.set() if card.count >= card.blocks * len(raw) else None
                 return len(raw)
 
@@ -55,7 +62,7 @@ class Cards:
 
             def queued(self):
                 while card.due <= card.now:
-                    card.due += card.taken / (1 + card.ppm * 1e-6)
+                    card.due += card.taken / (1 + card.ppm * 1e-6) / card.slow
                     card.queue -= card.taken
                     if card.queue < 0:
                         card.queue = 0
@@ -82,6 +89,8 @@ class Cards:
 
     def run(self, monkeypatch, volume=1.0):
         monkeypatch.setattr(L, "Pcm", self)
+        # its reports come by the clock: the cards' own one, or a fast computer is done before the first of them
+        monkeypatch.setattr(L, "time", SimpleNamespace(**{**vars(time), "perf_counter": lambda: self.now / L.RATE}))
         L.listen("pedal", "output", [volume], lambda **line: self.lines.append(line), self.stop)
         return np.concatenate(self.out)[:, 0]
 
@@ -112,6 +121,41 @@ def test_after_a_gap_it_keeps_more_in_reserve(monkeypatch):
     cards = Cards(50, 128, 20000, late_at=(3000, 6000))
     cards.run(monkeypatch)
     assert cards.empty >= 2 and min(cards.low[-3000:]) > L.SPARE + L.SPARE_STEP - 70
+
+
+def test_an_output_that_got_stuck_is_opened_anew(monkeypatch):
+    """Heard on 27 Dec 2026: 1,900 frames waited for good, whole pieces were left out all the time, and nothing was counted."""
+    cards = Cards(0, 128, 12000)
+    cards.slow_at = 3000
+    y = cards.run(monkeypatch)
+    assert cards.outputs == 2 and max(x.get("gaps", 0) for x in cards.lines) == 1 and max(cards.low[-6000:]) < L.SPARE + 128 + 90
+    y = y[-4000 * L.BLOCK:]                                           # clean again
+    assert np.abs(y[2:] - 2 * np.cos(TONE) * y[1:-1] + y[:-2]).max() < 1e-4
+
+
+def test_an_output_that_stays_slow_is_not_opened_for_ever(monkeypatch):
+    cards = Cards(0, 128, 12000)
+    cards.slow_at, cards.heals = 3000, False
+    cards.run(monkeypatch)
+    assert cards.outputs == 1 + L.TRIES and max(x.get("gaps", 0) for x in cards.lines) > L.TRIES
+
+
+def test_headphones_that_stay_slow_play_the_usual_way(monkeypatch):
+    class No(Exception):
+        pass
+    cards = Cards(0, 128, 12000)
+    cards.slow_at, cards.heals, closed = 3000, False, []
+    fast = SimpleNamespace(source=lambda name, *a: cards(name, 1, (), *a), sink=lambda n: cards("x", 0, (), 128, n, nonblock=True), begin=lambda: None,
+                           alone=False, share=True, filters=False, gain=1.0, sides=1.0, mix=lambda x, v: x, refused=No, close=lambda: closed.append(1))
+    with pytest.raises(No, match="too slowly"):
+        L.listen("pedal", "output", [1.0], lambda **_: None, cards.stop, fast=fast)
+    assert closed and cards.outputs == 1 + L.TRIES
+
+
+def test_one_busy_moment_does_not_open_the_output_anew(monkeypatch):
+    cards = Cards(0, 128, 12000, late_at=(3000, 3400, 9000))
+    cards.run(monkeypatch)
+    assert cards.outputs == 1
 
 
 def test_a_busy_moment_does_not_make_the_delay_longer_for_good():

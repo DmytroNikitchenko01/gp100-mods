@@ -7,12 +7,12 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QItemSelectionModel, QSize, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
 from gp100mods.editor import model, preset_file
-from gp100mods.editor.history import History, key
+from gp100mods.editor.history import History, copy, key
 from gp100mods.editor.protocol import CAPTURE_PROTOCOL, FX_SLOT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PHONES, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL, V15_PROTOCOL
 from gp100mods.i18n import tr, trn
 
@@ -30,6 +30,7 @@ from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainSc
                              KnobGrid, NoWheelComboBox, Tile, make_control, release_focus)
 from .editor_worker import NO_PEDAL, EditorWorker, real_connector
 from .power import PowerCard
+from .pedal_presets import PedalPresets
 from .preset_marks import Nameless, PresetMarks, clean_tag
 from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog
 from .widgets import PEDAL_TEXT_HINT, Card, app_settings, ask_save_path, label, pedal_name_box
@@ -78,8 +79,13 @@ class EditorPage(QWidget):
     _remove = Signal(int, object)
     _addBlocks = Signal(int, object)
     _loadPatch = Signal(int, object)
-    _applyPatch = Signal(int, object)
+    _applyPatch = Signal(int, object, bool)
     _setPedalVolume = Signal(int, object)
+    _setVolumeBefore = Signal(int, bool)
+    _expression = Signal(int, object)
+    _looper = Signal(int, object)
+    _movePresets = Signal(list, list)
+    _factoryReset = Signal()
     _sync = Signal()
     _move = Signal(int, int, int)
     _newPatch = Signal(int)
@@ -103,6 +109,7 @@ class EditorPage(QWidget):
     _usageFx = Signal(int)
     _addCab = Signal(int, str, str)
     _renameCab = Signal(int, str)
+    _deleteCab = Signal(int)
     _dumpMemory = Signal(object, str)
     _setSettings = Signal(object)
     presetRemembered = Signal()             # the Home page shows the last one
@@ -160,18 +167,20 @@ class EditorPage(QWidget):
         self.comparing = False              # the saved version plays (A); history.now is the edited one (B)
         self.last_knob = None               # (block id, parameter index) of the last movement
         self.saved_key = None               # what that saved version is like
+        self.saved = None                   # the preset as it is stored, once the page has seen it without changes; None = not known
         self.reconnected = False            # the next patch is the first one of this connection
         self.nameless = Nameless()
         self.labels = PresetMarks()         # favorites and tags
         self.only = None                    # the list shows only presets with this tag, or favorites (STAR)
         self.marks = set()                  # ids of the effects that are copied or removed together; empty = only the selected one
-        self.clipboard = []                 # copied effects: (block, expression link)
+        self.clipboard = []                 # copied effects: (block, its expression links)
         self.opened = None                  # the preset from a file that is on its way to the pedal: (name, notes)
         self.after_save = None              # called once the pedal has said that it saved
         self.redraw = True                  # build the page again with the next patch, even if only values changed
         self.name_slot = -1                 # the preset whose name is in the name box
         self.pending_exp = None
         self.exp_knobs = ()
+        self.exp_shown = None               # (block id, knob): the link whose heel and toe are shown, of an effect with several
         self.capture_names = None           # the pedal's 10 NAM capture slots: name or None (None list = not read yet)
         self.default_limits = self.cat.default_limits
         self._pedal_config = None
@@ -193,7 +202,9 @@ class EditorPage(QWidget):
                           (self._copyPresets, self.worker.copy_presets), (self._readPresets, self.worker.read_presets),
                           (self._insert, self.worker.insert_block), (self._remove, self.worker.remove_blocks),
                           (self._addBlocks, self.worker.add_blocks), (self._loadPatch, self.worker.load_patch), (self._applyPatch, self.worker.apply_patch), (self._sync, self.worker.sync), (self._stop, self.worker.stop),
-                          (self._setPedalVolume, self.worker.set_pedal_volume),
+                          (self._setPedalVolume, self.worker.set_pedal_volume), (self._setVolumeBefore, self.worker.set_volume_before),
+                          (self._expression, self.worker.expression), (self._looper, self.worker.looper),
+                          (self._movePresets, self.worker.move_presets), (self._factoryReset, self.worker.factory_reset),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
                           (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
@@ -201,6 +212,7 @@ class EditorPage(QWidget):
                           (self._loadFx, self.worker.load_fx), (self._writeFx, self.worker.write_fx), (self._deleteFx, self.worker.delete_fx),
                           (self._usageFx, self.worker.usage_fx), (self._dumpMemory, self.worker.dump_memory),
                           (self._loadCabs, self.worker.load_cabs), (self._addCab, self.worker.add_cab), (self._renameCab, self.worker.rename_cab),
+                          (self._deleteCab, self.worker.delete_cab),
                           (self._loadOutput, self.worker.load_output), (self._setOutput, self.worker.set_output), (self._pollMaster, self.worker.poll_master),
                           (self._setMaster, self.worker.set_master),
                           (self._selectOutput, self.worker.select_output), (self._tuner, self.worker.tuner),
@@ -236,6 +248,7 @@ class EditorPage(QWidget):
         w.saved.connect(self._on_saved)                      # methods, not lambdas: a lambda would run in the worker's thread
         w.savedAs.connect(self._on_saved_as)
         w.presetDeleted.connect(self._on_preset_deleted)
+        w.presetsMoved.connect(self._on_presets_moved)
         w.presetCopied.connect(self._on_preset_copied)
         w.presetsDone.connect(self._on_presets_done)
         w.presetsRead.connect(self._on_presets_read)
@@ -335,12 +348,16 @@ class EditorPage(QWidget):
         self.beat = BeatBar()                                # they need this page's connection to the pedal; the window shows them below every page
         self.tuner_btn = QPushButton(tr("Tuner"))
         self.tuner_btn.clicked.connect(self._open_tuner)
+        self.looper_btn = QPushButton(tr("Looper"))
+        self.looper_btn.clicked.connect(self._open_looper)
+        self._looper_window = None
         self.tools = QWidget()
         tools = QHBoxLayout(self.tools)
         tools.setContentsMargins(0, 0, 0, 0)
         tools.setSpacing(12)
         tools.addWidget(self.beat)
         tools.addWidget(self.tuner_btn)
+        tools.addWidget(self.looper_btn)
         tools.addStretch(1)
         self.live = QLabel("")
         self.live.setObjectName("pill")
@@ -409,7 +426,8 @@ class EditorPage(QWidget):
         presets = Card(tr("Presets"))
         presets.setFixedWidth(168)
         presets.layout().setContentsMargins(10, 12, 6, 10)
-        self.preset_list = QListWidget()
+        self.preset_list = PedalPresets()
+        self.preset_list.moveAsked.connect(self._move_presets)
         self.preset_list.setAccessibleName(tr("Presets"))
         digits = QFont(self.preset_list.font())
         digits.setFeature(QFont.Tag("tnum"), 1)              # all as wide as each other: the names stand in one line
@@ -492,6 +510,7 @@ class EditorPage(QWidget):
         under.addWidget(self.power)
         self.power.set_mode(self.usb_mode())
         self.spectrum = SpectrumCard(self.computer)
+        self.spectrum.cuts = lambda: model.cabinet_cuts(self.patch.blocks) if self.patch else []
         self.spectrum_btn.toggled.connect(self.spectrum.set_open)
         self.spectrum_btn.toggled.connect(self._show_power)
         under.addWidget(self.spectrum)
@@ -562,6 +581,7 @@ class EditorPage(QWidget):
         self.panel.body.addLayout(middle, 1)
         self.exp_row = ExpressionBox()
         self.exp_text, self.exp_holder = self.exp_row.text, self.exp_row.knobs
+        self.exp_text.linkActivated.connect(self._show_link)
         self.exp_row.hide()
         middle.addWidget(self.exp_row)
         under.addWidget(self.panel, 1)
@@ -591,11 +611,12 @@ class EditorPage(QWidget):
         self.output_btn = QPushButton(tr("Output…"))
         self.output_btn.clicked.connect(self._open_output)
         foot.addWidget(self.output_btn)
+        foot.addSpacing(6)
+        for b in (self.undo_btn, self.redo_btn, self.compare_btn):      # left of everything that changes its words: A/B is pressed again and
+            foot.addWidget(b)                                           # again and must stay under the mouse
         foot.addStretch(1)
         foot.addWidget(self.state_label)
         foot.addSpacing(6)
-        for b in (self.undo_btn, self.redo_btn, self.compare_btn):
-            foot.addWidget(b)
         self.save_as_btn = QPushButton(tr("Save as…"))
         self.save_as_btn.setToolTip(tr("Store a copy under another name in another slot. This preset stays as it is, with its unsaved changes"))
         self.save_as_btn.clicked.connect(self._save_as)
@@ -770,8 +791,11 @@ class EditorPage(QWidget):
             self.masterChanged.emit(None)
         self.connect_btn.setVisible(not ok)
         self.tuner_btn.setEnabled(ok)
+        self.looper_btn.setEnabled(ok)
         if not ok:
-            self.tuner_btn.setToolTip(tr("Connect the pedal first."))
+            self.preset_list.may_move = False
+            for b in (self.tuner_btn, self.looper_btn):
+                b.setToolTip(tr("Connect the pedal first."))
         self.spectrum_btn.setVisible(ok and self.computer.POSSIBLE)
         self.riff_btn.setVisible(ok and self.computer.POSSIBLE)
         self.beat.set_connected(ok)
@@ -816,6 +840,9 @@ class EditorPage(QWidget):
                 s.setValue(key, value)
         self.presetRemembered.emit()
 
+    NOT_ON_PEDAL = tr("The pedal's firmware was made without this effect, so the block lets the sound through. Its settings are kept. "
+                      "Firmware → Build puts the effect back.")
+
     def _on_connected(self, hello):
         self.trying = False
         if self.blocked or not self._needed():               # hidden while connecting: give the port back at once
@@ -832,6 +859,9 @@ class EditorPage(QWidget):
         self.output_btn.setToolTip(self.OUTPUT_TIP if self.protocol >= OUTPUTS_PROTOCOL else self.TOO_OLD)
         self.tuner_btn.setEnabled(self.protocol >= TUNER_PROTOCOL)
         self.tuner_btn.setToolTip(self.TUNER_TIP if self.protocol >= TUNER_PROTOCOL else self.TOO_OLD)
+        self.looper_btn.setEnabled(self.protocol >= V15_PROTOCOL)
+        self.looper_btn.setToolTip(self.LOOPER_TIP if self.protocol >= V15_PROTOCOL else self.TOO_OLD)
+        self.preset_list.may_move = self.protocol >= V15_PROTOCOL
         self.riff_btn.setEnabled(self.protocol >= V15_PROTOCOL)
         self.riff_btn.setToolTip(self.RIFF_TIP if self.protocol >= V15_PROTOCOL else self.TOO_OLD)
         self._pedal_config = hello.get("saved_limits")
@@ -850,6 +880,7 @@ class EditorPage(QWidget):
         self.capture_names = None
         self.cat.classic = hello.get("classic_names", False)      # the same effect names as the pedal's screen
         self.cat.cab_names = {}
+        self.cat.set_pedal(hello.get("effects"), self.protocol)
         self._loadCabs.emit()
         if self.protocol >= FX_SLOT_PROTOCOL:
             self._loadFx.emit()
@@ -896,7 +927,7 @@ class EditorPage(QWidget):
                 self._setLimits.emit(active)
         self.cat.cpu_budget, self.cat.cpu_budget_usb = active
         if self.patch is not None:
-            self.power.set_chain(self.patch.blocks, self.cat)
+            self.power.set_chain(self.patch.blocks, self.cat, self.patch.links)
 
     def _ask_usb_mode(self):
         self._ask_mode = False
@@ -1030,6 +1061,27 @@ class EditorPage(QWidget):
         from .tuner_dialog import TunerDialog
         TunerDialog(self, self.window()).exec()
 
+    LOOPER_TIP = tr("The pedal's Looper: record, overdub, stop, volumes and options")
+
+    def _open_looper(self):
+        """It stays open beside the Editor, so one can change the sound under the loop."""
+        from .looper_dialog import LooperDialog
+        if self._looper_window is None:
+            self._looper_window = LooperDialog(self, self.window())
+            self._looper_window.finished.connect(self._looper_closed)
+            self._looper_window.show()
+        self._looper_window.raise_()
+        self._looper_window.activateWindow()
+
+    def _looper_closed(self):
+        self._looper_window.deleteLater()
+        self._looper_window = None
+
+    def factory_reset(self):
+        """The Pedal settings page has asked already. The pedal restarts and is found again."""
+        self.beat.leave()
+        self._factoryReset.emit()
+
     def _show_output(self, status):
         """The button names the output settings that play: they change on the pedal too (hold EXIT)."""
         name = {None: tr("Output…"), PHONES: tr("Output: Phones…")}.get(status.get("output"), tr("Output: Jacks…"))
@@ -1077,11 +1129,11 @@ class EditorPage(QWidget):
         # A block holds the effect it was read with: every kept one (the page, its Undo steps, the clipboard) gets the new one
         states = [p for p in (self.patch, self.history.now, *self.history.undo, *self.history.redo) if p]
         for b in [*(b for p in states for b in p.blocks), *(b for b, _ in self.clipboard)]:
-            if b.effect and b.effect.family == 6 and b.effect.index >= model.USER_FX_FIRST:
+            if b.effect and model.is_user_fx(b.effect):
                 b.effect = self.cat.by_id(b.family, b.algorithm_id)
         if same:                                            # an effect with other knobs is no edit of the saved version
             self.saved_key = key(self.patch)
-        if self.patch and any(b.effect and b.effect.family == 6 and b.effect.index >= model.USER_FX_FIRST for b in self.patch.blocks):
+        if self.patch and any(b.effect and model.is_user_fx(b.effect) for b in self.patch.blocks):
             self._rebuild()
             self._show_block()
 
@@ -1089,7 +1141,7 @@ class EditorPage(QWidget):
         """The pedal's user cab slots were read: "User 01".. show the stored names."""
         names = {i: s["name"] for i, s in enumerate(slots, 1) if s}
         changed, self.cat.cab_names = names != self.cat.cab_names, names
-        if changed and self.patch and any(b.effect and b.family == 4 and b.effect.name.startswith("User ") for b in self.patch.blocks):
+        if changed and self.patch and any(b.effect and b.family == 4 and (b.effect.name.startswith("User ") or model.second_cabinet(b) or len(b.effect.params) > 1) for b in self.patch.blocks):
             self._rebuild()
             self._show_block()
 
@@ -1133,19 +1185,21 @@ class EditorPage(QWidget):
         else:
             self.history.absorb(self.patch)                  # a footswitch: no step, and Undo leaves it as it is
         if status["modified"] != self.modified:
+            if self.modified:                                # stored on the pedal itself
+                self.saved = None
             self.modified = status["modified"]
             self._update_state()
         if renamed and self.names:
             self._fill_presets()
 
     def _same_layout(self, now) -> bool:
-        """The page already shows these blocks, with this expression link and these footswitches: only values can differ."""
-        def link(patch):
-            return patch.expression and (patch.expression.block_id, patch.expression.parameter)
+        """The page already shows these blocks, with these expression links and these footswitches: only values can differ."""
+        def links(patch):
+            return [(x.block_id, x.parameter) for x in patch.links]
 
         def layout(patch):
             return [(b.id, b.family, b.algorithm_id, b.footswitch) for b in patch.blocks]
-        return self.patch is not None and layout(now) == layout(self.patch) and link(now) == link(self.patch)
+        return self.patch is not None and layout(now) == layout(self.patch) and links(now) == links(self.patch)
 
     def _take_over(self, now):
         """Show the values of `now` (same layout) without building the page again: that would take a knob out of the user's hand."""
@@ -1161,8 +1215,10 @@ class EditorPage(QWidget):
                 tile.switch.blockSignals(False)
                 tile.update()
         self.patch.name, self.patch.level, self.patch.tempo, self.patch.pedal_volume = now.name, now.level, now.tempo, now.pedal_volume
-        if now.expression and not self.pending_exp:
-            self.patch.expression.heel, self.patch.expression.toe = now.expression.heel, now.expression.toe
+        self.patch.volume_before = now.volume_before
+        if not self.pending_exp:
+            for mine, new in zip(self.patch.links, now.links):
+                mine.heel, mine.toe = new.heel, new.toe
         self._show_fields()
         if self._views(selected) != before:                  # a Sync switch: other kinds of controls
             self._show_block()
@@ -1198,8 +1254,9 @@ class EditorPage(QWidget):
             return
         shown = [(k, block.value(p)) for p in block.effect.params if (k := self.knobs.get(p.index))
                  and (block.id, p.index) not in self.pending and (block.id, p.index) not in self.sent]
-        if self.exp_knobs and self.patch.expression and not self.pending_exp:
-            shown += zip(self.exp_knobs, (self.patch.expression.heel, self.patch.expression.toe))
+        link = self._shown_link(block)
+        if self.exp_knobs and link and not self.pending_exp:
+            shown += zip(self.exp_knobs, (link.heel, link.toe))
         for knob, value in shown:
             if knob.busy():                                  # an old echo would pull it back: later
                 self.sync_timer.start()
@@ -1236,11 +1293,22 @@ class EditorPage(QWidget):
         if info and "limit_standalone" in info and (info["limit_standalone"], info["limit_usb"]) != (self.cat.cpu_budget, self.cat.cpu_budget_usb):
             self.cat.cpu_budget, self.cat.cpu_budget_usb = info["limit_standalone"], info["limit_usb"]     # what the pedal really uses now
             if self.patch is not None:
-                self.power.set_chain(self.patch.blocks, self.cat)
+                self.power.set_chain(self.patch.blocks, self.cat, self.patch.links)
         ids = set(info.get("usb_shed_ids", ())) if info and info.get("usb_audio") else set()
         if ids != self.usb_off_ids:
             self.usb_off_ids = ids
             self._mark_usb_off()
+
+    CABINET_TIPS = {
+        "Low Cut": tr("Takes away the bass below this frequency: less boom, more room for the bass guitar"),
+        "Hi Cut": tr("Takes away the treble above this frequency: less fizz"),
+        "Mic": tr("Where the microphone looks: at the edge of the speaker (darker), as recorded (0), at its middle (brighter)"),
+        "Distance": tr("Moves the microphone away from the speaker: the extra bass of a close microphone goes"),
+        "Cab 2": tr("A second cabinet that plays together with this one. The pedal puts both in phase and makes them equally loud"),
+        "Blend": tr("How much of each cabinet: -50 is the first alone, 0 both alike, 50 the second alone"),
+        "Spread": tr("Moves the two cabinets apart in stereo: the first to the left, the second to the right"),
+        "Room": tr("Puts a studio room around the cabinets, in stereo"),
+    }
 
     def captures_changed(self, slots):
         """The pedal's capture slots were read: the NAM block's Capture knob shows their names."""
@@ -1249,7 +1317,11 @@ class EditorPage(QWidget):
             self._show_block()
 
     def _capture_view(self, block, view):
-        """The NAM effect's Capture knob lists the stored capture names (slots 1 to 10) instead of the built-in generic labels."""
+        """The NAM effect's Capture knob lists the stored capture names (slots 1 to 10) instead of the built-in generic labels, and
+        a cabinet's Cab 2 the names of the user's cabinets."""
+        if block.family == model.CABINET_FAMILY and view.index == model.SECOND_CABINET and self.cat.cab_names:
+            first = model.FACTORY_CABINETS
+            return replace(view, choices=tuple(self.cat.cab_names.get(i - first) or text for i, text in enumerate(view.choices)))
         if self.capture_names is None or block.effect is None or block.effect.name != "NAM" or view.index != 0:
             return view
         labels = tuple(n if n else tr("Empty {n}", n=i) for i, n in enumerate(self.capture_names, 1))
@@ -1273,6 +1345,8 @@ class EditorPage(QWidget):
     def _on_saved(self):
         if self.patch:
             self.labels.renamed(self.position, self.patch.name)
+        self.saved = None                                    # another one now; known again as soon as the page shows it without changes
+        self._update_state()
         self._say(tr("Saved to the pedal."))
         then, self.after_save = self.after_save, None
         if then:
@@ -1293,6 +1367,62 @@ class EditorPage(QWidget):
         number = f"{slot + 1:02d}"
         self._say(tr("Deleted \u201c{name}\u201d. Slot {slot} is empty now.", name=name, slot=number) if name
                   else tr("Slot {slot} is empty now.", slot=number))
+
+    # ---- the order of the presets
+    def _move_presets(self, rows, start):
+        """The presets of these rows go to `start` and the slots after it."""
+        if not (self.connected_ok and self.protocol >= V15_PROTOCOL and self.names and self.preset_list.may_move):
+            return
+        moves = model.moves_together(len(self.names), rows, start)
+        if moves:
+            self.preset_list.may_move = False                # until the pedal has the new order: the numbers are not right before
+            if len(moves) > 3:
+                self._say(tr("Moving the presets…"))
+            self._movePresets.emit(moves, rows)
+
+    def _ask_slot(self, slot):
+        rows = self.preset_list.together(slot)
+        if len(rows) > 1:
+            number, ok = QInputDialog.getInt(self, tr("Move presets"), trn(
+                len(rows), "First slot for the {n} preset:", "First slot for the {n} presets, which then stand one after the other:"),
+                rows[0] + 1, 1, len(self.names) - len(rows) + 1)
+            if ok:
+                self._move_presets(rows, number - 1)
+            return
+        number, ok = QInputDialog.getInt(self, tr("Move preset"), tr("Slot for “{name}” (the presets in between move by one):",
+                                                                     name=self._preset_name(slot)), slot + 1, 1, len(self.names))
+        if ok and number - 1 != slot:
+            self._move_presets([slot], number - 1)
+
+    def _on_presets_moved(self, moves, rows):
+        """The same preset plays on, with its unsaved changes; only the numbers are others."""
+        self.preset_list.may_move = self.connected_ok and self.protocol >= V15_PROTOCOL
+        if not moves or not self.names:
+            return
+        name, now = self._preset_name(rows[0]), list(rows)
+        for source, target in moves:
+            self.names.insert(target, self.names.pop(source))
+            self.labels.moved(source, target)
+            self.nameless.moved(source, target)
+            self.position = model.moved_position(self.position, source, target)
+            now = [model.moved_position(row, source, target) for row in now]
+        self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
+        self._remember_preset()
+        self._fill_presets()
+        self._choose_rows(now if len(now) > 1 else [self.position])
+        self._update_state()
+        if len(now) == 1:
+            self._say(tr("“{name}” is in slot {slot} now.", name=name, slot=f"{now[0] + 1:02d}"))
+        elif max(now) - min(now) == len(now) - 1:            # not if the pedal refused in the middle: that is what it says then
+            self._say(trn(len(now), "{n} preset moved: slots {first} to {last}.", "{n} presets moved: slots {first} to {last}.",
+                          first=f"{min(now) + 1:02d}", last=f"{max(now) + 1:02d}"))
+
+    def _choose_rows(self, rows):
+        self.preset_list.blockSignals(True)
+        for i in range(self.preset_list.count()):
+            self.preset_list.item(i).setSelected(i in rows)
+        self.preset_list.setCurrentRow(self.position, QItemSelectionModel.NoUpdate)
+        self.preset_list.blockSignals(False)
 
     def _restore_selection(self):
         if 0 <= self.position < self.preset_list.count():
@@ -1412,7 +1542,7 @@ class EditorPage(QWidget):
             self._forget_edits()                             # they were meant for the preset before
             self.marks.clear()
             self.steps.clear()
-            self.comparing = False
+            self.comparing, self.saved = False, None
             self.history.start(None)
         elif self.patch and self.patch.blocks:
             selected_id = self.patch.blocks[self.selected].id
@@ -1480,6 +1610,8 @@ class EditorPage(QWidget):
 
     def _update_state(self):
         dirty = self._has_changes()
+        if not dirty:
+            self.saved = copy(self.patch) if self.patch else None
         self._show_history()
         self.state_label.setText(f'<span style="color:{C["accent"]}">{tr("A: saved version")}</span>' if self.comparing else
                                  f'<span style="color:{C["warn"]}">● {tr("Unsaved")}</span>' if dirty
@@ -1519,14 +1651,13 @@ class EditorPage(QWidget):
             self.panel.setEnabled(False)
             return
         self.panel.setEnabled(self.connected_ok)
-        self.power.set_chain(self.patch.blocks, self.cat)
-        exp = self.patch.expression
+        self.power.set_chain(self.patch.blocks, self.cat, self.patch.links)
         for i, b in enumerate(self.patch.blocks):
             pic = effect_icons.pixmap(b.family, b.effect.index if b.effect else None, 2)
             family = self.cat.group(b.effect) if b.effect else self.cat.families[b.family] if b.family < len(self.cat.families) else "?"
             tile = Tile(family, self.cat.label(b.effect) if b.effect else tr("Unknown"), b.enabled, i == self.selected, pic, i,
-                        exp=bool(exp and exp.block_id == b.id), color=family_color(b.family), footswitch=b.footswitch)
-            about = self.cat.about(b.effect) if b.effect else ""
+                        exp=bool(self.patch.links_of(b.id)), color=family_color(b.family), footswitch=b.footswitch)
+            about = self.NOT_ON_PEDAL if self.cat.missing(b.effect) else self.cat.about(b.effect) if b.effect else ""
             if about:
                 first, _, rest = tile.toolTip().partition("\n")
                 tile.setToolTip(f"{first}\n{about}\n{rest}")
@@ -1670,10 +1801,13 @@ class EditorPage(QWidget):
         self.browse_btn.show()
         fam = self.cat.families[block.family]
         group = self.cat.group(block.effect) if block.effect else fam
-        self.effect_title.setText(group.upper())
+        absent = self.cat.missing(block.effect)
+        self.effect_title.setText(group.upper() + ("  ·  " + tr("not in the pedal's firmware") if absent else ""))
+        self.effect_title.setToolTip(self.NOT_ON_PEDAL if absent else "")
         self.effect_title.setStyleSheet(f"color:{family_color(block.family)}")
         # the same group as in the big list: Pitch, not the pedal's family that has half of the others in it
         effects = list(next((members for title, members in self.cat.shelves() if title == group), []))
+        effects = [e for e in effects if not self.cat.missing(e)]
         if block.effect and block.effect not in effects:
             effects.append(block.effect)
         effects.sort(key=lambda e: (e.name.startswith("User "), self.cat.label(e).lower() if not e.name.startswith("User ") else e.name))
@@ -1687,30 +1821,37 @@ class EditorPage(QWidget):
             self.effect_combo.setCurrentIndex(-1)
             self.effect_combo.setPlaceholderText(tr("Unknown {group} effect", group=fam))
         self.effect_combo.blockSignals(False)
-        if block.effect is None:
+        if block.effect is None or absent:
             return
-        exp = self.patch.expression
         for p in block.effect.params:
             k = make_control(self._capture_view(block, block.view(p)))
             k.accent = family_color(block.family)
+            if block.family == model.CABINET_FAMILY and p.name in self.CABINET_TIPS:
+                k.setToolTip(self.CABINET_TIPS[p.name])
             k.set_value(block.value(p))
             k.valueChanged.connect(lambda v, b=block, p=p: self._knob_changed(b, p, v))
-            if self.can_chain:
-                k.exp_state = bool(exp and exp.block_id == block.id and exp.parameter == p.index)
+            if self.can_chain and p.linkable:
+                k.exp_state = self.patch.link_number(block.id, p.index) is not None
                 k.expressionToggled.connect(lambda on, b=block, p=p: self._expression_toggled(b, p, on))
             self.knobs[p.index] = k
             self.knob_grid.add(k)
-        if exp and exp.block_id == block.id:
-            param = next((p for p in block.effect.params if p.index == exp.parameter), None)
+        link = self._shown_link(block)
+        if link:
+            names = {p.index: p.name for p in block.effect.params}
+            param = next((p for p in block.effect.params if p.index == link.parameter), None)
             if param:
-                self.exp_text.setText(tr("Pedal moves<br>{knob}", knob=f"<b style='color:{C['text']}'>{param.name}</b>"))
-                self.exp_row.setToolTip(tr("The expression pedal moves this knob from the heel value to the toe value. "
-                                           "A preset has one expression link: linking another knob moves it."))
+                self.exp_text.setText(tr("Pedal moves<br>{knob}", knob=" · ".join(
+                    f"<b style='color:{C['text']}'>{names[x.parameter]}</b>" if x is link else
+                    f"<a href='{x.parameter}' style='color:{C['accent']}'>{names[x.parameter]}</a>"
+                    for x in self.patch.links_of(block.id) if x.parameter in names)))
+                self.exp_row.setToolTip(tr("The expression pedal moves this knob from the heel value to the toe value. ") + (
+                    tr("It can move up to three knobs of a preset, also of different effects.") if self.exp_links > 1 else
+                    tr("A preset has one expression link: linking another knob moves it.")))
                 view = block.view(param)
                 heel = make_control(view, tr("Heel"), view.min)
                 toe = make_control(view, tr("Toe"), view.max)
-                heel.set_value(exp.heel)
-                toe.set_value(exp.toe)
+                heel.set_value(link.heel)
+                toe.set_value(link.toe)
                 for kn in (heel, toe):
                     kn.valueChanged.connect(lambda _v, b=block, p=param: self._exp_range_changed(b, p))
                     self.exp_holder.addWidget(kn)
@@ -1731,6 +1872,8 @@ class EditorPage(QWidget):
         self.last_knob = block.id, param.index
         self.step_timer.start()
         block.values[param.slot] = value
+        if block.family == model.CABINET_FAMILY:            # its second cabinet and its room cost power
+            self.power.set_chain(self.patch.blocks, self.cat, self.patch.links)
         self.pending[(block.id, param.index)] = value       # newest value per knob wins
         self.modified = True
         self._update_state()
@@ -1831,7 +1974,7 @@ class EditorPage(QWidget):
         if block is None:
             return
         preset = self.position
-        others = [b.effect for b in self.patch.blocks if b.id != block.id]
+        others = [b for b in self.patch.blocks if b.id != block.id]
         dialog = AddEffectDialog(self.cat, self, tr("The new effect takes position {n}.", n=self.selected + 1), others, block.effect)
         done = dialog.exec()
         if dialog.build:
@@ -1921,6 +2064,10 @@ class EditorPage(QWidget):
                              and self.riff.studio is not None)
             if self.protocol < V15_PROTOCOL:
                 level.setText(tr("Equal loudness… (needs the newest firmware)"))
+            many = len(self.preset_list.together(slot))
+            move = menu.addAction(trn(many, "Move {n} preset to slot…", "Move {n} presets to slot…") if many > 1 else
+                                  tr("Move to slot… (or drag; choose several with Ctrl or Shift)"), lambda: self._ask_slot(slot))
+            move.setEnabled(self.connected_ok and self.protocol >= V15_PROTOCOL)
             menu.addSeparator()
             delete = menu.addAction(trn(n, "Delete {n} preset…", "Delete {n} presets…") if n > 1 else
                                     tr("Delete \u201c{name}\u201d\u2026", name=name) if name else
@@ -2096,6 +2243,9 @@ class EditorPage(QWidget):
         position = item.data(Qt.UserRole)
         if position == self.position:
             return
+        if self.protocol >= V15_PROTOCOL and not self.preset_list.may_move:      # presets are moving: this number is another preset's soon
+            QTimer.singleShot(0, self._restore_selection)
+            return
         if not self._confirm_discard():
             # Qt finishes applying the mouse selection after currentItemChanged.
             QTimer.singleShot(0, self._restore_selection)
@@ -2124,7 +2274,7 @@ class EditorPage(QWidget):
             return
         preset = self.position
         dialog = AddEffectDialog(self.cat, self, tr("It goes in position {n} of {count}.", n=position + 1, count=len(self.patch.blocks) + 1),
-                                 [b.effect for b in self.patch.blocks])
+                                 self.patch.blocks)
         done = dialog.exec()
         if dialog.build:
             self.builderRequested.emit()
@@ -2227,8 +2377,8 @@ class EditorPage(QWidget):
                 or [self.selected if i is None else i])
 
     def _with_link(self, place) -> tuple:
-        block, link = self.patch.blocks[place], self.patch.expression
-        return replace(block, values=list(block.values)), replace(link) if link and link.block_id == block.id else None
+        block = self.patch.blocks[place]
+        return replace(block, values=list(block.values)), [replace(x) for x in self.patch.links_of(block.id)]
 
     def _copy(self, i=None) -> bool:
         places = self._chosen_places(i)
@@ -2257,8 +2407,11 @@ class EditorPage(QWidget):
             self._say(tr("Nothing was pasted: a preset holds up to {limit} effects.", limit=self.max_blocks), bad=True)
             return
         at = max(self._chosen_places(i), default=-1) + 1
-        free = self.patch.expression is None                 # there is one expression pedal: a link that is there stays
-        self._add([(at + n, block, link if free else None) for n, (block, link) in enumerate(self.clipboard)])
+        free, items = self.exp_links - len(self.patch.links), []       # the links that are there stay
+        for n, (block, links) in enumerate(self.clipboard):
+            items.append((at + n, block, links[:max(0, free)]))
+            free -= len(items[-1][2])
+        self._add(items)
 
     def _add(self, items):
         self._finish_edits()
@@ -2362,7 +2515,7 @@ class EditorPage(QWidget):
             self._next_step()
             return
         if what == "compare":
-            target = self.history.now if self.comparing else None
+            target = self.history.now if self.comparing else self.saved     # None: the pedal loads it, which stops the sound for a moment
             possible = self.comparing or self._has_changes()
         else:
             states = self.history.undo if what == "undo" else self.history.redo
@@ -2374,7 +2527,7 @@ class EditorPage(QWidget):
             return
         self.stepping, self.step = True, what
         self.redraw = True                                   # also the knob that was moved a moment ago
-        self._applyPatch.emit(self.position, target)
+        self._applyPatch.emit(self.position, target, what == "compare" and not self.comparing)
 
     def _applied_patch(self, worked):
         what, self.step = self.step, None
@@ -2384,8 +2537,7 @@ class EditorPage(QWidget):
             self.after_save = None
             self._note()
         elif what == "compare" and not self.comparing:
-            self.comparing, self.saved_key = True, key(self.patch) if self.patch else None
-            self._say(tr("The saved version plays (A). Your changes are kept: press A/B again to go back to them."))
+            self.comparing, self.saved_key = True, key(self.patch) if self.patch else None      # no message: its line would move the page
         elif self.patch and self.history.now is not None:
             if what in ("undo", "redo"):
                 self.history.went(what == "undo", self.patch)
@@ -2400,7 +2552,7 @@ class EditorPage(QWidget):
         self.steps.clear()
         if self.comparing and self.connected_ok:
             self.step = None
-            self._applyPatch.emit(self.position, self.history.now)
+            self._applyPatch.emit(self.position, self.history.now, False)
 
     # ---- favorites and tags
     def _filter_menu(self):
@@ -2557,7 +2709,7 @@ class EditorPage(QWidget):
 
     # ---------------------------------------------------------------- footswitches
     def _fill_footswitch_menu(self, menu, block):
-        linked = bool(self.patch.expression and self.patch.expression.block_id == block.id)
+        linked = bool(self.patch.links_of(block.id))
         for value, text in ((model.FS_NONE, tr("None")), (model.FS_MINUS, tr("−  footswitch")), (model.FS_PLUS, tr("+  footswitch")),
                             (model.FS_BOTH, tr("Both")), (model.FS_TOE, tr("Toe switch (expression pedal)"))):
             if value == model.FS_TOE and not linked:
@@ -2593,48 +2745,103 @@ class EditorPage(QWidget):
         block = self.patch.blocks[self.selected] if self.patch and self.patch.blocks else None
         if block is None or block.effect is None or not self._need_chain():
             return
-        exp = self.patch.expression
+        links = self.patch.links
         menu = QMenu(self)
         menu.addAction(tr("Pedal moves this knob:")).setEnabled(False)
-        for p in block.effect.params:
+        for p in (p for p in block.effect.params if p.linkable):
             act = menu.addAction(p.name)
             act.setCheckable(True)
-            act.setChecked(bool(exp and exp.block_id == block.id and exp.parameter == p.index))
+            act.setChecked(self.patch.link_number(block.id, p.index) is not None)
             act.triggered.connect(lambda checked, b=block, p=p: self._expression_toggled(b, p, checked))
         menu.addSeparator()
-        menu.addAction(tr("Remove the expression link"), lambda: self._expression_toggled(block, block.effect.params[0], False)
-                       ).setEnabled(exp is not None)
+        menu.addAction(tr("Remove the expression link") if len(links) < 2 else
+                       trn(len(links), "Remove the {n} expression link of this preset", "Remove all {n} expression links of this preset"),
+                       self._clear_links).setEnabled(bool(links))
         menu.addSeparator()
         self._pedal_volume_action(menu)
         menu.exec(self.exp_btn.mapToGlobal(self.exp_btn.rect().bottomLeft()))
 
     def _pedal_volume_action(self, menu):
         """For swells and for a pedal that only turns a knob: without this the volume falls when the heel goes down."""
-        act = menu.addAction(tr("Pedal changes the volume of this preset"))
-        act.setCheckable(True)
-        act.setChecked(self.patch.pedal_moves_volume)
+        menu.addAction(tr("What the pedal does with the volume:")).setEnabled(False)
+        menu.setToolTipsVisible(True)
+        now = (self.patch.pedal_moves_volume, self.patch.pedal_moves_volume and self.patch.volume_before)
+        group = QActionGroup(menu)
+        for text, tip, moves, before in (
+                (tr("Nothing: always full"), "", False, False),
+                (tr("Turns it down, the drive stays"),
+                 tr("The heel is silence, the toe is full volume. The finished sound gets quieter"), True, False),
+                (tr("Like the guitar's knob: quieter and cleaner"),
+                 tr("The heel is silence, the toe is full volume. The guitar gets quieter before the effects: less drive, and echoes ring out"),
+                 True, True)):
+            act = menu.addAction(text)
+            act.setToolTip(tip)
+            act.setCheckable(True)
+            act.setChecked(now == (moves, before))
+            group.addAction(act)
+            if not moves and self.protocol < V15_PROTOCOL:
+                act.setEnabled(False)
+            act.triggered.connect(lambda _checked=False, m=moves, b=before: self._set_pedal_volume(m, b))
         if self.protocol < V15_PROTOCOL:
-            act.setEnabled(False)
             menu.addAction(self.TOO_OLD).setEnabled(False)
-        act.triggered.connect(self._pedal_volume_toggled)
 
-    def _pedal_volume_toggled(self, on):
+    def _set_pedal_volume(self, moves, before):
+        """A range of the preset's own stays: only what differs is sent."""
         if not self._need_chain():
             return
         self._finish_edits()
-        self._setPedalVolume.emit(self.position, model.PEDAL_MOVES_VOLUME if on else model.PEDAL_LEAVES_VOLUME)
+        if moves and before != self.patch.volume_before:
+            self._setVolumeBefore.emit(self.position, before)
+        if moves != self.patch.pedal_moves_volume:
+            self._setPedalVolume.emit(self.position, model.PEDAL_MOVES_VOLUME if moves else model.PEDAL_LEAVES_VOLUME)
 
     def _expression_toggled(self, block, param, on):
         if not self._need_chain():
             return
+        number, count = self.patch.link_number(block.id, param.index), len(self.patch.links)
+        if on == (number is not None):
+            return
+        if on and count >= self.exp_links > 1:
+            self._say(tr("The expression pedal moves three knobs of this preset already. Take one of them off it first."), bad=True)
+            self._show_block()                               # the knob's menu shows what is true again
+            return
         self._finish_edits()
+        if not on:
+            self._setExpression.emit(self.position, number, True)
+            return
         view = block.view(param)
-        self._setExpression.emit(self.position, (block.id, param.index, view.min, view.max) if on else None, True)
+        self.exp_shown = block.id, param.index
+        self._setExpression.emit(self.position, (block.id, param.index, view.min, view.max, min(count, self.exp_links - 1)), True)
+
+    def _clear_links(self):
+        self._finish_edits()
+        self._setExpression.emit(self.position, None, True)
+
+    @property
+    def exp_links(self) -> int:
+        """How many knobs the expression pedal can move at once: one with firmware from before protocol 15."""
+        return model.EXPRESSION_LINKS if self.protocol >= V15_PROTOCOL else 1
+
+    def _shown_link(self, block):
+        """The link of this effect whose heel and toe are beside the knobs."""
+        links = self.patch.links_of(block.id)
+        return next((x for x in links if (x.block_id, x.parameter) == self.exp_shown), links[0] if links else None)
+
+    def _show_link(self, parameter):
+        """Another of the names in the expression box was clicked."""
+        if self.patch and self.patch.blocks:
+            self._finish_edits()
+            self.exp_shown = self.patch.blocks[self.selected].id, int(parameter)
+            self._show_block()
 
     def _exp_range_changed(self, block, param):
         heel, toe = self.exp_knobs
-        self.patch.expression.heel, self.patch.expression.toe = heel.value(), toe.value()
-        self.pending_exp = (block.id, param.index, heel.value(), toe.value())
+        number = self.patch.link_number(block.id, param.index)
+        if number is None:
+            return
+        link = self.patch.links[number]
+        link.heel, link.toe = heel.value(), toe.value()
+        self.pending_exp = (block.id, param.index, heel.value(), toe.value(), number)
         self.step_timer.start()
         self.modified = True
         self._update_state()

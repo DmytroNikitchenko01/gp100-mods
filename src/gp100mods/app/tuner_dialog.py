@@ -2,12 +2,15 @@
 Play; leaving the tuner on the pedal closes the window. The pedal listens and decides what it hears, the window only shows it."""
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import QButtonGroup, QDialog, QHBoxLayout, QPushButton, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QCheckBox, QDialog, QHBoxLayout, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
-from gp100mods.editor.protocol import (TUNER_DRY, TUNER_EFFECTS, TUNER_MUTE, TUNER_NEAREST, TUNER_OPEN, TUNER_OUTPUT, TUNER_REFERENCE,
-                                       TUNER_STRING, TUNER_TUNING, note_name)
+from gp100mods.editor.protocol import (TUNER_CAPO, TUNER_CAPO_MAX, TUNER_DRY, TUNER_EFFECTS, V15_PROTOCOL, TUNER_MUTE, TUNER_NEAREST, TUNER_OPEN,
+                                       TUNER_OUTPUT, TUNER_OWN, TUNER_OWN_NOTE, TUNER_OWN_NOTES, TUNER_OWN_STRINGS, TUNER_REFERENCE,
+                                       TUNER_STRING, TUNER_TUNING, TUNER_VIEW, note_name)
 from gp100mods.i18n import tr, trn
 
 from .theme import C, keyboard_focus
@@ -16,10 +19,30 @@ from .widgets import NoWheelComboBox, label
 POLL_MS = 40           # pause between two readings; the pedal draws its own screen about as often
 IN_TUNE_CENTS = 3      # as on the pedal (tuner_model.h: GP100_TUNER_IN_TUNE_CENTS)
 SCALE_CENTS = 50
+STROBE_SPEED, STROBE_FINE, STROBE_FASTEST = 0.5, 4, 7.0      # bar pairs per second and cent, and so on: as on the pedal (tuner_model.h)
 
 
 def spell(note: int) -> str:
     return "{}{}".format(*note_name(note))
+
+
+class NoteBox(QSpinBox):
+    """A note, a semitone per step."""
+
+    def __init__(self, note):
+        super().__init__()
+        self.setRange(*TUNER_OWN_NOTES)
+        self.setKeyboardTracking(False)
+        self.setMinimumWidth(70)
+        self.lineEdit().setTextMargins(6, 0, 0, 0)
+        self.lineEdit().setReadOnly(True)
+        self.setValue(note)
+
+    def textFromValue(self, value):
+        return spell(value)
+
+    def valueFromText(self, _text):                  # the box is read only: a note is never typed
+        return self.value()
 
 
 class Meter(QWidget):
@@ -30,8 +53,15 @@ class Meter(QWidget):
         self.setMinimumSize(460, 210)
         self.note = self.cents = None                # cents None = nothing sounds
         self.hint = ""
+        self.strobe, self.phase, self._shown = False, 0.0, 0.0      # bars instead of the needle, how far they have moved, and when
 
     def show_reading(self, note, cents, hint):
+        now, before = time.monotonic(), self._shown
+        self._shown = now
+        if self.strobe and cents is not None:
+            speed = max(-STROBE_FASTEST, min(STROBE_FASTEST, cents * STROBE_SPEED))
+            self.phase = (self.phase + speed * min(now - before, 0.2)) % 1
+            self.update()
         if (note, cents, hint) != (self.note, self.cents, self.hint):
             self.note, self.cents, self.hint = note, cents, hint
             self.setAccessibleName(f"{spell(note)}, {hint}" if note is not None else hint)
@@ -63,6 +93,13 @@ class Meter(QWidget):
             p.drawText(QRectF(middle + letters / 2 + 6, 58, 40, 34), Qt.AlignLeft | Qt.AlignVCenter, str(octave))
 
         left, right, y = 28.0, w - 28.0, 138.0
+        if self.strobe:
+            self._paint_bars(p, QRectF(left, y - 22, right - left, 52))
+            font(14, True)
+            p.setPen(color)
+            p.drawText(QRectF(0, y + 40, w, 26), Qt.AlignCenter, self.hint)
+            p.end()
+            return
         at = lambda cents: middle + (right - left) / 2 * max(-1.0, min(1.0, cents / SCALE_CENTS))
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(C["track"]))
@@ -85,6 +122,24 @@ class Meter(QWidget):
         p.setPen(color)
         p.drawText(QRectF(0, y + 40, w, 26), Qt.AlignCenter, self.hint)
         p.end()
+
+
+    def _paint_bars(self, p, area):
+        """Two rows of bars: to the right = too high, to the left = too low, still = in tune. The lower row is four times as fine."""
+        period, height = area.width() / 6, area.height() / 2 - 2
+        p.setPen(Qt.NoPen)
+        p.save()
+        p.setClipRect(area)
+        for row, speed in enumerate((1, STROBE_FINE)):
+            moving = self.cents is not None and (row == 0 or abs(self.cents) * speed * STROBE_SPEED <= STROBE_FASTEST)
+            top = area.top() + row * (height + 4)
+            p.setBrush(QColor(C["track"]))
+            p.drawRect(QRectF(area.left(), top, area.width(), height))
+            p.setBrush(QColor(self.color() if moving else C["off"]))
+            shift = self.phase * speed % 1 if moving else 0.0
+            for i in range(-1, 7):
+                p.drawRect(QRectF(area.left() + (i + shift) * period, top, period / 2, height))
+        p.restore()
 
 
 class TunerDialog(QDialog):
@@ -114,6 +169,13 @@ class TunerDialog(QDialog):
         self.string_row.setContentsMargins(0, 0, 0, 0)
         self.string_row.setSpacing(6)
         lay.addWidget(self.string_box)
+        self.own_box = QWidget()                     # only for one of the player's own tunings
+        self.own_row = QHBoxLayout(self.own_box)
+        self.own_row.setContentsMargins(0, 0, 0, 0)
+        self.own_row.setSpacing(6)
+        self.own_notes, self.own_count = [], None
+        self.own_box.hide()
+        lay.addWidget(self.own_box)
 
         self.controls = QWidget()
         row = QHBoxLayout(self.controls)
@@ -137,6 +199,23 @@ class TunerDialog(QDialog):
         row.addSpacing(8)
         row.addWidget(label("A4", role="small", wrap=False))
         row.addWidget(self.reference)
+        self.more = page.protocol >= V15_PROTOCOL
+        self.capo = QSpinBox()
+        self.capo.setRange(0, TUNER_CAPO_MAX)
+        self.capo.setSpecialValueText(tr("None"))
+        self.capo.setAccessibleName(tr("Capo"))
+        self.capo.setToolTip(tr("The fret the capo is on: every string is tuned that much higher. In Chromatic this chooses Standard, too"))
+        self.capo.setKeyboardTracking(False)
+        self.capo.setMinimumWidth(80)
+        self.capo.lineEdit().setTextMargins(8, 0, 0, 0)
+        self.capo.valueChanged.connect(self._set_capo)
+        self.strobe = QCheckBox(tr("Peterson Strobe"))
+        self.strobe.setToolTip(tr("Bars that stand still when the string is in tune, here and on the pedal"))
+        self.strobe.toggled.connect(lambda on: self._set(TUNER_VIEW, int(on)))
+        self.capo_label = label(tr("Capo"), role="small", wrap=False)
+        for w in (self.capo_label, self.capo, self.strobe):
+            w.setVisible(self.more)
+            row.addWidget(w)
         row.addSpacing(8)
         row.addStretch(1)
         self.sound = QButtonGroup(self)
@@ -184,6 +263,16 @@ class TunerDialog(QDialog):
             self.asked += 1
             self.page._tuner.emit(self.asked, [(what, value)])
 
+    def _set_capo(self, fret):
+        """A capo needs strings that it can make higher, and Chromatic has none: choosing a fret there chooses Standard, too."""
+        if self._showing or self.state is None:
+            return
+        changes = [(TUNER_CAPO, fret)]
+        if not self.tunings[self.state["tuning"]][1]:
+            changes.insert(0, (TUNER_TUNING, next(i for i, (_, notes) in enumerate(self.tunings) if notes)))
+        self.asked += 1
+        self.page._tuner.emit(self.asked, changes)
+
     def _poll(self):
         if self.page.connected_ok and self.asked == self.answered:
             self.asked += 1
@@ -194,6 +283,10 @@ class TunerDialog(QDialog):
         self.tunings = tunings
         self.tuning_box.clear()
         self.tuning_box.addItems([name for name, _ in tunings])
+        if self.state is not None:                   # one's own tuning was changed
+            self.tuning_box.setCurrentIndex(self.state["tuning"])
+            self._show_tuning(self.state)
+            self._show_strings(self.state)
 
     def _loaded(self, state, number):
         self.answered = max(self.answered, number)
@@ -207,7 +300,12 @@ class TunerDialog(QDialog):
         try:
             if before is None or before["tuning"] != state["tuning"]:
                 self.tuning_box.setCurrentIndex(state["tuning"])
-                self._build_strings(self.tunings[state["tuning"]][1])
+                self._show_tuning(state)
+            elif before["capo"] != state["capo"]:
+                self._build_strings(self._notes(state))
+            self.capo.setValue(state["capo"] if self.tunings[state["tuning"]][1] else 0)      # without strings it does nothing
+            self.strobe.setChecked(state["strobe"])
+            self.meter.strobe = state["strobe"]
             if before is None or before["reference"] != state["reference"]:
                 self.reference.setValue(state["reference"])
             button = self.sound.button(state["output"])
@@ -236,6 +334,50 @@ class TunerDialog(QDialog):
                 hint = tr("{hint} (it sounds like {note})", hint=hint, note=spell(state["note"]))
         self.meter.show_reading(state["target"], round(state["cents"], 1), hint)
 
+    def _notes(self, state) -> list:
+        """What the strings are tuned to, with the capo."""
+        return [note + state["capo"] for note in self.tunings[state["tuning"]][1]]
+
+    def _show_tuning(self, state):
+        self._build_strings(self._notes(state))
+        own = self.more and state["tuning"] >= len(self.tunings) - TUNER_OWN
+        self.own_box.setVisible(own)
+        if own:
+            self._build_own(self.tunings[state["tuning"]][1])
+
+    def _build_own(self, notes):
+        """A box per string to change this tuning with. The same boxes stay when only a note changed: one of them is in use."""
+        if len(notes) != len(self.own_notes):
+            while self.own_row.count():
+                item = self.own_row.takeAt(0)
+                if item.widget():
+                    item.widget().hide()
+                    item.widget().deleteLater()
+            self.own_row.addWidget(label(tr("Strings:"), role="small", wrap=False))
+            self.own_count = QSpinBox()
+            self.own_count.setRange(4, 7)
+            self.own_count.setValue(len(notes))
+            self.own_count.lineEdit().setTextMargins(8, 0, 0, 0)
+            self.own_count.setAccessibleName(tr("Strings:"))
+            self.own_count.valueChanged.connect(lambda n: self._set_own(TUNER_OWN_STRINGS, n))
+            self.own_row.addWidget(self.own_count)
+            self.own_notes = []
+            for i, note in enumerate(notes):
+                box = NoteBox(note)
+                box.setAccessibleName(tr("String {n}", n=i + 1))
+                box.setToolTip(tr("What this string is tuned to, without the capo"))
+                box.valueChanged.connect(lambda value, i=i: self._set_own(TUNER_OWN_NOTE, i << 8 | value))
+                self.own_notes.append(box)
+                self.own_row.addWidget(box, 1)
+        for box, note in zip(self.own_notes, notes):
+            box.blockSignals(True)
+            box.setValue(note)
+            box.blockSignals(False)
+
+    def _set_own(self, what, value):
+        self._set(what, value)
+        self.page._loadTunings.emit()
+
     def _build_strings(self, notes):
         while self.string_row.count():
             item = self.string_row.takeAt(0)
@@ -261,7 +403,7 @@ class TunerDialog(QDialog):
         for i, b in enumerate(self.strings):
             tuned = i in state["tuned"]
             b.setChecked(state["string"] == i and (state["sounds"] or state["chosen"] is not None))
-            name = spell(self.tunings[state["tuning"]][1][i]) + (" ✓" if tuned else "")
+            name = spell(self._notes(state)[i]) + (" ✓" if tuned else "")
             if b.text() != name:
                 b.setText(name)
                 b.setStyleSheet(f"color:{C['ok']}" if tuned else "")

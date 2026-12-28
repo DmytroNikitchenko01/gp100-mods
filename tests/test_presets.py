@@ -146,3 +146,20 @@ def test_cpu_charges_are_the_firmwares():
     used = sum(costs[(b["fam"], b["alg"])] for b in heavy)
     gates = [{"fam": 3, "alg": 0}] * ((budget - used) // costs[(3, 0)] + 1)     # one gate more than the room left
     assert used <= budget and P._fits(heavy) and not P._fits(heavy + gates)
+
+
+def test_the_expression_pedal_keeps_all_three_targets(tmp_path):
+    path = make_prst(tmp_path / "a.prst")
+    text = path.read_text()
+    none = 'expMId="65535" expCode="0" expIndex="0" expMin="0" expMax="99"'
+    amp = _codes()[2]
+    path.write_text(text.replace(none, f'expMId="2" expCode="{amp}" expIndex="0" expMin="99" expMax="0"', 1)
+                    .replace(none, f'expMId="2" expCode="{amp}" expIndex="1" expMin="10" expMax="50"', 1))
+    (p,) = P.load_prst(path)
+    patch = model.parse_record(p.record)
+    amp_id = next(b.id for b in patch.blocks if b.family == 2)
+    assert [(x.block_id, x.parameter) for x in patch.links[1:]] == [(amp_id, 0), (amp_id, 1)]
+    assert (patch.links[1].heel, patch.links[1].toe) == (99.0, 0.0) and not p.warnings
+    assert patch.expression is patch.links[0] and patch.links[0].block_id != amp_id
+    path.write_text(text.replace(none, 'expMId="0" expCode="0" expIndex="0" expMin="5" expMax="6"', 1))      # the same knob again
+    assert len(model.parse_record(P.load_prst(path)[0].record).links) == 1

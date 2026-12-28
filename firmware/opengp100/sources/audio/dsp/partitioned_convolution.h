@@ -48,6 +48,13 @@ bool gp100_partitioned_convolution_initialize(
     gp100_complex_t *input_spectra,
     size_t input_spectra_capacity);
 
+/* The spectra of another impulse of the same length, for gp100_partitioned_convolution_process_pair(). Returns its active
+ * partitions (0: a value is not finite). Uses the state's work memory: not while it processes. impulse and spectra are apart. */
+size_t gp100_partitioned_convolution_transform(
+    gp100_partitioned_convolution_t *state,
+    const float *impulse,
+    gp100_complex_t *spectra);
+
 /* Forgets the input history: the next block starts from silence, as after
  * initialize. The impulse stays. */
 void gp100_partitioned_convolution_clear_history(
@@ -58,6 +65,17 @@ bool gp100_partitioned_convolution_process(
     gp100_partitioned_convolution_t *state,
     float *samples,
     size_t sample_count);
+
+/* One block of 64 samples through two impulses at once: `samples` becomes the first one's output, `second` gets the other's. They
+ * share the input's transform and history, and one inverse transform gives both (one as its real, one as its imaginary part), so
+ * the second costs only its products. second_overlap: 64 samples, zero at the start. */
+void gp100_partitioned_convolution_process_pair(
+    gp100_partitioned_convolution_t *state,
+    const gp100_complex_t *second_spectra,
+    size_t second_active,
+    float *second_overlap,
+    float *samples,
+    float *second);
 
 #ifdef __cplusplus
 }

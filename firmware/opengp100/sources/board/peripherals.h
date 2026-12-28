@@ -17,7 +17,8 @@
 
 #define GP100_AUDIO_SAMPLE_RATE_HZ 44100u
 #define GP100_AUDIO_SLOT_WIDTH     32u
-#define GP100_PANEL_SPI_BAUD_HZ    10000000u
+/* Valeton drives the panel at 10 MHz. Its controller (ST7735 family) takes a write clock of 66 ns, 15.1 MHz. */
+#define GP100_PANEL_SPI_BAUD_HZ    15000000u
 #define GP100_PANEL_WIDTH          128u
 #define GP100_PANEL_HEIGHT         160u
 #define GP100_PANEL_PIXEL_BITS     16u

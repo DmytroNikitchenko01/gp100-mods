@@ -116,6 +116,8 @@ bool gp100_ui_runtime_init(
     runtime->logical_preset = logical_preset;
     runtime->drum_enabled = drum_enabled;
     gp100_tuner_reset(&runtime->tuner);
+    /* The player's own tunings can be asked for before the tuner was open. */
+    (void)gp100_tuner_screen_load_settings(&runtime->tuner, settings);
     gp100_hardware_test_reset(&runtime->hardware_test, effect_enabled);
     return gp100_ui_runtime_set_mode(
         runtime, initial_mode, preset, settings);

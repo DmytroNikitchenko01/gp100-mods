@@ -11,8 +11,10 @@ from gp100mods.i18n import tr
 
 from .editor_widgets import Switch
 from .learn_widgets import Segments
+from .level_meter import LevelMeter
 from .listening import HERE, OTHER, PEDAL
 from .sound_buffers import FAST
+from .theme import C
 from .widgets import NoWheelComboBox, NoWheelSlider, label
 
 PEDAL_MS = 4            # from the string to the USB cable: converter, two blocks of 64 samples, the USB buffer. Computed, not measured
@@ -148,6 +150,13 @@ class SoundPanel(QFrame):
         self.master = self._slider(tr("Master"), 0, self._master_moved)
         self.master.setRange(0, 99)
         self.guitar_level = Level(tr("Guitar"), tr("the pedal's sound"), self.guitar, self.guitar_on)
+        self.meter = LevelMeter()                             # how loud the pedal sends the guitar, with a lamp for cut tops
+        self.meter.setFixedWidth(72)
+        column_of = self.guitar_level.layout()
+        column_of.insertWidget(column_of.indexOf(self.guitar_on), self.meter, 0, Qt.AlignHCenter)
+        self.meter.cutChanged.connect(self._show_cut)
+        if self.computer is not None:
+            self.computer.level.connect(self.meter.show_level)
         self.others_level = Level(tr("Other programs"), tr("browser, player"), self.others)
         self.master_level = Level(tr("Pedal"), "", self.master)
         self.levels = [self.guitar_level, Level(tr("Music"), tr("tabs, examples"), self.music)]
@@ -199,6 +208,11 @@ class SoundPanel(QFrame):
         s.setToolTip(name)
         s.valueChanged.connect(moved)
         return s
+
+    def _show_cut(self, cut: bool):
+        """The lamp of the guitar's level: the name of its column says it too."""
+        self.guitar_level.name.setText(tr("CLIP") if cut else tr("Guitar"))
+        self.guitar_level.name.setStyleSheet(f"color:{C['danger']}" if cut else "")
 
     @staticmethod
     def _link(text, call):
@@ -340,6 +354,8 @@ class SoundPanel(QFrame):
         if here:
             self.guitar_on.setChecked(c.on)
             self.guitar.setEnabled(c.on)
+            if not c.on:
+                self.meter.clear()
             self.guitar_level.show_number()
             ms = c.delay()
             self.delay.setText(tr("Delay about {ms} ms", ms=ms + PEDAL_MS) if ms is not None else "")

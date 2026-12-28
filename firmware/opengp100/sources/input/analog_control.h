@@ -48,6 +48,8 @@ typedef struct gp100_analog_control {
     uint16_t filtered[GP100_ANALOG_CHANNEL_COUNT];
     uint16_t history_index;
     uint16_t expression_value;
+    uint16_t curve_input;           /* the last input of the curve and its result: the pedal rests most of the time */
+    uint16_t curve_output;
 } gp100_analog_control_t;
 
 /* Configure the two factory 36 Hz low-pass sections for a 10 kHz sample rate. */

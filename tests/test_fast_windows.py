@@ -246,7 +246,7 @@ def test_guitar_and_programs_in_one_sound_through_the_whole_loop(windows, monkey
             if self.blocks * 32 * 48000 // W.RATE // 144 > len(sink.out) - 1:
                 sink.pump()
             feeding[0] = self.blocks > 5000
-            if self.blocks >= 6000 and lines:                         # a line comes twice a second
+            if self.blocks >= 6000 and any("gaps" in x for x in lines):    # twice a second
                 stop.set()
             return len(raw)
 
@@ -269,7 +269,8 @@ def test_guitar_and_programs_in_one_sound_through_the_whole_loop(windows, monkey
     middle, end = y[96000:120000], y[-20000:]
     assert abs(middle.mean() - .25) < 1e-3 and abs(middle.max() - .75) < .01                    # the guitar and the tone above it
     assert np.abs(end - .25).max() < 1e-3                             # what the app plays into the effects is not heard a second time
-    assert lines[-1]["fast"] == "all" and lines[-1]["gaps"] == 0 and program.closed
+    last = [x for x in lines if "level" not in x][-1]
+    assert last["fast"] == "all" and last["gaps"] == 0 and program.closed
 
 
 def run_main(monkeypatch, tmp_path, listens, *more):

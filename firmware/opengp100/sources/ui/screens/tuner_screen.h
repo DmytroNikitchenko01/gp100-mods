@@ -46,7 +46,7 @@ typedef enum gp100_tuner_screen_event_result {
     GP100_TUNER_SCREEN_EVENT_VIEW_CHANGED /* menu or string choice changed: redraw only */
 } gp100_tuner_screen_event_result_t;
 
-#define GP100_TUNER_MENU_ROWS 4u
+#define GP100_TUNER_MENU_ROWS 6u
 
 /* Load output mode, tuning and reference without disturbing detector history; close the menu and
  * go back to the nearest string (called when the tuner opens). */
@@ -65,7 +65,11 @@ bool gp100_tuner_screen_adjust(
 typedef enum gp100_tuner_screen_value {
     GP100_TUNER_SCREEN_SET_TUNING = 0,
     GP100_TUNER_SCREEN_SET_OUTPUT_MODE,
-    GP100_TUNER_SCREEN_SET_REFERENCE_HZ
+    GP100_TUNER_SCREEN_SET_REFERENCE_HZ,
+    GP100_TUNER_SCREEN_SET_CAPO,
+    GP100_TUNER_SCREEN_SET_VIEW,
+    GP100_TUNER_SCREEN_SET_OWN_NOTE,    /* string in the high byte, its note in the low one; only while an own tuning is chosen */
+    GP100_TUNER_SCREEN_SET_OWN_STRINGS
 } gp100_tuner_screen_value_t;
 
 /* Set one value in the model and in the settings. False, and nothing changed, if it is out of range. */

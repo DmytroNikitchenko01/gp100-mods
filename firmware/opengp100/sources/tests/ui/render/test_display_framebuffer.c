@@ -74,7 +74,7 @@ static int start(void)
     panel.windows = panel.sent = 0u;
     panel.window_succeeds = panel.arguments_valid = true;
     panel.transfers_until_failure = 1000000u;
-    framebuffer = (gp100_display_framebuffer_t){render, transfer, packed, true};
+    framebuffer = (gp100_display_framebuffer_t){render, transfer, packed, true, {{0u, 0u}}};
     CHECK(gp100_display_flush(&framebuffer, &hooks) == GP100_DISPLAY_FLUSHED);
     CHECK(panel.windows == 1u && panel.sent == GP100_DISPLAY_PIXEL_COUNT && !framebuffer.dirty);
     CHECK(memcmp(panel.pixels, render, sizeof(render)) == 0);
@@ -150,6 +150,50 @@ static int test_random_pictures(void)
     return 0;
 }
 
+/* As the main loop sends: a strip at a time, no more than one of them between two looks at the controls. */
+static int test_one_strip_at_a_time(void)
+{
+    if (start() != 0) {
+        return 1;
+    }
+    CHECK(!gp100_display_is_sending(&framebuffer) && gp100_display_continue(&framebuffer, &hooks) == GP100_DISPLAY_UNCHANGED);
+    CHECK(gp100_display_begin(&framebuffer, &hooks) == GP100_DISPLAY_UNCHANGED);
+    memset(render, 0x55, sizeof(render));
+    CHECK(gp100_display_begin(&framebuffer, &hooks) == GP100_DISPLAY_SENDING && panel.windows == 0u);
+    for (unsigned strip = 0u; strip < 8u; ++strip) {
+        CHECK(gp100_display_is_sending(&framebuffer));
+        CHECK(gp100_display_continue(&framebuffer, &hooks) == (strip < 7u ? GP100_DISPLAY_SENDING : GP100_DISPLAY_FLUSHED));
+        CHECK(panel.windows == strip + 1u && panel.sent == (strip + 1u) * 16u * GP100_DISPLAY_HEIGHT);
+    }
+    CHECK(!gp100_display_is_sending(&framebuffer) && memcmp(panel.pixels, render, sizeof(render)) == 0);
+
+    /* A second picture taken over while strips wait, and one sent at once: nothing is lost. */
+    render[5] = 1u;
+    render[GP100_DISPLAY_PIXEL_COUNT - 3u] = 2u;
+    CHECK(gp100_display_begin(&framebuffer, &hooks) == GP100_DISPLAY_SENDING);
+    CHECK(gp100_display_continue(&framebuffer, &hooks) == GP100_DISPLAY_SENDING);
+    render[70] = 3u;
+    render[9u * GP100_DISPLAY_WIDTH + 5u] = 4u;
+    CHECK(gp100_display_begin(&framebuffer, &hooks) == GP100_DISPLAY_SENDING);
+    CHECK(gp100_display_continue(&framebuffer, &hooks) == GP100_DISPLAY_SENDING);
+    CHECK(gp100_display_flush(&framebuffer, &hooks) == GP100_DISPLAY_FLUSHED);
+    CHECK(!gp100_display_is_sending(&framebuffer) && memcmp(panel.pixels, render, sizeof(render)) == 0);
+
+    /* A strip that fails: everything again. */
+    render[5] = 9u;
+    CHECK(gp100_display_begin(&framebuffer, &hooks) == GP100_DISPLAY_SENDING);
+    panel.transfers_until_failure = 0u;
+    CHECK(gp100_display_continue(&framebuffer, &hooks) == GP100_DISPLAY_FLUSH_TRANSFER_FAILED && framebuffer.dirty);
+    CHECK(!gp100_display_is_sending(&framebuffer));
+    panel.transfers_until_failure = 1000000u;
+    memset(&panel.pixels, 0, sizeof(panel.pixels));
+    CHECK(gp100_display_begin(&framebuffer, &hooks) == GP100_DISPLAY_SENDING);
+    while (gp100_display_continue(&framebuffer, &hooks) == GP100_DISPLAY_SENDING) {
+    }
+    CHECK(!framebuffer.dirty && memcmp(panel.pixels, render, sizeof(render)) == 0);
+    return 0;
+}
+
 /* A transfer that breaks off: the next flush sends everything, also when the picture is the same. */
 static int test_failed_transfer_is_retried(void)
 {
@@ -177,7 +221,7 @@ static int test_failed_transfer_is_retried(void)
 static int test_invalid_arguments(void)
 {
     gp100_display_framebuffer_t none = {0};
-    gp100_display_framebuffer_t not_packed = {render, transfer, NULL, false};
+    gp100_display_framebuffer_t not_packed = {render, transfer, NULL, false, {{0u, 0u}}};
     gp100_display_hooks_t no_hooks = {0};
 
     CHECK(gp100_display_flush(NULL, &hooks) == GP100_DISPLAY_FLUSH_INVALID);
@@ -190,6 +234,6 @@ static int test_invalid_arguments(void)
 
 int main(void)
 {
-    return test_initialization_script() || test_changes_only() || test_random_pictures() ||
+    return test_initialization_script() || test_changes_only() || test_one_strip_at_a_time() || test_random_pictures() ||
            test_failed_transfer_is_retried() || test_invalid_arguments();
 }

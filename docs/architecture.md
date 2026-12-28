@@ -66,6 +66,12 @@ chain, and only from those with nothing behind them that hears the difference. `
 Is that not enough, `EditorWorker.try_knobs` turns up the other volume knobs without saving, listens (`loudness.explore`) and keeps what is louder and has the same character
 (`riff.difference`, 1 dB at most): a clean amplifier takes 6 dB more from a compressor, a distorted one only distorts more, and that differs from preset to preset.
 
+**The pedal's own menus on the computer** (live-edit protocol 15). `app/expression_dialog.py` asks for the position about twenty times a second and for the highest
+one since the last question, so a short press on the toe switch is not missed; it sends the three values at the end, and the pedal refuses what it could not
+use. `app/looper_dialog.py` presses the same buttons as the footswitches (`gp100_looper_screen_press`), so count-in and sync are the pedal's. A moved preset
+changes only the order the pedal keeps (`preset_order.c`); `PresetMarks.moved` and `model.moved_position` move what the app remembers by slot. The
+pedal stores calibration and order in its main loop, and the client waits until it reads them back.
+
 **The computer instead of the guitar** (live-edit protocol 15, `SET_INPUT`). The firmware takes the left side of what the computer plays as the guitar,
 before the looper, the volume pedal and the dry recording, and does not mix it to the outputs then. It lasts ten seconds unless it is asked for again,
 and is never stored. `app/through.py` plays a sound that way and records the answer; the volume of the system and of the pedal's USB settings are unknown,

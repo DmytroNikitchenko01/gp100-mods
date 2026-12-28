@@ -20,10 +20,10 @@ class CapturesDialog(SlotDialog):
     def __init__(self, page, parent=None, path=None):
         super().__init__(page, page.worker.capturesLoaded, page._loadCaptures, path, parent)
 
-    def slot_button(self):
+    def slot_buttons(self):
         self.del_btn = QPushButton(tr("Remove"))
         self.del_btn.clicked.connect(self._remove)
-        return self.del_btn
+        return [self.del_btn]
 
     def send(self, slot, path, name):
         self.page._addCapture.emit(slot, path, name)

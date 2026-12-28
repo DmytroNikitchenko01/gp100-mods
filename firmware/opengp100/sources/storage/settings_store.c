@@ -6,9 +6,10 @@
 #define SETTINGS_STORE_SLOT_COUNT \
     (GP100_SETTINGS_STORE_BYTES / GP100_SETTINGS_STORE_SLOT_BYTES)
 #define SETTINGS_WRITE_DELAY_TICKS 10u
+#define SETTINGS_WRITE_NOW_TICKS 1u
 #define SETTINGS_WRITE_REST_TICKS 500u
 
-_Static_assert(GP100_SETTINGS_CLICK_RECORD_SIZE <= GP100_FLASH_PAGE_SIZE,
+_Static_assert(GP100_SETTINGS_TUNER_RECORD_SIZE <= GP100_FLASH_PAGE_SIZE,
     "One page must fit the settings payload");
 _Static_assert(GP100_SETTINGS_SECTOR_COUNT >= 2u,
     "Settings rollover needs a sector outside the current copy");
@@ -24,7 +25,7 @@ static const struct {
     {GP100_SETTINGS_TEMPO_RECORD_SIZE,    UINT32_C(0x3553474f)}, /* OGS5 */
     {GP100_SETTINGS_BALANCE_RECORD_SIZE,  UINT32_C(0x3653474f)}, /* OGS6 */
     {GP100_SETTINGS_OUTPUTS_RECORD_SIZE,  UINT32_C(0x3753474f)}, /* OGS7 */
-    {GP100_SETTINGS_CLICK_RECORD_SIZE,    UINT32_C(0x3853474f)}  /* OGS8 */
+    {GP100_SETTINGS_TUNER_RECORD_SIZE,    UINT32_C(0x3853474f)}  /* OGS8 */
 };
 
 #define SETTINGS_FORMAT_COUNT (sizeof(settings_formats) / sizeof(settings_formats[0]))
@@ -45,7 +46,14 @@ static size_t find_latest(const uint8_t *region, uint32_t *generation,
                 break;
             }
         }
-        if (format == SETTINGS_FORMAT_COUNT) {
+        size_t size;
+        if (format != SETTINGS_FORMAT_COUNT) {
+            size = settings_formats[format].size;
+        } else if (gp100_flash_commit_read(candidate, GP100_SETTINGS_CLICK_RECORD_SIZE,
+                                           settings_formats[SETTINGS_FORMAT_COUNT - 1u].tag, &sequence)) {
+            /* An OGS8 without the tuner's part, as development builds after 0.6.0 wrote it: read, never written. */
+            size = GP100_SETTINGS_CLICK_RECORD_SIZE;
+        } else {
             continue;
         }
         if (latest == SETTINGS_STORE_SLOT_COUNT ||
@@ -53,7 +61,7 @@ static size_t find_latest(const uint8_t *region, uint32_t *generation,
             latest = slot;
             *generation = sequence;
             if (record_size != NULL) {
-                *record_size = settings_formats[format].size;
+                *record_size = size;
             }
         }
     }
@@ -96,7 +104,7 @@ static bool append_settings(const uint8_t *region,
                             const gp100_flash_update_hooks_t *hooks,
                             const gp100_settings_record_t *record)
 {
-    static const uint8_t default_extension[GP100_SETTINGS_CLICK_RECORD_SIZE -
+    static const uint8_t default_extension[GP100_SETTINGS_TUNER_RECORD_SIZE -
                                            GP100_SETTINGS_RECORD_SIZE] = {0};
     uint32_t generation = 0u;
     const size_t latest = find_latest(region, &generation, NULL);
@@ -140,9 +148,39 @@ static bool append_settings(const uint8_t *region,
         settings_formats[format].size, settings_formats[format].tag, generation + 1u);
 }
 
+size_t gp100_settings_store_prepare(const uint8_t *region, const gp100_flash_update_hooks_t *hooks)
+{
+    uint32_t generation;
+    size_t erased = 0u;
+
+    if (region == NULL || hooks == NULL || hooks->erase_sector == NULL) {
+        return 0u;
+    }
+    const size_t latest = find_latest(region, &generation, NULL);
+    if (latest == SETTINGS_STORE_SLOT_COUNT) {
+        return 0u;
+    }
+    for (size_t sector = 0u; sector < GP100_SETTINGS_SECTOR_COUNT; ++sector) {
+        const size_t offset = sector * GP100_FLASH_SECTOR_SIZE;
+        if (sector != latest / GP100_SETTINGS_STORE_SLOTS_PER_SECTOR &&
+            !gp100_flash_bytes_are_erased(region + offset, GP100_FLASH_SECTOR_SIZE)) {
+            if (!hooks->erase_sector(hooks->context, GP100_SETTINGS_STORE_BASE + (uint32_t)offset)) {
+                break;
+            }
+            ++erased;
+        }
+    }
+    return erased;
+}
+
 void gp100_settings_writer_mark_dirty(gp100_settings_writer_t *writer)
 {
     writer->dirty_countdown = SETTINGS_WRITE_DELAY_TICKS;
+}
+
+void gp100_settings_writer_mark_dirty_now(gp100_settings_writer_t *writer)
+{
+    writer->dirty_countdown = SETTINGS_WRITE_NOW_TICKS;
 }
 
 void gp100_settings_writer_mark_dirty_at_rest(gp100_settings_writer_t *writer)

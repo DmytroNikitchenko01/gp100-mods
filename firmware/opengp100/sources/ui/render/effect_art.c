@@ -350,6 +350,22 @@ static void pedals(const effect_art_t *art, gp100_effect_family_t family,
     }
 }
 
+/* One of our own effects: a box with two knobs, its sign and a footswitch. */
+static void extra_box(const effect_art_t *art, const gp100_extra_effect_t *extra)
+{
+    box(art, 3, 1, 21, 23);
+    dial(art, 8, 4);
+    dial(art, 18, 4);
+    for (int row = 0; row < (int)GP100_EXTRA_GLYPH_ROWS; ++row) {
+        for (int column = 0; column < 15; ++column) {
+            if ((extra->glyph[row] & (0x4000u >> column)) != 0u) {
+                rect(art, 6 + column, 9 + row, 1, 1, art->ink);
+            }
+        }
+    }
+    rect(art, 12, 20, 3, 2, art->highlight);
+}
+
 static void draw_enclosure(const effect_art_t *art, gp100_effect_family_t family,
                            uint16_t model)
 {
@@ -359,6 +375,11 @@ static void draw_enclosure(const effect_art_t *art, gp100_effect_family_t family
         line(art, 16, 8, 16, 11, art->highlight);
         line(art, 16, 11, 13, 14, art->highlight);
         rect(art, 13, 17, 1, 2, art->highlight);
+        return;
+    }
+    const gp100_extra_effect_t *extra = gp100_extra_effect(family, model);
+    if (extra != NULL) {
+        extra_box(art, extra);
         return;
     }
     switch (family) {
@@ -415,6 +436,10 @@ void gp100_effect_art_draw(gp100_display_canvas_t *canvas, int32_t x, int32_t y,
         accent = GP100_UI_RGB565(214, 92, 84);
     } else if (family == GP100_EFFECT_MODULATION && model == GP100_MODULATION_ROTARY) {
         accent = GP100_UI_RGB565(196, 140, 86);
+    }
+    const gp100_extra_effect_t *extra = model != GP100_PATCH_UNKNOWN_ALGORITHM ? gp100_extra_effect(family, model) : NULL;
+    if (extra != NULL) {
+        accent = extra->color;
     }
     /* Distinguish the named drive voicings and fuzz within the same family. */
     if (family == GP100_EFFECT_DISTORTION) {

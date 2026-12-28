@@ -2,8 +2,8 @@
 the pedal at once and is kept there. Uses the Editor's connection, which the page keeps while it is shown."""
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QRadioButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QTimer, Signal
+from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QRadioButton, QVBoxLayout, QWidget
 
 from gp100mods.editor.protocol import DRY, EFFECT, SETTINGS, SETTINGS_PROTOCOL, USB_AUDIO_PROTOCOL, V15_PROTOCOL
 from gp100mods.i18n import tr
@@ -12,9 +12,10 @@ from .editor_page import PEDAL_SETTINGS
 from .learn_widgets import Segments, button, heading, scrolled
 from .look import Dot, ToggleRow
 from .memory_page import MemoryPage
+from .pedal_rows import SliderRow
 from .settings_dialog import UsbAudioCard
 from .theme import C
-from .widgets import Card, NoWheelComboBox, NoWheelSlider, label, option
+from .widgets import Card, NoWheelComboBox, label, option
 
 RECORDING = {"effects": (EFFECT, EFFECT), "dry": (DRY, DRY), "practice": (DRY, EFFECT)}
 # The kit's sounds by their slot, as in data/drums/kit. Someone's own kit may hold other sounds there, so the number is shown too.
@@ -35,43 +36,6 @@ class SoundBox(NoWheelComboBox):
 
     def set_value(self, value: int):
         self.setCurrentIndex(value - 1)
-
-
-class SliderRow(QWidget):
-    changed = Signal(int)
-
-    def __init__(self, title: str, low: int, high: int, unit: str, about: str = ""):
-        super().__init__()
-        self.unit, self.signed = unit, low < 0
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 2, 0, 2)
-        row.setSpacing(12)
-        text = QVBoxLayout()
-        text.setSpacing(3)
-        text.addWidget(label(title, role="strong", wrap=False))
-        if about:
-            text.addWidget(label(about, role="small"))
-        row.addLayout(text, 3)
-        self.slider = NoWheelSlider(Qt.Horizontal)
-        self.slider.setRange(low, high)
-        self.slider.setAccessibleName(title)
-        self.slider.valueChanged.connect(self._moved)
-        row.addWidget(self.slider, 2)
-        self.value = label("", wrap=False)
-        self.value.setFixedWidth(64)
-        self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        row.addWidget(self.value)
-
-    def _moved(self, value):
-        self.value.setText(f"{value:+d} {self.unit}" if self.signed and value else f"{value} {self.unit}")
-        if not self.signalsBlocked():
-            self.changed.emit(value)
-
-    def set(self, value: int):
-        self.blockSignals(True)
-        self.slider.setValue(value)
-        self._moved(value)
-        self.blockSignals(False)
 
 
 class PedalPage(QWidget):
@@ -127,6 +91,17 @@ class PedalPage(QWidget):
         card = Card(tr("Playing"))
         self._slider(card, "input_db", tr("Input level"), tr("dB"), tr("For the loudness of your pickups"))
         self._choice(card, "stomp", tr("Footswitches"), ((0, tr("Change presets")), (1, tr("Switch effects"))))
+        self.foot = QWidget()
+        row = QHBoxLayout(self.foot)
+        row.setContentsMargins(0, 2, 0, 2)
+        row.setSpacing(12)
+        text = QVBoxLayout()
+        text.setSpacing(3)
+        text.addWidget(label(tr("Expression pedal"), role="strong", wrap=False))
+        text.addWidget(label(tr("When it does not reach both ends, or the toe switch acts too early or too late"), role="small"))
+        row.addLayout(text, 1)
+        row.addWidget(button(tr("Calibrate…"), self._calibrate))
+        card.body.addWidget(self.foot)
         self._menu_card(v, card)
 
         card = Card(tr("Tempo"))
@@ -135,6 +110,7 @@ class PedalPage(QWidget):
         self._toggle(card, "tap_pre", tr("Tap tempo sets effects before the amp"))
         self._toggle(card, "tap_mod", tr("Tap tempo sets modulation"))
         self._toggle(card, "tap_delay", tr("Tap tempo sets delay"))
+        self._toggle(card, "drums_follow", tr("Drums play at the preset's tempo"), tr("Off: the drums keep a tempo of their own"))
         self._menu_card(v, card)
 
         card = Card(tr("Drums and looper"))
@@ -174,6 +150,13 @@ class PedalPage(QWidget):
         self.memory = MemoryPage(editor)
         card.body.addWidget(self.memory)
         v.addWidget(card)
+        self.reset_card = Card(tr("Factory reset"))
+        self.reset_card.body.addWidget(label(tr("Erases your presets, cabinets and settings on the pedal, as Global > Factory Reset does there."), role="small"))
+        row = QHBoxLayout()
+        row.addWidget(button(tr("Factory reset…"), self._reset))
+        row.addStretch(1)
+        self.reset_card.body.addLayout(row)
+        v.addWidget(self.reset_card)
         v.addStretch(1)
         outer.addWidget(scrolled(inner), 1)
         self.sender = QTimer(self)                       # a slider sends while it moves, but not every single step
@@ -262,6 +245,8 @@ class PedalPage(QWidget):
         for card in self.menu:
             card.setEnabled(free and bool(self.values) and self.editor.protocol >= SETTINGS_PROTOCOL)
         self.drums.setEnabled(free and bool(self.values) and self.editor.protocol >= V15_PROTOCOL)
+        self.foot.setVisible(self.editor.protocol >= V15_PROTOCOL)
+        self.reset_card.setEnabled(free)
         for w in (self.usb.picker, self.usb.advanced):
             w.setEnabled(free and self.editor.protocol >= USB_AUDIO_PROTOCOL)
 
@@ -303,6 +288,25 @@ class PedalPage(QWidget):
                 w.choice.set_value(shown[name])
         if "global_bpm" in shown:
             self.rows["global_bpm"].setEnabled(bool(shown.get("global_tempo")))
+
+    def _calibrate(self):
+        from .expression_dialog import ExpressionDialog
+        ExpressionDialog(self.editor, self.window()).exec()
+
+    def _reset(self):
+        box = QMessageBox(QMessageBox.Warning, tr("Factory reset"), tr("Erase everything you have on the pedal?"), QMessageBox.NoButton, self)
+        box.setInformativeText(tr("Your presets, cabinets and settings are gone afterwards. Only a backup brings them back. The firmware stays, and the "
+                                  "pedal restarts: do not unplug it until it plays again."))
+        backup = box.addButton(tr("Back up first…"), QMessageBox.AcceptRole)
+        erase = box.addButton(tr("Erase everything"), QMessageBox.DestructiveRole)
+        cancel = box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is backup:
+            self._update()                               # that page makes backups
+        elif box.clickedButton() is erase and self.connected:
+            self.editor.factory_reset()
 
     def _update(self):
         from .main import UPDATE_PAGE

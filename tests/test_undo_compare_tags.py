@@ -78,6 +78,9 @@ def test_only_the_difference_is_sent(page, qapp):                               
 @pytest.mark.parametrize("seed", range(6))
 def test_random_edits_all_the_way_back_and_forward(page, qapp, seed):                               # noqa: F811
     rnd = random.Random(seed)
+    if seed >= 3:                                            # a pedal with up to three expression links
+        page.fake.protocol = page.protocol = 15
+        page.worker.client._hello = None
     page.step_timer.setInterval(20)
     states = [on_pedal(page)]
     small = [(f, e.index) for f in (1, 2, 8) for e in page.cat.effects(f)[:4]]
@@ -180,7 +183,7 @@ def test_a_lost_cable_keeps_the_steps(page, qapp):                              
 
 def test_ids_that_come_back_do_not_mix_effects_up():
     def patch(*ids):
-        return model.Patch("X", 120, 50, [model.Block(i, 1, 1, True, [float(i)] * 15) for i in ids], model.Expression(ids[0], 0, 0, 1))
+        return model.Patch("X", 120, 50, [model.Block(i, 1, 1, True, [float(i)] * 15) for i in ids], [model.Expression(ids[0], 0, 0, 1)])
     h = History()
     for p in (patch(3, 4), patch(4), patch(4, 3)):
         h.note(p)
@@ -205,6 +208,53 @@ def test_compare_goes_there_and_back(page, qapp):                               
         go(page, qapp, page.compare_btn.click)
         assert on_pedal(page) == mine and not page.compare_btn.isChecked() and page.unsaved()
     assert len(page.history.undo) == 2
+
+
+def recalls(page):                                                                                  # noqa: F811
+    return sum(1 for c in page.fake.calls if c[0] == P.RECALL)
+
+
+def test_compare_does_not_load_the_preset_again(page, qapp):                                        # noqa: F811
+    """Loading silences the pedal and starts every effect anew: a click. The differences alone do not."""
+    before = recalls(page)
+    go(page, qapp, lambda: turn(page, 11))
+    for _ in range(4):
+        go(page, qapp, page.compare_btn.click)
+    assert recalls(page) == before
+    go(page, qapp, page.save_btn.click)
+    saved = on_pedal(page)
+    go(page, qapp, lambda: turn(page, 77))
+    go(page, qapp, page.compare_btn.click)
+    assert on_pedal(page) == saved == key(model.parse_record(bytes(page.fake.stored[0]), page.cat)) and recalls(page) == before
+
+
+def test_compare_loads_what_the_page_has_never_seen_saved(qapp):                                    # noqa: F811
+    cat = model.catalog()
+    pedal = Pedal([make_record("ONE", chain_of(cat, (1, "EHX Big Muff '74")))] + [bytes(model.RECORD_BYTES)] * 98)
+    P.Client(pedal).set_param(0, 0, 33)                      # changed before the app was opened
+    p = open_page(qapp, pedal)
+    try:
+        stored = key(model.parse_record(bytes(pedal.stored[0]), p.cat))
+        for _ in range(2):                                   # the second time it is known
+            go(p, qapp, p.compare_btn.click)
+            assert on_pedal(p) == stored and sum(1 for c in pedal.calls if c[0] == P.RECALL) == 1
+            go(p, qapp, p.compare_btn.click)
+            assert value(pedal, 0, 0) == 33
+    finally:
+        p.shutdown()
+        p.close()
+
+
+@pytest.mark.parametrize("width", (800, 1500))
+def test_the_button_stays_under_the_mouse(page, qapp, width):                                       # noqa: F811
+    page.resize(width, 640)
+    go(page, qapp, lambda: turn(page, 11))
+    seen = set()
+    for _ in range(4):
+        go(page, qapp, page.compare_btn.click)
+        seen.add((page.compare_btn.mapTo(page, page.compare_btn.rect().topLeft()).toTuple(), page.compare_btn.size().toTuple(),
+                  page.panel.mapTo(page, page.panel.rect().topLeft()).toTuple(), page.message.isVisible()))
+    assert len(seen) == 1, seen
 
 
 def test_save_while_the_saved_version_plays_saves_the_changes(page, qapp):                          # noqa: F811

@@ -181,6 +181,17 @@ def test_the_bar_gets_its_words_back_in_a_wide_window(w):
     assert bar.level == 0 and bar.remember.text() == "Remember my playing" and bar.sound_btn.text() == "Listening: Pedal"
 
 
+def test_the_tuner_and_the_looper_keep_a_name_in_the_narrow_bar(w):
+    w.resize(MIN_SIZE)
+    w.until(lambda: False, .05)
+    e = w.editor_page
+    for b, name in ((e.tuner_btn, "Tuner"), (e.looper_btn, "Looper")):
+        assert b.accessibleName() == name and (b.text() == name or not b.icon().isNull())
+    w.resize(1600, 820)
+    w.until(lambda: False, .05)
+    assert (e.tuner_btn.text(), e.looper_btn.text()) == ("Tuner", "Looper") and e.tuner_btn.icon().isNull()
+
+
 def test_the_list_of_rhythms_opens_above_the_bar(w):
     panel = w.sound_bar.beat_panel
     w.editor_page.beat.name.click()

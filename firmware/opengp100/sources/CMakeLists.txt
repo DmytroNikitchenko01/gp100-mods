@@ -10,6 +10,7 @@ endif()
 project(gp100 VERSION "${firmware_version}" LANGUAGES C)
 
 include(CTest)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # tools/effect_map.py
 
 set(GP100_ASSET_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets")
 set(GP100_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")

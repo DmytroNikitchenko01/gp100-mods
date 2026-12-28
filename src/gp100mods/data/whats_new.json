@@ -78,6 +78,84 @@
    {
     "en": "The Effect builder is in Russian too, and also opens from the window that adds an effect",
     "ru": "Конструктор эффектов теперь и на русском и открывается также из окна добавления эффекта"
+   },
+   {
+    "en": "Firmware → Build → Effects: untick the effects you do not need, Valeton's too, and see at once how much of the pedal's memory gets free. To bring one back, tick it, build the file again and install it",
+    "ru": "«Прошивка → Сборка → Эффекты»: снимите галочки с эффектов, которые вам не нужны, в том числе с родных эффектов Valeton, и сразу видно, сколько памяти процессора освободится. Чтобы вернуть эффект, поставьте галочку, соберите файл заново и установите его"
+   },
+   {
+    "en": "The Editor offers only the effects your pedal has. A block whose effect is not in the firmware is marked and keeps its settings",
+    "ru": "В редакторе есть только те эффекты, которые есть в вашем процессоре. Блок, эффекта которого нет в прошивке, отмечен, а его настройки сохраняются"
+   },
+   {
+    "en": "The Editor has the eight new knobs of a cabinet. Low Cut and Hi Cut show hertz, and you can type them: 80, 6000. Cab 2 lists your own cabinets by name",
+    "ru": "В редакторе есть восемь новых ручек кабинета. Low Cut и Hi Cut показывают герцы, их можно и ввести: 80, 6000. В списке Cab 2 ваши собственные кабинеты названы по именам"
+   },
+   {
+    "en": "Pedal power counts what a second cabinet and a room need",
+    "ru": "Шкала мощности процессора учитывает второй кабинет и комнату"
+   },
+   {
+    "en": "The expression pedal can move up to three knobs of a preset, also of different effects, each with its own heel and toe. Click a name in the box beside the knobs to see its range",
+    "ru": "Педаль экспрессии может двигать до трёх ручек пресета, в том числе у разных эффектов, у каждой свои значения пятки и носка. Диапазон ручки открывается щелчком по её названию в блоке рядом с ручками"
+   },
+   {
+    "en": "Tuner window: a Peterson Strobe, a capo and two tunings of your own, with 4 to 7 strings",
+    "ru": "Окно тюнера: стробоскоп Peterson, каподастр и два собственных строя, от 4 до 7 струн"
+   },
+   {
+    "en": "The expression pedal is calibrated on the computer, in three steps: heel, toe, a press on the switch (Pedal settings, needs the new firmware)",
+    "ru": "Педаль экспрессии калибруется с компьютера в три шага: пятка, носок, нажатие на переключатель (страница «Процессор», нужна новая прошивка)"
+   },
+   {
+    "en": "Looper button beside the tuner: record, overdub, stop, clear, both volumes, before or after the effects, and the drums"
+   },
+   {
+    "en": "Drag a preset in the Editor's list to another slot, or press Alt with the arrow keys. Choose several with Ctrl or Shift and they move together. Stars and tags go with them",
+    "ru": "Перетащите пресет в списке редактора в другую ячейку или нажмите Alt со стрелками. Несколько пресетов, выбранных с Ctrl или Shift, переезжают вместе. Звёздочки и метки едут с ними"
+   },
+   {
+    "en": "Expression pedal button: choose what the pedal does with the volume: nothing, just quieter, or like the volume knob of a guitar. Pedal settings: drums at the preset's tempo, and a factory reset that offers a backup first",
+    "ru": "Кнопка «Педаль экспрессии»: выберите, что педаль делает с громкостью: ничего, просто тише или как ручка громкости на гитаре. Весь прибор в приложении теперь называется процессором, а педаль — только та, что под ногой. Страница «Процессор»: барабаны в темпе пресета и сброс к заводским, который сначала предлагает сделать копию"
+   },
+   {
+    "en": "The presets for the update file are a real list now: drag them into order, remove single ones, and see how many of the 99 slots are used",
+    "ru": "Пресеты для файла обновления теперь настоящий список: их можно перетаскивать, убирать по одному и видеть, сколько из 99 мест занято"
+   },
+   {
+    "en": "The space bar counts presets and boot animation together, and says how much is too much before you generate the file",
+    "ru": "Шкала места считает пресеты и анимацию загрузки вместе и ещё до создания файла говорит, сколько лишнего"
+   },
+   {
+    "en": "Your own cabinets are now matched to the loudness of the built-in ones; a WAV with a very sharp peak can stay a little quieter. A cabinet slot can be emptied again",
+    "ru": "Ваши импульсы кабинетов теперь подгоняются по громкости под встроенные; WAV с очень острым пиком может остаться чуть тише. Слот кабинета можно снова освободить"
+   },
+   {
+    "en": "When a .nam file does not work, the app says why in plain words and what to look for instead",
+    "ru": "Если файл .nam не подходит, приложение простыми словами объясняет почему и что искать вместо него"
+   },
+   {
+    "en": "The frequencies show where a cabinet's Low Cut and Hi Cut begin, as lines",
+    "ru": "На спектре линиями показано, где начинаются Low Cut и Hi Cut кабинета"
+   },
+   {
+    "en": "Tooltips come in half the time",
+    "ru": "Подсказки появляются вдвое быстрее"
+   },
+   {
+    "en": "A/B stays where it is when you press it, and changes the sound without a click when only knobs differ",
+    "ru": "Кнопка A/B не ездит при нажатии, и звук меняется без щелчка, если отличаются только ручки"
+   },
+   {
+    "en": "Windows: headphones that got stuck after a busy moment and crackled from then on are opened anew by themselves",
+    "ru": "Windows: если наушники «залипли» после сильной загрузки компьютера и трещат, приложение само открывает их заново"
+   },
+   {
+    "en": "The level of the guitar below its volume in the sound panel, as on a sound card: a red lamp and the word CLIP say when the tops of the sound are cut off and it crackles"
+   },
+   {
+    "en": "The Firmware page shows the version on the pedal beside the version in the file",
+    "ru": "На странице прошивки видно, какая версия стоит на процессоре и какая в файле"
    }
   ],
   "firmware": [
@@ -152,6 +230,49 @@
    {
     "en": "The pedal's screen shows values with a decimal point: Rate in Hz, the Ratio of Studio Comp and values of your own effects were blank",
     "ru": "Экран педали показывает дробные значения: Rate в герцах, Ratio у Studio Comp и ручки своих эффектов были без чисел"
+   },
+   {
+    "en": "31 new effects. Dynamics and tone: Opto Comp, Slow Swell, Parametric EQ, Tilt EQ. Wah and pitch: Mu-Tron III, Talk Box, Key Harmony, Mono Synth. Drive: Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2, Boss MT-2",
+    "ru": "31 новый эффект. Динамика и тембр: Opto Comp, Slow Swell, Parametric EQ, Tilt EQ. Вау и высота тона: Mu-Tron III, Talk Box, Key Harmony, Mono Synth. Перегруз: Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2, Boss MT-2"
+   },
+   {
+    "en": "Modulation: Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player. Delay: Lo-Fi, Ducking, EHX Memory Man, Roland RE-201, Grain. Reverb: Gated, Ambience, Swell, Bloom, EHX Freeze",
+    "ru": "Модуляция: Harmonic Trem, Pattern Slicer, EHX Small Stone, Electric Mistress, Roland Dimension D, String Ensemble, Lo-Fi Player. Дилей: Lo-Fi, Ducking, EHX Memory Man, Roland RE-201, Grain. Реверб: Gated, Ambience, Swell, Bloom, EHX Freeze"
+   },
+   {
+    "en": "Two cabinets in one: Cab 2 adds a second one, the built-in or your own, in phase with the first and as loud. Blend mixes them, Spread moves them apart in stereo",
+    "ru": "Два кабинета в одном: Cab 2 добавляет второй, встроенный или ваш собственный, в фазе с первым и той же громкости. Blend смешивает их, Spread разводит в стерео"
+   },
+   {
+    "en": "Every cabinet can be shaped: Low Cut, Hi Cut, Mic (from the edge of the speaker to its middle), Distance, and Room, a small studio in stereo",
+    "ru": "Любой кабинет можно подстроить: Low Cut, Hi Cut, Mic (от края динамика к центру), Distance (расстояние до микрофона) и Room, небольшая студийная комната в стерео"
+   },
+   {
+    "en": "The expression pedal moves up to three knobs",
+    "ru": "Педаль экспрессии двигает до трёх ручек"
+   },
+   {
+    "en": "Tuner: a Peterson Strobe view, a capo and two tunings of your own (EDIT in the tuner; Q2 changes the note of the chosen string)",
+    "ru": "Тюнер: стробоскоп Peterson, каподастр и два собственных строя (EDIT в тюнере; Q2 меняет ноту выбранной струны)"
+   },
+   {
+    "en": "The computer can calibrate the expression pedal, run the Looper and change the order of the presets"
+   },
+   {
+    "en": "A press no longer waits until the picture is on the screen, and the screen is drawn half as fast again",
+    "ru": "Нажатие больше не ждёт, пока картинка дойдёт до экрана, а сам экран обновляется в полтора раза быстрее"
+   },
+   {
+    "en": "Changing presets no longer makes the sound skip now and then",
+    "ru": "При смене пресета звук больше не проскакивает время от времени"
+   },
+   {
+    "en": "The effect list goes in the order of a chain, as in the app: Dynamics, Wah, Pitch, Drive, Amp, Cab, Tone, Modulation, Delay, Reverb",
+    "ru": "Список эффектов идёт в порядке цепочки, как в приложении: Dynamics, Wah, Pitch, Drive, Amp, Cab, Tone, Modulation, Delay, Reverb"
+   },
+   {
+    "en": "The new effects, cabinet knobs and pedal links change no older effect and no preset: those sound exactly as before them",
+    "ru": "Новые эффекты, ручки кабинетов и связи педали не меняют ни старые эффекты, ни пресеты: они звучат точно как раньше"
    }
   ]
  },

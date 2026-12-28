@@ -24,13 +24,14 @@ def cat():
 def test_group_is_the_pedals_group(cat):
     og = cat.og_effects()
     assert [n for n, _ in cat.groups].count("OG100") == 1
-    assert {e.name for e in og} == EXTRAS | {"NAM"} and len(og) == 10
+    assert {e.name for e in og if not e.extra} == EXTRAS | {"NAM"}
+    assert {e for e in og if e.extra} == {e for f in range(9) for e in cat.effects(f) if e.extra} and len(og) >= 41
 
 
 def test_nam_only_in_opengp100_extras_also_elsewhere(cat):
     others = {m for name, members in cat.groups if name != "OG100" for m in members}
     for e in cat.og_effects():
-        assert ((e.family, e.index) in others) == (e.name in EXTRAS), e.name
+        assert ((e.family, e.index) in others) == (e.name in EXTRAS or e.extra), e.name
     assert "NAM" not in [e.name for e in cat.family_effects(0)]
     assert EXTRAS & {e.name for e in cat.family_effects(0)}          # the Pre FX extras stay there
 
@@ -51,10 +52,11 @@ def test_costs_and_budget(cat):
 def test_add_dialog_lists_opengp100(qapp, cat):
     d = AddEffectDialog(cat)
     texts = [d.groups.item(i).text() for i in range(d.groups.count())]
-    assert "OpenGP100  (10)" in texts and "Drive  (21)" in texts
-    d.groups.setCurrentRow(texts.index("OpenGP100  (10)"))
-    assert d.effects.count() == 10
-    names = [d.effects.item(i).text() for i in range(10)]
+    own = len(cat.og_effects())
+    assert f"OpenGP100  ({own})" in texts and "Drive  (27)" in texts
+    d.groups.setCurrentRow(texts.index(f"OpenGP100  ({own})"))
+    assert d.effects.count() == own
+    names = [d.effects.item(i).text() for i in range(own)]
     assert names == sorted(names, key=str.lower)                # the pedal lists them by name too
     d.effects.setCurrentRow(names.index("NAM"))
     d._accept()
@@ -119,8 +121,9 @@ def test_every_opengp100_effect_is_documented_and_has_its_own_icon(cat):
     art = root / "src" / "gp100mods" / "data" / "effect_art"
     pictures = {p.name: p.read_bytes() for p in art.glob("f*_*.png") if "unknown" not in p.name}
     for e in cat.og_effects():
-        assert f"[{e.name}]" in doc, f"{e.name}: no row in docs/new-effects.md"
-        assert e.name == "NAM" or f"## {e.name}" in doc, f"{e.name}: no section in docs/new-effects.md"
+        assert f"[{e.name}]" in doc or f"| {e.name} |" in doc, f"{e.name}: no row in docs/new-effects.md"
+        # the first ten have a section each; the ones that came after 0.6.0 have their row (the docs stay short)
+        assert e.name == "NAM" or e.extra or f"## {e.name}" in doc, f"{e.name}: no section in docs/new-effects.md"
         assert e.name in readme, f"{e.name}: not mentioned in README.md"
         own = f"f{e.family}_{e.index}.png"
         assert own in pictures, f"{e.name}: no app icon {own} (run tools/dump_effect_art.c)"

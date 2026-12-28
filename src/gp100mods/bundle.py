@@ -11,7 +11,8 @@ of the user's own official V2.1 file (see valeton.py). Versions live in `data/fi
                       "patches": [{"offset": "0x1234", "old": "00", "new": "01"}]}]}]}
 
 `offset` is relative to the start of update-file section 0 (= flash 0x80000). A switch only applies if the bytes there are
-exactly `old` - a different firmware build can never be patched by accident. Add versions with
+exactly `old` - a different firmware build can never be patched by accident. "effects" names the map of the firmware's effects
+(firmware/opengp100/sources/tools/effect_map.py), with which the app can leave some out: effect_choice.py. Add versions with
 `python -m gp100mods firmware-add`.
 """
 from __future__ import annotations
@@ -21,7 +22,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import update_file
+from . import effect_choice, update_file
 from .i18n import tr
 
 DATA_DIR = Path(__file__).resolve().parent / "data" / "firmware"
@@ -65,6 +66,11 @@ class Firmware:
     notes: str = ""
     features: list = field(default_factory=list)
     fills: list = field(default_factory=list)
+    effects_file: Path | None = None
+
+    def effect_map(self) -> effect_choice.EffectMap | None:
+        """What each effect takes, None for a firmware whose effects cannot be chosen."""
+        return effect_choice.EffectMap.load(self.effects_file) if self.effects_file and self.effects_file.is_file() else None
 
     def load(self) -> bytes:
         """Section 0, verified against the manifest hash."""
@@ -90,7 +96,8 @@ def load_manifest(directory: Path | None = None) -> list[Firmware]:
                           for p in f["patches"]]) for f in e.get("features", [])]
         fills = [Fill(f["name"], _hex(f["dest"]), _hex(f["source"]), int(f["length"]), f["sha256"],
                       [(_hex(p["offset"]), bytes.fromhex(p["bytes"])) for p in f.get("patch", [])]) for f in e.get("fills", [])]
-        out.append(Firmware(e["id"], e["label"], str(e["version"]), d / e["file"], e["sha256"], e.get("notes", ""), feats, fills))
+        out.append(Firmware(e["id"], e["label"], str(e["version"]), d / e["file"], e["sha256"], e.get("notes", ""), feats, fills,
+                            d / e["effects"] if e.get("effects") else None))
     return out
 
 
@@ -125,10 +132,11 @@ def make_fills(sec0: bytes, official_sec0: bytes, regions=REGIONS_V21):
 
 
 def add_firmware(src, *, label, version, notes="", directory: Path | None = None, official=None, regions=REGIONS_V21,
-                 fills_spec=None) -> Firmware:
+                 fills_spec=None, effects=None) -> Firmware:
     """Developer tool: take a complete, animation-capable update file, keep only its section 0 and register it.
     With `official` (the official Valeton V2.1 file) the Valeton-derived regions are blanked and recorded as fills, so the
-    bundle holds no Valeton data. Without it the section 0 is stored as is (private use only)."""
+    bundle holds no Valeton data. Without it the section 0 is stored as is (private use only).
+    `effects`: the build's effect map (sources/tools/effect_map.py)."""
     d = Path(directory) if directory else DATA_DIR
     info = update_file.inspect(src)
     if not (info.ok and info.supports_animation):
@@ -163,8 +171,14 @@ def add_firmware(src, *, label, version, notes="", directory: Path | None = None
     mf = d / "manifest.json"
     manifest = json.loads(mf.read_text()) if mf.is_file() else {"firmwares": []}
     manifest["firmwares"] = [e for e in manifest["firmwares"] if e["id"] != fid]
-    manifest["firmwares"].append({"id": fid, "label": label, "version": str(version), "file": name,
-                                  "sha256": digest, "notes": notes, "features": [], "fills": fills})
+    entry = {"id": fid, "label": label, "version": str(version), "file": name, "sha256": digest, "notes": notes,
+             "features": [], "fills": fills}
+    if effects is not None:
+        effect_map = effect_choice.EffectMap.load(effects)
+        effect_choice.installed(sec0, effect_map)               # it must be the map of this very build
+        entry["effects"] = f"{fid}.effects.json"
+        (d / entry["effects"]).write_bytes(Path(effects).read_bytes())
+    manifest["firmwares"].append(entry)
     mf.write_text(json.dumps(manifest, indent=2) + "\n")
     return [f for f in load_manifest(d) if f.id == fid][0]
 
@@ -180,13 +194,15 @@ def main():
     ap.add_argument("--official", type=Path, help="the official Valeton GP-100 Firmware V2.1 file: its data is blanked in the bundle "
                                                   "and restored from the user's own copy at generation time")
     ap.add_argument("--fills", type=Path, help="recipe file (firmware/opengp100/valeton_fills.json) for builds that used placeholder audio")
+    ap.add_argument("--effects", type=Path, help="the build's effect map (firmware/opengp100/sources/tools/effect_map.py), so that "
+                                                 "the app can leave effects out")
     ap.add_argument("--no-strip", action="store_true", help="keep Valeton's data inside the bundle (private use only)")
     a = ap.parse_args()
     if not (a.official or a.fills or a.no_strip):
         ap.error("--official or --fills is required (or --no-strip to keep Valeton's data in the bundle)")
     spec = json.loads(a.fills.read_text())["fills"] if a.fills else None
     fw = add_firmware(a.file, label=a.label, version=a.version, notes=a.notes, directory=a.dir,
-                      official=None if spec else a.official, fills_spec=spec)
+                      official=None if spec else a.official, fills_spec=spec, effects=a.effects)
     print(f"added {fw.id}  sha256 {fw.sha256[:16]}...  -> {fw.path}  ({len(fw.fills)} Valeton region(s) blanked)")
     print("Edit manifest.json to declare option switches (see gp100mods/bundle.py).")
 

@@ -124,6 +124,7 @@ gp100_add_test(supdual_od_amplifier audio/effects/amp/test_supdual_od_amplifier.
 gp100_add_test(snap_tone audio/effects/amp/test_snap_tone.c "${GP100_FACTORY_FLASH_DUMP}")
 
 gp100_add_test(cabinet audio/effects/cab/test_cabinet.c "${GP100_FACTORY_FLASH_DUMP}")
+gp100_add_test(cabinet_shape audio/effects/cab/test_cabinet_shape.c)
 
 gp100_add_test(sweet_delay audio/effects/delay/test_sweet_delay.c)
 gp100_add_test(p_echo audio/effects/delay/test_p_echo.c)

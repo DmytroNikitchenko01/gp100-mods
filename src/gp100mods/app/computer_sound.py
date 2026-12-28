@@ -40,6 +40,7 @@ class ComputerSound(QObject):
     """Off until somebody starts it: at the start of the app listening.Listening.resume, if it was on last time."""
     changed = Signal()
     volumeChanged = Signal()
+    level = Signal(float)                                    # how loud the pedal sends the guitar; 1 = where it cuts off
     starting = Signal()                                      # the pedal's sound card must be free now
     POSSIBLE = listen.POSSIBLE
 
@@ -49,6 +50,7 @@ class ComputerSound(QObject):
         self.process, self.state, self.error, self.sides = None, {}, "", "both"
         self._delays = []                                    # of the last three seconds: it moves a little all the time
         self.recording = {}                                  # what the pedal's two USB sides are set to
+        self.ceiling = 1.0                                   # as loud as the recording can get: its level on the pedal may be turned down
         self.all_dry = False                                 # the pedal records the guitar without its effects on both sides
         self._room = tempfile.TemporaryDirectory(prefix="gp100-", ignore_cleanup_errors=True)
         self.tap = str(free_port() if listen.WINDOWS else Path(self._room.name) / "tap")       # here the process hands on what it records
@@ -147,6 +149,8 @@ class ComputerSound(QObject):
     def set_recording(self, settings: dict):
         """What the pedal records (its settings): with one side dry, only the side with the effects is played, in both ears."""
         self.recording = {s: settings.get(s) for s in ("usb_left", "usb_right")}
+        if settings.get("usb_record_db") is not None:
+            self.ceiling = min(1.0, 10 ** (settings["usb_record_db"] / 20))     # the pedal cuts off first and turns down then
         dry = [v == protocol.DRY for v in self.recording.values()]
         self.all_dry = all(dry)
         sides = "right" if dry == [True, False] else "left" if dry == [False, True] else "both"
@@ -160,6 +164,9 @@ class ComputerSound(QObject):
             try:
                 line = json.loads(bytes(p.readLine().data()))
             except ValueError:
+                continue
+            if "level" in line:
+                self.level.emit(line["level"] / self.ceiling)
                 continue
             if "error" in line:
                 self.error = tr_foreign(line["error"], FROM_LISTEN)

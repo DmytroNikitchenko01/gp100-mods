@@ -200,6 +200,39 @@ def test_expression_link_heel_toe_and_clear(page, qapp):
     assert not page.exp_row.isVisibleTo(page)
 
 
+def test_the_expression_pedal_moves_three_knobs(page, qapp):
+    amp, muff = page.patch.blocks[1], page.patch.blocks[0]
+    page._expression_toggled(muff, muff.effect.params[0], True)                # this pedal knows one link: the next one takes its place
+    assert wait_for(lambda: page.patch.links, qapp)
+    page._expression_toggled(muff, muff.effect.params[1], True)
+    assert wait_for(lambda: page.patch.links[0].parameter == muff.effect.params[1].index, qapp) and len(page.patch.links) == 1
+    page.fake.protocol = page.protocol = 15
+    page.worker.client._hello = None
+    page._expression_toggled(muff, muff.effect.params[0], True)
+    assert wait_for(lambda: len(page.patch.links) == 2, qapp)
+    page._expression_toggled(amp, amp.effect.params[0], True)
+    assert wait_for(lambda: len(page.patch.links) == 3, qapp) and page.chain.tiles[0].exp and page.chain.tiles[1].exp
+    page._expression_toggled(amp, amp.effect.params[1], True)
+    assert "three knobs" in page.message.text() and len(page.patch.links) == 3
+    # The box shows the knob that was linked last; the other one is a click away, and each has its own heel and toe.
+    first, second = muff.effect.params[1], muff.effect.params[0]
+    assert page.exp_text.text().count("<a href") == 1
+    page._show_link(str(second.index))
+    page.exp_knobs[0]._user_set(second.min + 7)
+    assert wait_for(lambda: model.read_links(page.fake.record)[1].heel == second.min + 7, qapp)
+    page._show_link(str(first.index))
+    page.exp_knobs[1]._user_set(first.max - 5)
+    assert wait_for(lambda: model.read_links(page.fake.record)[0].toe == first.max - 5, qapp)
+    assert model.read_links(page.fake.record)[1].heel == second.min + 7
+    page._expression_toggled(page.patch.blocks[0], first, False)               # one goes, the others stay
+    assert wait_for(lambda: [x.parameter for x in page.patch.links] == [second.index, amp.effect.params[0].index], qapp)
+    page._undo()
+    assert wait_for(lambda: len(page.patch.links) == 3, qapp)
+    assert {(x.parameter, x.toe) for x in page.patch.links} >= {(first.index, first.max - 5)}
+    page._clear_links()
+    assert wait_for(lambda: not page.patch.links and not page.chain.tiles[1].exp, qapp)
+
+
 def test_empty_slot_can_be_started(page, qapp):
     assert not page.names[5]  # still available for Save as
     assert page.preset_list.item(5).text() == "06    Empty"
@@ -420,6 +453,8 @@ def page_with(qapp, blocks, size=None, protocol=None):
     """A page on a fake pedal whose preset holds `blocks`: (family, effect name, {parameter name: value})."""
     fake = FakeOg()
     fake.protocol = protocol or fake.protocol
+    if fake.protocol >= 14:                          # 198 presets
+        fake.stored += [bytes(model.RECORD_BYTES)] * (198 - len(fake.stored))
     record = []
     for family, effect, values in blocks:
         e = next(e for e in fake.cat.effects(family) if e.name == effect)
@@ -1241,19 +1276,19 @@ def test_the_expression_pedal_can_leave_the_volume_alone(page, qapp):
     def action():
         menu = QMenu(page)
         page._pedal_volume_action(menu)
-        return menu, menu.actions()[0]
+        return menu, menu.actions()[1]                                      # "Nothing: always full"
     assert not action()[1].isEnabled()                                      # firmware 0.18 cannot
     page.fake.protocol = 15
     page.hide()
     page.show()
     assert wait_for(lambda: page.protocol == 15 and page.patch is not None, qapp)
     menu, act = action()
-    assert act.isChecked() and page.patch.pedal_volume == (0, 99)
+    assert [a.isChecked() for a in menu.actions()[1:]] == [False, True, False] and page.patch.pedal_volume == (0, 99)
     act.trigger()
     assert wait_for(lambda: page.patch.pedal_volume == (99, 99) and page.modified, qapp)
-    assert struct.unpack_from("<ff", page.fake.record, 0x29E) == (99, 99) and not action()[1].isChecked()
+    assert struct.unpack_from("<ff", page.fake.record, 0x29E) == (99, 99) and action()[1].isChecked()
     page._undo()
-    assert wait_for(lambda: page.patch.pedal_volume == (0, 99) and action()[1].isChecked(), qapp)
+    assert wait_for(lambda: page.patch.pedal_volume == (0, 99) and not action()[1].isChecked(), qapp)
     page._redo()
     assert wait_for(lambda: page.patch.pedal_volume == (99, 99), qapp)
 
@@ -1268,3 +1303,23 @@ def test_the_pedals_volume_is_in_a_preset_file():
     for bad in ('[1]', '[0, "x"]', 'null'):
         with pytest.raises(preset_file.PresetFileError):
             preset_file.load(preset_file.dump(replace(patch, pedal_volume=(1.0, 2.0))).replace("[\n  1.0,\n  2.0\n ]", bad))
+
+
+def test_a_block_whose_effect_the_pedal_does_not_have(qapp):
+    """The firmware can be made without some effects: the block stays, says why it is silent about its knobs, and nothing offers the effect."""
+    p = page_with(qapp, [(1, "EHX Big Muff '74", {})])
+    p.fake.protocol = 15
+    try:
+        muff = p.patch.blocks[0].effect
+        assert p.knobs and not p.cat.missing(muff) and "firmware" not in p.effect_title.text()
+        p.fake.left_out = {(muff.family, muff.index)}
+        p.hide()
+        p.show()
+        assert wait_for(lambda: p.protocol == 15 and p.cat.missing(muff) and not p.knobs, qapp)
+        assert "not in the pedal's firmware" in p.effect_title.text() and p.chain.tiles[0].toolTip().count("Firmware → Build") == 1
+        shown = [p.effect_combo.itemText(i) for i in range(p.effect_combo.count())]
+        assert shown.count(p.cat.label(muff)) == 1 and len(shown) > 5                 # the one that is chosen, and what can replace it
+    finally:
+        p.shutdown()
+        p.close()
+        p.cat.on_pedal = None
