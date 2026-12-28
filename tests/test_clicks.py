@@ -1,8 +1,12 @@
 """No clicks: a click is a step in the sound. What the app hands to a sound card is caught here, and the largest step (and change of slope) around an
 event is compared with that of steady playing, for a low sine, which hides nothing, and a plucked string."""
+import json
 import os
+import shutil
+import subprocess
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -381,6 +385,20 @@ def test_a_changed_effect_takes_over_softly():
             compare(f"builder: {name}", y[AT * 256 - 100:AT * 256 + 400], rendered(audition.Player(e2, x), 45)[5000:])
         else:
             compare(f"builder: {name}", y[5000:], steady)
+
+
+# ---- the tabs
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_tab_player_does_not_click():
+    out = subprocess.run(["node", str(Path(__file__).parent / "clicks_check.js")], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr[-1500:]
+    r = json.loads(out.stdout)
+    print("MEASURED tabs:", r)
+    assert r["loud"] > .2 and r["untouched"] and r["silent"]
+    for what in ("notes", "mute", "track", "volume"):
+        assert 0 < r[what] < .004                                            # an ocarina at .27 has .0033 of its own; the volume of a note went in steps of .02
+    for what in ("start", "seek", "late", "stop"):
+        assert r[f"worklet {what}"] < .0062                                   # the sine's own .0059
 
 
 # ---- pieces cut out of a recording
