@@ -212,6 +212,12 @@ def _keep_catalog_limits():
 
 
 def russian_gap(texts, what="no Russian"):
-    """Russian may lag behind English: a missing or left over text is shown as a warning, it does not fail."""
-    if texts:
-        warnings.warn(f"{what}: {len(texts)}, for example {sorted(map(str, texts))[:3]}")
+    """Russian may lag behind English: a missing or left over text is shown as a warning, it does not fail.
+
+    For whoever looks after the Russian (and their coding agent): run the tests with GP100_STRICT_RU=1 and they fail instead,
+    with every text listed."""
+    if not texts:
+        return
+    if os.environ.get("GP100_STRICT_RU") == "1":
+        pytest.fail(f"{what}: {sorted(map(str, texts))}", pytrace=False)
+    warnings.warn(f"{what}: {len(texts)}, for example {sorted(map(str, texts))[:3]}")

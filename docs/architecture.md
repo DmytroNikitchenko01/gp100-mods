@@ -29,7 +29,7 @@ pieces (switch rows, folding cards, step numbers) are in `app/look.py`; the Edit
 `app/pages.py`, `app/update_page.py`, `app/editor_page.py` and one file each for the learning pages, which are built when first shown; the shared animation picker (`MediaCard`) converts in a background job.
 
 **Languages.** English is written in the code and is the key: `tr("Save")` (`i18n.py`). Russian is in `data/i18n/ru/*.json`; a text without one shows in
-English, and the tests (`tests/test_i18n_*.py`) only warn about it.
+English, and the tests (`tests/test_i18n_*.py`) only warn about it (`GP100_STRICT_RU=1`: they fail).
 
 **Who has the pedal.** Its MIDI port has one owner. The Editor's worker holds it on every page, since the bar needs the tuner, the drums and the pedal's volume;
 it lets go for the Firmware pages and while an exercise borrows the recording side (`MainWindow._share_pedal`, `DryGuitar.busy`).
