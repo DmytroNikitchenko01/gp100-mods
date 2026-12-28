@@ -496,6 +496,23 @@ def test_a_gap_in_the_recording_moves_nothing():
     assert len(x) == round(.6 * audio.RATE) // 2 and x[2000] == 1 and x[5000] == 0 and x[-100] == 1 and x[-2300] == 0
 
 
+def test_a_piece_of_a_long_recording_is_what_was_played_there():
+    """The marking asks for a few seconds after every note: only those are put together, not the whole song."""
+    rng, take, end, played = np.random.default_rng(1), audio.Take(), 10.0, []
+    for _ in range(300):
+        played.append(rng.normal(0, .1, int(rng.integers(0, 700))).astype(np.float32))
+        end += len(played[-1]) / audio.RATE
+        take.add(played[-1], end)
+    whole, rate = np.concatenate(played), audio.RATE // 2
+    whole = (whole[:len(whole) // 2 * 2:2] + whole[1::2]) / 2
+    for a, b in [(0, None), (-.5, None), (-.5, -.1), (.7, .2), (99, None), *np.sort(rng.uniform(0, end - 10, (60, 2)))]:
+        got = take.since(take.start + a, None if b is None else take.start + b)
+        first, last = max(0, round(a * rate)), len(whole) if b is None else max(0, round(b * rate))
+        silence = max(0, round(-a * rate))
+        assert got.dtype == np.float32 and not got[:silence].any() and np.array_equal(got[silence:], whole[first:last])
+    assert len(take._parts) == 300
+
+
 # ---- Songsterr
 def test_songsterr_links_and_names():
     from gp100mods.app.tabs_page import songsterr_address
