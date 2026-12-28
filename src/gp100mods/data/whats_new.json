@@ -28,6 +28,9 @@
     "en": "Fixed: your own effect was shown as “(empty)” after connecting"
    },
    {
+    "en": "Fixed: Save right after a footswitch stored the wrong preset, and your changes were lost"
+   },
+   {
     "en": "One button for all sound, at the right end of the bar: where you listen (the pedal, this computer, or another interface the pedal is plugged into), the output, and every volume. The settings for that on other pages are gone",
     "ru": "Одна кнопка для всего звука, справа в нижней панели: где вы слушаете (педаль, этот компьютер или другой интерфейс, к которому подключена педаль), выход и все громкости. Такие настройки на других страницах убраны"
    },
