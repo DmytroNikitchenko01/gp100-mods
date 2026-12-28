@@ -1,10 +1,10 @@
 # Build the Windows version of GP-100 Firmware Builder. Run in PowerShell, from the repository root.
-# Needs: Python 3.10, 3.11 or 3.12 for Windows (python.org; python-rtmidi has no ready-made package for newer ones),
+# Needs: Python 3.10 to 3.15 for Windows (python.org; what PySide6 supports),
 # and the bundled firmware in src\gp100mods\data\firmware\ (see README).
 # NOTE: written without being able to run it on Windows - if a step fails, the commands are plain pip / PyInstaller calls.
 param([switch]$SkipTests)       # -SkipTests: quicker trial builds
 $ErrorActionPreference = "Stop"
-$supported = "3.10", "3.11", "3.12"
+$supported = "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"
 $ask = "import sys; print('%d.%d' % sys.version_info[:2])"
 
 # Reuse an existing environment, with what is already installed in it, if its Python is suitable. Nothing is deleted.
@@ -23,12 +23,12 @@ if (-not $venv) {
     $pyArgs = @()
     if (Get-Command py -ErrorAction SilentlyContinue) {
         $installed = (py -0p) -join "`n"
-        foreach ($v in "3.12", "3.11", "3.10") {
+        foreach ($v in "3.15", "3.14", "3.13", "3.12", "3.11", "3.10") {
             if ($installed -match [regex]::Escape($v)) { $exe = "py"; $pyArgs = @("-$v"); break }
         }
     }
     $version = & $exe @pyArgs -c $ask
-    if ($version -notin $supported) { throw "Python $version found: install Python 3.12 from python.org and run this again." }
+    if ($version -notin $supported) { throw "Python $version found: install Python 3.15 from python.org and run this again." }
     & $exe @pyArgs -m venv .venv-win
     $venv = ".venv-win"
 }

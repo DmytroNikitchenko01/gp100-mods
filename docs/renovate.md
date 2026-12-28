@@ -8,9 +8,8 @@ Two workflows of the fork that look after the repository. Neither runs in the au
 
 * All small updates come in **one** pull request (*non-major*), each big one in its own. They start the tests like any other; nobody but you merges them.
 * The issue *Dependency Dashboard* lists everything that is open or waits. Close a pull request, and that version is not offered again.
-* **Qt (PySide6)** only comes when you tick it in the dashboard, both packages together: another Qt makes everybody download the tab support again (`web_engine.py`), and 6.12.0 crashes on older
-  Pythons (`pyproject.toml`).
-* The Python of the builds is never changed: `python-rtmidi` has ready-made packages up to 3.12.
+* **Qt (PySide6)** has a pull request of its own, both packages together. Merging it makes everybody download the tab support again (`web_engine.py`): say so in *What's new*.
+* **Python** of the tests and packages has its own too. It fails until Qt and PyInstaller support that Python: leave it open until then.
 * Actions are pinned to a commit with the version behind it (`@<commit> # v7.0.1`). Keep that comment: Renovate reads the version there.
 
 It signs in as a GitHub App of the fork's owner, *gp100-mods-renovate*, installed in this repository only. The secrets `RENOVATE_APP_CLIENT_ID` and `RENOVATE_APP_PRIVATE_KEY` hold its key.
