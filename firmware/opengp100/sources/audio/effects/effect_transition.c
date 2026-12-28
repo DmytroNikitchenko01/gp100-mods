@@ -27,6 +27,9 @@
  * This code runs only while a block fades or restarts, so it lives outside ITCM. */
 
 #define CHUNK_FRAMES 64u
+/* Where the output fades, its first frames stay silent: switched on, an amplifier or a drive meets a wave that is somewhere else
+ * than when it was switched off, and its gain makes a crack of that jump, gone after some 30 frames. */
+#define DEAF_FRAMES 32u
 
 _Static_assert(sizeof(gp100_effect_slot_state_t) ==
                    offsetof(gp100_effect_slot_state_t, parameters) + GP100_PARAMETERS_PER_FAMILY * sizeof(float),
@@ -275,7 +278,9 @@ static gp100_effect_processor_result_t step(gp100_effect_processor_t *processor,
         } else {
             position -= position != 0u ? 1u : 0u;
         }
-        const float t = (float)position * (1.0f / (float)GP100_EFFECT_FADE_FRAMES);
+        const float t = fade_input ? (float)position * (1.0f / (float)GP100_EFFECT_FADE_FRAMES)
+                        : position <= DEAF_FRAMES ? 0.0f
+                        : (float)(position - DEAF_FRAMES) * (1.0f / (float)(GP100_EFFECT_FADE_FRAMES - DEAF_FRAMES));
         s_gain[frame] = t * t * (3.0f - 2.0f * t);
     }
     /* A loop, not memcpy (newlib-nano's copies a byte at a time): this file is built without
