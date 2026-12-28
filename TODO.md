@@ -107,12 +107,14 @@ there.
 * **What, best first** (paths below `sources/`):
   * Charges above the measured cost (`storage/patch_chain.c` `cpu_cost()`): Guv'nor 11, needs 8; RAT, DS-1, ODB-3, Big Muff and JMP50 2 too high; about 24 more drives and amps 1. Bogner Red and others gain too.
     Klon (charged 12, one run of two said 13.2 with a knob moving) and Fender Custom 2x12 (4, a run said 7.3) may be too low: measure these again first. `.agent-kit/tools/charges.py`, recurring-mistakes §2.6, §2.9.
-  * Six drives compute one mono signal twice (`audio/effects/extra/`: chainsaw, octave_fuzz, metal_area, oxide_drive, blues_drive, treble_boost): about half of their load (e). As `is_dual_mono` in `tone/equalizer.c`.
-    Their charges stay: stereo in front of them costs the same as now.
-  * `extra/tank.c` reads SDRAM without `__builtin_prefetch`, `reverb/room_reverb.c` has it: Bloom, RE-201, Swell 20 to 30 % (e), Gated and Ambience less. Only the pedal shows it, not the emulator.
-  * 19.7 KB of DTCM (4.8 KB are free): `s_midiStream`, `s_flashWorkspace` (`app/application.c`) and the font buffers (`assets/ui/development_font.c`) into `.sdram_bss`. Check that no DMA or flash routine needs them there.
-  * Small, each 0.1 to 0.2 of a unit (e): gain 1.0 still multiplies (`audio_transition.c` apply_gain, `audio_output.c`), three passes over the input, the post biquad on two equal sides, twiddle 1+0j in the cabinet's FFT.
+  * Small, each 0.1 to 0.2 of a unit (e): three passes over the input, the post biquad on two equal sides, twiddle 1+0j in the cabinet's FFT.
   * `extra/pitch_track.c` `take()` rewrites 192 floats in SDRAM every 4th sample: Key Harmony and Mono Synth 5 to 10k cycles (e).
+* **Built, bit-identical, not measured on the pedal yet** (2026-12-28, branch quick-fw):
+  * Six drives (Foxx, Bluesbreaker, OCD, Rangemaster, HM-2, MT-2) compute a mono signal once: 40 to 44 % fewer instructions; charges unchanged, stereo in front costs the same as before. `hwtest.py` plays
+    stereo and does not show it: copy the left side in `hw_bench.c` (`s_hwBenchAudio[i * 2u + 1u]`). After stereo HM-2 and MT-2 may go on computing both sides until the next preset: their states stay a last bit apart.
+  * `extra/tank.c` fetches ahead: 5 to 8 % more instructions, the gain is in the cache misses of Bloom, Swell, RE-201, Gated and Ambience. If `hwtest.py` shows none, take that commit back; `gp100_tank_write` is
+    the first to try without (the M7 may stream whole-line writes without reading them).
+  * DTCM 4.4 -> 23.7 KB free (MIDI stream, flash workspace, fonts in the SDRAM). On the pedal: save a preset, change a setting, a large SysEx transfer.
 * **Not without the owner's yes** ❓: sound before the boot picture, about 6 s sooner (with T75); Gated and Ambience play their taps twice while a knob moves (a fix changes the sound of the move).
 * **Proof:** equal emubench hashes and a run of some hundred blocks, cycles from `hwtest.py` before and after, `test_patch_chain`, `hunt` for late blocks with a chain filled up to the new charges.
 
