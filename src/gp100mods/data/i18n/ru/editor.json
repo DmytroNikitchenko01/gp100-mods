@@ -525,5 +525,13 @@
  "Chosen: {n}. Empty places on the pedal: {free}.": "Выбрано: {n}. Свободных мест в процессоре: {free}.",
  "For guitar": "Для гитары",
  "For bass": "Для баса",
- "Put on the pedal": "Загрузить в процессор"
+ "Put on the pedal": "Загрузить в процессор",
+ "Any genre": "Любой жанр",
+ "About the effect": "Об эффекте",
+ "Genres are for amps, cabinets and drives": "Жанры есть у усилителей, кабинетов и перегрузов",
+ "Nothing here for this genre. “Any genre” shows everything.": "Для этого жанра здесь ничего нет. «Любой жанр» покажет всё.",
+ "GOOD FOR": "ПОДХОДИТ ДЛЯ",
+ "SOUND": "ЗВУК",
+ "KNOWN FOR": "ЧЕМ ЗНАМЕНИТ",
+ "THE ORIGINAL WAS PLAYED BY": "НА ОРИГИНАЛЕ ИГРАЛИ"
 }

@@ -11,7 +11,8 @@ Connect the pedal by USB and open the **Effects** page. The pedal must run the O
 * Click an effect to turn its knobs and switches or swap it for another one (**Browse all...** opens the big list). The switch on its tile bypasses it.
 * Add effects until the pedal's power is used up (at most 32), remove them, and drag them to reorder the chain.
   A preset with more than 8 needs version 0.5.5 or newer: older firmware cannot read it.
-* The effect list searches every name an effect has: the device, its maker and Valeton's old name. It sorts by group, name or power, can hide
+* The effect list searches every name an effect has: the device, its maker, Valeton's old name, and who played the original ("gilmour"). The buttons above it
+  leave the amps, cabinets and drives of one genre, and the panel at the right says what the chosen one sounds like. It sorts by group, name or power, can hide
   what no longer fits, and keeps your favorites together.
 * Link the expression pedal to a knob.
 * Choose which footswitch switches an effect on and off in STOMP mode.

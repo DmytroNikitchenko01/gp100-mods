@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from gp100mods.fxbuilder.compile import block_by_name
-from gp100mods.i18n import tr
+from gp100mods.i18n import language, tr
 
 CABINET_FAMILY, FACTORY_CABINETS, SECOND_CABINET = 4, 40, 5     # its knob "Cab 2": 0 = off, 1..40 factory, 41..60 the user's
 CABINET_PROTOCOL = 18        # the first protocol whose cabinets have more knobs than VOL
@@ -170,7 +170,10 @@ def is_user_fx(effect) -> bool:
 
 
 class Catalog:
-    def __init__(self, data: dict, origins: dict | None = None):
+    def __init__(self, data: dict, origins: dict | None = None, stories: dict | None = None):
+        stories = stories or {"genres": {}, "effects": {}}
+        self.genres = {k: names[language()] for k, names in stories["genres"].items()}
+        self.stories = {tuple(map(int, k.split(":"))): s for k, s in stories["effects"].items()}      # see story()
         self.families = [f["name"] for f in data["families"]]
         self.cpu_budget = data.get("cpu_budget", 76)           # the pedal's limit for one chain, in the same units as Effect.cost
         self.cpu_budget_usb = data.get("cpu_budget_usb", self.cpu_budget)   # the lower limit while the computer streams audio
@@ -282,12 +285,21 @@ class Catalog:
             text.append(tr("Its old name: {name}.", name=effect.old_name) if own else tr("Valeton calls it: {name}.", name=effect.old_name))
         return " ".join(text)
 
+    def story(self, effect) -> dict:
+        """What there is to tell about an effect (data/effect_stories.json): "genres" (keys of `genres`) and "sound" are our own judgement, "known" and "heard"
+        (who played the original, on which album) have a source each. Two channels of one amplifier share the last two. {} for one without a story."""
+        own = self.stories.get((effect.family, effect.index), {}) if effect else {}
+        other = self.stories.get(tuple(map(int, own["same_as"].split(":"))), {}) if "same_as" in own else {}
+        return {**{k: v for k, v in other.items() if k in ("known", "heard")}, **own}
+
     def matches(self, effect, query: str) -> bool:
-        """Every word of the query is in one of the effect's names, new or old, or starts the name of its group. Case, spaces and signs do not count: "ts 808",
+        """Every word of the query is in one of the effect's names, new or old, or starts the name of its group or a word of who played it. Case, spaces and signs do not count: "ts 808",
         "TS808" and "ts-808" are the same."""
         names = [_squeeze(n) for n in (self.label(effect), effect.name, effect.short, effect.gear, effect.old_name)]
         groups = self._group_names.get((effect.family, effect.index), "").split()
-        return all(any(word in n for n in names) or any(g.startswith(word) for g in groups) for word in map(_squeeze, query.split()))
+        heard = [_squeeze(w) for h in self.story(effect).get("heard", ()) for w in f"{h['who']} {h['on']}".split()]
+        return all(any(word in n for n in names) or any(g.startswith(word) for g in groups) or (len(word) > 2 and any(w.startswith(word) for w in heard))
+                   for word in map(_squeeze, query.split()))
 
     def listed(self, effect) -> bool:
         """Is it in one of the pedal's groups? Two boosters are in two families, and the groups have each of them once."""
@@ -366,7 +378,8 @@ class Catalog:
 def catalog() -> Catalog:
     data = Path(__file__).resolve().parent.parent / "data"
     return Catalog(json.loads((data / "opengp100_params.json").read_text(encoding="utf-8")),
-                   json.loads((data / "effect_origins.json").read_text(encoding="utf-8")))
+                   json.loads((data / "effect_origins.json").read_text(encoding="utf-8")),
+                   json.loads((data / "effect_stories.json").read_text(encoding="utf-8")))
 
 
 @dataclass

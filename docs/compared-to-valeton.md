@@ -206,6 +206,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Favorites and tags | mark presets and show only those; kept in the app, they follow a preset that was moved on the pedal | 0.15.0 |
 | Nothing lost by accident | asks before unsaved edits go; Undo brings a removed effect back with its settings | 0.8.0 |
 | Output window | everything for jacks and headphones, Global EQ included | 0.9.0 |
+| Effects by genre, and their stories | ten genres narrow amps, cabinets and drives; the window says what each sounds like, and for 60 devices what the original is known for and who played it, each fact with its source in the data. The search finds players and albums too | 0.21.0 |
 | Tuner window | big note, needle, strings of the tuning, and which way to turn the peg | 0.10.0 |
 | Your presets come along | converts Valeton's `.prst` files; one bad preset no longer rejects the whole file | 0.3, 0.8.0 |
 | Your own sounds | loads `.nam` captures and `.wav` cabinets, and refuses what the pedal could not play | 0.5.0, 0.6.0 |

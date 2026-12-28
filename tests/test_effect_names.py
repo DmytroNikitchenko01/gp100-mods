@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QDialog
 
 from conftest import themed_app
 from gp100mods.app import add_effect_dialog, editor_page
+from gp100mods.i18n import LANGUAGES
 from gp100mods.app.add_effect_dialog import ALL, BY_NAME, FAVORITES, HEAVY_FIRST, LIGHT_FIRST, AddEffectDialog
 from gp100mods.editor import model
 from test_editor_gui import page_with, wait_for
@@ -226,3 +227,57 @@ def test_find_a_preset(qapp):
         assert len(rows()) == 99 and p.position == 0
     finally:
         p.shutdown(); p.close()
+
+
+# ------------------------------------------------------------------------------------------------ genres and stories
+def test_every_story_is_complete(cat):
+    stories = json.loads((DATA / "effect_stories.json").read_text(encoding="utf-8"))
+    assert all(set(names) == set(LANGUAGES) for names in stories["genres"].values())
+    for place, s in stories["effects"].items():
+        assert tuple(map(int, place.split(":"))) in cat._by_index and set(s) <= {"genres", "sound", "known", "heard", "same_as"}, place
+        assert set(s.get("genres", ())) <= set(stories["genres"]), place
+        assert "sound" not in s or set(s["sound"]) == set(LANGUAGES), place
+        assert "same_as" not in s or "same_as" not in stories["effects"][s["same_as"]], place
+        assert len(s.get("heard", ())) <= 3, place
+        if "known" in s:
+            assert set(s["known"]) == {*LANGUAGES, "source"}, place
+        for fact in ([s["known"]] if "known" in s else []) + s.get("heard", []):        # nobody is named without a page that says so
+            assert fact["source"].startswith("https://") and all(isinstance(t, str) for t in fact.values()), place
+    for title, members in cat.shelves():
+        if title in ("Drive", "Amp", "Cabinet"):
+            assert all({"genres", "sound"} <= set(cat.story(e)) for e in members if not e.name.startswith("User ")), title
+
+
+def test_a_genre_narrows_the_list(qapp, cat):
+    d = AddEffectDialog(cat)
+    chips = {b.property("genre"): b for b in d.genres.buttons()}
+    assert list(chips) == [None, *cat.genres] and chips[None].isChecked()
+    d._open_group("Amp")
+    everything = shown(d)
+    chips["metal"].click()
+    assert set(shown(d)) == {e.name for e in cat.effects(2) if "metal" in cat.story(e)["genres"]} and 5 < len(shown(d)) < len(everything)
+    assert f"Amp  ({len(shown(d))})" in [d.groups.item(i).text() for i in range(d.groups.count())]
+    chips["acoustic"].click()
+    d._open_group("Drive")
+    assert not shown(d) and "genre" in d.nothing.text()
+    d._open_group("Reverb")                                      # fits everywhere: whole, and the buttons say why they are off
+    assert len(shown(d)) == 15 and not chips["metal"].isEnabled() and chips["metal"].toolTip()
+    d._open_group("Amp")
+    chips[None].click()
+    assert shown(d) == everything and chips["metal"].isEnabled()
+
+
+def test_the_story_of_the_chosen_effect(qapp, cat):
+    cat.stories = {(2, 13): {"genres": ["rock"], "sound": {"en": "Bright <b>", "ru": "-"}, "known": {"en": "Old and loud", "ru": "-", "source": "https://x"},
+                             "heard": [{"who": "Some Band", "on": "First Record (1984)", "source": "https://x"}]},
+                   (2, 39): {"genres": ["metal"], "sound": {"en": "Sharper", "ru": "-"}, "same_as": "2:13"}}
+    d = AddEffectDialog(cat)
+    d.search.setText("some band")                                # finds the original's player, and the channel that shares the story
+    assert set(shown(d)) == {"Marshall JCM800", "Marshall JCM900"}
+    d.search.setText("jcm900")
+    text = d.info.text()
+    assert all(t in text for t in ("Sharper", "Metal", "Old and loud", "Some Band", "First Record (1984)")) and "Bright" not in text
+    d.search.setText("jcm800")
+    assert "Bright &lt;b&gt;" in d.info.text() and not d.picture.pixmap().isNull()
+    d.search.setText("Klon")
+    assert "SOUND" not in d.info.text() and d.title.text() == "Klon Centaur"
