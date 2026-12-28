@@ -66,6 +66,7 @@ set_source_files_properties(board/test_memset_memcpy.c
 gp100_add_test(noise_gate audio/effects/dynamics/test_noise_gate.c)
 gp100_add_test(booster audio/effects/drive/test_booster.c)
 gp100_add_test(drive_sides audio/effects/extra/test_drive_sides.c)
+gp100_add_test(tank audio/effects/extra/test_tank.c)
 gp100_add_test(effect_catalog audio/effects/test_effect_catalog.c "${GP100_FACTORY_APPLICATION_SDRAM}")
 gp100_add_test(effect_package audio/effects/test_effect_package.c "${GP100_FACTORY_APPLICATION_SDRAM}")
 gp100_add_test(effect_runtime audio/effects/test_effect_runtime.c "${GP100_FACTORY_FLASH_DUMP}")

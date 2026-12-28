@@ -4,12 +4,54 @@
 
 #include "audio/dsp/lfo_internal.h"
 
+/* The lines lie in the SDRAM and do not fit the data cache, so nearly every cache line of a block is a miss. The loops below go by
+ * cache lines of 8 samples and ask for the one after the next while they work on this one. Where the ring ends, that one is at its
+ * start; past the block's last sample they ask for nothing. */
+enum { FETCH_LINE = 8, FETCH_AHEAD = 2 * FETCH_LINE };
+
+static inline __attribute__((always_inline)) void fetch_at(const float *samples, uint32_t size, uint32_t at)
+{
+    __builtin_prefetch(&samples[at >= size ? at - size : at]);
+}
+
+/* samples[at] is what the loop needs next, `left` samples before the end of the block. */
+static inline __attribute__((always_inline)) void fetch(const float *samples, uint32_t size, uint32_t at, size_t left)
+{
+    if (left > FETCH_LINE) {
+        fetch_at(samples, size, at + (uint32_t)(left > FETCH_AHEAD ? FETCH_AHEAD : left - 1u));
+    }
+}
+
+/* Before the loop: the second cache line, which the loop itself does not ask for. */
+static inline __attribute__((always_inline)) void fetch_second(const float *samples, uint32_t size, uint32_t at, size_t frames)
+{
+    if (frames > FETCH_LINE) {
+        fetch_at(samples, size, at + FETCH_LINE);
+    }
+}
+
+/* How many samples from here on lie in a row, at most a cache line's worth. */
+static inline __attribute__((always_inline)) size_t row(size_t left, uint32_t to_end)
+{
+    const size_t most = left < FETCH_LINE ? left : FETCH_LINE;
+    return most < to_end ? most : to_end;
+}
+
 void gp100_tank_write(gp100_extra_line_t *line, float *samples, uint32_t size, const float *in, size_t frames)
 {
     uint32_t next = line->next;
-    for (size_t i = 0u; i < frames; ++i) {
-        samples[next] = in[i];
-        next = next + 1u == size ? 0u : next + 1u;
+
+    fetch_second(samples, size, next, frames);
+    for (size_t i = 0u; i < frames;) {
+        const size_t run = row(frames - i, size - next);
+
+        fetch(samples, size, next, frames - i);
+        #pragma GCC unroll 1
+        for (size_t k = 0u; k < run; ++k) {
+            samples[next + k] = in[i + k];
+        }
+        i += run;
+        next = next + (uint32_t)run == size ? 0u : next + (uint32_t)run;
     }
     line->next = next;
     line->filled = line->filled + frames < size ? line->filled + (uint32_t)frames : size;
@@ -22,17 +64,32 @@ void gp100_tank_add(const gp100_extra_line_t *line, const float *samples, uint32
     size_t i = back > line->filled ? back - line->filled : 0u; /* before that: silence */
     uint32_t at = line->next + size - back + (uint32_t)i;
 
+    if (i >= frames) {
+        return;
+    }
     if (at >= size) {
         at -= size;
     }
+    fetch_second(samples, size, at, frames - i);
     while (i < frames) {
-        const size_t run = frames - i < size - at ? frames - i : size - at;
+        const size_t run = row(frames - i, size - at);
         const float *from = &samples[at];
-        for (size_t k = 0u; k < run; ++k) {
-            out[i + k] += gain * from[k];
+        float *to = &out[i];
+
+        fetch(samples, size, at, frames - i);
+        if (run == FETCH_LINE) {
+            #pragma GCC unroll 8
+            for (size_t k = 0u; k < FETCH_LINE; ++k) {
+                to[k] += gain * from[k];
+            }
+        } else {
+            #pragma GCC unroll 1
+            for (size_t k = 0u; k < run; ++k) {
+                to[k] += gain * from[k];
+            }
         }
         i += run;
-        at = 0u;
+        at = at + (uint32_t)run == size ? 0u : at + (uint32_t)run;
     }
 }
 
@@ -43,13 +100,27 @@ void gp100_tank_allpass(gp100_extra_line_t *line, float *samples, uint32_t size,
     uint32_t next = line->next;
     uint32_t at = next >= delay ? next - delay : next + size - delay;
 
-    for (size_t i = 0u; i < frames; ++i) {
-        const float old = i < silent ? 0.0f : samples[at];
-        const float now = audio[i] - gain * old;
-        samples[next] = now;
-        audio[i] = gain * now + old;
-        next = next + 1u == size ? 0u : next + 1u;
-        at = at + 1u == size ? 0u : at + 1u;
+    fetch_second(samples, size, at, frames);
+    if (delay != size) {
+        fetch_second(samples, size, next, frames);
+    }
+    for (size_t i = 0u; i < frames;) {
+        const size_t run = row(frames - i, size - (at > next ? at : next));
+
+        fetch(samples, size, at, frames - i);
+        if (delay != size) {
+            fetch(samples, size, next, frames - i);
+        }
+        #pragma GCC unroll 1
+        for (size_t k = 0u; k < run; ++k) {
+            const float old = i + k < silent ? 0.0f : samples[at + k];
+            const float now = audio[i + k] - gain * old;
+            samples[next + k] = now;
+            audio[i + k] = gain * now + old;
+        }
+        i += run;
+        next = next + (uint32_t)run == size ? 0u : next + (uint32_t)run;
+        at = at + (uint32_t)run == size ? 0u : at + (uint32_t)run;
     }
     line->next = next;
     line->filled = line->filled + frames < size ? line->filled + (uint32_t)frames : size;
@@ -62,18 +133,30 @@ void gp100_tank_allpass_moving(gp100_extra_line_t *line, float *samples, uint32_
     uint32_t next = line->next;
     uint32_t filled = line->filled;
 
-    for (size_t i = 0u; i < frames; ++i) {
+    {
         const uint32_t whole = (uint32_t)from;
-        const float part = from - (float)whole;
-        const uint32_t at = next >= whole ? next - whole : next + size - whole;
-        const uint32_t before = at == 0u ? size - 1u : at - 1u;
-        const float old = whole < filled ? samples[at] + part * (samples[before] - samples[at]) : 0.0f;
-        const float now = audio[i] - gain * old;
-        samples[next] = now;
-        audio[i] = gain * now + old;
-        next = next + 1u == size ? 0u : next + 1u;
-        filled += filled < size ? 1u : 0u;
-        from += slope;
+
+        fetch_second(samples, size, next >= whole ? next - whole : next + size - whole, frames);
+        fetch_second(samples, size, next, frames);
+    }
+    for (size_t i = 0u; i < frames;) {
+        const uint32_t first = (uint32_t)from;
+
+        fetch(samples, size, next >= first ? next - first : next + size - first, frames - i);
+        fetch(samples, size, next, frames - i);
+        for (const size_t end = i + row(frames - i, FETCH_LINE); i < end; ++i) {
+            const uint32_t whole = (uint32_t)from;
+            const float part = from - (float)whole;
+            const uint32_t at = next >= whole ? next - whole : next + size - whole;
+            const uint32_t before = at == 0u ? size - 1u : at - 1u;
+            const float old = whole < filled ? samples[at] + part * (samples[before] - samples[at]) : 0.0f;
+            const float now = audio[i] - gain * old;
+            samples[next] = now;
+            audio[i] = gain * now + old;
+            next = next + 1u == size ? 0u : next + 1u;
+            filled += filled < size ? 1u : 0u;
+            from += slope;
+        }
     }
     line->next = next;
     line->filled = filled;
