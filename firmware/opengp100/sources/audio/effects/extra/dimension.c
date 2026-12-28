@@ -139,7 +139,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_dimension = {
     .id = UINT32_C(0x4f470224), .name = "Roland Dimension D", .short_name = "DimD",
-    .shelf = GP100_EXTRA_MODULATION, .flags = GP100_EXTRA_HAS_LINES, .cost = 5u,
+    .shelf = GP100_EXTRA_MODULATION, .flags = GP100_EXTRA_HAS_LINES, .cost = 4u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(dimension_t),
     .color = GP100_EXTRA_RGB(150, 160, 196),

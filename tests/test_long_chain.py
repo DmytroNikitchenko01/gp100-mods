@@ -112,7 +112,7 @@ def test_effects_are_added_until_the_power_is_used_up():
     fake.protocol, fake.power = 10, 76
     client = P.Client(fake)
     assert client.hello()["max_blocks"] == 32
-    trem = next(e for e in fake.cat.effects(6) if e.id == fake.cat.effects(6)[8].id)
+    trem = min((e for f in range(9) for e in fake.cat.effects(f)), key=lambda e: e.cost)      # the cheapest effect
     used = fake.cat.chain_cost([b.effect for b in fake._chain()])
     while used + trem.cost <= 76:
         client.insert_block(1, trem.family, trem.index)

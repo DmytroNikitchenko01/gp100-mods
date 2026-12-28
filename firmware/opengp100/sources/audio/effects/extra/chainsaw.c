@@ -145,7 +145,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_chainsaw = {
     .id = UINT32_C(0x4f470244), .name = "Boss HM-2 Heavy Metal", .short_name = "HM-2",
-    .shelf = GP100_EXTRA_DRIVE, .cost = 19u,
+    .shelf = GP100_EXTRA_DRIVE, .cost = 18u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(chainsaw_t),
     .color = GP100_EXTRA_RGB(40, 40, 44),

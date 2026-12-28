@@ -929,7 +929,7 @@ def test_the_old_recommended_usb_limit_moves_to_the_new_one(qapp):
     fake, p = _open(qapp, 9, fake)
     try:
         assert wait_for(lambda: fake.saved_limits == (*p.default_limits, False), qapp)
-        assert p.usb_mode() == "auto" and p.default_limits == (76, 65)
+        assert p.usb_mode() == "auto" and p.default_limits == (76, 70)
     finally:
         p.shutdown(); p.close()
     st.setValue("editor/usb_mode", "auto")

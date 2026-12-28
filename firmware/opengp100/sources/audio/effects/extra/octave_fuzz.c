@@ -162,7 +162,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_octave_fuzz = {
     .id = UINT32_C(0x4f470240), .name = "Foxx Tone Machine", .short_name = "FoxxT",
-    .shelf = GP100_EXTRA_DRIVE, .cost = 15u,
+    .shelf = GP100_EXTRA_DRIVE, .cost = 16u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(octave_fuzz_t),
     .color = GP100_EXTRA_RGB(190, 60, 50),

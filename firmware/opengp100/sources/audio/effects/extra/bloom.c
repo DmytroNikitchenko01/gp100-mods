@@ -125,7 +125,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_bloom = {
     .id = UINT32_C(0x4f470263), .name = "Bloom Reverb", .short_name = "Bloom",
-    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_HAS_LINES, .cost = 14u,
+    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_HAS_LINES, .cost = 11u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(bloom_t),
     .color = GP100_EXTRA_RGB(196, 84, 128),

@@ -141,7 +141,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_ensemble = {
     .id = UINT32_C(0x4f470225), .name = "String Ensemble", .short_name = "Ensmb",
-    .shelf = GP100_EXTRA_MODULATION, .flags = GP100_EXTRA_HAS_LINES, .cost = 6u,
+    .shelf = GP100_EXTRA_MODULATION, .flags = GP100_EXTRA_HAS_LINES, .cost = 5u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(ensemble_t),
     .color = GP100_EXTRA_RGB(156, 92, 52),

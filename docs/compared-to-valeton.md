@@ -116,7 +116,7 @@ The pedal has 1.45 ms for each block of 64 samples. A chain that needs longer cr
 | The pedal goes on answering while the computer plays to it | on Windows it stopped within a second, until the cable was unplugged (0.15.0) | 201 streams and 30,876 MIDI questions in 3 minutes, none lost | 0.16.0 |
 | The same beside a USB device with the pedal's own endpoint numbers | MIDI gone after 8 questions, until the cable was unplugged | 11,748 questions in 82 streams, none lost (provoked on purpose, 70 s) | 0.19.0 |
 | Recording with effects over USB: what the pedal keeps in reserve | | as much as the preset needs: 31 frames for one at 34 %, was 72 for all (0.9 ms) | 0.14.0 |
-| Effects with USB audio running (Auto) | 45 units | 65 | 0.8.0 |
+| Effects with USB audio running (Auto) | 45 units | 70 | 0.21.0 |
 | Preset change | the screen was drawn first | the sound comes first: about 27 ms less silence | 0.6.0 |
 | Screen | 33 ms for every change | only what changed: 6 to 15 ms for the tuner | 0.8.0 |
 | The longest a press waits for the screen | 33 ms, a whole picture | 2.4 ms while a knob turns (measured): the picture goes out in eight strips, and the controls are looked at in between | 0.20.0 |
