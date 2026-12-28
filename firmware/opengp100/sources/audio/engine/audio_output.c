@@ -96,6 +96,9 @@ static __attribute__((noinline)) void apply_gain(float *interleaved_stereo, size
     size_t frame;
 
     if (before == after) {
+        if (after == 1.0f) {
+            return; /* times 1 changes no sample, infinite ones and NaN included */
+        }
         for (frame = 0u; frame < frame_count * 2u; ++frame) {
             interleaved_stereo[frame] *= after;
         }
