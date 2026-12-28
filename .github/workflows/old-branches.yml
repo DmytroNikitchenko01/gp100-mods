@@ -1,0 +1,77 @@
+# Every night: branches of this repository that are in main already, or had no commit for 30 days, are deleted.
+# By hand (Actions, old branches, Run workflow) it only lists them, unless "dry_run" is switched off. Never deleted: main, a protected branch, a branch
+# with an open pull request, here or in the repository this one was forked from. The names and commits of deleted branches stay in the run's summary:
+# git push origin COMMIT:refs/heads/NAME brings one back.
+name: old branches
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would be deleted
+        type: boolean
+        default: true
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: old-branches
+  cancel-in-progress: false
+jobs:
+  delete:
+    if: ${{ github.repository_owner == 'DmytroNikitchenko01' }}      # the author's repository gets this file too some day: his branches are his
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DAYS: 30
+      DRY_RUN: ${{ inputs.dry_run == true }}
+      KEEP_BRANCHES: "main"          # names or patterns, with spaces between them
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, filter: "blob:none" }
+      - name: Find and delete
+        run: |
+          set -euo pipefail
+          repo=$(gh api "repos/$GITHUB_REPOSITORY")
+          default=$(jq -r .default_branch <<< "$repo")
+          parent=$(jq -r '.parent.full_name // empty' <<< "$repo")
+          cutoff=$(date -u -d "$DAYS days ago" +%s)
+          read -r -a patterns <<< "$KEEP_BRANCHES"
+          # any of these that fails stops the job before anything is deleted
+          printf '%s\n' HEAD "$default" > "$RUNNER_TEMP/keep"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/branches?protected=true&per_page=100" --jq '.[].name' >> "$RUNNER_TEMP/keep"
+          for where in "$GITHUB_REPOSITORY" $parent; do
+            gh api --paginate "repos/$where/pulls?state=open&per_page=100" \
+              --jq ".[] | (select(.head.repo.full_name == \"$GITHUB_REPOSITORY\") | .head.ref), (select(.base.repo.full_name == \"$GITHUB_REPOSITORY\") | .base.ref)" \
+              >> "$RUNNER_TEMP/keep"
+          done
+          : > "$RUNNER_TEMP/delete"
+          git for-each-ref --format='%(refname:lstrip=3) %(objectname) %(committerdate:unix)' refs/remotes/origin |
+            while read -r branch sha date; do
+              for pattern in "${patterns[@]}"; do
+                case "$branch" in
+                  $pattern) continue 2 ;;
+                esac
+              done
+              if grep -qxF -- "$branch" "$RUNNER_TEMP/keep"; then
+                continue
+              elif git merge-base --is-ancestor "$sha" "origin/$default"; then
+                reason="in $default"
+              elif [ "$date" -lt "$cutoff" ]; then
+                reason="no commits for $DAYS days"
+              else
+                continue
+              fi
+              echo "$branch $sha $reason" >> "$RUNNER_TEMP/delete"
+            done
+          {
+            echo "### $(wc -l < "$RUNNER_TEMP/delete") branches to delete, only a list: $DRY_RUN"
+            echo '```'
+            cat "$RUNNER_TEMP/delete"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY_RUN" = false ] && [ -s "$RUNNER_TEMP/delete" ]; then
+            cut -d' ' -f1 "$RUNNER_TEMP/delete" | xargs -n 50 git push origin --delete
+          fi
