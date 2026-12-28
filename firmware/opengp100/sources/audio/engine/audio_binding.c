@@ -62,6 +62,8 @@ static gp100_cabinet_t s_firstCabinet __attribute__((aligned(GP100_PATCH_DSP_ALI
 static gp100_cabinet_extras_t s_firstCabinetExtras __attribute__((section(".ocram_cached"), aligned(32)));
 static gp100_effect_chain_ops_t s_effectOps;
 static gp100_global_equalizer_t s_globalEqualizer;
+static gp100_audio_mix_fade_t s_mixFade;
+static uint8_t s_computerInputFade;  /* frames of GP100_AUDIO_MIX_FADE_FRAMES from the guitar to the computer's sound */
 static gp100_audio_master_level_t s_masterLevel;
 static volatile char s_markerTouch;
 static gp100_audio_master_fine_t s_masterFine;
@@ -94,6 +96,7 @@ static bool s_looperWrapped;         /* the loop passed its end in this block */
 static bool s_looperStartNow;        /* no count-in: the take starts with the drums' first block */
 static bool s_drumRestart;           /* stop the running drums for one block so they start from the top */
 static bool s_drumMuted;             /* drums taken out during a synced first take: silent, still counting */
+static bool s_drumHushed;            /* and faded out until the sounds that still ring are over */
 static int32_t s_looperInputPcm[GP100_AUDIO_BLOCK_SAMPLES];
 static int32_t s_looperWetPcm[GP100_AUDIO_BLOCK_SAMPLES];
 GP100_SDRAM_BSS_SECTION_ALIGN(
@@ -670,13 +673,33 @@ static bool GP100_AudioBindingRhythmBlock(const gp100_rhythm_settings_t *rhythm)
     return ready;
 }
 
+static void GP100_AudioBindingAddPcm(
+    float *interleavedStereo,
+    const int32_t *source)
+{
+    size_t sample;
+
+    for (sample = 0u; sample < GP100_AUDIO_BLOCK_SAMPLES; ++sample)
+    {
+        interleavedStereo[sample] +=
+            (float)source[sample] / GP100_PCM24_SCALE;
+    }
+}
+
 static void GP100_AudioBindingMixOutputs(
     float *interleavedStereo,
+    const int32_t *loopStereo,
     size_t frameCount,
+    float loopGain,
     float gain)
 {
     gp100_rhythm_settings_t rhythm = s_rhythmSettings;
     GP100_AudioBindingDrumControl(&rhythm);
+    s_drumHushed = s_drumMuted || (s_drumHushed && !rhythm.enabled && !s_rhythmVoicesSilent);
+    if (s_drumHushed)
+    {
+        rhythm.target_gain_q8 = 0;
+    }
     s_looperWrapped = false;
     const bool rhythmReady = frameCount == GP100_RHYTHM_BLOCK_SAMPLES &&
         GP100_AudioBindingRhythmBlock(&rhythm);
@@ -719,26 +742,26 @@ static void GP100_AudioBindingMixOutputs(
         s_status.rhythm_dropped_triggers =
             gp100_rhythm_player_dropped_triggers(&s_rhythmPlayer);
     }
-    if (gain != 0.0f)
+    const int32_t *drums = rhythmReady && !s_rhythmBlockSilent ? s_rhythmMono : NULL;
+    const float gains[GP100_AUDIO_MIX_BUS_COUNT] = {
+        [GP100_AUDIO_MIX_LOOP] = loopGain,
+        [GP100_AUDIO_MIX_CHAIN_LEFT] = s_outputLeft != GP100_OUTPUT_DRUMS ? 1.0f : 0.0f,
+        [GP100_AUDIO_MIX_CHAIN_RIGHT] = s_outputRight != GP100_OUTPUT_DRUMS ? 1.0f : 0.0f,
+        [GP100_AUDIO_MIX_DRUMS_LEFT] = s_outputLeft != GP100_OUTPUT_CHAIN ? gain : 0.0f,
+        [GP100_AUDIO_MIX_DRUMS_RIGHT] = s_outputRight != GP100_OUTPUT_CHAIN ? gain : 0.0f
+    };
+    if (gp100_audio_mix_fade_set(&s_mixFade, gains))
     {
-        gp100_audio_mix_output(interleavedStereo,
-                               rhythmReady && !s_drumMuted && !s_rhythmBlockSilent ? s_rhythmMono : NULL,
-                               frameCount, gain / GP100_PCM24_SCALE,
-                               s_outputLeft, s_outputRight);
+        gp100_audio_mix_fade_process(&s_mixFade, interleavedStereo, loopStereo, drums, frameCount,
+                                     1.0f / GP100_PCM24_SCALE);
+        return;
     }
-}
-
-static void GP100_AudioBindingAddPcm(
-    float *interleavedStereo,
-    const int32_t *source)
-{
-    size_t sample;
-
-    for (sample = 0u; sample < GP100_AUDIO_BLOCK_SAMPLES; ++sample)
+    if (loopGain != 0.0f && loopStereo != NULL)
     {
-        interleavedStereo[sample] +=
-            (float)source[sample] / GP100_PCM24_SCALE;
+        GP100_AudioBindingAddPcm(interleavedStereo, loopStereo);
     }
+    gp100_audio_mix_output(interleavedStereo, gain != 0.0f ? drums : NULL, frameCount, gain / GP100_PCM24_SCALE,
+                           s_outputLeft, s_outputRight);
 }
 
 static bool GP100_AudioBindingWriteUsbCapture(bool looperWetReady, bool captureStreaming)
@@ -849,10 +872,10 @@ static void GP100_AudioBindingProcess(
     bool masterApplied;
     bool looperWetReady = false;
     const bool preLooper = s_looper != NULL &&
-        s_looper->position == GP100_LOOPER_PRE_EFFECTS;
+        gp100_looper_sounding_position(s_looper) == GP100_LOOPER_PRE_EFFECTS;
     const bool monitorEffects = s_monitorMode == GP100_AUDIO_MODE_EFFECTS;
     const bool monitorMuted = s_monitorMode == GP100_AUDIO_MODE_STOPPED;
-    const bool effectsActive = s_engine.transition.mode == GP100_AUDIO_MODE_EFFECTS;
+    const bool effectsActive = gp100_audio_engine_runs_effects(&s_engine);
     size_t clipped = 0u;
     size_t frame;
     /* The dry guitar goes to the computer as soon as it is there, not when the effects are done. */
@@ -926,6 +949,33 @@ static void GP100_AudioBindingProcess(
     if (computerInput != 0u)
     {
         s_computerInputBlocks = computerInput - 1u;
+    }
+    if (s_computerInputFade != (computerInput != 0u ? GP100_AUDIO_MIX_FADE_FRAMES : 0u))
+    {
+        /* On the way between the guitar and the computer's sound, and the latter from the output to the input. */
+        for (frame = 0u; frame < GP100_AUDIO_BLOCK_FRAMES; ++frame)
+        {
+            if (computerInput != 0u && s_computerInputFade < GP100_AUDIO_MIX_FADE_FRAMES)
+            {
+                ++s_computerInputFade;
+            }
+            else if (computerInput == 0u && s_computerInputFade != 0u)
+            {
+                --s_computerInputFade;
+            }
+            const float part = gp100_audio_fade_curve(s_computerInputFade, GP100_AUDIO_MIX_FADE_FRAMES);
+            const float played = (float)s_usbPlaybackPcm[2u * frame] / GP100_PCM24_SCALE;
+            for (size_t side = 0u; side < 2u; ++side)
+            {
+                float *const guitar = &s_interleaved[2u * frame + side];
+                int32_t *const monitor = &s_usbPlaybackPcm[2u * frame + side];
+                *guitar += (played - *guitar) * part;
+                *monitor = (int32_t)((float)*monitor * (1.0f - part));
+            }
+        }
+    }
+    else if (computerInput != 0u)
+    {
         for (frame = 0u; frame < GP100_AUDIO_BLOCK_FRAMES; ++frame)
         {
             const float played = (float)s_usbPlaybackPcm[2u * frame] / GP100_PCM24_SCALE;
@@ -1023,18 +1073,12 @@ static void GP100_AudioBindingProcess(
     }
     if (result != GP100_AUDIO_BLOCK_INVALID)
     {
-        /* A zero wet block would only turn -0.0f into +0.0f, as the USB playback add below does anyway. */
-        if (monitorEffects && looperWetReady && !s_looperWetZero)
-        {
-            GP100_AudioBindingAddPcm(s_interleaved, s_looperWetPcm);
-        }
+        /* A zero wet block would only turn -0.0f into +0.0f, as the USB playback add below does anyway.
+         * The engine silences the chain itself when it stops. */
         GP100_AudioBindingMixOutputs(
-            s_interleaved, GP100_AUDIO_BLOCK_FRAMES,
+            s_interleaved, looperWetReady && !s_looperWetZero ? s_looperWetPcm : NULL, GP100_AUDIO_BLOCK_FRAMES,
+            monitorEffects ? 1.0f : 0.0f,
             monitorMuted ? 0.0f : (monitorEffects ? 4.0f : 2.0f));
-        if (monitorMuted)
-        {
-            memset(s_interleaved, 0, sizeof(s_interleaved));
-        }
         GP100_AudioBindingAddPcm(s_interleaved, s_usbPlaybackPcm);
         /* Foreground publication follows the core acknowledgement. Keep the
          * prior monitor route for the block that changes the core mode. */
@@ -1268,17 +1312,7 @@ static bool GP100_AudioBindingSyncRuntime(
     }
     s_engine.output_level.target_percent = runtime->output.target_percent;
     s_engine.cabinet_bypass = cabinetBypass;
-    memcpy(s_globalEqualizer.coefficients,
-           equalizerConfiguration.coefficients,
-           sizeof(s_globalEqualizer.coefficients));
-    memcpy(s_globalEqualizer.parameters,
-           equalizerConfiguration.parameters,
-           sizeof(s_globalEqualizer.parameters));
-    memcpy(s_globalEqualizer.filter_active,
-           equalizerConfiguration.filter_active,
-           sizeof(s_globalEqualizer.filter_active));
-    s_globalEqualizer.enabled = equalizerConfiguration.enabled;
-    s_globalEqualizer.configured = true;
+    gp100_global_equalizer_take(&s_globalEqualizer, &equalizerConfiguration);
     s_outputLeft = (gp100_output_source_t)outputLeft;
     s_outputRight = (gp100_output_source_t)outputRight;
     s_outputLimiterConfig = limiterConfiguration;
@@ -1512,6 +1546,9 @@ bool GP100_AudioBindingInitialize(
     gp100_audio_engine_reset(&s_engine);
     gp100_audio_boundaries_reset(&s_audioBoundaries);
     gp100_global_equalizer_reset(&s_globalEqualizer);
+    gp100_audio_mix_fade_reset(&s_mixFade);
+    s_computerInputFade = 0u;
+    s_drumHushed = false;
     gp100_audio_master_level_reset(&s_masterLevel);
     gp100_audio_master_fine_reset(&s_masterFine);
     gp100_audio_balance_reset(&s_balance);

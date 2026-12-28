@@ -199,7 +199,8 @@ void gp100_output_limiter_process(gp100_output_limiter_t *limiter,
             keep_ceiling(&output_left, &output_right, ceiling);
         }
         if (limiter->wet_frames < GP100_LIMITER_LOOKAHEAD_FRAMES) {
-            const float wet = (float)limiter->wet_frames / GP100_LIMITER_LOOKAHEAD_FRAMES;
+            const float done = (float)limiter->wet_frames / GP100_LIMITER_LOOKAHEAD_FRAMES;
+            const float wet = done * done * (3.0f - 2.0f * done);   /* no corner at either end */
             output_left = left + (output_left - left) * wet;
             output_right = right + (output_right - right) * wet;
         }

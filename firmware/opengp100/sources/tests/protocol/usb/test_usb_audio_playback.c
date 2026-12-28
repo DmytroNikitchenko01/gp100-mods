@@ -25,7 +25,7 @@ static int test_publish(void)
         return 1;
     }
 
-    playback.current_gain = 10.0f;
+    playback.current_gain = playback.heard_gain = 10.0f;
     playback.write_index = 319u;
     if (!gp100_usb_playback_publish(&playback, samples, 2u, 20) ||
         playback.left[319] != 8388607 ||
@@ -56,12 +56,12 @@ static int test_reader(void)
     }
     playback.write_index = GP100_USB_PLAYBACK_TARGET_FRAMES + 30u;
     if (gp100_usb_playback_read(&playback, output, 64u) != GP100_USB_PLAYBACK_READ_AUDIO ||
-        !playback.started || output[0] != 31 || output[1] != -31 || output[126] != 94 || playback.read_index != 94u) {
-        return 2;       /* the start drops what is over the target */
+        !playback.started || output[0] != 0 || output[64] != 31 || output[65] != -31 || output[126] != 93 || playback.read_index != 94u) {
+        return 2;       /* the start drops what is over the target, and fades in over its first block */
     }
     if (gp100_usb_playback_read(&playback, output, 64u) != GP100_USB_PLAYBACK_READ_BUFFERING ||
-        playback.started || playback.restarts != 1u || output[0] != 0) {
-        return 3;       /* dry: start again */
+        playback.started || playback.restarts != 1u || output[0] != 92 || output[126] != 0) {
+        return 3;       /* dry: start again, after a fade from the last frame */
     }
     /* ... with more in the buffer each time, up to the limit. */
     for (size_t target = 98u, dry = 0u; dry < 10u; ++dry) {
@@ -126,7 +126,7 @@ static int test_clear_live_buffer(void)
     size_t index;
 
     gp100_usb_playback_reset(&playback);
-    playback.current_gain = 0.5f;
+    playback.current_gain = playback.heard_gain = 0.5f;
     playback.left[319] = 1;
     playback.right[319] = -1;
     playback.write_index = 23u;

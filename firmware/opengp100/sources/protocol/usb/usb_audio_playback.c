@@ -21,10 +21,16 @@ void gp100_usb_playback_clear_buffer(
 {
     if (playback != NULL) {
         const float gain = playback->current_gain;
+        const float heard_gain = playback->heard_gain;
+        const int32_t left = playback->last[0];
+        const int32_t right = playback->last[1];
         const uint32_t restarts = playback->restarts;
 
         gp100_usb_playback_reset(playback);
         playback->current_gain = gain;
+        playback->heard_gain = heard_gain;
+        playback->last[0] = left;
+        playback->last[1] = right;
         playback->restarts = restarts;
     }
 }
@@ -69,9 +75,9 @@ bool gp100_usb_playback_publish(
         size_t ring_index = playback->write_index;
 
         playback->left[ring_index] = playback_sample(
-            interleaved_stereo[sample], playback->current_gain);
+            interleaved_stereo[sample], playback->heard_gain);
         playback->right[ring_index] = playback_sample(
-            interleaved_stereo[sample + 1u], playback->current_gain);
+            interleaved_stereo[sample + 1u], playback->heard_gain);
 
         if (playback->current_gain < target_gain) {
             playback->current_gain += GP100_USB_PLAYBACK_GAIN_STEP;
@@ -79,6 +85,7 @@ bool gp100_usb_playback_publish(
         if (playback->current_gain > target_gain) {
             playback->current_gain -= GP100_USB_PLAYBACK_GAIN_STEP;
         }
+        playback->heard_gain = gp100_usb_audio_gain_follow(playback->heard_gain, playback->current_gain);
 
         ++playback->write_index;
         if (playback->write_index >= GP100_USB_PLAYBACK_RING_FRAMES) {
@@ -103,6 +110,36 @@ size_t gp100_usb_playback_available(
            playback->write_index;
 }
 
+/* `place` of `length` frames into a fade: 0 to 1, level at both ends (smoothstep). */
+static float fade_curve(size_t place, size_t length)
+{
+    const float x = (float)place / (float)length;
+
+    return x * x * (3.0f - 2.0f * x);
+}
+
+void gp100_usb_playback_silence(
+    gp100_usb_playback_ring_t *playback,
+    int32_t *interleaved_stereo,
+    size_t frame_count)
+{
+    if (playback == NULL || interleaved_stereo == NULL || frame_count == 0u) {
+        return;
+    }
+    if (playback->last[0] == 0 && playback->last[1] == 0) {
+        memset(interleaved_stereo, 0, frame_count * 2u * sizeof(int32_t));
+        return;
+    }
+    for (size_t frame = 0u; frame < frame_count; ++frame) {
+        const float gain = fade_curve(frame_count - 1u - frame, frame_count);
+
+        interleaved_stereo[frame * 2u] = (int32_t)((float)playback->last[0] * gain);
+        interleaved_stereo[frame * 2u + 1u] = (int32_t)((float)playback->last[1] * gain);
+    }
+    playback->last[0] = 0;
+    playback->last[1] = 0;
+}
+
 gp100_usb_playback_read_result_t gp100_usb_playback_read(
     gp100_usb_playback_ring_t *playback,
     int32_t *interleaved_stereo,
@@ -110,6 +147,7 @@ gp100_usb_playback_read_result_t gp100_usb_playback_read(
 {
     size_t available;
     size_t frame;
+    bool starts = false;
 
     if (playback == NULL ||
         (frame_count != 0u && interleaved_stereo == NULL) ||
@@ -135,11 +173,10 @@ gp100_usb_playback_read_result_t gp100_usb_playback_read(
         playback->read_index = (playback->read_index + available - playback->target) %
                                GP100_USB_PLAYBACK_RING_FRAMES;
         playback->started = true;
+        starts = true;
     }
     if (!playback->started) {
-        if (frame_count != 0u) {
-            memset(interleaved_stereo, 0, frame_count * 2u * sizeof(int32_t));
-        }
+        gp100_usb_playback_silence(playback, interleaved_stereo, frame_count);
         return GP100_USB_PLAYBACK_READ_BUFFERING;
     }
     for (frame = 0u; frame < frame_count; ++frame) {
@@ -148,6 +185,18 @@ gp100_usb_playback_read_result_t gp100_usb_playback_read(
         if (++playback->read_index >= GP100_USB_PLAYBACK_RING_FRAMES) {
             playback->read_index = 0u;
         }
+    }
+    if (starts) {
+        for (frame = 0u; frame < frame_count; ++frame) {
+            const float gain = fade_curve(frame, frame_count);
+
+            interleaved_stereo[frame * 2u] = (int32_t)((float)interleaved_stereo[frame * 2u] * gain);
+            interleaved_stereo[frame * 2u + 1u] = (int32_t)((float)interleaved_stereo[frame * 2u + 1u] * gain);
+        }
+    }
+    if (frame_count != 0u) {
+        playback->last[0] = interleaved_stereo[frame_count * 2u - 2u];
+        playback->last[1] = interleaved_stereo[frame_count * 2u - 1u];
     }
     return GP100_USB_PLAYBACK_READ_AUDIO;
 }

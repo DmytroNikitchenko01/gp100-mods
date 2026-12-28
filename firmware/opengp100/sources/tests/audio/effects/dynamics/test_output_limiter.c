@@ -153,7 +153,7 @@ static void test_live_toggle(void)
             assert(left >= 0.125f && left < 0.25f);
             assert(fabsf(left + 2.0f * samples[2u * i + 1u]) < 1e-6f);
             if (i > 0u) {
-                assert(fabsf(left - samples[2u * (i - 1u)]) < 0.002f);
+                assert(fabsf(left - samples[2u * (i - 1u)]) < 0.0025f);
             }
         }
         const float expected = enabled ? 0.125f * config.makeup : 0.125f;

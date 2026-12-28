@@ -44,6 +44,7 @@ typedef struct gp100_usb_capture_ring {
     size_t read_index;
     gp100_usb_audio_rate_t rate;
     float current_gain;
+    float heard_gain;       /* follows current_gain without a corner */
     uint32_t restarts;      /* times the stream ran dry or over and started again */
     uint32_t short_packets; /* packets that carried less than they should, because the block was not done */
     uint16_t target;        /* fill at the start of a block */

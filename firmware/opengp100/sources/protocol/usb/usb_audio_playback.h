@@ -29,6 +29,8 @@ typedef struct gp100_usb_playback_ring {
     gp100_usb_audio_rate_t rate;     /* what the feedback endpoint asks for */
     size_t target;          /* fill to keep, for this stream */
     float current_gain;
+    float heard_gain;       /* follows current_gain without a corner */
+    int32_t last[2];        /* the last frame that was read: from there the sound fades when the stream stops */
     uint32_t restarts;      /* times the stream ran dry or over and started again */
     bool started;
 } gp100_usb_playback_ring_t;
@@ -59,6 +61,12 @@ size_t gp100_usb_playback_available(
 /* Once per audio block: reads its frames as the computer sent them (silence until the stream has started), and
  * steers the pace asked for so that the fill stays at the target. */
 gp100_usb_playback_read_result_t gp100_usb_playback_read(
+    gp100_usb_playback_ring_t *playback,
+    int32_t *interleaved_stereo,
+    size_t frame_count);
+
+/* In place of a read while the computer has no stream open: the end of the last one, then silence. */
+void gp100_usb_playback_silence(
     gp100_usb_playback_ring_t *playback,
     int32_t *interleaved_stereo,
     size_t frame_count);
