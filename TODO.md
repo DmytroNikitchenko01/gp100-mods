@@ -79,6 +79,12 @@ there.
 * **Proof:** `presetgap.py` before and after, `--series` for the erases, late blocks 0; all hashes of emubench the same (no effect is touched); a host test for step 1 against 6,347 frames of real silence and for step 3 with
   random pairs of presets against the way of today; Looper and drums playing through 100 changes, recorded by cable; the owner's ears.
 
+### T77 No clicks anywhere: the whole pedal and the app gone through 🎧 L
+* **Why:** (the owner, 2026-12-28: "minimise clicks of every kind, test it in all positions") a click is what a player remembers.
+* **How:** four areas, each measured before and after: knobs and switches of drives, amps, EQ, cabinets, NAM; the same for modulation, delay, reverb, user effects and tempo; the engine (Looper, drums,
+  count-in, tuner, volumes, outputs, live edits, USB); the app's own sounds (metronome, tabs, recordings, previews). Working branches `clicks-tone`, `clicks-time`, `clicks-engine`, `clicks-app`.
+* **Proof:** the largest second difference around an event against that of steady playing (commit c3fff98 has the method); hashes of emubench the same while nothing is switched; the owner's ears.
+
 ## Sound
 
 ### T65 Two ways through a preset: two amps at once, split and mixed ❓ 🎧 L
