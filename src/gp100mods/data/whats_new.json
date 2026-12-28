@@ -1,8 +1,32 @@
 [
  {
-  "version": "0.6.0.1",
-  "date": "",
+  "version": "0.6.1",
+  "date": "2026-12-28",
   "app": [
+   {
+    "en": "Effect builder: a knob can be a switch with named options, for example Clean, Crunch, Lead. Try the example Drive Trem (needs the new firmware)"
+   },
+   {
+    "en": "Effect builder: view, edit and copy an effect as JSON (File menu)"
+   },
+   {
+    "en": "Choose which pages the menu on the left shows, and drag them into your own order"
+   },
+   {
+    "en": "Pedal settings: the sounds and the volume of the count-in, and when it plays (needs the new firmware)"
+   },
+   {
+    "en": "Scales & chords: CAGED shapes for every seven-note scale, pentatonic and blues boxes, or three notes per string. “Practise it” on the Fretboard page opens the exercise for the shape you see"
+   },
+   {
+    "en": "Practice no longer counts small finger and pick noises as wrong notes"
+   },
+   {
+    "en": "Windows: the app no longer freezes when the pedal stops answering"
+   },
+   {
+    "en": "Fixed: your own effect was shown as “(empty)” after connecting"
+   },
    {
     "en": "One button for all sound, at the right end of the bar: where you listen (the pedal, this computer, or another interface the pedal is plugged into), the output, and every volume. The settings for that on other pages are gone",
     "ru": "Одна кнопка для всего звука, справа в нижней панели: где вы слушаете (педаль, этот компьютер или другой интерфейс, к которому подключена педаль), выход и все громкости. Такие настройки на других страницах убраны"
@@ -161,6 +185,15 @@
    }
   ],
   "firmware": [
+   {
+    "en": "Pedals of another hardware revision had no sound at all with OpenGP100: they are started the way Valeton does it now. Not tried on such a pedal yet, so please report how it goes"
+   },
+   {
+    "en": "Effects made in the Effect builder can have switches with named options"
+   },
+   {
+    "en": "Count-in: other sounds and its own volume"
+   },
    {
     "en": "The expression pedal can leave the volume of a preset alone, set with one click in the app. Such a preset is at full volume at once, also with the heel down",
     "ru": "Педаль экспрессии может не трогать громкость пресета, это включается одним кликом в приложении. Такой пресет сразу звучит в полную громкость, даже если пятка опущена"

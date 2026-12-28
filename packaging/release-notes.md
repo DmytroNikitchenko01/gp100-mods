@@ -1,20 +1,41 @@
 Standalone GP-100 Firmware Builder for Windows and Linux. Unzip and run. You need your own copy of Valeton's official GP-100 Firmware V2.1.
 
-**New in 0.6.0.1**, by [DmytroNikitchenko](https://github.com/DmytroNikitchenko01):
-* Every effect gone through: cleaner amps and drives, new noise gates and compressors, denser reverbs, clearer delays
-* The app: metronome and drums above the effects, a riff that repeats while you turn knobs, Equal loudness, bends and vibrato, several presets
-  at once, "Remember my playing"
-* A Home page, a shorter menu, and one bar with the metronome, tuner and sound below every page: one button for where you listen, the
-  output and every volume
-* Windows: about half the delay when you play through the computer's headphones
-* The firmware takes much less room in the pedal, so there is space for new effects
+## New
 
-**Fixed:** no sound at all on pedals with another hardware revision (#53; not tried on such a pedal yet, reports are welcome);
-the pedal could stop answering over USB, and the app on Windows froze then (#39); the expression pedal can leave a preset's volume
-alone (#40)
+* **31 new effects,** among them Key Harmony, Mono Synth, Talk Box, Boss HM-2, Fulltone OCD, Roland RE-201 and EHX Freeze. [What each one does](https://github.com/JonSnow1337/gp100-mods/blob/v0.6.1/docs/new-effects.md).
+* **Choose the effects** that go on the pedal when you build the firmware.
+* **Cabinets:** mix two in one block, and shape each with Low Cut, Hi Cut, Mic, Distance and Room.
+* **Expression pedal:** moves up to three knobs, can leave the preset's volume alone (#40), and is calibrated from the app.
+* **Effect builder:** switches with named options (#43), and effects as JSON (#46).
+* **Looper on the computer,** and count-in sounds with their own volume (#45).
+* **Tuner:** strobe view, capo and two tunings of your own.
+* **Riff:** play something once, and it repeats through the effects while you turn the knobs.
+* **Equal loudness:** the app sets the levels of the presets you choose.
+* **Practice:** bends and vibrato, CAGED and three-notes-per-string shapes, and saving the last 5 minutes you played.
+* **The app:** a Home page, a left menu you can reorder and shorten (#42), presets you can drag to other slots, and one button for where you listen and every volume.
 
-**Your presets can sound a little different:** some dB louder or quieter, brighter or darker. Back them up first. Afterwards you can choose
-presets, right click, **Equal loudness**.
+## Better
+
+* Cleaner amps and drives, new noise gates and compressors, denser reverbs, clearer delays.
+* Windows: about half the delay when you play through the computer's headphones (choose **Fast** under Delay and buffers).
+* The pedal's screen is faster, and pressing a button no longer waits for it.
+
+## Fixed
+
+* **No sound at all on some pedals** (#53). They have another hardware revision. I could not try the fix on such a pedal, so please report how it goes.
+* The pedal could stop answering over USB, and the app on Windows froze then (#39).
+* Skips in the sound when changing presets.
+* Your own effect was shown as "(empty)" after connecting.
+
+## Good to know
+
+* **Your presets can sound a little different:** some dB louder or quieter, brighter or darker. Afterwards you can choose presets, right click, **Equal loudness**.
+* Install the new firmware too: many of the new things need it.
+* The app's backup does not include your own effects. Save them in the app too.
+
+Most of this release is the work of [DmytroNikitchenko](https://github.com/DmytroNikitchenko01). Thank you!
+
+Build the firmware on **Firmware > Build** and install it from **Firmware > Update pedal**.
 
 **macOS:** there is no download. You can build the app from source (see docs/developers.md); it is untested, and reports and fixes are welcome.
 
@@ -25,4 +46,4 @@ can't edit your effect patches: use this app's **Effects** page instead. The off
 then only to install a firmware update (for example to go back to Valeton's firmware).
 
 **Recommendations:** back up your presets first, don't unplug the pedal or USB cable during the update, and read
-[docs/recovery.md](https://github.com/JonSnow1337/gp100-mods/blob/main/docs/recovery.md) before flashing.
+[docs/recovery.md](https://github.com/JonSnow1337/gp100-mods/blob/v0.6.1/docs/recovery.md) before flashing.
