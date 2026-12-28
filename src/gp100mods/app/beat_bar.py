@@ -134,6 +134,7 @@ class BeatBar(QWidget):
         s = app_settings()
         self.studio = self.player = self.sounds = None
         self.parts_of_valeton = lambda: None                  # valeton.Parts, for the patterns
+        self.kit = lambda: None                               # the sounds of the chosen drum kit, None = the usual one
         self._patterns = None
         self.on, self.where, self.paused = False, None, False
         self.preset_bpm, self._taps, self._setting = 120, [], False
@@ -368,8 +369,13 @@ class BeatBar(QWidget):
         else:
             pattern = self.patterns()[self.source]
             if not isinstance(self.sounds, beats.Groove) or self.sounds.pattern is not pattern:
-                self.sounds = beats.Groove(pattern, self.bpm.value())
+                self.sounds = beats.Groove(pattern, self.bpm.value(), self.kit())
         self.sounds.bpm = self.bpm.value()
+
+    def kit_changed(self):
+        """Another drum kit was chosen: a rhythm the computer plays goes on with it."""
+        if isinstance(self.sounds, beats.Groove):
+            self.sounds.sounds = self.kit() or beats.kit()
 
     def _play_here(self):
         running = self.player is not None

@@ -26,16 +26,18 @@ The metronome rhythms (91-100) and the looper count-in use the ride bell (slot 1
 and its volume (25-200 %) can be changed in the app under **Pedal settings → Drums and looper**; a sound the kit leaves empty falls back to these.
 
 The app plays the same rhythms on the computer (`music/beats.py`): the pedal's drums are not in the sound it sends over USB, and by default they
-take the preset's tempo. The patterns come from the user's official file, the sounds from this kit. `app/beat_bar.py` chooses who plays.
+take the preset's tempo. The patterns come from the user's official file, the sounds from the kit chosen in the app. `app/beat_bar.py` chooses who plays.
 
 The kit's sounds are level-matched to Valeton's original samples per slot, so the rhythms keep their balance and cannot clip the mixer.
 
-`gp100mods.drums.load_kit()` packs the files, then parses the result the way the firmware does. This matters: if the firmware
+`gp100mods.drums.load_kit(id)` packs the files, then parses the result the way the firmware does. This matters: if the firmware
 rejects the bank, `GP100_AudioBindingInitialize` fails and the pedal does not start normally (recovery with both footswitches + PARA still
 works). The packer therefore refuses anything outside the limits instead of trying to fit it.
 
-The app option **New drum sounds** (on by default) writes the sample bank into the drum-sample region of the firmware
-(`update_file.compose(..., drums=kit)`); unticked, Valeton's drum samples are restored from the user's official file as before.
+**The other kits** are in `data/drums/kits/<id>/NN.wav`, same slots and format; `drums.KITS` lists them, `tools/drumkit/open_kits/` makes them.
+
+The app option **Drum kit** (CrocellKit by default; `app/drum_kit_page.py` plays them with the pedal's rhythms and mixes the player's own, `drum_mix.py`) writes the sample bank into the drum-sample region of the firmware
+(`update_file.compose(..., drums=kit)`); with **Valeton** chosen, Valeton's drum samples are restored from the user's official file as before.
 Tests: `tests/test_drums.py` (the shipped files must pack to a pinned bank, damaged input must be refused, the C parser's checks are mirrored).
 
 For developers only: `tools/drumkit/` regenerates the files from the original CrocellKit (see its README; the original is not in this repository).

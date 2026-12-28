@@ -40,15 +40,15 @@ _ARGV: list = []
 SHOW_STOCK_MODS = False        # the "Original firmware + mods" page (pages.StockPage) is hidden; True brings it back
 STOCK_PAGE = 1
 UPDATE_PAGE, EDITOR_PAGE = 2, 3
-FRETBOARD_PAGE, THEORY_PAGE, PRACTICE_PAGE, TABS_PAGE, PROGRESS_PAGE, PEDAL_PAGE, SETTINGS_PAGE, FX_PAGE, HOME_PAGE = range(4, 13)
-PAGE_COUNT = 13            # the numbers are in people's settings: new ones go at the end
+FRETBOARD_PAGE, THEORY_PAGE, PRACTICE_PAGE, TABS_PAGE, PROGRESS_PAGE, PEDAL_PAGE, SETTINGS_PAGE, FX_PAGE, HOME_PAGE, KIT_PAGE = range(4, 14)
+PAGE_COUNT = 14            # the numbers are in people's settings: new ones go at the end
 LEARN_PAGES = (PRACTICE_PAGE, FRETBOARD_PAGE, THEORY_PAGE, PROGRESS_PAGE)      # one entry of the menu
 # The entries of the menu one can take out: a setting each, on by default. Their pages still open from Home and wherever else is a way to them.
 FX_IN_MENU = "menu/effect_builder"       # the window that adds an effect opens the builder too
 MENU_CHOICES = ("menu/effects", "menu/tabs", "menu/learn", FX_IN_MENU, "menu/pedal_settings")
 MOVABLE = MENU_CHOICES[:4]                  # pedal settings stays at the bottom
 FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
-BUILD_PAGES = (0, STOCK_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
+BUILD_PAGES = (0, STOCK_PAGE, KIT_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
 SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 84
 WINDOW_FRAME = 40              # room for the title bar, which is not part of the window's own size
@@ -150,7 +150,11 @@ class MainWindow(QMainWindow):
         self.editor_page.spectrum.set_studio(self.studio)
         self.editor_page.riff.set_studio(self.studio)
         self.editor_page.beat.set_studio(self.studio)
+        self.og.drum_kit.opened.connect(lambda: self.show_page(KIT_PAGE))
         self.editor_page.beat.parts_of_valeton = lambda: self.valeton_parts
+        self.editor_page.beat.kit = self.og.drum_kit.sounds
+        self.og.drum_kit.changed.connect(self.editor_page.beat.kit_changed)
+        self.update_page.chosen_kit = self.og.drum_kit.kits.state
         self.last_minutes = LastMinutes(self.studio)
         self.sound_bar = SoundBar(self.editor_page, self.studio, self.last_minutes)
         self.sound_bar.beat_panel.setParent(root)              # they lie over whichever page is shown
@@ -170,7 +174,8 @@ class MainWindow(QMainWindow):
         rows.addWidget(self.sound_bar)
 
         for i, b in enumerate(self.nav_buttons):
-            b.clicked.connect(lambda _=False, i=i: self.show_page(i))
+            if b is not None:                                 # the drum kits have no entry: the way there is the Build page
+                b.clicked.connect(lambda _=False, i=i: self.show_page(i))
         self.learn_btn.clicked.connect(self.show_learning)
         self.firmware_btn.clicked.connect(lambda: self.show_page(self.firmware_page))
         theme.changed.signal.connect(self._draw_icons)
@@ -368,6 +373,13 @@ class MainWindow(QMainWindow):
                 page.leave.connect(lambda: self.show_page(EDITOR_PAGE))
                 page.set_in_menu(not self.nav_buttons[FX_PAGE].isHidden())
                 return page
+        elif page == KIT_PAGE:
+            from .drum_kit_page import DrumKitPage
+
+            def Page(studio):
+                page = DrumKitPage(studio, self.og.drum_kit, self.editor_page.beat)
+                page.leave.connect(lambda: self.show_page(0))
+                return page
         else:
             from .app_settings_page import AppSettingsPage as Page
         w = self.made[page] = Page(self.studio)
@@ -465,7 +477,7 @@ class MainWindow(QMainWindow):
 
     def _mark_menu(self, i):
         """Lights the menu's entry of page `i`, Home's if that entry was taken out. A page that shares an entry is marked above it too."""
-        entry = self.learn_btn if i in LEARN_PAGES else self.firmware_btn if i in FIRMWARE_PAGES else self.nav_buttons[i]
+        entry = self.learn_btn if i in LEARN_PAGES else self.firmware_btn if i in FIRMWARE_PAGES or i == KIT_PAGE else self.nav_buttons[i]
         (self.nav_buttons[HOME_PAGE] if entry.isHidden() else entry).setChecked(True)
         if i in LEARN_PAGES or i in FIRMWARE_PAGES:
             self.nav_buttons[i].setChecked(True)
@@ -572,6 +584,8 @@ class MainWindow(QMainWindow):
                     "(the official GP-100 app can download it). Other versions or modified files are refused. Valeton's files are "
                     "never included in this app.") + "</div>")
         self.og.refresh()
+        if self.stack.currentIndex() == KIT_PAGE:
+            self.stack.currentWidget().load()
         self.stock.refresh()
         self.update_page.refresh()
 

@@ -195,11 +195,11 @@ class Studio(QObject):
         """The system's name of the output for practice sounds, None = the system's own choice."""
         return self.place.output()
 
-    def play(self, sound):
+    def play(self, sound, gain: float | None = None):
         """A short example. A new one replaces the one that still plays."""
         self.stop_playing()
         self._player = self.player_class(to=self.output())
-        self._player.gain = self.volume()
+        self._player.gain = self.volume() if gain is None else gain
         self._player.start()
         self._player.add(sound)
         self._player.finish()

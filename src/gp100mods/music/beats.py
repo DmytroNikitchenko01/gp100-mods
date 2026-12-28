@@ -59,10 +59,17 @@ class Groove:
     """Goes on for ever, a sixteenth at a time, so that a new tempo is heard at once."""
     STEP = QUARTER // 4
 
-    def __init__(self, pattern, bpm: int):
-        self.pattern, self.bpm = pattern, bpm
+    def __init__(self, pattern, bpm: int, sounds: list | None = None):
+        self.pattern, self.bpm, self.sounds = pattern, bpm, sounds or kit()
         self.tick, self.rest = 0, 0.0
         self.tail = np.zeros(0, np.float32)
+
+    def add(self, sound: np.ndarray):
+        """One more sound, at once."""
+        tail = np.zeros(max(len(self.tail), len(sound)), np.float32)
+        tail[:len(self.tail)] = self.tail
+        tail[:len(sound)] += sound
+        self.tail = tail
 
     def next(self) -> np.ndarray:
         hits, length = self.pattern
@@ -70,7 +77,7 @@ class Groove:
         exact = self.STEP * per_tick + self.rest
         whole = int(exact)
         self.rest = exact - whole
-        starts, sounds = [], kit()
+        starts, sounds = [], self.sounds
         turn = self.tick // length
         while turn * length < self.tick + self.STEP:
             starts += [(turn * length + t - self.tick, slot, gain) for t, slot, gain in hits

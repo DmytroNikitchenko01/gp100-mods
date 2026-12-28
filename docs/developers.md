@@ -14,7 +14,7 @@ build and everything else is from your official file.
 * [`firmware/opengp100/`](../firmware/opengp100/): OpenGP100 source with our changes (boot animation, your presets, finer MASTER).
 * `src/gp100mods/data/firmware/`: the compiled OpenGP100 build. Valeton's drum samples and patterns are stored blank and restored
   from your official file when you generate (hash-checked, see `firmware/opengp100/valeton_fills.json`).
-* `src/gp100mods/data/drums/`: the new drum sounds (CrocellKit, CC BY 4.0). See [drums](drums.md).
+* `src/gp100mods/data/drums/`: the drum kits (licences: `CREDITS.md` there). See [drums](drums.md).
 
 More: [effect names](effect-names.md), [NAM](nam.md), [cab IRs](user-irs.md), [new effects](new-effects.md), [effect builder](effect-builder.md), [pedal UI](pedal-ui.md), [playing through a computer](usb-audio.md), [drums](drums.md), [architecture](architecture.md), [boot chain](boot-chain.md), [animation format](boot-animation-format.md),
 [OpenGP100 port](opengp100-port.md), [recovery](recovery.md), [legal](legal.md).

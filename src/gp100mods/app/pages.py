@@ -1,6 +1,8 @@
 """The two modes: OpenGP100 (bundled new firmware) and Original firmware + mods (patches to Valeton's V2.1)."""
 from __future__ import annotations
 
+import json
+
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QTimer, Qt, Signal
@@ -20,6 +22,7 @@ from .widgets import (Card, NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSlider
 from .preset_list import PresetList
 from .theme import C
 from .look import FoldCard, ToggleRow, help_button
+from .drum_kit_page import DrumKitRow
 from .effect_choice_card import EffectChoiceCard
 from .screen_theme_card import ScreenThemeCard
 from .learn_widgets import Segments, bar_with_gap
@@ -578,9 +581,8 @@ class OpenGP100Page(BasePage):
                                       tr("When you scroll through effects on the pedal, the highlighted one plays right away; EXIT puts "
                                          "the old one back. Turn off if you do not want sound changes (or a small click) while "
                                          "scrolling: then an effect only loads when you press PARA."))
-        self.new_drums = ToggleRow(tr("New drum sounds"), "CrocellKit by Lars Muldjord (CC BY 4.0).",
-                                   tr("A new set of drum sounds; the rhythms stay Valeton's. Turn off to keep the original Valeton "
-                                      "drum sounds."))
+        self.drum_kit = DrumKitRow(settings, get_parts)
+        self.drum_kit.changed.connect(self._show_reset)
         self.left_hold_tap = ToggleRow(tr("Hold left footswitch for tap tempo"), tr("Off: holding it switches Patch/Stomp mode."),
                                        tr("Off, holding either footswitch switches between Patch and Stomp mode. On, holding the left "
                                           "footswitch starts tap tempo instead, like the stock firmware; hold again to leave it."))
@@ -593,11 +595,12 @@ class OpenGP100Page(BasePage):
         self.reset_btn.setProperty("link", True)
         self.reset_btn.clicked.connect(self.reset_options)
         self.options_card.layout().addWidget(self.reset_btn, 0, Qt.AlignLeft)
-        for key in ("fine_master", "live_preview", "new_drums", "left_hold_tap", "global_bpm"):
+        for key in ("fine_master", "live_preview", "left_hold_tap", "global_bpm"):
             row = getattr(self, key)
             self._remember_option(key, row, True)           # every option is on by default
             self.options_card.body.addWidget(row)
-        self.fine_master_note, self.live_preview_note, self.new_drums_note = self.fine_master, self.live_preview, self.new_drums
+        self.options_card.body.insertWidget(2, self.drum_kit)
+        self.fine_master_note, self.live_preview_note = self.fine_master, self.live_preview
 
         self.theme_card = ScreenThemeCard(settings)
         self.names_card = Card(tr("Effect names"))
@@ -673,10 +676,9 @@ class OpenGP100Page(BasePage):
         self.notes.setText(tr(fw.notes or ""))
         self.effects_card.set_firmware(fw)
         has_drums = "drum samples" in {f.name for f in fw.fills}     # only builds that have the drum-sample region
-        self.new_drums.setEnabled(has_drums)
-        self.new_drums.setVisible(has_drums)
-        self.new_drums_note.setVisible(has_drums)
-        while self.options_card.body.count() > 5:           # keep the fixed checkboxes (fine MASTER, live preview, new drums, left-hold tap tempo, Global BPM)
+        self.has_drums = has_drums
+        self.drum_kit.setVisible(has_drums)
+        while self.options_card.body.count() > 5:           # keep the fixed checkboxes (fine MASTER, live preview, drum kit, left-hold tap tempo, Global BPM)
             it = self.options_card.body.takeAt(5)
             if it.widget():
                 it.widget().deleteLater()
@@ -715,11 +717,12 @@ class OpenGP100Page(BasePage):
         self._show_reset()
 
     def _show_reset(self):
-        self.reset_btn.setVisible(any(row.isChecked() != default for row, default in self.saved_options.values()))
+        self.reset_btn.setVisible(self.drum_kit.id != drums.USUAL or any(row.isChecked() != default for row, default in self.saved_options.values()))
 
     def reset_options(self):
         for row, default in self.saved_options.values():
             row.setChecked(default)
+        self.drum_kit.choose(drums.USUAL)
 
     # -- presets
     def choose_preset_files(self):
@@ -807,6 +810,7 @@ class OpenGP100Page(BasePage):
 
     # -- state
     def refresh(self):
+        self.drum_kit.refresh()
         too_big = self._show_space()
         can = bool(self.current_firmware()) and self.get_parts() is not None and self.media.ready
         self.generate.setEnabled(can and not too_big)
@@ -862,7 +866,7 @@ class OpenGP100Page(BasePage):
             if features.supports_classic_names(sec0):
                 classic = self.effect_names.value() == "classic"
                 flags = (flags | features.CLASSIC_NAMES) if classic else (flags & ~features.CLASSIC_NAMES)
-        kit = drums.load_kit() if self.new_drums.isEnabled() and self.new_drums.isChecked() else None
+        kit = self.drum_kit.build() if self.has_drums else None
         return update_file.compose(sec0, self.get_parts(), self.media.animation, self.selected_patches(),
                                    flags=flags, fills=fw.fills, presets=recs, drums=kit,
                                    theme=self.theme_card.theme() if features.supports_screen_theme(sec0) else None)
@@ -882,6 +886,7 @@ class OpenGP100Page(BasePage):
         except Exception as e:                            # noqa: BLE001
             QMessageBox.critical(self, tr("Could not generate the firmware"), str(e))
             return
+        self.settings.setValue("last_package_kit", json.dumps([str(dst), *self.drum_kit.kits.state()] if self.has_drums else []))
         self.settings.setValue("last_package", dst)       # the Update pedal page starts with it next time
         self.generated.emit(str(dst))                     # and shows it now, whatever it had before
         self.done_message(dst)

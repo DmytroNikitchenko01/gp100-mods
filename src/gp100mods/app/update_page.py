@@ -3,6 +3,7 @@
 Everything that touches the pedal is done by OpenGP100's updater (see gp100mods/pedal)."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -81,6 +82,7 @@ class UpdatePage(QWidget):
         """official_file() -> path of the app's verified copy of the official V2.1 file."""
         super().__init__()
         self.settings, self.get_parts, self.official_file = settings, get_parts, official_file
+        self.chosen_kit = lambda: None                       # drum_mix.Kits.state of the Build page
         self.busy = False
         self.state, self.state_text = pedal.NONE, ""
         self._job_id = 0
@@ -145,6 +147,9 @@ class UpdatePage(QWidget):
         self.version_note = label("", role="small")
         self.version_note.hide()
         self.step_file.body.addWidget(self.version_note)
+        self.kit_note = label("", role="small")
+        self.kit_note.hide()
+        self.step_file.body.addWidget(self.kit_note)
         c.body.addWidget(self.step_file)
         self.step_install = Step(3, tr("Install"))
         self.step_install.body.addWidget(label(tr("Presets and settings on the pedal are kept."), role="small"))
@@ -225,6 +230,7 @@ class UpdatePage(QWidget):
         last = self.settings.value("last_package", "")
         if not self.package.text() and last and Path(last).is_file():
             self.package.setText(last)
+        self._show_kit()
         self.poll()
         self.timer.start()
 
@@ -276,6 +282,21 @@ class UpdatePage(QWidget):
         except (OSError, ValueError):                        # half a name while it is typed, or no file at all
             pass
         self._show_versions()
+        self._show_kit()
+
+    def _show_kit(self):
+        """A file made here keeps its drum kit: say so if another one was chosen since."""
+        try:
+            path, name, made_of = json.loads(self.settings.value("last_package_kit", "", str) or "[]")
+        except (ValueError, TypeError):                      # none was made, or by an older version
+            path = None
+        now = self.chosen_kit() if path and path == self.package.text().strip() else None
+        other = now is not None and now[1] != made_of
+        if other:
+            self.kit_note.setText(tr("This file has the drum kit {old}. To install {new}, generate the firmware again.", old=name, new=now[0])
+                                  if name != now[0] else tr("The drum kit {kit} was changed after this file was made. To install the changes, generate the "
+                                                            "firmware again.", kit=name))
+        self.kit_note.setVisible(other)
 
     def _show_versions(self):
         """What is on the pedal and what the file would put there."""

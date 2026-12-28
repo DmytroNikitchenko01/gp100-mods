@@ -1,6 +1,6 @@
 # Credits for the drum kit
 
-The "New drum sounds" option installs the files in this folder. The source is licensed
+The **Drum kit** choice installs the files in this folder: `kit/` is CrocellKit, `kits/` holds the others (at the end). CrocellKit is licensed
 **Creative Commons Attribution 4.0 International (CC BY 4.0)**, <https://creativecommons.org/licenses/by/4.0/>.
 If you share firmware or an app that contains them, keep this credit with it.
 
@@ -17,3 +17,23 @@ If you share firmware or an app that contains them, keep this credit with it.
   FTom1, CrashL, RideR, RideRBell, SnareRimShot. Scripts: `tools/drumkit/make_samples.py`, `tools/drumkit/make_kit.py`.
 
 The rhythm patterns are Valeton's own and are not part of this credit.
+
+## The other kits (`kits/`)
+
+| folder | kit | by | licence |
+| --- | --- | --- | --- |
+| `drs` | [DRSKit](https://github.com/sfzinstruments/DrumGizmo.DRSKit) | the DrumGizmo project | CC BY 4.0 |
+| `muldjord` | [MuldjordKit](https://github.com/sfzinstruments/DrumGizmo.MuldjordKit) | Lars Muldjord, DrumGizmo | CC BY 4.0 |
+| `virtuosity` | [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) | Versilian Studios and Karoryfer Samples | CC0 |
+| `rusty` | [Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums) | Karoryfer Samples | CC0 |
+| `swirly` | [Swirly Drums](https://github.com/sfzinstruments/karoryfer.swirly-drums) | Karoryfer Samples | CC0 |
+| `unruly` | [Unruly Drums](https://github.com/sfzinstruments/karoryfer.unruly-drums) | Karoryfer Samples | CC0 |
+| `gmrock` | [GMRockKit](https://github.com/hydrogen-music/hydrogen/tree/main/data/drumkits/GMRockKit) | Glen MacArthur, Sebastian Moors (2024), Hydrogen | GPL 3.0 or later |
+| `tr808` | [TR808EmulationKit](https://github.com/hydrogen-music/hydrogen/tree/main/data/drumkits/TR808EmulationKit) | ArtemioLabs (2024), Hydrogen | GPL 3.0 or later |
+| `synth` | made by `tools/drumkit/open_kits/build.py` | this project | MIT |
+
+**Changes made here (December 2026):** the hardest hit of each sound, its microphones mixed to mono, 44.1 kHz, 16-bit, cut with a fade-out, and
+matched in level to CrocellKit with sharp peaks rounded off. The scripts are in `tools/drumkit/open_kits/`.
+
+The changed GPL sounds stay under the GPL, not this project's MIT licence: text in `kits/GPL-3.0.txt`, originals at the links above.
+A firmware file with one of these kits contains its sounds; pass on this credit (and for a GPL kit its licence) with it.
