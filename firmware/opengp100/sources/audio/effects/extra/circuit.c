@@ -1,6 +1,8 @@
 #include "audio/effects/extra/circuit.h"
 
 #include <math.h>
+#include <stdint.h>
+#include <string.h>
 
 #include "audio/dsp/knob_follow_internal.h"
 
@@ -154,4 +156,36 @@ bool gp100_circuit_follow(float *now, const float *knobs, size_t count)
         }
     }
     return moved;
+}
+
+static uint32_t word_at(const void *memory, size_t index)
+{
+    uint32_t word;
+
+    memcpy(&word, (const unsigned char *)memory + index * sizeof(word), sizeof(word));
+    return word;
+}
+
+size_t gp100_circuit_sides(bool *follows, const void *left, void *right, size_t bytes, const float *audio, size_t frames)
+{
+    bool same = true;
+
+    /* Bit for bit: 0 and -0 differ. Each loop ends at the first difference, so stereo costs next to nothing. */
+    for (size_t i = 0u; i < frames && same; ++i) {
+        same = word_at(audio, 2u * i) == word_at(audio, 2u * i + 1u);
+    }
+    if (!same) {
+        if (*follows) {
+            memcpy(right, left, bytes);
+            *follows = false;
+        }
+        return 2u;
+    }
+    if (!*follows) {
+        for (size_t i = 0u; i < bytes / sizeof(uint32_t) && same; ++i) {
+            same = word_at(left, i) == word_at(right, i);
+        }
+        *follows = same;
+    }
+    return *follows ? 1u : 2u;
 }
