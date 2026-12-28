@@ -256,7 +256,7 @@ class SongLibrary(QWidget):
         v.addWidget(self.fetch)
         self.need = Card(tr("One more part is needed"))
         self.need.set_warn(True)
-        self.need.body.addWidget(label(tr("Drawing and playing tabs needs a web engine. It is a separate part because of its size: about 170 MB to download.")))
+        self.need.body.addWidget(label(tr("Drawing and playing tabs needs a web engine. It is a separate part because of its size: about 130 MB to download.")))
         row = QHBoxLayout()
         there = web_engine.packaged() and web_engine.installed()           # downloaded, but it did not start
         self.install_btn = button(tr("Try again") if there else tr("Download tab support"), self._retry if there else self._install, primary=True)
@@ -331,7 +331,7 @@ class SongLibrary(QWidget):
     def _install(self):
         def with_pip(_progress):
             import subprocess
-            done = subprocess.run([sys.executable, "-m", "pip", "install", f"{web_engine.PACKAGE}=={web_engine.qt_version()}"],
+            done = subprocess.run([sys.executable, "-m", "pip", "install", f"{web_engine.PACKAGE}=={web_engine.version()}"],
                                   capture_output=True, text=True)
             if done.returncode:
                 raise RuntimeError((done.stderr.strip().splitlines() or ["pip"])[-1])

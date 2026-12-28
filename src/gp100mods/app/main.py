@@ -678,7 +678,7 @@ def run(argv=None):
         import imageio_ffmpeg
         imageio_ffmpeg.get_ffmpeg_exe()
         pedal.updater()                                # the USB updater (and its MIDI library) must be packaged
-        if sys.platform in ("win32", "darwin"):
+        if sys.platform == "darwin":
             import rtmidi                              # noqa: F401
         for fw in w.firmwares:                         # every bundled firmware must be present and match its checksum
             fw.load()

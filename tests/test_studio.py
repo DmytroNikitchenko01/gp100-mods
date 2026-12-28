@@ -372,7 +372,7 @@ SONG = r'''\title "Riff" \tempo 100
 '''
 
 
-@pytest.mark.skipif(importlib.util.find_spec("PySide6.QtWebEngineWidgets") is None, reason="needs PySide6-Addons")
+@pytest.mark.skipif(importlib.util.find_spec("PySide6.QtWebEngineWidgets") is None, reason="needs PySide6-WebEngine")
 def test_a_tab_is_read_in_the_real_player(tmp_path):
     """In a process of its own: the web engine must be prepared before the application exists."""
     import os

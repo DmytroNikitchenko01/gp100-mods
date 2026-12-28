@@ -9,6 +9,7 @@
   "timezone": "Europe/Prague",
   "commitMessagePrefix": "Deps:",
   "rebaseWhen": "behind-base-branch",
+  "prHourlyLimit": 0,
   "labels": [
     "dependencies"
   ],
@@ -37,21 +38,40 @@
       ]
     },
     {
-      "description": "Another Qt makes everybody download the tab support again (web_engine.py), and 6.12.0 loses references (pyproject.toml): only when ticked in the dashboard, both packages together",
+      "description": "Both packages together, exact version. Another Qt makes everybody download the tab support again (web_engine.py)",
       "matchPackageNames": [
         "/^pyside6/"
       ],
       "groupName": "Qt",
-      "dependencyDashboardApproval": true,
+      "groupSlug": "qt",
       "labels": [
         "dependencies",
         "major"
       ]
     },
     {
-      "description": "python-rtmidi has ready-made packages up to Python 3.12 (pyproject.toml); the lowest Python is our own decision",
-      "matchPackageNames": [
+      "description": "The Python of the tests and packages in a PR of its own: Qt and PyInstaller support a new one later",
+      "matchDepNames": [
         "python"
+      ],
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "Python",
+      "groupSlug": "python",
+      "labels": [
+        "dependencies",
+        "major"
+      ]
+    },
+    {
+      "description": "requires-python, the lowest Python, is our own decision",
+      "matchDepNames": [
+        "python"
+      ],
+      "matchManagers": [
+        "pep621",
+        "poetry"
       ],
       "enabled": false
     }

@@ -92,7 +92,7 @@ default output, so that it can be put back after a crash.
 **Songsterr** has no way for other programs to read its tabs, and its terms forbid automated downloads. So `SongsterrCard` opens the browser and
 waits for the file the player downloads there; the app itself sends nothing.
 
-**Tabs** are drawn and played by alphaTab (`data/alphatab/`) in a web view (`app/tab_view.py`), which needs the optional `PySide6-Addons`: pip installs
+**Tabs** are drawn and played by alphaTab (`data/alphatab/`) in a web view (`app/tab_view.py`), which needs the optional `PySide6-WebEngine`: pip installs
 it in a source checkout, `web_engine.py` downloads it from PyPI for the packaged app when the player clicks
 **Download tab support**, and keeps it in the user's data folder for later versions of the app (same Qt version, fixed in `pyproject.toml`). The page
 gets its files from the program under its own address scheme and can reach neither the disk nor the network. `data/alphatab/band.js` is appended to
