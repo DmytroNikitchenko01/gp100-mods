@@ -264,7 +264,13 @@ class MainWindow(QMainWindow):
         self.version_btn.setStyleSheet("padding: 2px 0 2px 12px; font-size: 12px;")          # in line with the icons
         self.version_btn.clicked.connect(self.show_whats_new)
         sv.addWidget(self.version_btn, 0, Qt.AlignLeft)
-        self.side_texts.append(self.version_btn)
+        self.report_btn = QPushButton(tr("Report a problem"))
+        self.report_btn.setProperty("link", True)
+        self.report_btn.setCursor(Qt.PointingHandCursor)
+        self.report_btn.setStyleSheet(self.version_btn.styleSheet())
+        self.report_btn.clicked.connect(lambda: self.report_problem())
+        sv.addWidget(self.report_btn, 0, Qt.AlignLeft)
+        self.side_texts += [self.version_btn, self.report_btn]
         return side
 
     def toggle_sidebar(self):
@@ -294,7 +300,8 @@ class MainWindow(QMainWindow):
         self.side.layout().setContentsMargins(between(6, 12), 12, between(6, 12), 10)
         self.side.layout().setSpacing(between(6, 2))
         self.collapse_btn.setFixedWidth(between(SIDEBAR_NARROW - 12, 20))
-        self.version_btn.setFixedHeight(between(0, self.version_btn.sizeHint().height()))
+        for b in (self.version_btn, self.report_btn):
+            b.setFixedHeight(between(0, b.sizeHint().height()))
         for b in self.side_buttons:
             b.set_openness(openness)
         for w in self.side_texts:
@@ -425,6 +432,10 @@ class MainWindow(QMainWindow):
             text = tr("{version} available", version=self.update_tag)
             self.update_link.setText("" if self.collapsed else " " + text)
             self.update_link.setToolTip(text + ". " + tr("Open the latest release on GitHub"))
+
+    def report_problem(self, title=""):
+        from .report_dialog import ReportDialog
+        ReportDialog(self.editor_page, self, title).exec()
 
     def show_whats_new(self):
         WhatsNew(self).exec()
@@ -744,6 +755,7 @@ def run(argv=None):
         app.processEvents()
     news = not selftest and news_waiting(app_settings())         # asked before the window writes its own settings
     w = MainWindow()
+    reporter.report_problem = w.report_problem
     if not selftest:
         w.prepare(splash.say)
     w.show()

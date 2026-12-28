@@ -7,7 +7,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from gp100mods import __version__, valeton
@@ -27,6 +27,7 @@ class ErrorReporter(QObject):
     def __init__(self, path: Path | None = None):
         super().__init__()
         self.path = path or log_file()
+        self.report_problem = None                # opens the report window with this title (the main window sets it)
         self._open = False
         self._shown = set()                       # the same error can come back with every timer tick: one message is enough
         self._caught.connect(self._show)
@@ -62,12 +63,17 @@ class ErrorReporter(QObject):
         self._shown.add(text)
         try:
             box = QMessageBox(QMessageBox.Warning, tr("Something went wrong"),
-                              tr("The last action did not work. If it happens again, please report it and add the details."),
+                              tr("The last action did not work. If it happens again, please report it."),
                               QMessageBox.Close, QApplication.activeWindow())
             copy = box.addButton(tr("Copy details"), QMessageBox.ActionRole)
+            report = box.addButton(tr("Report…"), QMessageBox.ActionRole) if self.report_problem else None
             box.setDetailedText(tr("Version {version}", version=__version__) + f"\n{text}\n" + tr("Log file: {path}", path=self.path))
             box.exec()
             if box.clickedButton() is copy:
                 QApplication.clipboard().setText(box.detailedText())
+            elif report is not None and box.clickedButton() is report:
+                from .report_dialog import without_home             # it imports this module
+                title = without_home(text.strip().splitlines()[-1])[:120]
+                QTimer.singleShot(0, lambda: self.report_problem(title))
         finally:
             self._open = False
