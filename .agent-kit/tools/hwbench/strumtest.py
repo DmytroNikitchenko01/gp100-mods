@@ -1,5 +1,6 @@
-"""Play strums from the computer into the pedal's tuner (view All strings) and compare its answers with the same C code on the computer. (Windows)
+"""Play strums from the computer into the pedal's tuner (view All strings) and compare its answers with the same C code on the computer.
 
+  python strums.py STRUMS.npz
   python strumtest.py STRUMS.npz  # bench build: hwtest.py installs it; close the app
 
 STRUMS.npz: `sounds` (one strum per row, 44.1 kHz, mono, full scale = 1) and `cents` (what the same code says on the computer, six strings).
@@ -7,6 +8,7 @@ The settings of the tuner (view, tuning) are put back at the end.
 """
 import argparse
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -16,10 +18,36 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hwtest import client  # noqa: E402
-from gp100mods import wasapi  # noqa: E402
 from gp100mods.editor.protocol import READ, TUNER_OPEN, TUNER_TUNING, TUNER_VIEW, WRITE  # noqa: E402
 
 MODE, TUNER = 0x4F47003A, 0x4F47003B
+
+
+class Aplay:
+    """The pedal's sound card on Linux, with the two calls of wasapi.Pcm that are needed here."""
+
+    def __init__(self):
+        import fcntl                                    # not on Windows
+        from tunertest import RATE, card
+        self.program = subprocess.Popen(["aplay", "-q", "-D", f"hw:{card()}", "-f", "S32_LE", "-r", str(RATE), "-c", "2", "-t", "raw",
+                                         "--period-size=441", "--buffer-size=4096"], stdin=subprocess.PIPE, bufsize=0)
+        fcntl.fcntl(self.program.stdin, fcntl.F_SETPIPE_SZ, 4096)
+
+    def write(self, frames):
+        self.program.stdin.write((np.clip(frames, -1, 1).astype(np.float64) * (2 ** 31 - 1)).astype("<i4").tobytes())
+
+    def close(self):
+        self.program.stdin.close()
+        self.program.wait()
+
+
+def output():
+    if sys.platform != "win32":
+        return Aplay()
+    from gp100mods import wasapi
+    pcm = wasapi.Pcm("pedal", 0, (), 441, 4096)
+    pcm.begin(2000)
+    return pcm
 
 
 def main():
@@ -36,8 +64,7 @@ def main():
         c.set_tuner(TUNER_TUNING, 1)
         c.set_tuner(TUNER_VIEW, 2)
         c._call(MODE, WRITE, [3])
-        pcm = wasapi.Pcm("pedal", 0, (), 441, 4096)
-        pcm.begin(2000)
+        pcm = output()
         wrong, first = [], None
         try:
             for sound, here in zip(data["sounds"], data["cents"]):

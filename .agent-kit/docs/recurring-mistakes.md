@@ -798,6 +798,15 @@ has it set.
 
 **Evidence:** 2026-12-28, the window for ready-made cabinets on the pedal: 60 s offline with `from test_editor_gui import wait_for`, connected in 0.4 s without it.
 
+### 4.28 A dialog of wrapped texts and a list prints one over the other
+
+**Looks like:** the status line lies on the last rows of the list, in one language or font only; no test fails.
+
+**Rule:** `setMinimumWidth` is not enough when labels wrap: set `setMinimumSize(width, layout.heightForWidth(width))` after everything is in the layout, as `computer_sound.py` does. Look at a
+picture of the window in both languages.
+
+**Evidence:** 2026-12-28, `ready_cabs.py` in Russian on Linux: 558 pixels high, 590 needed.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity

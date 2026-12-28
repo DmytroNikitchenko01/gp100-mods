@@ -376,6 +376,15 @@ compares costs little in instructions and much in time (the FPU's flags have to 
 
 **Evidence:** 0.21.0, SHAPER with a drawn curve: 11,225 instructions = 26,100 cycles; with `fminf`/`fmaxf` 11,662 instructions = 15,700 cycles, the same sound.
 
+### 2.13 Try a PipeWire or WirePlumber setting without touching the user's sound
+
+**Use when:** a rule for the sound system has to be proven, and music plays on this computer.
+
+**Do:** start `pipewire`, `wireplumber` and `pipewire-pulse` under `dbus-run-session` with `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `PULSE_SERVER` of their own, on a sound card
+nobody uses (the pedal). Set `clock.quantum` 1024 and `clock.max-quantum` 2048 there with `pw-metadata`, play silence with `paplay`, read `pactl list sinks`.
+
+**Evidence:** 2026-12-28, `short_output.py`: headroom 512 without the rule, 32 with it.
+
 ## 3. App and tests
 
 ### 3.1 Test the Editor and GUI without a pedal or a display
