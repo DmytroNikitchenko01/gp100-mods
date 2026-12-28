@@ -516,5 +516,14 @@
  "All strings": "Все струны",
  "Strum all strings": "Проведите по всем струнам",
  "Peterson Strobe: bars that stand still when the string is in tune. All strings: strum once and see every string": "Стробоскоп Peterson: полосы замирают, когда струна настроена. Все струны: проведите по струнам один раз и увидите каждую",
- "Tuner view": "Вид тюнера"
+ "Tuner view": "Вид тюнера",
+ "Ready-made cabinets": "Готовые кабинеты",
+ "Ready-made…": "Готовые…",
+ "is on the pedal": "уже в процессоре",
+ "Cabinets that come with the app": "Кабинеты, которые идут вместе с приложением",
+ "Cabinets the 40 of the pedal do not have. They are computed, not recorded from one real cabinet. Each takes one of the 20 places for your own cabinets.": "Кабинеты, которых нет среди 40 встроенных. Они рассчитаны на компьютере, а не записаны с настоящего кабинета. Каждый занимает одно из 20 мест для ваших кабинетов.",
+ "Chosen: {n}. Empty places on the pedal: {free}.": "Выбрано: {n}. Свободных мест в процессоре: {free}.",
+ "For guitar": "Для гитары",
+ "For bass": "Для баса",
+ "Put on the pedal": "Загрузить в процессор"
 }

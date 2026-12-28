@@ -1,0 +1,83 @@
+"""The cabinets that come with the app: tick some, and they go into the empty slots of the pedal."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
+
+from gp100mods.i18n import language, tr
+
+from .widgets import label
+
+FOLDER = Path(__file__).resolve().parents[1] / "data/cabs"
+GROUPS = {"guitar": tr("For guitar"), "bass": tr("For bass")}
+
+
+def ready_cabs() -> list[dict]:
+    """name (on the pedal), file, for (guitar or bass), about (in every language)."""
+    return json.loads((FOLDER / "cabs.json").read_text(encoding="utf-8"))
+
+
+class ReadyCabsDialog(QDialog):
+    def __init__(self, slots, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Ready-made cabinets"))
+        self.setMinimumWidth(520)
+        there = {s["name"] for s in slots if s}
+        self.free = sum(s is None for s in slots)
+        lay = QVBoxLayout(self)
+        lay.addWidget(label(tr("Cabinets the 40 of the pedal do not have. They are computed, not recorded from one real cabinet. "
+                               "Each takes one of the 20 places for your own cabinets.")))
+        self.list = QListWidget()
+        self.list.setMinimumHeight(430)
+        group = ""
+        for cab in ready_cabs():
+            if cab["for"] != group:
+                group = cab["for"]
+                head = QListWidgetItem(GROUPS[group])
+                head.setFlags(Qt.NoItemFlags)
+                self.list.addItem(head)
+            on_pedal = cab["name"] in there
+            item = QListWidgetItem(f"{cab['name']}   {tr('is on the pedal') if on_pedal else cab['about'][language()]}")
+            item.setData(Qt.UserRole, cab)
+            item.setFlags(Qt.NoItemFlags if on_pedal else Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if on_pedal else Qt.Unchecked)
+            self.list.addItem(item)
+        self.list.itemChanged.connect(lambda _item: self._count())
+        self.list.itemClicked.connect(self._clicked)
+        lay.addWidget(self.list)
+        self.status = label("")
+        lay.addWidget(self.status)
+        lay.addWidget(label("IR: Darwin's Cat, darwinscat.com (CC BY 4.0)", muted=True))
+        row = QHBoxLayout()
+        self.ok = QPushButton(tr("Put on the pedal"))
+        self.ok.setProperty("primary", True)
+        self.ok.clicked.connect(self.accept)
+        cancel = QPushButton(tr("Cancel"))
+        cancel.clicked.connect(self.reject)
+        row.addStretch(1)
+        row.addWidget(cancel)
+        row.addWidget(self.ok)
+        lay.addLayout(row)
+        self._pressed = None
+        self.list.itemPressed.connect(self._press)
+        self._count()
+
+    def _press(self, item):
+        self._pressed = self.list.row(item), item.checkState()
+
+    def _clicked(self, item):
+        """A click anywhere on the line ticks it; the box has done so itself."""
+        if self._pressed == (self.list.row(item), item.checkState()) and item.flags() & Qt.ItemIsUserCheckable:
+            item.setCheckState(Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked)
+
+    def chosen(self) -> list[dict]:
+        items = (self.list.item(i) for i in range(self.list.count()))
+        return [i.data(Qt.UserRole) for i in items if i.flags() & Qt.ItemIsUserCheckable and i.checkState() == Qt.Checked]
+
+    def _count(self):
+        n = len(self.chosen())
+        self.status.setText(tr("Chosen: {n}. Empty places on the pedal: {free}.", n=n, free=self.free))
+        self.ok.setEnabled(0 < n <= self.free)

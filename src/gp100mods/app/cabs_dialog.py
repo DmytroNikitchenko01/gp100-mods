@@ -1,11 +1,12 @@
 """Cab IRs: the user's own cabinet impulse responses (.wav files) stored in the pedal's 20 user cab slots."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QDialog, QPushButton
 
 from gp100mods.editor.protocol import CAB_DELETE_PROTOCOL
 from gp100mods.i18n import tr
 
+from .ready_cabs import FOLDER, ReadyCabsDialog
 from .slot_dialog import SlotDialog
 
 
@@ -20,6 +21,23 @@ class CabsDialog(SlotDialog):
 
     def __init__(self, page, parent=None, path=None):
         super().__init__(page, page.worker.cabsLoaded, page._loadCabs, path, parent)
+        self.ready_btn = QPushButton(tr("Ready-made…"))
+        self.ready_btn.setToolTip(tr("Cabinets that come with the app"))
+        self.ready_btn.clicked.connect(self._ready)
+        self.buttons.insertWidget(1, self.ready_btn)
+        self._enable()
+
+    def _enable(self):
+        super()._enable()
+        if hasattr(self, "ready_btn"):                      # the list is filled before the button is there
+            self.ready_btn.setEnabled(self.pedal_ok and not self.busy)
+
+    def _ready(self):
+        if self.busy or not self.pedal_ok:
+            return
+        dialog = ReadyCabsDialog(self.slots, self)
+        if dialog.exec() == QDialog.Accepted and self.pedal_ok:
+            self._send_several([(str(FOLDER / c["file"]), c["name"]) for c in dialog.chosen()])
 
     def slot_buttons(self):
         self.rename_btn = QPushButton(tr("Rename"))

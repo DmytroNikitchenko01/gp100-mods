@@ -1,0 +1,11 @@
+The impulse responses in this folder (*.wav)
+
+IR: Darwin's Cat, darwinscat.com
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
+From the packs "guitar cabinet IRs" and "bass cabinet IRs", version 1.1 (https://darwinscat.com/audio-tools/guitar-cab-builder,
+https://darwinscat.com/audio-tools/bass-cab-builder). They are computed, not measurements of a particular cabinet.
+Changed: the files are renamed ("guitar-" or "bass-" in front), and the app gives them other names on the pedal, shortens them to 23 ms and
+sets their level when it sends them. The sound files here are as he made them.
+
+Whoever passes these files on must keep this text with them.

@@ -16,7 +16,7 @@ Connect the pedal by USB and open the **Effects** page. The pedal must run the O
 * Link the expression pedal to a knob.
 * Choose which footswitch switches an effect on and off in STOMP mode.
 * **Captures...** loads your `.nam` files onto the pedal (ten slots); the NAM effect's Capture knob lists them by name.
-* **Cab IRs...** loads your own cabinet impulse responses (`.wav`) into the 20 user cab slots. See [cab IRs](user-irs.md).
+* **Cab IRs...** loads your own cabinet impulse responses (`.wav`) into the 20 user cab slots, or takes some of the 16 that come with the app. See [cab IRs](user-irs.md).
 * **Output...** changes the settings of the output jacks and of the headphones, and which of the two plays. These belong to the pedal,
   not to a preset, and are stored without **Save**.
 * The **Pedal power** bar under the chain shows how full the pedal is, and the Add screen shows "uses X%" for every effect.

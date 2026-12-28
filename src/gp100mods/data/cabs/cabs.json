@@ -1,0 +1,18 @@
+[
+ {"name": "Open 1x12", "file": "guitar-blues-02-1x12-soul.wav", "for": "guitar", "about": {"en": "blues, country: small and even", "ru": "блюз, кантри: небольшой и ровный"}},
+ {"name": "Open 2x12 Mid", "file": "guitar-blues-08-2x12-slide.wav", "for": "guitar", "about": {"en": "blues: strong middle, little bass", "ru": "блюз: много середины, мало низа"}},
+ {"name": "Open 2x12 Bright", "file": "guitar-rock-10-2x12-blaze.wav", "for": "guitar", "about": {"en": "clean, indie: bright and light", "ru": "чистый звук, инди: яркий и лёгкий"}},
+ {"name": "Open 4x10 Warm", "file": "guitar-blues-06-4x10-juke.wav", "for": "guitar", "about": {"en": "blues: warm, soft highs", "ru": "блюз: тёплый, мягкий верх"}},
+ {"name": "Closed 4x12 Warm", "file": "guitar-blues-10-4x12-texas.wav", "for": "guitar", "about": {"en": "classic rock: full and warm", "ru": "классический рок: плотный и тёплый"}},
+ {"name": "Closed 4x10", "file": "guitar-rock-03-4x10-haymaker.wav", "for": "guitar", "about": {"en": "rock: dry, cuts through", "ru": "рок: сухой, хорошо слышен в миксе"}},
+ {"name": "Closed 4x12 Bite", "file": "guitar-metal-04-4x12-spike.wav", "for": "guitar", "about": {"en": "metal: tight and sharp", "ru": "метал: собранный и острый"}},
+ {"name": "Ported 2x12 Low", "file": "guitar-metal-07-2x12-quake.wav", "for": "guitar", "about": {"en": "metal: much bass, for low tunings", "ru": "метал: много низа, для низких строёв"}},
+ {"name": "Tall 2x12 Dark", "file": "guitar-metal-10-2x12-helix.wav", "for": "guitar", "about": {"en": "heavy, doom: thick and dark", "ru": "тяжёлое, дум: густой и тёмный"}},
+ {"name": "Closed 4x12 Soft", "file": "guitar-top12-12-4x12-superstring.wav", "for": "guitar", "about": {"en": "leads: smooth, nothing sharp", "ru": "соло: гладкий, без резкости"}},
+ {"name": "Bass 1x15", "file": "bass-1x15-ported.wav", "for": "bass", "about": {"en": "old school: round and deep", "ru": "олдскул: круглый и глубокий"}},
+ {"name": "Bass 1x15 Horn", "file": "bass-metal-16-1x15-sludge.wav", "for": "bass", "about": {"en": "deep, with a clear attack", "ru": "глубокий, с чёткой атакой"}},
+ {"name": "Bass 2x15", "file": "bass-2x15-ported.wav", "for": "bass", "about": {"en": "the deepest one", "ru": "самый глубокий"}},
+ {"name": "Bass 4x10", "file": "bass-punk-03-4x10-spit.wav", "for": "bass", "about": {"en": "rock, punk: punchy", "ru": "рок, панк: с ударом"}},
+ {"name": "Bass 6x10 Horn", "file": "bass-metal-13-6x10-forge.wav", "for": "bass", "about": {"en": "metal: punch and strings", "ru": "метал: удар и звон струн"}},
+ {"name": "Bass 8x10 Horn", "file": "bass-metal-04-8x10-steel.wav", "for": "bass", "about": {"en": "metal, slap: big and bright", "ru": "метал, слэп: большой и яркий"}}
+]

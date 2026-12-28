@@ -37,7 +37,7 @@ class SlotDialog(QDialog):
         self.bar.setTextVisible(False)
         self.bar.hide()
         lay.addWidget(self.bar)
-        row = QHBoxLayout()
+        self.buttons = row = QHBoxLayout()
         self.add_btn = QPushButton(self.ADD)
         self.add_btn.setProperty("primary", True)
         self.add_btn.clicked.connect(lambda: self._add())
@@ -52,7 +52,7 @@ class SlotDialog(QDialog):
         lay.addLayout(row)
         self.slots = [None] * self.SLOTS
         self.several = ""                                   # the file that is being sent, one of several
-        self.queue, self.sent, self.wrong = [], 0, []       # (slot, path) still to send, how many arrived, what went wrong
+        self.queue, self.sent, self.wrong = [], 0, []       # (slot, path, name) still to send, how many arrived, what went wrong
         self.busy = False
         self.pedal_ok = page.connected_ok
         self._fill()
@@ -193,19 +193,23 @@ class SlotDialog(QDialog):
     # ---- several files at once
     def _add_several(self, paths):
         """Into the empty slots, from the selected one on, under the names of the files."""
+        self._send_several([(p, pedal_text(Path(p).stem)[:self.NAME_LENGTH].strip() or self.NAME_DEFAULT)
+                            for p in sorted(paths, key=lambda p: Path(p).name.lower())])
+
+    def _send_several(self, files):
+        """[(path, name on the pedal)]"""
         first = max(0, self.list.currentRow())
         empty = [i for i, s in enumerate(self.slots) if s is None]
         empty = [i for i in empty if i >= first] + [i for i in empty if i < first]
-        self.queue, self.sent, self.wrong = list(zip(empty, sorted(paths, key=lambda p: Path(p).name.lower()))), 0, []
-        self.asked, self.left = len(paths), len(paths) - len(self.queue)
+        self.queue, self.sent, self.wrong = [(slot, *file) for slot, file in zip(empty, files)], 0, []
+        self.asked, self.left = len(files), len(files) - len(self.queue)
         self._next()
 
     def _next(self):
         """The next file, or how it went."""
         if self.queue:
-            row, path = self.queue.pop(0)
+            row, path, name = self.queue.pop(0)
             self.several = Path(path).name
-            name = pedal_text(Path(path).stem)[:self.NAME_LENGTH].strip() or self.NAME_DEFAULT
             self._start(tr("Reading the file..."))
             self.send(row, path, name)
             return

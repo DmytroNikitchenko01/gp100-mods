@@ -80,6 +80,7 @@ blocks. So:
 | Rotary Speaker, AD900 as loud as the rest | the Rotary added both inputs; the AD900 was louder with Mix at 0 | on a riff +5.3 → -0.7 dB; +2.5 → 0 (render) | 0.17.0 |
 | Bias Trem without ticks | the edges take 3 to 12 ms, set by Bias, instead of a jump | above 2 kHz on a 110 Hz note: -54 → -101 dB (render) | 0.17.0 |
 | Cabinets equally loud | each of the 40 has a trim. Presets change by up to 5 dB | a riff and chords through six amps: 8.8 dB apart on average → 0 (one amp alone: 0.8 dB rms, 4.5 at worst) (computed) | 0.17.0 |
+| Cabinets to choose from without searching the web | | 16 come with the app, 10 for guitar and 6 for bass, for the places of your own cabinets; each differs from all of the 40 by 2 dB or more (rms over thirds, 80 Hz to 8 kHz, computed) | 0.21.0 |
 | Cabinets equally loud for every amp | the trims come from seven amps now, among them those with little middle. Presets change by at most 1.5 dB | the same riff through 40 cabinets behind seven amps: 1.31 → 0.95 dB rms apart, worst 7.3 → 5.8, pairs more than 2 dB apart 11 → 5 % (computed) | 0.21.0 |
 | The first note after a preset change | the cabinet took its level at once instead of climbing for 0.36 s | first 150 ms through TS-808, JCM800 and a cabinet: 12 dB too quiet → 0 (render) | 0.17.0 |
 | Volume swells without buzz | volume pedal, preset level and MASTER move in a line instead of steps of 1.5 ms | noise in the quiet part of a 2 s swell: pedal -54 → -71 dB, MASTER -42 → -55 (render) | 0.17.0 |

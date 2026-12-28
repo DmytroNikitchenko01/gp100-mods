@@ -24,6 +24,10 @@
     "ru": "Захваты NAM и кабинеты: можно выбрать сразу несколько файлов, они лягут в свободные места. Папка запоминается"
    },
    {
+    "en": "Effects → Cab IRs → Ready-made: 16 more cabinets, 10 for guitar and 6 for bass. Tick the ones you want on the pedal",
+    "ru": "Эффекты → «Импульсы…» → «Готовые…»: ещё 16 кабинетов, 10 для гитары и 6 для баса. Отметьте те, что нужны в процессоре"
+   },
+   {
     "en": "Firmware → Build: a loud count-in for the looper, and a firmware without the looper or without the drum machine",
     "ru": "«Прошивка → Сборка»: громкий отсчёт для лупера, а также прошивка без лупера или без драм-машины"
    },

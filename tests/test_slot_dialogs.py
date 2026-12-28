@@ -164,6 +164,64 @@ def test_several_files_go_to_the_empty_slots(page, qapp, tmp_path, monkeypatch, 
     d.accept()
 
 
+def test_ready_made_cabinets_go_to_the_empty_slots(page, qapp, monkeypatch):                       # noqa: F811
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QDialog
+
+    from gp100mods.app import cabs_dialog, ready_cabs
+    from gp100mods.cab import convert as cab_convert
+    cabs = ready_cabs.ready_cabs()
+    data = {c["name"]: (ready_cabs.FOLDER / c["file"]).read_bytes() for c in cabs}
+    page.fake._cab_setup()
+    for slot in (0, *range(3, 20)):
+        page.fake.cab_records[slot] = cab_convert.convert_wav(data[cabs[0]["name"]], cabs[0]["name"] if slot == 0 else f"Own {slot}")
+    d = opened(CabsDialog, page, qapp)
+
+    def choose(self):
+        self.show()
+        lines = {self.list.item(i).data(Qt.UserRole)["name"]: self.list.item(i) for i in range(self.list.count())
+                 if self.list.item(i).data(Qt.UserRole)}
+        assert list(lines) == [c["name"] for c in cabs]
+        assert not lines[cabs[0]["name"]].flags() & Qt.ItemIsEnabled                  # it is on the pedal already
+        assert self.free == 2 and not self.ok.isEnabled()
+
+        def click(name, dx):
+            r = self.list.visualItemRect(lines[name])
+            self.list.scrollToItem(lines[name])
+            r = self.list.visualItemRect(lines[name])
+            QTest.mouseClick(self.list.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(r.x() + dx, r.center().y()))
+        click(cabs[1]["name"], 200)                                                   # on the text, and on the box
+        click(cabs[-1]["name"], 10)
+        assert [c["name"] for c in self.chosen()] == [cabs[1]["name"], cabs[-1]["name"]] and self.ok.isEnabled()
+        click(cabs[2]["name"], 200)
+        assert not self.ok.isEnabled()                                                # three, and two places
+        click(cabs[2]["name"], 200)
+        return QDialog.Accepted
+    monkeypatch.setattr(cabs_dialog.ReadyCabsDialog, "exec", choose)
+    d.ready_btn.click()
+    assert wait_for(lambda: not d.busy and "are on the pedal" in d.status.text(), qapp)
+    assert d.status.text().startswith("2 of 2 files")
+    assert [d.slots[i]["name"] for i in (1, 2)] == [cabs[1]["name"], cabs[-1]["name"]]
+    assert page.fake.cab_records[1] == cab_convert.convert_wav(data[cabs[1]["name"]], cabs[1]["name"])
+    d.accept()
+
+
+def test_ready_made_cabinets_are_complete():
+    from gp100mods.app import ready_cabs
+    from gp100mods.cab import convert as cab_convert
+    from gp100mods.i18n import LANGUAGES
+    cabs = ready_cabs.ready_cabs()
+    assert len(cabs) <= 20 and len({c["name"] for c in cabs}) == len(cabs)
+    assert {c["file"] for c in cabs} == {p.name for p in ready_cabs.FOLDER.glob("*.wav")}
+    assert "Darwin's Cat" in (ready_cabs.FOLDER / "LICENSE.txt").read_text(encoding="utf-8")
+    for c in cabs:
+        record = cab_convert.convert_wav((ready_cabs.FOLDER / c["file"]).read_bytes(), c["name"])
+        assert cab_convert.cab_name_from_file(c["name"]) == c["name"]                 # nothing cut off
+        assert cab_convert.quieter_by(record) < 1.3, c["name"]
+        assert set(c["about"]) == set(LANGUAGES) and all(c["about"].values())
+
+
 def test_a_name_the_pedal_cannot_show_is_asked_again(page, qapp, tmp_path, monkeypatch):             # noqa: F811
     asked, answers = [], iter(["Мій кабінет", "   ", "x" * 17, "My cab"])
 
