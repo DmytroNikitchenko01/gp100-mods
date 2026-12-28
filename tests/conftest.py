@@ -24,6 +24,30 @@ from gp100mods.pedal import portable      # noqa: E402
 portable._system = portable._System(usb=lambda: [], raw_midi=lambda: {})
 
 
+_turn = None                                   # the open lock file: the system frees it when this process ends, however it ends
+
+
+def pytest_configure(config):
+    """Two full test runs at once overload a computer, so the second one waits for the first. A run of chosen files or tests (-k, -m, --lf)
+    never waits, and GP100_NO_TEST_LOCK=1 switches this off. The path is also used by scripts outside this repository."""
+    global _turn
+    o = config.option
+    full = all(Path(a).is_dir() for a in config.args) and not (o.keyword or o.markexpr or o.collectonly or getattr(o, "lf", False))
+    if not full or hasattr(config, "workerinput") or os.environ.get("GP100_NO_TEST_LOCK") == "1":
+        return
+    try:
+        import fcntl
+    except ImportError:                        # Windows
+        return
+    _turn = open(f"/tmp/gp100-tests-{os.getuid()}.lock", "a")
+    try:
+        fcntl.flock(_turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        with config.pluginmanager.getplugin("capturemanager").global_and_fixture_disabled():
+            print("Waiting for another full test run to end (GP100_NO_TEST_LOCK=1: do not wait)", flush=True)
+        fcntl.flock(_turn, fcntl.LOCK_EX)
+
+
 def make_stock(path: Path):
     """A fake 4-section FRMW file with the stock section sizes (contents are arbitrary)."""
     sizes = [0x1000, 0x4000, 0x28500, 0x78000]

@@ -38,7 +38,7 @@ This builds OpenGP100 as a Valeton update file, adds the app's reserved areas an
 To add an existing update file: `python -m gp100mods firmware-add FILE --version 0.5 --fills firmware/opengp100/valeton_fills.json`.
 The packaged app must be built on each OS (`packaging/build-windows.ps1`, or the steps in `.github/workflows/release.yml`).
 
-Tests: `pip install -e ".[app,dev]" && pytest` (optional env vars: `GP100_V21_FILE`, `GP100_FW_TREE` = `firmware/opengp100`, `GP100_FW_LIB` = `libgp100_core.a` from `make host-check`).
+Tests: `pip install -e ".[app,dev]" && pytest` (optional env vars: `GP100_V21_FILE`, `GP100_FW_TREE` = `firmware/opengp100`, `GP100_FW_LIB` = `libgp100_core.a` from `make host-check`). A full run waits until another one on the same computer has ended; `GP100_NO_TEST_LOCK=1` switches that off.
 
 ### Building the app on macOS
 
