@@ -5,6 +5,7 @@
 #include "audio/dsp/decimation_internal.h"
 #include "audio/dsp/knob_follow_internal.h"
 #include "lazaro_nonlinearity.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -131,6 +132,7 @@ bool gp100_lazaro_process(gp100_lazaro_t *effect,
         gp100_dc_blocker_rescale(&effect->dc_blocker, volume_before, effect->volume);
         return true;
     }
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, effect->volume, frames);
     blend = effect->blend;
     for (start = 0u; start < frames; start = end) {
         if (effect->drive != drive_target || effect->blend != blend_target) {
@@ -163,7 +165,7 @@ bool gp100_lazaro_process(gp100_lazaro_t *effect,
         for (n = start; n < end; ++n) {
             float output = audio[n * 2u];
             output = filter(&effect->tone_filter, tone_filter, output);
-            output *= effect->volume;
+            output *= gp100_gain_ramp_next(&volume_ramp);
             /* The second clipper's DC (-19 dB re the note) reaches the output through the tone filter. */
             output = gp100_dc_block(&effect->dc_blocker, output);
             audio[n * 2u] = output;

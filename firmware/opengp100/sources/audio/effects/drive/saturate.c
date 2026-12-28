@@ -3,6 +3,7 @@
 #include "audio/effects/taper_curves.h"
 
 #include "audio/dsp/decimation_internal.h"
+#include "audio/dsp/knob_follow_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -176,7 +177,10 @@ bool gp100_saturate_process(gp100_saturate_t *saturate,
         return false;
     }
     set_targets(saturate, gain, mix, output, high_cut);
-    high_cut_coefficients = make_high_cut(saturate->high_cut_target);
+    if (!enabled) {
+        saturate->high_cut_control = saturate->high_cut_target;
+    }
+    high_cut_coefficients = make_high_cut(saturate->high_cut_control);
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
         float dry;
@@ -191,8 +195,9 @@ bool gp100_saturate_process(gp100_saturate_t *saturate,
             continue;
         }
         input = interleaved_stereo[frame * 2u];
-        if (saturate->high_cut_control != saturate->high_cut_target) {
-            saturate->high_cut_control = saturate->high_cut_target;
+        if (frame % GP100_KNOB_STRIDE == 0u && saturate->high_cut_control != saturate->high_cut_target) {
+            saturate->high_cut_control = gp100_knob_follow(saturate->high_cut_control, saturate->high_cut_target);
+            high_cut_coefficients = make_high_cut(saturate->high_cut_control);
         }
         processed = filter_sample(
             &saturate->input_filter, input_coefficients, input);

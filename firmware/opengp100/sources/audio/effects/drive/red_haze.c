@@ -1,6 +1,7 @@
 #include "red_haze.h"
 
 #include "audio/dsp/oversample_block.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -94,8 +95,10 @@ bool gp100_red_haze_process(gp100_red_haze_t *effect,
     effect->gain_target = fuzz_curve(gain);
     effect->volume_target = control_curve(volume);
     effect->gain = glide(effect->gain, effect->gain_target);
+    const float volume_before = effect->volume;
     effect->volume = glide(effect->volume, effect->volume_target);
     if (!enabled) return true;
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, effect->volume, frames);
     for (n = 0u; n < frames; ++n) {
         float output;
         output = filter(&effect->input_filter, input_c, audio[n * 2u] * 400.0f);
@@ -106,7 +109,7 @@ bool gp100_red_haze_process(gp100_red_haze_t *effect,
     for (n = 0u; n < frames; ++n) {
         float output = audio[n * 2u];
         output = filter(&effect->output_filter, output_c, output);
-        output *= effect->volume * 4.0f;
+        output *= gp100_gain_ramp_next(&volume_ramp) * 4.0f;
         audio[n * 2u] = output;
         audio[n * 2u + 1u] = output;
     }

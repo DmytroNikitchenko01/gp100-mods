@@ -22,7 +22,7 @@ typedef struct gp100_darktale {
     gp100_upsample_four_t upsampler[3];
     float slew;
     float volume, volume_target;
-    float gain;
+    float gain, tone;
     bool configured;
 } gp100_darktale_t;
 

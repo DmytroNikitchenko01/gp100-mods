@@ -3,6 +3,7 @@
 #include "audio/dsp/oversample_block.h"
 
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -125,6 +126,7 @@ bool gp100_green_overdrive_process(
     /* The GAIN curve is a powf of this block's knob value: once per block instead of every sample. */
     gain_value = gain_curve(gain);
     effect->volume_target = (float)volume * 0.01f;
+    const float volume_before = effect->volume;
     if (effect->volume < effect->volume_target)
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
     else if (effect->volume > effect->volume_target)
@@ -137,6 +139,7 @@ bool gp100_green_overdrive_process(
         return true;
     }
     if (frames == 0u) return true;
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, effect->volume, frames);
     const green_coefficients_t low_pass_c = normalized(low_pass());
     green_coefficients_t gain_c = normalized(gain_coefficients(effect->gain));
     green_coefficients_t tone_c = normalized(tone_coefficients(effect->tone));
@@ -169,7 +172,7 @@ bool gp100_green_overdrive_process(
             float output = audio[frame * 2u] +
                            gp100_dry_delay(&effect->dry_delay, audio[frame * 2u + 1u], GP100_CLIP_PATH_DELAY) * 0.5f;
             output = filter(&effect->tone_filter, tone_c, output);
-            output *= effect->volume * 1.65f;
+            output *= gp100_gain_ramp_next(&volume_ramp) * 1.65f;
             for (stage = 0u; stage < 2u; ++stage)
                 output = filter(&effect->output_filter[stage],
                                 output_coefficients[stage], output);
