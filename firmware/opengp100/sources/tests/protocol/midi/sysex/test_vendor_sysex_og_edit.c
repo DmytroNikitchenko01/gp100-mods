@@ -762,6 +762,35 @@ static void test_looper(void)
     assert(rt.looper.state == GP100_LOOPER_IDLE && rt.looper.recorded_samples == 0u && rt.ui.looper_clear_feedback);
 }
 
+/* The audio interrupt moves the looper while a knob is handled: a knob or a switch may not write it, a new patch does. */
+static void test_a_knob_leaves_the_looper_alone(void)
+{
+    static gp100_firmware_runtime_t rt, before;
+    gp100_sysex_live_result_t res;
+    uint8_t reply[256];
+    size_t len;
+    const uint8_t insert[] = {0u, 1u, 0u, 0u}, off[] = {0u, 0u};
+    uint8_t knob[6] = {0u, 0u};
+    const float value = 33.0f;
+
+    init(&rt);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_NEW_PATCH, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    (void)send(&rt, NULL, 0x12, GP100_OG_EDIT_INSERT_BLOCK, insert, 4u, reply, &len, &res);
+    assert(reply[0] == GP100_OG_EDIT_OK);
+    memcpy(&knob[2], &value, 4u);
+    rt.preset_modified = false;
+    rt.looper.playback_position = 1234u;
+    assert(gp100_looper_set_tempo(&rt.looper, rt.looper.sample_rate_hz, 77u));      /* not the preset's: shows whoever writes the looper */
+    before = rt;
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_PARAM, knob, 6u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_OK && rt.preset_modified && res.preset_changed);
+    assert(memcmp(&rt.preset, &before.preset, sizeof(rt.preset)) != 0 && memcmp(&rt.effects, &before.effects, sizeof(rt.effects)) != 0);
+    assert(memcmp(&rt.looper, &before.looper, sizeof(rt.looper)) == 0);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_ENABLED, off, 2u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_OK && !rt.effects.slots[0].enabled);
+    assert(memcmp(&rt.looper, &before.looper, sizeof(rt.looper)) == 0);
+}
+
 int main(void)
 {
     static gp100_firmware_runtime_t rt;
@@ -775,6 +804,7 @@ int main(void)
     assert(gp100_sysex_domain_for_address(UINT32_C(0x4f47ffff)) == GP100_SYSEX_DOMAIN_OG_EDIT);
     assert(gp100_sysex_domain_for_address(UINT32_C(0x12002000)) != GP100_SYSEX_DOMAIN_OG_EDIT);
     init(&rt);
+    test_a_knob_leaves_the_looper_alone();
     test_capture_commands(&rt);
     test_fx_slot_commands(&rt);
 

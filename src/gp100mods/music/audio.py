@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 import weakref
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
 import numpy as np
@@ -384,6 +385,7 @@ class Take:
 
     def __init__(self):
         self._parts, self._lock, self._rest = [], threading.Lock(), np.zeros(0, np.float32)
+        self._ends = []                                           # where each part ends, in samples at half the rate
         self.start = None                                         # the time of the first sample
         self.count = 0                                            # samples so far
 
@@ -400,6 +402,7 @@ class Take:
             self.count += len(block)
             even = len(x) // 2 * 2
             self._parts.append((x[0:even:2] + x[1:even:2]) / 2)
+            self._ends.append((self._ends[-1] if self._ends else 0) + even // 2)
             self._rest = x[even:]
 
     def since(self, time_: float, until: float | None = None) -> np.ndarray:
@@ -408,9 +411,11 @@ class Take:
         with self._lock:
             if self.start is None:
                 return np.zeros(0, np.float32)
-            if len(self._parts) > 1:
-                self._parts = [np.concatenate(self._parts)]
-            x = self._parts[0] if self._parts else np.zeros(0, np.float32)
-        a = round((time_ - self.start) * rate)
-        b = len(x) if until is None else min(len(x), round((until - self.start) * rate))
-        return np.concatenate((np.zeros(max(0, min(-a, 60 * rate)), np.float32), x[max(0, a):max(0, b)]))
+            length = self._ends[-1]
+            a = round((time_ - self.start) * rate)
+            b = length if until is None else min(length, round((until - self.start) * rate))
+            first, last = max(0, a), max(0, b)
+            i, j = bisect_right(self._ends, first), bisect_left(self._ends, last)
+            parts, begin = self._parts[i:j + 1], self._ends[i - 1] if i else 0         # only these are joined: a song is thousands of them
+        x = np.concatenate((np.zeros(0, np.float32), *parts))
+        return np.concatenate((np.zeros(max(0, min(-a, 60 * rate)), np.float32), x[first - begin:max(first, last) - begin]))

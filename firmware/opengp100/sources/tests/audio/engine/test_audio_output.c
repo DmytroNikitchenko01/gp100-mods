@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 static bool test_output_routing(void)
 {
@@ -49,6 +50,21 @@ static int test_ramp_and_scale(void)
         return 2;
     }
     return 0;
+}
+
+/* At 100 % the level leaves every bit alone, on the way there it does not. */
+static bool test_full_level_leaves_every_bit(void)
+{
+    gp100_audio_output_level_t level = {.current_percent = 99.0f, .target_percent = 100u};
+    const float before[8] = {0.1f, -0.0f, INFINITY, -INFINITY, NAN, 1.0e-42f, 3.0e38f, -0.3f};
+    float samples[8];
+
+    memcpy(samples, before, sizeof(samples));
+    if (!gp100_audio_output_level_apply(&level, samples, 4u) || samples[0] == before[0] || level.current_percent != 100.0f) {
+        return false;
+    }
+    memcpy(samples, before, sizeof(samples));
+    return gp100_audio_output_level_apply(&level, samples, 4u) && memcmp(samples, before, sizeof(samples)) == 0;
 }
 
 static int test_validation(void)
@@ -243,6 +259,10 @@ static bool test_volume_pedal_ramp(void)
 
 int main(void)
 {
+    if (!test_full_level_leaves_every_bit()) {
+        fprintf(stderr, "full output level changed a sample\n");
+        return 80;
+    }
     if (!test_balance()) {
         fprintf(stderr, "output balance failed\n");
         return 70;

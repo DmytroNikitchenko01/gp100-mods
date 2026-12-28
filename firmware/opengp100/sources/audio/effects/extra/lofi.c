@@ -179,7 +179,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_lofi = {
     .id = UINT32_C(0x4f470226), .name = "Lo-Fi Player", .short_name = "LoFi",
-    .shelf = GP100_EXTRA_MODULATION, .flags = GP100_EXTRA_HAS_LINES, .cost = 7u,
+    .shelf = GP100_EXTRA_MODULATION, .flags = GP100_EXTRA_HAS_LINES, .cost = 6u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(lofi_t),
     .color = GP100_EXTRA_RGB(150, 104, 72),

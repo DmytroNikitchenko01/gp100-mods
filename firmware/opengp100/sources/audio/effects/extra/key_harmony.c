@@ -183,7 +183,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_key_harmony = {
     .id = UINT32_C(0x4f470236), .name = "Key Harmony", .short_name = "KeyHm",
-    .shelf = GP100_EXTRA_PITCH, .flags = GP100_EXTRA_HAS_LINES, .cost = 11u,
+    .shelf = GP100_EXTRA_PITCH, .flags = GP100_EXTRA_HAS_LINES, .cost = 10u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(key_harmony_t),
     .color = GP100_EXTRA_RGB(96, 140, 220),

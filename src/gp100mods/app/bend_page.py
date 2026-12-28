@@ -240,7 +240,7 @@ class BendPage(QWidget):
             return
         self.begun, self.shift = True, shift if side is None else 0
         self.text.setText(tr("Play a note and bend it, or shake it."))
-        self.studio.listen(self)
+        self.studio.listen(self, quick=True)
         self.watch = bends.Watch(self.target.value(), self.studio._tracker.lowest)
         self.studio.heard.connect(self._heard)
         self.studio.listeningChanged.connect(self._lost)

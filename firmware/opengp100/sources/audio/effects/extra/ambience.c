@@ -155,7 +155,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_ambience = {
     .id = UINT32_C(0x4f470261), .name = "Ambience", .short_name = "Ambie",
-    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_HAS_LINES, .cost = 9u,
+    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_HAS_LINES, .cost = 7u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(ambience_t),
     .color = GP100_EXTRA_RGB(96, 128, 134),

@@ -900,7 +900,18 @@ static gp100_sysex_live_status_t handle_write(
                     response, response_capacity, response_length);
                 return GP100_SYSEX_LIVE_RESPONSE;
             }
-            *runtime = next;
+            if (GP100_OG_EDIT_IS_KNOB(request->address)) {
+                /* All that rebuild_preset_consumers changes, but not the looper: the audio interrupt moves it meanwhile. */
+                runtime->preset = next.preset;
+                runtime->chain = next.chain;
+                runtime->effects = next.effects;
+                runtime->output = next.output;
+                runtime->volume_pedal_percent = next.volume_pedal_percent;
+                runtime->volume_pedal_position = next.volume_pedal_position;
+                runtime->preset_modified = next.preset_modified;
+            } else {
+                *runtime = next;
+            }
             result->pedal_volume_changed = effect.pedal_volume_changed;
         }
         return GP100_SYSEX_LIVE_RESPONSE;

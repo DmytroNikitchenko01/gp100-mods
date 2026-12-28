@@ -151,7 +151,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_gate_verb = {
     .id = UINT32_C(0x4f470260), .name = "Gated Reverb", .short_name = "GateV",
-    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_HAS_LINES, .cost = 13u,
+    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_HAS_LINES, .cost = 8u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(gate_verb_t),
     .color = GP100_EXTRA_RGB(120, 60, 140),

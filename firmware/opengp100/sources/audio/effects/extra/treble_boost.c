@@ -24,6 +24,7 @@ typedef struct treble_boost {
         float dc[2];
         gp100_circuit_over_t over;
     } side[2];
+    bool follows; /* gp100_circuit_sides */
 } treble_boost_t;
 
 static const gp100_circuit_filter_t dc_block = {0.9985f, -0.9985f, 0.0f, -0.997f, 0.0f};
@@ -55,6 +56,7 @@ static void reset(void *state, const float *knobs)
 static void process(void *state, const float *knobs, float *audio, size_t frame_count, bool on)
 {
     treble_boost_t *drive = state;
+    const size_t sides = gp100_circuit_sides(&drive->follows, &drive->side[0], &drive->side[1], sizeof(drive->side[0]), audio, frame_count);
 
     (void)on;
     for (size_t start = 0u; start < frame_count; start += GP100_CIRCUIT_RUN) {
@@ -67,7 +69,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         if (moved) {
             set(drive);
         }
-        for (size_t side = 0u; side < 2u; ++side) {
+        for (size_t side = 0u; side < sides; ++side) {
             float *run = &audio[2u * start + side];
             float points[GP100_CIRCUIT_POINTS];
 
@@ -80,6 +82,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
             gp100_circuit_gain(level, (drive->level - level) / (float)frames, run, frames);
         }
     }
+    gp100_circuit_copy_side(sides, audio, frame_count);
 }
 
 static const char *const ranges[] = {"Treb", "Mid", "Full"};

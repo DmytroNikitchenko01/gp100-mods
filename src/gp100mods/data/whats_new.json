@@ -46,6 +46,10 @@
    {
     "en": "No more clicks when something starts, stops, jumps or changes its volume: tabs, metronome, drums, exercises, your guitar on the computer, the effect builder's riff",
     "ru": "Больше нет щелчков, когда звук начинается, обрывается, перескакивает или меняет громкость: табы, метроном, барабаны, упражнения, гитара на компьютере, рифф в конструкторе эффектов"
+   },
+   {
+    "en": "Another colour theme appears three times as fast, and Undo, Redo, the comparison with the saved preset and Save as wait less for the pedal",
+    "ru": "Цветовая тема меняется втрое быстрее, а отмена, повтор, сравнение с сохранённым пресетом и «Сохранить как» меньше ждут процессор"
    }
   ],
   "firmware": [
@@ -68,6 +72,14 @@
    {
     "en": "The built-in cabinets are closer in loudness with every amp. Presets change by at most 1.5 dB",
     "ru": "Встроенные кабинеты ближе друг к другу по громкости с любым усилителем. Громкость пресетов меняется не больше чем на 1,5 дБ"
+   },
+   {
+    "en": "More effects fit into a preset: 44 of them count for less, for example the RE-201 for 12 instead of 15 and the Guv'nor for 8 instead of 11. With USB audio on, 92 % of the processor is allowed instead of 86 %. 15 effects count for more, as measured: the Klon Centaur for 14 instead of 12, the others for one more. A preset that was full with them can now be too heavy: the pedal then switches one effect off, the lightest that is enough",
+    "ru": "В пресет помещается больше эффектов: 44 из них теперь считаются легче, например RE-201 за 12 вместо 15, Guv'nor за 8 вместо 11. При звуке по USB разрешено 92 % процессора вместо 86 %. 15 эффектов считаются тяжелее, как показал замер: Klon Centaur за 14 вместо 12, остальные на единицу больше. Заполненный до предела пресет с ними может стать слишком тяжёлым: тогда процессор отключит в нём один эффект, самый лёгкий из тех, которых хватит"
+   },
+   {
+    "en": "Turning knobs in the app no longer clicks in a full preset",
+    "ru": "Ручки, которые крутят в приложении, больше не щёлкают в заполненном пресете"
    },
    {
     "en": "Short delays take less of the memory for effects",

@@ -313,7 +313,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_freeze = {
     .id = UINT32_C(0x4f470264), .name = "EHX Freeze", .short_name = "Freez",
-    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_ALWAYS_RUNS, .cost = 11u,
+    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_ALWAYS_RUNS, .cost = 10u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(freeze_t),
     .color = GP100_EXTRA_RGB(98, 170, 206),

@@ -39,11 +39,10 @@ enum {
     EXP_MORE_LINKED = 0x80,
     COMMON_FIELDS_START = 0x272,
     CHAIN_MAGIC = 0x308,
-    /* Limits in the same units as the charges. Standalone: the chain may fill most of the block. While the host streams USB
-     * audio the pedal loses about a quarter of its cycles to the USB interrupts, so the limit is much lower (see
-     * notes/DSP_LIMIT_EXPERIMENT_2026-12-07.md). */
+    /* Limits in the same units as the charges, measured with full chains, drums on and knobs moving (docs/memory.md, *The
+     * processor*): no late block at these, the first ones at 80 and 76. USB audio takes cycles for its interrupts. */
     CPU_BUDGET_STANDALONE = 76,        /* default and maximum saved limit */
-    CPU_BUDGET_USB_AUDIO = 65,
+    CPU_BUDGET_USB_AUDIO = 70,
     NO_BLOCK = 0xff,
     CPU_NEVER_FITS = 255,              /* charge of a block that must never fit (a second NAM, an unknown effect) */
 };
@@ -825,21 +824,21 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
     }
 #endif
     static const uint8_t pre_fx[] = {
-        3, 3, 5, 2, 4, 4, 3, 2, 2, 5, 5, 3,
-        9, 5, 3, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 3,
+        3, 4, 5, 2, 5, 4, 3, 2, 2, 6, 5, 4,
+        9, 6, 3, 3, [GP100_PRE_FX_LIMITTER] = 3, [GP100_PRE_FX_OCTB] = 4,
         [GP100_PRE_FX_BALLS] = 6, [GP100_PRE_FX_ENVELOPE] = 3,
         [GP100_PRE_FX_STUDIO_COMP] = 3,
         [GP100_PRE_FX_NAM] = 37, [GP100_PRE_FX_C_WAH2] = 2,
     };
     static const uint8_t distortion[] = {
-        12, 10, 7, 9, 10, 11, 10, 9, 10, 10, 12, 7,
-        13, 9, 13, 8, 13, 5, 2, [GP100_DISTORTION_MUFF] = 15,
+        14, 9, 7, 8, 9, 8, 9, 8, 9, 9, 10, 7,
+        11, 10, 11, 7, 11, 5, 2, [GP100_DISTORTION_MUFF] = 15,
     };
     static const uint8_t amplifier[] = {
-        6, 8, 8, 8, 9, 8, 5, 10, 10, 11, 7, 12,
-        16, 11, 12, 10, 10, 9, 11, 13, 9, 12, 8, 12,
-        10, 10, 11, 10, 8, 11, 9, 8, 12, 10, 11, 9,
-        13, 10, 10, 9, 6, 3, 8, 3, 12, 4,
+        6, 8, 7, 7, 9, 8, 5, 10, 10, 11, 6, 11,
+        14, 10, 11, 10, 9, 8, 11, 13, 9, 12, 8, 12,
+        9, 9, 10, 9, 8, 10, 8, 7, 12, 10, 10, 9,
+        12, 10, 9, 9, 6, 3, 8, 3, 12, 4,
     };
     static const uint8_t noise_reduction[] = {
         2, 2,
@@ -851,10 +850,10 @@ static unsigned cpu_cost(const gp100_patch_block_t *block)
         3, 3, 3,
     };
     static const uint8_t modulation[] = {
-        4, 4, 3, 3, 3, 4, 2, 3, 1, 2, 2, 2, 5,
+        5, 4, 3, 3, 3, 4, 3, 3, 2, 2, 2, 2, 5,
     };
     static const uint8_t delay[] = {
-        7, 3, 5, 4, 4, 4, 4, 5, 5, 4, 5, 3, 16,
+        8, 3, 5, 4, 4, 4, 4, 6, 5, 4, 6, 3, 14,
     };
     static const uint8_t reverb[] = {
         4, 4, 4, 4, 4, 4, 4, 4, 4, 5,

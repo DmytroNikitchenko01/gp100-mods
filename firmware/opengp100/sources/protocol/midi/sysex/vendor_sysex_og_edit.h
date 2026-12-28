@@ -45,6 +45,8 @@ extern "C" {
 #define GP100_OG_EDIT_READ_NAMES UINT32_C(0x4f470012)   /* read, raw [start, count] */
 #define GP100_OG_EDIT_SET_PARAM UINT32_C(0x4f470020)    /* write, raw [block id, index, f32 le] */
 #define GP100_OG_EDIT_SET_ENABLED UINT32_C(0x4f470021)  /* write, raw [block id, on] */
+/* A knob or a switch of the working preset: handled while the audio interrupt runs, so it must not touch the looper. */
+#define GP100_OG_EDIT_IS_KNOB(address) ((address) == GP100_OG_EDIT_SET_PARAM || (address) == GP100_OG_EDIT_SET_ENABLED)
 /* write, raw [block id, switches]: 0 none, bit 0 footswitch -, bit 1 footswitch +, or GP100_PATCH_FOOTSWITCH_EXP (4)
  * for the expression pedal's toe switch, allowed only for the block the expression pedal is linked to */
 #define GP100_OG_EDIT_SET_FOOTSWITCH UINT32_C(0x4f470022)

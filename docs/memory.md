@@ -179,12 +179,13 @@ know about them.
 
 ## The processor
 
-600 MHz, 870,748 cycles for a block of 64 samples (1.45 ms). A preset may be charged 76 units of 10,000 cycles (65 with USB audio in Auto mode); the rest
+600 MHz, 870,748 cycles for a block of 64 samples (1.45 ms). A preset may be charged 76 units of 10,000 cycles (70 with USB audio in Auto mode); the rest
 is for the engine. The charges are a table in `storage/patch_chain.c`.
 Empty preset: the peak that `edit diag` shows on the pedal.
 
 | Release | Empty preset | The most expensive effects, in units | Full presets at the limit |
 | --- | --- | --- | --- |
+| 0.21.0 | not measured again | NAM 37, HM-2 18, Foxx 16, Klon Centaur, JMP50 Jumped and Psyche 14; RE-201 12 instead of 15, Gated Reverb 8 instead of 13 | drums on, knobs moving: 76 without USB audio, 36 presets, no late block, load up to 86 %; 80, 30 presets, 1 in 1,641 moves; with USB audio 70, 35 presets, none, 76, 25 presets, 1 in 1,132 moves |
 | 0.20.0 | 4.3 % | a cabinet 4, with all four filters +1, a second cabinet +1, the room +3 (measured alone and in chains of 4 and 6) | not measured again |
 | 0.17.0 | not measured again | NAM 37, Psyche 16, Marshall JMP50 Jumped 16, EHX Big Muff '74 15; a reverb 4, a typical clean amp 8 instead of 10 | not measured again |
 | 0.12.0 | 4.2 %, with USB audio 6.5 % | NAM 37, Klon Centaur 19, Psyche 16, Marshall JMP50 Jumped 16 | with USB audio: 12 random ones, peak 89.9 %, no late block |

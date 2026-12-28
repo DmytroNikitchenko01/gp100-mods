@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #define TEST_FRAMES 300u
 
@@ -96,6 +97,20 @@ static int test_steady_gain_and_modes(void)
                : 2;
 }
 
+/* Full and still: nothing may touch the samples, whatever they are. */
+static int test_full_gain_leaves_every_bit(void)
+{
+    gp100_audio_transition_t transition;
+    const float before[8] = {0.1f, -0.0f, INFINITY, -INFINITY, NAN, 1.0e-42f, 3.0e38f, -0.3f};
+    float samples[8];
+
+    memcpy(samples, before, sizeof(samples));
+    gp100_audio_transition_reset(&transition);
+    return gp100_audio_transition_apply_gain(&transition, samples, 4u) == 4u &&
+           memcmp(samples, before, sizeof(samples)) == 0 && transition.gain == 255u &&
+           transition.phase == GP100_AUDIO_TRANSITION_IDLE && transition.mode == GP100_AUDIO_MODE_BYPASS ? 0 : 1;
+}
+
 static int test_public_route_states(void)
 {
     gp100_audio_mode_t mode = GP100_AUDIO_MODE_BYPASS;
@@ -162,6 +177,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "steady-gain test failed: %d\n", result);
         return 30 + result;
+    }
+    result = test_full_gain_leaves_every_bit();
+    if (result != 0) {
+        fprintf(stderr, "full-gain test failed: %d\n", result);
+        return 50 + result;
     }
     result = test_public_route_states();
     if (result != 0) {

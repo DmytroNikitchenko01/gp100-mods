@@ -22,6 +22,7 @@ typedef struct octave_fuzz {
         float blocked, bias, base;
         gp100_circuit_over_t over;
     } side[2];
+    bool follows; /* gp100_circuit_sides */
 } octave_fuzz_t;
 
 static const gp100_circuit_filter_t
@@ -122,6 +123,7 @@ static __attribute__((noinline)) void fuzz(octave_fuzz_t *box, size_t side, floa
 static void process(void *state, const float *knobs, float *audio, size_t frame_count, bool on)
 {
     octave_fuzz_t *box = state;
+    const size_t sides = gp100_circuit_sides(&box->follows, &box->side[0], &box->side[1], sizeof(box->side[0]), audio, frame_count);
 
     (void)on;
     for (size_t start = 0u; start < frame_count; start += GP100_CIRCUIT_RUN) {
@@ -132,7 +134,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
             set(box);
         }
         level = gp100_circuit_level(box->now[LEVEL]) * OUTPUT;
-        for (size_t side = 0u; side < 2u; ++side) {
+        for (size_t side = 0u; side < sides; ++side) {
             float *run = &audio[2u * start + side];
             float points[GP100_CIRCUIT_POINTS];
 
@@ -146,6 +148,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         }
         box->level = level;
     }
+    gp100_circuit_copy_side(sides, audio, frame_count);
 }
 
 static const char *const middles[] = {"Stock", "Fat"};
@@ -159,7 +162,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_octave_fuzz = {
     .id = UINT32_C(0x4f470240), .name = "Foxx Tone Machine", .short_name = "FoxxT",
-    .shelf = GP100_EXTRA_DRIVE, .cost = 15u,
+    .shelf = GP100_EXTRA_DRIVE, .cost = 16u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(octave_fuzz_t),
     .color = GP100_EXTRA_RGB(190, 60, 50),

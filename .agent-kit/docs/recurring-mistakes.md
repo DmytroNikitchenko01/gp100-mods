@@ -331,6 +331,15 @@ whom; with another build they are other bytes.
 
 **Evidence:** 8:12, 8:13 and 1:20 failed in this way, after a rebuild 161 of 161 passed (2026-12-27).
 
+### 2.16 A shortcut for a mono signal shows no gain on any bench
+
+**Looks like:** a drive should cost half when both sides are equal; emubench and hwtest say +0.1 %, with equal hashes.
+
+**Rule:** Both benches play different signals left and right. Copy the left side in a driver of your own (emulator) or in
+`hwbench/firmware/hw_bench.c` (pedal), and run mono, stereo, mono: equal hashes of the bench alone never ran the shortcut.
+
+**Evidence:** `gp100_circuit_sides`: emubench +0.1 %, with a mono input -40 to -44 % (2026-12-28).
+
 ## 3. The pedal: flashing, USB, MIDI
 
 ### 3.1 A SysEx byte at 0x80 or above: no reply at all
@@ -581,6 +590,17 @@ calls `GP100_ApplicationStoreWaitingSettings()` first.
 **Cause:** `app/application.c` has two ways in: MIDI (`GP100_ApplicationReadAhead`) and the event queue (`GP100_ApplicationHandleEvent`: footswitches, knobs). Only the first read the preset with interrupts on.
 **Do:** a change in the handling of requests is tested both ways: `footpress.py` presses a footswitch in the bench build and does the same by SysEx.
 **Evidence:** 2026-12-28, pedal, NAM chain at 83 %: foot 153 late of 153 before, 0 of 154 after; SysEx 0 in both.
+
+### 3.24 A full preset drops blocks only while knobs move from the computer
+
+**Looks like:** the chain is too heavy: `late_tx_blocks` grows from about 72 units on, `over_budget_blocks` stays 0, and nothing is late while no knob moves.
+
+**Rule:** Ask what runs with interrupts off before you lower a limit or raise a charge. Main-loop state needs no lock; only what an interrupt shares does. Here
+SET_PARAM was handled with interrupts off because its handler copies the whole runtime back, and the looper in it is moved by the audio interrupt. A handler
+that is marked `GP100_OG_EDIT_IS_KNOB` writes the preset's part only and runs with interrupts on.
+
+**Evidence:** `fullchains.py`, the same presets before and after: 76 units 67 -> 0 late blocks, 80 145 -> 0, 76 with USB audio 238 -> 0 (2026-12-28).
+`test_a_knob_leaves_the_looper_alone` fails when the looper is copied.
 
 ## 4. App, tests, update files
 

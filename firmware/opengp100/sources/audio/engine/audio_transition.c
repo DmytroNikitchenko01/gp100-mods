@@ -112,6 +112,9 @@ size_t gp100_audio_transition_apply_gain(
         transition->gain > GP100_AUDIO_GAIN_FULL_SCALE) {
         return 0u;
     }
+    if (transition->phase == GP100_AUDIO_TRANSITION_IDLE && transition->gain == GP100_AUDIO_GAIN_FULL_SCALE) {
+        return frame_count; /* nearly always: times 1 changes no sample, infinite ones and NaN included */
+    }
     for (frame = 0u; frame < frame_count; ++frame) {
         const float scale = transition->phase != GP100_AUDIO_TRANSITION_IDLE
             ? curve((uint8_t)transition->gain)
