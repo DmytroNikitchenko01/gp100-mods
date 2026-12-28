@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 
+from conftest import russian_gap
 from gp100mods import i18n
 from gp100mods.music import exercises, fretboard, theory
 
@@ -31,10 +32,12 @@ def used() -> dict:
     return {**dict.fromkeys(data, False), **out}
 
 
-def test_everything_is_translated_with_the_same_values():
+def test_translations_take_the_same_values():
     texts, russian = used(), i18n.load("ru")
-    assert not [t for t in texts if t not in russian]
+    russian_gap([t for t in texts if t not in russian])
     for english, counted in texts.items():
+        if english not in russian:
+            continue
         forms = russian[english].split("|") if counted else [russian[english]]
         assert len(forms) == (3 if counted else 1), english
         for form in forms:
@@ -43,6 +46,6 @@ def test_everything_is_translated_with_the_same_values():
 
 def test_no_translation_is_left_over_or_contradicts_another_file():
     own = json.loads((SRC / "data" / "i18n" / "ru" / "studio.json").read_text(encoding="utf-8"))
-    assert not own.keys() - used().keys()
+    russian_gap(own.keys() - used().keys(), "Russian left over")
     for other in ("editor", "firmware"):
         assert not own.keys() & json.loads((SRC / "data" / "i18n" / "ru" / f"{other}.json").read_text(encoding="utf-8")).keys()

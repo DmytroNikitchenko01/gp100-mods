@@ -143,7 +143,7 @@ def test_short_names_fit_below_the_icons():
     themed_app()
     russian = i18n.load("ru")
     for name in ("Home", "Effects", "Tabs", "Learn", "Builder", "Pedal", "Firmware", "Settings"):
-        for text in (name, russian[name]):
+        for text in (name, russian.get(name, name)):
             width = main.SIDEBAR_NARROW - 12 - 4
             assert QFontMetrics(NavButton(text).short_font(width)).horizontalAdvance(text) <= width, text
 

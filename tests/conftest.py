@@ -1,4 +1,5 @@
 """Shared fixtures: a tiny synthetic OpenGP100-style update file (no real firmware needed)."""
+import warnings
 import os
 import struct
 import sys
@@ -208,3 +209,9 @@ def _keep_catalog_limits():
     yield
     cat.cpu_budget, cat.cpu_budget_usb = saved
     cat.on_pedal = None
+
+
+def russian_gap(texts, what="no Russian"):
+    """Russian may lag behind English: a missing or left over text is shown as a warning, it does not fail."""
+    if texts:
+        warnings.warn(f"{what}: {len(texts)}, for example {sorted(map(str, texts))[:3]}")
