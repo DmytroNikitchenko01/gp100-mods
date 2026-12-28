@@ -321,6 +321,36 @@ def test_list_or_tiles(qapp, cat):
     assert not AddEffectDialog(cat).effects.tiles
 
 
+def test_the_story_can_be_made_wider(qapp, cat):
+    def drag(d, by):
+        handle = d.split.handle(1)
+        at = handle.rect().center()
+        QTest.mousePress(handle, Qt.LeftButton, Qt.NoModifier, at)
+        QTest.mouseMove(handle, at + QPoint(by, 0))
+        QTest.mouseRelease(handle, Qt.LeftButton, Qt.NoModifier, at + QPoint(by, 0))
+        qapp.processEvents()
+    d = AddEffectDialog(cat)
+    d.show()
+    qapp.processEvents()
+    before = d.panel.width()
+    assert abs(before - add_effect_dialog.STORY_WIDTH) <= 2
+    drag(d, -80)
+    wide = d.panel.width()
+    assert wide >= before + 60
+    again = AddEffectDialog(cat)                                 # remembered
+    again.show()
+    qapp.processEvents()
+    assert abs(again.panel.width() - wide) <= 2
+    again.resize(1400, 800)                                      # a wider window is for the list
+    qapp.processEvents()
+    assert abs(again.panel.width() - wide) <= 2
+    drag(again, 900)
+    assert again.panel.width() == 200                            # never gone, so there is always a line to drag back
+    QTest.mouseDClick(again.split.handle(1), Qt.LeftButton)
+    QTest.mouseRelease(again.split.handle(1), Qt.LeftButton)
+    assert abs(again.panel.width() - add_effect_dialog.STORY_WIDTH) <= 2
+
+
 def test_one_recording_under_two_names_is_listed_once(qapp, cat):
     double, shown_one = find(cat, "Bogner Uber Open 4x12"), find(cat, "Mesa Rectifier 4x12")
     d = AddEffectDialog(cat)

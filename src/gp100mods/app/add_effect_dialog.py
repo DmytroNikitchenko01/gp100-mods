@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QEvent, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QSplitter, QVBoxLayout,
                                QWidget)
 
 from gp100mods.i18n import language, tr, trn
@@ -23,6 +23,7 @@ from .widgets import NoWheelComboBox, app_settings, label
 ALL, FAVORITES = "All effects", "Favorites"        # the names in the settings; the screen shows TITLES
 TITLES = {ALL: tr("All effects"), FAVORITES: tr("Favorites")}
 BY_GROUP, BY_NAME, LIGHT_FIRST = range(3)           # by group: in each one the effects most guitarists use come first
+STORY_WIDTH = 286
 SORTS = (tr("Popular first"), tr("By name"), tr("Least power first"))
 
 
@@ -164,7 +165,13 @@ class AddEffectDialog(QDialog):
             sign = "▦" if name == ALL else "★" if name == FAVORITES else (members[0].family, members[0].index) if members else "✎"
             self.groups.group(name, TITLES.get(name, name), sign, rule=name in (shelves[0], "OpenGP100"))
         row.addWidget(self.groups)
-        middle = QVBoxLayout()
+        self.split = QSplitter(Qt.Horizontal)    # the list and the story: the line between them can be dragged
+        self.split.setHandleWidth(12)
+        self.split.setChildrenCollapsible(False)
+        listing = QWidget()
+        listing.setMinimumWidth(440)
+        middle = QVBoxLayout(listing)
+        middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(6)
         above = QWidget()
         above.setFixedHeight(34)                 # the list below must not jump when the order's box goes
@@ -217,8 +224,17 @@ class AddEffectDialog(QDialog):
         self.no_search_btn = self.nothing.way_out(tr("Clear search"), self.search.clear)
         self.all_groups_btn = self.nothing.way_out(tr("Look in all groups"), lambda: self._open_group(ALL))
         middle.addWidget(self.nothing, 1)
-        row.addLayout(middle, 1)
-        row.addWidget(self._story_panel())
+        self.split.addWidget(listing)
+        self.split.addWidget(self._story_panel())
+        self.split.setStretchFactor(0, 1)        # a wider window is for the list
+        self.split.setStretchFactor(1, 0)
+        saved = str(self._saved("story_width", STORY_WIDTH))
+        self._set_story_width(int(saved) if saved.isdigit() else STORY_WIDTH)
+        self.split.splitterMoved.connect(lambda *_: self.settings.setValue("effects/story_width", self.panel.width()))
+        handle = self.split.handle(1)
+        handle.setToolTip(tr("Drag to change the width. Double-click: as it was"))
+        handle.installEventFilter(self)
+        row.addWidget(self.split, 1)
         outer.addLayout(row, 1)
 
         foot = QHBoxLayout()
@@ -281,12 +297,22 @@ class AddEffectDialog(QDialog):
         self.panel.setAccessibleName(tr("About the effect"))
         self.panel.setWidgetResizable(True)
         self.panel.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.panel.setFixedWidth(286)
+        self.panel.setMinimumWidth(200)
         self.panel.setFrameShape(QFrame.NoFrame)
         self.panel.setWidget(inside)
         inside.setObjectName("story")
         self.panel.setStyleSheet(f"QScrollArea, #story {{ background: {C['card']}; border-radius: 10px; }}")
         return self.panel
+
+    def _set_story_width(self, width: int):
+        self.split.setSizes([max(1, (self.split.width() if self.isVisible() else 808) - self.split.handleWidth() - width), width])
+
+    def eventFilter(self, watched, event):
+        if watched is self.split.handle(1) and event.type() == QEvent.MouseButtonDblClick:
+            self._set_story_width(STORY_WIDTH)
+            self.settings.setValue("effects/story_width", STORY_WIDTH)
+            return True
+        return super().eventFilter(watched, event)
 
     # ---------------------------------------------------------------- the filters
     def _saved(self, key, default):
