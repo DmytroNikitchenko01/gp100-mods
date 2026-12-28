@@ -73,10 +73,12 @@ jobs:
         shell: bash
         run: packaging/build-app.sh
       - name: Smoke test the packaged app
+        timeout-minutes: 5    # on Windows a crash shows a window that nobody closes
         shell: bash
         run: dist/GP100FirmwareBuilder/GP100FirmwareBuilder --selftest
         env: { QT_QPA_PLATFORM: offscreen, GP100_REQUIRE_AUDITION: 1 }
       - name: Smoke test tab support (the real download, in a copy of the app)
+        timeout-minutes: 10
         shell: bash
         run: |
           cp -r dist/GP100FirmwareBuilder dist/tabs-check
