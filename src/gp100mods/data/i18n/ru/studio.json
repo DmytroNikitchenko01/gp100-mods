@@ -217,7 +217,7 @@
  "Opening…": "Открывается…",
  "Listening. Play along.": "Слушаю. Играйте вместе с табом.",
  "Green: right. Yellow: early ‹ or late ›. Red ×: wrong or missed. Grey ?: could not be heard clearly.": "Зелёный: верно. Жёлтый: рано ‹ или поздно ›. Красный ×: неверно или пропущено. Серый ?: не удалось расслышать.",
- "Drawing and playing tabs needs a web engine. It is a separate part because of its size: about 170 MB to download.": "Чтобы показывать и играть табы, нужен веб-движок. Он ставится отдельно из-за размера: скачать нужно около 170 МБ.",
+ "Drawing and playing tabs needs a web engine. It is a separate part because of its size: about 130 MB to download.": "Чтобы показывать и играть табы, нужен веб-движок. Он ставится отдельно из-за размера: скачать нужно около 130 МБ.",
  "Remove the song": "Удалить песню",
  "Remove {name} from the app? Your original file stays where it is.": "Удалить {name} из приложения? Исходный файл останется на месте.",
  "Open": "Открыть",

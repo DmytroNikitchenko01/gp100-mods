@@ -16,20 +16,20 @@ from test_studio import card, studio, wait  # noqa: E402,F401
 
 from gp100mods import web_engine as W  # noqa: E402
 
-LINUX = ["PySide6/QtWebEngineCore.abi3.so", "PySide6/QtWebEngineWidgets.abi3.so", "PySide6/QtWebChannel.abi3.so",
-         "PySide6/Qt/lib/libQt6WebEngineCore.so.6", "PySide6/Qt/lib/libQt6WebEngineWidgets.so.6", "PySide6/Qt/lib/libQt6WebChannel.so.6",
-         "PySide6/Qt/lib/libQt6Positioning.so.6", "PySide6/Qt/libexec/QtWebEngineProcess", "PySide6/Qt/resources/icudtl.dat",
+LINUX = ["PySide6/QtWebEngineCore.abi3.so", "PySide6/QtWebEngineWidgets.abi3.so",
+         "PySide6/Qt/lib/libQt6WebEngineCore.so.6", "PySide6/Qt/lib/libQt6WebEngineWidgets.so.6",
+         "PySide6/Qt/libexec/QtWebEngineProcess", "PySide6/Qt/resources/icudtl.dat",
          "PySide6/Qt/resources/qtwebengine_resources.pak", "PySide6/Qt/resources/v8_context_snapshot.bin",
          "PySide6/Qt/translations/qtwebengine_locales/en-US.pak"]
-WINDOWS = ["PySide6/QtWebEngineCore.pyd", "PySide6/QtWebEngineWidgets.pyd", "PySide6/QtWebChannel.pyd", "PySide6/Qt6WebEngineCore.dll",
-           "PySide6/Qt6WebEngineWidgets.dll", "PySide6/Qt6WebChannel.dll", "PySide6/Qt6Positioning.dll", "PySide6/QtWebEngineProcess.exe",
+WINDOWS = ["PySide6/QtWebEngineCore.pyd", "PySide6/QtWebEngineWidgets.pyd", "PySide6/Qt6WebEngineCore.dll",
+           "PySide6/Qt6WebEngineWidgets.dll", "PySide6/QtWebEngineProcess.exe",
            "PySide6/resources/qtwebengine_resources_100p.pak", "PySide6/resources/v8_context_snapshot.bin",
            "PySide6/translations/qtwebengine_locales/en-US.pak"]
 OTHER = ["PySide6/Qt3DCore.abi3.so", "PySide6/Qt6Charts.dll", "PySide6/Qt/lib/libQt6WebEngineQuick.so.6", "PySide6/QtWebEngineQuick.pyd",
          "PySide6/Qt/resources/qtwebengine_devtools_resources.pak", "PySide6/resources/qtwebengine_resources.debug.pak",
          "PySide6/resources/v8_context_snapshot.debug.bin", "PySide6/Qt/translations/qtwebengine_locales/de.pak",
          "../evil.so", "PySide6/../../evil.so", "PySide6/resources/../../../evil.pak", "PySide6/resources/sub/evil.pak",
-         "PySide6_Addons-6.11.3.dist-info/RECORD"]
+         "pyside6_webengine-6.12.1.140.dist-info/RECORD"]
 
 
 def test_only_the_web_parts_are_wanted():
@@ -63,7 +63,7 @@ def pypi(tmp_path, monkeypatch):
     real = W._open
     monkeypatch.setattr(W, "_open", lambda url, start=0: real(url.replace("https://pypi.org", here).replace("https://files.pythonhosted.org", here), start))
     monkeypatch.setattr(W, "PAUSE_S", .01)
-    monkeypatch.setattr(W, "qt_version", lambda: "6.11.3")
+    monkeypatch.setattr(W, "qt_version", lambda: "6.12.1")
     monkeypatch.setattr(W.choose, "__defaults__", ("linux", "x86_64"))      # the same on every system
     app = tmp_path / "app"
     app.mkdir()
@@ -76,9 +76,9 @@ def pypi(tmp_path, monkeypatch):
             for name in names:
                 z.writestr(name, name.encode() * 50)
         data = wheel.read_bytes()
-        name = "pyside6_addons-6.11.3-cp310-abi3-manylinux_2_28_x86_64.whl"
+        name = "pyside6_webengine-6.12.1.140-cp310-abi3-manylinux_2_28_x86_64.whl"
         answers[f"/packages/{name}"] = damage(data)
-        answers["/pypi/PySide6-Addons/6.11.3/json"] = json.dumps({"urls": [
+        answers["/pypi/PySide6-WebEngine/6.12.1.140/json"] = json.dumps({"urls": [
             {"filename": name, "url": f"https://files.pythonhosted.org/packages/{name}", "size": len(data),
              "digests": {"sha256": hashlib.sha256(data).hexdigest()}}]}).encode()
     offer.answers = answers
@@ -101,7 +101,7 @@ def test_download_and_unpack(pypi):
     W.install(lambda text, part: seen.append(part))
     assert files(app) == sorted([*LINUX, "PySide6/QtCore.abi3.so", W.DONE]) and W.installed() and not W.crashed()
     assert os.name == "nt" or (app / "PySide6/Qt/libexec/QtWebEngineProcess").stat().st_mode & 0o111
-    assert (app / LINUX[3]).read_bytes() == LINUX[3].encode() * 50
+    assert (app / LINUX[2]).read_bytes() == LINUX[2].encode() * 50
     assert seen == sorted(seen) and seen[-1] < 1
     assert all(set(headers) <= {"Accept-Encoding", "Host", "User-Agent", "Connection"} for _, headers in asked)
 
@@ -110,7 +110,7 @@ def test_an_engine_of_another_qt_is_not_used(pypi, monkeypatch):
     app, offer, _ = pypi
     offer(LINUX)
     W.install()
-    monkeypatch.setattr(W, "qt_version", lambda: "6.12.0")          # a new version of the app, unpacked over this one
+    monkeypatch.setattr(W, "qt_version", lambda: "6.12.2")          # a new version of the app, unpacked over this one
     monkeypatch.setattr(W, "packaged", lambda: True)
     W.restore()
     assert not W.installed()
@@ -133,7 +133,7 @@ def test_a_new_version_of_the_app_needs_no_new_download(pypi, tmp_path, monkeypa
         monkeypatch.setattr(W.os, "link", refuse)
     W.restore()
     assert W.installed() and files(new) == sorted([*LINUX, W.DONE]) and not asked
-    assert (new / LINUX[3]).read_bytes() == LINUX[3].encode() * 50
+    assert (new / LINUX[2]).read_bytes() == LINUX[2].encode() * 50
     shutil.rmtree(new)                                              # only what the user deletes has to be downloaded again
     new.mkdir()
     shutil.rmtree(W.kept())
@@ -149,14 +149,14 @@ def test_the_engine_of_an_older_qt_is_thrown_away(pypi):
     old.mkdir(parents=True)
     offer(LINUX)
     W.install()
-    assert [p.name for p in W.kept().parent.iterdir()] == ["6.11.3"]
+    assert [p.name for p in W.kept().parent.iterdir()] == ["6.12.1.140"]
 
 
 def test_the_qt_version_is_fixed():
     """A build with any other Qt would make everybody download the engine again."""
     text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    versions = re.findall(r"PySide6-(?:Essentials|Addons)([^\"]*)\"", text)
-    assert len(versions) == 2 and len(set(versions)) == 1 and re.fullmatch(r"==[\d.]+", versions[0])
+    versions = dict(re.findall(r'"PySide6-(\w+)==([\d.]+)"', text))
+    assert versions == {"Essentials": versions["Addons"], "Addons": versions["Addons"], "WebEngine": f"{versions['Addons']}.{W.CHROMIUM}"}
 
 
 @pytest.mark.parametrize("damage", [lambda d: d[:-10], lambda d: d[:50] + b"x" + d[51:]])
@@ -174,7 +174,7 @@ def test_a_broken_connection_goes_on_where_it_was(pypi, ranges):
     offer(LINUX)
     offer.answers.update(breaks=3, ranges=ranges)
     W.install()
-    assert W.installed() and len(asked) == 5 and (app / LINUX[3]).read_bytes() == LINUX[3].encode() * 50
+    assert W.installed() and len(asked) == 5 and (app / LINUX[2]).read_bytes() == LINUX[2].encode() * 50
 
 
 def test_no_internet_and_unknown_version(pypi, monkeypatch):
@@ -218,7 +218,7 @@ def test_cancel_leaves_nothing_behind(pypi):
 
 
 def test_the_file_for_each_system():
-    names = [f"pyside6_addons-6.11.3-cp310-abi3-{p}.whl" for p in
+    names = [f"pyside6_webengine-6.12.1.140-cp310-abi3-{p}.whl" for p in
              ("macosx_13_0_universal2", "manylinux_2_28_x86_64", "manylinux_2_35_aarch64", "win_amd64", "win_arm64")]
     offered = [{"filename": n, "url": W.FILES_HOST + n} for n in names]
     pick = lambda *a: names.index(W.choose(offered, *a)["filename"])                                                              # noqa: E731
