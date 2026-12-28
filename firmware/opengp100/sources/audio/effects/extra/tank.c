@@ -91,7 +91,7 @@ typedef struct half_lines {
     uint16_t moving_length, wide_length, second_length, end_length;
 } half_lines_t;
 
-__attribute__((noinline)) static void run_half(gp100_tank_half_t *half, const half_lines_t *is, float *audio, size_t frames, float goal, float damping,
+__attribute__((noinline)) static void run_half(gp100_tank_half_t *half, const half_lines_t *is, float *audio, size_t frames, float goal, float damping, float damping_slope,
                      float decay, float slope, float diffusion)
 {
     float low = half->low;
@@ -104,6 +104,7 @@ __attribute__((noinline)) static void run_half(gp100_tank_half_t *half, const ha
     gp100_tank_add(&half->wide, is->wide, is->wide_length + 64u, is->wide_length, 1.0f, audio, frames);
     for (size_t i = 0u; i < frames; ++i) {
         decay += slope;
+        damping += damping_slope;
         low += damping * (audio[i] - low);
         audio[i] = decay * low;
     }
@@ -124,6 +125,8 @@ void gp100_tank_process(gp100_tank_t *tank, float *mono, float *left, float *rig
     const float decay_end = tank->decay == 0.0f || decay + decay_step == decay ? decay_goal : decay + decay_step;
     const float level_end = tank->level == 0.0f || level + level_step == level ? level_goal : level + level_step;
     const float decay_slope = (decay_end - decay) / (float)frames, level_slope = (level_end - level) / (float)frames;
+    const float damping_from = tank->damping == 0.0f ? damping : tank->damping; /* straight through the block */
+    const float damping_slope = (damping - damping_from) / (float)frames;
     const float diffusion = fminf(fmaxf(decay_end + 0.15f, 0.25f), 0.5f);
     const half_lines_t a = {tank->moving_a, tank->long_a, tank->second_a, tank->end_a,
                             GP100_TANK_AP_A, GP100_TANK_LONG_A, GP100_TANK_AP2_A, GP100_TANK_END_A};
@@ -151,9 +154,9 @@ void gp100_tank_process(gp100_tank_t *tank, float *mono, float *left, float *rig
     }
 
     tank->phase += gp100_lfo_increment(0.9f / 44100.0f) * (uint32_t)frames;
-    run_half(half_a, &a, to_a, frames, (float)GP100_TANK_AP_A + move * gp100_lfo_sine(tank->phase), damping, decay,
+    run_half(half_a, &a, to_a, frames, (float)GP100_TANK_AP_A + move * gp100_lfo_sine(tank->phase), damping_from, damping_slope, decay,
              decay_slope, diffusion);
-    run_half(half_b, &b, to_b, frames, (float)GP100_TANK_AP_B + move * gp100_lfo_sine(tank->phase + 0x40000000u), damping,
+    run_half(half_b, &b, to_b, frames, (float)GP100_TANK_AP_B + move * gp100_lfo_sine(tank->phase + 0x40000000u), damping_from, damping_slope,
              decay, decay_slope, diffusion);
 
     memset(left, 0, frames * sizeof(*left));
@@ -178,5 +181,6 @@ void gp100_tank_process(gp100_tank_t *tank, float *mono, float *left, float *rig
         right[i] *= level;
     }
     tank->decay = decay_end;
+    tank->damping = damping;
     tank->level = level_end;
 }

@@ -96,7 +96,6 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
     float mono[64], out[2][64];
 
     (void)on;
-    verb->diffusion = gp100_tank_follow(verb->diffusion, 0.4f + 0.003f * knobs[DIFFUSION]);
     verb->tone = gp100_tank_follow(verb->tone, gp100_tank_pole(knobs[TONE]));
     for (size_t i = 0u; i < frame_count; ++i) {
         verb->low[0] += verb->tone * (0.5f * (audio[2u * i] + audio[2u * i + 1u]) - verb->low[0]);
@@ -105,6 +104,11 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
     }
     for (size_t start = 0u; start < frame_count; start += PIECE) {
         const size_t frames = frame_count - start < PIECE ? frame_count - start : PIECE;
+        const float diffusion = 0.4f + 0.003f * knobs[DIFFUSION];
+        verb->diffusion += 0.03f * (diffusion - verb->diffusion); /* 24 ms: an all-pass clicks when its gain jumps */
+        if (fabsf(diffusion - verb->diffusion) < 1e-4f) {
+            verb->diffusion = diffusion;
+        }
         gp100_tank_allpass(&verb->smear[0], verb->smear_1, 37u, 37u, verb->diffusion, &mono[start], frames);
         gp100_tank_allpass(&verb->smear[1], verb->smear_2, 89u, 89u, verb->diffusion, &mono[start], frames);
         gp100_tank_allpass(&verb->smear[2], verb->smear_3, 151u, 151u, verb->diffusion, &mono[start], frames);
@@ -117,7 +121,8 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         make(&verb->taps, knobs);
         play(verb, next, frame_count);
         for (size_t i = 0u; i < frame_count; ++i) {
-            const float part = (float)(i + 1u) * share;
+            const float t = (float)(i + 1u) * share;
+            const float part = t * t * (3.0f - 2.0f * t);
             out[0][i] += part * (next[0][i] - out[0][i]);
             out[1][i] += part * (next[1][i] - out[1][i]);
         }
