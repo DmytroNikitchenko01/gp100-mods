@@ -48,7 +48,7 @@ jobs:
           merge-multiple: true
           run-id: ${{ needs.find.outputs.run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: "*.zip"
           fail_on_unmatched_files: true
