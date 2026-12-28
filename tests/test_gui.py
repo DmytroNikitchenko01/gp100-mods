@@ -498,23 +498,31 @@ def test_the_left_bar_glides_and_can_be_turned_round(qapp):
         w.resize(1280, 820)
         w.show()
         qapp.processEvents()
-        widths = []
-        w.motion.run.valueChanged.connect(lambda _: widths.append(w.side.width()))
+        run = w.motion.run
+
+        def part_way(part):                        # the test sets the time: a busy computer drops frames, and the glide is short
+            run.pause()
+            run.setCurrentTime(round(run.duration() * part))
+            return w.side.width()
+
+        def arrive():
+            run.resume()
+            until = time.monotonic() + 3
+            while run.state() != run.State.Stopped and time.monotonic() < until:
+                qapp.processEvents()
+            qapp.processEvents()
+
         w.toggle_sidebar()
-        until = time.monotonic() + 3
-        while w.side.width() > 130 and time.monotonic() < until:
-            qapp.processEvents()
-        w.toggle_sidebar()                                                 # changed one's mind: back from there, without a jump
-        qapp.processEvents()
-        assert not w.collapsed and SIDEBAR_NARROW < w.side.width() < SIDEBAR_WIDTH - 5
-        while w.motion.run.state() == w.motion.run.State.Running and time.monotonic() < until:
-            qapp.processEvents()
+        there = part_way(.3)
+        assert SIDEBAR_NARROW < there < SIDEBAR_WIDTH
+        w.toggle_sidebar()                         # changed one's mind: back from there, without a jump
+        assert not w.collapsed and w.side.width() == there
+        assert there < part_way(.3) < SIDEBAR_WIDTH
+        arrive()
         assert w.side.width() == SIDEBAR_WIDTH and w.version_btn.isVisible() and w.version_btn.graphicsEffect() is None
         w.toggle_sidebar()
-        while w.motion.run.state() == w.motion.run.State.Running and time.monotonic() < until:
-            qapp.processEvents()
-        qapp.processEvents()
-        assert w.side.width() == SIDEBAR_NARROW and len(set(widths)) > 5 and not w.version_btn.isVisible()
+        arrive()
+        assert w.side.width() == SIDEBAR_NARROW and not w.version_btn.isVisible()
         assert w.nav_buttons[EDITOR_PAGE].height() > NavButton.WIDE                                 # its name is below the icon now
     finally:
         w.set_collapsed(False)
