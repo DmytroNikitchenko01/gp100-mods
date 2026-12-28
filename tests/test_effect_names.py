@@ -321,6 +321,19 @@ def test_list_or_tiles(qapp, cat):
     assert not AddEffectDialog(cat).effects.tiles
 
 
+def test_one_recording_under_two_names_is_listed_once(qapp, cat):
+    double, shown_one = find(cat, "Bogner Uber Open 4x12"), find(cat, "Mesa Rectifier 4x12")
+    d = AddEffectDialog(cat)
+    d._open_group("Cabinet")
+    assert shown_one.name in shown(d) and double.name not in shown(d) and "Bad Cat Hot Cat 1x12" not in shown(d) and len(shown(d)) == 38
+    assert double.name in shown(AddEffectDialog(cat, current=double))        # a preset that has it keeps it
+    cat.on_pedal = {(e.family, e.index) for e in cat._by_index.values()} - {(4, shown_one.index)}
+    try:
+        assert not cat.is_twin(double)                                       # the firmware was made without the other one
+    finally:
+        cat.on_pedal = None
+
+
 def test_the_most_used_come_first(qapp, cat):
     ranks = json.loads((DATA / "effect_popularity.json").read_text(encoding="utf-8"))
     for title, members in cat.shelves():
@@ -331,7 +344,7 @@ def test_the_most_used_come_first(qapp, cat):
     d = AddEffectDialog(cat)
     for title in ("Drive", "Cabinet"):
         d._open_group(title)
-        assert [f"{e.family}:{e.index}" for e, _ in listed(d) if not e.name.startswith("User ")] == ranks[title]
+        assert [f"{e.family}:{e.index}" for e, _ in listed(d) if not e.name.startswith("User ")] == [x for x in ranks[title] if x not in ("4:12", "4:25")]
     assert shown(d)[-1] == "My cab"
 
 

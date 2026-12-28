@@ -249,6 +249,15 @@ class Catalog:
         """The connected pedal's firmware was made without this effect: a block with it lets the sound through."""
         return effect is not None and self.on_pedal is not None and (effect.family, effect.index) not in self.on_pedal
 
+    # Cabinets that are one recording under two names in Valeton's bank (docs/user-irs.md): {the one the lists leave out: the one they show}.
+    # Which name is the true one the file does not tell; the better known one stays.
+    TWINS = {(4, 12): (4, 18), (4, 25): (4, 27)}
+
+    def is_twin(self, effect) -> bool:
+        """Another name for a sound that is in the list already. Presets with it keep it."""
+        other = self._by_index.get(self.TWINS.get((effect.family, effect.index)))
+        return other is not None and not self.missing(other)
+
     def user_fx_effects(self) -> list:
         """The user effects (effect builder) stored on the pedal, filled slots only: they are Modulation algorithms 13..28."""
         return [e for e in self.effects(MODULATION_FAMILY) if is_user_fx(e) and not self.is_free_user_fx(e)]

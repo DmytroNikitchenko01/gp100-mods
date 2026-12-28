@@ -1811,7 +1811,7 @@ class EditorPage(QWidget):
         self.effect_title.setStyleSheet(f"color:{family_color(block.family)}")
         # the same group as in the big list: Pitch, not the pedal's family that has half of the others in it
         effects = list(next((members for title, members in self.cat.shelves() if title == group), []))
-        effects = [e for e in effects if not self.cat.missing(e)]
+        effects = [e for e in effects if not (self.cat.missing(e) or self.cat.is_twin(e))]
         if block.effect and block.effect not in effects:
             effects.append(block.effect)
         effects.sort(key=lambda e: (e.name.startswith("User "), self.cat.label(e).lower() if not e.name.startswith("User ") else e.name))

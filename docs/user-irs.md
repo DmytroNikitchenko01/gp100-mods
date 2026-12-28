@@ -25,6 +25,7 @@ and each takes one of the 20. They are computed from the curves the makers of th
 cabinet as a second recording of it with another microphone (3 dB in thirds of an octave). For the exact sound of one cabinet load a recording of it.
 
 Two pairs of the built-in ones sound the same in Valeton's firmware already: Mesa Rectifier 4x12 and Bogner Uber Open 4x12, Mesa '80s 1x12 and Bad Cat Hot Cat 1x12.
+The app offers the first of each pair only; the pedal's own list still has both, and presets with the other one keep it.
 
 ## Command line
 

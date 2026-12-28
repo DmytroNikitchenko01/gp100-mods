@@ -130,6 +130,12 @@ there.
   `gp100_settings_phones_active()`, then `gp100_settings_switch_output()` and the notice, as holding EXIT does (`ui/screens/play_screen.c`). An off switch in Global > I/O page 3 needs one more word in the
   settings record: ❓ that changes what is stored in the flash.
 
+### T83 The pedal's own list without the two double cabinets ❓ S
+* **Why:** (the owner, 2026-12-28) Bogner Uber Open 4x12 is the recording of Mesa Rectifier 4x12, Bad Cat Hot Cat 1x12 that of Mesa '80s 1x12. The app shows one of each (`Catalog.TWINS`), the pedal still shows both.
+* **How:** leave 4:12 and 4:25 out of the picker's group only (`sources/ui/screens/effect_picker.c`), not out of the engine: presets that use them must sound on. Their two places in the bank could hold other
+  cabinets, but then those presets change: ❓. Needs a firmware install.
+* **Proof:** `livecheck.py`, and a preset with 4:12 plays as before.
+
 ### T71 A footswitch turns a knob to a second value M
 * **Why:** (a player, the author's issue #48) one press makes the drive fatter or the reverb longer, the next one brings it back.
 * **How:** first find out where a preset has room for it beside `footswitch_mask` (`sources/storage/patch_chain.h`); the expression pedal's assignments are the model.

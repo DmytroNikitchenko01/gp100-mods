@@ -368,7 +368,7 @@ class AddEffectDialog(QDialog):
     # ---------------------------------------------------------------- what is listed
     def _members(self, name) -> list:
         """The effects of a group that the pedal has. "All effects" has each one once; places for cabinets of your own are there once they hold one."""
-        shelves = [(title, [e for e in members if e == self.current or not (self.cat.missing(e) or self._empty_place(e))]) for title, members in self.cat.shelves()]
+        shelves = [(title, [e for e in members if e == self.current or not (self.cat.missing(e) or self.cat.is_twin(e) or self._empty_place(e))]) for title, members in self.cat.shelves()]
         if name not in (ALL, FAVORITES):
             return next((members for title, members in shelves if title == name), [])
         every = list({(e.family, e.index): e for _, members in shelves for e in members}.values())

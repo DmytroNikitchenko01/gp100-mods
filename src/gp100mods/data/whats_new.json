@@ -16,6 +16,10 @@
     "ru": "Эффекты → «Импульсы…» → «Готовые…»: 13 знаменитых кабинетов вместо 16 безымянных. Vox AC30, Fender Tweed Deluxe, Deluxe Reverb и Vibroverb, Marshall с G12H-30 и G12-65, Mesa Rectifier, Ampeg B-15 и другие. Рассчитаны по кривым производителей динамиков. То, что уже загружено в процессор, останется"
    },
    {
+    "en": "Two built-in cabinets are no longer offered: Bogner Uber Open 4x12 is the same recording as Mesa Rectifier 4x12, and Bad Cat Hot Cat 1x12 the same as Mesa '80s 1x12. Presets that use them stay as they are",
+    "ru": "Два встроенных кабинета больше не предлагаются: Bogner Uber Open 4x12 это та же запись, что Mesa Rectifier 4x12, а Bad Cat Hot Cat 1x12 та же, что Mesa '80s 1x12. Пресеты с ними остаются как были"
+   },
+   {
     "en": "The search understands slips, words in Russian and the wrong keyboard layout, and shows the best match first",
     "ru": "Поиск понимает опечатки, русские слова («маршал», «хорус») и забытую раскладку, самое подходящее стоит первым"
    },
