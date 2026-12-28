@@ -109,7 +109,8 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   `git config --local user.email` is empty.
 * No trace of an AI in commits, tags, PRs and releases: no `Co-Authored-By`, no session links, no "generated with" (the human's decision, 2026-12-23;
   the history was rewritten for it, so hashes from before are gone).
-* Push, open or update a PR only when the human asks. PR text is English, in the author's plain style, with numbers.
+* Push, open or update a PR only when the human asks. PR text is English, in the author's plain style, with numbers. In the fork it follows
+  `.github/pull_request_template.md` (`gh pr create --body` skips it, so fill it in by hand); a PR that waits for long gets *On hold* ticked.
 * Never commit Valeton's data or user data: `*.bin`, `*.frmw`, `*.ogpbackup`, `sources/assets/cabinets|rhythm/*.wav`,
   flash dumps. They are git-ignored; never `git add -f` them.
 * Kit changes (`AGENTS.md`, `.agent-kit/`) are commits of their own, `Kit: ...`.
