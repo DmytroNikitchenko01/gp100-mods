@@ -511,6 +511,15 @@ class Client:
         """Save the current preset into its own slot (the only command that writes flash)."""
         self._call(SAVE, WRITE)
 
+    def wait_saved(self) -> bool:
+        """After save(): the pedal answers first and writes its flash then, 20 to 90 ms later. False = not within 2 s."""
+        end = time.monotonic() + 2.0
+        while self.status()["modified"]:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.02)
+        return True
+
     def save_as(self, slot: int, name: str):
         """Store a copy of the current preset under `name` in another slot (protocol 5). The current preset keeps its name and
         its unsaved changes."""
@@ -533,11 +542,8 @@ class Client:
             if self.status()["position"] != slot:      # a footswitch in the meantime: the preset it chose must not be emptied
                 raise PedalError(SWITCHED)
             self.save()
-            for _ in range(40):                        # the pedal writes its flash after answering
-                time.sleep(0.05)
-                if not self.status()["modified"]:
-                    return
-            raise PedalError(NOT_STORED)
+            if not self.wait_saved():
+                raise PedalError(NOT_STORED)
         except PedalError:
             self.recall(self.status()["position"])     # as it is stored: nothing half empty stays in the working copy
             raise

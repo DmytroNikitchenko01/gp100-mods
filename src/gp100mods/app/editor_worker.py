@@ -304,8 +304,7 @@ class EditorWorker(QObject):
 
     @Slot()
     def save(self):
-        if self._run(self.client.save):
-            time.sleep(0.4)                    # the pedal writes its flash after answering
+        if self._run(lambda: (self.client.save(), self.client.wait_saved())):
             if self._send_patch():
                 self.saved.emit()
 
@@ -862,7 +861,7 @@ class EditorWorker(QObject):
                         self.client.set_param(k.block, k.index, k.value)
                     self.client.set_fields(patch.name, level, patch.tempo)
                     self.client.save()
-                    time.sleep(0.4)                            # the pedal writes its flash after answering
+                    self.client.wait_saved()
                     done.append(slot)
                     self.presetWritten.emit(slot)
             finally:
