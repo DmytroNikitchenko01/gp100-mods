@@ -44,7 +44,7 @@ class FakeOg:
                       "tuned": 0, "reference": 440, "note_cents": 0.0, "cents": 0.0, "capo": 0, "view": 0}
         self.strum = []                              # cents of every string of the last strum, None = not heard
         self.own_tunings = [[24, 29, 34, 39, 43, 48], [24, 29, 34, 39, 43, 48]]
-        self.version = "0.20.0"
+        self.version = "0.21.0"
         self.pedal = [90, 0, 10, 200, 215]       # position, highest since asked, heel, toe, where the switch acts
         self.loop = {"state": 0, "flags": 0, "beat": 0, "beats": 4, "length": 0, "at": 0, "room": 44100 * 60}
         self.erased = False

@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.20.0",
+      "id": "opengp100-0.21.0",
       "label": "OpenGP100",
-      "version": "0.20.0",
-      "file": "opengp100-0.20.0.sec0",
-      "sha256": "cbecaeee391d8df961367534ed80843c41454e8740d42be0cf1defa55c244df0",
-      "notes": "31 new effects and a choice of which go on the pedal, two cabinets in one, three knobs on the expression pedal, a strobe tuner, the Looper and the pedal's calibration from the computer. Presets sound as in 0.19.0.",
+      "version": "0.21.0",
+      "file": "opengp100-0.21.0.sec0",
+      "sha256": "7a74436db49989585fc3e6d05e8a1fdaa1796989aa6a1eddeac3d4ee25afd17f",
+      "notes": "The tuner shows every string of one strum. A preset change without a hole in the sound, knobs and loops without clicks, and more effects fit into a preset. Pre Delay of five reverbs moves the whole reverb.",
       "features": [],
       "fills": [
         {
@@ -95,7 +95,7 @@
           ]
         }
       ],
-      "effects": "opengp100-0.20.0.effects.json"
+      "effects": "opengp100-0.21.0.effects.json"
     }
   ]
 }
