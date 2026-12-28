@@ -105,7 +105,8 @@ def test_player_loops_the_source_without_a_sound_card(blob):
     p = A.Player(e, src)
     out = np.zeros((2500, 2), np.float32)
     p._callback(out, 2500, None, None)
-    assert np.allclose(out[:, 0], np.tile(src, 3)[:2500], atol=1e-6)          # wraps around twice
+    calm = np.arange(2500) % 1000 >= 256                                      # the jumps at the ends are smoothed: test_clicks.py
+    assert np.allclose(out[calm, 0], np.tile(src, 3)[:2500][calm], atol=1e-6)          # wraps around twice
     e.close()
 
 

@@ -2,7 +2,7 @@
 
 Every effect against Valeton's firmware: what is rewritten, what is fixed, what is left. Made by `python3 .agent-kit/tools/effects_ledger.py --write` from [`effects-review.json`](effects-review.json): change that file, not this one. Numbers and measurements are in [compared-to-valeton.md](compared-to-valeton.md).
 
-written anew: 51, fixed: 138, checked, fine: 12.
+written anew: 51, fixed: 140, checked, fine: 10.
 
 ## Pre FX
 
@@ -10,66 +10,66 @@ written anew: 51, fixed: 138, checked, fine: 12.
 | --- | --- | --- | --- | --- |
 | 0:0 | Ross Compressor | **written anew** | 0.17.0: level detector, knee, make-up, Sustain over its whole range |  |
 | 0:1 | Keeley C4 Compressor | **written anew** | 0.17.0: level detector, knee, make-up, Sustain over its whole range |  |
-| 0:2 | Xotic EP Booster | fixed | 0.17.0: Gain glides |  |
+| 0:2 | Xotic EP Booster | fixed | 0.17.0: Gain glides; 0.21.0: knobs turn without clicks |  |
 | 0:3 | Fortin Grind | fixed | 0.17.0: Gain works from 0 on (it was dead up to 20) |  |
-| 0:4 | Acoustic Sim | fixed | 0.17.0: right input counts, as loud as bypass |  |
+| 0:4 | Acoustic Sim | fixed | 0.17.0: right input counts, as loud as bypass; 0.21.0: knobs turn without clicks |  |
 | 0:5 | Touch Wah | fixed | 0.17.0: no rattle on low strings, knobs glide, right input counts |  |
-| 0:6 | Auto Wah | fixed | 0.17.0: right input counts, as loud as bypass |  |
+| 0:6 | Auto Wah | fixed | 0.17.0: right input counts, as loud as bypass; 0.21.0: knobs turn without clicks |  |
 | 0:7 | Vox V846 Wah | fixed | 0.17.0: right input counts; travel, level and fast moves checked |  |
 | 0:8 | Dunlop Cry Baby | fixed | 0.17.0: right input counts; travel, level and fast moves checked |  |
 | 0:9 | Poly Octaver | **written anew** | 0.17.0: a real octave, in tune, without the blur, faster |  |
-| 0:10 | Pitch Shifter | **written anew** | 0.6.0, 0.12.0: pitch-synchronous splicing, chords in tune |  |
-| 0:11 | Pitch Bend | **written anew** | 0.6.0, 0.12.0: pitch-synchronous splicing, chords in tune |  |
-| 0:12 | DigiTech Whammy | **written anew** | 0.6.0, 0.12.0: pitch-synchronous splicing, chords in tune |  |
-| 0:13 | Tape Saturation | fixed | 0.17.0: dry sound in step with the wet one, even oversampling |  |
+| 0:10 | Pitch Shifter | **written anew** | 0.6.0, 0.12.0: pitch-synchronous splicing, chords in tune; 0.21.0: knobs turn without clicks |  |
+| 0:11 | Pitch Bend | **written anew** | 0.6.0, 0.12.0: pitch-synchronous splicing, chords in tune; 0.21.0: knobs turn without clicks |  |
+| 0:12 | DigiTech Whammy | **written anew** | 0.6.0, 0.12.0: pitch-synchronous splicing, chords in tune; 0.21.0: knobs turn without clicks |  |
+| 0:13 | Tape Saturation | fixed | 0.17.0: dry sound in step with the wet one, even oversampling; 0.21.0: knobs turn without clicks |  |
 | 0:14 | Step Filter | fixed | 0.17.0: steps without clicks, right input counts, as loud as bypass |  |
-| 0:15 | Ring Mod | fixed | 0.17.0: right input counts |  |
-| 0:16 | Limiter | fixed | 0.17.0: checked with the output limiter's hold |  |
+| 0:15 | Ring Mod | fixed | 0.17.0: right input counts; 0.21.0: knobs turn without clicks |  |
+| 0:16 | Limiter | fixed | 0.17.0: checked with the output limiter's hold; 0.21.0: knobs turn without clicks |  |
 | 0:17 | Analog Octaver | checked, fine | holds the note up to about B3 as the real one |  |
 | 0:18 | EHX Bassballs | checked, fine | envelope, sweep, noise |  |
 | 0:19 | MXR M82 Envelope | checked, fine | envelope, sweep, noise |  |
 | 0:20 | Studio Comp | **written anew** | 0.17.0: detector and gain anew |  |
 | 0:21 | NAM | fixed | 0.9.0: captures run at 48 kHz |  |
 | 0:22 | Vocal Wah | checked, fine | travel 471 to 2172 Hz, level within 3 dB |  |
-| 0:23 | Parametric EQ | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 0:24 | Tilt EQ | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 0:25 | Opto Comp | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 0:26 | Slow Swell | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 0:27 | Mu-Tron III | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 0:23 | Parametric EQ | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 0:24 | Tilt EQ | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 0:25 | Opto Comp | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 0:26 | Slow Swell | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 0:27 | Mu-Tron III | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
 | 0:28 | Talk Box | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 0:29 | Key Harmony | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 0:30 | Mono Synth | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 0:29 | Key Harmony | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 0:30 | Mono Synth | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
 
 ## Distortion
 
 | | Effect | State | What was done | Open |
 | --- | --- | --- | --- | --- |
-| 1:0 | Klon Centaur | **written anew** | 0.17.0: solved from the circuit, usable from Gain 0 |  |
-| 1:1 | Tube Screamer | fixed | 0.17.0: antialiased clipper, Tone over the whole knob |  |
-| 1:2 | Butler Tube Driver | fixed | 0.17.0: smooth curve, antialiased |  |
-| 1:3 | Hermida Zendrive | fixed | 0.17.0: antialiased clipper, no corner at zero |  |
+| 1:0 | Klon Centaur | **written anew** | 0.17.0: solved from the circuit, usable from Gain 0; 0.21.0: knobs turn without clicks |  |
+| 1:1 | Tube Screamer | fixed | 0.17.0: antialiased clipper, Tone over the whole knob; 0.21.0: knobs turn without clicks |  |
+| 1:2 | Butler Tube Driver | fixed | 0.17.0: smooth curve, antialiased; 0.21.0: knobs turn without clicks |  |
+| 1:3 | Hermida Zendrive | fixed | 0.17.0: antialiased clipper, no corner at zero; 0.21.0: knobs turn without clicks |  |
 | 1:4 | MXR Distortion+ | fixed | 0.17.0: antialiased clipper |  |
 | 1:5 | Marshall Guv'nor | fixed | 0.17.0: smooth curve, antialiased |  |
-| 1:6 | Ibanez TS-808 | fixed | 0.17.0: antialiased clipper, Tone over the whole knob |  |
-| 1:7 | Boss OD-1 | fixed | 0.17.0: antialiased clipper, no corner at zero |  |
-| 1:8 | Boss SD-1 | fixed | 0.17.0: antialiased clipper, no corner at zero |  |
-| 1:9 | Boss BD-2 | fixed | 0.17.0: first stage's curve, antialiased |  |
-| 1:10 | EHX Big Muff Pi | fixed | 0.17.0: Tone and Sustain over the whole knob, starts at its volume |  |
+| 1:6 | Ibanez TS-808 | fixed | 0.17.0: antialiased clipper, Tone over the whole knob; 0.21.0: knobs turn without clicks |  |
+| 1:7 | Boss OD-1 | fixed | 0.17.0: antialiased clipper, no corner at zero; 0.21.0: knobs turn without clicks |  |
+| 1:8 | Boss SD-1 | fixed | 0.17.0: antialiased clipper, no corner at zero; 0.21.0: knobs turn without clicks |  |
+| 1:9 | Boss BD-2 | fixed | 0.17.0: first stage's curve, antialiased; 0.21.0: knobs turn without clicks |  |
+| 1:10 | EHX Big Muff Pi | fixed | 0.17.0: Tone and Sustain over the whole knob, starts at its volume; 0.21.0: knobs turn without clicks |  |
 | 1:11 | Arbiter Fuzz Face | fixed | 0.17.0: clipper antialiased, Fuzz 0 plays |  |
-| 1:12 | ProCo RAT | fixed | 0.17.0: slew limiter, aliasing |  |
-| 1:13 | Flex OD | fixed | 0.17.0: smooth curve, antialiased, clean path in step |  |
-| 1:14 | Boss DS-1 | fixed | 0.17.0: antialiased clipper |  |
-| 1:15 | MI Audio Crunch Box | fixed | 0.17.0: smooth curve, antialiased |  |
-| 1:16 | Boss ODB-3 | fixed | 0.17.0: both stages antialiased, clean path in step with the distorted one |  |
-| 1:17 | Xotic EP Booster | fixed | 0.17.0: Gain glides |  |
+| 1:12 | ProCo RAT | fixed | 0.17.0: slew limiter, aliasing; 0.21.0: knobs turn without clicks |  |
+| 1:13 | Flex OD | fixed | 0.17.0: smooth curve, antialiased, clean path in step; 0.21.0: knobs turn without clicks |  |
+| 1:14 | Boss DS-1 | fixed | 0.17.0: antialiased clipper; 0.21.0: knobs turn without clicks |  |
+| 1:15 | MI Audio Crunch Box | fixed | 0.17.0: smooth curve, antialiased; 0.21.0: knobs turn without clicks |  |
+| 1:16 | Boss ODB-3 | fixed | 0.17.0: both stages antialiased, clean path in step with the distorted one; 0.21.0: knobs turn without clicks |  |
+| 1:17 | Xotic EP Booster | fixed | 0.17.0: Gain glides; 0.21.0: knobs turn without clicks |  |
 | 1:18 | Fortin Grind | fixed | 0.17.0: Gain works from 0 on (it was dead up to 20) |  |
 | 1:19 | EHX Big Muff '74 | checked, fine | ours since the start: the circuit solved sample by sample |  |
-| 1:20 | Foxx Tone Machine | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 1:21 | Marshall Bluesbreaker | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 1:22 | Fulltone OCD | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 1:23 | Dallas Rangemaster | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 1:24 | Boss HM-2 Heavy Metal | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 1:25 | Boss MT-2 Metal Zone | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 1:20 | Foxx Tone Machine | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 1:21 | Marshall Bluesbreaker | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 1:22 | Fulltone OCD | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 1:23 | Dallas Rangemaster | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 1:24 | Boss HM-2 Heavy Metal | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 1:25 | Boss MT-2 Metal Zone | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
 
 ## Amplifier
 
@@ -77,28 +77,28 @@ written anew: 51, fixed: 138, checked, fine: 12.
 | --- | --- | --- | --- | --- |
 | 2:0 | Fender Tweed Deluxe | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain |  |
 | 2:1 | Fender '59 Bassman N | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain |  |
-| 2:2 | Fender '65 Twin Reverb | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain, no tones between the notes of a chord |  |
+| 2:2 | Fender '65 Twin Reverb | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain, no tones between the notes of a chord; 0.21.0: knobs turn without clicks |  |
 | 2:3 | Mesa Lone Star CL | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain |  |
-| 2:4 | Vox AC30 Normal | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain, no tones between the notes of a chord |  |
-| 2:5 | Bogner Shiva CL | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain |  |
-| 2:6 | Roland JC-120 | checked, fine | linear, as the real one |  |
+| 2:4 | Vox AC30 Normal | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain, no tones between the notes of a chord; 0.21.0: knobs turn without clicks |  |
+| 2:5 | Bogner Shiva CL | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain; 0.21.0: knobs turn without clicks |  |
+| 2:6 | Roland JC-120 | fixed | linear, as the real one; 0.21.0: knobs turn without clicks |  |
 | 2:7 | Matchless Chieftain CL | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain, knobs glide |  |
 | 2:8 | Dr. Z Maz 38 CL | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain |  |
 | 2:9 | Grindrod Pendragon CL | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain |  |
 | 2:10 | Bad Cat Hot Cat CL | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain |  |
 | 2:11 | Marshall JTM45 | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain, PRES at 8.7 kHz (brighter), knobs glide |  |
-| 2:12 | Marshall JMP50 Jumped | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide |  |
-| 2:13 | Marshall JCM800 | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide |  |
-| 2:14 | Friedman BE-100 | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide |  |
+| 2:12 | Marshall JMP50 Jumped | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide; 0.21.0: knobs turn without clicks |  |
+| 2:13 | Marshall JCM800 | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide; 0.21.0: knobs turn without clicks |  |
+| 2:14 | Friedman BE-100 | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide; 0.21.0: knobs turn without clicks |  |
 | 2:15 | Dr. Z Maz 38 OD | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide |  |
-| 2:16 | Bogner Shiva OD | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain |  |
+| 2:16 | Bogner Shiva OD | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain; 0.21.0: knobs turn without clicks |  |
 | 2:17 | Fender '59 Bassman B | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain, PRES at 8.7 kHz |  |
-| 2:18 | Vox AC30 Top Boost | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain |  |
+| 2:18 | Vox AC30 Top Boost | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain; 0.21.0: knobs turn without clicks |  |
 | 2:19 | Supro Dual-Tone | fixed | 0.17.0: smooth curve, no aliasing, no rumble |  |
 | 2:20 | Matchless Chieftain OD | fixed | 0.17.0: smooth curve, no aliasing at high Gain, knobs glide |  |
 | 2:21 | Soldano SLO-100 Crunch | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide |  |
 | 2:22 | Mesa Lone Star OD | fixed | 0.17.0: new power stage: soft notes clean, no aliasing at high Gain |  |
-| 2:23 | Bad Cat Hot Cat OD | checked, fine | 2026-12: aliasing, tone stack, levels |  |
+| 2:23 | Bad Cat Hot Cat OD | fixed | 2026-12: aliasing, tone stack, levels; 0.21.0: knobs turn without clicks |  |
 | 2:24 | Mesa Mark IIC+ 1 | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide |  |
 | 2:25 | Mesa Mark IIC+ 2 | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide |  |
 | 2:26 | Grindrod Pendragon OD | fixed | 0.17.0: shared clipping stage (aliasing, corner at zero), knobs glide |  |
@@ -199,12 +199,12 @@ written anew: 51, fixed: 138, checked, fine: 12.
 | 6:10 | Triangle Trem | fixed | 0.17.0: stereo passes |  |
 | 6:11 | Bias Trem | fixed | 0.17.0: no ticks, Bias sets the edge |  |
 | 6:12 | Rotary Speaker | fixed | ours; 0.17.0: 6 dB less, level with the rest |  |
-| 6:29 | Harmonic Trem | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 6:30 | Pattern Slicer | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 6:31 | EHX Small Stone | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 6:32 | Electric Mistress | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 6:33 | Roland Dimension D | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 6:34 | String Ensemble | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 6:29 | Harmonic Trem | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs and Mode glide | listen on a guitar |
+| 6:30 | Pattern Slicer | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: Attack glides | listen on a guitar |
+| 6:31 | EHX Small Stone | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs glide in 7 ms | listen on a guitar |
+| 6:32 | Electric Mistress | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs glide in 7 ms | listen on a guitar |
+| 6:33 | Roland Dimension D | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: levels glide in 7 ms | listen on a guitar |
+| 6:34 | String Ensemble | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: levels glide in 7 ms | listen on a guitar |
 | 6:35 | Lo-Fi Player | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
 
 ## Delay
@@ -213,15 +213,15 @@ written anew: 51, fixed: 138, checked, fine: 12.
 | --- | --- | --- | --- | --- |
 | 7:0 | Boss DM-2 Delay | fixed | 0.17.0: repeats stay clear at any Time, stereo, long repeats at high FdBk |  |
 | 7:1 | Digital Delay | fixed | 0.17.0: repeats stay clear at any Time |  |
-| 7:2 | Solid-State Tape Echo | fixed | 0.17.0: no runaway at FdBk 99, tape loop, first echo independent of FdBk |  |
+| 7:2 | Solid-State Tape Echo | fixed | 0.17.0: no runaway at FdBk 99, tape loop, first echo independent of FdBk; 0.21.0: no step in the tail when switched off with Trail |  |
 | 7:3 | Tube Tape Echo | fixed | 0.17.0: darker with every repeat, soft saturation |  |
 | 7:4 | Maxon AD900 Delay | fixed | 0.17.0: repeats stay clear at any Time, stereo, level |  |
 | 7:5 | Reverse Echo | fixed | 0.17.0: repeats stay clear at any Time |  |
 | 7:6 | Slapback Echo | fixed | 0.17.0: darker with every repeat, soft saturation |  |
-| 7:7 | 80s Rack Delay | fixed | 0.17.0: repeats stay clear at any Time |  |
+| 7:7 | 80s Rack Delay | fixed | 0.17.0: repeats stay clear at any Time; 0.21.0: Mod glides, no step in the tail when switched off with Trail |  |
 | 7:8 | Sweep Echo | fixed | 0.17.0: repeats stay clear at any Time |  |
 | 7:9 | Ping Pong | fixed | 0.17.0: repeats stay clear at any Time, sides no longer swapped |  |
-| 7:10 | Multi-Tap Echo | fixed | 0.17.0: dies away at FdBk 99, stereo | first echo at a quarter of Time, as in Valeton's |
+| 7:10 | Multi-Tap Echo | fixed | 0.17.0: dies away at FdBk 99, stereo; 0.21.0: Time and Tone glide without steps | first echo at a quarter of Time, as in Valeton's |
 | 7:11 | Dual Echo | fixed | 0.17.0: repeats stay clear at any Time |  |
 | 7:12 | Psyche | checked, fine | ours; time, feedback |  |
 | 7:13 | Lo-Fi Delay | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
@@ -234,18 +234,18 @@ written anew: 51, fixed: 138, checked, fine: 12.
 
 | | Effect | State | What was done | Open |
 | --- | --- | --- | --- | --- |
-| 8:0 | Room | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
-| 8:1 | Hall | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
-| 8:2 | Church | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
-| 8:3 | Plate | **written anew** | 0.17.0: denser network, less ringing |  |
-| 8:4 | Spring | **written anew** | 0.17.0: denser network, less ringing |  |
-| 8:5 | N-Star | **written anew** | 0.17.0: denser network, less ringing |  |
-| 8:6 | Deep Sea | **written anew** | 0.17.0: denser network, less ringing |  |
-| 8:7 | Mod Verb | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
-| 8:8 | Clear Sky | **written anew** | 0.17.0: denser network, less ringing |  |
-| 8:9 | Shimmer | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb | listen on a guitar |
-| 8:10 | Gated Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 8:11 | Ambience | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 8:12 | Swell Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 8:13 | Bloom Reverb | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
-| 8:14 | EHX Freeze | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
+| 8:0 | Room | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb; 0.21.0: Decay glides | listen on a guitar |
+| 8:1 | Hall | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb; 0.21.0: Decay glides | listen on a guitar |
+| 8:2 | Church | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb; 0.21.0: Decay glides | listen on a guitar |
+| 8:3 | Plate | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Decay glides |  |
+| 8:4 | Spring | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Decay glides |  |
+| 8:5 | N-Star | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Decay glides |  |
+| 8:6 | Deep Sea | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Decay glides |  |
+| 8:7 | Mod Verb | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb; 0.21.0: Decay glides | listen on a guitar |
+| 8:8 | Clear Sky | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Decay glides |  |
+| 8:9 | Shimmer | **written anew** | 0.17.0: denser network, less ringing; 0.21.0: Pre Delay moves the whole reverb; 0.21.0: Decay glides | listen on a guitar |
+| 8:10 | Gated Reverb | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: no click when a knob or the tempo changes | listen on a guitar |
+| 8:11 | Ambience | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: no click when a knob changes | listen on a guitar |
+| 8:12 | Swell Reverb | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: Tone glides evenly | listen on a guitar |
+| 8:13 | Bloom Reverb | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: Tone glides evenly | listen on a guitar |
+| 8:14 | EHX Freeze | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: Tone glides evenly | listen on a guitar |

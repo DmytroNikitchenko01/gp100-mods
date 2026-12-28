@@ -128,6 +128,21 @@ void gp100_circuit_curve(const gp100_circuit_curve_t *curve, float *points, size
     }
 }
 
+void gp100_circuit_filter_kept(const gp100_circuit_filter_t *filter, const gp100_circuit_filter_t *before,
+                               gp100_circuit_kept_t *kept, float *audio, size_t frames)
+{
+    if (before != NULL) {
+        kept->memory[0] += (filter->b1 - before->b1) * kept->in[0] - (filter->a1 - before->a1) * kept->out[0] +
+                           (filter->b2 - before->b2) * kept->in[1] - (filter->a2 - before->a2) * kept->out[1];
+        kept->memory[1] += (filter->b2 - before->b2) * kept->in[0] - (filter->a2 - before->a2) * kept->out[0];
+    }
+    kept->in[0] = audio[2u * (frames - 1u)];
+    kept->in[1] = audio[2u * (frames - 2u)];
+    gp100_circuit_filter(filter, kept->memory, audio, frames);
+    kept->out[0] = audio[2u * (frames - 1u)];
+    kept->out[1] = audio[2u * (frames - 2u)];
+}
+
 bool gp100_circuit_follow(float *now, const float *knobs, size_t count)
 {
     bool moved = false;

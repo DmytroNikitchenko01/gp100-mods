@@ -15,6 +15,7 @@ add_library(gp100_core STATIC
     audio/dsp/clip_stage.c
     audio/engine/audio_route.c
     audio/engine/audio_transition.c
+    audio/engine/effect_pool.c
     audio/effects/modulation/b_chorus.c
     audio/effects/amp/bad_kt_cl_amplifier.c
     audio/effects/amp/bad_kt_od_amplifier.c

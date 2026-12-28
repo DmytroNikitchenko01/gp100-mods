@@ -1,6 +1,7 @@
 #include "audio_transition.h"
 
 #define GP100_AUDIO_GAIN_FULL_SCALE 255u
+#define GP100_AUDIO_GAIN_STEP 2u   /* 128 frames, 2.9 ms, as the switch of one block; the factory takes 256 */
 
 static bool valid_target_mode(gp100_audio_mode_t mode)
 {
@@ -74,6 +75,31 @@ bool gp100_audio_route_core_mode(
     }
 }
 
+/* No corner at either end: a straight line ticks on a low note. */
+static float curve(uint8_t gain)
+{
+    const float x = (float)gain / (float)GP100_AUDIO_GAIN_FULL_SCALE;
+    return x * x * (3.0f - 2.0f * x);
+}
+
+void gp100_audio_transition_fade_input(
+    const gp100_audio_transition_t *transition,
+    float *interleaved_stereo,
+    size_t frame_count)
+{
+    unsigned gain = transition->gain;
+
+    if (transition->phase != GP100_AUDIO_TRANSITION_FADE_IN) {
+        return;
+    }
+    for (size_t frame = 0u; frame < frame_count && gain < GP100_AUDIO_GAIN_FULL_SCALE; ++frame) {
+        const float scale = curve((uint8_t)gain);
+        interleaved_stereo[frame * 2u] *= scale;
+        interleaved_stereo[frame * 2u + 1u] *= scale;
+        gain += GP100_AUDIO_GAIN_STEP;
+    }
+}
+
 size_t gp100_audio_transition_apply_gain(
     gp100_audio_transition_t *transition,
     float *interleaved_stereo,
@@ -87,26 +113,29 @@ size_t gp100_audio_transition_apply_gain(
         return 0u;
     }
     for (frame = 0u; frame < frame_count; ++frame) {
-        float scale = (float)transition->gain /
-                      (float)GP100_AUDIO_GAIN_FULL_SCALE;
+        const float scale = transition->phase != GP100_AUDIO_TRANSITION_IDLE
+            ? curve((uint8_t)transition->gain)
+            : (float)transition->gain / (float)GP100_AUDIO_GAIN_FULL_SCALE;
         interleaved_stereo[frame * 2u] *= scale;
         interleaved_stereo[frame * 2u + 1u] *= scale;
 
         if (transition->phase == GP100_AUDIO_TRANSITION_FADE_OUT) {
-            if (transition->gain == 0u) {
+            if (transition->gain < GP100_AUDIO_GAIN_STEP) {
+                transition->gain = 0u;
                 transition->mode = GP100_AUDIO_MODE_STOPPED;
                 transition->phase = GP100_AUDIO_TRANSITION_IDLE;
                 return frame + 1u;
             }
-            --transition->gain;
+            transition->gain -= GP100_AUDIO_GAIN_STEP;
         }
         if (transition->phase == GP100_AUDIO_TRANSITION_FADE_IN) {
             transition->mode = transition->target_mode;
-            if (transition->gain >= GP100_AUDIO_GAIN_FULL_SCALE) {
+            if (transition->gain > GP100_AUDIO_GAIN_FULL_SCALE - GP100_AUDIO_GAIN_STEP) {
+                transition->gain = GP100_AUDIO_GAIN_FULL_SCALE;
                 transition->phase = GP100_AUDIO_TRANSITION_IDLE;
                 return frame + 1u;
             }
-            ++transition->gain;
+            transition->gain += GP100_AUDIO_GAIN_STEP;
         }
     }
     return frame_count;

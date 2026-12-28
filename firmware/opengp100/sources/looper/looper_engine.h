@@ -52,8 +52,14 @@ typedef struct gp100_looper_engine {
     uint8_t wrap_transition_blocks;
     uint8_t playback_mode_switch_blocks;
     gp100_looper_state_t playback_mode_before_switch;
+    /* What a cleared loop still plays for two blocks while it fades. */
     size_t clear_tail_start;
+    size_t clear_tail_length;
+    size_t clear_tail_base;
+    uint16_t clear_tail_gain;
+    gp100_looper_position_t clear_tail_position;
     uint8_t clear_tail_frames;
+    uint8_t dub_gain;               /* an overdub on a synced loop fading in or out, 0..GP100_LOOPER_SEAM_FRAMES */
     uint8_t clear_blocks;
     int32_t *mono_overdub_backup;
     size_t mono_overdub_backup_samples;
@@ -130,6 +136,10 @@ bool gp100_looper_init(
 bool gp100_looper_set_position(
     gp100_looper_engine_t *engine,
     gp100_looper_position_t position);
+
+/* Where the looper's sound belongs in this block: after a change of position the old loop's last two blocks still fade
+ * out in the old one. */
+gp100_looper_position_t gp100_looper_sounding_position(const gp100_looper_engine_t *engine);
 
 /* Supply disjoint caller-owned scratch for the fixed-block PRE overdub.
  * Pass NULL and zero to detach it. Replacing scratch discards any pending backup. */

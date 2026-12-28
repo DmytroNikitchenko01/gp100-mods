@@ -492,6 +492,57 @@ static void apply_controls(gp100_fx_builder_t *builder, const float *controls)
     }
 }
 
+/* A turned knob moves its parameters in steps of KNOB_FRAMES, and the blocks draw straight lines between them: a jump to another
+ * filter, feedback or level in one chunk clicks. What a block picks from a list (off/on, a shape) or glides by itself (the time of a
+ * ring) changes at once. */
+#define KNOB_FRAMES 16u
+#define KNOB_FOLLOW 0.05f   /* of the way per step: 7 ms */
+
+static bool knob_glides(unsigned type, unsigned param)
+{
+    if ((info_for(type)->choice_mask >> param & 1u) != 0u) return false;
+    switch (type) {
+    case GP100_FXB_DELAY:
+    case GP100_FXB_DIFFUSE:
+    case GP100_FXB_STUTTER: return param != 0u;
+    case GP100_FXB_MULTITAP: return param < 1u || param > 4u;
+    default: return true;
+    }
+}
+
+/* Takes the parameters the controls ask for, in builder->param, and puts the ones to play next in their place. True while they are
+ * on their way. */
+static bool follow_knobs(gp100_fx_builder_t *builder, const float *goal)
+{
+    const gp100_fxb_recipe_t *recipe = &builder->recipe;
+    bool moving = false;
+
+    for (size_t k = 0u; k < recipe->map_count; ++k) {
+        const gp100_fxb_map_t *map = &recipe->map[k];
+        float now = goal[k];
+        if (now != builder->knob[k] && knob_glides(recipe->block[map->block].type, map->param)) {
+            const float next = builder->knob[k] + (now - builder->knob[k]) * KNOB_FOLLOW;
+            if (next != builder->knob[k] && fabsf(now - next) > 1e-4f * fabsf(now) + 1e-6f) {
+                now = next;
+                moving = true;
+            }
+        }
+        builder->before[map->block][map->param] = builder->knob[k];
+        builder->knob[k] = now;
+        builder->param[map->block][map->param] = now;
+    }
+    return moving;
+}
+
+/* The knobs have arrived: the chunks from here on start where they end. */
+static void knobs_rest(gp100_fx_builder_t *builder)
+{
+    for (size_t k = 0u; k < builder->recipe.map_count; ++k) {
+        const gp100_fxb_map_t *map = &builder->recipe.map[k];
+        builder->before[map->block][map->param] = builder->param[map->block][map->param];
+    }
+}
+
 /* Synced blocks: the rate (LFO, SH, STEP, CURVE) or time (DELAY, STUTTER) follows the tempo. A time whose note value does not fit its ring
  * halves the time until it does. */
 static void resolve_sync(gp100_fx_builder_t *builder)
@@ -672,15 +723,18 @@ static void run_filter(gp100_fxb_filter_state_t *filter, const float *param, con
     }
 }
 
-static void run_env(gp100_fxb_env_state_t *env, const float *param, const float *in, float *out, size_t frames)
+static void run_env(gp100_fxb_env_state_t *env, const float *param, const float *before, const float *in, float *out, size_t frames)
 {
     const float attack = 1.0f - expf(-1.0f / (param[0] * 0.001f * FXB_SAMPLE_RATE));
     const float release = 1.0f - expf(-1.0f / (param[1] * 0.001f * FXB_SAMPLE_RATE));
+    const float gain_step = (param[2] - before[2]) / (float)frames;
+    float gain = gain_step == 0.0f ? param[2] : before[2];
 
     for (size_t f = 0u; f < frames; ++f) {
         const float x = fmaxf(fabsf(in[2u * f]), fabsf(in[2u * f + 1u]));
         env->level += (x - env->level) * (x > env->level ? attack : release);
-        out[f] = clampf(env->level * param[2], 0.0f, 1.0f);
+        gain += gain_step;
+        out[f] = clampf(env->level * gain, 0.0f, 1.0f);
     }
 }
 
@@ -691,7 +745,7 @@ static float time_glide(float *current, float target, uint32_t filled, size_t fr
     return gp100_delay_glide(current, target, FXB_TIME_GLIDE, frames);
 }
 
-static void run_delay(gp100_fxb_delay_state_t *delay, const float *param, const float *in, const float *control,
+static void run_delay(gp100_fxb_delay_state_t *delay, const float *param, const float *before, const float *in, const float *control,
                       float *out, size_t frames)
 {
     const float max_distance = (float)(delay->mask - 1u);
@@ -700,7 +754,8 @@ static void run_delay(gp100_fxb_delay_state_t *delay, const float *param, const 
     const float mod_target = param[2] * 0.001f * FXB_SAMPLE_RATE;
     const float mod_step = (mod_target - delay->mod) / (float)frames;
     const float level_step = (param[3] - delay->level) / (float)frames;
-    const float feedback = param[1];
+    const float feedback_step = (param[1] - before[1]) / (float)frames;
+    float feedback = feedback_step == 0.0f ? param[1] : before[1];
     const float damp = 1.0f - 0.95f * param[4];
     const float hp = param[6] > 0.0f ? clampf(FXB_TWO_PI * param[6] / FXB_SAMPLE_RATE, 0.0f, 0.5f) : 0.0f;   /* low cut in the feedback */
     const float spread = param[7];                                                                         /* ping-pong */
@@ -720,6 +775,7 @@ static void run_delay(gp100_fxb_delay_state_t *delay, const float *param, const 
         const float x0 = in[2u * f], x1 = in[2u * f + 1u];   /* read first: the output may be the same buffer */
         float fb[2];
 
+        feedback += feedback_step;
         for (size_t c = 0u; c < 2u; ++c) {
             const float wet = (have0 ? delay->line[2u * i0 + c] * (1.0f - frac) : 0.0f) +
                               (have1 ? delay->line[2u * i1 + c] * frac : 0.0f);
@@ -909,11 +965,12 @@ static float ring_read(const float *line, uint32_t mask, uint32_t write, uint32_
            (whole + 1u <= filled ? line[2u * i1 + channel] * frac : 0.0f);
 }
 
-static void run_allpass(gp100_fxb_allpass_state_t *state, const float *param, const float *in, const float *control,
+static void run_allpass(gp100_fxb_allpass_state_t *state, const float *param, const float *before, const float *in, const float *control,
                         float *out, size_t frames)
 {
     const unsigned stages = (unsigned)clampf(param[0] + 0.5f, 2.0f, 12.0f);
-    const float feedback = param[3];
+    const float feedback_step = (param[3] - before[3]) / (float)frames;
+    float feedback = feedback_step == 0.0f ? param[3] : before[3];
 
     for (size_t start = 0u; start < frames; start += FXB_SUB) {
         const size_t n = frames - start < FXB_SUB ? frames - start : FXB_SUB;
@@ -923,6 +980,7 @@ static void run_allpass(gp100_fxb_allpass_state_t *state, const float *param, co
         const float a = (t - 1.0f) / (t + 1.0f);
 
         for (size_t f = start; f < start + n; ++f) {
+            feedback += feedback_step;
             for (size_t c = 0u; c < 2u; ++c) {
                 float x = in[2u * f + c] + feedback * state->fb[c];
                 for (unsigned s = 0u; s < stages; ++s) {
@@ -937,19 +995,20 @@ static void run_allpass(gp100_fxb_allpass_state_t *state, const float *param, co
     }
 }
 
-static void run_diffuse(gp100_fxb_diffuse_state_t *state, const float *param, const float *in, const float *control,
+static void run_diffuse(gp100_fxb_diffuse_state_t *state, const float *param, const float *before, const float *in, const float *control,
                         float *out, size_t frames)
 {
     const float max_distance = (float)(state->mask - 1u);
     const float base = param[0] * 0.001f * FXB_SAMPLE_RATE;
     const uint32_t length = (uint32_t)clampf(base + 0.5f, 1.0f, max_distance);
-    const float g = param[1];
+    const float g_step = (param[1] - before[1]) / (float)frames;
+    float g = g_step == 0.0f ? param[1] : before[1];
     const float mod_target = control != NULL ? param[2] * 0.001f * FXB_SAMPLE_RATE : 0.0f;
     const float mod_step = (mod_target - state->mod) / (float)frames;
     const bool modulated = mod_target > 0.0f || state->mod > 0.0f;
     const float time_step = time_glide(&state->time, modulated ? base : (float)length, state->filled, frames);
 
-    if (!modulated && time_step == 0.0f) {
+    if (!modulated && time_step == 0.0f && g_step == 0.0f) {
         for (size_t f = 0u; f < frames; ++f) {
             const uint32_t i = (state->write - length) & state->mask;
             const bool have = length <= state->filled;
@@ -979,6 +1038,7 @@ static void run_diffuse(gp100_fxb_diffuse_state_t *state, const float *param, co
             const bool have1 = whole + 1u <= state->filled;
             float *slot = state->line + 2u * state->write;
 
+            g += g_step;
             for (size_t c = 0u; c < 2u; ++c) {
                 const float old = (have0 ? state->line[2u * i0 + c] * (1.0f - frac) : 0.0f) +
                                   (have1 ? state->line[2u * i1 + c] * frac : 0.0f);
@@ -1001,9 +1061,11 @@ static float poly_blep(float t, float dt)
     return 0.0f;
 }
 
-static void run_osc(gp100_fxb_osc_state_t *osc, const float *param, const float *control, float *out, size_t frames)
+static void run_osc(gp100_fxb_osc_state_t *osc, const float *param, const float *before, const float *control, float *out, size_t frames)
 {
     const int wave = (int)(param[0] + 0.5f);
+    const float level_step = (param[3] - before[3]) / (float)frames;
+    float level = level_step == 0.0f ? param[3] : before[3];
 
     for (size_t start = 0u; start < frames; start += FXB_SUB) {
         const size_t n = frames - start < FXB_SUB ? frames - start : FXB_SUB;
@@ -1024,16 +1086,23 @@ static void run_osc(gp100_fxb_osc_state_t *osc, const float *param, const float 
             } else {
                 y = sinf(FXB_TWO_PI * p);
             }
-            out[2u * f] = out[2u * f + 1u] = y * param[3];
+            level += level_step;
+            out[2u * f] = out[2u * f + 1u] = y * level;
             osc->phase += dt;
             if (osc->phase >= 1.0f) osc->phase -= 1.0f;
         }
     }
 }
 
-static void run_ring(const float *param, const float *a, const float *b, float *out, size_t frames)
+static void run_ring(const float *param, const float *before, const float *a, const float *b, float *out, size_t frames)
 {
-    for (size_t i = 0u; i < frames * 2u; ++i) out[i] = a[i] * b[i] * param[0];
+    const float step = (param[0] - before[0]) / (float)(frames * 2u);
+    float gain = step == 0.0f ? param[0] : before[0];
+
+    for (size_t i = 0u; i < frames * 2u; ++i) {
+        gain += step;
+        out[i] = a[i] * b[i] * gain;
+    }
 }
 
 static float next_random(uint32_t *state)
@@ -1080,18 +1149,24 @@ static void run_slew(gp100_fxb_slew_state_t *slew, const float *param, const flo
     }
 }
 
-static void run_math(const float *param, const float *a, const float *b, float *out, size_t frames)
+static void run_math(const float *param, const float *before, const float *a, const float *b, float *out, size_t frames)
 {
     const int op = (int)(param[0] + 0.5f);
+    float at[3], step[3];   /* the two scales and the offset */
 
+    for (size_t i = 0u; i < 3u; ++i) {
+        step[i] = (param[1u + i] - before[1u + i]) / (float)frames;
+        at[i] = step[i] == 0.0f ? param[1u + i] : before[1u + i];
+    }
     for (size_t f = 0u; f < frames; ++f) {
-        const float x = a[f] * param[1];
+        for (size_t i = 0u; i < 3u; ++i) at[i] += step[i];
+        const float x = a[f] * at[0];
         float y = x;
         if (b != NULL) {
-            const float z = b[f] * param[2];
+            const float z = b[f] * at[1];
             y = op == 1 ? x * z : op == 2 ? fminf(x, z) : op == 3 ? fmaxf(x, z) : x + z;
         }
-        out[f] = clampf(y + param[3], 0.0f, 1.0f);
+        out[f] = clampf(y + at[2], 0.0f, 1.0f);
     }
 }
 
@@ -1677,6 +1752,8 @@ __attribute__((cold)) bool gp100_fx_builder_reset(gp100_fx_builder_t *builder, c
     for (size_t k = 0u; k < builder->recipe.curve_count; ++k) builder->table_of[builder->recipe.curve[k].block] = (uint8_t)k;
     apply_controls(builder, controls);
     resolve_sync(builder);
+    memcpy(builder->before, builder->param, sizeof(builder->before));
+    builder->knobs_jump = true;
     builder->memory = memory;
     reset_blocks(builder, memory);
     builder->configured = true;
@@ -1715,7 +1792,7 @@ static void run_chunk(gp100_fx_builder_t *builder, float *audio, size_t frames)
     for (size_t b = 0u; b < recipe->block_count; ++b) {
         const gp100_fxb_block_t *block = &recipe->block[b];
         gp100_fxb_block_state_t *state = &builder->state[b];
-        const float *param = builder->param[b];
+        const float *param = builder->param[b], *before = builder->before[b];
 
         switch (block->type) {
         case GP100_FXB_SPLIT:
@@ -1734,10 +1811,10 @@ static void run_chunk(gp100_fx_builder_t *builder, float *audio, size_t frames)
             run_filter(&state->filter, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_ENV:
-            run_env(&state->env, param, BUF(block->in[0]), BUF(block->out[0]), frames);
+            run_env(&state->env, param, before, BUF(block->in[0]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_DELAY:
-            run_delay(&state->delay, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
+            run_delay(&state->delay, param, before, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_SHAPER:
             run_shaper(&state->shaper, param, builder->table[builder->table_of[b]], BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
@@ -1746,16 +1823,16 @@ static void run_chunk(gp100_fx_builder_t *builder, float *audio, size_t frames)
             run_pan(&state->pan, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_ALLPASS:
-            run_allpass(&state->allpass, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
+            run_allpass(&state->allpass, param, before, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_DIFFUSE:
-            run_diffuse(&state->diffuse, param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
+            run_diffuse(&state->diffuse, param, before, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_OSC:
-            run_osc(&state->osc, param, BUF(block->in[0]), BUF(block->out[0]), frames);
+            run_osc(&state->osc, param, before, BUF(block->in[0]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_RING:
-            run_ring(param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
+            run_ring(param, before, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_SH:
             run_sh(&state->sh, BUF(block->in[0]), NULL, 0u, param[2], param[0], param[3], BUF(block->out[0]), frames);
@@ -1768,7 +1845,7 @@ static void run_chunk(gp100_fx_builder_t *builder, float *audio, size_t frames)
             run_slew(&state->slew, param, BUF(block->in[0]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_MATH:
-            run_math(param, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
+            run_math(param, before, BUF(block->in[0]), BUF(block->in[1]), BUF(block->out[0]), frames);
             break;
         case GP100_FXB_COMP:
             run_comp(&state->comp, param, BUF(block->in[0]), BUF(block->out[0]), BUF(block->out[1]), frames);
@@ -1822,14 +1899,35 @@ bool gp100_fx_builder_process(gp100_fx_builder_t *builder, const float *controls
     if (builder == NULL || !builder->configured || (frame_count != 0u && interleaved_stereo == NULL)) {
         return false;
     }
-    if (!enabled) return true;
+    if (!enabled) {
+        builder->knobs_jump = true;
+        return true;
+    }
+    float goal[GP100_FXB_MAX_MAPS];
+    bool moving = false, settle = false;
     apply_controls(builder, controls);
+    for (size_t k = 0u; k < builder->recipe.map_count; ++k) {
+        const gp100_fxb_map_t *map = &builder->recipe.map[k];
+        goal[k] = builder->param[map->block][map->param];
+        if (builder->knobs_jump) builder->knob[k] = goal[k];
+        if (builder->knob[k] != goal[k]) moving = true;
+    }
+    builder->knobs_jump = false;
+    if (!moving) knobs_rest(builder);
     resolve_sync(builder);
-    for (size_t start = 0u; start < frame_count; start += GP100_FXB_CHUNK_FRAMES) {
-        const size_t frames = frame_count - start < GP100_FXB_CHUNK_FRAMES ? frame_count - start
-                                                                            : GP100_FXB_CHUNK_FRAMES;
+    for (size_t start = 0u, frames; start < frame_count; start += frames) {
+        const size_t most = moving ? KNOB_FRAMES : GP100_FXB_CHUNK_FRAMES;
         float *audio = interleaved_stereo + start * 2u;
 
+        frames = frame_count - start < most ? frame_count - start : most;
+        if (moving) {
+            moving = follow_knobs(builder, goal);
+            resolve_sync(builder);
+            settle = !moving;
+        } else if (settle) {
+            knobs_rest(builder);
+            settle = false;
+        }
         if (builder->muted == 0u) {
             run_chunk(builder, audio, frames);
             if (!ran_away(audio, frames)) continue;

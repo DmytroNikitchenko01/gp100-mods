@@ -29,6 +29,7 @@ typedef struct gp100_hammy {
     float splice_phase;
     float splice_span;
     bool splice_active;
+    bool splice_from_before;
     uint32_t splice_count;
     float detected_period;
     float raw_period;
@@ -56,6 +57,7 @@ typedef struct gp100_hammy {
     gp100_hammy_filter_t input_high_pass;
     gp100_hammy_filter_t anti_alias_low_pass;
     float anti_alias_ratio;
+    float anti_alias_cutoff;             /* Hz, on its way */
     uint8_t range;
     bool harmony;
     float volume_target;

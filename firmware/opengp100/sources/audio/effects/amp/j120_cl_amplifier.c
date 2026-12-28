@@ -1,6 +1,7 @@
 #include "j120_cl_amplifier.h"
 
 #include "audio/effects/taper_curves.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -107,6 +108,23 @@ static float bright_filter(gp100_j120_cl_amplifier_t *amplifier,
     return output;
 }
 
+/* One sample while the Bright switch turns: from one way to the other in 6 ms. */
+static __attribute__((noinline)) double turn_bright(gp100_j120_cl_amplifier_t *amplifier, double signal, bool bright)
+{
+    const float plain = (float)(signal * (amplifier->volume * 6.0));
+    if (amplifier->bright_share == 0.0f)
+    {
+        /* as if the filter had stood at this level: no jump */
+        amplifier->bright_x1 = (float)(signal * 9.60000038);
+        amplifier->bright_y1 = plain;
+    }
+    const float shine =
+        bright_filter(amplifier, (float)(signal * 9.60000038));
+    amplifier->bright_share =
+        gp100_switch_follow(amplifier->bright_share, bright);
+    return plain + amplifier->bright_share * (shine - plain);
+}
+
 bool gp100_j120_cl_amplifier_reset(
     gp100_j120_cl_amplifier_t *amplifier, uint8_t volume, uint8_t bass,
     uint8_t middle, uint8_t treble, bool bright)
@@ -121,6 +139,7 @@ bool gp100_j120_cl_amplifier_reset(
     amplifier->treble = amplifier->treble_target =
         reversed_linear_curve(treble);
     amplifier->bright = bright;
+    amplifier->bright_share = bright ? 1.0f : 0.0f;
     amplifier->configured = true;
     return true;
 }
@@ -140,6 +159,7 @@ bool gp100_j120_cl_amplifier_process(
     amplifier->middle_target = linear_curve(middle);
     amplifier->treble_target = reversed_linear_curve(treble);
     amplifier->bright = bright;
+    const bool turning = amplifier->bright_share != (bright ? 1.0f : 0.0f);
     for (n = 0u; n < frames; ++n)
     {
         double signal;
@@ -148,13 +168,18 @@ bool gp100_j120_cl_amplifier_process(
         amplifier->middle = glide(amplifier->middle, amplifier->middle_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
+        {
+            amplifier->bright_share = bright ? 1.0f : 0.0f;
             continue;
+        }
         signal =
             tone_filter(&amplifier->tone_filter,
                         tone_coefficients(amplifier->bass, amplifier->middle,
                                           amplifier->treble),
                         audio[n * 2u]);
-        if (amplifier->bright)
+        if (turning)
+            signal = turn_bright(amplifier, signal, bright);
+        else if (amplifier->bright)
             signal = bright_filter(amplifier, (float)(signal * 9.60000038));
         else
             signal *= amplifier->volume * 6.0;

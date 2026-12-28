@@ -232,6 +232,27 @@ setting of the new knobs. Filters add up in dB, so one curve per knob position i
 
 **Evidence:** 0.20.0: 2.14 dB by choosing, 1.63 with the filters, 1.62 with a second cabinet, 1.36 with both; the worst tenth 3.53 -> 2.13.
 
+### 1.24 Find the clicks of every knob, switch and tempo by script
+
+**Use when:** you touch a knob's smoothing, Trail or on/off of a block, or a user says "it clicks".
+
+**Do:** `.agent-kit/tools/render/clicklab.py build NAME --worktree`, then `scan NAME 6 7 8 fx --json OUT` (a minute per family), `vs OLD NEW`; `same NAME OLD`
+proves nothing changes while no knob turns, `long NAME` looks at ring wraps and dying tails. It counts what an event adds above 5 kHz. Time jumps of a delay
+over seconds are read at 40 times the speed and are listed though they are no steps: look at moves of 20 %.
+
+**Evidence:** branch `clicks-time`: 4,098 cases, 354 listed before, 150 after, of which 53 are Time and Bits; `same`: 788 settings, 0 differ.
+
+### 1.25 Find every click of every knob and switch in a minute
+
+**Use when:** a knob, a switch or on/off may click, or a change glides something that jumped.
+
+**Do:** `render.py build NAME --worktree`, then `.agent-kit/tools/render/clicks.py $GP100_DEPS/render/NAME/host-build OUT.txt --flash $GP100_DEPS/synth_flash.bin
+--vs BEFORE.txt`. It takes the largest second difference within 80 ms of the event against the steady sound; read dB and dBFS together. Then prove that
+nothing changed at rest: emubench turns its knobs at blocks 4 and 8 and `--cabinets` switches off and on, so their hashes differ rightly. Copy the driver, keep
+the knobs still, compare several random knob sets.
+
+**Evidence:** 105,364 events; amp Bright 98 dB over the steady sound at 0 dBFS, Key Harmony +560 dBFS; 161 algorithms x 3 knob sets identical afterwards.
+
 ## 2. The pedal
 
 ### 1.23 Run a job of the main loop on the computer at the pedal's pace
@@ -242,6 +263,15 @@ setting of the new knobs. Filters add up in dB, so one curve per knob position i
 pedal gets them. Then the computer fails on the same ones, and a fix can be tried in seconds.
 
 **Evidence:** 0.21.0, tuner for all strings: strums 1 and 9 of 13 without an answer on the pedal and, at its pace, here; at full pace none.
+
+### 1.26 Find clicks around the chain (tuner, looper, drums, EQ, routing) on the computer
+
+**Use when** something switches or moves outside the effects, or you touch `audio_binding.c`.
+**Do:** `tests/audio/engine/binding_rig.h` runs the pedal's whole audio callback on the computer, with drums of its own: `rig_start()`, `rig_set()` + `rig_sync()`,
+`rig_block()`. Look at the largest second difference after the event against that of steady playing, with a **low sine (82 Hz)** and at several moments; a chord
+hides a step 40 dB better. Add the event with its limit to `test_audio_binding.c`; `SHOW=1 gp100_audio_binding_test` prints all of them. For "nothing changes at
+rest" compare a hash of the output with one built from the old sources, and give the guitar silence while the input gain rises, or the filters' last bits differ.
+**Evidence:** 2026-12-28, branch `clicks-engine`: steps of -3 to -26 dBFS at some 25 events nobody had listed, gone; 13 steady cases bit-identical.
 
 ### 2.1 Back up the user's data before the first install
 
@@ -466,6 +496,17 @@ that loads as nothing: alphaTab does not skip the padding byte of an odd chunk.
 clean strings of `band.sf3`, send that through the preset with `render.py run`, and give both sounds to `score.mark`, with known mistakes in one take.
 **Evidence**: 1c617dc. The history said timing 98%, so not the delay; dry 576 of 576 right, behind the high-gain chain 96. Check wrong strokes too: a
 marker that accepts everything also gives 576. Track numbers count from 0 in alphaTab: the first "bass" measured was a guitar.
+
+### 3.8 Prove that a sound starts, stops or changes without a click
+
+**Use when:** something plays, records, or changes the volume of what plays.
+
+**Do:** play a low sine (82.4 Hz, .5) through it with a fake `Pcm` that keeps what is written, and take the largest step between two samples around the
+event: the sine's own is .0059, a click is .1 and more. A plucked string hides steps up to .17, an ocarina (`\instrument 79`) shows those of the tabs.
+`GP100_ONLY_MEASURE=1 pytest -n 0 -s tests/test_clicks.py` prints the numbers without judging: run it on the old tree too. `node tests/clicks_check.js DIR`
+does it for the tabs.
+
+**Evidence:** 2026-12-28: stop .139 -> .0059, volume .426 -> .0059, tabs muted .195 -> .0028; 17 of the first 20 tests fail on the old code.
 
 ## 4. Git and PRs
 

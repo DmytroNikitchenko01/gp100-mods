@@ -4,6 +4,7 @@
 
 #include "audio/dsp/decimation_internal.h"
 #include "power_envelope_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -100,6 +101,22 @@ static float stage_level(float drive)
     return fmaxf(1.f / (drive * 3.f + 1.f), .13f);
 }
 
+/* One sample while the Bright switch turns: from one way to the other in 6 ms. */
+static __attribute__((noinline)) float turn_bright(gp100_dark_twin_amplifier_t *amplifier, float signal, bool bright)
+{
+    const float plain = signal * amplifier->gain;
+    if (amplifier->bright_share == 0.0f)
+        /* as if the filter had stood at this level: no jump */
+        amplifier->bright_filter = (gp100_dark_twin_filter_t){
+            {signal, signal, signal}, {plain, plain, plain}};
+    const float shine = filter(&amplifier->bright_filter,
+                               bright_coefficients(amplifier->gain),
+                               signal);
+    amplifier->bright_share =
+        gp100_switch_follow(amplifier->bright_share, bright);
+    return plain + amplifier->bright_share * (shine - plain);
+}
+
 bool gp100_dark_twin_amplifier_reset(
     gp100_dark_twin_amplifier_t *amplifier, uint8_t gain, uint8_t volume,
     uint8_t bass, uint8_t middle, uint8_t treble, bool bright)
@@ -114,6 +131,7 @@ bool gp100_dark_twin_amplifier_reset(
     amplifier->middle = amplifier->middle_target = (float)middle * .01f;
     amplifier->treble = amplifier->treble_target = (float)treble * .01f;
     amplifier->bright = bright;
+    amplifier->bright_share = bright ? 1.0f : 0.0f;
     amplifier->configured = true;
     return true;
 }
@@ -156,6 +174,7 @@ bool gp100_dark_twin_amplifier_process(
     amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = (float)treble * .01f;
     amplifier->bright = bright;
+    const bool turning = amplifier->bright_share != (bright ? 1.0f : 0.0f);
 
     for (frame = 0u; frame < frames; ++frame)
     {
@@ -167,7 +186,10 @@ bool gp100_dark_twin_amplifier_process(
         amplifier->middle = glide(amplifier->middle, amplifier->middle_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
+        {
+            amplifier->bright_share = bright ? 1.0f : 0.0f;
             continue;
+        }
 
         tone = tone_coefficients(amplifier->bass, amplifier->middle,
                                  amplifier->treble);
@@ -176,7 +198,9 @@ bool gp100_dark_twin_amplifier_process(
         signal = filter(&amplifier->input_filter[1], input[1], signal);
         signal = filter(&amplifier->input_filter[2], input[2], signal);
         signal = filter(&amplifier->tone_filter, tone, signal);
-        if (amplifier->bright)
+        if (turning)
+            signal = turn_bright(amplifier, signal, bright);
+        else if (amplifier->bright)
             signal = filter(&amplifier->bright_filter,
                             bright_coefficients(amplifier->gain), signal);
         else

@@ -8,6 +8,7 @@
 typedef struct gp100_ring_modulator {
     float oscillator_samples;
     float normalized_frequency;
+    float tone_coefficient;              /* on its way to Tone */
     float mix;
     float previous_filtered;
     uint8_t frequency;

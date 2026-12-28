@@ -1,6 +1,7 @@
 #include "foxy30n_amplifier.h"
 
 #include "power_envelope_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -124,6 +125,25 @@ static float stage_level(float drive)
     return fmaxf(1.f / (drive * 3.f + 1.f), .17f);
 }
 
+/* One sample while the Bright switch turns: from one way to the other in 6 ms. */
+static __attribute__((noinline)) float turn_bright(gp100_foxy30n_amplifier_t *amplifier, float signal, bool bright)
+{
+    /* The filter that comes in goes on from what the other one gave: no jump. */
+    if (amplifier->bright_share == 0.0f)
+        amplifier->bright_volume_filter = amplifier->normal_volume_filter;
+    else if (amplifier->bright_share == 1.0f)
+        amplifier->normal_volume_filter = amplifier->bright_volume_filter;
+    const float plain =
+        filter(&amplifier->normal_volume_filter,
+               normal_volume_coefficients(amplifier->volume), signal);
+    const float shine =
+        filter(&amplifier->bright_volume_filter,
+               bright_volume_coefficients(amplifier->volume), signal);
+    amplifier->bright_share =
+        gp100_switch_follow(amplifier->bright_share, bright);
+    return plain + amplifier->bright_share * (shine - plain);
+}
+
 bool gp100_foxy30n_amplifier_reset(
     gp100_foxy30n_amplifier_t *amplifier, uint8_t volume, uint8_t cut,
     uint8_t master, bool bright)
@@ -135,6 +155,7 @@ bool gp100_foxy30n_amplifier_reset(
     amplifier->cut = amplifier->cut_target = control_curve(cut, 3.f);
     amplifier->master = amplifier->master_target = (float)master * .01f;
     amplifier->bright = bright;
+    amplifier->bright_share = bright ? 1.0f : 0.0f;
     amplifier->configured = true;
     return true;
 }
@@ -169,6 +190,7 @@ bool gp100_foxy30n_amplifier_process(
     amplifier->cut_target = control_curve(cut, 3.f);
     amplifier->master_target = (float)master * .01f;
     amplifier->bright = bright;
+    const bool turning = amplifier->bright_share != (bright ? 1.0f : 0.0f);
     cut_after = amplifier->cut;
     for (frame = 0u; frame < frames; ++frame)
     {
@@ -178,7 +200,10 @@ bool gp100_foxy30n_amplifier_process(
         amplifier->cut = glide(amplifier->cut, amplifier->cut_target);
         amplifier->master = glide(amplifier->master, amplifier->master_target);
         if (!enabled)
+        {
+            amplifier->bright_share = bright ? 1.0f : 0.0f;
             continue;
+        }
         if (!(amplifier->cut == cut_key))
         {
             cut_key = amplifier->cut;
@@ -187,7 +212,9 @@ bool gp100_foxy30n_amplifier_process(
         signal = filter(&amplifier->input_filter[0], input[0],
                         audio[frame * 2u] * 1.1f);
         signal = filter(&amplifier->input_filter[1], input[1], signal);
-        if (amplifier->bright)
+        if (turning)
+            signal = turn_bright(amplifier, signal, bright);
+        else if (amplifier->bright)
             signal =
                 filter(&amplifier->bright_volume_filter,
                        bright_volume_coefficients(amplifier->volume), signal);

@@ -76,6 +76,7 @@ static int test_bypass_slew_and_mode_transition(void)
         return 1;
     }
     simulator.mode_fade_out_gain = 0.001f;
+    simulator.fading_out = true;
     if (!gp100_ac_sim_process(
             &simulator, 99u, 99u, 99u, 3u, audio, 4u, true) ||
         simulator.mode != 3u || simulator.fading_out ||

@@ -159,6 +159,14 @@ static gp100_expression_calibration_writer_t s_calibrationWriter;
 static gp100_flash_update_hooks_t s_flashHooks;
 static uint8_t s_flashWorkspace[GP100_FLASH_SECTOR_SIZE];
 static uint32_t s_lastSettingsServiceMs;
+static uint32_t s_settingsWaitSinceMs;     /* the oldest change that is not stored yet */
+static bool s_settingsSpareUnchecked;      /* written since the next sector was last seen empty */
+/* A write silences every output for some milliseconds, an erase for 60. So both wait for a moment when nobody hears it: the
+ * outputs silent for this long, or, when the first wait is over, as quiet as the hiss of an amp. */
+#define GP100_SETTINGS_SILENT_MS 300u
+#define GP100_SETTINGS_QUIET_AFTER_MS 10000u
+#define GP100_SETTINGS_LATEST_MS 120000u
+#define GP100_SETTINGS_ERASE_SILENT_MS 3000u
 static bool s_persistenceConfigured;
 
 static bool GP100_ApplicationUpdateFlash(uint32_t address,
@@ -215,11 +223,27 @@ static bool GP100_LoadFactoryPreset(void *context, uint16_t position, gp100_pres
             gp100_make_starter_preset(preset));
 }
 
+/* The preset a request is about to recall, read while the interrupts are still on: finding it in the flash takes 0.24 ms, and
+ * a chain that needs most of a block has no such time to give. */
+static struct
+{
+    bool valid;
+    uint16_t position;
+    gp100_application_source_t source;
+    gp100_preset_record_t preset;
+} s_readAhead;
+
 static bool GP100_LoadPreset(void *context,
                              uint16_t logicalPreset,
                              gp100_preset_record_t *preset)
 {
     gp100_application_source_t source = kGP100_ApplicationSourceFlash;
+    if (preset != NULL && s_readAhead.valid && s_readAhead.position == logicalPreset)
+    {
+        *preset = s_readAhead.preset;
+        s_status.preset_source = s_readAhead.source;
+        return true;
+    }
     if (preset == NULL || logicalPreset >= GP100_USER_PRESETS)
     {
         return false;
@@ -239,6 +263,31 @@ static bool GP100_LoadPreset(void *context,
     }
     s_status.preset_source = source;
     return true;
+}
+
+static void GP100_ApplicationReadAhead(const uint8_t *message, size_t length)
+{
+    const gp100_application_source_t playing = s_status.preset_source;
+    gp100_sysex_view_t request;
+    uint8_t raw[1];
+    size_t rawLength;
+
+    if (length >= 2u && (message[0] & 0xf0u) == 0xc0u)
+    {
+        s_readAhead.position = gp100_midi_program_to_preset(s_midiRuntime.message.bank_select, message[1]);
+    }
+    else if (gp100_sysex_parse(message, length, &request) && request.address == GP100_OG_EDIT_RECALL &&
+             gp100_sysex_nibble_decode(request.payload, request.payload_length, raw, sizeof(raw), &rawLength) && rawLength == 1u)
+    {
+        s_readAhead.position = raw[0];
+    }
+    else
+    {
+        return;
+    }
+    s_readAhead.valid = GP100_LoadPreset(NULL, s_readAhead.position, &s_readAhead.preset);
+    s_readAhead.source = s_status.preset_source;
+    s_status.preset_source = playing;
 }
 
 static bool GP100_ApplicationWritePreset(uint32_t address,
@@ -931,7 +980,8 @@ static void GP100_ApplicationReadPedal(uint16_t values[5])
 }
 
 static bool GP100_ApplicationSaveCalibration(const gp100_expression_calibration_values_t *values);
-static void GP100_ApplicationQueueSettings(bool presetLoaded);
+static void GP100_ApplicationQueueSettings(void);
+static void GP100_ApplicationStoreWaitingSettings(void);
 
 /* A calibration or a new order of the presets from the computer. */
 static void GP100_ApplicationServiceCalibrationAndOrder(void)
@@ -951,7 +1001,7 @@ static void GP100_ApplicationServiceCalibrationAndOrder(void)
         if (!s_runtime.ui.global.reorder.moving && GP100_ApplicationCommitPresetOrder(&move))
         {
             ++s_status.sysex_writes;
-            GP100_ApplicationQueueSettings(false);
+            GP100_ApplicationQueueSettings();
             s_sysexUiUpdates |= GP100_UI_UPDATE_REDRAW;      /* the number of the preset that plays */
         }
         else
@@ -1939,7 +1989,7 @@ static bool GP100_ApplicationSaveCalibration(const gp100_expression_calibration_
     return true;
 }
 
-static void GP100_ApplicationQueueSettings(bool presetLoaded)
+static void GP100_ApplicationQueueSettings(void)
 {
     gp100_settings_record_t next = GP100_SettingsForStorage();
 
@@ -1948,14 +1998,7 @@ static void GP100_ApplicationQueueSettings(bool presetLoaded)
     if (!gp100_settings_equal(&next, &s_settingsToSave))
     {
         s_settingsToSave = next;
-        if (presetLoaded)
-        {
-            gp100_settings_writer_mark_dirty_now(&s_settingsWriter);
-        }
-        else
-        {
-            gp100_settings_writer_mark_dirty_at_rest(&s_settingsWriter);
-        }
+        gp100_settings_writer_mark_dirty_at_rest(&s_settingsWriter);
     }
 }
 
@@ -1986,6 +2029,7 @@ static gp100_settings_writer_result_t GP100_ApplicationWriteSettings(
             gp100_firmware_runtime_mark_settings_saved(&s_runtime);
         }
         ++s_status.settings_writes;
+        s_settingsSpareUnchecked = true;
     }
     else if (result == GP100_SETTINGS_WRITER_IO_ERROR ||
              result == GP100_SETTINGS_WRITER_INVALID)
@@ -2159,7 +2203,7 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     }
     if (result.settings_changed)
     {
-        GP100_ApplicationQueueSettings(result.live.preset_loaded);
+        GP100_ApplicationQueueSettings();
     }
     if (!GP100_ApplicationSyncAudio(result.live.preset_loaded,
             (result.live.ui_updates & GP100_UI_UPDATE_PRESET) != 0u &&
@@ -2293,7 +2337,7 @@ static void GP100_ApplicationApplyMidiResult(
     if ((updates & GP100_UI_UPDATE_SETTINGS) != 0u ||
         result->settings_changed)
     {
-        GP100_ApplicationQueueSettings((updates & GP100_UI_UPDATE_PRESET_LOAD) != 0u);
+        GP100_ApplicationQueueSettings();
     }
     if (!GP100_ApplicationSyncAudio((updates & GP100_UI_UPDATE_PRESET_LOAD) != 0u,
                                     (updates & GP100_UI_UPDATE_PRESET) != 0u))
@@ -2340,6 +2384,10 @@ static bool GP100_ApplicationServiceMidi(void)
             if (gp100_sysex_parse(s_midiMessage, messageLength, &request) &&
                 GP100_UserDataTransferAddress(request.address))
             {
+                if (!GP100_UserDataTransferActive())
+                {
+                    GP100_ApplicationStoreWaitingSettings();
+                }
                 bool ready = s_persistenceConfigured && !s_runtime.preset_modified &&
                     s_settingsWriter.dirty_countdown == 0u && !s_sysexGenrePending &&
                     !s_factoryResetPending && s_maintenanceRequest == kGP100_MaintenanceNone;
@@ -2359,11 +2407,19 @@ static bool GP100_ApplicationServiceMidi(void)
                     &s_midiRuntime, s_midiMessage, messageLength, &result);
                 continue;
             }
+            if (gp100_sysex_parse(s_midiMessage, messageLength, &request) &&
+                (request.address == GP100_SYSEX_SYSTEM_ERASE_USER_DATA ||
+                 request.address == GP100_SYSEX_SYSTEM_ENTER_RECOVERY))
+            {
+                GP100_ApplicationStoreWaitingSettings();
+            }
+            GP100_ApplicationReadAhead(s_midiMessage, messageLength);
             GP100_AudioTransportWaitForSlack();
             interruptMask = DisableGlobalIRQ();
             handled = gp100_midi_runtime_handle_message(
                 &s_midiRuntime, s_midiMessage, messageLength, &result);
             EnableGlobalIRQ(interruptMask);
+            s_readAhead.valid = false;
             GP100_ApplicationServiceCaptureJob();
             GP100_ApplicationServiceCabinetDelete();
             GP100_ApplicationServiceCalibrationAndOrder();
@@ -2512,6 +2568,67 @@ static bool GP100_ApplicationServiceTuner(void)
     return result != GP100_TUNER_PITCH_WAIT;
 }
 
+/* Something plays or listens without a sound of the guitar at the outputs: a write would make a hole in it. */
+static bool GP100_ApplicationPlaysAlone(void)
+{
+    return s_runtime.rhythm.enabled || s_runtime.looper.count_in_wait ||
+           s_runtime.ui.mode == GP100_UI_MODE_TUNER ||    /* it is silent, and must not miss a string */
+           (s_runtime.looper.state != GP100_LOOPER_IDLE && s_runtime.looper.state != GP100_LOOPER_STOPPED);
+}
+
+static bool GP100_ApplicationSettingsMayBeWritten(uint32_t waitedMs)
+{
+    uint32_t silentMs;
+    uint32_t quietMs;
+
+    if (GP100_ApplicationPlaysAlone() || GP100_AudioBindingPatchPending())
+    {
+        return false;
+    }
+    GP100_AudioBindingSilence(&silentMs, &quietMs);
+    return silentMs >= GP100_SETTINGS_SILENT_MS ||
+           (waitedMs >= GP100_SETTINGS_QUIET_AFTER_MS && quietMs >= GP100_SETTINGS_SILENT_MS) ||
+           waitedMs >= GP100_SETTINGS_LATEST_MS;
+}
+
+/* For what needs them in the flash: a backup, an update, an erase of everything. */
+static void GP100_ApplicationStoreWaitingSettings(void)
+{
+    if (s_settingsWriter.dirty_countdown != 0u)
+    {
+        gp100_settings_writer_mark_dirty_now(&s_settingsWriter);
+        (void)GP100_ApplicationWriteSettings(&s_settingsWriter, &s_settingsToSave);
+    }
+}
+
+/* Erases the sector the journal comes to next, in a long silence, so that no write has to. */
+static void GP100_ApplicationPrepareSettingsSector(void)
+{
+    const uint8_t *const region = GP100_FlashPointer(GP100_SETTINGS_STORE_BASE, GP100_SETTINGS_STORE_BYTES);
+    uint32_t silentMs;
+    uint32_t quietMs;
+
+    GP100_AudioBindingSilence(&silentMs, &quietMs);
+    if (silentMs < GP100_SETTINGS_ERASE_SILENT_MS || GP100_ApplicationPlaysAlone() ||
+        GP100_AudioBindingPatchPending())
+    {
+        return;
+    }
+    if (gp100_settings_store_next_sector_ready(region))
+    {
+        s_settingsSpareUnchecked = false;
+    }
+    else if (GP100_AudioTransportBeginFlashWrite())
+    {
+        s_settingsSpareUnchecked = false;
+        if (!gp100_settings_store_erase_next_sector(region, &s_flashHooks))
+        {
+            ++s_status.persistence_errors;
+        }
+        GP100_AudioTransportEndFlashWrite();
+    }
+}
+
 static bool GP100_ApplicationServiceSettingsWriter(void)
 {
     const uint32_t milliseconds = g_gp100_board_state.milliseconds;
@@ -2522,6 +2639,19 @@ static bool GP100_ApplicationServiceSettingsWriter(void)
         return false;
     }
     s_lastSettingsServiceMs = milliseconds;
+    if (s_settingsWriter.dirty_countdown == 0u)
+    {
+        s_settingsWaitSinceMs = milliseconds;
+        if (s_settingsSpareUnchecked)
+        {
+            GP100_ApplicationPrepareSettingsSector();
+        }
+    }
+    else if (s_settingsWriter.dirty_countdown == 1u &&
+             !GP100_ApplicationSettingsMayBeWritten(milliseconds - s_settingsWaitSinceMs))
+    {
+        return false;
+    }
     return GP100_ApplicationWriteSettings(&s_settingsWriter, &s_settingsToSave) !=
            GP100_SETTINGS_WRITER_IDLE;
 }

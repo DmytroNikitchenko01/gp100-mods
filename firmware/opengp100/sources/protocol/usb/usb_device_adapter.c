@@ -939,10 +939,7 @@ bool GP100_USB_PlaybackRead(int32_t *interleavedStereo, size_t frameCount)
     interruptMask = DisableGlobalIRQ();
     if (!s_audioActive || !s_status.attached ||
         s_deviceState.alternate[GP100_USB_INTERFACE_PLAYBACK] == 0u) {
-        if (interleavedStereo != NULL) {
-            memset(interleavedStereo, 0,
-                   frameCount * 2u * sizeof(*interleavedStereo));
-        }
+        gp100_usb_playback_silence(&s_playbackRing, interleavedStereo, frameCount);
         EnableGlobalIRQ(interruptMask);
         return true;
     }

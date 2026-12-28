@@ -33,6 +33,7 @@ typedef struct gp100_uk800_amplifier
     float middle_target;
     float treble;
     float treble_target;
+    float presence_scale; /* on the way to PRESENCE */
     bool configured;
 } gp100_uk800_amplifier_t;
 

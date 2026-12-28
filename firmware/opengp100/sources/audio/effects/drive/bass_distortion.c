@@ -3,6 +3,7 @@
 #include "audio/dsp/oversample_block.h"
 
 #include "audio/effects/taper_curves.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -137,6 +138,7 @@ bool gp100_bass_distortion_process(
     effect->volume_target = gp100_taper_value(gp100_taper_log_a, volume);
     effect->treble_target = gp100_taper_value(gp100_taper_linear, treble);
     effect->blend = glide(effect->blend, effect->blend_target, 0.005f);
+    const float volume_before = effect->volume;
     effect->volume = glide(effect->volume, effect->volume_target, 0.005f);
     if (!enabled) {
         /* Off: Bass and Treble sit at their targets, so switching on does not fade them in. */
@@ -153,6 +155,7 @@ bool gp100_bass_distortion_process(
     bass_distortion_coefficients_t tone_c =
         tone_coefficients(effect->bass, effect->treble);
     effect->gain = gain_target;
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, effect->volume, frames);
     for (n = 0u; n < frames; ++n) {
         const float input = audio[n * 2u];
         audio[n * 2u + 1u] = filter(&effect->input_filter[0], dry_c, input);
@@ -175,7 +178,7 @@ bool gp100_bass_distortion_process(
         dry = gp100_dry_delay(&effect->dry_delay[1], dry, GP100_CLIP_PATH_DELAY);
         output = dry * (1.0f - effect->blend) + wet * effect->blend;
         output = filter(&effect->tone_filter, tone_c, output);
-        output *= 1.5f * effect->volume;
+        output *= 1.5f * gp100_gain_ramp_next(&volume_ramp);
         audio[n * 2u] = output;
         audio[n * 2u + 1u] = output;
     }

@@ -67,6 +67,7 @@ static int test_two_clocks(double pedal_ppm, unsigned delay, bool early)
     gp100_usb_capture_reset(&capture);
     gp100_usb_playback_reset(&playback);
     capture.current_gain = playback.current_gain = 1.0f;
+    capture.heard_gain = playback.heard_gain = 1.0f;
     for (size_t i = 0u; i < 1024u; ++i) {
         asked[i] = GP100_USB_RATE_NOMINAL_Q16;
     }
@@ -87,7 +88,8 @@ static int test_two_clocks(double pedal_ppm, unsigned delay, bool early)
             if (was && read != GP100_USB_PLAYBACK_READ_AUDIO) {
                 result = 2;
             }
-            for (size_t i = 0u; read == GP100_USB_PLAYBACK_READ_AUDIO && i < 64u; ++i) {
+            /* The first block of a stream fades in. */
+            for (size_t i = 0u; was && read == GP100_USB_PLAYBACK_READ_AUDIO && i < 64u; ++i) {
                 if (last_played >= 0 && heard[2u * i] != (last_played + 1) % 8000000) {
                     return 3;
                 }

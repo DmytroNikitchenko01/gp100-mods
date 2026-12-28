@@ -186,7 +186,7 @@ static ROOM_RARE void line_gains(gp100_room_reverb_t *reverb,
         const float length = (float)profile->delay_samples[line] +
                              (float)profile->line_diffuser_samples[line];
 
-        reverb->line_gain[line] = powf(reverb->decay, length * ROOM_DIFFUSED_LENGTH / mean) *
+        reverb->line_gain_target[line] = powf(reverb->decay, length * ROOM_DIFFUSED_LENGTH / mean) *
             (profile->full_matrix ? 0.5f : 0.7071f);
     }
     reverb->line_gain_decay = reverb->decay;
@@ -547,6 +547,39 @@ static const line_pair_t hadamard_pairs[GP100_REVERB_LINES] = {
     {0u, 2u, 1.0f, -1.0f}, {1u, 3u, 1.0f, -1.0f}
 };
 
+/* Frames over which the input comes in after a wait for clear_histories(). */
+#define ROOM_INPUT_FADE 128u
+
+/* What each line gets while Decay is on its way: a step in the lines' gains would run round the network as a click. In
+ * steps of 8 frames, 14 ms to 95 %. */
+static ROOM_RARE void write_lines_moving(gp100_room_reverb_t *reverb, const gp100_reverb_fdn_profile_t *profile,
+                                         float *const ring[GP100_REVERB_LINES], const line_pair_t *pair,
+                                         float line[GP100_REVERB_LINES][ROOM_CHUNK_FRAMES], const float *injection,
+                                         size_t frames)
+{
+    size_t index;
+
+    reverb->line_gain_moves = false;
+    for (index = 0u; index < GP100_REVERB_LINES; ++index) {
+        const float target = reverb->line_gain_target[index];
+        float gain = reverb->line_gain[index];
+
+        for (size_t at = 0u; at < frames; at += 8u) {
+            const float next = gain + (target - gain) * 0.04f;
+
+            gain = next == gain || fabsf(target - next) < 1e-4f ? target : next;
+            write_line(ring[index], profile->delay_samples[index], &reverb->fdn_write[index],
+                       line[pair[index].first] + at, gain * pair[index].first_sign,
+                       line[pair[index].second] + at, gain * pair[index].second_sign,
+                       injection + at, frames - at < 8u ? frames - at : 8u);
+        }
+        reverb->line_gain[index] = gain;
+        if (gain != target) {
+            reverb->line_gain_moves = true;
+        }
+    }
+}
+
 /* A chunk goes through the network one stage after the other: every ring is longer than a chunk, so what a stage reads
  * was written before. Each loop has few values to keep and walks one ring, which costs less than all stages in one loop. */
 static void process_chunk(gp100_room_reverb_t *reverb,
@@ -652,6 +685,13 @@ static void process_chunk(gp100_room_reverb_t *reverb,
                 ? (audio[frame * 2u] + audio[frame * 2u + 1u]) * 0.5f : 0.0f;
         }
     }
+    if (reverb->input_fade != 0u) {
+        for (frame = 0u; frame < frames && reverb->input_fade != 0u; ++frame, --reverb->input_fade) {
+            const float part = 1.0f - (float)reverb->input_fade * (1.0f / ROOM_INPUT_FADE);
+
+            injection[frame] *= part * part * (3.0f - 2.0f * part);
+        }
+    }
     {
         /* One copy at the level of two that do not add up in phase. */
         const float direct = profile->predelay_knob ? 0.0f : 1.0f;
@@ -721,7 +761,9 @@ static void process_chunk(gp100_room_reverb_t *reverb,
             line[3][frame] = s2 - s3;
         }
     }
-    for (index = 0u; index < GP100_REVERB_LINES; ++index) {
+    if (reverb->line_gain_moves) {
+        write_lines_moving(reverb, profile, ring, pair, line, injection, frames);
+    } else for (index = 0u; index < GP100_REVERB_LINES; ++index) {
         const float gain = reverb->line_gain[index];
 
         write_line(ring[index], profile->delay_samples[index], &reverb->fdn_write[index],
@@ -853,6 +895,7 @@ bool gp100_reverb_fdn_reset(
         gp100_pitch_build_window(reverb->pitch_window);
     }
     line_gains(reverb, profile);
+    memcpy(reverb->line_gain, reverb->line_gain_target, sizeof(reverb->line_gain));
     reverb->trail = trail;
     reverb->bypass_cleared = profile->shimmer_input;
     reverb->configured = true;
@@ -915,6 +958,7 @@ bool gp100_reverb_fdn_process(
                       reverb->current_predelay) * ROOM_CONTROL_GLIDE;
     if (reverb->line_gain_decay != reverb->decay) {
         line_gains(reverb, profile);
+        reverb->line_gain_moves = true;
     }
     if (frames != 0u && (enabled || trail)) {
         reverb->history_written = true;
@@ -938,12 +982,18 @@ bool gp100_reverb_fdn_process(
                 reverb->bypass_cleared = true;
             }
         }
+        if (reverb->line_gain_moves) {
+            memcpy(reverb->line_gain, reverb->line_gain_target, sizeof(reverb->line_gain));
+            reverb->line_gain_moves = false;
+        }
         clear_histories(reverb, ROOM_CLEAR_BYTES_PER_BLOCK);
         return true;
     }
     clear_histories(reverb, ROOM_CLEAR_BYTES_PER_WAITING_BLOCK);
     if (reverb->clear_pending) {
-        /* What an empty network plays: the dry signal at its gain. */
+        /* What an empty network plays: the dry signal at its gain. The slot's fade-in passes meanwhile, so the input
+         * gets one of its own afterwards. */
+        reverb->input_fade = ROOM_INPUT_FADE;
         for (frame = 0u; frame < frames; ++frame) {
             float dry;
 

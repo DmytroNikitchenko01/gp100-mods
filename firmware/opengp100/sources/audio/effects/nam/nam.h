@@ -40,11 +40,10 @@ typedef enum gp100_nam_control {
 #else
 #define GP100_NAM_CORES 1u
 #endif
-/* After the block is switched on (or the chain rebuilt) the history starts from zeros, which is not what the
- * network has seen in steady state: for about 40 ms it answers with a thump up to 10x its idle output (measured on
- * a real capture). So the output stays muted for GP100_NAM_SETTLE_SAMPLES and then fades in. */
-#define GP100_NAM_SETTLE_SAMPLES 2048u
-#define GP100_NAM_FADE_SAMPLES 1024u
+/* When the block is switched on (or the chain rebuilt) the network starts with the history of endless silence
+ * (nam_a2lite_idle), so it can play at once. From zeros it answered for about 40 ms with a thump up to 10x its idle output,
+ * and was muted for 2048 samples. The short fade is for the capture's own idle output, which need not be zero. */
+#define GP100_NAM_FADE_SAMPLES 128u
 
 /*
  * The network's ring buffers (116 KB, read and written in every audio block) live in ONE fast memory area
@@ -67,13 +66,13 @@ typedef struct gp100_nam {
     float input_gain;
     float output_gain;
     float fade;
-    uint32_t settle;   /* samples left before the fade-in starts */
     uint16_t capture_index;
     uint32_t generation; /* the capture store's generation (gp100_nam_captures_changed) when last checked */
     uint32_t capture_crc; /* checksum field of the capture file when it was bound (0: none) */
     uint8_t slot;    /* which network (memory area) this block owns, once loaded */
     bool loaded;     /* a capture is bound and the network can run */
     bool running;    /* was enabled in the previous block */
+    bool at_rest;    /* the network has not run since it was given the history of silence */
 } gp100_nam_t;
 
 /* Where the user captures live: slot is 0-based; returns the file in flash (or NULL for an empty slot) and its maximum size. */
@@ -99,6 +98,16 @@ bool gp100_nam_reset(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_CO
 bool gp100_nam_needs_reload(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT]);
 /* Call after a capture slot was written or deleted (or a write failed): a NAM block whose capture changed rebinds it. */
 void gp100_nam_captures_changed(void);
+/*
+ * Loading a capture and giving the network the history of silence take 30 % of a block each: too much for the audio interrupt of a
+ * full chain. Once this was called, gp100_nam_process leaves both to gp100_nam_service, which the main loop calls: the block fades
+ * out, is silent until the main loop has been there, and fades in. A block switched off is made ready for the next time at once.
+ * Without it (the host tests) gp100_nam_process and gp100_effect_processor_process do everything themselves.
+ */
+void gp100_nam_defer_to_service(bool deferred);
+bool gp100_nam_deferred(void);
+/* True when it did something. */
+bool gp100_nam_service(void);
 /* Processes interleaved stereo in place; frame_count must be a multiple of 64. Disabled = audio untouched. */
 void gp100_nam_process(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT],
                        float *samples, size_t frame_count, bool enabled);

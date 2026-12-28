@@ -2,6 +2,8 @@
 
 #include <math.h>
 
+#include "audio/dsp/knob_follow_internal.h"
+
 /* Takes the attack off every note and lets it swell in, like a hand on the volume knob: after the Boss SG-1 Slow Gear. There a
  * detector lets the volume rise at the speed of its Attack knob and shuts it again within some 22 ms once the strings are quiet;
  * so it does here. The original needs that gap between two notes. Retrig, ours, starts a new swell at every new pick, also into a
@@ -23,6 +25,7 @@ typedef struct slow_swell {
     float progress;  /* of the swell, 0 to 1 */
     float remainder; /* what is left of the volume before the swell began */
     float gain, level;
+    float curve;
     uint16_t deaf;
     bool open;
 } slow_swell_t;
@@ -31,7 +34,7 @@ static void reset(void *state, const float *knobs)
 {
     slow_swell_t *swell = state;
 
-    *swell = (slow_swell_t){.level = powf(10.0f, knobs[LEVEL] * 0.05f)};
+    *swell = (slow_swell_t){.level = powf(10.0f, knobs[LEVEL] * 0.05f), .curve = knobs[CURVE] * 0.01f};
 }
 
 static float volume(const slow_swell_t *swell, float curve)
@@ -48,7 +51,6 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
     slow_swell_t *swell = state;
     const float open_at = powf(10.0f, -1.0f - 0.0225f * knobs[SENS]); /* -20 to -65 dB */
     const float rise = PER_SECOND * 1000.0f / knobs[RISE];
-    const float curve = knobs[CURVE] * 0.01f;
     const float level = powf(10.0f, knobs[LEVEL] * 0.05f);
 
     (void)on;
@@ -56,6 +58,9 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         const size_t frames = frame_count - start < STRIDE ? frame_count - start : STRIDE;
         float *run = &audio[2u * start];
         float gain, step;
+
+        swell->curve = gp100_knob_follow(swell->curve, knobs[CURVE] * 0.01f);
+        const float curve = swell->curve;
 
         for (size_t i = 0u; i < frames; ++i) {
             float size[2], peak;
@@ -87,10 +92,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         if (swell->open) {
             swell->progress = fminf(swell->progress + rise, 1.0f);
         }
-        swell->level += (level - swell->level) * 0.0625f;
-        if (fabsf(level - swell->level) < 1e-5f) {
-            swell->level = level;
-        }
+        swell->level = gp100_knob_follow(swell->level, level);
         gain = swell->gain;
         step = (volume(swell, curve) * swell->level - gain) / (float)frames;
         for (size_t i = 0u; i < frames; ++i) {

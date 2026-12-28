@@ -150,6 +150,24 @@ What starts late (an echo network that was off) needs a fade-in as well.
 
 **Evidence:** `cab/cabinet_shape.c`: step 1.3e-2 -> 2.5e-4 of full scale, room switched on 7.4e-2 -> 1.3e-3.
 
+### 1.14 A click comes after a fade that has no click
+
+**Looks like:** the output fades in smoothly after a preset change, and a tick follows 20 to 500 ms later, only with a delay or a reverb.
+
+**Rule:** fade the input of a chain (or an effect) that starts, not only its output: a delay line that gets a wave from its middle stores a step and plays it back at full level.
+
+**Evidence:** `test_preset_change.c` (`SHOW=1`): a chain with Church reverb +65 dB over steady playing, +12 with `gp100_audio_transition_fade_input`.
+
+### 1.15 Code for a moving knob changes the last bit of the sound at rest
+
+**Looks like:** a ramp whose step is 0 at rest, yet the hash with still knobs differs, and only for some knob sets.
+
+**Rule:** Keep the resting path's text as it was and put the moving path into a `noinline` function of its own, chosen by one flag before the loop. A coefficient
+struct that may be written inside the loop is no constant to GCC any more: it fuses multiply and add elsewhere (`-ffp-contract=fast`).
+
+**Evidence:** PRES of Shiva CL and JMP50, `moving_presence()` in `amp/bogsv_cl_amplifier.c` and `amp/uk50jp_amplifier.c`: different in 3 of 3 knob sets, identical
+once moved out, and 1433 -> 919 instructions.
+
 ## 2. Measuring performance
 
 ### 2.1 Live CPU readings move by more than the change you measure
@@ -546,6 +564,17 @@ does not do it. The likely trigger was our own build on all cores: while the hum
 **Evidence:** 2026-12-27, `tests/test_listen.py::test_an_output_that_got_stuck_is_opened_anew`; with the real loop on
 a monitor's output slowed down on purpose, the sound was right again within a second. Not yet seen on the headphones themselves.
 
+### 3.22 A short write to the flash still makes audio blocks late
+
+**Looks like:** `late_tx_blocks` counts up at every preset change or setting although the write is one page, or two bytes of one.
+
+**Cause:** programming a page takes 1.6 ms whatever is in it, an erase 55 ms, both with interrupts off: more than a block (1.45 ms). Slack between two blocks is never enough.
+
+**Rule:** a write mutes (`GP100_AudioTransportBeginFlashWrite`) and therefore waits for a silent moment (`GP100_ApplicationSettingsMayBeWritten`). What needs the settings in the flash
+calls `GP100_ApplicationStoreWaitingSettings()` first.
+
+**Evidence:** 2026-12-28, page times by the cycle counter on the pedal; without the mute 23 late blocks in 12 preset changes.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
@@ -707,7 +736,10 @@ the pedal was missing with nobody recording, right after an install: why is not 
 * **Looks like:** `segfault at 8 ... in libpyside6.abi3.so`; `PySide::getWrapperForQObject` below `sendThroughApplicationEventFilters` in the backtrace.
 * **Rule:** Never install a Python event filter on the `QApplication`. It also gets the events of objects the web engine is still constructing. Put it
   on the widgets concerned (`app/tips.py`, `watch`). The tests have no web engine: start the real app several times after such a change.
-* **Evidence:** 2026-12-24, real app offscreen while the pages load: 8 of 8 starts died with the filter, 0 of 8 without.
+* **Evidence:** 2026-12-24, real app offscreen while the pages load: 8 of 8 starts died with the filter, 0 of 8 without. 2026-12-28: a test script
+  that walks through the app brought its own filter, and the user got a crash window. It looks at `QApplication.activePopupWidget()` from a timer instead.
+* **Scripts:** `ulimit -c 0` does not keep that window away (`core_pattern` is a pipe to apport). Run them under `gdb -batch -ex run -ex bt --args ...`:
+  it takes the signal first and prints the native stack. End them with `app.exec()`, or `aboutToQuit` never stops the Editor's thread.
 
 ### 4.17 A test passes here and fails once on the CI, in a check after `wait_for(lambda: False, qapp, 300)`
 

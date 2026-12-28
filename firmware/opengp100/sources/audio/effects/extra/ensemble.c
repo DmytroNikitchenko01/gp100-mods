@@ -14,6 +14,7 @@ enum { RATE, DEPTH, SHIMMER, TONE, MIX, LEVEL, SYNC, KNOBS };
 
 #define LINE_SIZE 512u
 #define STRIDE 16u
+#define KNOB_FOLLOW 0.05f /* of the way per STRIDE: 7 ms; at 0.2 the corners of the line clicked */
 #define CENTRE 220.5f     /* 5 ms */
 #define SLOW_SWING 73.5f  /* 1.67 ms at Depth 100 */
 #define FAST_SWING 11.5f  /* 0.26 ms at Shimmer 100 */
@@ -91,12 +92,12 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         chorus->fast += fast_step * (uint32_t)frames;
         chorus->depth += 0.02f * (to.depth - chorus->depth);
         chorus->shimmer += 0.02f * (to.shimmer - chorus->shimmer);
-        chorus->pole += 0.2f * (to.pole - chorus->pole);
+        chorus->pole += KNOB_FOLLOW * (to.pole - chorus->pole);
         for (size_t voice = 0u; voice < 3u; ++voice) {
             slope[voice] = (delay_of(chorus, voice) - chorus->delay[voice]) * per_frame;
         }
-        const float dry_slope = 0.2f * (to.dry - chorus->dry) * per_frame;
-        const float wet_slope = 0.2f * (to.wet - chorus->wet) * per_frame;
+        const float dry_slope = KNOB_FOLLOW * (to.dry - chorus->dry) * per_frame;
+        const float wet_slope = KNOB_FOLLOW * (to.wet - chorus->wet) * per_frame;
         const float pole = chorus->pole;
         const float dry_from = chorus->dry, wet_from = chorus->wet;
 

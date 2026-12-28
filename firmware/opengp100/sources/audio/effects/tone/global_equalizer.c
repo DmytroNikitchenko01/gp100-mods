@@ -8,6 +8,7 @@
 #define GP100_GLOBAL_EQ_CUT_Q 0.71f
 #define GP100_GLOBAL_EQ_GAIN_STEP 0.0001f
 #define GP100_GLOBAL_EQ_GAIN_TARGET 0.5f
+#define GLIDE_CHUNK_FRAMES 8u
 
 enum global_filter_index {
     GLOBAL_FILTER_LOW_CUT = 0,
@@ -163,6 +164,24 @@ bool gp100_global_equalizer_configure(
     return true;
 }
 
+void gp100_global_equalizer_take(
+    gp100_global_equalizer_t *equalizer,
+    const gp100_global_equalizer_t *next)
+{
+    if (equalizer->wet_frames != 0u &&
+        memcmp(equalizer->coefficients, next->coefficients, sizeof(equalizer->coefficients)) != 0) {
+        if (equalizer->glide_frames == 0u) {
+            memcpy(equalizer->gliding, equalizer->coefficients, sizeof(equalizer->gliding));
+        }
+        equalizer->glide_frames = GP100_GLOBAL_EQUALIZER_FADE_FRAMES;
+    }
+    memcpy(equalizer->coefficients, next->coefficients, sizeof(equalizer->coefficients));
+    memcpy(equalizer->parameters, next->parameters, sizeof(equalizer->parameters));
+    memcpy(equalizer->filter_active, next->filter_active, sizeof(equalizer->filter_active));
+    equalizer->enabled = next->enabled;
+    equalizer->configured = true;
+}
+
 /* Whether the history is that of the identity (y == x), as a 0 dB band
  * leaves it once anything an earlier gain left in it has died away. */
 static bool history_is_identity(const gp100_stereo_biquad_t *filter)
@@ -224,6 +243,73 @@ static void keep_identity_history(gp100_stereo_biquad_t *filter,
     }
 }
 
+static void step_towards(float *value, float target, float part)
+{
+    *value += (target - *value) * part;
+}
+
+/* The block while a setting moves: eight frames at a time, with coefficients on their way (between two stable filters
+ * every one is stable) and with the part of the EQ between off and on. */
+static bool process_moving(gp100_global_equalizer_t *equalizer, float *audio, size_t frame_count)
+{
+    if (equalizer->wet_frames == 0u) {
+        /* Switched on: every filter starts as one that has passed its input through. */
+        for (size_t filter = 0u; filter < GP100_GLOBAL_EQUALIZER_FILTER_COUNT; ++filter) {
+            for (size_t side = 0u; side < 2u; ++side) {
+                gp100_biquad_channel_state_t *state = &equalizer->filters[filter].channel[side];
+                state->x1 = state->x2 = state->y1 = state->y2 = audio[side];
+            }
+        }
+        equalizer->glide_frames = 0u;
+    }
+    for (size_t done = 0u; done < frame_count;) {
+        const size_t frames = frame_count - done < GLIDE_CHUNK_FRAMES ? frame_count - done : GLIDE_CHUNK_FRAMES;
+        const bool glides = equalizer->glide_frames > frames;
+        float dry[GLIDE_CHUNK_FRAMES * 2u];
+
+        if (glides) {
+            const float part = (float)frames / (float)equalizer->glide_frames;
+
+            for (size_t filter = 0u; filter < GP100_GLOBAL_EQUALIZER_FILTER_COUNT; ++filter) {
+                gp100_biquad_coefficients_t *now = &equalizer->gliding[filter];
+                const gp100_biquad_coefficients_t *target = &equalizer->coefficients[filter];
+
+                step_towards(&now->b0, target->b0, part);
+                step_towards(&now->b1, target->b1, part);
+                step_towards(&now->b2, target->b2, part);
+                step_towards(&now->a1, target->a1, part);
+                step_towards(&now->a2, target->a2, part);
+            }
+        }
+        equalizer->glide_frames = glides ? (uint8_t)(equalizer->glide_frames - frames) : 0u;
+        for (size_t sample = 0u; sample < frames * 2u; ++sample) {
+            dry[sample] = audio[sample];
+        }
+        for (size_t filter = 0u; filter < GP100_GLOBAL_EQUALIZER_FILTER_COUNT; ++filter) {
+            if (!gp100_stereo_biquad_process(&equalizer->filters[filter],
+                                             glides ? &equalizer->gliding[filter] : &equalizer->coefficients[filter],
+                                             audio, frames)) {
+                return false;
+            }
+        }
+        for (size_t frame = 0u; frame < frames; ++frame) {
+            if (equalizer->enabled && equalizer->wet_frames < GP100_GLOBAL_EQUALIZER_FADE_FRAMES) {
+                ++equalizer->wet_frames;
+            } else if (!equalizer->enabled && equalizer->wet_frames != 0u) {
+                --equalizer->wet_frames;
+            }
+            const float x = (float)equalizer->wet_frames * (1.0f / (float)GP100_GLOBAL_EQUALIZER_FADE_FRAMES);
+            const float wet = x * x * (3.0f - 2.0f * x);
+
+            audio[2u * frame] = dry[2u * frame] + (audio[2u * frame] - dry[2u * frame]) * wet;
+            audio[2u * frame + 1u] = dry[2u * frame + 1u] + (audio[2u * frame + 1u] - dry[2u * frame + 1u]) * wet;
+        }
+        audio += frames * 2u;
+        done += frames;
+    }
+    return true;
+}
+
 bool gp100_global_equalizer_process(
     gp100_global_equalizer_t *equalizer,
     float *interleaved_stereo,
@@ -236,8 +322,22 @@ bool gp100_global_equalizer_process(
         frame_count > SIZE_MAX / 2u) {
         return false;
     }
-    if (!equalizer->enabled || frame_count == 0u) {
+    if (frame_count == 0u) {
         return true;
+    }
+    if (!equalizer->enabled && equalizer->wet_frames == 0u) {
+        /* The gain that rises from zero is for the start of the pedal: switched on later, the EQ fades in. */
+        equalizer->current_output_gain = GP100_GLOBAL_EQ_GAIN_TARGET;
+        return true;
+    }
+    if (equalizer->enabled && equalizer->current_output_gain < GP100_GLOBAL_EQ_GAIN_TARGET) {
+        /* That start: the EQ is all there, and what is still quiet needs no glide. */
+        equalizer->wet_frames = GP100_GLOBAL_EQUALIZER_FADE_FRAMES;
+        equalizer->glide_frames = 0u;
+    }
+    if (equalizer->glide_frames != 0u ||
+        equalizer->wet_frames != (equalizer->enabled ? GP100_GLOBAL_EQUALIZER_FADE_FRAMES : 0u)) {
+        return process_moving(equalizer, interleaved_stereo, frame_count);
     }
     for (filter = 0u; filter < GP100_GLOBAL_EQUALIZER_FILTER_COUNT;
          ++filter) {

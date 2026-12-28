@@ -75,12 +75,13 @@ static int test_input_db_gain(void)
     if (!gp100_audio_input_level_set_target(&level, 20) ||
         !gp100_audio_input_level_apply(&level, samples, 2u) ||
         fabsf(level.current_gain - 0.02f) > 0.000001f ||
-        samples[0] != 0.0f || samples[1] != 0.0f ||
-        fabsf(samples[2] - 0.01f) > 0.000001f ||
-        fabsf(samples[3] + 0.005f) > 0.000001f) {
+        fabsf(level.applied_gain - 0.005f) > 0.000001f ||
+        fabsf(samples[0] - 0.0025f) > 0.000001f || fabsf(samples[1] + 0.00125f) > 0.000001f ||
+        fabsf(samples[2] - 0.005f) > 0.000001f ||
+        fabsf(samples[3] + 0.0025f) > 0.000001f) {
         return 1;
     }
-    level.current_gain = 10.0f;
+    level.current_gain = level.applied_gain = 10.0f;
     level.target_db = 20;
     samples[0] = 2.0f;
     samples[1] = -2.0f;

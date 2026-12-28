@@ -62,7 +62,8 @@ bool GP100_AudioBindingSync(
 bool GP100_AudioBindingRecallPreset(
     const gp100_firmware_runtime_t *runtime);
 
-/* Load a queued patch from the foreground once the audio fade completes. */
+/* Build a queued patch beside the one that plays, and change over once the audio fade completes. With nothing queued, clear
+ * effect memory ahead for the next one, a slice at a time. */
 bool GP100_AudioBindingService(void);
 
 /* What the computer plays runs through the effects in place of the guitar (its left side; it is not mixed to the outputs then).
@@ -72,6 +73,10 @@ void GP100_AudioBindingSetComputerInput(bool on);
 
 /* True from the moment a patch is queued until GP100_AudioBindingService has prepared it. */
 bool GP100_AudioBindingPatchPending(void);
+
+/* For how long the outputs have been below -72 and below -54 dB of full scale: when a write to the flash, which silences
+ * them, is not heard. */
+void GP100_AudioBindingSilence(uint32_t *silentMs, uint32_t *quietMs);
 
 /* Mark a rewritten factory/user cabinet record stale. If it is active, the
  * next audio block reloads it through the bounded FlexSPI asset reader. */

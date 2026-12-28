@@ -4,6 +4,7 @@
 
 #include "audio/dsp/decimation_internal.h"
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -124,6 +125,7 @@ bool gp100_blues_overdrive_process(
         volume > 99u || (frames != 0u && audio == NULL) ||
         frames > SIZE_MAX / 2u) return false;
     e->volume_target = gain_volume_curve(volume);
+    const float volume_before = e->volume;
     if (e->volume < e->volume_target)
         e->volume = fminf(e->volume + 0.005f, e->volume_target);
     else if (e->volume > e->volume_target)
@@ -132,20 +134,26 @@ bool gp100_blues_overdrive_process(
     if (!enabled) {
         /* Off: the knobs sit at their targets, so switching on does not glide them in. */
         e->gain = gain_target;
+        e->tone = tone_curve(tone);
         return true;
     }
     if (frames == 0u) return true;
-    e->tone = tone_curve(tone);
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, e->volume, frames);
+    const float tone_target = tone_curve(tone);
     blues_coefficients_t first_c = gain_coefficients(e->gain, false);
     blues_coefficients_t second_c = gain_coefficients(e->gain, true);
-    const blues_coefficients_t tone_c = tone_coefficients(e->tone);
+    blues_coefficients_t tone_c = tone_coefficients(e->tone);
     for (start = 0u; start < frames; start = end) {
         if (e->gain != gain_target) {
             e->gain = gp100_knob_follow(e->gain, gain_target);
             first_c = gain_coefficients(e->gain, false);
             second_c = gain_coefficients(e->gain, true);
         }
-        end = gp100_knob_run_end(start, frames, e->gain != gain_target);
+        if (e->tone != tone_target) {
+            e->tone = gp100_knob_follow(e->tone, tone_target);
+            tone_c = tone_coefficients(e->tone);
+        }
+        end = gp100_knob_run_end(start, frames, e->gain != gain_target || e->tone != tone_target);
         for (n = start; n < end; ++n) {
             float output;
             output = filter(&e->gain_filter[0], first_c, audio[n * 2u]);
@@ -161,7 +169,7 @@ bool gp100_blues_overdrive_process(
             float output = audio[n * 2u];
             output = filter(&e->tone_filter, tone_c, output);
             output = filter(&e->output_filter, output_coefficients, output);
-            output *= e->volume * 0.6f;
+            output *= gp100_gain_ramp_next(&volume_ramp) * 0.6f;
             audio[n * 2u] = output;
             audio[n * 2u + 1u] = output;
         }

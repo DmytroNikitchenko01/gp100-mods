@@ -1,4 +1,5 @@
 #include "hammy.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -445,7 +446,7 @@ static void schedule_splice(gp100_hammy_t *hammy)
     if (hammy->ratio > 1.0f) {
         float distance = (float)hammy->history_position - hammy->read_position;
 
-        if (distance < HAMMY_FACTORY_LOOKAHEAD) {
+        if (distance < HAMMY_FACTORY_LOOKAHEAD && !hammy->splice_from_before) {
             begin_splice(hammy, fminf(base_span, fminf(distance, period)));
             hammy->read_position -= period;
             if (hammy->read_position >= (float)hammy->hard_transient_marker) {
@@ -481,6 +482,7 @@ static float render_splice(gp100_hammy_t *hammy)
         hammy->splice_phase += hammy->ratio;
         if (hammy->splice_phase >= hammy->splice_span * 0.5f) {
             hammy->splice_active = false;
+            hammy->splice_from_before = false;
             hammy->splice_phase = 0.0f;
         }
         return output;
@@ -560,14 +562,29 @@ bool gp100_hammy_process(gp100_hammy_t *hammy,
         gp100_hammy_reset(hammy, range, harmony, volume, position);
     }
     set_targets(hammy, range, harmony, volume, position);
+    const float ratio_before = hammy->ratio;
+    const float volume_before = hammy->volume, mix_before = hammy->harmony_mix;
     update_controls(hammy, frame_count);
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, hammy->volume, frame_count);
+    gp100_gain_ramp_t mix_ramp = gp100_gain_ramp(mix_before, hammy->harmony_mix, frame_count);
+    if (hammy->ratio != ratio_before && hammy->splice_active) {
+        hammy->splice_from_before = true; /* a fade begun at another pitch: the next one waits for its end */
+    }
     hammy->peak_scan_pending = true;
     if (hammy->ratio != hammy->anti_alias_ratio) {
-        float cutoff = (HAMMY_SAMPLE_RATE / 2.01f) / hammy->ratio;
+        const float cutoff = fminf((HAMMY_SAMPLE_RATE / 2.01f) / hammy->ratio, HAMMY_LOW_PASS_LIMIT);
+        const float rest = cutoff - hammy->anti_alias_cutoff;
 
-        configure_filter(&hammy->anti_alias_low_pass,
-                         fminf(cutoff, HAMMY_LOW_PASS_LIMIT), false);
-        hammy->anti_alias_ratio = hammy->ratio;
+        /* In steps: near 22 kHz the filter rings long at a jump, and a low Range plays that back two octaves lower. */
+        if (hammy->anti_alias_cutoff == 0.0f || fabsf(rest) < 10.0f) { /* 0: the first block */
+            hammy->anti_alias_cutoff = cutoff;
+            hammy->anti_alias_ratio = hammy->ratio;
+        } else {
+            hammy->anti_alias_cutoff += 0.25f * rest;
+        }
+        configure_filter(&hammy->anti_alias_low_pass, hammy->anti_alias_cutoff, false);
+    } else if (hammy->anti_alias_cutoff == 0.0f) {
+        hammy->anti_alias_cutoff = HAMMY_LOW_PASS_LIMIT;
     }
     for (frame = 0u; frame < frame_count; ++frame) {
         float input;
@@ -580,11 +597,13 @@ bool gp100_hammy_process(gp100_hammy_t *hammy,
         hammy->write_index =
             (hammy->write_index + 1u) % GP100_HAMMY_DELAY_SAMPLES;
         advance_history_position(hammy);
-        if (hammy->harmony_mix < 0.5f) {
-            output = input + shifted * hammy->volume * hammy->harmony_mix;
+        const float volume_now = gp100_gain_ramp_next(&volume_ramp);
+        const float mix_now = gp100_gain_ramp_next(&mix_ramp);
+        if (mix_now < 0.5f) {
+            output = input + shifted * volume_now * mix_now;
         } else {
-            output = input * 2.0f * (1.0f - hammy->harmony_mix) +
-                     shifted * hammy->volume * 0.5f;
+            output = input * 2.0f * (1.0f - mix_now) +
+                     shifted * volume_now * 0.5f;
         }
         interleaved_stereo[frame * 2u] = output;
         interleaved_stereo[frame * 2u + 1u] = output;

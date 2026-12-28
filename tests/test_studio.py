@@ -350,7 +350,7 @@ def test_without_the_web_engine_the_page_offers_it(studio, tmp_path, monkeypatch
 
 def test_the_bundled_player_is_complete():
     from gp100mods.app import tab_view
-    for name in (*tab_view.FILES, tab_view.BAND, tab_view.MUSICIANS, "LICENSE-band.txt", "GeneralUser-GS.sf3", "LICENSE-alphaTab.txt", "LICENSE-Bravura.txt", "LICENSE-GeneralUser-GS.txt"):
+    for name in (*tab_view.FILES, tab_view.BAND, tab_view.SOFT, tab_view.MUSICIANS, "LICENSE-band.txt", "GeneralUser-GS.sf3", "LICENSE-alphaTab.txt", "LICENSE-Bravura.txt", "LICENSE-GeneralUser-GS.txt"):
         assert (tab_view.DIR / name).stat().st_size > 100
     page = (tab_view.DIR / "index.html").read_text()
     assert "http" not in page.replace("http-equiv", "") and "default-src 'self'" in page

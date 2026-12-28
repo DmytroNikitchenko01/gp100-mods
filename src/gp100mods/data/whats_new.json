@@ -42,9 +42,21 @@
    {
     "en": "Effect builder: turning a time knob no longer clicks, and distortion blocks are cleaner on high notes",
     "ru": "Конструктор эффектов: ручка времени больше не щёлкает, а блоки искажения чище на высоких нотах"
+   },
+   {
+    "en": "No more clicks when something starts, stops, jumps or changes its volume: tabs, metronome, drums, exercises, your guitar on the computer, the effect builder's riff",
+    "ru": "Больше нет щелчков, когда звук начинается, обрывается, перескакивает или меняет громкость: табы, метроном, барабаны, упражнения, гитара на компьютере, рифф в конструкторе эффектов"
    }
   ],
   "firmware": [
+   {
+    "en": "A preset change without a hole in the sound: 4 ms instead of 19, with NAM 5 to 8 ms instead of 65 to 75",
+    "ru": "Пресеты переключаются без провала в звуке: 4 мс вместо 19, с NAM от 5 до 8 мс вместо 65–75"
+   },
+   {
+    "en": "The Looper and the drums play on without a hole when you change the preset or a setting. The pedal stores the change when it is quiet, so stop the loop and the drums and let the strings fall silent for a second before you pull the plug",
+    "ru": "Лупер и барабаны играют без провалов, когда вы меняете пресет или настройку. Процессор запоминает их, когда звук стихнет, поэтому перед выключением остановите лупер и барабаны и дайте струнам секунду тишины"
+   },
    {
     "en": "Pre Delay of Room, Hall, Church, Mod Verb and Shimmer moves the whole reverb, so the note stays clear. Presets with one of these reverbs sound different: at 50 the reverb comes 50 ms later",
     "ru": "Pre Delay у Room, Hall, Church, Mod Verb и Shimmer сдвигает всю реверберацию, и нота остаётся чёткой. Пресеты с этими ревербами звучат иначе: при значении 50 реверберация начинается на 50 мс позже"
@@ -64,6 +76,14 @@
    {
     "en": "The computer can undo the last overdub of the Looper and read every string of a strum (live-edit protocol 21)",
     "ru": "С компьютера можно отменить последний слой лупера и увидеть строй каждой струны (протокол редактирования 21)"
+   },
+   {
+    "en": "Starting, stopping and overdubbing a loop, opening and closing the tuner, switching the drums, Global EQ, the limiter and the outputs no longer click",
+    "ru": "Больше не щёлкают запуск, остановка и наложение в лупере, вход в тюнер и выход из него, включение барабанов, общий эквалайзер, лимитер и выбор выходов"
+   },
+   {
+    "en": "Turning a knob clicks much less: drives, amps (Bright, Presence), pitch effects, the limiter, Decay of the reverbs, Gated Reverb, Ambience, Harmonic Trem, Electric Mistress and every knob of the effects from the Effect builder. 80s Rack Delay and Solid-State Tape Echo with Trail on no longer click when you switch them off",
+    "ru": "Поворот ручки почти не щёлкает: перегрузы, усилители (Bright, Presence), эффекты высоты тона, лимитер, Decay у ревербераций, Gated Reverb, Ambience, Harmonic Trem, Electric Mistress и все ручки эффектов из конструктора. 80s Rack Delay и Solid-State Tape Echo с включённым Trail больше не щёлкают при выключении"
    }
   ]
  },

@@ -24,21 +24,46 @@ static uint8_t control_u8(float value);
 static int8_t control_i8(float value);
 static bool control_bool(float value);
 
-static bool load_cabinet(gp100_effect_processor_t *processor,
-                         uint16_t algorithm_index)
+/* What was read from the flash last, one for the main loop and one for the audio interrupt, which can load a user amp while the
+ * main loop prepares the next preset. In the processors it was 12 KB for each of 32 blocks. */
+typedef struct asset_scratch {
+    const gp100_effect_processor_t *cabinet_owner;
+    const gp100_effect_processor_t *user_amp_owner;
+    uint16_t cabinet_index;
+    uint16_t user_amp_index;
+    uint8_t cabinet_record[GP100_CABINET_RECORD_SIZE] __attribute__((aligned(8)));
+    uint8_t user_amp_blob[GP100_SYSEX_USER_AMP_BLOB_BYTES] __attribute__((aligned(8)));
+} asset_scratch_t;
+
+static asset_scratch_t s_scratch[2] __attribute__((section(".sdram_bss"), aligned(32)));
+
+/* The record of a cabinet. fresh: read it from the flash also when it is still there. */
+static const uint8_t *cabinet_record(gp100_effect_processor_t *processor, uint16_t algorithm_index, bool fresh)
 {
+    asset_scratch_t *const scratch = &s_scratch[processor->preparing];
     uint32_t flash_offset;
 
+    if (!fresh && scratch->cabinet_owner == processor && scratch->cabinet_index == algorithm_index) {
+        return scratch->cabinet_record;
+    }
+    scratch->cabinet_owner = NULL;
     if (processor->asset_read == NULL ||
         !gp100_cabinet_flash_offset(algorithm_index, &flash_offset) ||
-        !processor->asset_read(
-            processor->asset_context, flash_offset,
-            processor->cabinet_record, sizeof(processor->cabinet_record))) {
-        return false;
+        !processor->asset_read(processor->asset_context, flash_offset,
+                               scratch->cabinet_record, sizeof(scratch->cabinet_record))) {
+        return NULL;
     }
-    return gp100_cabinet_load_record(
-        processor->cabinet, processor->cabinet_record,
-        sizeof(processor->cabinet_record));
+    scratch->cabinet_owner = processor;
+    scratch->cabinet_index = algorithm_index;
+    return scratch->cabinet_record;
+}
+
+static bool load_cabinet(gp100_effect_processor_t *processor,
+                         uint16_t algorithm_index, bool fresh)
+{
+    const uint8_t *const record = cabinet_record(processor, algorithm_index, fresh);
+
+    return record != NULL && gp100_cabinet_load_record(processor->cabinet, record, GP100_CABINET_RECORD_SIZE);
 }
 
 /* The second cabinet of the block. An empty place, or one that cannot be read, is no second cabinet. */
@@ -51,8 +76,9 @@ static void load_second_cabinet(gp100_effect_processor_t *processor, unsigned ch
         processor->asset_read(processor->asset_context, flash_offset, record, GP100_CABINET_RECORD_SIZE);
 
     _Static_assert(sizeof(processor->cabinet_extras->tail) >= GP100_CABINET_RECORD_SIZE, "The record is read into the room's memory");
-    gp100_cabinet_load_second(processor->cabinet, processor->cabinet_extras, choice, processor->cabinet_record,
-                              there ? record : NULL);
+    const uint8_t *const first = there ? cabinet_record(processor, processor->cabinet_algorithm, false) : NULL;
+    gp100_cabinet_load_second(processor->cabinet, processor->cabinet_extras, choice, first,
+                              first != NULL ? record : NULL);
     processor->cabinet_second = (uint16_t)choice;
 }
 
@@ -80,14 +106,18 @@ static bool load_user_amp(gp100_effect_processor_t *processor,
             user_index, descriptor, &record) || !record.present) {
         return gp100_snap_tone_reset_empty(&processor->amplifier->snap_tone);
     }
+    asset_scratch_t *const scratch = &s_scratch[processor->preparing];
+    scratch->user_amp_owner = NULL;
     if (!processor->asset_read(processor->asset_context, blob_offset,
-                               processor->user_amp_blob,
-                               sizeof(processor->user_amp_blob))) {
+                               scratch->user_amp_blob,
+                               sizeof(scratch->user_amp_blob))) {
         return false;
     }
+    scratch->user_amp_owner = processor;
+    scratch->user_amp_index = algorithm_index;
     return gp100_snap_tone_load(
-        &processor->amplifier->snap_tone, processor->user_amp_blob,
-        sizeof(processor->user_amp_blob));
+        &processor->amplifier->snap_tone, scratch->user_amp_blob,
+        sizeof(scratch->user_amp_blob));
 }
 
 static bool parameter_value(gp100_effect_family_t family,
@@ -980,9 +1010,13 @@ static bool reset_amplifier(
         if (!processor->amplifier->snap_tone.loaded) {
             return gp100_snap_tone_reset_empty(&processor->amplifier->snap_tone);
         }
+        const asset_scratch_t *const scratch = &s_scratch[processor->preparing];
+        if (scratch->user_amp_owner != processor || scratch->user_amp_index != slot->algorithm_index) {
+            return load_user_amp(processor, slot->algorithm_index);
+        }
         return gp100_snap_tone_load(
-            &processor->amplifier->snap_tone, processor->user_amp_blob,
-            sizeof(processor->user_amp_blob));
+            &processor->amplifier->snap_tone, scratch->user_amp_blob,
+            sizeof(scratch->user_amp_blob));
     }
     memset(processor->amplifier, 0, sizeof(*processor->amplifier));
     switch (slot->algorithm_index) {
@@ -1786,6 +1820,7 @@ static gp100_effect_processor_result_t process_slot(
         return gp100_effect_transition_process(processor, family, slot,
                                                interleaved_stereo, frame_count);
     }
+    processor->preparing = prepare_only;
     parameter_count = gp100_effect_parameter_count(
         family, slot->algorithm_index);
     if (parameter_count == 0u || parameter_count > GP100_EFFECT_MAX_PARAMETERS) {
@@ -1820,7 +1855,8 @@ static gp100_effect_processor_result_t process_slot(
         if (!reset_required && slot->family == GP100_EFFECT_PRE_FX &&
             slot->algorithm_index == GP100_PRE_FX_NAM) {
             /* A new Capture choice, or a changed capture store, rebinds the network without a preset recall. */
-            reset_required = gp100_nam_needs_reload(nam_state(processor), parameter);
+            reset_required = (prepare_only || !gp100_nam_deferred()) &&
+                gp100_nam_needs_reload(nam_state(processor), parameter);
         }
         if (reset_required && !reset_pre_fx(processor, slot, parameter)) {
             processor->pre_fx_loaded = false;
@@ -1902,12 +1938,7 @@ static gp100_effect_processor_result_t process_slot(
         if (loads) {
             const bool from_flash =
                 reset_required || rewritten || slot->enabled;
-            const bool loaded = !from_flash
-                ? gp100_cabinet_load_record(
-                    processor->cabinet, processor->cabinet_record,
-                    sizeof(processor->cabinet_record))
-                : load_cabinet(processor, slot->algorithm_index);
-            if (!loaded) {
+            if (!load_cabinet(processor, slot->algorithm_index, from_flash)) {
                 processor->cabinet_loaded = false;
                 ++processor->processing_errors;
                 return GP100_EFFECT_PROCESSOR_ERROR;
