@@ -179,7 +179,7 @@ class EffectChoiceDialog(QDialog):
             name = item.data(Qt.UserRole)
             members = self._members(name)
             n = sum(self.choices.key(e) not in self.left_out for e in members)
-            item.setText(f"{tr(name)}   {n} / {len(members)}")
+            item.setText(f"{tr(name) if name == ALL else name}   {n} / {len(members)}")      # the groups' names as in the Add window
         self.everything.setVisible(bool(self.left_out))
 
     def _ticked(self, item):
