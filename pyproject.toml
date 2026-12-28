@@ -12,17 +12,15 @@ license = { text = "MIT" }
 dependencies = ["Pillow>=10", "imageio-ffmpeg>=0.5", "numpy>=1.24"]
 
 [project.optional-dependencies]
-# python-rtmidi: USB MIDI on Windows and macOS (Linux reads the kernel's raw MIDI device files; WSL has no ALSA sequencer,
-# which rtmidi would need). 1.5.8 has ready-made packages up to Python 3.12.
+# python-rtmidi: USB MIDI on macOS (Windows has winmidi.py, Linux reads the kernel's raw MIDI device files).
 # PySide6, one exact version: the tab support that users have downloaded works only with the Qt it was made for (web_engine.py). Changing it
-# makes them download it again. Below 6.12: in 6.12.0 on Python 3.10 and 3.11 every QPainter.setPen / setBrush loses a reference to None, which
-# ends in a crash ("deallocating None") after enough drawing. test_drawing_does_not_lose_references checks a newer one.
-app = ["PySide6-Essentials==6.11.3",
-       "python-rtmidi>=1.5.8; sys_platform == 'win32' or sys_platform == 'darwin'"]
+# makes them download it again. Not 6.12.0: on Python 3.10 and 3.11 it loses references while drawing (test_drawing_does_not_lose_references).
+app = ["PySide6-Essentials==6.12.1",
+       "python-rtmidi>=1.5.8; sys_platform == 'darwin'"]
 # sounddevice: hear the effect builder's audition (the app starts and builds effects without it)
 audition = ["sounddevice>=0.4"]
-# draws and plays tabs (QtWebEngine, about 170 MB); the app runs without it. The same versions as above.
-tabs = ["PySide6-Addons==6.11.3"]
+# draws and plays tabs (QtWebEngine, about 130 MB); the app runs without it. The version above with the Chromium behind it: web_engine.py has both.
+tabs = ["PySide6-WebEngine==6.12.1.140"]
 dev = ["pytest", "pytest-xdist", "pytest-split", "unicorn", "pyelftools", "pyinstaller"]
 
 [project.scripts]

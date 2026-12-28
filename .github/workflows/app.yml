@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+        with: { python-version: "3.15", cache: pip, cache-dependency-path: pyproject.toml }
       - &qt-libraries
         name: Qt system libraries (Linux)
         if: runner.os == 'Linux'
@@ -66,17 +66,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+        with: { python-version: "3.15", cache: pip, cache-dependency-path: pyproject.toml }
       - *qt-libraries
       - *install
       - name: Build standalone app
         shell: bash
         run: packaging/build-app.sh
       - name: Smoke test the packaged app
+        timeout-minutes: 5    # on Windows a crash shows a window that nobody closes
         shell: bash
         run: dist/GP100FirmwareBuilder/GP100FirmwareBuilder --selftest
         env: { QT_QPA_PLATFORM: offscreen, GP100_REQUIRE_AUDITION: 1 }
       - name: Smoke test tab support (the real download, in a copy of the app)
+        timeout-minutes: 10
         shell: bash
         run: |
           cp -r dist/GP100FirmwareBuilder dist/tabs-check

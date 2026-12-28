@@ -1,5 +1,5 @@
-"""The part that draws and plays tabs: alphaTab (data/alphatab) in a web view. The web engine is an optional part of the app (PySide6-Addons,
-about 170 MB; the packaged app: web_engine.py); while `available()` is False nothing here may be created.
+"""The part that draws and plays tabs: alphaTab (data/alphatab) in a web view. The web engine is an optional part of the app (PySide6-WebEngine,
+about 130 MB; the packaged app: web_engine.py); while `available()` is False nothing here may be created.
 
 The page is served from this program under its own address scheme, so it can read the few files listed here and nothing else: not the
 disk, not the network."""

@@ -1,7 +1,7 @@
 """Tab support for the packaged app: Qt's web engine, downloaded when the player asks for it.
 
 Tabs are drawn and played by a web page (data/alphatab), and the engine for it is larger than the rest of the app, so the packages come
-without it. `install` gets Qt's own package PySide6-Addons from PyPI, in exactly the version of the Qt in this app, and unpacks the few
+without it. `install` gets Qt's own package PySide6-WebEngine from PyPI, in exactly the version made for the Qt in this app, and unpacks the few
 files that are missing: into the user's data folder, where the next version of the app finds them again, and from there next to the app's
 other files. Run from source, pip installs it instead (tabs_page.py)."""
 from __future__ import annotations
@@ -25,7 +25,7 @@ from pathlib import Path
 from gp100mods.i18n import tr
 from gp100mods.valeton import user_data_dir
 
-PACKAGE = "PySide6-Addons"
+PACKAGE, CHROMIUM = "PySide6-WebEngine", 140           # its version is Qt's with the Chromium inside behind it: 6.12.1.140
 FILES_HOST = "https://files.pythonhosted.org/"         # where PyPI keeps its files
 ROOM = 450 * 10 ** 6                                   # the download and what is unpacked from it, both there for a moment
 DONE, TRYING = "tab-support.txt", "tab-support-trying.txt"        # in the app's folder: the version that is installed; it is being started
@@ -33,9 +33,9 @@ NEW = "tab-support-download"
 TRIES, PAUSE_S = 4, 2.0                                # a broken connection
 _one = threading.Lock()                                # a cancelled download may still be cleaning up when the next one begins
 WANTED = re.compile(r"PySide6/("
-                    r"QtWeb(Channel|EngineCore|EngineWidgets)(\.abi3\.so|\.pyd)"
-                    r"|Qt/lib/libQt6(WebChannel|WebEngineCore|WebEngineWidgets|Positioning)\.so\.6"
-                    r"|Qt6(WebChannel|WebEngineCore|WebEngineWidgets|Positioning)\.dll"
+                    r"QtWebEngine(Core|Widgets)(\.abi3\.so|\.pyd)"
+                    r"|Qt/lib/libQt6WebEngine(Core|Widgets)\.so\.6"
+                    r"|Qt6WebEngine(Core|Widgets)\.dll"
                     r"|(Qt/libexec/)?QtWebEngineProcess(\.exe)?"
                     r"|(Qt/)?resources/(?!.*(debug|devtools))[\w.]+"
                     r"|(Qt/)?translations/qtwebengine_locales/en-US\.pak)")
@@ -43,7 +43,8 @@ ENGINE = re.compile(r"PySide6/(Qt/lib/libQt6WebEngineCore\.so\.6|Qt6WebEngineCor
 
 
 def _needed_by_the_engine():
-    """Never called. PyInstaller reads it and packs these parts of Qt: the engine needs them, and they are not in the download."""
+    """Never called. PyInstaller reads it and packs these parts of Qt: the engine needs them, and they are not in the download.
+    Neither are QtWebChannel and QtPositioning: packaging/build-app.sh adds them."""
     from PySide6 import QtPrintSupport, QtQml, QtQuick, QtQuickWidgets                                    # noqa: F401
 
 
@@ -61,6 +62,11 @@ def qt_version() -> str:
     return PySide6.__version__
 
 
+def version() -> str:
+    """Of the engine's package."""
+    return f"{qt_version()}.{CHROMIUM}"
+
+
 def _read(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8").strip()
@@ -70,7 +76,7 @@ def _read(path: Path) -> str:
 
 def installed() -> bool:
     """Only for the Qt of this app: a newer app unpacked over an older one still has that one's engine, and Qt does not mix versions."""
-    return _read(folder() / DONE) == qt_version()
+    return _read(folder() / DONE) == version()
 
 
 def crashed() -> bool:
@@ -80,7 +86,7 @@ def crashed() -> bool:
 
 def starting():
     try:
-        (folder() / TRYING).write_text(qt_version(), encoding="utf-8")
+        (folder() / TRYING).write_text(version(), encoding="utf-8")
     except OSError:                                    # the folder was made read-only since
         pass
 
@@ -165,7 +171,7 @@ def _unpack(wheel: Path, to: Path):
 def kept() -> Path:
     """The engine for this app's Qt in the user's data folder. It is there only when it is complete. Another version of the app takes it from
     there without a download, as long as its Qt is the same: that is why pyproject.toml names one exact version."""
-    return user_data_dir() / "tab-support" / qt_version()
+    return user_data_dir() / "tab-support" / version()
 
 
 def _new_folder(path: Path) -> Path:
@@ -194,21 +200,21 @@ def _place(target: Path):
                 shutil.copy2(file, new / name)
             os.replace(new / name, target / name)
         (target / TRYING).unlink(missing_ok=True)
-        (target / DONE).write_text(qt_version(), encoding="utf-8")    # last: without it the app does not use the files
+        (target / DONE).write_text(version(), encoding="utf-8")    # last: without it the app does not use the files
     finally:
         shutil.rmtree(new, ignore_errors=True)
 
 
 def _fetch(progress):
     """Download it into the user's data folder."""
-    place, version = kept(), qt_version()
+    place = kept()
     new = _new_folder(place.parent / NEW)
     try:
         if shutil.disk_usage(new).free < ROOM:
             raise RuntimeError(tr("There is not enough space on the disk: {size} MB are needed.", size=ROOM // 10 ** 6))
         progress(tr("Connecting…"), 0.0)
         try:
-            with _open(f"https://pypi.org/pypi/{PACKAGE}/{version}/json") as r:
+            with _open(f"https://pypi.org/pypi/{PACKAGE}/{version()}/json") as r:
                 file = choose(json.load(r)["urls"])
             _download(file["url"], file["size"], file["digests"]["sha256"], new / "package.zip", progress)
         except (urllib.error.URLError, TimeoutError, ConnectionError, ssl.SSLError, http.client.HTTPException) as e:

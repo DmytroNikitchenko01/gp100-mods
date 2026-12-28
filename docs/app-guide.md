@@ -39,5 +39,5 @@ The app is also a practice room; the pedal is its sound card. Everything follows
 * **Fretboard** and **Scales & chords:** notes, intervals, positions, CAGED, grips, and what you are playing right now.
 * **My progress:** how often, how well, and what goes wrong most.
 
-Listening works on Linux and Windows. Tabs need one more part, about 170 MB: click **Download tab support** on the Tabs page, then start the app again. The app hears
+Listening works on Linux and Windows. Tabs need one more part, about 130 MB: click **Download tab support** on the Tabs page, then start the app again. The app hears
 best with **Pedal settings > Dry on the left, effects on the right**.

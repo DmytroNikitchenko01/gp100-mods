@@ -45,8 +45,8 @@ Tests: `pip install -e ".[app,dev]" && pytest` (optional env vars: `GP100_V21_FI
 
 ### Building the app on macOS
 
-This needs no V2.1 file or Arm toolchain: the compiled firmware is already in the repository. Use Python 3.10 to 3.12, from
-the repository root:
+This needs no V2.1 file or Arm toolchain: the compiled firmware is already in the repository. Use Python 3.10 to 3.12
+(`python-rtmidi` has no ready-made package for newer ones), from the repository root:
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
