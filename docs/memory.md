@@ -18,7 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.22.0 | 240 | 14.0 | 22.8 | 44.4 | 59.4 | 647 |
+| 0.22.0 | 239 | 14.0 | 22.8 | 44.4 | 59.4 | 647 |
 | 0.21.0 | 251 | 14.1 | 23.7 | 44.4 | 59.4 | 669 |
 | 0.20.0 | 270 | 20.3 | 6.6 | 44.4 | 59.4 | 557 |
 | 0.19.0 | 322 | 27.1 | 6.9 | 77.2 | 59.4 | 644 |
@@ -73,7 +73,7 @@ What the big steps were:
 <!-- newest -->
 ## What fills them (0.22.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 480 of 719 KB used, **240 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 480 of 719 KB used, **239 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
