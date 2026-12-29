@@ -6,6 +6,15 @@ Python 3.10+: `pip install -e ".[app]"`, then `python -m gp100mods.app`.
 
 Updating the pedal from the command line: `python -m gp100mods pedal --help`; `--list` shows the connected pedal.
 
+### Trying changes without restarting
+
+`python tools/hot_app.py` runs the app and loads your new code while it stays open, in a few seconds. When a change is ready, run
+`date > .reload` in the top folder of the repository.
+
+With a coding agent, tell it: "When an app change works, run `date > .reload`. Not with half-done code."
+
+New dependencies, and changes to the effect builder's engine (C code), need a restart or a build as usual.
+
 ## How it works
 
 An update file has a header and four sections. In a generated file, section 0 (the main program) is the bundled OpenGP100
