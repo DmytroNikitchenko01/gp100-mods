@@ -60,6 +60,8 @@ several programs can record at once, so everyone opens the pedal itself.
 
 **The last minutes** (`music/takes.py`, `app/last_minutes.py`) are one more listener of `Studio`, with `whole=` and without pitch. Off by default:
 a pedal that sends its sound has less power for effects. It looks for the pedal again every 5 seconds and lets go of it during an update.
+Every piece knows its preset: `EditorPage.presetPlays` tells it, on other pages than the Effects from a question once a second, so the news count from half a second before (`LATE`).
+`app/clip_dialog.py` cuts a frozen `takes.Clip`; while it plays the memory pauses, because the pedal may send the sound back.
 
 **Equal loudness** (`app/level_dialog.py`, `editor/loudness.py`): the preset's level first, 100 at most; what is missing comes from volume knobs of its effects, from the end of the
 chain, and only from those with nothing behind them that hears the difference. `data/volume_knobs.json` knows which: measured by running a riff through every effect on a PC.
@@ -71,6 +73,10 @@ one since the last question, so a short press on the toe switch is not missed; i
 use. `app/looper_dialog.py` presses the same buttons as the footswitches (`gp100_looper_screen_press`), so count-in and sync are the pedal's. A moved preset
 changes only the order the pedal keeps (`preset_order.c`); `PresetMarks.moved` and `model.moved_position` move what the app remembers by slot. The
 pedal stores calibration and order in its main loop, and the client waits until it reads them back.
+
+**No clicks.** A step in a sound is heard as a click, so everything that plays ends, begins and changes its volume with a ramp of 5 to 12 ms: `audio.Player` (metronome,
+exercises, jam, riff card), `listen.py` (`towards`, `Bridge`), the effect builder's `audition.Player`, the tabs. `Player.stop` returns at once and fades out behind the window's back;
+`audio.settle` waits for it, which the pedal's effects need before they get the guitar back. `tests/test_clicks.py` measures the largest step at each such event.
 
 **The computer instead of the guitar** (live-edit protocol 15, `SET_INPUT`). The firmware takes the left side of what the computer plays as the guitar,
 before the looper, the volume pedal and the dry recording, and does not mix it to the outputs then. It lasts ten seconds unless it is asked for again,
@@ -88,14 +94,15 @@ default output, so that it can be put back after a crash.
 **Songsterr** has no way for other programs to read its tabs, and its terms forbid automated downloads. So `SongsterrCard` opens the browser and
 waits for the file the player downloads there; the app itself sends nothing.
 
-**Tabs** are drawn and played by alphaTab (`data/alphatab/`) in a web view (`app/tab_view.py`), which needs the optional `PySide6-Addons`: pip installs
+**Tabs** are drawn and played by alphaTab (`data/alphatab/`) in a web view (`app/tab_view.py`), which needs the optional `PySide6-WebEngine`: pip installs
 it in a source checkout, `web_engine.py` downloads it from PyPI for the packaged app when the player clicks
 **Download tab support**, and keeps it in the user's data folder for later versions of the app (same Qt version, fixed in `pyproject.toml`). The page
 gets its files from the program under its own address scheme and can reach neither the disk nor the network. `data/alphatab/band.js` is appended to
 alphaTab when it is served, because the synthesizer runs in a worker that loads that one file again. In
 songs with distorted guitars it plays the recorded strokes of `band.sf3` (`tools/band_font.py`): every guitar track by two guitars, left and right,
 through amplifiers and a cabinet, the bass split into a clean low end and a driven middle, drums mixed from their microphones. The balance was set
-against the median spectrum of seven metal recordings. The map of the song and the panel of instruments are in `app/song_parts.py`.
+against the median spectrum of seven metal recordings. `data/alphatab/soft.js`, put before alphaTab, keeps pause, stop, jumps and
+volumes from clicking, without moving a sample in time. The map of the song and the panel of instruments are in `app/song_parts.py`.
 
 *Spectrum* in the Editor (`app/spectrum_card.py`, numbers in `music/spectrum.py`) takes both sides of the pedal's USB sound from `Studio.listen(whole=...)`,
 only while the card is seen: 24ths of an octave (half a fret; long windows for low notes, short ones for high), a view that follows the fingers and an average of about five seconds of playing. Only the side with the
