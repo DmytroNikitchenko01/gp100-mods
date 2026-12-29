@@ -84,6 +84,10 @@
    {
     "en": "All other effects and your presets sound exactly as in 0.21.0 (live-edit protocol 22)",
     "ru": "Остальные эффекты и ваши пресеты звучат точно как в 0.21.0 (протокол редактирования 22)"
+   },
+   {
+    "en": "The pedal itself tells the app what you change on it, so the app shows it sooner and need not keep asking",
+    "ru": "Процессор сам сообщает приложению, что вы на нём изменили: оно показывает это быстрее и не опрашивает его всё время"
    }
   ]
  },

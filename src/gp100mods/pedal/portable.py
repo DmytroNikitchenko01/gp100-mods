@@ -330,6 +330,7 @@ def install(updater, system: _System | None = None):
             self.frame = bytearray()
             self.messages = deque()
             self.chunks = queue.Queue()
+            self.on_data = None                            # called from the port's own thread whenever something came
             self.ports = []
 
         def __enter__(self):
@@ -358,7 +359,7 @@ def install(updater, system: _System | None = None):
             source, target = _system.rtmidi.MidiIn(), _system.rtmidi.MidiOut()
             self.ports = [source, target]
             source.ignore_types(sysex=False, timing=True, active_sense=True)
-            source.set_callback(lambda event, _=None: self.chunks.put(bytes(event[0])))
+            source.set_callback(lambda event, _=None: self._got(bytes(event[0])))
             source.open_port(source.get_ports().index(names[0]))
             target.open_port(target.get_ports().index(names[1]))
             self.output = target.send_message
@@ -381,6 +382,12 @@ def install(updater, system: _System | None = None):
             self.output = lambda data: self._write_raw(data)
             threading.Thread(target=self._read_raw, daemon=True).start()
 
+        def _got(self, data):
+            self.chunks.put(data)
+            told = self.on_data
+            if told is not None:
+                told()
+
         def _write_raw(self, data):
             view = memoryview(data)
             end = time.monotonic() + 5
@@ -400,7 +407,7 @@ def install(updater, system: _System | None = None):
                     if ready:
                         data = os.read(fd, 1024)
                         if data:
-                            self.chunks.put(data)
+                            self._got(data)
                 except (OSError, ValueError):             # the pedal went away or the port was closed
                     return
 
@@ -413,6 +420,7 @@ def install(updater, system: _System | None = None):
                     _port_lock.release()
 
         def _close(self):
+            self.on_data = None
             stop = getattr(self, "stop", None)
             if stop is not None:
                 stop.set()
@@ -441,6 +449,29 @@ def install(updater, system: _System | None = None):
                 self._check_connected()
                 raise OSError(errno.EIO, tr("USB MIDI write failed ({error})", error=error)) from error
 
+        def take(self) -> list:
+            """Every message that is there already, without waiting for one."""
+            while True:
+                try:
+                    self._frame(self.chunks.get_nowait())
+                except queue.Empty:
+                    break
+            messages = list(self.messages)
+            self.messages.clear()
+            return messages
+
+        def _frame(self, data):
+            for byte in data:                              # the updater's framing: long messages may arrive in pieces
+                if byte == 0xf0:
+                    self.frame[:] = b"\xf0"
+                elif byte == 0xf7 and self.frame:
+                    self.messages.append(bytes(self.frame) + updater.END)
+                    self.frame.clear()
+                elif byte < 0x80 and self.frame and len(self.frame) < 1024:
+                    self.frame.append(byte)
+                elif byte < 0xf8:
+                    self.frame.clear()
+
         def receive(self, matches, timeout):
             end = time.monotonic() + timeout
             while True:
@@ -455,16 +486,7 @@ def install(updater, system: _System | None = None):
                     data = self.chunks.get(timeout=remaining)
                 except queue.Empty:
                     break
-                for byte in data:                          # the updater's framing: long messages may arrive in pieces
-                    if byte == 0xf0:
-                        self.frame[:] = b"\xf0"
-                    elif byte == 0xf7 and self.frame:
-                        self.messages.append(bytes(self.frame) + updater.END)
-                        self.frame.clear()
-                    elif byte < 0x80 and self.frame and len(self.frame) < 1024:
-                        self.frame.append(byte)
-                    elif byte < 0xf8:
-                        self.frame.clear()
+                self._frame(data)
             self._check_connected()                        # a silent port may mean the pedal re-connected
             raise TimeoutError(tr("Pedal did not reply"))
 

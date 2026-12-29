@@ -7,7 +7,7 @@ import errno
 import os
 import time
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, Qt, Signal, Slot
 
 from gp100mods.editor import loudness, model, protocol
 from gp100mods.editor.history import copy, key
@@ -20,6 +20,7 @@ from .widgets import app_settings
 from .workers import Cancelled
 
 MASTER_S = 0.9                 # the volume is asked for this seldom beside the preset
+WATCH_S = 2.0                  # the pedal says for 5 s what changes on it, then it has to be asked again
 PRESET_CHECK_S = 0.25
 CHANGED_S = .4                         # after a preset change: its sound has begun and the echoes of the one before are gone
 NO_PEDAL = tr("No pedal found. Connect the powered GP-100 by USB.")
@@ -117,6 +118,8 @@ class EditorWorker(QObject):
     presetMeasured = Signal(int, object, str)     # measure_presets: slot, (loudness, level, peak) or None, a note
     measuringEnded = Signal(str)          # "" or what went wrong
     presetWritten = Signal(int)
+    changedOnPedal = Signal()             # a hand or a foot changed something there: read it again (firmware that says so)
+    _heard = Signal()                     # from the port's thread: something came
     writingEnded = Signal(int, str)       # write_levels: how many were stored, "" or what went wrong
     drumsLoaded = Signal(object)          # Client.drums()
     masterLoaded = Signal(int)            # MASTER, 0..99, of the output settings that play
@@ -131,6 +134,8 @@ class EditorWorker(QObject):
         self._position, self._computer_plays = None, False
         self._draft = None
         self._polled, self._master_told = None, 0.0
+        self._watched = None                  # when the pedal was last asked to say what changes; None = it cannot
+        self._heard.connect(self._look, Qt.QueuedConnection)
         self._preset_checked = 0.0            # when the pedal last said that it still plays the preset the window shows
         self.connector, self.client, self._close = connector, None, None
         self.cancel_dump = False               # set from the window's thread; read between memory reads
@@ -148,7 +153,7 @@ class EditorWorker(QObject):
                 self._close()
             except Exception:                                  # noqa: BLE001
                 pass
-        self.client = self._close = None
+        self.client = self._close = self._watched = None
         self._position = self._draft = self._polled = None
         self._master_told = 0.0
 
@@ -282,8 +287,23 @@ class EditorWorker(QObject):
             hello["settings"] = self.client.settings()          # which sides are recorded dry: ComputerSound wants to know
         except Exception:                                      # noqa: BLE001 - old firmware; nothing else needs it
             pass
+        try:
+            if self.client.listen(self._heard.emit):
+                hello["notices"], self._watched = True, time.monotonic()
+        except (TimeoutError, OSError):
+            pass                                                # then the window asks often instead
         self.connected.emit(hello)
         self.refresh()
+
+    @Slot()
+    def _look(self):
+        if self.client is not None and self._watched is not None and self.client.take_change():
+            self.changedOnPedal.emit()
+
+    def _keep_watching(self):
+        if self._watched is not None and time.monotonic() - self._watched > WATCH_S:
+            self.client.watch()
+            self._watched = time.monotonic()
 
     @Slot()
     def stop(self):
@@ -561,6 +581,7 @@ class EditorWorker(QObject):
         if self.client is None:
             return
         try:
+            self._keep_watching()
             self.stateLoaded.emit(*self._read_whole())
             if time.monotonic() - self._master_told > MASTER_S:
                 self._master_told = time.monotonic()
@@ -590,6 +611,7 @@ class EditorWorker(QObject):
         if self.client is None:
             return
         try:
+            self._keep_watching()
             self.positionSeen.emit(self.client.status()["position"])
             if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:
                 self.outputLoaded.emit(self.client.output(), 0)           # also which of the two volumes plays

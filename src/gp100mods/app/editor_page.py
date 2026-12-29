@@ -42,7 +42,8 @@ STAR = "★"
 STEP_MS = 400                  # a knob that rests this long has made its step for Undo
 PEDAL_SETTINGS = "pedal settings"        # who wants the connection: pedal_page.py
 SEND_INTERVAL_MS = 25          # knob changes are merged and sent at most this often
-STATE_MS = 100                 # how often the pedal is asked what a foot or a hand changed on it, while the preset is in view
+STATE_MS = 100                 # how often the pedal is asked what a foot or a hand changed on it, while the preset is in view; firmware that
+                               # says so by itself (hello["notices"]) is asked then, and else only every OTHER_S
 OTHER_S = 1.0                  # ... and for the drums, and for what plays while another page is in view
 EDIT_S = .3                    # the worker answers in order, so a poll asked for this long after an edit knows of it
 SHARE = 3                      # after an answer the pedal rests this many times as long as it took: other requests go first
@@ -234,6 +235,7 @@ class EditorPage(QWidget):
         w.fxLoaded.connect(self.fx_changed)
         w.diagnosticsLoaded.connect(self._on_diagnostics)
         w.stateLoaded.connect(self._on_state_poll)
+        w.changedOnPedal.connect(self._on_pedal_change)
         w.outputLoaded.connect(self._output_loaded)
         w.positionSeen.connect(self._position_seen)
         w.masterLoaded.connect(self._master_loaded)
@@ -271,7 +273,8 @@ class EditorPage(QWidget):
         self.state_timer.setInterval(STATE_MS)
         self.state_timer.timeout.connect(self._poll_state)
         self.poll_sent = 0.0                                 # when the last poll was asked for and not yet answered (0 = none)
-        self.poll_next = self.other_next = 0.0               # not before
+        self.poll_next = self.other_next = self.safety_next = 0.0      # not before
+        self.notices = self.told = False                     # the pedal says when something was changed on it; it did, and nobody has looked yet
         self.poll_seen = None                                # the last answer the page took over, and the edit it came after
         self.last_edit = 0.0                                 # when this page last sent a change (a poll answer from before it is stale)
         self.step_timer = QTimer(self)                       # a knob movement is one step for Undo: it ends when the knob rests
@@ -653,6 +656,7 @@ class EditorPage(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         if self.connected_ok:
+            self.told = True
             self._poll_state()                              # the preset may have changed meanwhile
             self.state_timer.start()
             self.power_timer.start()
@@ -865,6 +869,7 @@ class EditorPage(QWidget):
             self._disconnect.emit()
             return
         self.protocol, self.max_blocks = hello["protocol"], hello["max_blocks"]
+        self.notices = hello.get("notices", False)
         self.computer.set_recording(hello.get("settings", {}))
         self.redraw = self.reconnected = True
         self._set_connected(True)
@@ -1163,7 +1168,7 @@ class EditorPage(QWidget):
 
     def _poll_state(self):
         now = time.monotonic()
-        others = now >= self.other_next
+        others = now >= self.other_next - (.7 * OTHER_S if self.told else 0)
         if not self.isVisible():                             # nobody looks at the preset: only what the bar below every page shows
             if self.connected_ok and not self.dumping and others:
                 self.other_next = now + OTHER_S * .95
@@ -1172,11 +1177,18 @@ class EditorPage(QWidget):
         elif self.connected_ok and not self.pending and not self.pending_exp and not self.dumping:
             if self.poll_sent and now - self.poll_sent < 5.0 or now < self.poll_next:
                 return                                       # the last one is still queued (the worker is busy, e.g. a capture upload)
+            if self.notices and not self.told and now < self.safety_next:
+                return                                       # the pedal says when there is something to read
+            self.told, self.safety_next = False, now + OTHER_S * .95
             self.poll_sent = now
             self._pollState.emit()
             if others:
                 self.other_next = now + OTHER_S * .95
                 self.beat.ask()
+
+    def _on_pedal_change(self):
+        self.told, self.poll_next = True, 0.0
+        self._poll_state()                                   # still one on the way: _on_state_poll asks again
 
     def _position_seen(self, slot: int):
         name = self.patch.name if self.patch and slot == self.position else self.names[slot] if self.names and 0 <= slot < len(self.names) else ""
@@ -1188,10 +1200,14 @@ class EditorPage(QWidget):
         asked, self.poll_sent, now = self.poll_sent, 0.0, time.monotonic()
         if asked:
             self.poll_next = now + SHARE * (now - asked)
+        if self.told:                                        # changed again while this one was read
+            self.poll_next = 0.0
+            QTimer.singleShot(0, self, self._poll_state)
         self._show_output(status)
         if (self.pending or self.sent or self.pending_exp or self.pending_inserts
                 or self.fields_edited or (asked or now) < self.last_edit + EDIT_S):
-            return                                           # an answer that may predate our own change
+            self.told = True
+            return                                           # an answer that may predate our own change: ask again soon
         seen = bytes(record), status, self.last_edit
         if seen == self.poll_seen and self.patch is not None and status["position"] == self.position:
             return                                           # nothing happened: ten times a second is too often to look at it all again

@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-/* 22: the footswitch mode 2, momentary, the count-in's sounds and volume, and the settings from COUNT_IN on have the author's order.
+/* 22: WATCH and CHANGED, the footswitch mode 2, momentary, the count-in's sounds and volume, and the settings from COUNT_IN on have the author's order.
  * The author's own firmware counts another way: his 15 has everything up to 20 here, his 16 is the footswitch mode. The app tells
  * them apart by the version at the end of HELLO, which our 15 and 16 did not have. */
 /* 21: READ_TUNER tells every string of a strum, LOOPER_BUTTON 3 */
@@ -44,6 +44,11 @@ extern "C" {
 /* read, no payload (protocol 17): [OK, families, u64 le for each of them]: the effects this firmware has, bit n = algorithm n. The
  * player chooses them in the app when the update file is made (gp100_effect_available). */
 #define GP100_OG_EDIT_READ_EFFECTS UINT32_C(0x4f470003)
+/* read, no payload (protocol 22): [OK]. For 5 s from now CHANGED comes by itself, without a question, whenever a hand, a foot or another
+ * MIDI device changed something: the preset, which one plays, a setting, the drums. What this program changes itself is not told. */
+#define GP100_OG_EDIT_WATCH UINT32_C(0x4f470004)
+/* sent by the pedal, at most every 30 ms: [OK]. Read what you show again. */
+#define GP100_OG_EDIT_CHANGED UINT32_C(0x4f470005)
 #define GP100_OG_EDIT_READ_PATCH UINT32_C(0x4f470010)   /* read, raw [chunk] */
 #define GP100_OG_EDIT_READ_NAMES UINT32_C(0x4f470012)   /* read, raw [start, count] */
 #define GP100_OG_EDIT_SET_PARAM UINT32_C(0x4f470020)    /* write, raw [block id, index, f32 le] */

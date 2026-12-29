@@ -394,6 +394,21 @@ class FakeOg:
         self.position = model.moved_position(self.position, source, target)
         return bytes([0])
 
+    # -- a firmware that says by itself what changed on it; only for a test that sets `notices`
+    notices, told, change_waits = False, None, False
+
+    def listen(self, told):
+        self.told = told
+        return self.notices
+
+    def take_change(self):
+        came, self.change_waits = self.change_waits, False
+        return came
+
+    def changed_by_hand(self):
+        self.change_waits = True
+        self.told()
+
     def exchange(self, address, cls, raw):
         self.calls.append((address, cls, bytes(raw)))
         if P.READ_SETTINGS <= address <= P.SET_SETTING:
@@ -421,6 +436,8 @@ class FakeOg:
             self._cab_setup()
             self.cab_records[raw[0]] = b"\xff" * P.CAB_RECORD
             return bytes([0])
+        if address == P.WATCH:
+            return bytes([0 if self.notices else 1])
         if address == P.READ_EFFECTS:
             if self.protocol < P.EFFECTS_PROTOCOL:
                 return bytes([1])

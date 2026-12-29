@@ -1,5 +1,6 @@
 #include "application.h"
 #include "user_data_transfer.h"
+#include "protocol/midi/sysex/change_notice.h"
 
 #include "board/input/analog_acquisition.h"
 #include "assets/ui/iq_boot_logo.h"
@@ -114,6 +115,7 @@ GP100_SDRAM_BSS_SECTION_ALIGN(static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAP
 static gp100_midi_runtime_t s_midiRuntime;
 static uint8_t s_midiResponse[GP100_SYSEX_FACTORY_MAX_MESSAGE_BYTES];
 static size_t s_midiResponseSize;
+static gp100_change_notice_t s_changeNotice;
 GP100_SDRAM_BSS_SECTION_ALIGN(
     static gp100_sysex_live_session_t s_sysexSession, 32);
 static uint32_t s_sysexUiUpdates;
@@ -672,6 +674,13 @@ static bool GP100_ApplicationHandleSysEx(
         if (request.address == GP100_SYSEX_SYSTEM_READ_DEVICE_RECORD)
         {
             return GP100_ApplicationReadDeviceRecord(&request);
+        }
+        if (request.address == GP100_OG_EDIT_WATCH && request.message_class == GP100_SYSEX_REQUEST_CLASS &&
+            s_midiResponseSize == 0u)
+        {
+            gp100_change_notice_watch(&s_changeNotice, g_gp100_board_state.milliseconds);
+            return gp100_og_edit_build_status(request.address, GP100_OG_EDIT_OK,
+                s_midiResponse, sizeof(s_midiResponse), &s_midiResponseSize);
         }
     }
     if (dataPath && s_midiResponseSize != 0u)
@@ -1713,6 +1722,12 @@ bool GP100_ApplicationTakeMidiResponse(
         return false;
     }
     interruptMask = DisableGlobalIRQ();
+    if (s_midiResponseSize == 0u && !GP100_UserDataTransferActive() &&
+        gp100_change_notice_take(&s_changeNotice, g_gp100_board_state.milliseconds))
+    {
+        (void)gp100_og_edit_build_status(GP100_OG_EDIT_CHANGED, GP100_OG_EDIT_OK,
+            s_midiResponse, sizeof(s_midiResponse), &s_midiResponseSize);
+    }
     size = s_midiResponseSize;
     *responseSize = size;
     if (size == 0u || destination == NULL || capacity < size)
@@ -2188,6 +2203,7 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
      * transitions atomic with respect to one 64-frame processing block. */
     s_runtime.clock_ms = g_gp100_board_state.milliseconds;
     (void)gp100_firmware_runtime_settle(&s_runtime, &s_cleanPreset);
+    const bool wasModified = s_runtime.preset_modified;
     /* Which preset a press goes to is known only when it is handled. The first try is refused there and changes nothing but
      * the screen's state, which is put back; then the preset is read, and the press is handled again with it at hand. */
     static gp100_ui_runtime_t before;
@@ -2282,6 +2298,12 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     {
         result.live.ui_updates |= GP100_UI_UPDATE_REDRAW;
     }
+    if (result.live.preset_loaded || result.settings_changed || s_runtime.preset_modified != wasModified ||
+        (result.live.ui_updates & (GP100_UI_UPDATE_PRESET | GP100_UI_UPDATE_PRESET_LOAD | GP100_UI_UPDATE_SETTINGS |
+                                   GP100_UI_UPDATE_SAVE_COMMIT | GP100_UI_UPDATE_DRUM)) != 0u)
+    {
+        gp100_change_notice_changed(&s_changeNotice);
+    }
     if ((result.live.ui_updates & GP100_UI_UPDATE_REDRAW) != 0u &&
         s_status.display_initialized)
     {
@@ -2310,6 +2332,10 @@ static void GP100_ApplicationApplyMidiResult(
     gp100_volume_pedal_position_t volumePosition;
     uint32_t updates = GP100_UI_UPDATE_NONE;
 
+    if (result->action == GP100_MIDI_ACTION_CONTROL_CHANGE || result->action == GP100_MIDI_ACTION_PRESET_RECALL)
+    {
+        gp100_change_notice_changed(&s_changeNotice);
+    }
     if (result->action == GP100_MIDI_ACTION_CONTROL_CHANGE)
     {
         updates = result->control_change.ui_updates;

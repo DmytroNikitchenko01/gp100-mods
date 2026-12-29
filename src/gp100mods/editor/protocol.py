@@ -9,6 +9,7 @@ Only talk to a pedal whose USB product string is OpenGP100 (see gp100mods.pedal.
 from __future__ import annotations
 
 import struct
+from types import SimpleNamespace
 import time
 import zlib
 
@@ -20,6 +21,7 @@ BASE = 0x4F470000
 HELLO, STATUS, READ_PATCH, READ_NAMES = BASE + 0x00, BASE + 0x01, BASE + 0x10, BASE + 0x12
 DIAGNOSTICS = BASE + 0x02
 READ_EFFECTS = BASE + 0x03
+WATCH, CHANGED = BASE + 0x04, BASE + 0x05    # NOTICE_PROTOCOL: CHANGED comes by itself for 5 s after each WATCH
 SET_PARAM, SET_ENABLED, REPLACE_BLOCK = BASE + 0x20, BASE + 0x21, BASE + 0x30
 SET_FOOTSWITCH = BASE + 0x22
 INSERT_BLOCK, REMOVE_BLOCK, MOVE_BLOCK, NEW_PATCH = BASE + 0x31, BASE + 0x32, BASE + 0x33, BASE + 0x34
@@ -56,6 +58,7 @@ EXPRESSION_PROTOCOL = 19                   # the first protocol whose expression
 CAB_DELETE_PROTOCOL = 19                   # ... that can empty a user cab slot ...
 TUNER_STRUM_PROTOCOL = 21                  # ... and that hears every string of a strum at once
 TUNER_MORE_PROTOCOL = 19                   # ... and whose tuner has a capo, a strobe and tunings of one's own
+NOTICE_PROTOCOL = 22                       # the first protocol where the pedal says by itself that something was changed on it
 MOMENTARY_PROTOCOL = 22                    # the first protocol with momentary footswitches and a choice of count-in sounds
 REMOTE_PROTOCOL = 20                       # the first protocol that calibrates the expression pedal, runs the Looper and moves presets
 CABINET_PROTOCOL = model.CABINET_PROTOCOL    # the first protocol whose cabinets have more knobs than VOL
@@ -71,7 +74,7 @@ PROTOCOL_VERSION = 22         # the newest this app speaks; the pedal may answer
                               # 19 (+ three expression links, empty a cab slot, version of the firmware, capo, strobe and own tunings) or
                               # 20 (+ calibrate the expression pedal, the Looper, move a preset),
                               # 21 (+ every string of a strum in the tuner, undo in the Looper),
-                              # 22 (+ momentary footswitches, the count-in's sounds and volume). AUTHORS below: his firmware counts otherwise
+                              # 22 (+ notices, momentary footswitches, the count-in's sounds and volume). AUTHORS below: his firmware counts otherwise
 NAME_BYTES, NAMES_MAX = 12, 8
 SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
@@ -162,9 +165,33 @@ class MidiTransport:
 
     def __init__(self, u, midi, timeout: float = 2.0):
         self.u, self.midi, self.timeout = u, midi, timeout
+        self._notice = u.vendor_message(CHANGED)[:-1]
+        self._changed = False                          # a notice came in the middle of an answer
+        self._port = SimpleNamespace(exchange=self._ask)
+
+    def _ask(self, request, matches, timeout):
+        def look(message):
+            if message.startswith(self._notice):
+                self._changed = True
+                return False
+            return matches(message)
+        return self.midi.exchange(request, look, timeout)
+
+    def listen(self, told) -> bool:
+        """`told()` is called from another thread when something came: then ask take_change(). None = no more."""
+        if not hasattr(self.midi, "take"):
+            return False
+        self.midi.on_data = told
+        return True
+
+    def take_change(self) -> bool:
+        """Did the pedal say since the last question that something was changed on it?"""
+        came = [m for m in self.midi.take() if m.startswith(self._notice)]
+        changed, self._changed = self._changed or bool(came), False
+        return changed
 
     def exchange(self, address: int, message_class: int, raw: bytes) -> bytes:
-        reply = self.u.vendor_reply(self.midi, address, message_class, self.u.encode(raw), timeout=self.timeout)
+        reply = self.u.vendor_reply(self._port, address, message_class, self.u.encode(raw), timeout=self.timeout)
         return self.u.decode(reply)
 
     def raw_exchange(self, address: int, message_class: int, payload: bytes, reply: bool = True) -> bytes:
@@ -172,7 +199,7 @@ class MidiTransport:
         if not reply:
             self.midi.send(self.u.vendor_message(address, message_class, payload))
             return b""
-        return self.u.vendor_reply(self.midi, address, message_class, payload, timeout=self.timeout)
+        return self.u.vendor_reply(self._port, address, message_class, payload, timeout=self.timeout)
 
     def control_change(self, number: int, value: int):
         """An ordinary MIDI message, as from a foot controller: no answer."""
@@ -208,6 +235,25 @@ class Client:
             if version in AUTHORS:
                 self._hello.update(protocol=AUTHORS[version], authors=True)
         return self._hello
+
+    def listen(self, told) -> bool:
+        """Have the pedal say by itself when something is changed on it (MidiTransport.listen). False = it cannot: keep asking."""
+        listen = getattr(self.t, "listen", None)
+        if self.hello(cached=True)["protocol"] < NOTICE_PROTOCOL or listen is None or not listen(told):
+            return False
+        try:
+            self.watch()
+        except PedalError:
+            listen(None)
+            return False
+        return True
+
+    def watch(self):
+        """The notices go on for five more seconds."""
+        self._call(WATCH, READ)
+
+    def take_change(self) -> bool:
+        return self.t.take_change()
 
     def effects(self) -> set:
         """{(family, algorithm)} of the effects this firmware has: the player chooses them when the update file is made."""
