@@ -42,6 +42,10 @@
    {
     "en": "Lists with ticks (ready-made cabinets, effects of the firmware): a click on the line ticks it, Shift and a click ticks all lines up to there, Ctrl+A ticks all",
     "ru": "Списки с галочками (готовые кабинеты, эффекты прошивки): щелчок по строке ставит галочку, с Shift сразу до этой строки, Ctrl+A отмечает все"
+   },
+   {
+    "en": "Cab IRs and NAM captures: choose several with Shift, Ctrl or Ctrl+A and remove them at once, also with the Delete key. The buttons of these windows are no longer cut off",
+    "ru": "Импульсы кабинетов и захваты NAM: выделите несколько с Shift, Ctrl или Ctrl+A и удалите сразу, можно и клавишей Delete. Подписи кнопок в этих окнах больше не обрезаются"
    }
   ],
   "firmware": []

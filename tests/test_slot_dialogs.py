@@ -315,3 +315,81 @@ def test_a_cab_slot_is_emptied(page, qapp, tmp_path, monkeypatch):              
     monkeypatch.setattr(d, "_ask", lambda *a: True)
     d.del_btn.click()
     assert wait_for(lambda: d.slots[4] is None and not d.busy, qapp) and not d.del_btn.isEnabled()
+
+
+@pytest.mark.parametrize("kind", [CapturesDialog, CabsDialog])
+def test_several_slots_are_emptied_at_once(page, qapp, tmp_path, monkeypatch, kind):               # noqa: F811
+    from gp100mods.cab import convert as cab_convert
+    page.fake.protocol = page.protocol = 19
+    page.fake._cab_setup()
+    if kind is CabsDialog:
+        store = page.fake.cab_records
+        for i in (1, 2, 4, 7):
+            store[i] = cab_convert.convert_wav(open(cab(tmp_path), "rb").read(), f"Cab {i}")
+    else:
+        store = page.fake.captures
+        for i in (1, 2, 4, 7):
+            store[i] = sample_blob()
+    d = opened(kind, page, qapp)
+    left = lambda: [i for i, s in enumerate(d.slots) if s]                                          # noqa: E731
+    assert left() == [1, 2, 4, 7]
+    asked = []
+    monkeypatch.setattr(d, "_ask", lambda title, text: asked.append(text))                          # Cancel
+
+    def click(row, keys=Qt.NoModifier):
+        d.list.scrollToItem(d.list.item(row))
+        QTest.mouseClick(d.list.viewport(), Qt.LeftButton, keys, d.list.visualItemRect(d.list.item(row)).center())
+    click(1)
+    click(4, Qt.ShiftModifier)                                        # with the empty slot 3 between them
+    assert d.del_btn.isEnabled() and (kind is CapturesDialog or not d.rename_btn.isEnabled())
+    d.del_btn.click()
+    assert "Remove 3 " in asked[0] and not d.busy and left() == [1, 2, 4, 7]
+    monkeypatch.setattr(d, "_ask", lambda title, text: True)
+    d.list.setFocus()
+    QTest.keyClick(d.list, Qt.Key_Delete)
+    assert wait_for(lambda: not d.busy and left() == [7], qapp) and d.status.text() == "Done."
+    assert not d.del_btn.isEnabled()                                  # only empty ones are chosen now
+    click(7)
+    QTest.keyClick(d.list, Qt.Key_A, Qt.ControlModifier)
+    d.del_btn.click()
+    assert wait_for(lambda: not d.busy and left() == [], qapp)
+    d.accept()
+
+
+def test_when_one_cannot_be_removed_the_others_stay(page, qapp, tmp_path, monkeypatch):             # noqa: F811
+    from gp100mods.cab import convert as cab_convert
+    from gp100mods.editor.protocol import PedalError
+    page.fake.protocol = page.protocol = 19
+    page.fake._cab_setup()
+    for i in range(3):
+        page.fake.cab_records[i] = cab_convert.convert_wav(open(cab(tmp_path), "rb").read(), f"Cab {i}")
+    d = opened(CabsDialog, page, qapp)
+    client, real = page.worker.client, page.worker.client.cab_delete
+
+    def delete(slot):
+        if slot == 1:
+            raise PedalError(9)
+        real(slot)
+    monkeypatch.setattr(client, "cab_delete", delete)
+    monkeypatch.setattr(d, "_ask", lambda *a: True)
+    d.list.selectAll()
+    d.del_btn.click()
+    assert wait_for(lambda: not d.busy and "Removed 1 of 3." in d.status.text(), qapp)
+    assert [bool(s) for s in d.slots[:3]] == [False, True, True] and len(d.status.text()) > 20 and d.add_btn.isEnabled()
+    d.accept()
+
+
+@pytest.mark.parametrize("language", ["en", "ru"])
+def test_nothing_is_cut_off_and_nothing_lies_on_the_list(page, qapp, language):                     # noqa: F811
+    for kind in (CapturesDialog, CabsDialog):
+        d = opened(kind, page, qapp)
+        if language == "ru":                                          # its longest texts
+            d.add_btn.setText("Загрузить .wav файл…")
+            d.del_btn.setText("Переименовать")
+            d.fit()
+        d._show("One line\nand another\nand one more")
+        qapp.processEvents()
+        for b in (d.add_btn, *d.slot_btns, d.close_btn):
+            assert b.isHidden() or b.width() >= b.sizeHint().width()
+        assert d.list.geometry().bottom() < d.status.geometry().top() and d.status.height() >= d.status.heightForWidth(d.status.width())
+        d.accept()

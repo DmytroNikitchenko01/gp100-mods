@@ -1,9 +1,7 @@
 """NAM captures: the user's own amp captures (.nam files) stored on the pedal, played by the NAM block's Capture knob."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import QPushButton
-
-from gp100mods.i18n import tr
+from gp100mods.i18n import tr, trn
 
 from .slot_dialog import SlotDialog
 
@@ -17,22 +15,17 @@ class CapturesDialog(SlotDialog):
     NAME_TITLE, NAME_QUESTION, NAME_DEFAULT, NAME_LENGTH = (tr("Capture name"), tr("Name shown on the pedal (up to 24 characters):"),
                                                             "Capture", 24)
 
+    REMOVE = tr("Remove capture")
+
     def __init__(self, page, parent=None, path=None):
         super().__init__(page, page.worker.capturesLoaded, page._loadCaptures, path, parent)
-
-    def slot_buttons(self):
-        self.del_btn = QPushButton(tr("Remove"))
-        self.del_btn.clicked.connect(self._remove)
-        return [self.del_btn]
+        self.fit()
 
     def send(self, slot, path, name):
         self.page._addCapture.emit(slot, path, name)
 
-    def _remove(self):
-        row = self.list.currentRow()
-        if row < 0 or self.slots[row] is None or self.busy:
-            return
-        if self._ask(tr("Remove capture"), tr("Remove “{name}” from the pedal? Presets that use slot {slot} will be silent.",
-                                           name=self.slots[row]["name"], slot=row + 1)) and self.pedal_ok:
-            self._start(tr("Removing..."))
-            self.page._deleteCapture.emit(row)
+    def remove_several(self, n):
+        return trn(n, "Remove {n} capture from the pedal?", "Remove {n} captures from the pedal?")
+
+    def remove(self, slot):
+        self.page._deleteCapture.emit(slot)

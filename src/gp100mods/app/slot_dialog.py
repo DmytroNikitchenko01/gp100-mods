@@ -4,8 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton,
-                               QVBoxLayout)
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QHBoxLayout, QListWidget, QListWidgetItem, QMessageBox, QProgressBar,
+                               QPushButton, QVBoxLayout)
 
 from gp100mods.i18n import tr
 
@@ -15,6 +16,7 @@ from .widgets import app_settings, ask_pedal_name, label, pedal_text
 
 class SlotDialog(QDialog):
     TITLE = INTRO = ADD = CHOOSE = FILTER = REPLACE = ""     # texts of the window
+    REMOVE = ""                                              # title of the question
     NAME_TITLE = NAME_QUESTION = NAME_DEFAULT = ""
     NAME_LENGTH = SLOTS = WIDTH = LIST_HEIGHT = 0
 
@@ -23,13 +25,14 @@ class SlotDialog(QDialog):
         super().__init__(parent or page)
         self.page, self.path = page, path
         self.setWindowTitle(self.TITLE)
-        self.setMinimumWidth(self.WIDTH)
         lay = QVBoxLayout(self)
         lay.addWidget(label(self.INTRO))
         self.list = QListWidget()
-        self.list.setMinimumHeight(self.LIST_HEIGHT)        # all slots visible
+        self.list.setMinimumHeight(200)                     # a long message takes its lines from the list
+        self.list.setSelectionMode(QAbstractItemView.ExtendedSelection)      # Shift, Ctrl and Ctrl+A: several, to remove them
+        QShortcut(QKeySequence(QKeySequence.Delete), self.list, self._remove, context=Qt.WidgetShortcut)
         self.list.itemDoubleClicked.connect(lambda _i: self._add())
-        self.list.currentRowChanged.connect(lambda _row: self._enable())
+        self.list.itemSelectionChanged.connect(self._enable)
         lay.addWidget(self.list)
         self.status = label("")
         lay.addWidget(self.status)
@@ -41,6 +44,9 @@ class SlotDialog(QDialog):
         self.add_btn = QPushButton(self.ADD)
         self.add_btn.setProperty("primary", True)
         self.add_btn.clicked.connect(lambda: self._add())
+        self.del_btn = QPushButton(tr("Remove"))
+        self.del_btn.setToolTip(tr("Shift, Ctrl and Ctrl+A choose several"))
+        self.del_btn.clicked.connect(self._remove)
         self.slot_btns = self.slot_buttons()                # work on the selected slot
         self.close_btn = QPushButton(tr("Close"))
         self.close_btn.clicked.connect(self.accept)
@@ -53,6 +59,7 @@ class SlotDialog(QDialog):
         self.slots = [None] * self.SLOTS
         self.several = ""                                   # the file that is being sent, one of several
         self.queue, self.sent, self.wrong = [], 0, []       # (slot, path, name) still to send, how many arrived, what went wrong
+        self.removing, self.gone, self.to_go = [], 0, 0     # slots still to empty, how many are, of how many
         self.busy = False
         self.pedal_ok = page.connected_ok
         self._fill()
@@ -65,7 +72,26 @@ class SlotDialog(QDialog):
         self._show(tr("Reading the pedal..."))
         load.emit()
 
+    def fit(self):
+        """After the last button: as wide as all of them need, and as high as the wrapped texts then are."""
+        lay, widths = self.layout(), []
+        for b in (self.buttons.itemAt(i).widget() for i in range(self.buttons.count())):
+            if b is not None and not b.isHidden():
+                widths.append(b.sizeHint().width())
+                b.setMinimumWidth(widths[-1])                # the theme's padding is not in the smallest size Qt takes
+        edges = lay.contentsMargins()
+        width = max(self.WIDTH, sum(widths) + self.buttons.spacing() * len(widths) + edges.left() + edges.right())
+        self.setMinimumSize(width, lay.heightForWidth(width))
+        self.resize(width, self.minimumHeight() + max(0, self.LIST_HEIGHT - self.list.sizeHint().height()))
+
     def slot_buttons(self) -> list:
+        return [self.del_btn]
+
+    def remove(self, slot):
+        raise NotImplementedError
+
+    def remove_several(self, n) -> str:
+        """The question."""
         raise NotImplementedError
 
     def send(self, slot, path, name):
@@ -89,7 +115,8 @@ class SlotDialog(QDialog):
         self.status.setStyleSheet(f"color:{C['danger']}" if bad else "")
 
     def _fill(self):
-        row = self.list.currentRow()
+        row, chosen = self.list.currentRow(), self._rows()
+        self.list.blockSignals(True)
         self.list.clear()
         for i, info in enumerate(self.slots):
             item = QListWidgetItem(f"{i + 1:2d}    {info['name'] if info else tr('(empty)')}")
@@ -98,14 +125,24 @@ class SlotDialog(QDialog):
             self.list.addItem(item)
         if 0 <= row < self.SLOTS:
             self.list.setCurrentRow(row)
+            for i in range(self.SLOTS):
+                self.list.item(i).setSelected(i in chosen)
+        self.list.blockSignals(False)
         self._enable()
 
+    def _rows(self) -> list:
+        return sorted(self.list.row(i) for i in self.list.selectedItems())
+
+    def _filled(self) -> list:
+        """The chosen slots that hold something."""
+        return [i for i in self._rows() if self.slots[i] is not None]
+
     def _enable(self):
-        row = self.list.currentRow()
+        rows, filled = self._rows(), self._filled()
         ready = self.pedal_ok and not self.busy
         self.add_btn.setEnabled(ready)
         for b in self.slot_btns:
-            b.setEnabled(ready and row >= 0 and self.slots[row] is not None)
+            b.setEnabled(ready and bool(filled) and (b is self.del_btn or len(rows) == 1))
         self.list.setEnabled(not self.busy)
         self.close_btn.setEnabled(not self.busy)
 
@@ -119,7 +156,7 @@ class SlotDialog(QDialog):
         self._show("")
         if self.path:
             path, self.path = self.path, None
-            QTimer.singleShot(0, lambda: self._add(path))
+            QTimer.singleShot(0, self, lambda: self._add(path))
 
     def _stage(self, text, sent, total):
         self._show(text)
@@ -139,6 +176,9 @@ class SlotDialog(QDialog):
         if self.several and self.pedal_ok:
             self.sent += bool(ok)
             self._next()
+        elif self.to_go and self.pedal_ok:
+            self.gone += bool(ok)
+            self._remove_next(ok)
         elif ok:
             self._show(tr("Done."))                               # otherwise _failed or _lost has said why
         self._enable()
@@ -152,7 +192,7 @@ class SlotDialog(QDialog):
         self.pedal_ok = False
         self._show(tr("The pedal was disconnected, so this did not finish. Connect it again and check the slot.") if self.busy else
                    tr("The pedal was disconnected. Connect it again."), bad=True)
-        self.busy, self.several, self.queue = False, "", []
+        self.busy, self.several, self.queue, self.removing, self.to_go = False, "", [], [], 0
         self.bar.hide()
         self._enable()
 
@@ -160,6 +200,32 @@ class SlotDialog(QDialog):
     def _ask(self, title, question) -> bool:
         box = QMessageBox(QMessageBox.Question, title, question, QMessageBox.Yes | QMessageBox.Cancel, self)
         return box.exec() == QMessageBox.Yes
+
+    def _remove(self):
+        rows = self._filled()
+        if not rows or self.busy or not self.pedal_ok:
+            return
+        if len(rows) == 1:
+            text = tr("Remove “{name}” from the pedal? Presets that use slot {slot} will be silent.", name=self.slots[rows[0]]["name"], slot=rows[0] + 1)
+        else:
+            text = self.remove_several(len(rows)) + "\n\n" + "\n".join(f"{i + 1}  {self.slots[i]['name']}" for i in rows) + "\n\n" + tr(
+                "Presets that use these slots will be silent.")
+        if not self._ask(self.REMOVE, text) or not self.pedal_ok:
+            return
+        self.removing, self.gone, self.to_go = rows, 0, len(rows)
+        self._remove_next(True)
+
+    def _remove_next(self, ok):
+        """The next slot, or how it went. After the first one that did not work the others stay."""
+        if ok and self.removing:
+            self._start(tr("Removing...") + (f" {self.gone + 1}/{self.to_go}" if self.to_go > 1 else ""))
+            self.remove(self.removing.pop(0))
+            return
+        if ok:
+            self._show(tr("Done."))
+        elif self.to_go > 1:
+            self._show(tr("Removed {n} of {total}.", n=self.gone, total=self.to_go) + "\n" + self.status.text(), bad=True)
+        self.removing, self.to_go = [], 0
 
     def _ask_name(self, title, text):
         return ask_pedal_name(self, title, self.NAME_QUESTION, text, self.NAME_LENGTH)
@@ -177,9 +243,10 @@ class SlotDialog(QDialog):
                 self._add_several(paths)
                 return
             path = paths[0]
-        row = self.list.currentRow()
-        if row < 0:
-            row = next((i for i, s in enumerate(self.slots) if s is None), 0)
+        rows = self._rows()
+        if len(rows) != 1:                                   # not over the first of several that were chosen for something else
+            rows = [i for i in rows or range(self.SLOTS) if self.slots[i] is None] or [i for i, s in enumerate(self.slots) if s is None] or [0]
+        row = rows[0]
         name = self._ask_name(self.NAME_TITLE, pedal_text(Path(path).stem)[:self.NAME_LENGTH].strip() or self.NAME_DEFAULT)
         if name is None:
             return
