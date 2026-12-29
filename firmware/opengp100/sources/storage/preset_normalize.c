@@ -110,6 +110,24 @@ static uint32_t normalize_chain(gp100_preset_record_t *record)
     return 0u;
 }
 
+/* A cabinet's places behind the first knob can hold anything in presets from before it had more of them, some of it possible
+ * by chance. One value that no knob can have gives it away: then they all go back to their defaults. */
+static bool has_leftover_knobs(const gp100_effect_catalog_t *catalog, gp100_effect_family_t family,
+                               uint32_t algorithm_id, size_t count, const float *stored_parameters)
+{
+    for (size_t index = 1u; family == GP100_EFFECT_CABINET && index < count; ++index) {
+        gp100_parameter_rule_t rule;
+
+        if (catalog->parameter_rule(catalog->context, family, algorithm_id, index, stored_parameters, &rule) &&
+            rule.storage_slot < GP100_PARAMETERS_PER_FAMILY &&
+            !(stored_parameters[rule.storage_slot] >= rule.minimum &&
+              stored_parameters[rule.storage_slot] <= rule.maximum)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static uint32_t normalize_algorithms(
     gp100_preset_record_t *record,
     const gp100_effect_catalog_t *catalog)
@@ -157,6 +175,7 @@ static uint32_t normalize_algorithms(
                         parameter_index * sizeof(uint32_t)]);
             }
 
+            const bool leftovers = has_leftover_knobs(catalog, family, algorithm_id, count, stored_parameters);
             for (parameter_index = 0u;
                  parameter_index < count;
                  ++parameter_index) {
@@ -176,7 +195,8 @@ static uint32_t normalize_algorithms(
                     family_index * PRESET_PARAMETER_FAMILY_STRIDE +
                     (size_t)rule.storage_slot * sizeof(uint32_t)];
                 value = read_float_le(value_bytes);
-                if (value < rule.minimum || value > rule.maximum) {
+                if (value < rule.minimum || value > rule.maximum ||
+                    (leftovers && parameter_index != 0u && value != rule.default_value)) {
                     write_float_le(value_bytes, rule.default_value);
                     stored_parameters[rule.storage_slot] = rule.default_value;
                     repairs |= GP100_PRESET_REPAIRED_PARAMETER;

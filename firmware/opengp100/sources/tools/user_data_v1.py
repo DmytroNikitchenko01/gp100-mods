@@ -28,8 +28,10 @@ AMP_BLOB_STORE = 0x6c1000
 AMP_BLOB_BYTES = 0x2000
 DEFAULT_ORDER = list(range(PRESET_COUNT))
 SETTINGS_FORMATS = ((b"OGS1", 0x84), (b"OGS2", 0x8c), (b"OGS3", 0x90), (b"OGS4", 0x93), (b"OGS5", 0x97),
-                    (b"OGS6", 0x99), (b"OGS7", 0xe5), (b"OGS8", 0xf7))
-TUNER_OFFSET, OWN_TUNINGS, TUNER_STRINGS = 0xe5, 2, 7
+                    (b"OGS6", 0x99), (b"OGS7", 0xe5), (b"OGS8", 0xeb), (b"OGS8", 0xf7), (b"OGS8", 0xfd))
+# Two OGS8 are only read: 0xeb without the tuner, 0xf7 (the fork's 0.19.0 to 0.21.0) without the count-in's part before it
+CLICK_OFFSET, CLICK_END = 0xe5, 0xeb                                  # the count-in's two sounds and volume
+TUNER_OFFSET, OWN_TUNINGS, TUNER_STRINGS, TUNER_END = 0xeb, 2, 7, 0xfd
 LEGACY_EQ_DEFAULTS = (
     0, 0x41980000, 0x469c4200, 0x42c80000, 0x3f35c28f, 0, 0x43fa0000,
     0x3f35c28f, 0, 0x447a0000, 0x3f35c28f, 0, 0x459c4000, 0x3f35c28f, 0,
@@ -378,6 +380,8 @@ def decode_settings(image):
             if payload is None:
                 return None
             record = payload.ljust(0x44, b"\0") + struct.pack("<15I", *LEGACY_EQ_DEFAULTS)
+    if len(record) == 0xf7:
+        record = record[:CLICK_OFFSET] + bytes(CLICK_END - CLICK_OFFSET) + record[CLICK_OFFSET:]
     record = record.ljust(0x90, b"\0")
     settings = {name: struct.unpack_from("<h", record, 2 * index)[0]
                 for index, name in SETTINGS_FIELDS.items() if name is not None}
@@ -390,12 +394,14 @@ def decode_settings(image):
         settings["tempo"] = list(struct.unpack_from("<2H", record, 0x93))     # tempo source (0 patch, 1 global), global BPM
     if len(record) >= 0x99:
         settings["balance"] = struct.unpack_from("<h", record, 0x97)[0]        # half dB, positive = right louder
-    if len(record) >= 0xe5 and struct.unpack_from("<H", record, 0x9b)[0]:       # the other output's settings (phones or jacks)
+    if len(record) >= 0xe5 and struct.unpack_from("<H", record, 0x9b)[0]:       # the other output's settings, if it has any
         phones, _, *values = struct.unpack_from("<2H6h", record, 0x99)
         settings["other_output"] = {**dict(zip(OTHER_OUTPUT_FIELDS, values)), "is_jacks": bool(phones),
                                     "global_eq": {name: float_value(record, 0xa9 + 4 * index)
                                                   for index, name in enumerate(EQ_FIELDS)}}
-    if len(record) >= 0xf7:
+    if len(record) >= CLICK_END and any(record[CLICK_OFFSET:CLICK_END]):        # count-in: first sound, other sound, volume; 0 = usual
+        settings["count_in_clicks"] = list(struct.unpack_from("<3H", record, CLICK_OFFSET))
+    if len(record) >= TUNER_END and any(record[TUNER_OFFSET:TUNER_END]):        # one OGS8 has both parts: the untouched one is not named
         own = [record[offset:offset + 1 + TUNER_STRINGS]
                for offset in range(TUNER_OFFSET + 2, TUNER_OFFSET + 2 + OWN_TUNINGS * (1 + TUNER_STRINGS), 1 + TUNER_STRINGS)]
         settings["tuner_more"] = {"capo": record[TUNER_OFFSET], "view": record[TUNER_OFFSET + 1],
@@ -415,36 +421,40 @@ def encode_settings(settings):
     struct.pack_into("<H", record, 0x2c, 0x0012)
     struct.pack_into("<15I", record, 0x44, *(float_word(settings["global_eq"][name]) for name in EQ_FIELDS))
     struct.pack_into("<I", record, 0x80, crc32(record[:0x80]))
-    if any(name in settings for name in ("dsp_limits", "tempo", "balance", "other_output", "tuner_more")):
+    clicks, more = settings.get("count_in_clicks"), settings.get("tuner_more")
+    if clicks is not None and not (len(clicks) == 3 and all(0 <= v <= 13 for v in clicks[:2]) and (clicks[2] == 0 or 25 <= clicks[2] <= 200)):
+        raise ValueError("Invalid count-in settings")
+    if any(name in settings for name in ("dsp_limits", "tempo", "balance", "other_output", "count_in_clicks", "tuner_more")):
         normal, usb, full = settings.get("dsp_limits", (0, 0, 0))                 # all zero = not configured yet
         if (normal, usb, full) != (0, 0, 0) and not (8 <= usb <= normal <= 76 and full in (0, 1)):
             raise ValueError("Invalid DSP limits")
         record += bytes((normal, usb, full))
-        if any(name in settings for name in ("tempo", "balance", "other_output", "tuner_more")):
+        if any(name in settings for name in ("tempo", "balance", "other_output", "count_in_clicks", "tuner_more")):
             source, bpm = settings.get("tempo", (0, 0))
             if source not in (0, 1) or not (bpm == 0 or 40 <= bpm <= 250):
                 raise ValueError("Invalid global tempo")
             record += struct.pack("<2H", source, bpm)
-            if any(name in settings for name in ("balance", "other_output", "tuner_more")):
+            if any(name in settings for name in ("balance", "other_output", "count_in_clicks", "tuner_more")):
                 other = settings.get("other_output")
                 if not all(-40 <= values.get("balance", 0) <= 40 for values in (settings, other or {})):
                     raise ValueError("Invalid output balance")
                 record += struct.pack("<h", settings.get("balance", 0))
-                more = settings.get("tuner_more")
-                if other is None and more is None:
+                if other is None and clicks is None and more is None:
                     return committed(record, b"OGS6")
                 if other is None:
-                    record += bytes(0xe5 - 0x99)
+                    record += bytes(CLICK_OFFSET - len(record))                 # no second output set
                 else:
                     record += struct.pack("<2H6h", other["is_jacks"], 1, *(other[name] for name in OTHER_OUTPUT_FIELDS))
                     record += struct.pack("<15I", *(float_word(other["global_eq"][name]) for name in EQ_FIELDS))
-                if more is None:
+                if clicks is None and more is None:
                     return committed(record, b"OGS7")
-                own = more["own_tunings"]
-                require(0 <= more["capo"] <= 12 and more["view"] in (0, 1, 2) and len(own) == OWN_TUNINGS
+                record += struct.pack("<3H", *(clicks or (0, 0, 0)))
+                own = (more or {}).get("own_tunings", [[]] * OWN_TUNINGS)
+                capo, view = (more or {}).get("capo", 0), (more or {}).get("view", 0)
+                require(0 <= capo <= 12 and view in (0, 1, 2) and len(own) == OWN_TUNINGS
                         and all(not notes or 4 <= len(notes) <= TUNER_STRINGS and all(7 <= note <= 60 for note in notes)
                                 for notes in own), "Invalid tuner settings")
-                record += bytes((more["capo"], more["view"]))
+                record += bytes((capo, view))
                 for notes in own:
                     record += bytes((len(notes), *notes)).ljust(1 + TUNER_STRINGS, b"\0")
                 return committed(record, b"OGS8")

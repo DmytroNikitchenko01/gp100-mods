@@ -13,7 +13,9 @@ The pedal has 20 user cab slots, **User 01** to **User 20**, in every Cabinet ef
 Any sample rate and mono or stereo files work (16, 24 and 32-bit, integer or float). The pedal uses the first 23 ms of the IR and
 makes it as loud as the built-in cabs; one with a very sharp peak can stay a little quieter. Cabinets that are on the pedal already keep their level.
 
-Your cabinets have the same knobs as the built-in ones and can be the second one of a pair: [cabinets](cabinets.md).
+Every cabinet, built in or your own, also has **Low Cut**, **Hi Cut**, **Mic** (from the speaker's edge to its middle), **Distance** and
+**Room**, and can be one of a pair: **Cab 2** adds a second one, **Blend** mixes the two, **Spread** moves them apart in stereo. With all of
+them at 0 you hear the cabinet alone.
 
 An empty slot is silent. A factory reset erases your IRs. Backups (`.ogpbackup`) keep them.
 

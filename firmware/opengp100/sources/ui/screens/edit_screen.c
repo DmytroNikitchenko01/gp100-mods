@@ -53,7 +53,7 @@ static bool copy_text(char *destination, size_t capacity, const char *source)
 
 static size_t fixed_slot_count(gp100_footswitch_mode_t mode)
 {
-    return mode == GP100_FOOTSWITCH_MODE_STOMP ? 2u : 1u;
+    return mode != GP100_FOOTSWITCH_MODE_PATCH ? 2u : 1u;
 }
 
 static int8_t assigned_stomp_switch(
@@ -91,7 +91,8 @@ bool gp100_edit_screen_parameter_page(
     size_t display_index;
 
     if ((footswitch_mode != GP100_FOOTSWITCH_MODE_PATCH &&
-         footswitch_mode != GP100_FOOTSWITCH_MODE_STOMP) ||
+         footswitch_mode != GP100_FOOTSWITCH_MODE_STOMP &&
+         footswitch_mode != GP100_FOOTSWITCH_MODE_MOMENTARY) ||
         parameter_index >= GP100_PARAMETERS_PER_FAMILY ||
         page_index == NULL || slot_index == NULL) {
         return false;
@@ -628,7 +629,8 @@ bool gp100_edit_screen_snapshot_from_preset(
         logical_preset >= GP100_TOTAL_LOGICAL_PRESETS ||
         selected_position >= GP100_EDIT_CHAIN_SIZE ||
         (footswitch_mode != GP100_FOOTSWITCH_MODE_PATCH &&
-         footswitch_mode != GP100_FOOTSWITCH_MODE_STOMP)) {
+         footswitch_mode != GP100_FOOTSWITCH_MODE_STOMP &&
+         footswitch_mode != GP100_FOOTSWITCH_MODE_MOMENTARY)) {
         return false;
     }
     memset(&next, 0, sizeof(next));
@@ -711,7 +713,7 @@ bool gp100_edit_screen_snapshot_from_preset(
                 slot->raw_value =
                     next.effect_enabled[next.selected_family] ? 1.0f : 0.0f;
                 slot->maximum = 1.0f;
-            } else if (footswitch_mode == GP100_FOOTSWITCH_MODE_STOMP &&
+            } else if (footswitch_mode != GP100_FOOTSWITCH_MODE_PATCH &&
                        item_index == 1u) {
                 slot->kind = GP100_EDIT_SLOT_STOMP_SWITCH;
                 slot->present = true;
@@ -1181,6 +1183,10 @@ static bool render_parameter_panel(
     }
     if (snapshot->native_chain) {
         /* Knob columns: left = Quick 1, middle = Quick 2, right = Quick 3. */
+        unsigned columns = 0u;
+        for (index = 0u; index < GP100_EDIT_PARAMETER_SLOTS; ++index) {
+            columns |= snapshot->slots[index].present ? 1u << index : 0u;
+        }
         for (index = 0u; index < GP100_EDIT_PARAMETER_SLOTS; ++index) {
             const gp100_edit_parameter_slot_t *slot = &snapshot->slots[index];
             const bool parameter = slot->kind == GP100_EDIT_SLOT_PARAMETER;
@@ -1198,7 +1204,7 @@ static bool render_parameter_panel(
                 ratio = (slot->raw_value - slot->minimum) / (slot->maximum - slot->minimum);
                 ratio = ratio < 0.0f ? 0.0f : ratio;
             }
-            if (!gp100_knob_box_draw(canvas, &style, index, slot->label, slot->value, ratio)) {
+            if (!gp100_knob_box_draw(canvas, &style, index, columns, slot->label, slot->value, ratio)) {
                 return false;
             }
         }

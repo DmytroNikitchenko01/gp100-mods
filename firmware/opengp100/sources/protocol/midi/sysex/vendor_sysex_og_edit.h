@@ -21,6 +21,9 @@
 extern "C" {
 #endif
 
+/* 22: the footswitch mode 2, momentary, the count-in's sounds and volume, and the settings from COUNT_IN on have the author's order.
+ * The author's own firmware counts another way: his 15 has everything up to 20 here, his 16 is the footswitch mode. The app tells
+ * them apart by the version at the end of HELLO, which our 15 and 16 did not have. */
 /* 21: READ_TUNER tells every string of a strum, LOOPER_BUTTON 3 */
 /* 20: READ_PEDAL, SET_CALIBRATION, READ_LOOPER, LOOPER_BUTTON, MOVE_PRESET, and the settings of the Looper and its menu */
 /* 19: SET_EXPRESSION for three links, CABINET_DELETE, HELLO ends with the firmware's version, tuner: capo, view and own tunings */
@@ -30,7 +33,7 @@ extern "C" {
 /* 15: SET_INPUT */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 21u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 22u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -183,7 +186,7 @@ typedef enum gp100_og_edit_setting {
     GP100_OG_EDIT_SETTING_USB_RECORD_LEVEL,     /* dB */
     GP100_OG_EDIT_SETTING_USB_MONITOR_LEVEL,    /* dB: the computer's sound in the pedal's outputs */
     GP100_OG_EDIT_SETTING_INPUT_LEVEL,          /* dB */
-    GP100_OG_EDIT_SETTING_FOOTSWITCH_MODE,      /* 0 patch, 1 stomp */
+    GP100_OG_EDIT_SETTING_FOOTSWITCH_MODE,      /* 0 patch, 1 stomp, 2 momentary (protocol 22) */
     GP100_OG_EDIT_SETTING_TAP_PRE,
     GP100_OG_EDIT_SETTING_TAP_MODULATION,
     GP100_OG_EDIT_SETTING_TAP_DELAY,
@@ -195,15 +198,17 @@ typedef enum gp100_og_edit_setting {
     GP100_OG_EDIT_SETTING_LIMITER_RELEASE,
     GP100_OG_EDIT_SETTING_QUICK_REMOVE,
     GP100_OG_EDIT_SETTING_NO_UNSAVED_WARNING,
-    /* From protocol 20, the Looper and its LOOP + DRUMS menu: */
+    GP100_OG_EDIT_SETTING_COUNT_IN,             /* protocol 20 from here (in another order before 22): 0 off, 1 one bar */
+    GP100_OG_EDIT_SETTING_AFTER_REC,            /* 0 play, 1 overdub */
+    GP100_OG_EDIT_SETTING_LOOP_SYNC,            /* 0 off, 1..3 = 1/4, 1/8, 1/16 */
+    GP100_OG_EDIT_SETTING_CLICK_FIRST,          /* count-in sounds, 1..13 (protocol 22) */
+    GP100_OG_EDIT_SETTING_CLICK_OTHER,
+    GP100_OG_EDIT_SETTING_CLICK_VOLUME,         /* percent, 25..200 */
     GP100_OG_EDIT_SETTING_LOOPER_RECORD_LEVEL,  /* 0 to 99 */
     GP100_OG_EDIT_SETTING_LOOPER_PLAY_LEVEL,    /* 0 to 99 */
     GP100_OG_EDIT_SETTING_LOOPER_POSITION,      /* gp100_looper_position_t: 0 after, 1 before the effects. A change clears the loop. */
-    GP100_OG_EDIT_SETTING_LOOPER_SYNC,          /* 0 off, 1 to 3 = 1/4, 1/8, 1/16 */
-    GP100_OG_EDIT_SETTING_LOOPER_DUB_AFTER_REC, /* 0 play, 1 overdub */
     GP100_OG_EDIT_SETTING_LOOPER_DRUMS_OUT,     /* 1 = the drums do not play with the loop */
     GP100_OG_EDIT_SETTING_LOOPER_DRUM_BAR,      /* 0 and 1 show, 2 hide */
-    GP100_OG_EDIT_SETTING_DRUM_COUNT_IN,
     GP100_OG_EDIT_SETTING_DRUM_FROM_PRESET,     /* 1 = the drums have the preset's tempo */
     GP100_OG_EDIT_SETTING_COUNT
 } gp100_og_edit_setting_t;

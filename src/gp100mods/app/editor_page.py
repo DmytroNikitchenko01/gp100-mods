@@ -71,7 +71,7 @@ class EditorPage(QWidget):
     _setParams = Signal(int, object)
     _setEnabled = Signal(int, int, bool)
     _replace = Signal(int, int, int, int)
-    _save = Signal()
+    _save = Signal(int)
     _saveAs = Signal(int, int, str, str)
     _recall = Signal(int)
     _deletePreset = Signal(int, int, str)
@@ -1134,7 +1134,15 @@ class EditorPage(QWidget):
 
     def fx_changed(self, slots):
         """The pedal's user effects were read: they get their own names and knobs."""
+        same = self.comparing and self.patch is not None and key(self.patch) == self.saved_key
         self.cat.set_user_fx(slots)
+        # A block holds the effect it was read with: every kept one (the page, its Undo steps, the clipboard) gets the new one
+        states = [p for p in (self.patch, self.history.now, *self.history.undo, *self.history.redo) if p]
+        for b in [*(b for p in states for b in p.blocks), *(b for b, _ in self.clipboard)]:
+            if b.effect and model.is_user_fx(b.effect):
+                b.effect = self.cat.by_id(b.family, b.algorithm_id)
+        if same:                                            # an effect with other knobs is no edit of the saved version
+            self.saved_key = key(self.patch)
         if self.patch and any(b.effect and model.is_user_fx(b.effect) for b in self.patch.blocks):
             self._rebuild()
             self._show_block()
@@ -1348,9 +1356,8 @@ class EditorPage(QWidget):
         self._say(message, bad=True)
         self._restore_selection()
 
-    def _on_saved(self):
-        if self.patch:
-            self.labels.renamed(self.position, self.patch.name)
+    def _on_saved(self, slot, name):
+        self.labels.renamed(slot, name)
         self.saved = None                                    # another one now; known again as soon as the page shows it without changes
         self._update_state()
         self._say(tr("Saved to the pedal."))
@@ -1412,6 +1419,7 @@ class EditorPage(QWidget):
             self.nameless.moved(source, target)
             self.position = model.moved_position(self.position, source, target)
             now = [model.moved_position(row, source, target) for row in now]
+        self.slot_badge.setText(f"P{self.position + 1:02d}")
         self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
         self._position_seen(self.position)
         self._remember_preset()
@@ -1552,8 +1560,10 @@ class EditorPage(QWidget):
     def _on_patch(self, record, status, inserted=None):
         selected_id = None
         self._show_output(status)
+        not_saved = self.position != status["position"] and "save" in self.steps       # it waited for a step that did not come any more
         if self.position != status["position"]:
             self._forget_edits()                             # they were meant for the preset before
+            self.last_edit = 0.0                             # so follow the pedal to the next one at once
             self.marks.clear()
             self.steps.clear()
             self.comparing, self.saved = False, None
@@ -1604,6 +1614,9 @@ class EditorPage(QWidget):
         self._update_state()
         if self.names:
             self._fill_presets()
+        if not_saved:
+            self.after_save = None
+            self._say(tr("The preset was not saved. {error}", error=EditorWorker.SWITCHED), bad=True)
 
     def _first_patch(self):
         """After a new connection: the steps from before are only good for the preset they were made in."""
@@ -1916,7 +1929,7 @@ class EditorPage(QWidget):
             if not self.stepping:
                 self._next_step()
         else:
-            self._save.emit()
+            self._save.emit(self.position)
 
     def _refresh_current(self):
         self._finish_edits()
@@ -2526,7 +2539,7 @@ class EditorPage(QWidget):
         self._note()
         what = self.steps.pop(0)
         if what == "save":
-            self._save.emit()
+            self._save.emit(self.position)
             self._next_step()
             return
         if what == "compare":
@@ -2834,7 +2847,7 @@ class EditorPage(QWidget):
 
     @property
     def exp_links(self) -> int:
-        """How many knobs the expression pedal can move at once: one with firmware from before protocol 19."""
+        """How many knobs the expression pedal can move at once: one with firmware from before protocol 15."""
         return model.EXPRESSION_LINKS if self.protocol >= EXPRESSION_PROTOCOL else 1
 
     def _shown_link(self, block):

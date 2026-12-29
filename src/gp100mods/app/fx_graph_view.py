@@ -16,11 +16,11 @@ from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, Q
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGraphicsItem, QGraphicsObject, QGraphicsPathItem,
                                QGraphicsScene, QGraphicsView, QLineEdit, QMenu)
 
-from gp100mods.fxbuilder.compile import shown
+from gp100mods.fxbuilder.compile import reachable, shown
 from gp100mods.fxbuilder.graph import IN, OUT, TITLE, Graph, GraphError
 from gp100mods.i18n import tr
 
-from . import theme, tips
+from . import fx_texts, theme, tips
 from .fx_curve import has_curve, paint_curve, points_of
 
 C = theme.C
@@ -97,6 +97,8 @@ def from_frac(p: dict, f: float) -> float:
 
 def knob_to_param(m: dict, c: dict, k: float) -> float:
     """The parameter value a pedal knob at position k gives (the same curves the pedal uses)."""
+    if m["curve"] == "steps":                               # a switch: k is the option's number
+        return m["values"][min(len(m["values"]) - 1, max(0, int(k + 0.5)))]
     if m["curve"] == "direct":
         return k
     span = c["max"] - c["min"]
@@ -293,15 +295,24 @@ class NodeItem(QGraphicsObject):
             prm = hit[0]
             m = self.g.map_of(self.nid, prm["name"])
             lines = [tr(prm["name"]) + (f" ({tr(prm['unit'])})" if prm["unit"] and not choices(prm) else "")]
-            if m and m["curve"] != "direct" and m["control"] < len(self.g.controls):
+            if about := fx_texts.value(self.g.node(self.nid)["type"], prm["name"]):
+                lines.append(about)
+            if m and m["curve"] == "steps":
+                c = self.g.controls[m["control"]]
+                lines.append(tr("Switch {name}: each option has its own value. Drag to set it for “{option}”.", name=c["name"],
+                                option=c["options"][int(self.sc.knob_position(m["control"]) + 0.5)]))
+            elif m and m["curve"] != "direct" and m["control"] < len(self.g.controls):
                 lines.append(tr("Knob {name}: {low} to {high}. Drag to move the knob; right-click for its range.",
                                 name=self.g.controls[m["control"]]["name"], low=fmt(m["min"]), high=fmt(m["max"])))
-            lines.append(tr("Cannot be put on a pedal knob.") if prm.get("fixed") else tr("Right-click: pedal knob, reset."))
+            lines.append(tr("Right-click: pedal knob, reset.") if not prm.get("fixed") else
+                         tr("Only a switch can set this one. Right-click: switch, reset.") if reachable(prm, True) else
+                         tr("Cannot be put on a pedal knob."))
             self.setToolTip("\n".join(lines))
         elif (box := self.curve_rect()) is not None and box.contains(e.pos()):
             self.setToolTip(tr("Click to draw"))
         else:
-            self.setToolTip(tr(self.g.spec(self.nid)["doc"]) if not self.is_pill else "")
+            self.setToolTip(fx_texts.block_tip(self.g.node(self.nid)["type"]) if not self.is_pill else
+                            tr("Your guitar comes in here.") if self.nid == IN else tr("What arrives here is what you hear."))
         super().hoverMoveEvent(e)
 
     def paint(self, p: QPainter, option, widget=None):
@@ -360,7 +371,8 @@ class NodeItem(QGraphicsObject):
         knob = self.g.controls[m["control"]]["name"] if m is not None and m["control"] < len(self.g.controls) else None
         if knob is not None:
             v = knob_to_param(m, self.g.controls[m["control"]], self.sc.knob_position(m["control"]))     # where the knob sits now
-            text = f"{knob} {fmt(v)}"
+            named = next((tr(n) for val, n in ch or () if val == int(round(v))), None) if m["curve"] == "steps" else None
+            text = f"{knob} {named or fmt(v)}"
         elif ch is not None:
             text = next((tr(n) for val, n in ch if val == int(round(v))), fmt(v)) + " ▾"
         else:
@@ -690,6 +702,16 @@ class GraphScene(QGraphicsScene):
     def set_value(self, nid, prm, v, drag=False):
         """Set a parameter by hand. A whole drag is one undo step."""
         m = self.map_of(nid, prm)
+        if m is not None and m["curve"] == "steps":                           # a row on a switch sets what the picked option gives
+            if not drag or not self._value_drag:
+                self.graph.checkpoint()
+            self._value_drag = drag
+            self.graph.set_option_value(nid, prm["name"], int(self.knob_position(m["control"]) + 0.5), v, checkpoint=False)
+            self.nodes[nid].update()
+            self.graph_changed.emit()
+            if not drag:
+                self.knobs_changed.emit()
+            return
         if m is not None and m["control"] < len(self.graph.controls):          # a row on a pedal knob moves the knob
             c = self.graph.controls[m["control"]]
             k = param_to_knob(m, c, min(prm["max"], max(prm["min"], float(v))))
@@ -759,7 +781,8 @@ class GraphScene(QGraphicsScene):
             self.set_value(nid, prm, new if is_int(prm) else from_frac(prm, to_frac(prm, new)))
 
     def edit_value(self, nid, prm, rect):
-        if self.map_of(nid, prm) and prm.get("fixed"):
+        m = self.map_of(nid, prm)
+        if m is not None and prm.get("fixed") and m["curve"] != "steps":
             return
         self.edit_requested.emit(nid, prm["name"], rect)
 
@@ -815,18 +838,20 @@ class GraphScene(QGraphicsScene):
         m = self.map_of(nid, prm)
         menu = QMenu()
         acts = {}
-        if not prm.get("fixed"):
+        can = [(i, c) for i, c in enumerate(self.graph.controls) if reachable(prm, bool(c.get("options")))]
+        if can or not prm.get("fixed"):
             sub = menu.addMenu(tr("Put on pedal knob"))
-            for i, c in enumerate(self.graph.controls):
+            for i, c in can:
                 a = sub.addAction(c["name"])
                 a.setCheckable(True)
                 a.setChecked(bool(m and m["control"] == i))
                 acts[a] = i
-            sub.addSeparator()
-            acts[sub.addAction(tr("New knob"))] = -2
+            if not prm.get("fixed"):
+                sub.addSeparator()
+                acts[sub.addAction(tr("New knob"))] = -2
             if m:
                 acts[menu.addAction(tr("Take off the knob"))] = -1
-                if m["curve"] != "direct":
+                if m["curve"] not in ("direct", "steps"):
                     acts[menu.addAction(tr("Range on the knob…"))] = "range"
         reset = menu.addAction(tr("Reset to default"))
         picked = menu.exec(QPoint(int(screen_pos.x()), int(screen_pos.y())))

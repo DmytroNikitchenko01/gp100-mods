@@ -1,6 +1,7 @@
 """The drum kit: 13 samples for OpenGP100's rhythm player, built from editable WAV files.
 
-  data/drums/kit/NN-name.wav    13 mono 16-bit 44.1 kHz WAVs, NN = slot 01..13
+  data/drums/kit/NN-name.wav    13 mono 16-bit 44.1 kHz WAVs, NN = slot 01..13: the usual kit (CrocellKit)
+  data/drums/kits/<id>/NN.wav   the same for the other kits (KITS)
 
 Only the sounds are ours. The 100 rhythm patterns stay Valeton's (restored from the user's official file), so each slot must keep the
 role the patterns expect (see docs/drums.md). `load_kit()` packs the WAVs into the flash bank the firmware reads (OpenGP100's format),
@@ -16,6 +17,33 @@ DATA_DIR = Path(__file__).resolve().parent / "data" / "drums"
 SAMPLE_RATE = 44100
 SLOTS = 13
 SAMPLE_BANK_SIZE = 0x935E4                  # flash allocation of the V2.1 layout
+
+
+USUAL, VALETON = "crocell", "valeton"       # VALETON: the original sounds, restored from the user's official file
+
+
+@dataclass(frozen=True)
+class KitInfo:
+    id: str
+    name: str
+    about: str
+    credit: str             # who made it and its licence
+
+
+KITS = (
+    KitInfo(USUAL, "CrocellKit", tr("Acoustic, metal band"), "Lars Muldjord, DrumGizmo. CC BY 4.0"),
+    KitInfo("drs", "DRSKit", tr("Acoustic, natural rock"), "DrumGizmo. CC BY 4.0"),
+    KitInfo("muldjord", "MuldjordKit", tr("Acoustic, big metal kit"), "Lars Muldjord, DrumGizmo. CC BY 4.0"),
+    KitInfo("virtuosity", "Virtuosity Drums", tr("Acoustic, dry jazz kit"), "Versilian Studios, Karoryfer Samples. CC0"),
+    KitInfo("rusty", "Big Rusty Drums", tr("Acoustic, loud old kit"), "Karoryfer Samples. CC0"),
+    KitInfo("swirly", "Swirly Drums", tr("Acoustic, soft and odd"), "Karoryfer Samples. CC0"),
+    KitInfo("unruly", "Unruly Drums", tr("Acoustic, snare wires on every drum"), "Karoryfer Samples. CC0"),
+    KitInfo("gmrock", "GMRockKit", tr("Acoustic, classic rock"), "MacArthur, Moors, Hydrogen. GPL 3.0"),
+    KitInfo("tr808", "TR-808", tr("Electronic, drum machine"), "ArtemioLabs, Hydrogen. GPL 3.0"),
+    KitInfo("synth", "Synth kit", tr("Electronic, clean"), "OpenGP100. MIT"),
+    KitInfo(VALETON, "Valeton", tr("The sounds of the original firmware"), ""),
+)
+BY_ID = {k.id: k for k in KITS}
 
 
 class KitError(ValueError):
@@ -79,13 +107,13 @@ def verify(samples: bytes) -> None:
             raise KitError(tr("sample {number}: bad position or length", number=i + 1))
 
 
-def load_kit(directory=None) -> Kit:
-    d = Path(directory) if directory else DATA_DIR
+def load_kit(id_: str = USUAL) -> Kit:
+    d = DATA_DIR / "kit" if id_ == USUAL else DATA_DIR / "kits" / id_
     wavs = []
     for slot in range(1, SLOTS + 1):
-        found = sorted((d / "kit").glob(f"{slot:02d}-*.wav"))
+        found = sorted(d.glob(f"{slot:02d}*.wav"))
         if len(found) != 1:
-            raise KitError(tr("expected exactly one {file}, found {count}", file=f"kit/{slot:02d}-*.wav", count=len(found)))
+            raise KitError(tr("expected exactly one {file}, found {count}", file=f"{d.name}/{slot:02d}*.wav", count=len(found)))
         wavs.append(read_wav(found[0]))
     samples = pack_samples(wavs)
     used = len(samples)

@@ -1,5 +1,6 @@
 #include "audio/effects/builder/fx_slots.h"
 #include "audio_binding.h"
+#include "audio/engine/car_engine.h"
 
 #include "app/feature_flags.h"
 #include "audio/transport/audio_transport.h"
@@ -1082,6 +1083,10 @@ static void GP100_AudioBindingProcess(
             s_interleaved, looperWetReady && !s_looperWetZero ? s_looperWetPcm : NULL, GP100_AUDIO_BLOCK_FRAMES,
             monitorEffects ? 1.0f : 0.0f,
             monitorMuted ? 0.0f : (monitorEffects ? 4.0f : 2.0f));
+        if (gp100_car_engine_active())
+        {
+            gp100_car_engine_add(s_interleaved, GP100_AUDIO_BLOCK_FRAMES);
+        }
         GP100_AudioBindingAddPcm(s_interleaved, s_usbPlaybackPcm);
         /* Foreground publication follows the core acknowledgement. Keep the
          * prior monitor route for the block that changes the core mode. */
@@ -1269,6 +1274,12 @@ static bool GP100_AudioBindingSyncRuntime(
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_BPM_FROM_PATCH, &drumFromPatch);
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_LOOPER_DRUMS_OUT, &drumsOut);
     (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_DRUM_COUNT_IN, &drumCountIn);
+    int16_t clickFirst = 0;
+    int16_t clickOther = 0;
+    int16_t clickVolume = 0;
+    (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_CLICK_FIRST, &clickFirst);
+    (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_CLICK_OTHER, &clickOther);
+    (void)gp100_settings_get_i16(&runtime->settings, GP100_SETTINGS_CLICK_VOLUME, &clickVolume);
     GP100_AudioTransportWaitForSlack();
     interruptMask = DisableGlobalIRQ();
     s_rhythmSettings = runtime->rhythm;
@@ -1277,6 +1288,11 @@ static bool GP100_AudioBindingSyncRuntime(
     s_drumBpmFromPatch = drumFromPatch == 1 || globalTempo == 1;
     s_looperDrumsIn = drumsOut != 1;
     s_drumCountIn = drumCountIn == 1;
+    if (s_rhythmPlayer.loud_count_in && clickOther == GP100_SETTINGS_CLICK_OTHER_DEFAULT)
+    {
+        clickOther = 0;   /* nothing chosen: the loud one has the ride bell on every beat */
+    }
+    gp100_rhythm_player_set_count_in(&s_rhythmPlayer, (uint8_t)clickFirst, (uint8_t)clickOther, (uint8_t)clickVolume);
     s_patchTempoBpm = patch.tempoBpm;
     s_usbRecordLeft = (gp100_usb_record_source_t)usbRecordLeft;
     s_usbRecordRight = (gp100_usb_record_source_t)usbRecordRight;

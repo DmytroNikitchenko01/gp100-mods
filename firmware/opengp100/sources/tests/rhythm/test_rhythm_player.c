@@ -446,9 +446,92 @@ static int test_frame_clock(void)
     return clock.set_tempo_bpm(clock.context, 9u) ? 4 : 0;
 }
 
+/* Count-in sounds and volume from the settings: the usual ones for 0, an empty or silent sound falls back, the volume
+ * changes only the clicks, and a change during a count-in does not break it. */
+static int test_count_in_settings(void)
+{
+    static uint16_t events[GP100_RHYTHM_PATTERN_EVENTS];
+    static gp100_rhythm_pattern_t patterns[1];
+    static int16_t pcm[GP100_RHYTHM_BLOCK_SAMPLES * 4], silence[GP100_RHYTHM_BLOCK_SAMPLES * 4];
+    static gp100_rhythm_sample_t samples[13];
+    static int32_t mono[GP100_RHYTHM_BLOCK_SAMPLES];
+    gp100_rhythm_player_t player;
+    clock_log_t log = {0};
+    const gp100_rhythm_clock_t clock = {clock_start, clock_stop, clock_set_tempo, clock_drain, &log};
+
+    fill_pattern(events, UINT16_C(0xffff));
+    events[0] = UINT16_C(0x8000) | (1u << 8) | 90u;
+    events[1] = 480u;
+    patterns[0].events = events;
+    patterns[0].event_count = GP100_RHYTHM_PATTERN_EVENTS;
+    for (size_t i = 0u; i < GP100_RHYTHM_BLOCK_SAMPLES * 4; ++i) pcm[i] = 1000;
+    for (size_t i = 0u; i < 13u; ++i) {
+        samples[i].pcm = pcm;
+        samples[i].block_count = 4u;
+    }
+    samples[2].block_count = 0u;               /* sound 3 is empty, sound 4 silent */
+    samples[3].pcm = silence;
+    if (!gp100_rhythm_player_init(&player, patterns, 1u, samples, 13u, &clock) ||
+        !gp100_rhythm_player_update(&player, 0u, false, 120u)) {
+        return 1;
+    }
+    const struct { uint8_t first, other; uint16_t one, rest; } cases[] = {
+        {0u, 0u, 11u, 6u}, {1u, 13u, 0u, 12u}, {3u, 4u, 11u, 6u}, {14u, 200u, 11u, 6u}};
+    for (size_t c = 0u; c < sizeof(cases) / sizeof(cases[0]); ++c) {
+        gp100_rhythm_player_set_count_in(&player, cases[c].first, cases[c].other, 0u);
+        if (!gp100_rhythm_player_update(&player, 0u, false, 120u)) return 2;
+        player.trigger_count = 0u;
+        gp100_rhythm_player_request_count_in(&player, GP100_RHYTHM_COUNT_IN_THEN_PATTERN);
+        if (!gp100_rhythm_player_update(&player, 0u, true, 120u) ||
+            last_trigger(&player) != (uint16_t)((cases[c].one << 8) | 110u)) return 3;
+        log.pending = 120u;
+        if (!gp100_rhythm_player_update(&player, 0u, true, 120u) ||
+            last_trigger(&player) != (uint16_t)((cases[c].rest << 8) | 100u)) return 4;
+    }
+
+    /* 200 %: the click is twice as loud, the pattern after it is not */
+    gp100_rhythm_player_set_count_in(&player, 0u, 0u, 0u);
+    (void)gp100_rhythm_player_update(&player, 0u, false, 120u);
+    gp100_rhythm_player_reset(&player);
+    (void)gp100_rhythm_player_update(&player, 0u, false, 120u);
+    gp100_rhythm_player_set_count_in(&player, 0u, 0u, 200u);
+    gp100_rhythm_player_request_count_in(&player, GP100_RHYTHM_COUNT_IN_THEN_PATTERN);
+    if (!gp100_rhythm_player_update(&player, 0u, true, 120u) || !gp100_rhythm_player_render(&player, mono, GP100_RHYTHM_BLOCK_SAMPLES) ||
+        player.voices[0].gain != 220u || player.silent_samples != ((1u << 2) | (1u << 3))) return 5;
+    /* changed while the bar plays: the bar keeps its sounds, the next click has the new volume */
+    gp100_rhythm_player_set_count_in(&player, 1u, 1u, 50u);
+    log.pending = 120u;
+    if (!gp100_rhythm_player_update(&player, 0u, true, 120u) ||
+        last_trigger(&player) != (uint16_t)((6u << 8) | 100u)) return 6;
+    (void)gp100_rhythm_player_render(&player, mono, GP100_RHYTHM_BLOCK_SAMPLES);
+    bool halved = false;
+    for (size_t v = 0u; v < GP100_RHYTHM_MAX_VOICES; ++v) halved |= player.voices[v].blocks_remaining != 0u && player.voices[v].gain == 50u;
+    if (!halved) return 7;
+    for (int beat = 0; beat < 3; ++beat) {
+        log.pending = 120u;
+        if (!gp100_rhythm_player_update(&player, 0u, true, 120u)) return 8;
+    }
+    for (int i = 0; i < 12; ++i) (void)gp100_rhythm_player_render(&player, mono, GP100_RHYTHM_BLOCK_SAMPLES);
+    if (player.pattern_is_count_in) return 9;
+    log.pending = 480u;
+    (void)gp100_rhythm_player_update(&player, 0u, true, 120u);
+    (void)gp100_rhythm_player_render(&player, mono, GP100_RHYTHM_BLOCK_SAMPLES);
+    for (size_t v = 0u; v < GP100_RHYTHM_MAX_VOICES; ++v) {
+        if (player.voices[v].blocks_remaining != 0u && player.voices[v].gain != 90u) return 10;
+    }
+    return 0;
+}
+
 int main(void)
 {
     int result = test_sequencer_and_voice_pipeline();
+    if (result == 0) {
+        result = test_count_in_settings();
+        if (result != 0) {
+            fprintf(stderr, "count-in settings test failed: %d\n", result);
+            return 80 + result;
+        }
+    }
 
     if (result != 0) {
         fprintf(stderr, "sequencer/voice test failed: %d\n", result);

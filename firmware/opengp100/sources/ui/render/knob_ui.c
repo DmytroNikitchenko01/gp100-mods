@@ -68,35 +68,70 @@ static bool draw_fitted(gp100_display_canvas_t *canvas, const gp100_bitmap_font_
     return gp100_display_draw_text(canvas, font, center_x, y, fitted, &style);
 }
 
+/* The box of a column, wide enough for `need` pixels of text as far as the empty columns beside it allow. Two boxes with an
+ * empty column between them get half of it each. */
+static void fit_box(size_t column, unsigned columns, int32_t need, int32_t *left, int32_t *width)
+{
+    const int32_t own_left = box_left[column], own_right = own_left + kBoxWidth;
+    int32_t low = own_left, high = own_right;
+    int32_t extra = need + (kBoxWidth - kInnerWidth) - kBoxWidth;
+
+    *left = own_left;
+    *width = kBoxWidth;
+    if (extra <= 0) {
+        return;
+    }
+    if (column > 0u && (columns & (1u << (column - 1u))) == 0u) {
+        low = column == 2u && (columns & 1u) != 0u ? gp100_knob_box_center(1u) + 2 : box_left[0];
+    }
+    if (column < 2u && (columns & (1u << (column + 1u))) == 0u) {
+        high = column == 0u && (columns & 4u) != 0u ? gp100_knob_box_center(1u) - 2 : box_left[2] + kBoxWidth;
+    }
+    /* Both sides alike where there is room, so the text stays above its knob. */
+    int32_t before = own_left - low, after = high - own_right;
+    int32_t take_before = before < (extra + 1) / 2 ? before : (extra + 1) / 2;
+    int32_t take_after = after < extra - take_before ? after : extra - take_before;
+    if (take_before + take_after < extra) {
+        take_before = before < extra - take_after ? before : extra - take_after;
+    }
+    *left = own_left - take_before;
+    *width = kBoxWidth + take_before + take_after;
+}
+
 bool gp100_knob_box_draw(gp100_display_canvas_t *canvas, const gp100_knob_style_t *style,
-                         size_t column, const char *label, const char *value, float bar_ratio)
+                         size_t column, unsigned columns, const char *label, const char *value, float bar_ratio)
 {
     if (canvas == NULL || style == NULL || style->font == NULL || column >= GP100_KNOB_COLUMNS ||
         label == NULL || value == NULL) {
         return false;
     }
-    const int32_t left = gp100_knob_box_left(column);
-    const int32_t center = gp100_knob_box_center(column);
+    uint16_t label_width = 0u, value_width = 0u, height;
+    int32_t left, width;
+    (void)gp100_display_measure_text(style->font, label, &label_width, &height);
+    (void)gp100_display_measure_text(style->font, value, &value_width, &height);
+    fit_box(column, columns, label_width > value_width ? label_width : value_width, &left, &width);
+    const int32_t center = left + width / 2;
+    const uint16_t inner = (uint16_t)(width - (kBoxWidth - kInnerWidth));
 
-    (void)gp100_display_fill_rect(canvas, left, GP100_KNOB_BOX_Y, kBoxWidth, GP100_KNOB_BOX_HEIGHT,
+    (void)gp100_display_fill_rect(canvas, left, GP100_KNOB_BOX_Y, (uint16_t)width, GP100_KNOB_BOX_HEIGHT,
                                   style->box_rgb565);
-    (void)gp100_knob_glyph_draw(canvas, center, GP100_KNOB_BOX_Y + 2, column,
+    (void)gp100_knob_glyph_draw(canvas, gp100_knob_box_center(column), GP100_KNOB_BOX_Y + 2, column,
                                 style->accent_rgb565, style->track_rgb565);
-    if (!draw_fitted(canvas, style->font, center, GP100_KNOB_BOX_Y + 9, label, kInnerWidth,
+    if (!draw_fitted(canvas, style->font, center, GP100_KNOB_BOX_Y + 9, label, inner,
                      style->label_rgb565, style->box_rgb565)) {
         return false;
     }
     if (bar_ratio >= 0.0f) {
         const float ratio = bar_ratio > 1.0f ? 1.0f : bar_ratio;
-        const uint16_t filled = (uint16_t)(ratio * (float)kInnerWidth + 0.5f);
-        (void)gp100_display_fill_rect(canvas, left + 3, GP100_KNOB_BOX_Y + 17, kInnerWidth, 3u,
+        const uint16_t filled = (uint16_t)(ratio * (float)inner + 0.5f);
+        (void)gp100_display_fill_rect(canvas, left + 3, GP100_KNOB_BOX_Y + 17, inner, 3u,
                                       style->track_rgb565);
         if (filled != 0u) {
             (void)gp100_display_fill_rect(canvas, left + 3, GP100_KNOB_BOX_Y + 17, filled, 3u,
                                           style->accent_rgb565);
         }
     }
-    return draw_fitted(canvas, style->font, center, GP100_KNOB_BOX_Y + 21, value, kInnerWidth,
+    return draw_fitted(canvas, style->font, center, GP100_KNOB_BOX_Y + 21, value, inner,
                        style->value_rgb565, style->box_rgb565);
 }
 

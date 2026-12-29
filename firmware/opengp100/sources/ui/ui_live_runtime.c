@@ -89,7 +89,8 @@ bool gp100_ui_live_handle_event(
     memset(&next, 0, sizeof(next));
     next.expression_status =
         ui->mode == GP100_UI_MODE_GLOBAL &&
-        ui->global.view == GP100_GLOBAL_VIEW_EXPRESSION_CALIBRATION
+        (ui->global.view == GP100_GLOBAL_VIEW_EXPRESSION_CALIBRATION ||
+         ui->global.view == GP100_GLOBAL_VIEW_TEST_DRIVE)
             ? GP100_EXPRESSION_EVENT_UNHANDLED
             : gp100_expression_event_handle(
                   ui->mode, preset, effects,

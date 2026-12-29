@@ -3,6 +3,9 @@
 The firmware has the same rules in C (`audio/effects/builder/fx_builder.c`); `blocks.json` is the shared table.
 Blob (little endian): 16-byte header `OGFX`, u16 format_version, u16 min_engine_version, u32 total_length, u32 CRC-32
 (zlib, computed with the CRC field set to 0); then sections u8 tag, u8 flags (bit 0 = required), u16 length, payload.
+
+A switch (engine 2) is a control with "options" instead of a range; each of its maps has curve "steps" and one value per
+option. Such a JSON recipe says "format": 2, so that an older app refuses it instead of dropping the names.
 """
 from __future__ import annotations
 
@@ -16,7 +19,10 @@ from pathlib import Path
 
 from ..i18n import tr
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 1                  # of the blob, and of a JSON recipe without a switch
+SWITCH_FORMAT = 2                   # of a JSON recipe with a switch
+SWITCH_ENGINE = 2                   # the oldest engine that runs a switch
+MIN_OPTIONS, MAX_OPTIONS, OPTION_MAX = 2, 8, 7       # options of a switch, letters of an option's name (the pedal's knob box)
 MAX_BLOB = 4096                     # one slot sector on the pedal
 MAX_BLOCKS = 24
 MAX_BUFFERS = 16
@@ -37,8 +43,8 @@ NAME_MAX = 12
 SHORT_MAX = 6
 CONTROL_NAME_MAX = 7
 
-TAG_META, TAG_CONTROLS, TAG_BLOCKS, TAG_MAPS, TAG_CURVES = 1, 2, 3, 4, 5
-CURVES = {"linear": 0, "exp": 1, "direct": 2}
+TAG_META, TAG_CONTROLS, TAG_BLOCKS, TAG_MAPS, TAG_CURVES, TAG_SWITCHES = 1, 2, 3, 4, 5, 6
+CURVES = {"linear": 0, "exp": 1, "direct": 2, "steps": 3}
 AUDIO, CONTROL = 1, 2
 
 
@@ -227,8 +233,25 @@ def normalise(doc: dict) -> dict:
         raise RecipeError("the recipe is not built as it should be ({error})", error=e) from None
 
 
+def reachable(param: dict, switch: bool) -> bool:
+    """Can a control drive this block parameter? A fixed one (a count, a note value) cannot, but a switch may set a note value:
+    the delay memory then holds the longest of its options."""
+    return not param.get("fixed") or (switch and param["name"] == "sync")
+
+
+def _options(raw, i: int) -> list:
+    if not isinstance(raw, (list, tuple)) or not MIN_OPTIONS <= len(raw) <= MAX_OPTIONS:
+        raise RecipeError('control {i}: "options" must be a list of {lo}..{hi} names', i=i, lo=MIN_OPTIONS, hi=MAX_OPTIONS)
+    for o in raw:
+        if not isinstance(o, str) or not o or len(o) > OPTION_MAX or not _printable(o):
+            raise RecipeError("control {i}: every option is a name of 1..{n} ASCII characters", i=i, n=OPTION_MAX)
+    if len(set(raw)) != len(raw):
+        raise RecipeError("control {i}: two options have the same name", i=i)
+    return list(raw)
+
+
 def _normalise(doc: dict) -> dict:
-    if doc.get("format", FORMAT_VERSION) != FORMAT_VERSION:
+    if doc.get("format", FORMAT_VERSION) not in (FORMAT_VERSION, SWITCH_FORMAT):
         raise RecipeError("unsupported recipe format {format}", format=doc.get("format"))
     name = str(doc.get("name", ""))
     if not _printable(name):          # a file from elsewhere, or a name typed in Russian
@@ -249,6 +272,15 @@ def _normalise(doc: dict) -> dict:
         cname = str(c.get("name", ""))
         if not cname or len(cname) > CONTROL_NAME_MAX or not _printable(cname):
             raise RecipeError("control {i}: name must be 1..{n} ASCII characters", i=i, n=CONTROL_NAME_MAX)
+        if c.get("options") is not None:       # a switch: its value is the option's number, "min"/"max"/"unit" mean nothing
+            names = _options(c["options"], i)
+            df = c.get("default", 0)
+            df = _num(df, Said("control {i} default", i=i))
+            if not (0 <= df <= len(names) - 1 and df == int(df)):
+                raise RecipeError('control {i}: "default" is the number of an option, 0..{n}', i=i, n=len(names) - 1)
+            controls.append({"name": cname, "unit": 0, "min": 0.0, "max": float(len(names) - 1), "default": float(int(df)),
+                             "options": names})
+            continue
         unit = c.get("unit", "")
         if unit not in table()["units"]:
             raise RecipeError("control {i}: unknown unit {unit}", i=i, unit=repr(unit))
@@ -300,15 +332,25 @@ def _normalise(doc: dict) -> dict:
         pid = next((p["id"] for p in blocks[bidx]["spec"]["params"] if p["name"] == pname), None)
         if pid is None:
             raise RecipeError("map {i}: block {n} has no parameter {name}", i=i, n=bidx, name=repr(pname))
-        if next(p for p in blocks[bidx]["spec"]["params"] if p["id"] == pid).get("fixed"):
+        param = next(p for p in blocks[bidx]["spec"]["params"] if p["id"] == pid)
+        options = controls[ctl].get("options") if ctl < len(controls) else None
+        curve = m.get("curve", "steps" if options else "linear")
+        if not reachable(param, curve == "steps"):
             raise RecipeError("map {i}: {name} of {block} is a count; a knob cannot drive it", i=i, name=repr(pname),
                               block=_block(bidx, blocks[bidx]["spec"]))
-        curve = m.get("curve", "linear")
         if curve not in CURVES:
             raise RecipeError("map {i}: unknown curve {name}", i=i, name=repr(curve))
-        lo = _num(m.get("min", 0), Said("map {i} min", i=i)) if curve != "direct" else 0.0
-        hi = _num(m.get("max", 1), Said("map {i} max", i=i)) if curve != "direct" else 0.0
+        if ctl < len(controls) and (curve == "steps") != bool(options):
+            raise RecipeError('map {i}: a switch needs "curve": "steps", a knob any other curve', i=i)
+        ranged = curve in ("linear", "exp")
+        lo = _num(m.get("min", 0), Said("map {i} min", i=i)) if ranged else 0.0
+        hi = _num(m.get("max", 1), Said("map {i} max", i=i)) if ranged else 0.0
         maps.append({"control": ctl, "block": bidx, "param": pid, "curve": CURVES[curve], "min": lo, "max": hi})
+        if options:
+            values = m.get("values")
+            if not isinstance(values, (list, tuple)) or len(values) != len(options):
+                raise RecipeError('map {i}: "values" must list one number for each of the {n} options', i=i, n=len(options))
+            maps[-1]["values"] = [min(max(_num(v, Said("map {i} values", i=i)), param["min"]), param["max"]) for v in values]
     if len(maps) > MAX_MAPS:
         raise RecipeError("at most {n} maps", n=MAX_MAPS)
     return {"name": name, "short": short, "group": groups.index(group), "controls": controls, "blocks": blocks,
@@ -370,9 +412,18 @@ def validate(doc: dict) -> dict:
 
 
 def _check_maps_and_memory(rec: dict) -> None:
+    for i, c in enumerate(rec["controls"]):
+        n = len(c.get("options") or ())
+        if n and not (c["unit"] == 0 and c["min"] == 0 and c["max"] == n - 1 and c["default"] == int(c["default"])):
+            raise RecipeError("control {i}: a switch goes from 0 to {n}", i=i, n=n - 1)
     for i, m in enumerate(rec["maps"]):
         if m["control"] >= len(rec["controls"]):
             raise RecipeError("map {i}: no control {name}", i=i, name=m["control"])
+        options = rec["controls"][m["control"]].get("options")
+        if (m["curve"] == CURVES["steps"]) != bool(options):
+            raise RecipeError('map {i}: a switch needs "curve": "steps", a knob any other curve', i=i)
+        if options and (len(m.get("values") or ()) != len(options) or not all(map(math.isfinite, m["values"]))):
+            raise RecipeError('map {i}: "values" must list one number for each of the {n} options', i=i, n=len(options))
         if m["curve"] == CURVES["exp"] and not (f32(m["min"]) > 0 and f32(m["max"]) > 0):
             raise RecipeError("map {i}: an exponential map needs min and max above 0", i=i)
         if not _spans(m["min"], m["max"]):
@@ -397,9 +448,25 @@ def _reach(rec: dict, bi: int, name: str) -> float:
     reach = _value(b, name)
     for m in rec["maps"]:
         if m["block"] == bi and m["param"] == p["id"] and m["control"] < len(rec["controls"]):
-            reach = max(reach, f32(rec["controls"][m["control"]]["max"]) if m["curve"] == CURVES["direct"]
-                        else max(f32(m["min"]), f32(m["max"])))
+            if m["curve"] == CURVES["steps"]:
+                reach = max([reach, *map(f32, m["values"])])
+            else:
+                reach = max(reach, f32(rec["controls"][m["control"]]["max"]) if m["curve"] == CURVES["direct"]
+                            else max(f32(m["min"]), f32(m["max"])))
     return min(max(reach, f32(p["min"])), f32(p["max"]))
+
+
+def _note_reach(rec: dict, bi: int) -> tuple:
+    """(the longest note in beats the block's "sync" can ask for, 0 = none; whether it can also run free). A switch can put a note
+    value on it that the block's own value does not show; for a knob the ring is sized as before (note_reach in fx_builder.c)."""
+    b = rec["blocks"][bi]
+    pid = next(p["id"] for p in b["spec"]["params"] if p["name"] == "sync")
+    values = [_value(b, "sync")]
+    for m in rec["maps"]:
+        if m["block"] == bi and m["param"] == pid and m["curve"] == CURVES["steps"]:
+            values = [f32(v) for v in m["values"]]          # the last map wins, as on the pedal
+    notes = [int(min(max(v, 0), 12) + 0.5) for v in values]
+    return max(NOTE_BEATS[n] for n in notes), 0 in notes
 
 
 def _ring_round_up(need: int) -> int:
@@ -416,18 +483,24 @@ def ring_frames(rec: dict, bi: int) -> int:
     kind = b["spec"].get("ring")
     if kind == "delay":
         mod = math.ceil(_reach(rec, bi, "mod") * 44.1)
-        sync = int(min(max(_value(b, "sync"), 0), 12) + 0.5)
-        if sync:
-            need = math.ceil(NOTE_BEATS[sync] * 44100.0) + mod + 2
-            return RING_MAX_FRAMES if need > RING_MAX_FRAMES else _ring_round_up(need)
-        return _ring_round_up(math.ceil(_reach(rec, bi, "time") * 44.1) + mod + 2)
+        beats, free = _note_reach(rec, bi)
+        synced = 0
+        if beats:
+            need = math.ceil(beats * 44100.0) + mod + 2
+            synced = RING_MAX_FRAMES if need > RING_MAX_FRAMES else _ring_round_up(need)
+        if not free:
+            return synced
+        return max(synced, _ring_round_up(math.ceil(_reach(rec, bi, "time") * 44.1) + mod + 2))
     if kind == "diffuse":
         return _ring_round_up(math.ceil(_reach(rec, bi, "time") * 44.1) + math.ceil(_reach(rec, bi, "mod") * 44.1) + 2)
     if kind == "pitch":
         return PITCH_FRAMES
     if kind == "stutter":
-        sync = int(min(max(_value(b, "sync"), 0), 12) + 0.5)
-        need = (math.ceil(NOTE_BEATS[sync] * 44100.0) if sync else math.ceil(_reach(rec, bi, "length") * 44.1)) + STUTTER_FADE + 2
+        beats, free = _note_reach(rec, bi)
+        need = math.ceil(beats * 44100.0) if beats else 0
+        if free:
+            need = max(need, math.ceil(_reach(rec, bi, "length") * 44.1))
+        need += STUTTER_FADE + 2
         return RING_MAX_FRAMES if need > RING_MAX_FRAMES else _ring_round_up(need)
     if kind == "tank":
         return TANK_FRAMES
@@ -462,8 +535,9 @@ def _section(tag: int, payload: bytes, required: bool = True) -> bytes:
 
 
 def min_engine(rec: dict) -> int:
-    """The oldest recipe engine that can run the recipe (the highest `min_engine` of its blocks; 1 = every engine)."""
-    return max([b["spec"].get("min_engine", 1) for b in rec["blocks"]] + [1])
+    """The oldest recipe engine that can run the recipe (the highest `min_engine` of its blocks, 2 with a switch; 1 = every engine)."""
+    switch = [SWITCH_ENGINE] if any(c.get("options") for c in rec["controls"]) else []
+    return max([b["spec"].get("min_engine", 1) for b in rec["blocks"]] + switch + [1])
 
 
 def recipe_to_blob(rec: dict, min_engine_version: int | None = None) -> bytes:
@@ -489,6 +563,15 @@ def recipe_to_blob(rec: dict, min_engine_version: int | None = None) -> bytes:
     if drawn:                                                # only then: a recipe without a drawing is the same as ever
         body += _section(TAG_CURVES, bytes([len(drawn)]) + b"".join(
             bytes([i, len(pts)]) + b"".join(struct.pack("<HHb", *p) for p in pts) for i, pts in drawn))
+    switches = [(i, c["options"]) for i, c in enumerate(rec["controls"]) if c.get("options")]
+    if switches:                                             # the same: only a recipe with a switch has it
+        sw = bytes([len(switches)])
+        for i, names in switches:
+            sw += bytes([i, len(names)]) + b"".join(bytes([len(o)]) + o.encode("ascii") for o in names)
+        for m in rec["maps"]:
+            if m["curve"] == CURVES["steps"]:
+                sw += struct.pack(f"<{len(m['values'])}f", *m["values"])
+        body += _section(TAG_SWITCHES, sw)
     total = 16 + len(body)
     if total > MAX_BLOB:
         raise RecipeError("recipe is too big ({n} bytes, at most {limit})", n=total, limit=MAX_BLOB)
@@ -533,7 +616,7 @@ def parse_blob(blob: bytes) -> dict:
             raise BlobError("truncated section")
         payload = blob[pos:pos + n]
         pos += n
-        if tag in (TAG_META, TAG_CONTROLS, TAG_BLOCKS, TAG_MAPS, TAG_CURVES):
+        if tag in (TAG_META, TAG_CONTROLS, TAG_BLOCKS, TAG_MAPS, TAG_CURVES, TAG_SWITCHES):
             if tag in sections or not n:
                 raise BlobError("duplicate or empty section")
             sections[tag] = payload
@@ -555,6 +638,40 @@ def _text(raw: bytes, n: int, max_len: int) -> str:
     if not 1 <= n <= max_len or len(raw) != n or any(not 0x20 <= c <= 0x7E for c in raw):
         raise BlobError("bad text")
     return raw.decode("ascii")
+
+
+def _parse_switches(sw: bytes, controls: list, maps: list, blocks: list) -> None:
+    """Section 6: puts "options" on the switches and "values" on their maps (parse_switches in fx_builder.c)."""
+    count, pos = sw[0], 1
+    if not 1 <= count <= len(controls):
+        raise BlobError("bad switch")
+    for _ in range(count):
+        ctl, n = sw[pos], sw[pos + 1]
+        pos += 2
+        if ctl >= len(controls) or "options" in controls[ctl] or not MIN_OPTIONS <= n <= MAX_OPTIONS:
+            raise BlobError("bad switch")
+        names = []
+        for _ in range(n):
+            size = sw[pos]
+            names.append(_text(sw[pos + 1:pos + 1 + size], size, OPTION_MAX))
+            pos += 1 + size
+        if len(set(names)) != n:
+            raise BlobError("bad switch")
+        controls[ctl]["options"] = names
+    for m in maps:
+        if m["curve"] != CURVES["steps"]:
+            continue
+        options = controls[m["control"]].get("options")
+        if not options:
+            raise BlobError("bad switch")
+        values = struct.unpack_from(f"<{len(options)}f", sw, pos)
+        pos += 4 * len(options)
+        if not all(map(math.isfinite, values)):
+            raise BlobError("bad number")
+        param = next(p for p in blocks[m["block"]]["spec"]["params"] if p["id"] == m["param"])
+        m["values"] = [min(max(v, param["min"]), param["max"]) for v in values]
+    if pos != len(sw):
+        raise BlobError("bad switch")
 
 
 def _parse_sections(s: dict) -> dict:
@@ -611,10 +728,12 @@ def _parse_sections(s: dict) -> dict:
         pos += 12
         if ctl >= len(controls) or blk >= len(blocks) or curve not in CURVES.values() or \
                 not (math.isfinite(lo) and math.isfinite(hi)) or \
-                par not in {p["id"] for p in blocks[blk]["spec"]["params"] if not p.get("fixed")} or \
+                par not in {p["id"] for p in blocks[blk]["spec"]["params"] if reachable(p, curve == CURVES["steps"])} or \
                 (curve == CURVES["exp"] and not (lo > 0 and hi > 0)):
             raise BlobError("bad map")
         maps.append({"control": ctl, "block": blk, "param": par, "curve": curve, "min": lo, "max": hi})
+    if TAG_SWITCHES in s:
+        _parse_switches(s[TAG_SWITCHES], controls, maps, blocks)
     cv = s.get(TAG_CURVES, b"\0")
     count, pos = cv[0], 1
     if count > MAX_CURVES:
@@ -639,9 +758,12 @@ def blob_to_recipe(blob: bytes) -> dict:
     rec = parse_blob(blob)
     t = table()
     names = {v: k for k, v in CURVES.items()}
-    out = {"format": FORMAT_VERSION, "name": rec["name"], "short": rec["short"], "group": t["groups"][rec["group"]],
-           "controls": [{"name": c["name"], "unit": t["units"][c["unit"]], "min": c["min"], "max": c["max"],
-                         "default": c["default"]} for c in rec["controls"]],
+    switched = any(c.get("options") for c in rec["controls"])
+    out = {"format": SWITCH_FORMAT if switched else FORMAT_VERSION, "name": rec["name"], "short": rec["short"],
+           "group": t["groups"][rec["group"]],
+           "controls": [{"name": c["name"], "options": list(c["options"]), "default": int(c["default"])} if c.get("options") else
+                        {"name": c["name"], "unit": t["units"][c["unit"]], "min": c["min"], "max": c["max"], "default": c["default"]}
+                        for c in rec["controls"]],
            "blocks": [], "maps": []}
     for b in rec["blocks"]:
         pn = {p["id"]: p["name"] for p in b["spec"]["params"]}
@@ -653,7 +775,9 @@ def blob_to_recipe(blob: bytes) -> dict:
     for m in rec["maps"]:
         pn = {p["id"]: p["name"] for p in rec["blocks"][m["block"]]["spec"]["params"]}
         d = {"control": m["control"], "block": m["block"], "param": pn[m["param"]], "curve": names[m["curve"]]}
-        if m["curve"] != CURVES["direct"]:
+        if m["curve"] == CURVES["steps"]:
+            d["values"] = list(m["values"])
+        elif m["curve"] != CURVES["direct"]:
             d.update(min=m["min"], max=m["max"])
         out["maps"].append(d)
     return out

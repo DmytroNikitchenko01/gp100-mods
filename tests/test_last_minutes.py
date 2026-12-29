@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("PySide6")
 from test_studio import card, studio, wait                                          # noqa: E402, F401
 
-from gp100mods.app.last_minutes import ON, LastMinutes, LastMinutesButton, clock           # noqa: E402
+from gp100mods.app.last_minutes import ALWAYS, ON, LastMinutes, LastMinutesButton, clock           # noqa: E402
 from gp100mods.app.widgets import app_settings                                     # noqa: E402
 from gp100mods.music import takes                                                  # noqa: E402
 from gp100mods.music.fretboard import TUNINGS, Instrument                          # noqa: E402
@@ -141,6 +141,24 @@ def test_without_a_pedal_nothing_is_tried(studio, tmp_path):                    
     last.close()
 
 
+@pytest.mark.parametrize("always, left_on, starts_on", [(True, False, True), (False, True, True), (False, False, False)])
+def test_on_at_every_start_when_ticked_otherwise_as_it_was_left(studio, tmp_path, always, left_on, starts_on):       # noqa: F811
+    from types import SimpleNamespace
+    from gp100mods.app import menu_order
+    from gp100mods.app.app_settings_page import AppSettingsPage
+    from gp100mods.app.main import MOVABLE
+    last = LastMinutes(studio, there=lambda: True, folder=tmp_path)
+    last.switch(left_on)
+    studio.window = SimpleNamespace(menu_order=menu_order.clean("", MOVABLE), in_menu=lambda key: True)
+    page = AppSettingsPage(studio)
+    page.remember.setChecked(always)
+    assert last.on == left_on and app_settings().value(ALWAYS, False, bool) == always       # ticking changes nothing right now
+    last.close()
+    again = LastMinutes(studio, there=lambda: True, folder=tmp_path)
+    assert again.on == starts_on
+    again.close()
+
+
 def test_saving_from_the_sidebar(last, studio):                                     # noqa: F811
     from PySide6.QtWidgets import QMenu
     panel, files = LastMinutesButton(last, lambda: "P12 Korn / 7: *low*"), []
@@ -202,11 +220,11 @@ def test_the_sidebar_fits_the_smallest_window():
     from PySide6.QtWidgets import QWidget
     from conftest import themed_app
     themed_app()
-    from gp100mods.app.main import MIN_SIZE, MainWindow
+    from gp100mods.app.main import FX_IN_MENU, MIN_SIZE, MainWindow
     w = MainWindow()
     w.resize(MIN_SIZE)
     w.show()
     for builder in (False, True):
-        w.show_builder_in_menu(builder)
+        w.show_in_menu(FX_IN_MENU, builder)
         assert w.findChild(QWidget, "sidebar").minimumSizeHint().height() <= MIN_SIZE.height()
     w.close()

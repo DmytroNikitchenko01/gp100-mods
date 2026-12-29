@@ -8,6 +8,7 @@
 #define SETTINGS_WRITE_DELAY_TICKS 10u
 #define SETTINGS_WRITE_NOW_TICKS 1u
 #define SETTINGS_WRITE_REST_TICKS 500u
+#define SETTINGS_FORK_TUNER_BYTES (GP100_SETTINGS_OUTPUTS_RECORD_SIZE + GP100_SETTINGS_TUNER_BYTES)
 
 _Static_assert(GP100_SETTINGS_TUNER_RECORD_SIZE <= GP100_FLASH_PAGE_SIZE,
     "One page must fit the settings payload");
@@ -46,7 +47,18 @@ static size_t find_latest(const uint8_t *region, uint32_t *generation,
                 break;
             }
         }
-        if (format == SETTINGS_FORMAT_COUNT) {
+        size_t size;
+        if (format != SETTINGS_FORMAT_COUNT) {
+            size = settings_formats[format].size;
+        } else if (gp100_flash_commit_read(candidate, GP100_SETTINGS_CLICK_RECORD_SIZE,
+                                           settings_formats[SETTINGS_FORMAT_COUNT - 1u].tag, &sequence)) {
+            /* An OGS8 without the tuner's part, as development builds after 0.6.0 wrote it: read, never written. */
+            size = GP100_SETTINGS_CLICK_RECORD_SIZE;
+        } else if (gp100_flash_commit_read(candidate, SETTINGS_FORK_TUNER_BYTES,
+                                           settings_formats[SETTINGS_FORMAT_COUNT - 1u].tag, &sequence)) {
+            /* The OGS8 of the fork's 0.19.0 to 0.21.0: the tuner's part where the clicks are now. Read, never written. */
+            size = SETTINGS_FORK_TUNER_BYTES;
+        } else {
             continue;
         }
         if (latest == SETTINGS_STORE_SLOT_COUNT ||
@@ -54,7 +66,7 @@ static size_t find_latest(const uint8_t *region, uint32_t *generation,
             latest = slot;
             *generation = sequence;
             if (record_size != NULL) {
-                *record_size = settings_formats[format].size;
+                *record_size = size;
             }
         }
     }
@@ -73,8 +85,13 @@ bool gp100_settings_store_load(const uint8_t *region, const uint8_t *legacy,
     const size_t latest = find_latest(region, &generation, &record_size);
     if (latest != SETTINGS_STORE_SLOT_COUNT) {
         memset(record, 0, sizeof(*record));
-        memcpy(record->bytes, region + latest * GP100_SETTINGS_STORE_SLOT_BYTES,
-               record_size);
+        const uint8_t *stored = region + latest * GP100_SETTINGS_STORE_SLOT_BYTES;
+        if (record_size == SETTINGS_FORK_TUNER_BYTES) {
+            memcpy(record->bytes + GP100_SETTINGS_TUNER_OFFSET, stored + GP100_SETTINGS_OUTPUTS_RECORD_SIZE,
+                   GP100_SETTINGS_TUNER_BYTES);
+            record_size = GP100_SETTINGS_OUTPUTS_RECORD_SIZE;
+        }
+        memcpy(record->bytes, stored, record_size);
         return true;
     }
     /* First boot after stock firmware: a new install, so Global BPM starts on (as in the factory settings). */

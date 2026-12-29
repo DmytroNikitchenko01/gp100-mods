@@ -80,7 +80,7 @@ def test_effects_go_into_another_preset_with_everything(page, qapp):            
     click(page, 2, Qt.ControlModifier)
     key(page, Qt.Key_C)
     assert "Copied 2 effects" in page.message.text()
-    page._save.emit()
+    page._save.emit(page.position)
     settle(qapp, 600)
     to_preset(page, qapp, 1)
     assert not page.marks and page.clipboard
@@ -160,7 +160,7 @@ def test_a_preset_goes_through_a_file(page, qapp, tmp_path, monkeypatch):       
     page._save_to_file()
     file = tmp_path / "one.ogpreset"
     assert file.exists() and json.loads(file.read_text())["name"] == "ONE" and "one.ogpreset" in page.message.text()
-    page._save.emit()
+    page._save.emit(page.position)
     settle(qapp, 600)
     to_preset(page, qapp, 1)
     stored = bytes(page.fake.stored[1])

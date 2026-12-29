@@ -2,7 +2,7 @@
 
 Every effect against Valeton's firmware: what is rewritten, what is fixed, what is left. Made by `python3 .agent-kit/tools/effects_ledger.py --write` from [`effects-review.json`](effects-review.json): change that file, not this one. Numbers and measurements are in [compared-to-valeton.md](compared-to-valeton.md).
 
-written anew: 51, fixed: 140, checked, fine: 10.
+written anew: 51, fixed: 140, checked, fine: 11.
 
 ## Pre FX
 
@@ -39,6 +39,7 @@ written anew: 51, fixed: 140, checked, fine: 10.
 | 0:28 | Talk Box | **written anew** | 0.20.0: ours, checked by measurement | listen on a guitar |
 | 0:29 | Key Harmony | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
 | 0:30 | Mono Synth | **written anew** | 0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks | listen on a guitar |
+| 0:31 | Input Level | checked, fine | 0.22.0: from the author; at 0 dB bit for bit nothing, glides, cuts off at full scale like the global one |  |
 
 ## Distortion
 

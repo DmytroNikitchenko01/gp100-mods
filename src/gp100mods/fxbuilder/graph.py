@@ -9,8 +9,9 @@ import copy
 import json
 from pathlib import Path
 
-from .compile import (CONTROL, CONTROL_NAME_MAX, AUDIO, CURVES, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MEMORY_BUDGET, NO_BUFFER, RecipeError, Said,
-                      block_by_name, cost_units, effect_name, memory_bytes, normalise_points, plain_text, ring_frames, short_name, table, validate)
+from .compile import (CONTROL, CONTROL_NAME_MAX, AUDIO, CURVES, FORMAT_VERSION, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MAX_OPTIONS,
+                      MEMORY_BUDGET, MIN_OPTIONS, NO_BUFFER, OPTION_MAX, SWITCH_FORMAT, RecipeError, Said, block_by_name, cost_units, effect_name,
+                      memory_bytes, normalise_points, plain_text, reachable, ring_frames, short_name, table, validate)
 
 IN, OUT = "in", "out"            # the effect's audio coming in / going out (buffer 0)
 # what the app calls the blocks
@@ -24,14 +25,23 @@ class GraphError(RecipeError):
     """An edit or export that cannot be done; the message says why, in plain words."""
 
 
-def knob_name(text: str, taken=()) -> str:
-    """A name the pedal can show: plain letters, at most 7, not one of `taken` (Crossover -> Crossov, then Crosso2)."""
-    base = plain_text(text)[:CONTROL_NAME_MAX].rstrip() or "Knob"
+def _fitted(text: str, most: int, fallback: str, taken) -> str:
+    base = plain_text(text)[:most].rstrip() or fallback
     name, k = base, 1
     while name in taken:
         k += 1
-        name = base[:CONTROL_NAME_MAX - len(str(k))].rstrip() + str(k)
+        name = base[:most - len(str(k))].rstrip() + str(k)
     return name
+
+
+def knob_name(text: str, taken=()) -> str:
+    """A name the pedal can show: plain letters, at most 7, not one of `taken` (Crossover -> Crossov, then Crosso2)."""
+    return _fitted(text, CONTROL_NAME_MAX, "Knob", taken)
+
+
+def option_name(text: str, taken=()) -> str:
+    """The same for one option of a switch."""
+    return _fitted(text, OPTION_MAX, "Option", taken)
 
 
 def block_said(type_name: str) -> Said:
@@ -45,10 +55,11 @@ def _kind(port) -> int:
 class Graph:
     def __init__(self):
         self.name, self.short, self.group = "My FX", "MyFX", "modulation"
-        self.controls: list = []                 # {"name","unit","min","max","default"}
+        self.controls: list = []                 # {"name","unit","min","max","default"}; a switch also "options" (min 0, max n - 1)
         self.nodes: list = []                    # {"id","type","params":{name:value},"x","y"} and "points" (a drawn curve)
         self.cables: list = []                   # {"src": id|IN, "sp": port, "dst": id|OUT, "dp": port}
-        self.maps: list = []                     # {"control": index, "node": id, "param": name, "curve", "min", "max"}
+        self.maps: list = []                     # {"control": index, "node": id, "param": name, "curve", "min", "max"}; of a switch:
+                                                 # curve "steps" and "values", one per option
         self.pos = {IN: [-260.0, 80.0], OUT: [520.0, 80.0]}
         self._next = 0
         self._undo: list = []
@@ -94,6 +105,11 @@ class Graph:
         self._undo.append(self._snapshot())
         del self._undo[:-100]
         self._redo.clear()
+
+    def take(self, other: "Graph"):
+        """Becomes `other`, as one undo step."""
+        self.checkpoint()
+        self._restore(other._snapshot())
 
     def set_name(self, name: str):
         """Names the effect for good: undo and redo keep this name (used when it is saved under it)."""
@@ -219,10 +235,122 @@ class Graph:
         return len(self.controls) - 1
 
     def update_control(self, index, **fields):
+        options = self.controls[index].get("options")
+        if options and {"min", "max", "unit", "options"} & set(fields):
+            raise GraphError("a switch has options, not a range")
         if "name" in fields:
             fields["name"] = knob_name(fields["name"], [c["name"] for i, c in enumerate(self.controls) if i != index])
+        if options and "default" in fields:
+            fields["default"] = float(min(len(options) - 1, max(0, int(float(fields["default"]) + 0.5))))
         self.checkpoint()
         self.controls[index].update(fields)
+
+    # ---- switches: a control with named options; each of its links has one value per option
+    def add_switch(self, name="Switch", options=("Off", "On"), default=0) -> int:
+        if len(self.controls) >= MAX_CONTROLS:
+            raise GraphError("at most {n} knobs", n=MAX_CONTROLS)
+        if not MIN_OPTIONS <= len(options) <= MAX_OPTIONS:
+            raise GraphError("a switch has {lo} to {hi} options", lo=MIN_OPTIONS, hi=MAX_OPTIONS)
+        names = []
+        for o in options:
+            names.append(option_name(o, names))
+        self.checkpoint()
+        self.controls.append({"name": knob_name(name, [c["name"] for c in self.controls]), "unit": "", "min": 0.0, "max": float(len(names) - 1),
+                              "default": float(min(len(names) - 1, max(0, int(default)))), "options": names})
+        return len(self.controls) - 1
+
+    def _switch(self, index) -> dict:
+        if not 0 <= index < len(self.controls) or not self.controls[index].get("options"):
+            raise GraphError("no such switch")
+        return self.controls[index]
+
+    def _param(self, nid, name) -> dict:
+        return next(p for p in self.spec(nid)["params"] if p["name"] == name)
+
+    def _fit_value(self, nid, name, value) -> float:
+        """A value a link may set: inside the parameter's range, whole for a list (a shape, a note value)."""
+        p = self._param(nid, name)
+        v = min(p["max"], max(p["min"], float(value)))
+        return float(round(v)) if p["unit"][:1].isdigit() else v
+
+    def make_switch(self, index):
+        """A knob becomes a switch with "Off" and "On": each link gets the values the knob gave at its two ends."""
+        c = self.controls[index]
+        if c.get("options"):
+            return
+        self.checkpoint()
+        n = MIN_OPTIONS
+        at = (c["default"] - c["min"]) / (c["max"] - c["min"]) if c["max"] > c["min"] else 0.0
+        for m in self.maps:
+            if m["control"] != index:
+                continue
+            lo, hi = (c["min"], c["max"]) if m["curve"] == "direct" else (m["min"], m["max"])
+            values = [lo * (hi / lo) ** (i / (n - 1)) if m["curve"] == "exp" and lo > 0 and hi > 0 else lo + (hi - lo) * i / (n - 1) for i in range(n)]
+            m.update(curve="steps", min=0.0, max=0.0, values=[self._fit_value(m["node"], m["param"], v) for v in values])
+        c.update(unit="", min=0.0, max=float(n - 1), default=float(int(at * (n - 1) + 0.5)), options=["Off", "On"])
+
+    def make_knob(self, index):
+        """A switch becomes a knob: each link goes from its first option's value to its last. What a knob cannot drive (a note value)
+        is let go and keeps the value of the option the switch started on."""
+        c = self._switch(index)
+        self.checkpoint()
+        start, n = int(c["default"]), len(c.pop("options"))
+        keep = []
+        for m in self.maps:
+            if m["control"] == index:
+                values = m.pop("values")
+                if not reachable(self._param(m["node"], m["param"]), False):
+                    self.node(m["node"])["params"][m["param"]] = values[start]
+                    continue
+                m.update(curve="linear", min=values[0], max=values[-1])
+            keep.append(m)
+        self.maps = keep
+        c.update(unit="", min=0.0, max=99.0, default=float(round(99 * start / (n - 1))))
+
+    def add_option(self, index, name="Option"):
+        """A new last option; every link starts it with the value of the one before."""
+        c = self._switch(index)
+        if len(c["options"]) >= MAX_OPTIONS:
+            raise GraphError("a switch has {lo} to {hi} options", lo=MIN_OPTIONS, hi=MAX_OPTIONS)
+        self.checkpoint()
+        c["options"].append(option_name(name, c["options"]))
+        c["max"] = float(len(c["options"]) - 1)
+        for m in self.maps:
+            if m["control"] == index:
+                m["values"].append(m["values"][-1])
+
+    def remove_option(self, index, which):
+        c = self._switch(index)
+        if len(c["options"]) <= MIN_OPTIONS:
+            raise GraphError("a switch has {lo} to {hi} options", lo=MIN_OPTIONS, hi=MAX_OPTIONS)
+        if not 0 <= which < len(c["options"]):
+            raise GraphError("no such option")
+        self.checkpoint()
+        del c["options"][which]
+        c["max"] = float(len(c["options"]) - 1)
+        start = int(c["default"])
+        c["default"] = float(min(start - (start > which), len(c["options"]) - 1))
+        for m in self.maps:
+            if m["control"] == index:
+                del m["values"][which]
+
+    def rename_option(self, index, which, name):
+        c = self._switch(index)
+        if not 0 <= which < len(c["options"]):
+            raise GraphError("no such option")
+        new = option_name(name, [o for i, o in enumerate(c["options"]) if i != which])
+        if new != c["options"][which]:
+            self.checkpoint()
+            c["options"][which] = new
+
+    def set_option_value(self, nid, param, which, value, checkpoint=True):
+        """What option `which` sets on a parameter that is on a switch."""
+        m = self.map_of(nid, param)
+        if m is None or m["curve"] != "steps" or not 0 <= which < len(m["values"]):
+            raise GraphError("no such option")
+        if checkpoint:
+            self.checkpoint()
+        m["values"][which] = self._fit_value(nid, param, value)
 
     def remove_control(self, index):
         self.checkpoint()
@@ -232,21 +360,30 @@ class Graph:
             if m["control"] > index:
                 m["control"] -= 1
 
-    def set_map(self, control, nid, param, curve="linear", lo=0.0, hi=1.0):
-        """Knob `control` drives parameter `param` of node `nid`. One knob can drive several parameters; a parameter has one knob."""
+    def set_map(self, control, nid, param, curve="linear", lo=0.0, hi=1.0, values=None):
+        """Knob `control` drives parameter `param` of node `nid`. One knob can drive several parameters; a parameter has one knob.
+        On a switch the link has one value per option instead (`values`, else what the parameter has now); curve, lo and hi are not used."""
         if not 0 <= control < len(self.controls):
             raise GraphError("no such knob")
         spec = self.spec(nid)
         target = next((p for p in spec["params"] if p["name"] == param), None)
         if target is None:
             raise GraphError("{block} has no parameter {name}", block=block_said(spec["name"]), name=repr(param))
-        if target.get("fixed"):
+        options = self.controls[control].get("options")
+        if not reachable(target, bool(options)):
             raise GraphError("{param} is a count or a setting that cannot change while playing: a knob cannot drive it", param=Said(param))
         if sum(m["node"] != nid or m["param"] != param for m in self.maps) + 1 > MAX_MAPS:
             raise GraphError("at most {n} knob links", n=MAX_MAPS)
         self.checkpoint()
         self.maps = [m for m in self.maps if not (m["node"] == nid and m["param"] == param)]
-        self.maps.append({"control": control, "node": nid, "param": param, "curve": curve, "min": float(lo), "max": float(hi)})
+        if options:
+            values = [self.node(nid)["params"][param]] * len(options) if values is None else list(values)
+            if len(values) != len(options):
+                raise GraphError("no such option")
+            self.maps.append({"control": control, "node": nid, "param": param, "curve": "steps", "min": 0.0, "max": 0.0,
+                              "values": [self._fit_value(nid, param, v) for v in values]})
+        else:
+            self.maps.append({"control": control, "node": nid, "param": param, "curve": curve, "min": float(lo), "max": float(hi)})
 
     def clear_map(self, nid, param):
         if any(m["node"] == nid and m["param"] == param for m in self.maps):
@@ -353,16 +490,19 @@ class Graph:
             if m["node"] not in index:
                 continue
             d = {"control": m["control"], "block": index[m["node"]], "param": m["param"], "curve": m["curve"]}
-            if m["curve"] != "direct":
+            if m["curve"] == "steps":
+                d["values"] = list(m["values"])
+            elif m["curve"] != "direct":
                 d.update(min=m["min"], max=m["max"])
             maps.append(d)
-        doc = {"format": 1, "name": self.name, "short": self.short, "group": self.group,
-               "controls": [dict(c) for c in self.controls], "blocks": blocks, "maps": maps,
-               "ui": {"in": list(self.pos[IN]), "out": list(self.pos[OUT])}}
-        for c in doc["controls"]:
+        switched = any(c.get("options") for c in self.controls)
+        controls = [{"name": c["name"], "options": list(c["options"]), "default": int(c["default"])} if c.get("options") else dict(c)
+                    for c in self.controls]
+        for c in controls:
             if not c.get("unit"):
                 c.pop("unit", None)
-        return doc
+        return {"format": SWITCH_FORMAT if switched else FORMAT_VERSION, "name": self.name, "short": self.short, "group": self.group,
+                "controls": controls, "blocks": blocks, "maps": maps, "ui": {"in": list(self.pos[IN]), "out": list(self.pos[OUT])}}
 
     def check(self) -> bytes:
         """Compile; raises RecipeError / GraphError with a message."""
@@ -390,7 +530,7 @@ class Graph:
                 spec = self.spec(m["node"])
                 pid = next(p["id"] for p in spec["params"] if p["name"] == m["param"])
                 maps.append({"control": m["control"], "block": index[m["node"]], "param": pid, "curve": CURVES[m["curve"]],
-                             "min": m["min"], "max": m["max"]})
+                             "min": m["min"], "max": m["max"], **({"values": m["values"]} if "values" in m else {})})
         return {"blocks": blocks, "maps": maps, "controls": [dict(c) for c in self.controls]}
 
     def memory(self) -> int:
@@ -409,7 +549,11 @@ class Graph:
         g = cls()
         g.name, g.short, g.group = rec["name"], rec["short"], doc.get("group", "modulation")
         g.controls = []
-        for c in doc.get("controls", []):
+        for c, known in zip(doc.get("controls", []), rec["controls"]):
+            if known.get("options"):
+                g.controls.append({"name": c["name"], "unit": "", "min": 0.0, "max": known["max"], "default": known["default"],
+                                   "options": list(known["options"])})
+                continue
             g.controls.append({"name": c["name"], "unit": c.get("unit", ""), "min": float(c.get("min", 0)),
                                "max": float(c.get("max", 99)), "default": float(c.get("default", c.get("min", 0)))})
         writer = {0: (IN, 0)}
@@ -433,8 +577,12 @@ class Graph:
         g.cables.append({"src": src, "sp": sp, "dst": OUT, "dp": 0})
         ids = [n["id"] for n in g.nodes]
         names = [c["name"] for c in g.controls]
-        for m in doc.get("maps", []):
+        for m, known in zip(doc.get("maps", []), rec["maps"]):
             ctl = names.index(m["control"]) if isinstance(m["control"], str) else int(m["control"])
+            if "values" in known:
+                g.maps.append({"control": ctl, "node": ids[int(m["block"])], "param": m["param"], "curve": "steps", "min": 0.0, "max": 0.0,
+                               "values": list(known["values"])})
+                continue
             g.maps.append({"control": ctl, "node": ids[int(m["block"])], "param": m["param"], "curve": m.get("curve", "linear"),
                            "min": float(m.get("min", 0)), "max": float(m.get("max", 1))})
         ui = doc.get("ui", {})

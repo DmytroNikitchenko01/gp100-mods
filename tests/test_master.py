@@ -1,4 +1,4 @@
-"""The pedal's MASTER in the sidebar: it follows the pedal's own knob and moves it."""
+"""The pedal's MASTER in the sound panel: it follows the pedal's own knob and moves it."""
 from types import SimpleNamespace
 
 import pytest
@@ -6,6 +6,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from gp100mods.app import volume                                       # noqa: E402
+from gp100mods.app.listening import Listening                         # noqa: E402
 from gp100mods.editor import protocol as P                              # noqa: E402
 from test_editor_gui import page_with, qapp, wait_for                   # noqa: E402,F401
 from test_listen import sound                                           # noqa: E402,F401
@@ -23,7 +24,7 @@ def page(qapp):                                                         # noqa: 
 def panel(page, sound):                                                # noqa: F811
     editor = page
     signal = SimpleNamespace(connect=lambda f: None)
-    p = volume.VolumePanel(SimpleNamespace(computer=sound, percent=lambda: 40, set_volume=lambda v: None, volumeChanged=signal))
+    p = volume.SoundPanel(SimpleNamespace(computer=sound, place=Listening(sound), percent=lambda: 40, set_volume=lambda v: None, volumeChanged=signal))
     p.masterMoved.connect(editor.set_master)
     editor.phonesPlay.connect(p.show_phones)
     editor.masterChanged.connect(p.show_master)
@@ -55,11 +56,11 @@ def test_it_has_the_name_and_the_value_of_the_volume_that_plays(page, panel, qap
     editor, fake = page, page.fake
     fake.outputs[P.JACKS][P.OUT_VOLUME] = 33.0
     editor._poll_state()
-    assert wait_for(lambda: panel.master.value() == 33, qapp) and panel.master_name.text() == "Master"
+    assert wait_for(lambda: panel.master.value() == 33, qapp) and panel.master_level.what.text() == "its jacks"
     fake.outputs[P.PHONES] = list(fake.outputs[P.JACKS])
     fake.outputs[P.PHONES][P.OUT_VOLUME] = 70.0
     fake.output = P.PHONES                                              # EXIT held on the pedal
-    assert wait_for(lambda: editor._poll_state() or panel.master_name.text() == "Phones" and panel.master.value() == 70, qapp)   # like its timer
+    assert wait_for(lambda: editor._poll_state() or panel.master_level.what.text() == "its headphones" and panel.master.value() == 70, qapp)   # like its timer
     panel.master.setValue(50)
     assert wait_for(lambda: fake.outputs[P.PHONES][P.OUT_VOLUME] == 50, qapp)
     assert fake.outputs[P.JACKS][P.OUT_VOLUME] == 33                    # the other one stays
@@ -67,7 +68,7 @@ def test_it_has_the_name_and_the_value_of_the_volume_that_plays(page, panel, qap
 
 def test_each_slider_moves_only_its_own_volume(sound, qapp):            # noqa: F811
     music, pedal = [], []
-    p = volume.VolumePanel(SimpleNamespace(computer=sound, percent=lambda: music[-1] if music else 40, set_volume=music.append,
+    p = volume.SoundPanel(SimpleNamespace(computer=sound, place=Listening(sound), percent=lambda: music[-1] if music else 40, set_volume=music.append,
                                            volumeChanged=SimpleNamespace(connect=lambda f: None)))
     p.masterMoved.connect(pedal.append)
     p.show_master(20)

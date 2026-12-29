@@ -12,9 +12,9 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .compile import (CONTROL_NAME_MAX, MAX_BLOB, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MAX_POINTS, MEMORY_BUDGET, NAME_MAX, SHORT_MAX,
+from .compile import (CONTROL_NAME_MAX, FORMAT_VERSION, MAX_OPTIONS, MIN_OPTIONS, OPTION_MAX, SWITCH_FORMAT, MAX_BLOB, MAX_BLOCKS, MAX_BUFFERS, MAX_CONTROLS, MAX_CURVES, MAX_MAPS, MAX_POINTS, MEMORY_BUDGET, NAME_MAX, SHORT_MAX,
                       RecipeError, Said, _value, block_by_name, cost_units, normalise, plain_text, table, validate)
-from .graph import Graph, knob_name
+from .graph import Graph, knob_name, option_name
 
 MAX_PASTE = 1_000_000          # characters; a recipe is a few KB
 MAX_DEPTH = 40                 # nesting of the JSON
@@ -77,7 +77,11 @@ RULES
 - An output called 'wet' is only the processed sound: "mix" it with the dry signal, so do not overwrite buffer 0 before that.
 - "controls" are the pedal's knobs, at most {MAX_CONTROLS}: name 1-{CONTROL_NAME_MAX} characters, unit one of {', '.join(repr(u) for u in table()['units'])}.
 - "maps" let a knob drive a parameter: "linear" min..max evenly; "exp" for Hz (min and max above 0); "direct" uses the knob's value as it is (no
-  min and max). One knob can drive several parameters, a parameter has one knob. FIXED parameters cannot have one.
+  min and max). One knob can drive several parameters, a parameter has one knob. FIXED parameters cannot have one (but see switches).
+- A control can be a SWITCH with named options instead of a range: {{"name":"Voice","options":["Clean","Crunch","Lead"],"default":0}} ({MIN_OPTIONS}-{MAX_OPTIONS}
+  names of at most {OPTION_MAX} characters; "default" is the option's number from 0). Each map of a switch is
+  {{"control":"Voice","block":0,"param":"drive","curve":"steps","values":[2,18,34]}}, one value per option. With a switch, "format" is 2. A switch, and only a
+  switch, may also set "sync" (different note values).
 - Note value (every "sync"): 0 off, 1..12 = 1/1, 1/2, 1/2., 1/4, 1/4., 1/4T, 1/8, 1/8., 1/8T, 1/16, 1/16T, 1/32 of the pedal's tempo; the block's rate or
   time is then ignored.
 - Drawn curves: "curve", and "shaper" with curve 3, have "points" beside "params": [[x,y],[x,y,bend],...], left to right, 2..{MAX_POINTS} points, x and y
@@ -221,13 +225,13 @@ def _near(name: str, options, all_of_them: str, **values) -> Said:
     return Said.all(Said("Did you mean {names}?", names=guess) if close else "", Said(all_of_them, names=", ".join(options), **values))
 
 
-def _clean(doc: dict, notes: list[str], errors: list[str]) -> dict:
+def _clean(doc: dict, notes: list[str], errors: list[str], edit: bool = False) -> dict:
     """Repairs what is safe to repair (case of block names, name length, missing parts) and reports the rest as plain errors."""
     doc = json.loads(json.dumps(doc))                                       # a copy, plain data only
     names = [b["name"] for b in table()["blocks"]]
     doc.setdefault("format", 1)
-    if doc["format"] != 1:
-        errors.append(Said('"format" must be 1 (it is {value}).', value=repr(doc["format"])))
+    if doc["format"] not in (FORMAT_VERSION, SWITCH_FORMAT):
+        errors.append(Said('"format" must be 1, or 2 with a switch (it is {value}).', value=repr(doc["format"])))
     if not isinstance(doc.get("blocks"), list) or not doc["blocks"]:
         errors.append(Said('The recipe has no "blocks" list (or it is empty). It needs at least one block.'))
         return doc
@@ -247,7 +251,7 @@ def _clean(doc: dict, notes: list[str], errors: list[str]) -> dict:
             errors.append(Said('controls[{i}] must be an object like {example}.', i=i, example='{"name": "Rate", "min": 0, "max": 99, "default": 50}'))
             continue
         raw = str(c.get("name", ""))
-        long = plain_text(raw).replace(" ", "")
+        long = plain_text(raw) if edit else plain_text(raw).replace(" ", "")          # the builder itself allows a space
         cname = knob_name(long, taken) if long or raw else ""               # two long names can become the same one
         taken.append(cname)
         if not raw.isascii():
@@ -262,6 +266,15 @@ def _clean(doc: dict, notes: list[str], errors: list[str]) -> dict:
             renamed[raw] = cname
         given.add(raw)
         c["name"] = cname
+        if isinstance(c.get("options"), list):
+            fitted = []
+            for o in c["options"]:
+                new = option_name(str(o), fitted)
+                if new != o:
+                    notes.append(Said('Option "{name}" of switch "{knob}" is called "{latin}": the pedal shows up to {n} plain letters.',
+                                      name=str(o), knob=cname, latin=new, n=OPTION_MAX))
+                fitted.append(new)
+            c["options"] = fitted
     for i, b in enumerate(doc["blocks"]):
         if not isinstance(b, dict):
             errors.append(Said('block {i} must be an object with a "type".', i=i))
@@ -346,6 +359,7 @@ class PasteResult:
     doc: dict | None = None
     errors: list = field(default_factory=list)
     notes: list = field(default_factory=list)
+    arranged: bool = False                          # no positions were written: the loader chose them
 
     @property
     def ok(self) -> bool:
@@ -371,8 +385,74 @@ def _costs_text(rec: dict) -> str:
     return ", ".join(parts)
 
 
-def load_pasted(text) -> PasteResult:
-    """Cuts the recipe out of a chatbot's answer and loads it. Never raises; every problem comes back in `errors`."""
+def recipe_text(doc: dict) -> str:
+    """The recipe for a person to read and edit: one knob, block or link on a line, like the built-in files; knobs linked by name."""
+    def plain(v):                                             # 12, not 12.0
+        if isinstance(v, float) and v.is_integer() and abs(v) < 1e9:
+            return int(v)
+        if isinstance(v, dict):
+            return {k: plain(x) for k, x in v.items()}
+        return [plain(x) for x in v] if isinstance(v, list) else v
+
+    doc = plain(doc)
+    names = [c["name"] for c in doc.get("controls", [])]
+    if len(set(names)) == len(names):                         # two knobs of one name can only be told apart by number
+        for m in doc.get("maps", []):
+            m["control"] = names[m["control"]]
+    one = lambda v: json.dumps(v, ensure_ascii=False)
+    parts = []
+    for k, v in doc.items():
+        if isinstance(v, list) and v:
+            parts.append(f"  {one(k)}: [\n" + ",\n".join("    " + one(x) for x in v) + "\n  ]")
+        else:
+            parts.append(f"  {one(k)}: {one(v)}")
+    return "{\n" + ",\n".join(parts) + "\n}\n"
+
+
+def _changes(written: dict, used: dict, notes: list) -> list:
+    """What loading changed or left out of the recipe as it was written and `notes` does not already tell."""
+    out = []
+
+    def changed(where, old, new):
+        if old != new:
+            out.append(Said("{where}: {old} became {new}.", where=where, old=repr(old), new=repr(new)))
+
+    def only(where, d, *known):
+        for k in d if isinstance(d, dict) else ():
+            if k not in known:
+                out.append(Said("{where} is not part of a recipe and was left out.", where=where + str(k)))
+
+    only("", written, "format", "name", "short", "group", "controls", "blocks", "maps", "ui")
+    only("ui.", written.get("ui"), "in", "out")
+    if len(str(written.get("name") or "")) <= NAME_MAX:       # a longer one has its note
+        changed("name", written.get("name"), used["name"])
+    for k in ("short", "group"):
+        if k in written:
+            changed(k, written[k], used[k])
+    for i, (a, b) in enumerate(zip(written.get("controls") or [], used.get("controls") or [])):
+        only(f"controls[{i}].", a, "name", "default", *(("options",) if a.get("options") is not None else ("unit", "min", "max")))
+        raw = str(a.get("name", ""))
+        if raw.isascii() and len(raw) <= CONTROL_NAME_MAX:
+            changed(f"controls[{i}].name", a.get("name"), b["name"])
+    for i, (a, b) in enumerate(zip(written["blocks"], used["blocks"])):
+        only(f"blocks[{i}].", a, "type", "in", "out", "params", "ui", "points")
+        only(f"blocks[{i}].ui.", a.get("ui"), "x", "y")
+        changed(f"blocks[{i}].type", a["type"], b["type"])
+        for side in ("in", "out"):
+            if any(x is not None for x in (a.get(side) or [])[2:]):
+                out.append(Said("{where} is not part of a recipe and was left out.", where=f"blocks[{i}].{side}[2…]"))
+    switches = {k for i, c in enumerate(used.get("controls") or []) if c.get("options") for k in (i, c["name"])}
+    for i, m in enumerate(written.get("maps") or []):
+        only(f"maps[{i}].", m, "control", "block", "param", "curve", *(("values",) if m.get("control") in switches else ("min", "max")))
+    if "ui" not in written or any("ui" not in b for b in written["blocks"]):
+        out.append(Said("Not every block had a position, so they were arranged again."))
+    return out
+
+
+def load_pasted(text, edit: bool = False) -> PasteResult:
+    """Cuts the recipe out of a chatbot's answer and loads it. Never raises; every problem comes back in `errors`.
+    `edit`: the person's own recipe, changed by hand. It may cost more DSP than the pedal has (the builder allows that while working),
+    and `notes` tells everything loading changed."""
     res = PasteResult()
     if not isinstance(text, str):
         res.errors.append(Said("No text was given."))
@@ -401,7 +481,11 @@ def load_pasted(text) -> PasteResult:
                                    Said('The answer must be a JSON object with "name", "controls", "blocks" and "maps".')))
         return res
     errors, notes = res.errors, res.notes
-    doc = _clean(doc, notes, errors)
+    written = doc
+    try:
+        doc = _clean(doc, notes, errors, edit)
+    except (TypeError, ValueError, KeyError, AttributeError, IndexError) as e:             # a number where a list belongs
+        errors.append(Said("The recipe is not in the expected shape ({error}). Follow the JSON FORMAT exactly.", error=f"{type(e).__name__}: {e}"))
     if errors:
         return res
     try:
@@ -418,14 +502,17 @@ def load_pasted(text) -> PasteResult:
         return res
     try:
         cost = cost_units(rec)
-        if cost > DSP_UNITS:
+        if cost > DSP_UNITS and not edit:
             res.errors.append(Said("The effect costs {cost} DSP units but the whole pedal chain has only {limit}. Block costs: {costs}. Use fewer or "
                                    "cheaper blocks.", cost=cost, limit=DSP_UNITS, costs=_costs_text(rec)))
             return res
         if "ui" not in doc or any("ui" not in b for b in doc["blocks"]):
             _layout(doc)
+            res.arranged = True
         res.graph = Graph.from_recipe(doc)
         res.doc = doc
-    except (RecipeError, TypeError, ValueError, KeyError, IndexError) as e:
+        if edit:
+            notes += _changes(written, doc, notes)
+    except (RecipeError, TypeError, ValueError, KeyError, IndexError, AttributeError) as e:
         res.errors.append(Said("The recipe could not be opened: {error}", error=e.args[0] if isinstance(e, RecipeError) else str(e)))
     return res

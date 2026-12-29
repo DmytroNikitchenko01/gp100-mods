@@ -1,6 +1,7 @@
 """The knobs a cabinet has beside VOL since protocol 18 (firmware: audio/effects/cab/cabinet_shape.h)."""
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -99,11 +100,42 @@ def test_the_cuts_are_lines_in_the_frequencies(qapp, cat, cabs):
 
 
 def test_an_older_pedal_has_vol_alone(cat):
-    cat.set_pedal(None, 17)
+    cat.set_pedal(None, 14)
     assert all([p.name for p in e.params] == ["VOL"] for e in cat.effects(4))
     assert model.second_cabinet(block(cat.effects(4)[0])) == 0
     cat.set_pedal(None, 18)
-    assert len(cat.effects(4)[0].params) == 9 and PROTOCOL_VERSION >= 18
+    assert len(cat.effects(4)[0].params) == 9 and PROTOCOL_VERSION >= 15
+
+
+# The kind of numbers that Valeton's converted files hold behind a cabinet's VOL, a few of them possible ones
+LEFTOVERS = [72, 50, 65280, 65535, 65535, 65535, 50, 50, 1535, 12800] + [0] * 5
+TURNED = [0, 40, 30, 20, -50, 99, 15, -20, 70, 40] + [0] * 5
+
+
+def record_with(values, cat):
+    """A record with one cabinet block that holds `values`."""
+    record = bytearray.fromhex(json.loads((Path(presets.__file__).parent / "data/opengp100_catalog.json").read_text())["template"])
+    model.write_chain(record, [model.Block(0, 4, cat.effects(4)[0].id, True, list(values))])
+    return bytes(record)
+
+
+def test_leftovers_of_old_presets_are_not_knobs(cat):
+    (old,) = model.parse_record(record_with(LEFTOVERS, cat)).blocks
+    assert old.values[:2] == [72, 50] and old.values[2:10] == [0] * 8                  # VOL stays, none of the rest counts
+    (new,) = model.parse_record(record_with(TURNED, cat)).blocks
+    assert new.values == TURNED                                                        # what the knobs can do is never taken away
+
+
+def test_the_converter_writes_no_leftovers(cat):
+    preset = ET.Element("presets", ppName="Old", ppBPM="120", ppVolume="50")
+    for family, name in enumerate(presets.FAMILIES):
+        e = ET.SubElement(preset, "Effect", effectModuleName=name, effectState="1" if family == 4 else "0",
+                          effectCode=str(cat.effects(family)[0].id), x=str(family))
+        for i, v in enumerate(LEFTOVERS if family == 4 else [0] * 15):
+            e.set(f"params_{i}", str(v))
+    record = presets.convert_preset(preset).record
+    cab = next(b for b in model._stored_chain(record) if b.family == 4)               # as stored, before any reader
+    assert cab.values[1] == 50 and cab.values[2:10] == [0] * 8
 
 
 def test_converted_presets_use_none_of_them():

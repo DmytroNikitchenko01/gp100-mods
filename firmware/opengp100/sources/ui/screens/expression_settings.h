@@ -14,12 +14,13 @@
 extern "C" {
 #endif
 
-#define GP100_EXPRESSION_MENU_ITEMS 2u
+#define GP100_EXPRESSION_MENU_ITEMS 3u
 #define GP100_EXPRESSION_CONTROL_SLOTS 3u
 
 typedef enum gp100_expression_menu_item {
     GP100_EXPRESSION_VOLUME_RANGE = 0,
-    GP100_EXPRESSION_CALIBRATE
+    GP100_EXPRESSION_CALIBRATE,
+    GP100_EXPRESSION_TEST_DRIVE
 } gp100_expression_menu_item_t;
 
 typedef struct gp100_expression_control {

@@ -336,41 +336,6 @@ def audio_output_available() -> bool:
         return False
 
 
-PEDAL_WORDS = ("gp-100", "gp100", "valeton", "opengp")      # the pedal's own USB audio: not a place to play the riff
-
-
-def refresh_devices():
-    """PortAudio reads the outputs and the system's default once, when it starts: start it anew. Only while nothing plays through it."""
-    import sounddevice as sd
-    sd._terminate()
-    sd._initialize()
-
-
-def output_devices():
-    """[(device index, name)] of the sound outputs of the system's main sound system (Windows lists every device once per sound system).
-    The pedal's own USB audio is marked "(pedal)"."""
-    import sounddevice as sd
-    api = sd.query_hostapis(sd.default.hostapi) if sd.default.hostapi is not None and sd.default.hostapi >= 0 else None
-    if api is None:
-        api = sd.query_hostapis(sd.query_devices(sd.default.device[1])["hostapi"])
-    out = []
-    for i in api["devices"]:
-        d = sd.query_devices(i)
-        if d["max_output_channels"] >= 1:
-            name = d["name"] + (" (pedal)" if any(w in d["name"].lower() for w in PEDAL_WORDS) else "")
-            out.append((i, name))
-    return out
-
-
-def preferred_output(devices):
-    """The system's default output, unless that is the pedal (then the first other output). None = let the sound system decide."""
-    import sounddevice as sd
-    default = sd.default.device[1]
-    if default is not None and default >= 0 and not any(i == default and name.endswith("(pedal)") for i, name in devices):
-        return None
-    return next((i for i, name in devices if not name.endswith("(pedal)")), None)
-
-
 TAIL_QUIET = 1e-3        # output peak (about -60 dB) under which the ring-out counts as silent
 TAIL_HOLD = 2.0          # seconds of silence before the end: longer than the longest echo, so a repeat still to come is not cut
 TAIL_MAX = 20.0          # an effect that never goes quiet (an oscillator, endless feedback) is faded out here
@@ -380,10 +345,11 @@ END = 512                # samples of the fade when everything stops at once
 
 class Player:
     """Loops a source through an Engine to the sound card. After release() the source is silent and the effect rings out. Knob changes (set_control) apply at once, without a restart.
-    Needs the optional `sounddevice` package (pip install gp100mods[audition])."""
+    `output(failed)` makes the player of the app (music.audio.Player) for the place where the user listens. Without it the sound goes to the system's
+    default output, and needs the optional `sounddevice` package (pip install gp100mods[audition])."""
 
-    def __init__(self, engine: Engine, source: np.ndarray, block=256, device=None):
-        self.engine, self.source, self.pos, self.block, self.device = engine, np.asarray(source, dtype=np.float32), 0, block, device
+    def __init__(self, engine: Engine, source: np.ndarray, block=256, output=None):
+        self.engine, self.source, self.pos, self.block, self.output = engine, np.asarray(source, dtype=np.float32), 0, block, output
         self.error = None                 # why the stream stopped, if the callback failed
         self.stream = None
         self.level = 0.0                  # recent output level 0..1 (the editor's cables follow it)
@@ -450,7 +416,7 @@ class Player:
             self.done = self.quiet >= TAIL_HOLD * RATE or tail + frames >= TAIL_MAX * RATE
         return out
 
-    def _callback(self, outdata, frames, time, status):
+    def _sound(self, frames: int) -> np.ndarray:
         try:
             out = self._render(frames)
             if self._end is not None:
@@ -458,27 +424,42 @@ class Player:
                 self._end += frames
                 if self._end >= END + self.block:                      # a block later: this one has yet to get out
                     self.silent.set()
-            outdata[:] = out
             self.level = min(1.0, float(np.sqrt(np.mean(out ** 2))) * 5.0)
+            return out
         except Exception as e:            # never let an error in here end the stream without a word
             self.error = f"{type(e).__name__}: {e}"
-            outdata.fill(0)
+            return np.zeros((frames, 2), np.float32)
+
+    def _callback(self, outdata, frames, time, status):
+        outdata[:] = self._sound(frames)
+
+    def _failed(self, text: str):
+        self.error = text
 
     def start(self):
+        if self.output is not None:
+            sink = self.stream = self.output(self._failed)
+
+            def more():
+                sink.add(self._sound(sink.PERIOD), done=more)
+            sink.start()
+            more()
+            return
         try:
             import sounddevice as sd
         except Exception as e:
             raise RuntimeError(Said("install the optional 'sounddevice' package to hear the effect (pip install sounddevice)")) from e
-        self.stream = sd.OutputStream(samplerate=RATE, channels=2, dtype="float32", blocksize=self.block, device=self.device, callback=self._callback)
+        self.stream = sd.OutputStream(samplerate=RATE, channels=2, dtype="float32", blocksize=self.block, callback=self._callback)
         self.stream.start()
 
     def stop(self):
         if self.stream is not None:
-            if self.stream.active and not self.error:
+            if self.output is None and self.stream.active and not self.error:      # the player of the app fades by itself
                 self.fade_out()
                 self.silent.wait(.1)
             self.stream.stop()
-            self.stream.close()
+            if self.output is None:
+                self.stream.close()
             self.stream = None
 
     @property

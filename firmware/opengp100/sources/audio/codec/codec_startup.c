@@ -1,5 +1,6 @@
 #include "codec_startup.h"
 
+#include "board/hardware_version.h"
 #include "codec_i2c.h"
 #include "fsl_gpio.h"
 #include "fsl_iomuxc.h"
@@ -9,6 +10,8 @@
 #define GP100_CODEC_BUS_MASK ((1u << GP100_CODEC_SCL_PIN) | (1u << GP100_CODEC_SDA_PIN))
 #define GP100_CODEC_PAD_CONTROL 0x58b0u
 #define GP100_CODEC_BUS_DELAY_US 20u
+#define GP100_CODEC_RESET_PIN 14u
+#define GP100_CODEC_RESET_PAD_CONTROL 0x10b0u
 
 /* V2.1.0 audio startup at 0x2aa8 uses the following tables for selector 1.
  * It tries the same primary sequence at 0x10 and 0x14, then the shorter
@@ -30,6 +33,14 @@ static const gp100_codec_register_t s_fallbackCodecRegisters[] = {
     {0x00u, 0x23u}, {0x05u, 0x1bu}, {0x06u, 0x10u}, {0x01u, 0x00u},
     {0x02u, 0x10u}, {0x03u, 0x04u}, {0x04u, 0x02u}, {0x0du, 0xa0u},
     {0x08u, 0x11u}, {0x06u, 0x00u}, {0x05u, 0x13u},
+};
+
+/* Selector 0 of the same startup, the board before V1.0.0: after the reset
+ * one write to 0x10, 1 ms, then the rest. */
+static const gp100_codec_register_t s_earlyCodecFirst[] = {{0x07u, 0x03u}};
+static const gp100_codec_register_t s_earlyCodecRegisters[] = {
+    {0x01u, 0x49u}, {0x02u, 0x8cu}, {0x03u, 0x29u}, {0x04u, 0x00u},
+    {0x05u, 0x00u}, {0x06u, 0x10u}, {0x07u, 0x02u},
 };
 
 static volatile uint8_t s_codecAddress;
@@ -154,8 +165,28 @@ static bool GP100_CodecTrySequence(uint8_t address,
     return true;
 }
 
+/* The board before V1.0.0 holds its converter in reset with GPIO1_IO14. */
+static bool GP100_CodecTryEarlyBoard(void)
+{
+    IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B0_14_GPIO1_IO14, 0u);
+    IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B0_14_GPIO1_IO14, GP100_CODEC_RESET_PAD_CONTROL);
+    GPIO_PinWrite(GPIO1, GP100_CODEC_RESET_PIN, 0u);
+    GPIO1->GDIR |= 1u << GP100_CODEC_RESET_PIN;
+    SDK_DelayAtLeastUs(50000u, SystemCoreClock);
+    GPIO_PinWrite(GPIO1, GP100_CODEC_RESET_PIN, 1u);
+    SDK_DelayAtLeastUs(1000u, SystemCoreClock); /* the factory's slower bus leaves it this time */
+    if (!GP100_CodecTrySequence(0x10u, s_earlyCodecFirst, ARRAY_SIZE(s_earlyCodecFirst)))
+    {
+        return false;
+    }
+    SDK_DelayAtLeastUs(1000u, SystemCoreClock);
+    return GP100_CodecTrySequence(0x10u, s_earlyCodecRegisters, ARRAY_SIZE(s_earlyCodecRegisters));
+}
+
 bool GP100_CodecStartup(void)
 {
+    const bool hardwareV1 = GP100_HardwareIsV1();
+
     /* GPIO1_IO01 is CCLK and GPIO1_IO02 is CDATA. Force the GPIO input
      * path on so the open-drain pins can be sampled while released. */
     GPIO1->GDIR &= ~GP100_CODEC_BUS_MASK;
@@ -171,6 +202,15 @@ bool GP100_CodecStartup(void)
     {
         if (!GP100_CodecRecoverBus())
         {
+            SDK_DelayAtLeastUs(3000u, SystemCoreClock);
+            continue;
+        }
+        if (!hardwareV1)
+        {
+            if (GP100_CodecTryEarlyBoard())
+            {
+                return true;
+            }
             SDK_DelayAtLeastUs(3000u, SystemCoreClock);
             continue;
         }

@@ -1,4 +1,4 @@
-"""Protocol 20: the expression pedal's calibration, the Looper, the order of the presets and a factory reset from the computer."""
+"""Protocol 15: the expression pedal's calibration, the Looper, the order of the presets and a factory reset from the computer."""
 import struct
 
 import pytest
@@ -40,8 +40,19 @@ def test_addresses_and_settings_match_the_firmware():
     text = open(header, encoding="utf-8").read()
     for name in ("READ_PEDAL", "SET_CALIBRATION", "READ_LOOPER", "LOOPER_BUTTON", "MOVE_PRESET"):
         assert f"GP100_OG_EDIT_{name} UINT32_C(0x{getattr(P, name):08x})" in text
-    listed = text[text.index("GP100_OG_EDIT_SETTING_USB_RECORD_LEFT"):text.index("GP100_OG_EDIT_SETTING_COUNT")]
-    assert listed.count("GP100_OG_EDIT_SETTING_") == len(P.SETTINGS)
+    # one id, one meaning: the pedal's list and the app's, place by place
+    listed = text[text.index("typedef enum gp100_og_edit_setting {"):text.index("} gp100_og_edit_setting_t;")]
+    ids = [line.strip().split(",")[0].split()[0] for line in listed.splitlines() if line.strip().startswith("GP100_OG_EDIT_SETTING_")]
+    pedal = dict(usb_left="USB_RECORD_LEFT", usb_right="USB_RECORD_RIGHT", usb_record_db="USB_RECORD_LEVEL", usb_monitor_db="USB_MONITOR_LEVEL",
+                 input_db="INPUT_LEVEL", stomp="FOOTSWITCH_MODE", tap_pre="TAP_PRE", tap_mod="TAP_MODULATION", tap_delay="TAP_DELAY",
+                 global_tempo="TEMPO_SOURCE", global_bpm="GLOBAL_BPM", limiter="LIMITER", limiter_threshold="LIMITER_THRESHOLD",
+                 limiter_ceiling="LIMITER_CEILING", limiter_release="LIMITER_RELEASE", quick_remove="QUICK_REMOVE",
+                 no_unsaved_warning="NO_UNSAVED_WARNING", count_in="COUNT_IN", after_rec="AFTER_REC", loop_sync="LOOP_SYNC",
+                 click_first="CLICK_FIRST", click_other="CLICK_OTHER", click_volume="CLICK_VOLUME", loop_record="LOOPER_RECORD_LEVEL",
+                 loop_play="LOOPER_PLAY_LEVEL", loop_before="LOOPER_POSITION", loop_no_drums="LOOPER_DRUMS_OUT", loop_bar="LOOPER_DRUM_BAR",
+                 drums_follow="DRUM_FROM_PRESET")
+    assert ids == [f"GP100_OG_EDIT_SETTING_{pedal[name]}" for name in P.SETTINGS] + ["GP100_OG_EDIT_SETTING_COUNT"]
+    assert len({pedal[name] for name in P.SETTINGS}) == len(P.SETTINGS) == len(pedal)
 
 
 def test_client_calibrates():
@@ -106,8 +117,24 @@ def test_a_refusal_in_the_middle_tells_what_was_moved(monkeypatch):
 
 
 def test_older_firmware_tells_the_settings_it_has():
-    old, new = P.Client(fake(19)).settings(), P.Client(fake()).settings()
+    old, new = P.Client(fake(14)).settings(), P.Client(fake(22)).settings()
     assert "loop_record" not in old and len(old) == 17 and len(new) == len(P.SETTINGS)
+    assert list(P.Client(fake(21)).settings()) == P.SETTINGS_20
+
+
+@pytest.mark.parametrize("his", [15, 16])
+def test_the_authors_firmware_counts_otherwise(his):
+    """His 15 has everything that ours calls 20, with the settings in the new order; the version at the end of HELLO tells it."""
+    f = fake(20)
+    f.authors, f.version = his, "0.6.2"
+    client = P.Client(f)
+    assert client.hello()["protocol"] == P.REMOTE_PROTOCOL and client.hello()["firmware"] == "0.6.2"
+    f.settings["click_volume"] = 150
+    assert client.settings()["click_volume"] == 150
+    client.set_setting("loop_sync", 2)
+    assert f.settings["loop_sync"] == 2 and f.settings["loop_play"] == 0
+    f.authors, f.protocol = False, 16                              # ours of that number does not tell its version
+    assert "firmware" not in client.hello() and client.hello()["protocol"] == 16
 
 
 def test_marks_go_with_a_moved_preset(qapp):                                                        # noqa: F811
@@ -266,6 +293,7 @@ def test_chosen_presets_move_together(opened, qapp, monkeypatch):               
     assert wait_for(lambda: page.names == order(1, 3, *rest), qapp) and box.may_move
     assert P.Client(f).names() == page.names and sorted(box.row(i) for i in box.selectedItems()) == [0, 1]
     assert page.position == f.position == [1, 3, *rest].index(playing)
+    assert page.slot_badge.text() == f"P{page.position + 1:02d}"                                    # the number at the top follows too
     sent = len([c for c in f.calls if c[0] == P.MOVE_PRESET])
     box.dropped(box.together(0), 1)                                                                 # onto themselves: nothing
     assert box.may_move and len([c for c in f.calls if c[0] == P.MOVE_PRESET]) == sent
@@ -278,7 +306,7 @@ def test_chosen_presets_move_together(opened, qapp, monkeypatch):               
 
 
 def test_older_firmware_has_none_of_it(qapp):                                                       # noqa: F811
-    f = Pedal(presets(), protocol=19)
+    f = Pedal(presets(), protocol=14)
     f.saved_limits = (76, 65, True)
     page = EditorPage(connector=f.connector)
     page.show()

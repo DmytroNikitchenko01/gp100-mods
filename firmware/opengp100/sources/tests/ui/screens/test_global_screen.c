@@ -69,6 +69,9 @@ int main(void)
             GP100_GLOBAL_NAVIGATION_UPDATED ||
         gp100_global_controller_factory_page(&controller) != 13u ||
         gp100_global_controller_move(&controller, true) !=
+            GP100_GLOBAL_NAVIGATION_UPDATED ||
+        controller.expression_item != GP100_EXPRESSION_TEST_DRIVE ||
+        gp100_global_controller_move(&controller, true) !=
             GP100_GLOBAL_NAVIGATION_UNCHANGED ||
         gp100_global_controller_exit(&controller) !=
             GP100_GLOBAL_NAVIGATION_UPDATED ||
@@ -102,8 +105,6 @@ int main(void)
         gp100_global_controller_exit(&controller) !=
             GP100_GLOBAL_NAVIGATION_UPDATED ||
         gp100_global_controller_factory_page(&controller) != 13u ||
-        gp100_global_controller_move(&controller, true) !=
-            GP100_GLOBAL_NAVIGATION_UNCHANGED ||
         gp100_global_controller_factory_page(NULL) != 0u ||
         gp100_global_controller_move(NULL, true) !=
             GP100_GLOBAL_NAVIGATION_INVALID ||
@@ -595,7 +596,7 @@ int main(void)
     if (gp100_global_controller_handle_event(
             &controller, &settings, &event, &next_mode) !=
             GP100_GLOBAL_EVENT_NAVIGATED ||
-        controller.view != GP100_GLOBAL_VIEW_EXPRESSION) {
+        controller.view != GP100_GLOBAL_VIEW_TEST_DRIVE) {
         return 28;
     }
     if (gp100_global_screen_snapshot_from_settings(

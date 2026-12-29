@@ -34,9 +34,12 @@ class Motion(QObject):
         self.run.stop()
         if not widget.isVisible() or not widget.style().styleHint(QStyle.SH_Widget_Animation_Duration, None, widget):
             return self.jump(to)                            # the system asks for no animations
-        self.run.setDuration(max(1, round(MOVE_MS * abs(to - self.at))))
-        self.run.setStartValue(self.at)
+        at = self.at
+        self.run.blockSignals(True)     # setting up, Qt reports in-between values even while stopped: the bar would jump to them
+        self.run.setDuration(max(1, round(MOVE_MS * abs(to - at))))
+        self.run.setStartValue(at)
         self.run.setEndValue(float(to))
+        self.run.blockSignals(False)
         self.run.start()
 
     def jump(self, to: float):

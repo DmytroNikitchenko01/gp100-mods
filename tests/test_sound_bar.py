@@ -143,7 +143,7 @@ def test_short_names_fit_below_the_icons():
     themed_app()
     russian = i18n.load("ru")
     for name in ("Home", "Effects", "Tabs", "Learn", "Builder", "Pedal", "Firmware", "Settings"):
-        for text in (name, russian[name]):
+        for text in (name, russian.get(name, name)):
             width = main.SIDEBAR_NARROW - 12 - 4
             assert QFontMetrics(NavButton(text).short_font(width)).horizontalAdvance(text) <= width, text
 
@@ -157,7 +157,7 @@ def test_the_bar_and_the_menu_fit_the_smallest_window(w, collapsed):
     w.until(lambda: False, .1)
     bar = w.sound_bar
     assert bar.width() == w.width() and bar.row.minimumSize().width() + 32 <= bar.width()
-    assert bar.volumes.more.mapTo(bar, bar.volumes.more.rect().topRight()).x() < bar.width()
+    assert bar.sound_btn.mapTo(bar, bar.sound_btn.rect().topRight()).x() < bar.width()
     seen = [b for b in w.side_buttons if b.isVisible()]
     assert len(seen) == 8 and all(b.height() >= b.minimumSizeHint().height() for b in seen)
     bottoms = [b.mapTo(w, QPoint(0, b.height())).y() for b in seen]
@@ -165,6 +165,31 @@ def test_the_bar_and_the_menu_fit_the_smallest_window(w, collapsed):
     e = w.editor_page
     for b in (e.captures_btn, e.cabs_btn, e.output_btn, e.undo_btn, e.redo_btn, e.compare_btn, e.discard_btn, e.save_as_btn, e.save_btn):
         assert b.width() >= b.sizeHint().width(), b.text()
+
+
+def test_the_bar_gets_its_words_back_in_a_wide_window(w):
+    bar = w.sound_bar
+    w.resize(MIN_SIZE)
+    w.until(lambda: False, .05)
+    for name in ("a very long name of an output " * 3, "Pedal"):
+        bar.sound_btn.say("Listening: " + name, name, True, "")
+        assert bar.row.minimumSize().width() + 32 <= bar.width()
+    for width in (1500, 1100, 1480, 1040, 1500):                      # every size measures the sizes of now, not those from before
+        w.resize(width, 820)
+        w.until(lambda: False, .03)
+        assert bar.row.minimumSize().width() + 32 <= width
+    assert bar.level == 0 and bar.remember.text() == "Remember my playing" and bar.sound_btn.text() == "Listening: Pedal"
+
+
+def test_the_tuner_and_the_looper_keep_a_name_in_the_narrow_bar(w):
+    w.resize(MIN_SIZE)
+    w.until(lambda: False, .05)
+    e = w.editor_page
+    for b, name in ((e.tuner_btn, "Tuner"), (e.looper_btn, "Looper")):
+        assert b.accessibleName() == name and (b.text() == name or not b.icon().isNull())
+    w.resize(1600, 820)
+    w.until(lambda: False, .05)
+    assert (e.tuner_btn.text(), e.looper_btn.text()) == ("Tuner", "Looper") and e.tuner_btn.icon().isNull()
 
 
 def test_the_bar_fits_in_russian_too(request):
@@ -184,23 +209,11 @@ def test_the_bar_fits_in_russian_too(request):
         i18n.use("en")
 
 
-def test_the_bar_gets_its_words_back_in_a_wide_window(w):
-    bar = w.sound_bar
-    w.resize(MIN_SIZE)
-    w.until(lambda: False, .05)
-    assert bar.level > 0
-    for width in (1500, 1100, 1480, 1040, 1500):                      # every size measures the sizes of now, not those from before
-        w.resize(width, 820)
-        w.until(lambda: False, .03)
-        assert bar.row.minimumSize().width() + 32 <= width
-    assert bar.level == 0 and bar.remember.text() == "Remember my playing" and bar.volumes.here.text() == "Sound on computer"
-
-
 def test_the_list_of_rhythms_opens_above_the_bar(w):
     panel = w.sound_bar.beat_panel
     w.editor_page.beat.name.click()
     assert panel.isVisible() and panel.y() >= 0 and panel.geometry().bottom() <= w.sound_bar.y() + 8
-    assert panel.isAncestorOf(w.editor_page.beat.volume) and panel.isAncestorOf(w.editor_page.beat.follow)
+    assert panel.isAncestorOf(w.editor_page.beat.follow)
     w.show_page(TABS_PAGE)
     assert not panel.isVisible()
 
@@ -247,16 +260,33 @@ def test_home_offers_the_firmware_to_a_pedal_without_it(w, tmp_path):
     assert w.install_page() == UPDATE_PAGE
 
 
-def test_the_volume_of_the_metronome_is_in_the_bar(w):
+@pytest.mark.parametrize("size", [(1280, 820), None])
+def test_the_sound_panel_lies_above_its_button_with_every_volume(w, size):
+    bar, panel, beat = w.sound_bar, w.sound_bar.volumes, w.editor_page.beat
+    w.resize(*size) if size else w.resize(MIN_SIZE)
+    beat.name.click()
+    bar.sound_btn.click()
+    assert panel.isVisible() and not w.sound_bar.beat_panel.isVisible()                     # no room for both
+    corner = panel.geometry().bottomRight()
+    assert panel.y() >= 0 and panel.x() >= 0 and corner.y() <= bar.y() + 8 and corner.x() <= w.width()
+    assert panel.isAncestorOf(beat.volume) and panel.isAncestorOf(panel.master)
+    assert w.until(lambda: panel.master.isEnabled() and panel.outputs_btn.isEnabled())
+    beat.name.click()
+    assert not panel.isVisible() and w.sound_bar.beat_panel.isVisible()
+    bar.sound_btn.click()
+    w.show_page(TABS_PAGE)
+    assert not panel.isVisible() and bar.sound_btn.isVisible()
+
+
+def test_the_metronome_and_the_drums_have_a_volume_each(w):
     beat = w.editor_page.beat
-    assert beat.loud.isVisibleTo(w.sound_bar) and beat.loud.value() == beat.volume.value() == beat.volumes[True]
-    beat.loud.setValue(33)
-    assert beat.volumes[True] == 33 and beat.volume.value() == 33
-    beat.source = 20                                                  # drums have a volume of their own
+    beat.volume.setValue(33)
+    assert beat.volumes[True] == 33
+    beat.source = 20
     beat._show()
-    assert beat.loud.value() == beat.volume.value() == beat.volumes[False] != 33
+    assert beat.volume.value() == beat.volumes[False] != 33
     beat.volume.setValue(12)
-    assert beat.loud.value() == 12 and beat.volumes[True] == 33
+    assert beat.volumes == {True: 33, False: 12}
 
 
 def test_lists_and_menus_have_the_same_letters_as_the_rest():

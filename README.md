@@ -19,8 +19,8 @@ your presets live and helps you practise.
   clicks than the originals, and more in tune. [What changed, with numbers](docs/compared-to-valeton.md).
 * **A free signal chain:** any effect in any position, as many as the pedal's power allows. 198 presets.
 * **Effects named after real gear**, or the classic names if you prefer.
-* **Forty new effects:** [what each one does](docs/new-effects.md).
-  * Dynamics: Studio Comp, Limiter, Opto Comp, Slow Swell.
+* **Forty-one new effects:** [what each one does](docs/new-effects.md).
+  * Dynamics: Studio Comp, Limiter, Opto Comp, Slow Swell, Input Level.
   * Wah and pitch: EHX Bassballs, MXR M82 Envelope, Vocal Wah, Mu-Tron III, Talk Box, Analog Octaver, Key Harmony, Mono Synth.
   * Drive: EHX Big Muff '74, Foxx Tone Machine, Marshall Bluesbreaker, Fulltone OCD, Dallas Rangemaster, Boss HM-2 Heavy Metal, Boss MT-2 Metal Zone.
   * Tone: Parametric EQ, Tilt EQ.
@@ -43,6 +43,9 @@ your presets live and helps you practise.
 
 Turn knobs, swap and reorder effects and load cabinet impulse responses while you play. Changes are stored when you press **Save**.
 Record a riff once and let it play through the effects while you turn the knobs, with drums under it, or make all presets equally loud with it.
+
+* **Riff:** play something once, and it repeats through the effects while you turn the knobs.
+* **Equal loudness:** the app measures the presets you choose and sets their levels.
 
 ## Build your own effects
 
@@ -89,7 +92,7 @@ The official app can erase your presets.
 
 * [App guide: editing presets and practising](docs/app-guide.md)
 * [Effect names](docs/effect-names.md) · [new effects](docs/new-effects.md) · [effect builder](docs/effect-builder.md)
-* [NAM captures](docs/nam.md) · [cabinets](docs/cabinets.md) · [cabinet IRs](docs/user-irs.md) · [playing through a computer](docs/usb-audio.md)
+* [NAM captures](docs/nam.md) · [cabinet IRs](docs/user-irs.md) · [playing through a computer](docs/usb-audio.md)
 * [Pedal screens](docs/pedal-ui.md) · [recovery](docs/recovery.md)
 * [Compared to Valeton's firmware](docs/compared-to-valeton.md) · [the effects one by one](docs/effects-review.md) ·
   [what fills the memory](docs/memory.md) · [ideas and plans](TODO.md)

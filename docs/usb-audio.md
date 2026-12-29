@@ -5,8 +5,9 @@ through it, so you hear the program in the pedal's headphones.
 
 ## Only listening: the pedal on the computer's headphones
 
-On Linux and Windows the app can do this by itself: **Sound on computer** in the bar below every page; the button right of it (**…**, later the delay in ms) opens **Delay and buffers**. It plays what the pedal records over USB, with the effects,
-on the output chosen in the system's sound settings, together with everything else that plays there. The numbers and the buffers
+On Linux and Windows the app can do this by itself: click the sound button at the right end of the bar and choose **On this computer**; **Delay and
+buffers** is there too. It plays what the pedal records over USB, with the effects, on the output you choose there, together with everything else that
+plays on it. Is the pedal plugged into another interface instead? Choose **Through another interface**: then the app plays only drums and tabs. The numbers and the buffers
 below are those of Linux; [Windows](#windows) has its own. Both recording sides must be
 **Effect** (Global > USB Audio, the default); with one side **Dry** the app plays the other one in both ears. The volume there and in the system's mixer change only the computer's side.
 
@@ -90,8 +91,8 @@ inputs on again by itself, 100 times a second, whatever else is plugged in.
 
 | Way | Delay |
 |---|---|
-| **Fast** (from the start) | about 16 ms (monitor); 14 (headset) without *Other programs may record the pedal* |
-| **Usual**, through Windows' mixer | about 30 ms |
+| **Fast** | about 16 ms (monitor); 14 (headset) without *Other programs may record the pedal* |
+| **Usual** (from the start), through Windows' mixer | about 30 ms |
 
 What the radio of a wireless headset adds comes on top. Smaller buffers do not help the usual way: Windows hands over the pedal's sound every 7 ms and takes the
 output's every 10 ms. Shortest delay and By hand are therefore only there on Linux.
@@ -143,7 +144,7 @@ context.properties = { default.clock.allowed-rates = [ 44100 48000 ] }
 ```
 
 The pedal does not show up in the sound settings? PipeWire does not take a card while a program records from it, and this app does that
-(*Sound on computer*, practice, *Remember my playing*). Switch those off for a moment; if that is not enough, plug the USB cable again or restart
+(the guitar *On this computer*, practice, *Remember my playing*). Switch those off for a moment; if that is not enough, plug the USB cable again or restart
 WirePlumber as above. The riff and *Equal loudness* do not need it: they play straight into the pedal then.
 
 WirePlumber 0.5 and newer reads another format (`wireplumber.conf.d/*.conf`, `monitor.alsa.rules`); the same properties apply, but we

@@ -151,3 +151,13 @@ def test_prompt_teaches_the_tank_and_ducking():
     text = ai.prompt("a ducking reverb")
     assert "tank" in text and "Ducking Verb" in text and "spread" in text and "lowcut" in text
     assert '"points"' in text and "bend" in text and "Note Swell" in text and "freeze" in text and "stutter" in text
+
+
+def test_a_switch_from_a_chatbot_loads_and_odd_names_are_told():
+    doc = {"format": 2, "name": "Sw", "controls": [{"name": "Voice", "options": ["Clean", "Very long name", "Clean"], "default": 1}],
+           "blocks": [{"type": "shaper", "in": [0], "out": [0]}],
+           "maps": [{"control": "Voice", "block": 0, "param": "drive", "curve": "steps", "values": [2, 18, 34]}]}
+    res = ai.load_pasted(json.dumps(doc))
+    assert res.ok, res.errors
+    assert res.graph.controls[0]["options"] == ["Clean", "Very lo", "Clean2"] and len(res.notes) == 2
+    assert '"curve":"steps"' in ai.prompt()

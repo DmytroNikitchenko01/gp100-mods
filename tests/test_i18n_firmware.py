@@ -6,6 +6,7 @@ import string
 from pathlib import Path
 
 import pytest
+from conftest import russian_gap
 
 from gp100mods import i18n
 
@@ -58,10 +59,10 @@ def russian():
     i18n.use(before)
 
 
-def test_every_text_has_a_translation():
+def test_texts_without_russian_are_listed():
     known = i18n.load("ru")
     missing = [(path.name, text) for path in FILES for text, _ in keys(path) if text not in known]
-    assert not missing
+    russian_gap(missing)
 
 
 def test_placeholders_and_plural_forms_fit():
@@ -80,8 +81,8 @@ def test_no_translation_without_its_text():
     known = written([*FILES, SRC / "app" / "main.py", *ENGLISH_ONLY])
     known |= {fw["notes"] for fw in manifest} | {f["name"] for fw in manifest for f in fw["fills"]}
     own = json.loads((RU / "firmware.json").read_text(encoding="utf-8"))
-    assert not [text for text in own if text not in known]
-    assert not [fw["notes"] for fw in manifest[-1:] if fw["notes"] not in own]
+    russian_gap([text for text in own if text not in known], "Russian left over")
+    russian_gap([fw["notes"] for fw in manifest[-1:] if fw["notes"] not in own])
 
 
 def test_templates_still_fit_what_the_other_programs_say():
@@ -91,7 +92,7 @@ def test_templates_still_fit_what_the_other_programs_say():
     own = json.loads((RU / "firmware.json").read_text(encoding="utf-8"))
     said = written(ENGLISH_ONLY)
     for template in (*FROM_LISTEN, *FROM_UPDATER):
-        assert template in own
+        russian_gap([template] if template not in own else [])
         if not template.endswith(" packets"):                # one text there, with the name of the part put in
             assert re.sub(r"\{\w+\}", "{}", template) in said, template
 

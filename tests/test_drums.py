@@ -21,6 +21,17 @@ def test_shipped_kit_packs_to_the_reference_bank(kit):
     assert len(kit.samples) == drums.SAMPLE_BANK_SIZE
 
 
+@pytest.mark.parametrize("info", [k for k in drums.KITS if k.id != drums.VALETON], ids=lambda k: k.id)
+def test_every_kit_fits_and_is_credited(info):
+    assert len(drums.load_kit(info.id).samples) == drums.SAMPLE_BANK_SIZE       # packed and checked like the firmware does
+    credits = (drums.DATA_DIR / "CREDITS.md").read_text(encoding="utf-8")
+    assert info.credit and (info.id == drums.USUAL or f"| `{info.id}` |" in credits)
+
+
+def test_the_gpl_kits_come_with_their_licence():
+    assert "GNU GENERAL PUBLIC LICENSE" in (drums.DATA_DIR / "kits" / "GPL-3.0.txt").read_text(encoding="utf-8")
+
+
 def _wav(path, frames, rate=44100, width=2, channels=1):
     with wave.open(str(path), "wb") as w:
         w.setnchannels(channels); w.setsampwidth(width); w.setframerate(rate); w.writeframes(bytes(frames * width * channels))

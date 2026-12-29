@@ -157,6 +157,85 @@ static int test_bounded_peek_and_consume(void)
     return 0;
 }
 
+static int test_broken_sysex_does_not_eat_the_next(void)
+{
+    gp100_midi_stream_t stream;
+    const uint8_t cut[] = {0xf0u, 0x21u, 0x25u, 0x01u};
+    const uint8_t good[] = {0xf0u, 0x11u, 0x22u, 0xf7u};
+    const uint8_t program[] = {0xc0u, 5u};
+    uint8_t output[8];
+    size_t length;
+    size_t index;
+
+    /* Cut by a new F0, across the end of the ring. */
+    gp100_midi_stream_reset(&stream);
+    stream.read_index = GP100_MIDI_STREAM_CAPACITY - 2u;
+    stream.write_index = stream.read_index;
+    if (!gp100_midi_stream_push(&stream, cut, sizeof(cut)) ||
+        !gp100_midi_stream_push(&stream, good, sizeof(good)) ||
+        gp100_midi_stream_poll(
+            &stream, output, sizeof(output), &length) !=
+            GP100_MIDI_POLL_DISCARDED ||
+        expect_message(&stream, good, sizeof(good)) != 0 ||
+        gp100_midi_stream_count(&stream) != 0u) {
+        return 1;
+    }
+    /* Cut by another status byte: that message stays whole. */
+    if (!gp100_midi_stream_push(&stream, cut, sizeof(cut)) ||
+        !gp100_midi_stream_push(&stream, program, sizeof(program)) ||
+        gp100_midi_stream_poll(
+            &stream, output, sizeof(output), &length) !=
+            GP100_MIDI_POLL_DISCARDED ||
+        expect_message(&stream, program, sizeof(program)) != 0) {
+        return 2;
+    }
+    /* Every real-time byte inside a message is skipped. */
+    for (index = 0xf8u; index <= 0xffu; ++index) {
+        const uint8_t mixed[] = {
+            0xf0u, 0x11u, (uint8_t)index, 0x22u, 0xf7u};
+
+        if (!gp100_midi_stream_push(&stream, mixed, sizeof(mixed)) ||
+            expect_message(&stream, good, sizeof(good)) != 0 ||
+            gp100_midi_stream_count(&stream) != 0u) {
+            return 3;
+        }
+    }
+    return 0;
+}
+
+static int test_long_sysex_in_pieces(void)
+{
+    static gp100_midi_stream_t stream;
+    static uint8_t message[2000];
+    static uint8_t output[sizeof(message)];
+    size_t length;
+    size_t index;
+
+    message[0] = 0xf0u;
+    for (index = 1u; index < sizeof(message) - 1u; ++index) {
+        message[index] = (uint8_t)(index & 0x7fu);
+    }
+    message[sizeof(message) - 1u] = 0xf7u;
+    gp100_midi_stream_reset(&stream);
+    for (index = 0u; index < sizeof(message); ++index) {
+        if (gp100_midi_stream_poll(
+                &stream, output, sizeof(output), &length) !=
+                (index == 0u ? GP100_MIDI_POLL_IDLE
+                             : GP100_MIDI_POLL_WAITING) ||
+            !gp100_midi_stream_push(&stream, &message[index], 1u)) {
+            return 1;
+        }
+    }
+    if (gp100_midi_stream_poll(
+            &stream, output, sizeof(output), &length) !=
+            GP100_MIDI_POLL_MESSAGE ||
+        length != sizeof(message) ||
+        memcmp(output, message, sizeof(message)) != 0) {
+        return 2;
+    }
+    return 0;
+}
+
 int main(void)
 {
     int result = test_channel_messages();
@@ -188,6 +267,16 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "peek/consume test failed: %d\n", result);
         return 60 + result;
+    }
+    result = test_broken_sysex_does_not_eat_the_next();
+    if (result != 0) {
+        fprintf(stderr, "broken-SysEx test failed: %d\n", result);
+        return 70 + result;
+    }
+    result = test_long_sysex_in_pieces();
+    if (result != 0) {
+        fprintf(stderr, "long-SysEx test failed: %d\n", result);
+        return 80 + result;
     }
     return 0;
 }

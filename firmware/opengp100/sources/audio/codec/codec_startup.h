@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-/* Configure the V1.0.0 hardware profile's audio clock source over GPIO I2C. */
+/* Configure the audio clock source of this board (board/hardware_version.h) over GPIO I2C. */
 bool GP100_CodecStartup(void);
 
 #endif

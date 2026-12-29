@@ -529,8 +529,7 @@ class SongPlayer(QWidget):
         self.studio.instrumentChanged.connect(self._instrument_changed)
         self.studio.volumeChanged.connect(lambda: self.view.call("options", {"volume": self.studio.volume()}))
         self.to = self.studio.output()
-        if self.studio.computer is not None:
-            self.studio.computer.changed.connect(self._output_changed)
+        self.studio.place.changed.connect(self._output_changed)
         step = lambda n: lambda: self._seek(max(0, min(self.bars - 1, self.map.bar() + n)))
         for keys, call in (("Space", self.toggle), ("Home", self.start_btn.click), ("Left", step(-1)), ("Right", step(1)),
                            ("Up", lambda: self._faster(5)), ("Down", lambda: self._faster(-5)), ("+", lambda: self._zoom(1)), ("=", lambda: self._zoom(1)),
@@ -638,7 +637,7 @@ class SongPlayer(QWidget):
         self._show_sounds()
 
     def _output_changed(self):
-        """The guitar moved to this computer or back to the pedal: a song that plays goes with it."""
+        """The player listens somewhere else now: a song that plays goes with it."""
         to = self.studio.output()
         if to != self.to:
             self.to = to

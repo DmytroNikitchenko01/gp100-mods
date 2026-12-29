@@ -28,8 +28,8 @@ pieces (switch rows, folding cards, step numbers) are in `app/look.py`; the Edit
 (`app/editor_widgets.py`). Everything has to fit the smallest window size without sideways scrolling. Pages live in
 `app/pages.py`, `app/update_page.py`, `app/editor_page.py` and one file each for the learning pages, which are built when first shown; the shared animation picker (`MediaCard`) converts in a background job.
 
-**Languages.** English is written in the code and is the key: `tr("Save")` (`i18n.py`). Russian is in `data/i18n/ru/*.json`; three tests
-(`tests/test_i18n_*.py`) fail when a text has no translation.
+**Languages.** English is written in the code and is the key: `tr("Save")` (`i18n.py`). Russian is in `data/i18n/ru/*.json`; a text without one shows in
+English, and the tests (`tests/test_i18n_*.py`) only warn about it (`GP100_STRICT_RU=1`: they fail).
 
 **Who has the pedal.** Its MIDI port has one owner. The Editor's worker holds it on every page, since the bar needs the tuner, the drums and the pedal's volume;
 it lets go for the Firmware pages and while an exercise borrows the recording side (`MainWindow._share_pedal`, `DryGuitar.busy`).
@@ -68,7 +68,7 @@ chain, and only from those with nothing behind them that hears the difference. `
 Is that not enough, `EditorWorker.try_knobs` turns up the other volume knobs without saving, listens (`loudness.explore`) and keeps what is louder and has the same character
 (`riff.difference`, 1 dB at most): a clean amplifier takes 6 dB more from a compressor, a distorted one only distorts more, and that differs from preset to preset.
 
-**The pedal's own menus on the computer** (live-edit protocol 20). `app/expression_dialog.py` asks for the position about twenty times a second and for the highest
+**The pedal's own menus on the computer** (live-edit protocol 15). `app/expression_dialog.py` asks for the position about twenty times a second and for the highest
 one since the last question, so a short press on the toe switch is not missed; it sends the three values at the end, and the pedal refuses what it could not
 use. `app/looper_dialog.py` presses the same buttons as the footswitches (`gp100_looper_screen_press`), so count-in and sync are the pedal's. A moved preset
 changes only the order the pedal keeps (`preset_order.c`); `PresetMarks.moved` and `model.moved_position` move what the app remembers by slot. The
