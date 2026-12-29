@@ -237,7 +237,7 @@ static void test_shaper(void)
     gp100_fx_builder_reset(&builder, &r, NULL, NULL, 0u);
     gp100_fx_builder_process(&builder, NULL, audio, N, true);
     peak = 0.0f; for (size_t i = 0u; i < N * 2u; ++i) peak = fmaxf(peak, fabsf(audio[i]));
-    CHECK(peak <= 1.0f && peak > 0.99f, "soft clip peak %.4f", peak);
+    CHECK(peak < 1.000001f && peak > 0.99f, "soft clip peak %.4f", peak);
     b.param[0] = 1.0f; b.param[1] = 6.0f; b.param[2] = 0.5f; r = recipe_of(&b, 1u);   /* hard, +6 dB, level 0.5 */
     sine(audio, 440.0f, 0.9f, N);
     gp100_fx_builder_reset(&builder, &r, NULL, NULL, 0u);

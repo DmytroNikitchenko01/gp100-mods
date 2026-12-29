@@ -1,6 +1,7 @@
 #include "yellow_overdrive.h"
 
 #include "audio/dsp/oversample_block.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -54,12 +55,18 @@ bool gp100_yellow_overdrive_process(
     if (effect == NULL || !effect->configured || gain > 99u || volume > 99u ||
         (frames != 0u && audio == NULL) || frames > SIZE_MAX / 2u) return false;
     effect->volume_target = (float)volume * 0.01f;
+    const float volume_before = effect->volume;
     if (effect->volume < effect->volume_target)
         effect->volume = fminf(effect->volume + 0.005f, effect->volume_target);
     else if (effect->volume > effect->volume_target)
         effect->volume = fmaxf(effect->volume - 0.005f, effect->volume_target);
+    if (!enabled) effect->gain = gain_curve(gain);
     if (!enabled || frames == 0u) return true;
-    effect->gain = gain_curve(gain);
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, effect->volume, frames);
+    const float gain_target = gain_curve(gain);
+    const float gain_before = effect->gain;
+    effect->gain = gp100_gain_follow(effect->gain, gain_target);
+    gp100_gain_ramp_t gain_ramp = gp100_gain_ramp(gain_before, effect->gain, frames);
     /* Both halves leave zero with the slope 1.35 (the factory: 1.4 and 1.3): a corner there
      * distorts the softest note as much as a loud one. */
     const gp100_diode_clip_t clip = {
@@ -69,9 +76,10 @@ bool gp100_yellow_overdrive_process(
         yellow_coefficients_t drive;
         float conditioned;
         conditioned = biquad(&effect->input_filter, input_c, audio[frame * 2u]);
+        const float gain_now = gp100_gain_ramp_next(&gain_ramp);
         drive = (yellow_coefficients_t){
-            effect->gain * 202.3787f + 7.678497f,
-            effect->gain * -202.3787f - 7.580857f,
+            gain_now * 202.3787f + 7.678497f,
+            gain_now * -202.3787f - 7.580857f,
             0.0f, -0.9023599f, 0.0f
         };
         audio[frame * 2u] = biquad(&effect->gain_filter, drive, conditioned) * 3.0f;
@@ -83,9 +91,10 @@ bool gp100_yellow_overdrive_process(
         float output = audio[frame * 2u] +
                        gp100_dry_delay(&effect->dry_delay, audio[frame * 2u + 1u], GP100_CLIP_PATH_DELAY);
         output = biquad(&effect->output_filter[0], output_c, output);
+        const float volume_now = gp100_gain_ramp_next(&volume_ramp);
         level = (yellow_coefficients_t){
-            effect->volume * 0.6797478f,
-            effect->volume * -0.6797478f,
+            volume_now * 0.6797478f,
+            volume_now * -0.6797478f,
             0.0f, -0.9984586f, 0.0f
         };
         output = biquad(&effect->output_filter[1], level, output);

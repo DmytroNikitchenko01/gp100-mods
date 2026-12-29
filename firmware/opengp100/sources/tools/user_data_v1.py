@@ -28,7 +28,8 @@ AMP_BLOB_STORE = 0x6c1000
 AMP_BLOB_BYTES = 0x2000
 DEFAULT_ORDER = list(range(PRESET_COUNT))
 SETTINGS_FORMATS = ((b"OGS1", 0x84), (b"OGS2", 0x8c), (b"OGS3", 0x90), (b"OGS4", 0x93), (b"OGS5", 0x97),
-                    (b"OGS6", 0x99), (b"OGS7", 0xe5), (b"OGS8", 0xeb), (b"OGS8", 0xfd))     # 0xeb: without the tuner, read only
+                    (b"OGS6", 0x99), (b"OGS7", 0xe5), (b"OGS8", 0xeb), (b"OGS8", 0xf7), (b"OGS8", 0xfd))
+# Two OGS8 are only read: 0xeb without the tuner, 0xf7 (the fork's 0.19.0 to 0.21.0) without the count-in's part before it
 CLICK_OFFSET, CLICK_END = 0xe5, 0xeb                                  # the count-in's two sounds and volume
 TUNER_OFFSET, OWN_TUNINGS, TUNER_STRINGS, TUNER_END = 0xeb, 2, 7, 0xfd
 LEGACY_EQ_DEFAULTS = (
@@ -379,6 +380,8 @@ def decode_settings(image):
             if payload is None:
                 return None
             record = payload.ljust(0x44, b"\0") + struct.pack("<15I", *LEGACY_EQ_DEFAULTS)
+    if len(record) == 0xf7:
+        record = record[:CLICK_OFFSET] + bytes(CLICK_END - CLICK_OFFSET) + record[CLICK_OFFSET:]
     record = record.ljust(0x90, b"\0")
     settings = {name: struct.unpack_from("<h", record, 2 * index)[0]
                 for index, name in SETTINGS_FIELDS.items() if name is not None}
@@ -448,7 +451,7 @@ def encode_settings(settings):
                 record += struct.pack("<3H", *(clicks or (0, 0, 0)))
                 own = (more or {}).get("own_tunings", [[]] * OWN_TUNINGS)
                 capo, view = (more or {}).get("capo", 0), (more or {}).get("view", 0)
-                require(0 <= capo <= 12 and view in (0, 1) and len(own) == OWN_TUNINGS
+                require(0 <= capo <= 12 and view in (0, 1, 2) and len(own) == OWN_TUNINGS
                         and all(not notes or 4 <= len(notes) <= TUNER_STRINGS and all(7 <= note <= 60 for note in notes)
                                 for notes in own), "Invalid tuner settings")
                 record += bytes((capo, view))

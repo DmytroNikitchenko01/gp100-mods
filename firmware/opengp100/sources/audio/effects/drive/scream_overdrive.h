@@ -27,6 +27,7 @@ typedef struct gp100_scream_overdrive {
     bool fat;
     bool air;
     bool configured;
+    float fat_share, air_share; /* 0 .. 1 while the switches turn */
 } gp100_scream_overdrive_t;
 
 bool gp100_scream_overdrive_reset(gp100_scream_overdrive_t *effect,

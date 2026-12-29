@@ -120,7 +120,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_swell_verb = {
     .id = UINT32_C(0x4f470262), .name = "Swell Reverb", .short_name = "SwlVb",
-    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_HAS_LINES, .cost = 12u,
+    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_HAS_LINES, .cost = 9u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(swell_verb_t),
     .color = GP100_EXTRA_RGB(62, 78, 156),

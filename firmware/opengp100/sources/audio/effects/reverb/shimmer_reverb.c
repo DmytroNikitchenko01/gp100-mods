@@ -10,7 +10,8 @@ static const gp100_reverb_fdn_profile_t shimmer_profile = {
     0.93f,
     0.05f, 1.0f,
     false, false, false, true, true, true, true,
-    {1277u, 1381u, 1511u, 1931u}, 12.0f, 0.7f, 0.0f
+    {1277u, 1381u, 1511u, 1931u}, 12.0f, 0.7f, 0.0f,
+    true
 };
 
 bool gp100_shimmer_reverb_reset(

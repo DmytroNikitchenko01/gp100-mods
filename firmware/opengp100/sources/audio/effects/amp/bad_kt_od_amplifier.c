@@ -1,6 +1,7 @@
 #include "bad_kt_od_amplifier.h"
 
 #include "audio/effects/taper_curves.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -250,6 +251,8 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
         tanf(((a->presence * 8000.f + 850.f) * 3.1415927f) / 44100.f);
     presence_b0 = presence_tangent / (presence_tangent + 1.f);
     presence_a1 = (presence_tangent - 1.f) / (presence_tangent + 1.f);
+    gp100_gain_ramp_t b0_ramp = gp100_gain_ramp_to(&a->presence_b0, presence_b0, enabled, frames);
+    gp100_gain_ramp_t a1_ramp = gp100_gain_ramp_to(&a->presence_a1, presence_a1, enabled, frames);
     for (n = 0u; n < frames; ++n)
     {
         float signal;
@@ -276,6 +279,8 @@ bool gp100_bad_kt_od_amplifier_process(gp100_bad_kt_od_amplifier_t *a,
                 signal = filter_unit(&a->output_filter[i], table[i], signal);
         }
         signal *= 30.f * a->master;
+        presence_b0 = gp100_gain_ramp_next(&b0_ramp);
+        presence_a1 = gp100_gain_ramp_next(&a1_ramp);
         signal = filter(&a->presence_filter,
                         (bad_kt_od_coefficients_t){
                             {presence_b0, presence_b0, 0.f, 0.f},

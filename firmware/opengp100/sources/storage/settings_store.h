@@ -30,9 +30,12 @@ bool gp100_settings_store_has_record(const uint8_t *region);
 /* Erases every sector but the one with the current record, so that the next (sectors - 1) * 8 writes need no erase: that takes
  * 63 ms, and the pedal is silent for as long. For the start, before the sound is on. Returns how many it erased. */
 size_t gp100_settings_store_prepare(const uint8_t *region, const gp100_flash_update_hooks_t *hooks);
-/* Every write silences the audio for some blocks. Now: with a preset load, which has a gap of its own: the chain fades out while the
- * write waits for silence, and both are over at the same time. Later, the write makes a second gap in the new sound.
- * At rest: half a second after the last change, so that turning a knob writes once and not at every step. */
+/* The same for the one sector the journal comes to next, while the pedal runs. Without a record both do nothing. */
+bool gp100_settings_store_next_sector_ready(const uint8_t *region);
+bool gp100_settings_store_erase_next_sector(const uint8_t *region, const gp100_flash_update_hooks_t *hooks);
+/* Every write silences the audio for some blocks. At rest: half a second after the last change, so that turning a knob or stepping
+ * through presets writes once and not at every step; the application then waits for a silent moment. Now: when something needs
+ * the settings in the flash at once. */
 void gp100_settings_writer_mark_dirty(gp100_settings_writer_t *writer);
 void gp100_settings_writer_mark_dirty_now(gp100_settings_writer_t *writer);
 void gp100_settings_writer_mark_dirty_at_rest(gp100_settings_writer_t *writer);

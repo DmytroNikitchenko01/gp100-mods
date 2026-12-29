@@ -26,6 +26,7 @@ typedef struct gp100_foxy30n_amplifier
     float volume, volume_target;
     float cut, cut_target;
     float master, master_target;
+    float bright_share; /* 0 .. 1 while the switch turns */
     bool bright;
     bool configured;
 } gp100_foxy30n_amplifier_t;

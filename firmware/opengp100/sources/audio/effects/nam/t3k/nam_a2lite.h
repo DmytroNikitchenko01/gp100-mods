@@ -97,6 +97,10 @@ void nam_a2lite_set_weights(nam_a2lite_t* inst, const nam_a2lite_weights_t* weig
 /* Clear the instance's signal state (ring buffers and head history). */
 void nam_a2lite_reset(nam_a2lite_t* inst);
 
+/* OpenGP100, not in tone3000's file: sets the history that endless silence leaves behind, bit for bit, in one short pass.
+   About the work of a reset and one block of six frames. */
+void nam_a2lite_idle(nam_a2lite_t* inst);
+
 /* Run NAM_A2LITE_PREWARM_SAMPLES of silence through the instance, so its output
    starts without a transient. Call after nam_a2lite_init or nam_a2lite_reset, once the
    capture is loaded; not real-time (~NAM_A2LITE_PREWARM_SAMPLES samples of work). */

@@ -1,5 +1,6 @@
 #include "nam.h"
 
+#include <stdatomic.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -154,8 +155,15 @@ void gp100_nam_guard_clear(void)
     s_grace_blocks = GP100_NAM_GUARD_GRACE_BLOCKS;
 }
 
+/* The block that waits for the main loop, which has its network while this is set; and what it is to load. */
+static gp100_nam_t *volatile s_request;
+static float s_request_controls[GP100_NAM_CONTROL_COUNT];
+static bool s_request_silent;
+static bool s_deferred;
+
 void gp100_nam_chain_reset(void)
 {
+    s_request = NULL;
     gp100_nam_guard_clear();
     for (unsigned i = 0u; i < GP100_NAM_CORES; ++i) {
         s_core_owner[i] = NULL;
@@ -163,6 +171,7 @@ void gp100_nam_chain_reset(void)
 }
 
 #define INPUT_LIMIT 0.999f
+#define FADE_STEP (1.0f / (float)GP100_NAM_FADE_SAMPLES)
 _Static_assert(NAM_A2LITE_MAX_BUFFER_SIZE == GP100_NAM_RATE_MAX_FRAMES && GP100_NAM_BLOCK == GP100_NAM_RATE_FRAMES,
                "the network takes what the resampler gives it (cmake/core.cmake)");
 
@@ -343,17 +352,57 @@ bool gp100_nam_reset(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_CO
         return false;
     }
     /* The layer descriptors point into this network's weights and rings, which never move: after the first bind the
-     * capture loaded above is already in place. The rings are cleared by gp100_nam_process when the block starts
-     * running (nam->running is false after the memset above); clearing them here too doubled a capture change. */
+     * capture loaded above is already in place. */
     if (!s_bound[slot]) {
         nam_a2lite_init(engine_at(slot), weights_at(slot), &core->state);   /* binds and clears the ring buffers */
         s_bound[slot] = true;
     }
     nam->slot = (uint8_t)slot;
     nam->core = core;
+    nam_a2lite_idle(engine_at(slot));   /* here and not at the first block: a preset change does this outside the audio interrupt */
+    nam->at_rest = true;
     nam->loaded = true;
     ++s_loaded_count;
     return true;
+}
+
+void gp100_nam_defer_to_service(bool deferred)
+{
+    s_deferred = deferred;
+}
+
+bool gp100_nam_deferred(void)
+{
+    return s_deferred;
+}
+
+bool gp100_nam_service(void)
+{
+    gp100_nam_t *const nam = s_request;
+
+    if (nam == NULL) {
+        return false;
+    }
+    if (gp100_nam_needs_reload(nam, s_request_controls)) {
+        (void)gp100_nam_reset(nam, s_request_controls);
+    } else if (nam->loaded) {
+        nam_a2lite_idle(engine_at(nam->slot));
+        nam->at_rest = true;
+    }
+    atomic_thread_fence(memory_order_seq_cst);
+    s_request = NULL;
+    return true;
+}
+
+/* In the audio interrupt: the main loop is to make this block ready. One at a time; the next one asks again in its next block. */
+static void request_service(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT], bool silent)
+{
+    if (s_request == NULL) {
+        memcpy(s_request_controls, controls, sizeof(s_request_controls));
+        s_request_silent = silent;
+        atomic_thread_fence(memory_order_seq_cst);
+        s_request = nam;
+    }
 }
 
 void gp100_nam_process(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_COUNT],
@@ -361,9 +410,36 @@ void gp100_nam_process(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_
 {
     float target_input;
     float target_output;
+    bool leaving = false;                /* another capture was chosen: this one fades out */
 
     if (nam == NULL || controls == NULL || samples == NULL) {
         return;
+    }
+    if (s_deferred) {
+        if (s_request == nam) {
+            if (!enabled) {
+                s_guard_tripped = false;
+                s_hot_blocks = 0u;
+            } else if (s_request_silent && !s_guard_tripped) {
+                memset(samples, 0, sizeof(float) * 2u * frame_count);
+            }
+            return;
+        }
+        leaving = gp100_nam_needs_reload(nam, controls);
+        const bool has_network = nam->loaded && nam->slot < GP100_NAM_CORES && s_core_owner[nam->slot] == nam;
+        const bool sounds = enabled && has_network && !s_guard_tripped;
+        if (leaving ? !(sounds && nam->running && nam->fade > 0.0f) : has_network && !nam->at_rest && !(enabled && nam->running)) {
+            nam->running = false;
+            request_service(nam, controls, has_network);
+            if (sounds) {
+                memset(samples, 0, sizeof(float) * 2u * frame_count);
+            }
+            if (!enabled) {
+                s_guard_tripped = false;
+                s_hot_blocks = 0u;
+            }
+            return;
+        }
     }
     if (!enabled) {
         /* Switching a NAM block off is also how to retry after the overload guard has switched NAM off. */
@@ -379,11 +455,13 @@ void gp100_nam_process(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_
     }
     s_ran_this_block = true;
     if (!nam->running) {
-        /* Switched on: start from silence, stay muted while the network settles, then fade in. */
-        nam_a2lite_reset(engine_at(nam->slot));
+        /* Switched on: start as after a long silence, with a short fade. */
+        if (!nam->at_rest) {
+            nam_a2lite_idle(engine_at(nam->slot));
+        }
+        nam->at_rest = false;
         gp100_nam_rate_reset(&core->rate);
         nam->fade = 0.0f;
-        nam->settle = GP100_NAM_SETTLE_SAMPLES;
         nam->running = true;
         s_grace_blocks = GP100_NAM_GUARD_GRACE_BLOCKS;
     }
@@ -423,10 +501,10 @@ void gp100_nam_process(gp100_nam_t *nam, const float controls[GP100_NAM_CONTROL_
         for (size_t i = 0u; i < GP100_NAM_BLOCK; ++i) {
             float value = core->output[i] * output_gain * nam->fade;
             output_gain += output_step;
-            if (nam->settle != 0u) {
-                --nam->settle;
+            if (leaving) {
+                nam->fade = nam->fade > FADE_STEP ? nam->fade - FADE_STEP : 0.0f;
             } else if (nam->fade < 1.0f) {
-                nam->fade += 1.0f / (float)GP100_NAM_FADE_SAMPLES;
+                nam->fade += FADE_STEP;
                 if (nam->fade > 1.0f) {
                     nam->fade = 1.0f;
                 }

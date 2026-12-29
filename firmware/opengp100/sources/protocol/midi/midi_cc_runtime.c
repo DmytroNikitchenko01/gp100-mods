@@ -196,7 +196,7 @@ static bool apply_action_to_staged_state(
         if (action->value != 0 && action->value != 1) {
             return false;
         }
-        ui->drum_enabled = action->value != 0;
+        ui->drum_enabled = action->value != 0 && gp100_ui_runtime_has_drums();
         result->ui_updates |= GP100_UI_UPDATE_DRUM |
                               GP100_UI_UPDATE_REDRAW;
         return true;
@@ -223,6 +223,9 @@ static bool apply_action_to_staged_state(
     case GP100_MIDI_CC_LOOPER_EVENT: {
         bool changed;
 
+        if (!gp100_ui_runtime_has_looper()) {
+            return true;
+        }
         if (action->value < GP100_LOOPER_RECORD_OR_OVERDUB ||
             action->value > GP100_LOOPER_CLEAR ||
             !gp100_looper_handle_event(

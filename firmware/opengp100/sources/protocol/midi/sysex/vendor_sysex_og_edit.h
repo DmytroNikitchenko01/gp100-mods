@@ -21,13 +21,19 @@
 extern "C" {
 #endif
 
-/* 16: the footswitch mode 2, momentary (SET_SETTING) */
-/* 15: SET_INPUT, SET_PEDAL_VOLUME, settings for the drums and looper (SET_SETTING), READ_EFFECTS, more knobs for cabinets
- * (cab/cabinet_shape.h), SET_EXPRESSION for three links, CABINET_DELETE, HELLO ends with the firmware's version, the tuner's capo,
- * view and own tunings, READ_PEDAL, SET_CALIBRATION, READ_LOOPER, LOOPER_BUTTON, MOVE_PRESET */
+/* 22: WATCH and CHANGED, the footswitch mode 2, momentary, the count-in's sounds and volume, and the settings from COUNT_IN on have the author's order.
+ * The author's own firmware counts another way: his 15 has everything up to 20 here, his 16 is the footswitch mode. The app tells
+ * them apart by the version at the end of HELLO, which our 15 and 16 did not have. */
+/* 21: READ_TUNER tells every string of a strum, LOOPER_BUTTON 3 */
+/* 20: READ_PEDAL, SET_CALIBRATION, READ_LOOPER, LOOPER_BUTTON, MOVE_PRESET, and the settings of the Looper and its menu */
+/* 19: SET_EXPRESSION for three links, CABINET_DELETE, HELLO ends with the firmware's version, tuner: capo, view and own tunings */
+/* 18: cabinets have more knobs than VOL (cab/cabinet_shape.h) */
+/* 17: READ_EFFECTS */
+/* 16: SET_PEDAL_VOLUME */
+/* 15: SET_INPUT */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 16u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 22u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -35,13 +41,20 @@ extern "C" {
 /* read, raw [] or [1] = also restart the peak values: [OK, then the bytes the firmware's diagnostics reader
  * writes (gp100_og_edit_set_diagnostics_reader; layout in app/application.c)]. BAD_REQUEST when there is none. */
 #define GP100_OG_EDIT_DIAGNOSTICS UINT32_C(0x4f470002)
-/* read, no payload (protocol 15): [OK, families, u64 le for each of them]: the effects this firmware has, bit n = algorithm n. The
+/* read, no payload (protocol 17): [OK, families, u64 le for each of them]: the effects this firmware has, bit n = algorithm n. The
  * player chooses them in the app when the update file is made (gp100_effect_available). */
 #define GP100_OG_EDIT_READ_EFFECTS UINT32_C(0x4f470003)
+/* read, no payload (protocol 22): [OK]. For 5 s from now CHANGED comes by itself, without a question, whenever a hand, a foot or another
+ * MIDI device changed something: the preset, which one plays, a setting, the drums. What this program changes itself is not told. */
+#define GP100_OG_EDIT_WATCH UINT32_C(0x4f470004)
+/* sent by the pedal, at most every 30 ms: [OK]. Read what you show again. */
+#define GP100_OG_EDIT_CHANGED UINT32_C(0x4f470005)
 #define GP100_OG_EDIT_READ_PATCH UINT32_C(0x4f470010)   /* read, raw [chunk] */
 #define GP100_OG_EDIT_READ_NAMES UINT32_C(0x4f470012)   /* read, raw [start, count] */
 #define GP100_OG_EDIT_SET_PARAM UINT32_C(0x4f470020)    /* write, raw [block id, index, f32 le] */
 #define GP100_OG_EDIT_SET_ENABLED UINT32_C(0x4f470021)  /* write, raw [block id, on] */
+/* A knob or a switch of the working preset: handled while the audio interrupt runs, so it must not touch the looper. */
+#define GP100_OG_EDIT_IS_KNOB(address) ((address) == GP100_OG_EDIT_SET_PARAM || (address) == GP100_OG_EDIT_SET_ENABLED)
 /* write, raw [block id, switches]: 0 none, bit 0 footswitch -, bit 1 footswitch +, or GP100_PATCH_FOOTSWITCH_EXP (4)
  * for the expression pedal's toe switch, allowed only for the block the expression pedal is linked to */
 #define GP100_OG_EDIT_SET_FOOTSWITCH UINT32_C(0x4f470022)
@@ -51,9 +64,9 @@ extern "C" {
 #define GP100_OG_EDIT_MOVE_BLOCK UINT32_C(0x4f470033)   /* write, raw [from, to] */
 #define GP100_OG_EDIT_NEW_PATCH UINT32_C(0x4f470034)    /* write, no payload: empty native chain (name/levels kept) */
 #define GP100_OG_EDIT_SET_EXPRESSION UINT32_C(0x4f470040) /* write, raw [block id, parameter, heel f32, toe f32] or [0xff] = clear.
- * One more byte = which of the GP100_PATCH_EXPRESSION_LINKS links (from protocol 15); without it the first one, and [0xff] clears all */
+ * One more byte = which of the GP100_PATCH_EXPRESSION_LINKS links (from protocol 19); without it the first one, and [0xff] clears all */
 #define GP100_OG_EDIT_SET_FIELDS UINT32_C(0x4f470041)   /* write, raw [name 12 bytes NUL padded, level u16 le, tempo u16 le] */
-/* write, raw [heel f32 le, toe f32 le], 0 to 99 (protocol 15): the volume of this preset at both ends of the expression pedal, as in
+/* write, raw [heel f32 le, toe f32 le], 0 to 99 (protocol 16): the volume of this preset at both ends of the expression pedal, as in
  * Global > EXP Setting > VOL Range. Twice 99 = the pedal leaves the volume alone. Heard at once, wherever the pedal stands. */
 #define GP100_OG_EDIT_SET_PEDAL_VOLUME UINT32_C(0x4f470042)
 /* write, raw [allowed 0/1] (protocol 7): 0 = the pedal refuses to start USB audio streams (sound card off), 1 = allowed
@@ -79,17 +92,17 @@ extern "C" {
 /* write, raw [0 guitar, 1 computer] (protocol 15): what the computer plays runs through the effects in place of the guitar. 1 lasts
  * ten seconds (GP100_COMPUTER_INPUT_SECONDS) and must be sent again before they are over. Never stored. */
 #define GP100_OG_EDIT_SET_INPUT UINT32_C(0x4f47005a)
-/* The built-in expression pedal (protocol 15). Positions are those of its calibration, 0 to 255. */
+/* The built-in expression pedal (protocol 20). Positions are those of its calibration, 0 to 255. */
 /* read, no payload: [OK, position now, highest position since the last READ_PEDAL, heel, toe, where the toe switch acts], all u16 le */
 #define GP100_OG_EDIT_READ_PEDAL UINT32_C(0x4f47005b)
 /* write, raw [heel, toe, pressed hard], u16 le each: BAD_PARAMETER if gp100_expression_calibration_values_are_usable says no. The main
  * loop stores it after the reply; READ_PEDAL shows the result. */
 #define GP100_OG_EDIT_SET_CALIBRATION UINT32_C(0x4f47005c)
-/* The Looper (protocol 15), on whatever screen the pedal is. Its volumes and options are settings (SET_SETTING). */
-/* read, no payload: [OK, state (gp100_looper_state_t), flags (1 a new take waits for the count-in or the drums, 2 the drums play), beat of
- * the count-in or 0, beats of the count-in, then frames u32 le: length of the loop, position, room] */
+/* The Looper (protocol 20), on whatever screen the pedal is. Its volumes and options are settings (SET_SETTING). */
+/* read, no payload: [OK, state (gp100_looper_state_t), flags (1 a new take waits for the count-in or the drums, 2 the drums play, 4 the last
+ * overdub can be taken back, or brought back when 8 is set too, 16 this firmware was built without the Looper), beat of the count-in or 0, beats of the count-in, then frames u32 le: length of the loop, position, room] */
 #define GP100_OG_EDIT_READ_LOOPER UINT32_C(0x4f47005d)
-/* write, raw [gp100_looper_button_t]: what the Looper screen's footswitches do */
+/* write, raw [gp100_looper_button_t]: what the Looper screen's footswitches do, and 3 = undo or redo of the last overdub */
 #define GP100_OG_EDIT_LOOPER_BUTTON UINT32_C(0x4f47005e)
 #define GP100_OG_EDIT_SAVE UINT32_C(0x4f470060)         /* write, no payload: save current preset in place */
 /* write, raw [slot, name 12 bytes NUL padded]: store a COPY of the edit buffer under that name in another slot; the edit
@@ -97,7 +110,7 @@ extern "C" {
 #define GP100_OG_EDIT_SAVE_AS UINT32_C(0x4f470061)
 #define GP100_OG_EDIT_RECALL UINT32_C(0x4f470062)       /* write, raw [position]: load stored preset (also "discard") */
 
-/* write, raw [from, to] (protocol 15): the preset at position `from` goes to `to`, those between move up by one, as in Global > Presets. Only
+/* write, raw [from, to] (protocol 20): the preset at position `from` goes to `to`, those between move up by one, as in Global > Presets. Only
  * the order is written, in one piece, no preset. The main loop does it after the reply; STATUS and READ_NAMES show the result. */
 #define GP100_OG_EDIT_MOVE_PRESET UINT32_C(0x4f470063)
 
@@ -116,7 +129,7 @@ extern "C" {
 /* write, raw [slot]: erase the slot */
 #define GP100_OG_EDIT_CAPTURE_DELETE UINT32_C(0x4f470074)
 #define GP100_OG_EDIT_CAPTURE_PIECE 64u
-/* write, raw [slot]: empty this user cabinet slot, as before the first upload (protocol 15). Done by the main loop too; Valeton's own
+/* write, raw [slot]: empty this user cabinet slot, as before the first upload (protocol 19). Done by the main loop too; Valeton's own
  * read command for user cabinets shows the result (metadata all 0xff). Uploads are Valeton's commands: vendor_sysex_cabinet.c */
 #define GP100_OG_EDIT_CABINET_DELETE UINT32_C(0x4f470075)
 
@@ -146,14 +159,16 @@ extern "C" {
 /* The tuner (protocol 12): the computer opens the pedal's own tuner and shows what it hears. */
 /* read, no payload: [OK, open, a note sounds, note, target note, target string, chosen string or 0xff = the nearest, tuning,
  * output mode, tuned strings (bits), reference Hz u16 le, cents from the note f32 le, cents from the target f32 le].
- * With the payload [1] (protocol 15) two more: capo, view.
+ * With the payload [1] (protocol 19) two more: capo, view.
+ * With [2] (protocol 21) also: the strings of the last strum, or 0 = none is shown; which of them ring (bits); 7 times i16 le, how far
+ * the string is off in tenths of a cent.
  * Notes: 0 = E0, 53 = A4. The rest is only meaningful while the tuner is open. */
 #define GP100_OG_EDIT_READ_TUNER UINT32_C(0x4f470055)
 /* write, raw [what (gp100_og_edit_tuner_value_t), value u16 le]. All but OPEN are REJECTED while the tuner is closed.
  * Tuning, output mode and reference are settings and saved, as on the pedal. */
 #define GP100_OG_EDIT_SET_TUNER UINT32_C(0x4f470056)
 /* read, raw [tuning]: [OK, tuning, number of tunings, strings (0 = chromatic), their notes 7 bytes, name 12 bytes NUL padded].
- * From protocol 15 the last two are the player's own */
+ * From protocol 19 the last two are the player's own */
 #define GP100_OG_EDIT_READ_TUNING UINT32_C(0x4f470057)
 #define GP100_OG_EDIT_TUNER_NEAREST 0xffu
 
@@ -163,7 +178,7 @@ typedef enum gp100_og_edit_tuner_value {
     GP100_OG_EDIT_TUNER_OUTPUT = 2,  /* gp100_tuner_output_mode_t */
     GP100_OG_EDIT_TUNER_REFERENCE = 3,
     GP100_OG_EDIT_TUNER_STRING = 4,  /* 0 = the lowest, GP100_OG_EDIT_TUNER_NEAREST = follow the played string */
-    /* From protocol 15: */
+    /* From protocol 19: */
     GP100_OG_EDIT_TUNER_CAPO = 5,    /* frets, 0 to 12 */
     GP100_OG_EDIT_TUNER_VIEW = 6,    /* gp100_tuner_view_t: what the pedal's screen shows */
     GP100_OG_EDIT_TUNER_OWN_NOTE = 7,    /* string << 8 | note, of the chosen tuning, which must be one of the player's own */
@@ -176,7 +191,7 @@ typedef enum gp100_og_edit_setting {
     GP100_OG_EDIT_SETTING_USB_RECORD_LEVEL,     /* dB */
     GP100_OG_EDIT_SETTING_USB_MONITOR_LEVEL,    /* dB: the computer's sound in the pedal's outputs */
     GP100_OG_EDIT_SETTING_INPUT_LEVEL,          /* dB */
-    GP100_OG_EDIT_SETTING_FOOTSWITCH_MODE,      /* 0 patch, 1 stomp, 2 momentary (protocol 16) */
+    GP100_OG_EDIT_SETTING_FOOTSWITCH_MODE,      /* 0 patch, 1 stomp, 2 momentary (protocol 22) */
     GP100_OG_EDIT_SETTING_TAP_PRE,
     GP100_OG_EDIT_SETTING_TAP_MODULATION,
     GP100_OG_EDIT_SETTING_TAP_DELAY,
@@ -188,10 +203,10 @@ typedef enum gp100_og_edit_setting {
     GP100_OG_EDIT_SETTING_LIMITER_RELEASE,
     GP100_OG_EDIT_SETTING_QUICK_REMOVE,
     GP100_OG_EDIT_SETTING_NO_UNSAVED_WARNING,
-    GP100_OG_EDIT_SETTING_COUNT_IN,             /* protocol 15 from here: 0 off, 1 one bar */
+    GP100_OG_EDIT_SETTING_COUNT_IN,             /* protocol 20 from here (in another order before 22): 0 off, 1 one bar */
     GP100_OG_EDIT_SETTING_AFTER_REC,            /* 0 play, 1 overdub */
     GP100_OG_EDIT_SETTING_LOOP_SYNC,            /* 0 off, 1..3 = 1/4, 1/8, 1/16 */
-    GP100_OG_EDIT_SETTING_CLICK_FIRST,          /* count-in sounds, 1..13 */
+    GP100_OG_EDIT_SETTING_CLICK_FIRST,          /* count-in sounds, 1..13 (protocol 22) */
     GP100_OG_EDIT_SETTING_CLICK_OTHER,
     GP100_OG_EDIT_SETTING_CLICK_VOLUME,         /* percent, 25..200 */
     GP100_OG_EDIT_SETTING_LOOPER_RECORD_LEVEL,  /* 0 to 99 */
@@ -278,7 +293,7 @@ void gp100_og_edit_set_pedal_reader(gp100_og_edit_pedal_reader_t reader);
 gp100_og_edit_result_t gp100_og_edit_read_looper(
     const gp100_sysex_view_t *request,
     const gp100_looper_engine_t *looper,
-    bool drums_play,
+    bool available, bool drums_play,
     uint8_t *response,
     size_t capacity,
     size_t *length);

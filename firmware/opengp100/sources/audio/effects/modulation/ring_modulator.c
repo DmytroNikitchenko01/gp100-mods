@@ -1,4 +1,5 @@
 #include "ring_modulator.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -95,6 +96,7 @@ bool gp100_ring_modulator_reset(gp100_ring_modulator_t *modulator,
     modulator->fine = fine;
     modulator->tone = tone;
     modulator->normalized_frequency = normalized_frequency(frequency, fine);
+    modulator->tone_coefficient = tone_curve(tone);
     modulator->configured = true;
     return true;
 }
@@ -110,7 +112,6 @@ bool gp100_ring_modulator_process(gp100_ring_modulator_t *modulator,
 {
     float mix_target;
     float next_frequency;
-    float tone_coefficient;
     float period;
     float omega;
     size_t frame;
@@ -123,7 +124,9 @@ bool gp100_ring_modulator_process(gp100_ring_modulator_t *modulator,
     }
     mix_target = raw_control_curve(mix);
     next_frequency = normalized_frequency(frequency, fine);
-    tone_coefficient = tone_curve(tone);
+    const float tone_before = enabled ? modulator->tone_coefficient : tone_curve(tone);
+    modulator->tone_coefficient = gp100_gain_follow(tone_before, tone_curve(tone));
+    gp100_gain_ramp_t tone_ramp = gp100_gain_ramp(tone_before, modulator->tone_coefficient, frame_count);
     /* The oscillator's period and angle step change only with the frequency, at most once per block. */
     period = 1.0f / modulator->normalized_frequency;
     omega = modulator->normalized_frequency * RING_MOD_TWO_PI;
@@ -153,6 +156,7 @@ bool gp100_ring_modulator_process(gp100_ring_modulator_t *modulator,
         if (modulator->oscillator_samples > period) {
             modulator->oscillator_samples -= period;
         }
+        const float tone_coefficient = gp100_gain_ramp_next(&tone_ramp);
         filtered = modulated * tone_coefficient +
                    modulator->previous_filtered * (1.0f - tone_coefficient);
         modulator->mix = move_toward(modulator->mix, mix_target);

@@ -350,11 +350,25 @@ static void test_tuner(void)
         uint8_t reply[64];
         size_t len = 0u;
         gp100_sysex_live_result_t res;
-        const uint8_t longer = 1u, wrong = 2u;
+        const uint8_t longer = 1u, longest = 2u, wrong = 3u;
         assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &longer, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
         assert(len == 22u && reply[0] == GP100_OG_EDIT_OK && reply[20] == 2u && reply[21] == GP100_TUNER_VIEW_STROBE);
         assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &wrong, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
         assert(reply[0] == GP100_OG_EDIT_BAD_REQUEST);
+        /* every string of a strum, and only in the view that shows them */
+        rt.ui.tuner.strum_shown = true;
+        rt.ui.tuner.strum = (gp100_strum_result_t){.string_count = 6u, .sounding = 0x3du, .cents = {8.2f, 0.0f, -1.5f, 0.0f, 60.0f, -60.0f}};
+        assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &longest, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+        assert(len == 38u && reply[0] == GP100_OG_EDIT_OK && reply[20] == 2u && reply[22] == 0u);
+        assert(set_tuner(&rt, STRING + 2u, 2u, true) == GP100_OG_EDIT_OK);
+        rt.ui.tuner.strum_shown = true;
+        assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_TUNER, &longest, 1u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+        {
+            static const int16_t tenths[7] = {82, 0, -15, 0, 600, -600, 0};
+            assert(len == 38u && reply[21] == GP100_TUNER_VIEW_STRUM && reply[22] == 6u && reply[23] == 0x3du && memcmp(reply + 24, tenths, 14u) == 0);
+        }
+        rt.ui.tuner.strum_shown = false;
+        assert(set_tuner(&rt, STRING + 2u, 1u, true) == GP100_OG_EDIT_OK);
     }
     assert(set_tuner(&rt, STRING + 3u, 0x0117u, false) == GP100_OG_EDIT_BAD_PARAMETER);     /* not a tuning of one's own */
     assert(set_tuner(&rt, STRING + 1u, 0u, true) == GP100_OG_EDIT_OK);
@@ -636,7 +650,7 @@ static bool load_factory(void *context, uint16_t slot, gp100_preset_record_t *pr
     return slot <= 2u && gp100_make_development_preset(preset, "Factory");
 }
 
-/* The expression pedal and the order of the presets (protocol 15): both only leave a job for the main loop. */
+/* The expression pedal and the order of the presets (protocol 20): both only leave a job for the main loop. */
 static void fake_pedal(uint16_t values[5])
 {
     for (size_t i = 0u; i < 5u; ++i) values[i] = (uint16_t)(300u + i);
@@ -687,7 +701,7 @@ static void test_pedal_and_order(void)
     assert(gp100_og_edit_take_preset_move(&from, &to) && from == 3u && to == 0u && !gp100_og_edit_take_preset_move(&from, &to));
 }
 
-/* The Looper from the computer (protocol 15). */
+/* The Looper from the computer (protocol 20). */
 static uint8_t press(gp100_firmware_runtime_t *rt, uint8_t button, bool changes)
 {
     uint8_t reply[256];
@@ -711,7 +725,7 @@ static void test_looper(void)
     (void)gp100_settings_normalize(&rt.settings, 9u);
     (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DRUMS_OUT, 1, read_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DRUMS_OUT) != 1);
     (void)write_setting(&rt, GP100_OG_EDIT_SETTING_COUNT_IN, 0, read_setting(&rt, GP100_OG_EDIT_SETTING_COUNT_IN) != 0);
-    assert(press(&rt, 3u, false) == GP100_OG_EDIT_BAD_REQUEST);
+    assert(press(&rt, 4u, false) == GP100_OG_EDIT_BAD_REQUEST);
 
     /* No drums, no count-in: it records at once; the second press plays, stop stops, clear clears. */
     assert(press(&rt, GP100_LOOPER_BUTTON_RECORD_PLAY, true) == GP100_OG_EDIT_OK);
@@ -719,6 +733,7 @@ static void test_looper(void)
     rt.looper.recorded_samples = 64u;
     assert(press(&rt, GP100_LOOPER_BUTTON_RECORD_PLAY, true) == GP100_OG_EDIT_OK && rt.looper.state == GP100_LOOPER_PLAYING);
     assert(!rt.looper.dub_at_end);
+    assert(press(&rt, GP100_LOOPER_BUTTON_UNDO, false) == GP100_OG_EDIT_REJECTED);   /* nothing was dubbed */
     assert(press(&rt, GP100_LOOPER_BUTTON_STOP, true) == GP100_OG_EDIT_OK && rt.looper.state == GP100_LOOPER_STOPPED);
     rt.ui.drum_enabled = true;
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_LOOPER, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
@@ -754,6 +769,35 @@ static void test_looper(void)
     assert(rt.looper.state == GP100_LOOPER_IDLE && rt.looper.recorded_samples == 0u && rt.ui.looper_clear_feedback);
 }
 
+/* The audio interrupt moves the looper while a knob is handled: a knob or a switch may not write it, a new patch does. */
+static void test_a_knob_leaves_the_looper_alone(void)
+{
+    static gp100_firmware_runtime_t rt, before;
+    gp100_sysex_live_result_t res;
+    uint8_t reply[256];
+    size_t len;
+    const uint8_t insert[] = {0u, 1u, 0u, 0u}, off[] = {0u, 0u};
+    uint8_t knob[6] = {0u, 0u};
+    const float value = 33.0f;
+
+    init(&rt);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_NEW_PATCH, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    (void)send(&rt, NULL, 0x12, GP100_OG_EDIT_INSERT_BLOCK, insert, 4u, reply, &len, &res);
+    assert(reply[0] == GP100_OG_EDIT_OK);
+    memcpy(&knob[2], &value, 4u);
+    rt.preset_modified = false;
+    rt.looper.playback_position = 1234u;
+    assert(gp100_looper_set_tempo(&rt.looper, rt.looper.sample_rate_hz, 77u));      /* not the preset's: shows whoever writes the looper */
+    before = rt;
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_PARAM, knob, 6u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_OK && rt.preset_modified && res.preset_changed);
+    assert(memcmp(&rt.preset, &before.preset, sizeof(rt.preset)) != 0 && memcmp(&rt.effects, &before.effects, sizeof(rt.effects)) != 0);
+    assert(memcmp(&rt.looper, &before.looper, sizeof(rt.looper)) == 0);
+    assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_ENABLED, off, 2u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
+    assert(reply[0] == GP100_OG_EDIT_OK && !rt.effects.slots[0].enabled);
+    assert(memcmp(&rt.looper, &before.looper, sizeof(rt.looper)) == 0);
+}
+
 int main(void)
 {
     static gp100_firmware_runtime_t rt;
@@ -767,6 +811,7 @@ int main(void)
     assert(gp100_sysex_domain_for_address(UINT32_C(0x4f47ffff)) == GP100_SYSEX_DOMAIN_OG_EDIT);
     assert(gp100_sysex_domain_for_address(UINT32_C(0x12002000)) != GP100_SYSEX_DOMAIN_OG_EDIT);
     init(&rt);
+    test_a_knob_leaves_the_looper_alone();
     test_capture_commands(&rt);
     test_fx_slot_commands(&rt);
 

@@ -74,9 +74,11 @@ static bool names_fit(void)
                 return false;
             }
             for (size_t j = 0u; j < i; ++j) {
-                const char *other = gp100_effect_algorithm_short_name(family, j);   /* none for a builder slot */
-                if (strcmp(name, gp100_effect_algorithm_name(family, j)) == 0 ||
-                    (other != NULL && strcmp(label, other) == 0)) {
+                const char *other_name = gp100_effect_algorithm_name(family, j);
+                const char *other_label = gp100_effect_algorithm_short_name(family, j);
+
+                /* a slot of the effect builder may come before this one: it has no short name */
+                if ((other_name != NULL && strcmp(name, other_name) == 0) || (other_label != NULL && strcmp(label, other_label) == 0)) {
                     fprintf(stderr, "%s / %s: twice\n", name, label);
                     return false;
                 }

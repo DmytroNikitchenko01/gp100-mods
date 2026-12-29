@@ -18,6 +18,10 @@ extern "C" {
 #define GP100_LOOPER_SAMPLE_LIMIT 8388500
 #define GP100_LOOPER_FACTORY_BLOCK_FRAMES 64u
 #define GP100_LOOPER_MONO_BACKUP_SAMPLES (340u * GP100_LOOPER_FACTORY_BLOCK_FRAMES)
+/* Undo of the last overdub: two bits per block of the longest loop that has room for its copy, and a block for the fade. */
+#define GP100_LOOPER_UNDO_BLOCK_WORDS (GP100_LOOPER_FACTORY_BLOCK_FRAMES * 2u)
+#define GP100_LOOPER_UNDO_MAP_WORDS (GP100_LOOPER_FACTORY_STORAGE_SAMPLES / 2u / GP100_LOOPER_UNDO_BLOCK_WORDS / 32u + 1u)
+#define GP100_LOOPER_UNDO_WORDS (2u * GP100_LOOPER_UNDO_MAP_WORDS + GP100_LOOPER_UNDO_BLOCK_WORDS)
 #define GP100_LOOPER_TRANSITION_FRAMES 256u
 #define GP100_LOOPER_SEAM_FRAMES 128u
 
@@ -48,12 +52,28 @@ typedef struct gp100_looper_engine {
     uint8_t wrap_transition_blocks;
     uint8_t playback_mode_switch_blocks;
     gp100_looper_state_t playback_mode_before_switch;
+    /* What a cleared loop still plays for two blocks while it fades. */
     size_t clear_tail_start;
+    size_t clear_tail_length;
+    size_t clear_tail_base;
+    uint16_t clear_tail_gain;
+    gp100_looper_position_t clear_tail_position;
     uint8_t clear_tail_frames;
+    uint8_t dub_gain;               /* an overdub on a synced loop fading in or out, 0..GP100_LOOPER_SEAM_FRAMES */
     uint8_t clear_blocks;
     int32_t *mono_overdub_backup;
     size_t mono_overdub_backup_samples;
     size_t mono_overdub_backup_start;
+    /* Undo. The loop as it was before the last overdub lies behind the loop itself, block by block: an overdub puts each
+     * block there before it writes into it the first time (`saved`). Undo marks these blocks (`swap`), and each trades
+     * places with its copy when playback reaches it. The same again brings the overdub back. */
+    uint32_t *undo_saved;
+    uint32_t *undo_swap;
+    int32_t *undo_fade;             /* the block under the playback position as it was before the undo */
+    bool undo_dubbing;
+    bool undo_ready;                /* there is an overdub to take back */
+    bool undo_done;                 /* it is taken back: the next undo brings it back */
+    bool undo_requested;
     uint16_t seam_frames_remaining;
     int32_t seam_from_left;
     int32_t seam_from_right;
@@ -117,12 +137,24 @@ bool gp100_looper_set_position(
     gp100_looper_engine_t *engine,
     gp100_looper_position_t position);
 
+/* Where the looper's sound belongs in this block: after a change of position the old loop's last two blocks still fade
+ * out in the old one. */
+gp100_looper_position_t gp100_looper_sounding_position(const gp100_looper_engine_t *engine);
+
 /* Supply disjoint caller-owned scratch for the fixed-block PRE overdub.
  * Pass NULL and zero to detach it. Replacing scratch discards any pending backup. */
 bool gp100_looper_set_mono_overdub_backup(
     gp100_looper_engine_t *engine,
     int32_t *scratch,
     size_t scratch_samples);
+
+/* Caller-owned memory for the undo, GP100_LOOPER_UNDO_WORDS words; NULL = no undo. */
+bool gp100_looper_set_undo_memory(gp100_looper_engine_t *engine, uint32_t *memory, size_t words);
+
+/* Take the last overdub back, or bring it back. Only while the loop plays or is stopped. A loop longer than half of the
+ * room has no undo. */
+bool gp100_looper_can_undo(const gp100_looper_engine_t *engine);
+bool gp100_looper_undo(gp100_looper_engine_t *engine);
 
 bool gp100_looper_set_levels(
     gp100_looper_engine_t *engine,

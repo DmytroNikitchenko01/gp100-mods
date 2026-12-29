@@ -384,7 +384,7 @@ static gp100_sysex_live_status_t handle_read(
                 ? GP100_SYSEX_LIVE_RESPONSE : GP100_SYSEX_LIVE_UNHANDLED;
         }
         if (request->address == GP100_OG_EDIT_READ_LOOPER) {
-            return gp100_og_edit_read_looper(request, &runtime->looper, runtime->ui.drum_enabled,
+            return gp100_og_edit_read_looper(request, &runtime->looper, gp100_ui_runtime_has_looper(), runtime->ui.drum_enabled,
                                              response, response_capacity, response_length) == GP100_OG_EDIT_RESPONSE
                 ? GP100_SYSEX_LIVE_RESPONSE : GP100_SYSEX_LIVE_UNHANDLED;
         }
@@ -818,8 +818,8 @@ static gp100_sysex_live_status_t handle_write(
         size_t raw_length;
         bool cleared = false;
         const bool good = gp100_sysex_nibble_decode(request->payload, request->payload_length, raw, sizeof(raw), &raw_length) &&
-            raw_length == 1u && raw[0] <= GP100_LOOPER_BUTTON_CLEAR;
-        const bool pressed = good && gp100_looper_screen_press(
+            raw_length == 1u && raw[0] <= GP100_LOOPER_BUTTON_UNDO;
+        const bool pressed = good && gp100_ui_runtime_has_looper() && gp100_looper_screen_press(
             &next.looper, &next.settings, (gp100_looper_button_t)raw[0], &cleared);
 
         if (!gp100_og_edit_build_status(request->address, pressed ? GP100_OG_EDIT_OK
@@ -857,6 +857,7 @@ static gp100_sysex_live_status_t handle_write(
             if (request->address == GP100_OG_EDIT_SET_SETTING)
                 (void)gp100_looper_screen_take_settings(&runtime->looper, &runtime->settings, &effect.settings,
                                                         &runtime->ui.drum_enabled);
+            runtime->ui.drum_enabled = runtime->ui.drum_enabled && gp100_ui_runtime_has_drums();
             runtime->settings = effect.settings;
             gp100_looper_screen_apply_settings(&runtime->looper, &runtime->settings);   /* Sync is kept in the looper */
             runtime->settings_dirty = true;
@@ -901,7 +902,18 @@ static gp100_sysex_live_status_t handle_write(
                     response, response_capacity, response_length);
                 return GP100_SYSEX_LIVE_RESPONSE;
             }
-            *runtime = next;
+            if (GP100_OG_EDIT_IS_KNOB(request->address)) {
+                /* All that rebuild_preset_consumers changes, but not the looper: the audio interrupt moves it meanwhile. */
+                runtime->preset = next.preset;
+                runtime->chain = next.chain;
+                runtime->effects = next.effects;
+                runtime->output = next.output;
+                runtime->volume_pedal_percent = next.volume_pedal_percent;
+                runtime->volume_pedal_position = next.volume_pedal_position;
+                runtime->preset_modified = next.preset_modified;
+            } else {
+                *runtime = next;
+            }
             result->pedal_volume_changed = effect.pedal_volume_changed;
         }
         return GP100_SYSEX_LIVE_RESPONSE;

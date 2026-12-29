@@ -321,8 +321,7 @@ typedef struct gp100_effect_processor {
     gp100_cabinet_t *cabinet;
     gp100_cabinet_extras_t *cabinet_extras;
     uint16_t bound_families;
-    uint8_t cabinet_record[GP100_CABINET_RECORD_SIZE];
-    uint8_t user_amp_blob[GP100_SYSEX_USER_AMP_BLOB_BYTES];
+    bool preparing;                /* called from the main loop, not from the audio interrupt: which scratch memory it may use */
     gp100_effect_asset_read_fn asset_read;
     void *asset_context;
     const float *gate_detector;

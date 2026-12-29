@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 static bool test_output_routing(void)
 {
@@ -51,6 +52,21 @@ static int test_ramp_and_scale(void)
     return 0;
 }
 
+/* At 100 % the level leaves every bit alone, on the way there it does not. */
+static bool test_full_level_leaves_every_bit(void)
+{
+    gp100_audio_output_level_t level = {.current_percent = 99.0f, .target_percent = 100u};
+    const float before[8] = {0.1f, -0.0f, INFINITY, -INFINITY, NAN, 1.0e-42f, 3.0e38f, -0.3f};
+    float samples[8];
+
+    memcpy(samples, before, sizeof(samples));
+    if (!gp100_audio_output_level_apply(&level, samples, 4u) || samples[0] == before[0] || level.current_percent != 100.0f) {
+        return false;
+    }
+    memcpy(samples, before, sizeof(samples));
+    return gp100_audio_output_level_apply(&level, samples, 4u) && memcmp(samples, before, sizeof(samples)) == 0;
+}
+
 static int test_validation(void)
 {
     gp100_audio_output_level_t level;
@@ -75,12 +91,13 @@ static int test_input_db_gain(void)
     if (!gp100_audio_input_level_set_target(&level, 20) ||
         !gp100_audio_input_level_apply(&level, samples, 2u) ||
         fabsf(level.current_gain - 0.02f) > 0.000001f ||
-        samples[0] != 0.0f || samples[1] != 0.0f ||
-        fabsf(samples[2] - 0.01f) > 0.000001f ||
-        fabsf(samples[3] + 0.005f) > 0.000001f) {
+        fabsf(level.applied_gain - 0.005f) > 0.000001f ||
+        fabsf(samples[0] - 0.0025f) > 0.000001f || fabsf(samples[1] + 0.00125f) > 0.000001f ||
+        fabsf(samples[2] - 0.005f) > 0.000001f ||
+        fabsf(samples[3] + 0.0025f) > 0.000001f) {
         return 1;
     }
-    level.current_gain = 10.0f;
+    level.current_gain = level.applied_gain = 10.0f;
     level.target_db = 20;
     samples[0] = 2.0f;
     samples[1] = -2.0f;
@@ -242,6 +259,10 @@ static bool test_volume_pedal_ramp(void)
 
 int main(void)
 {
+    if (!test_full_level_leaves_every_bit()) {
+        fprintf(stderr, "full output level changed a sample\n");
+        return 80;
+    }
     if (!test_balance()) {
         fprintf(stderr, "output balance failed\n");
         return 70;

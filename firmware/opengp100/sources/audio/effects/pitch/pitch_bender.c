@@ -1,4 +1,5 @@
 #include "pitch_bender.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -69,8 +70,10 @@ bool gp100_pitch_bender_process(gp100_pitch_bender_t *bender,
         frame_count > SIZE_MAX / 2u) {
         return false;
     }
-    set_mix(bender, wet, dry);
+    const float wet_target = (float)wet * 0.01f, dry_target = (float)dry * 0.01f;
+
     if (!enabled) {
+        set_mix(bender, wet, dry);
         /* a knob or the pedal moved while bypassed is in place, not glided to, when the block comes back */
         bender->semitones = target_semitones(high_pitch, low_pitch, range);
         bender->bypassed = true;
@@ -87,11 +90,17 @@ bool gp100_pitch_bender_process(gp100_pitch_bender_t *bender,
     while (done < frame_count) {
         size_t run = frame_count - done < 64u ? frame_count - done : 64u;
         float *audio = interleaved_stereo + done * 2u;
+        const float wet_before = bender->wet_mix, dry_before = bender->dry_mix;
+
+        bender->wet_mix = gp100_gain_follow(wet_before, wet_target);
+        bender->dry_mix = gp100_gain_follow(dry_before, dry_target);
+        gp100_gain_ramp_t wet_ramp = gp100_gain_ramp(wet_before, bender->wet_mix, run);
+        gp100_gain_ramp_t dry_ramp = gp100_gain_ramp(dry_before, bender->dry_mix, run);
 
         gp100_pitch_mono_process(&bender->voice, exp2f(bender->semitones * (1.0f / 12.0f)), audio, shifted, run);
         for (frame = 0u; frame < run; ++frame) {
-            float output = shifted[frame] * bender->wet_mix * 0.7f +
-                           audio[frame * 2u] * bender->dry_mix;
+            float output = shifted[frame] * gp100_gain_ramp_next(&wet_ramp) * 0.7f +
+                           audio[frame * 2u] * gp100_gain_ramp_next(&dry_ramp);
 
             audio[frame * 2u] = output;
             audio[frame * 2u + 1u] = output;

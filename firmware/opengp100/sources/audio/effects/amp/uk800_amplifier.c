@@ -1,6 +1,7 @@
 #include "uk800_amplifier.h"
 
 #include "audio/effects/taper_curves.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -209,6 +210,7 @@ bool gp100_uk800_amplifier_process(gp100_uk800_amplifier_t *amplifier,
     amplifier->treble_target = (float)treble * .01f;
     /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
     presence_scale = powf(10.f, amplifier->presence * 3.f / 40.f);
+    gp100_gain_ramp_t scale_ramp = gp100_gain_ramp_to(&amplifier->presence_scale, presence_scale, enabled, frame_count);
     amplifier->bass = glide_block(amplifier->bass, amplifier->bass_target, frame_count);
     amplifier->middle = glide_block(amplifier->middle, amplifier->middle_target, frame_count);
     amplifier->treble = glide_block(amplifier->treble, amplifier->treble_target, frame_count);
@@ -242,7 +244,7 @@ bool gp100_uk800_amplifier_process(gp100_uk800_amplifier_t *amplifier,
             gp100_precise_tone_process(&amplifier->tone_filter, &block_tone, 3u, sample);
         sample *= amplifier->master;
         angle = 1.42475855f;
-        scale = presence_scale;
+        scale = gp100_gain_ramp_next(&scale_ramp);
         q = sinf(angle) / .6f;
         sample = filter(
             &amplifier->presence_filter,

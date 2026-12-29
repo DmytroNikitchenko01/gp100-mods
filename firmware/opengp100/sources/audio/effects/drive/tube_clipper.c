@@ -4,6 +4,7 @@
 
 #include "audio/dsp/decimation_internal.h"
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -224,6 +225,7 @@ bool gp100_tube_clipper_process(gp100_tube_clipper_t *effect,
     effect->volume_target = volume_curve[volume];
     effect->bass_target = bass_treble_curve[bass];
     effect->treble_target = bass_treble_curve[treble];
+    const float volume_before = effect->volume;
     effect->volume = glide(effect->volume, effect->volume_target);
     if (!enabled) {
         /* Off: Gain sits at its target, so switching on does not glide it in. Bass and Treble keep their old
@@ -233,6 +235,7 @@ bool gp100_tube_clipper_process(gp100_tube_clipper_t *effect,
         effect->treble = glide(effect->treble, effect->treble_target);
         return true;
     }
+    gp100_gain_ramp_t volume_ramp = gp100_gain_ramp(volume_before, effect->volume, frames);
     tone = tone_coefficients(effect->bass, effect->treble);
     for (start = 0u; start < frames; start = end) {
         if (effect->bass != effect->bass_target ||
@@ -256,7 +259,7 @@ bool gp100_tube_clipper_process(gp100_tube_clipper_t *effect,
             float output = audio[frame * 2u];
             output = biquad(&effect->post_filter, post_coefficients, output);
             output = third_order(&effect->tone_stack, tone, output);
-            output *= effect->volume * 2.75f;
+            output *= gp100_gain_ramp_next(&volume_ramp) * 2.75f;
             audio[frame * 2u] = output;
             audio[frame * 2u + 1u] = output;
         }

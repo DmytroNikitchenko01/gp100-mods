@@ -107,7 +107,8 @@ bool gp100_looper_screen_handle_footswitch(
 typedef enum gp100_looper_button {
     GP100_LOOPER_BUTTON_RECORD_PLAY = 0,
     GP100_LOOPER_BUTTON_STOP,
-    GP100_LOOPER_BUTTON_CLEAR
+    GP100_LOOPER_BUTTON_CLEAR,
+    GP100_LOOPER_BUTTON_UNDO        /* from the computer only: takes the last overdub back, or brings it back */
 } gp100_looper_button_t;
 bool gp100_looper_screen_press(gp100_looper_engine_t *engine, const gp100_settings_record_t *settings,
                                gp100_looper_button_t button, bool *clear_feedback);
