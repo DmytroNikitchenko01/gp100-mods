@@ -1323,3 +1323,16 @@ def test_a_block_whose_effect_the_pedal_does_not_have(qapp):
         p.shutdown()
         p.close()
         p.cat.on_pedal = None
+
+
+def test_the_playing_preset_is_told_on_every_page(page, qapp):
+    """The last minutes mark it, also when a footswitch changes it while the Effects page is not shown."""
+    seen = []
+    page.presetPlays.connect(lambda slot, name: seen.append((slot, name)))
+    page._recall.emit(1)
+    assert wait_for(lambda: seen and seen[-1][0] == 1, qapp)
+    page.want_connection("the sound bar", True)
+    page.hide()
+    page.fake.position = 0
+    seen.clear()
+    assert wait_for(lambda: page._poll_state() or seen and seen[-1] == (0, page.names[0]), qapp)          # like its timer

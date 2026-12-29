@@ -123,7 +123,7 @@ class MediaCard(Card):
             self.mode_box.addItem(text, key)
         # Re-laying-out the page while the popup is still closing can leave the popup stuck open on some desktops,
         # so a user's pick is handled on the next event-loop tick (set_mode() below stays synchronous).
-        self.mode_box.activated.connect(lambda _i: (self.mode_box.hidePopup(), QTimer.singleShot(0, self._mode_changed)))
+        self.mode_box.activated.connect(lambda _i: (self.mode_box.hidePopup(), QTimer.singleShot(0, self, self._mode_changed)))
         self.body.addWidget(self.mode_box)
         self.hint = label("", role="small")
         self.body.addWidget(self.hint)

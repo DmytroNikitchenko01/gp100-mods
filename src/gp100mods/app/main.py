@@ -150,6 +150,8 @@ class MainWindow(QMainWindow):
         self.editor_page.beat.set_studio(self.studio)
         self.editor_page.beat.parts_of_valeton = lambda: self.valeton_parts
         self.last_minutes = LastMinutes(self.studio)
+        self.editor_page.presetPlays.connect(self.last_minutes.preset_plays)
+        self.editor_page.pedalState.connect(self.last_minutes.pedal_state)
         self.sound_bar = SoundBar(self.editor_page, self.studio, self.last_minutes)
         self.sound_bar.beat_panel.setParent(root)              # it lies over whichever page is shown
         self.icons += [(self.sound_bar.volumes.here, "sound"), (self.sound_bar.remember, "record")]
@@ -673,7 +675,7 @@ def run(argv=None):
     if splash:
         splash.finish(w)
     if news:
-        QTimer.singleShot(500, w.show_whats_new)
+        QTimer.singleShot(500, w, w.show_whats_new)
     if selftest:                                       # used by the packaging CI: window builds, encoder imports, exit 0
         import imageio_ffmpeg
         imageio_ffmpeg.get_ffmpeg_exe()

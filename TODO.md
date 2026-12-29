@@ -113,12 +113,12 @@ there.
 * **Proof:** equal emubench hashes, cycles from `hwtest.py` before and after, `test_patch_chain`, `fullchains.py`.
 
 ### T72 Real recordings of cabinets, beside the computed ones ❓ 🎧 S
-* **Why:** (the owner, 2026-12-28) the app has 16 computed cabinets since 0.21.0. A recording of a real one has a character that is not computed. Missing against Helix, Quad Cortex and HeadRush: Vox AC30 2x12, Fender Deluxe
-  Reverb 1x12, Mesa Oversized 4x12 V30, a Zilla 2x12.
+* **Why:** (the owner, 2026-12-28) the 13 ready-made cabinets are computed (`.agent-kit/tools/cabmodel/cabmodel.py`): right in kind, about 3 dB from any one real cabinet. A recording is that cabinet.
 * **What may be passed on** (licences read on the pages): Orange PPC212V by Darwin's Cat (CC BY 4.0, `darwinscat.com/felitronics/ir/orange-ppc212v`), a Behringer BG412S with V30 by jesterdyne (CC0,
   `freesound.org/people/jesterdyne/sounds/618897`), "Bristol" by mansardian (CC BY 4.0, `freesound.org/people/mansardian/sounds/648392`); Freesound needs a login. Not allowed: TONE3000, OwnHammer.
-* **How:** the file into `src/gp100mods/data/cabs/`, a line in its `cabs.json`, the credit in `LICENSE.txt` and `docs/legal.md`; `app/ready_cabs.py` shows what is there. Ask an author for an AC30 or a Deluxe Reverb.
-* **Proof:** more than about 2 dB from the nearest of the 40 (what-works §1.22), `tests/test_slot_dialogs.py`, and the owner likes it. 🎧 The 16 computed ones have not been heard by the owner either.
+* **How:** the file into `src/gp100mods/data/cabs/`, a line in its `cabs.json`, the credit in `LICENSE.txt` and `docs/legal.md`; `app/ready_cabs.py` shows what is there. For cabinets nobody lets us pass on: a list of
+  free packs with a button that opens the maker's page; the player downloads and loads the file.
+* **Proof:** more than about 2 dB from the nearest of the 40 (what-works §1.22), `tests/test_slot_dialogs.py`, and the owner likes it. 🎧 The 13 computed ones have not been heard by the owner either.
 
 ## The pedal
 
@@ -129,6 +129,12 @@ there.
 * **How, if one does:** a `GP100_ApplicationServiceJack()` called from `GP100_ApplicationServicePass()` (`app/application.c`), 300 ms steady, only on a change, so that holding EXIT still wins. Compare with
   `gp100_settings_phones_active()`, then `gp100_settings_switch_output()` and the notice, as holding EXIT does (`ui/screens/play_screen.c`). An off switch in Global > I/O page 3 needs one more word in the
   settings record: ❓ that changes what is stored in the flash.
+
+### T83 The pedal's own list without the two double cabinets ❓ S
+* **Why:** (the owner, 2026-12-28) Bogner Uber Open 4x12 is the recording of Mesa Rectifier 4x12, Bad Cat Hot Cat 1x12 that of Mesa '80s 1x12. The app shows one of each (`Catalog.TWINS`), the pedal still shows both.
+* **How:** leave 4:12 and 4:25 out of the picker's group only (`sources/ui/screens/effect_picker.c`), not out of the engine: presets that use them must sound on. Their two places in the bank could hold other
+  cabinets, but then those presets change: ❓. Needs a firmware install.
+* **Proof:** `livecheck.py`, and a preset with 4:12 plays as before.
 
 ### T71 A footswitch turns a knob to a second value M
 * **Why:** (a player, the author's issue #48) one press makes the drive fatter or the reverb longer, the next one brings it back.
@@ -142,12 +148,23 @@ there.
 ## The app
 
 ### T73 Genres and stories: what is left 🎧 M
-* **Why:** (the owner, 2026-12-28) since 0.21.0 the app narrows amps, cabinets and drives by genre and tells what each sounds like, what it is known for and who played it. The other groups have a story for a few only.
+* **Why:** (the owner, 2026-12-28) since 0.21.0 the app narrows amps, cabinets and drives by genre and tells what each sounds like, what it is known for and who played it. The other groups say what each effect sounds like (0.21.0.1), but who played it for a few only.
 * **First:** the owner looks through the genres and the texts: they are our judgement (`src/gp100mods/data/effect_stories.json`, one line per effect).
-* **How:** delays, reverbs and modulation get lines in the same file. A band or an album only with a page that says so (`source`, checked by `tests/test_effect_names.py`); disputed ones stay out.
+* **How:** delays, reverbs and modulation get players in the same file. A band or an album only with a page that says so (`source`, checked by `tests/test_effect_names.py`); disputed ones stay out.
   Left out on 2026-12-28 for a weak source: Gilmour and the Tube Driver, Tommy Emmanuel and the Colourizer 2 (his was the first model), Mayer and the Klon.
 * **On the pedal:** stories do not fit on 160 x 128 pixels. A genre filter in `sources/ui/screens/effect_picker.c` would be one bit mask per effect, but it is one more thing to turn past on the way to an amp:
   favorites (T21) help more. Do T21 first.
+
+### T81 Hear an effect while choosing it 🎧 M
+* **Why:** the window says how an effect sounds, but one wants to hear it: walk through the amps with the arrows and play.
+* **How:** a switch in `app/add_effect_dialog.py`; `EditorPage._browse_effects` sends the chosen effect to the pedal as a change nobody saved and puts the old block back on Cancel (the way of *Compare*).
+  Wait about 200 ms after the last arrow. Each step is a preset rebuild, so it has the short hole of a changed chain. What can go wrong: Cancel after the cable was pulled, the undo history (one step, not twenty).
+* **Proof:** a test with `fake_og.py`: ten steps and Cancel leave the pedal's preset byte for byte as it was.
+
+### T82 "Something like this" in the story of an effect S
+* **Why:** one knows the Tube Screamer and looks for the next one; an amp that does not fit has a lighter sister.
+* **How:** a line of links under `_story()` in `app/add_effect_dialog.py`. First find out what "like" is: by hand in `data/effect_stories.json` (best), or same group and genres, sorted by cost.
+* **Proof:** `tests/test_effect_names.py`: every link leads to an effect that exists and is not the same one.
 
 ### T79 Save as and copy without the fixed wait S
 * **Why:** after Save as and after each copy the app sleeps 0.4 s, whether the pedal needs it or not. Save and Match volume ask the pedal now (80 ms).

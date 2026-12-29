@@ -98,6 +98,7 @@ class EditorWorker(QObject):
     diagnosticsLoaded = Signal(object)    # the pedal's own load numbers (dict), or None if this firmware cannot tell
     dumpStage = Signal(str, float)        # memory dump: what is read, 0..1
     dumpDone = Signal(bytes)              # memory dump: the .zip (empty = cancelled or failed; `failed` says why)
+    positionSeen = Signal(int)             # the preset that plays, asked for while no page shows it
     outputLoaded = Signal(object, int)    # Client.output() after a question or a change with this number; None = it did not work
     tunerLoaded = Signal(object, int)     # Client.tuner() after a question or a change with this number; None = it did not work
     tuningsLoaded = Signal(object)        # Client.tunings()
@@ -438,10 +439,11 @@ class EditorWorker(QObject):
 
     @Slot()
     def poll_master(self):
-        """Only the volume, while another page than the Effects is shown. Quiet, like poll_state."""
+        """Only the volume and which preset plays, while another page than the Effects is shown. Quiet, like poll_state."""
         if self.client is None:
             return
         try:
+            self.positionSeen.emit(self.client.status()["position"])
             if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:
                 self.outputLoaded.emit(self.client.output(), 0)           # also which of the two volumes plays
         except protocol.PedalError:

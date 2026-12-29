@@ -185,10 +185,15 @@ def _windows_end_with_their_test():
     yield
     if "PySide6.QtWidgets" not in sys.modules:
         return
-    from PySide6.QtCore import QCoreApplication, QEvent
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QCoreApplication, QEvent, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QWidget
     if QApplication.instance() is None:
         return
+    if QApplication.mouseButtons() != Qt.NoButton:           # a press without a release: with a button down no tip comes in any later test
+        nobody = QWidget()
+        QTest.mouseRelease(nobody, Qt.LeftButton)
+        nobody.deleteLater()
     from gp100mods.app.editor_page import EditorPage
     for widget in QApplication.allWidgets():
         if isinstance(widget, EditorPage):

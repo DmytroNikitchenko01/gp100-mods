@@ -3,7 +3,8 @@ room the choice leaves in the pedal; the numbers come from really packing the fi
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QProgressBar,
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QListWidget, QListWidgetItem, QProgressBar,
                                QPushButton, QVBoxLayout, QWidget)
 
 from gp100mods import effect_choice
@@ -12,6 +13,8 @@ from gp100mods.i18n import tr, trn
 
 from . import effect_icons
 from .look import help_button
+from .search_field import Nothing, SearchField, TickList
+from .theme import C
 from .widgets import Card, label
 
 SETTING = "options/left_out"
@@ -98,11 +101,10 @@ class EffectChoiceDialog(QDialog):
                               role="small"))
         tools = QHBoxLayout()
         tools.setSpacing(12)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Search: Marshall, TS808, chorus ... or Valeton's name"))
-        self.search.setAccessibleName(tr("Search effects"))
-        self.search.setClearButtonEnabled(True)
-        self.search.textChanged.connect(self._fill)
+        self.list = TickList()
+        self.search = SearchField(tr("Name, sound or artist: Marshall, chorus, Metallica"), tr("Search effects"), self, self.list)
+        self.search.textChanged.connect(self._searched)
+        self.group_before_search = None
         tools.addWidget(self.search, 1)
         self.tick_all, self.tick_none = QPushButton(tr("Tick these")), QPushButton(tr("Untick these"))
         for button, on in ((self.tick_all, True), (self.tick_none, False)):
@@ -121,13 +123,17 @@ class EffectChoiceDialog(QDialog):
             item.setData(Qt.UserRole, name)
             self.groups.addItem(item)
         self.groups.setCurrentRow(0)
-        self.groups.currentItemChanged.connect(lambda *_: self._fill())
+        self.groups.currentItemChanged.connect(self._group_chosen)
         row.addWidget(self.groups)
-        self.list = QListWidget()
         self.list.setAccessibleName(tr("Effects"))
+        self.list.setToolTip(tr("Shift and a click: all lines up to there. Ctrl+A: all"))
         self.list.setIconSize(QSize(36, 34))
         self.list.itemChanged.connect(self._ticked)
         row.addWidget(self.list, 1)
+        self.nothing = Nothing()
+        self.nothing.way_out(tr("Clear search"), self.search.clear)
+        self.all_groups_btn = self.nothing.way_out(tr("Look in all groups"), lambda: self.groups.setCurrentRow(0))
+        row.addWidget(self.nothing, 1)
         outer.addLayout(row, 1)
 
         self.meter = Meter()
@@ -153,13 +159,45 @@ class EffectChoiceDialog(QDialog):
         return (list(self.choices.effects.values()) if name == ALL
                 else next(members for title, members in self.choices.groups if title == name))
 
+    def _group_chosen(self, *_):
+        self.group_before_search = None                                  # chosen during a search: it stays when the search goes
+        self._fill()
+
+    def _searched(self, text):
+        """A search looks through everything; without it one is back in the group from before."""
+        self.groups.blockSignals(True)
+        if text.strip() and not self.searching:
+            self.group_before_search = self.groups.currentRow()
+            self.groups.setCurrentRow(0)
+        elif not text.strip() and self.group_before_search is not None:
+            self.groups.setCurrentRow(self.group_before_search)
+            self.group_before_search = None
+        self.groups.blockSignals(False)
+        self.searching = bool(text.strip())
+        self._fill()
+
+    searching = False
+
+    def _found(self) -> list:
+        """The keys the search leaves, the best first; None without a search."""
+        query = self.search.text().strip()
+        return [self.choices.key(h.key) for h in self.choices.cat.search(list(self.choices.effects.values()), query).hits] if query else None
+
     def _fill(self, *_):
-        name, query = self.groups.currentItem().data(Qt.UserRole), self.search.text().strip()
+        name, self.found = self.groups.currentItem().data(Qt.UserRole), self._found()
+        members = self._members(name)
+        if self.found is not None:
+            rank = {key: i for i, key in enumerate(self.found)}
+            members = sorted((e for e in members if self.choices.key(e) in rank), key=lambda e: rank[self.choices.key(e)])
+        self.list.setVisible(bool(members))
+        self.nothing.setVisible(not members)
+        self.nothing.setText(tr("Nothing found for “{name}”.", name=self.search.text().strip()))
+        self.all_groups_btn.setVisible(name != ALL and bool(self.found))
+        for button in (self.tick_all, self.tick_none):
+            button.setEnabled(bool(members))
         self.list.blockSignals(True)
         self.list.clear()
-        for e in self._members(name):
-            if query and not self.choices.cat.matches(e, query):
-                continue
+        for e in members:
             key = self.choices.key(e)
             size = _kb(self.choices.size(key))
             item = QListWidgetItem(effect_icons.icon(e.family, e.index),
@@ -178,7 +216,9 @@ class EffectChoiceDialog(QDialog):
             name = item.data(Qt.UserRole)
             members = self._members(name)
             n = sum(self.choices.key(e) not in self.left_out for e in members)
-            item.setText(f"{tr(name)}   {n} / {len(members)}")
+            item.setText(f"{tr(name) if name == ALL else name}   {n} / {len(members)}")        # the groups are called as on the pedal
+            hits = self.found is None or any(self.choices.key(e) in self.found for e in members)
+            item.setForeground(QColor(C["text"] if hits else C["muted"]))
         self.everything.setVisible(bool(self.left_out))
 
     def _ticked(self, item):

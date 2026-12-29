@@ -13,6 +13,7 @@ from gp100mods.music.theory import INTERVAL_NAMES, pitch_class, triads_in
 from .fretboard_page import CAGED, CHORD, INTERVAL, LIBRARY, SCALE, show_system, swatches, system_box
 from .learn_widgets import Grip, InstrumentBox, RootBox, Segments, bar_with_gap, button, heading, scrolled
 from .neck import NOTES, Neck, scale_marks
+from .side_panels import SidePanels
 from .theme import C, changed
 from .widgets import Card, app_settings, label
 
@@ -29,10 +30,8 @@ class TheoryPage(QWidget):
         self.root = RootBox(s.value("theory/root", "C", str))
         self.root.chosen.connect(lambda _: self._show())
         v.addLayout(heading(tr("Scales & chords"), label(tr("Root"), muted=True, wrap=False), self.root, InstrumentBox(studio)))
-        body = QHBoxLayout()
-        body.setSpacing(14)
+        self.sides = body = SidePanels(14)
         left = Card()
-        left.setFixedWidth(306)
         self.kind = Segments([(SCALE, tr("Scales")), (CHORD, tr("Chords")), (INTERVAL, tr("Intervals"))], s.value("theory/kind", SCALE, str))
         self.kind.changed.connect(lambda _: self._fill())
         left.body.addWidget(self.kind)
@@ -41,7 +40,7 @@ class TheoryPage(QWidget):
         bar_with_gap(self.list)
         self.list.currentItemChanged.connect(lambda *_: self._show())
         left.body.addWidget(self.list, 1)
-        body.addWidget(left)
+        body.add_panel(left, "theory/list_width", 306, 306)
 
         inner = QWidget()
         rv = QVBoxLayout(inner)
@@ -81,8 +80,8 @@ class TheoryPage(QWidget):
         self.grips_card.body.addLayout(self.grips)
         rv.addWidget(self.grips_card)
         rv.addStretch(1)
-        body.addWidget(scrolled(inner), 1)
-        v.addLayout(body, 1)
+        body.add_main(scrolled(inner))
+        v.addWidget(body, 1)
         self.shape, self.cards = None, []
         studio.instrumentChanged.connect(self._instrument_changed)
         changed.signal.connect(lambda: self._fill(self.list.currentItem().data(Qt.UserRole)))        # the titles in the list have a colour of their own

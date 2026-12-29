@@ -232,6 +232,14 @@ setting of the new knobs. Filters add up in dB, so one curve per knob position i
 
 **Evidence:** 0.20.0: 2.14 dB by choosing, 1.63 with the filters, 1.62 with a second cabinet, 1.36 with both; the worst tenth 3.53 -> 2.13.
 
+### 1.27 Ask how far two real recordings are apart before you judge a model of the thing
+
+**Use when:** something is modelled on a real device and the error against one recording looks large.
+**Do:** compare the recordings of the same kind with each other first; that spread is the floor. Leave the checked one out of every fit, and compare with the plain average as well.
+**Evidence:** 2026-12-28, `.agent-kit/tools/cabmodel/cabmodel.py`: the model is 2.8 dB (thirds, rms) from a built-in 4x12 it did not see, four recordings of "4x12, Vintage 30" are 2.95 dB
+from each other, the average 4x12 2.3. So the names say "of this kind", not "this cabinet". A maker's curve tells Celestion from Jensen, not a Greenback from a Vintage 30.
+The same comparison found two pairs in Valeton's bank that are one recording: 4:12 = 4:18 (every sample), 4:25 = 4:27 (0.1 dB).
+
 ### 1.24 Find the clicks of every knob, switch and tempo by script
 
 **Use when:** you touch a knob's smoothing, Trail or on/off of a block, or a user says "it clicks".

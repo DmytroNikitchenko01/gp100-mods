@@ -866,6 +866,15 @@ picture of the window in both languages.
 
 **Evidence:** 2026-12-28, `ready_cabs.py` in Russian on Linux: 558 pixels high, 590 needed.
 
+### 4.29 The test run dies in `paintEvent` or `QWidget.__init__` of a window that has no fault
+
+**Looks like:** `Fatal Python error: Segmentation fault` at a `qWait` or in a constructor, only after certain other tests; or one window is simply not drawn.
+
+**Rule:** Give every one-shot timer its owner: `QTimer.singleShot(ms, self, call)`. Without one the call still comes when the widget is deleted; PySide 6.12.1 leaves
+that error pending, skips the next Python override and takes a reference too many from it, until the function is freed. `tests/test_late_timers.py` looks for such timers.
+
+**Evidence:** 2026-12-29, PR #15: `EditorPage._remember_preset` killed `test_clip.py` on both systems. Twenty lines show it: 23 references before, 22 after, 0 paints.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity

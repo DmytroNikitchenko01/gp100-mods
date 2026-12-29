@@ -11,6 +11,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QKeySeque
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidgetItem, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QLineEdit, QVBoxLayout, QWidget)
 
+from gp100mods import finding
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, copy, key
 from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, REMOTE_PROTOCOL, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
@@ -23,6 +24,7 @@ from . import theme
 from .level_dialog import LevelDialog
 from .beat_bar import BeatBar, BeatPanel
 from .riff_card import RiffCard
+from .side_panels import SidePanels
 from .spectrum_card import SpectrumCard
 from .theme import C, family_color
 from .add_effect_dialog import AddEffectDialog
@@ -32,6 +34,7 @@ from .editor_worker import NO_PEDAL, EditorWorker, real_connector
 from .power import PowerCard
 from .pedal_presets import PedalPresets
 from .preset_marks import Nameless, PresetMarks, clean_tag
+from .search_field import Nothing, SearchField
 from .settings_dialog import AUTO, DEFAULT_MODE, FULLPOWER, FirstRunDialog
 from .widgets import PEDAL_TEXT_HINT, Card, app_settings, ask_save_path, label, pedal_name_box
 
@@ -112,6 +115,7 @@ class EditorPage(QWidget):
     _deleteCab = Signal(int)
     _dumpMemory = Signal(object, str)
     _setSettings = Signal(object)
+    presetPlays = Signal(int, str)          # the preset the pedal plays, slot (0..) and name; also when it was changed on the pedal and on any page
     presetRemembered = Signal()             # the Home page shows the last one
     pedalState = Signal(bool, str)          # connected or not, and why not ("" = still looking): for the pages in _wanted_by
     dumpProgress = Signal(str, float)       # memory dump (Pedal settings page): what is read, 0..1
@@ -227,6 +231,7 @@ class EditorPage(QWidget):
         w.diagnosticsLoaded.connect(self._on_diagnostics)
         w.stateLoaded.connect(self._on_state_poll)
         w.outputLoaded.connect(self._output_loaded)
+        w.positionSeen.connect(self._position_seen)
         w.masterLoaded.connect(self._master_loaded)
         w.disconnected.connect(self._on_disconnected)
         w.searching.connect(self._on_searching)
@@ -420,11 +425,11 @@ class EditorPage(QWidget):
         self._show_offline("")
         outer.addWidget(self.offline, 1)
         self.online = QWidget()
-        body = QHBoxLayout(self.online)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(14)
+        online = QHBoxLayout(self.online)
+        online.setContentsMargins(0, 0, 0, 0)
+        self.sides = body = SidePanels(14)
+        online.addWidget(body)
         presets = Card(tr("Presets"))
-        presets.setFixedWidth(168)
         presets.layout().setContentsMargins(10, 12, 6, 10)
         self.preset_list = PedalPresets()
         self.preset_list.moveAsked.connect(self._move_presets)
@@ -438,18 +443,17 @@ class EditorPage(QWidget):
         self.preset_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.preset_list.customContextMenuRequested.connect(self._preset_menu)
         self.preset_list.addAction(tr("Read everything from the pedal again (F5)"), self._refresh_current)
-        self.preset_search = QLineEdit()
-        self.preset_search.setPlaceholderText(tr("Find a preset"))
-        self.preset_search.setAccessibleName(tr("Find a preset"))
+        self.preset_search = SearchField(tr("Find a preset"), owner=self)
         self.preset_search.setToolTip(tr("Part of a name, a number, or a tag"))
-        self.preset_search.setClearButtonEnabled(True)
         self.preset_search.textChanged.connect(self._filter_presets)
         find = QHBoxLayout()
         find.setSpacing(4)
         find.addWidget(self.preset_search, 1)
         self.only_btn = QPushButton(STAR)
         self.only_btn.setProperty("chip", True)
-        self.only_btn.setFixedSize(38, 32)
+        self.only_btn.setFixedHeight(32)
+        self.only_btn.setMinimumWidth(38)
+        self.only_btn.setMaximumWidth(96)
         self.only_btn.setAccessibleName(tr("Show favorites or a tag"))
         self.only_btn.clicked.connect(self._filter_menu)
         find.addWidget(self.only_btn)
@@ -460,13 +464,19 @@ class EditorPage(QWidget):
         self.hide_empty.toggled.connect(lambda on: (app_settings().setValue("editor/hide_empty", on), self._filter_presets()))
         self.preset_list.addAction(self.hide_empty)
         presets.body.addWidget(self.preset_list)
+        self.no_preset = Nothing()                          # a list that is empty says why
+        self.no_preset.way_out(tr("Clear search"), self.preset_search.clear)
+        self.no_preset.hide()
+        presets.body.addWidget(self.no_preset, 1)
         self.file_btn = QPushButton(tr("Preset file ▾"))
         self.file_btn.setToolTip(tr("Open a preset from a file (.ogpreset, or .prst of Valeton's editor), or save this one to a file"))
         self.file_btn.clicked.connect(self._file_menu)
         presets.body.addWidget(self.file_btn)
-        body.addWidget(presets)
+        body.add_panel(presets, "editor/presets_width", 168, 168)
 
-        right = QVBoxLayout()
+        beside = QWidget()
+        right = QVBoxLayout(beside)
+        right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(12)
         self.chain_card = chain_card = Card(tr("Signal chain"))
         chain_card.layout().setContentsMargins(14, 12, 14, 12)
@@ -586,7 +596,7 @@ class EditorPage(QWidget):
         middle.addWidget(self.exp_row)
         under.addWidget(self.panel, 1)
         right.addWidget(self.lower, 1)
-        body.addLayout(right, 1)
+        body.add_main(beside)
         outer.addWidget(self.online, 1)
 
         self.footer = QWidget()
@@ -644,7 +654,7 @@ class EditorPage(QWidget):
                 self._ask_usb_mode()
         else:
             self._say(self.UPDATING if self.blocked else self.LOOKING)
-            QTimer.singleShot(150, self._try_connect)       # let the window paint first
+            QTimer.singleShot(150, self, self._try_connect)      # let the window paint first
             self.retry_timer.start(RETRY_MS)
 
     def want_connection(self, who, on: bool):
@@ -653,7 +663,7 @@ class EditorPage(QWidget):
         if on:
             if not self.connected_ok:
                 self.retry_timer.start(RETRY_MS)
-                QTimer.singleShot(150, self._try_connect)
+                QTimer.singleShot(150, self, self._try_connect)
             else:
                 self.power_timer.start()
         elif not self._wanted_by and not self.isVisible():
@@ -1149,6 +1159,10 @@ class EditorPage(QWidget):
             self._pollState.emit()
             self.beat.ask()
 
+    def _position_seen(self, slot: int):
+        name = self.patch.name if self.patch and slot == self.position else self.names[slot] if self.names and 0 <= slot < len(self.names) else ""
+        self.presetPlays.emit(slot, name)
+
     def _on_state_poll(self, record, status):
         """The pedal's patch as it is now: footswitch presses and knobs turned on the pedal show up here. If the pedal switched to
         another preset or changed the chain, load it as a whole."""
@@ -1399,6 +1413,7 @@ class EditorPage(QWidget):
             self.position = model.moved_position(self.position, source, target)
             now = [model.moved_position(row, source, target) for row in now]
         self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
+        self._position_seen(self.position)
         self._remember_preset()
         self._fill_presets()
         self._choose_rows(now if len(now) > 1 else [self.position])
@@ -1430,7 +1445,7 @@ class EditorPage(QWidget):
     def _preset_chosen(self, item):
         """A click loads the preset. With Ctrl or Shift it only chooses it, together with others, for the menu."""
         if QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
-            QTimer.singleShot(0, self._keep_selection)
+            QTimer.singleShot(0, self, self._keep_selection)
         else:
             self._preset_clicked(item)
 
@@ -1512,20 +1527,27 @@ class EditorPage(QWidget):
         """Hide the rows the search does not mean, and empty slots if the list's menu says so. The preset that plays stays, unless
         a search is on."""
         words = self.preset_search.text().lower().split()
+        tagged, query = [w for w in words if w.startswith("#")], " ".join(w for w in words if not w.startswith("#"))
         if self.only not in (None, STAR, *self.labels.all_tags()):
             self.only = None                                 # its last preset lost the tag
         self.only_btn.setCheckable(self.only is not None)
         self.only_btn.setChecked(self.only is not None)
+        self.only_btn.setText(STAR if self.only in (None, STAR) else "#" + self.only)
         self.only_btn.setToolTip(tr("Show favorites or a tag") if self.only is None else
                                  tr("Shown: {what}", what=tr("Favorites") if self.only == STAR else "#" + self.only))
         for i in range(self.preset_list.count()):
             name = (self.patch.name if self.patch and i == self.position else self.names[i]) if i < len(self.names) else ""
-            tags = " ".join("#" + t for t in self.labels.tags(i))
-            text = f"{i + 1:02d} p{i + 1:02d} {name.lower()} {tags}"
-            hidden = not self._wanted(i) or (not all(w in text for w in words) if words else
-                                             self.hide_empty.isChecked() and self._is_empty(i) and i != self.position)
+            tags = self.labels.tags(i)
+            texts = f"{i + 1:02d}", f"P{i + 1:02d}", name, *tags
+            hidden = not self._wanted(i) or (
+                not (all(any(("#" + t.lower()).startswith(w) for t in tags) for w in tagged) and (not query or finding.matches(query, *texts))) if words
+                else self.hide_empty.isChecked() and self._is_empty(i) and i != self.position)
             if self.preset_list.isRowHidden(i) != hidden:
                 self.preset_list.setRowHidden(i, hidden)
+        nothing = bool(words) and all(self.preset_list.isRowHidden(i) for i in range(self.preset_list.count()))
+        self.no_preset.setText(tr("Nothing found for “{name}”.", name=self.preset_search.text().strip()))
+        self.no_preset.setVisible(nothing)
+        self.preset_list.setVisible(not nothing)
 
     def _on_patch(self, record, status, inserted=None):
         selected_id = None
@@ -1541,7 +1563,7 @@ class EditorPage(QWidget):
         same_preset = self.position == status["position"]
         before = [b.id for b in self.patch.blocks] if self.patch and same_preset else []
         self.position, self.modified = status["position"], status["modified"]
-        QTimer.singleShot(0, self._remember_preset)
+        QTimer.singleShot(0, self, self._remember_preset)
         try:
             now = model.parse_record(record, self.cat)
             if same_preset and inserted is None and not self.redraw and self._same_layout(now):
@@ -1575,6 +1597,7 @@ class EditorPage(QWidget):
             self.selected = (inserted if inserted is not None and 0 <= inserted < len(self.patch.blocks)
                              else next((i for i, b in enumerate(self.patch.blocks) if b.id == selected_id), fallback))
         self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
+        self._position_seen(self.position)
         self._rebuild()
         self._first_patch()
         self._note_when_quiet()
@@ -1799,7 +1822,7 @@ class EditorPage(QWidget):
         self.effect_title.setStyleSheet(f"color:{family_color(block.family)}")
         # the same group as in the big list: Pitch, not the pedal's family that has half of the others in it
         effects = list(next((members for title, members in self.cat.shelves() if title == group), []))
-        effects = [e for e in effects if not self.cat.missing(e)]
+        effects = [e for e in effects if not (self.cat.missing(e) or self.cat.is_twin(e))]
         if block.effect and block.effect not in effects:
             effects.append(block.effect)
         effects.sort(key=lambda e: (e.name.startswith("User "), self.cat.label(e).lower() if not e.name.startswith("User ") else e.name))
@@ -2236,11 +2259,11 @@ class EditorPage(QWidget):
         if position == self.position:
             return
         if self.protocol >= REMOTE_PROTOCOL and not self.preset_list.may_move:      # presets are moving: this number is another preset's soon
-            QTimer.singleShot(0, self._restore_selection)
+            QTimer.singleShot(0, self, self._restore_selection)
             return
         if not self._confirm_discard():
             # Qt finishes applying the mouse selection after currentItemChanged.
-            QTimer.singleShot(0, self._restore_selection)
+            QTimer.singleShot(0, self, self._restore_selection)
             return
         self.selected = 0
         self._discard_and_recall(position)

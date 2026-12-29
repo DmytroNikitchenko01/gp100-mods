@@ -452,7 +452,7 @@ class ExercisePlayer(QWidget):
             b.setProperty("primary", main)
             b.style().unpolish(b)
             b.style().polish(b)
-        QTimer.singleShot(0, lambda: self.area.ensureWidgetVisible(self.result))
+        QTimer.singleShot(0, self, lambda: self.area.ensureWidgetVisible(self.result))
         if len(report.verdicts) >= 4:
             self.studio.remember(report_entry("exercise", self.exercise.id, self.exercise.title, report, time.time() - self.began, self.bpm.value(),
                                               root=self.root.root(), tuning=self.studio.instrument.tuning_notes))

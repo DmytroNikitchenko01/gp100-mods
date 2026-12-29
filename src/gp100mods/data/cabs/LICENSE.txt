@@ -1,11 +1,13 @@
 The impulse responses in this folder (*.wav)
 
-IR: Darwin's Cat, darwinscat.com
-CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+Computed for this app by .agent-kit/tools/cabmodel/cabmodel.py in the repository, under the app's own licence. No recording of a cabinet is in
+them. Each one starts from the frequency response that the maker of the speaker publishes; the pages are listed in speakers.json beside the script.
 
-From the packs "guitar cabinet IRs" and "bass cabinet IRs", version 1.1 (https://darwinscat.com/audio-tools/guitar-cab-builder,
-https://darwinscat.com/audio-tools/bass-cab-builder). They are computed, not measurements of a particular cabinet.
-Changed: the files are renamed ("guitar-" or "bass-" in front), and the app gives them other names on the pedal, shortens them to 23 ms and
-sets their level when it sends them. The sound files here are as he made them.
-
-Whoever passes these files on must keep this text with them.
+The names say what a cabinet is modelled on. They are trademarks of their owners, who have nothing to do with this app.
+Where no curve of the original speaker is published, a near relative stands in for it:
+  Supro 1x15        Jensen C15N
+  Vibroverb 1x15    Eminence Legend 1518
+  Ampeg B-15 1x15   Eminence Legend CB158
+  Eden 4x10         Eminence Legend B102, and a horn after Eden's figures for the whole cabinet
+  Mesa EV 2x15      Electro-Voice DL15X
+Deluxe Rev 1x12 has the speaker of the reissue (Jensen C12K), Mesa Recto 4x12 the Vintage 30 as sold in shops, not Mesa's own version of it.

@@ -1,5 +1,56 @@
 [
  {
+  "version": "0.21.0.1",
+  "date": "2026-12-29",
+  "app": [
+   {
+    "en": "Choosing an effect is new: a list with the sound of every effect and what it costs. The genre is one button, × takes it off. What does not fit stands at the end instead of vanishing, and your choice comes back after a search",
+    "ru": "Выбор эффекта сделан заново: список, где у каждого эффекта написано, как он звучит и сколько мощности берёт. Жанр теперь одна кнопка, × его снимает. То, что не поместится, не исчезает, а стоит в конце. Ваш выбор возвращается после поиска"
+   },
+   {
+    "en": "Choosing an effect: a list or tiles, and in every group the effects most guitarists use come first",
+    "ru": "Выбор эффекта: список или плитки, и в каждой группе сначала идут эффекты, которыми гитаристы пользуются чаще всего"
+   },
+   {
+    "en": "Effects → Cab IRs → Ready-made: 13 famous cabinets instead of the 16 without a name. Vox AC30, Fender Tweed Deluxe, Deluxe Reverb and Vibroverb, Marshall with G12H-30 and G12-65, Mesa Rectifier, Ampeg B-15 and others. Computed from the speaker makers' curves. The ones already on your pedal stay",
+    "ru": "Эффекты → «Импульсы…» → «Готовые…»: 13 знаменитых кабинетов вместо 16 безымянных. Vox AC30, Fender Tweed Deluxe, Deluxe Reverb и Vibroverb, Marshall с G12H-30 и G12-65, Mesa Rectifier, Ampeg B-15 и другие. Рассчитаны по кривым производителей динамиков. То, что уже загружено в процессор, останется"
+   },
+   {
+    "en": "Two built-in cabinets are no longer offered: Bogner Uber Open 4x12 is the same recording as Mesa Rectifier 4x12, and Bad Cat Hot Cat 1x12 the same as Mesa '80s 1x12. Presets that use them stay as they are",
+    "ru": "Два встроенных кабинета больше не предлагаются: Bogner Uber Open 4x12 это та же запись, что Mesa Rectifier 4x12, а Bad Cat Hot Cat 1x12 та же, что Mesa '80s 1x12. Пресеты с ними остаются как были"
+   },
+   {
+    "en": "Remember my playing: cut out the good moment before you save it. The window shows the sound and which preset was played when, plays the piece, and saves one after the other. How much is remembered is your choice now: 2, 5, 10, 15 or 30 minutes",
+    "ru": "Запоминание игры: удачный момент можно вырезать перед сохранением. Окно показывает звук и то, какой пресет когда играл, даёт послушать отрывок и сохраняет один за другим. Сколько помнить, теперь выбираете вы: 2, 5, 10, 15 или 30 минут"
+   },
+   {
+    "en": "Who played it: up to five guitarists and bands with songs and albums for almost every effect, now also for delays, reverbs, modulation, wahs, compressors and cabinets. The search finds effects by them",
+    "ru": "Кто на этом играл: до пяти гитаристов и групп с песнями и альбомами почти у каждого эффекта, теперь и у дилеев, ревербов, модуляций, вау, компрессоров и кабинетов. По ним работает и поиск"
+   },
+   {
+    "en": "Side panels can be made wider: drag the line beside the presets, the blocks and knobs of the Effect builder, the scales and chords, the instruments of a song, the description of an effect. The width is remembered, a double-click puts it back",
+    "ru": "Боковые панели можно расширять: потяните линию рядом с пресетами, с блоками и ручками в конструкторе эффектов, со списком гамм и аккордов, с инструментами песни, с описанием эффекта. Ширина запоминается, двойной щелчок возвращает прежнюю"
+   },
+   {
+    "en": "The search understands slips, words in Russian and the wrong keyboard layout, and shows the best match first",
+    "ru": "Поиск понимает опечатки, русские слова («маршал», «хорус») и забытую раскладку, самое подходящее стоит первым"
+   },
+   {
+    "en": "Every search in the app works alike: Ctrl+F goes to it, Esc clears it",
+    "ru": "Все поиски в приложении работают одинаково: Ctrl+F открывает, Esc очищает"
+   },
+   {
+    "en": "Lists with ticks (ready-made cabinets, effects of the firmware): a click on the line ticks it, Shift and a click ticks all lines up to there, Ctrl+A ticks all",
+    "ru": "Списки с галочками (готовые кабинеты, эффекты прошивки): щелчок по строке ставит галочку, с Shift сразу до этой строки, Ctrl+A отмечает все"
+   },
+   {
+    "en": "Cab IRs and NAM captures: choose several with Shift, Ctrl or Ctrl+A and remove them at once, also with the Delete key. The buttons of these windows are no longer cut off",
+    "ru": "Импульсы кабинетов и захваты NAM: выделите несколько с Shift, Ctrl или Ctrl+A и удалите сразу, можно и клавишей Delete. Подписи кнопок в этих окнах больше не обрезаются"
+   }
+  ],
+  "firmware": []
+ },
+ {
   "version": "0.21.0",
   "date": "2026-12-28",
   "app": [

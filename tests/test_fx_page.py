@@ -616,7 +616,7 @@ def test_block_panel_search_and_click(page):
     assert "delay" in pal.shown() and "lfo" not in pal.shown()
     assert page.add_buttons["delay"].isVisible() and not page.add_buttons["lfo"].isVisible()
     page.new()
-    pal.search.returnPressed.emit()                                   # Enter adds the first match
+    pal.search.entered.emit()                                         # Enter adds the first match
     assert [n["type"] for n in page.graph.nodes] == [pal.shown()[0]] or len(page.graph.nodes) == 1
     assert pal.search.text() == "" and page.add_buttons["lfo"].isVisible()
     page.add_buttons["lfo"].click()

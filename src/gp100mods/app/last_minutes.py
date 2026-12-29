@@ -1,22 +1,24 @@
 """Remembers the last minutes the player played, and saves them when they were good. The button is in the bar below every page."""
 from __future__ import annotations
 
-import re
 import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QMenu, QPushButton
+from PySide6.QtGui import QActionGroup, QDesktopServices
+from PySide6.QtWidgets import QMenu, QMessageBox, QPushButton
 
 from gp100mods import listen
-from gp100mods.i18n import tr
+from gp100mods.i18n import tr, trn
 from gp100mods.music import takes
 
+from .clip_dialog import AFTER_MS, ClipDialog
 from .widgets import app_settings
 from .workers import Job
 
-ON = "studio/remember_playing"
+ON, LENGTH = "studio/remember_playing", "studio/remember_minutes"
+LATE = .5                                          # seconds: the pedal is asked once a second which preset plays, so the news is half of that old
+MB = 16                                            # of memory for a minute
 AGAIN_MS = 5000                                    # how often it looks for a pedal that was not there
 SAID_MS = 4000
 CHOICES = (30, 60, 120)                            # seconds, besides everything
@@ -39,7 +41,10 @@ class LastMinutes(QObject):
 
     def __init__(self, studio, there=pedal_there, folder: Path | None = None):
         super().__init__(studio)
-        self.studio, self.there, self.memory, self.blocked, self.saving = studio, there, takes.Memory(), False, False
+        minutes = app_settings().value(LENGTH, takes.MINUTES, int)
+        self.minutes = minutes if minutes in takes.LENGTHS else takes.MINUTES
+        self.studio, self.there, self.memory, self.blocked, self.saving = studio, there, takes.Memory(self.minutes * 60), False, False
+        self.quiet = set()                         # who plays something himself now: nothing is kept
         music = QStandardPaths.writableLocation(QStandardPaths.MusicLocation) or str(Path.home())
         self.folder = Path(folder) if folder else Path(music) / "GP-100"
         self.timer = QTimer(self)
@@ -67,6 +72,28 @@ class LastMinutes(QObject):
             self.memory.clear()
         self.changed.emit()
 
+    def set_minutes(self, minutes: int):
+        self.minutes = minutes
+        app_settings().setValue(LENGTH, minutes)
+        self.memory.resize(minutes * 60)
+        self.changed.emit()
+
+    def preset_plays(self, slot: int, name: str):
+        self.memory.plays((slot, name) if slot >= 0 else None, LATE)
+
+    def pedal_state(self, connected: bool, _why: str = ""):
+        if not connected:
+            self.memory.plays(None)
+
+    def hush(self, who, on: bool):
+        """While `who` plays the memory itself nothing is remembered."""
+        if on:
+            self.quiet.add(who)
+            self.memory.pause(True)
+        elif who in self.quiet:
+            self.quiet.discard(who)
+            QTimer.singleShot(AFTER_MS, self, lambda: self.quiet or self.memory.pause(False))
+
     def set_blocked(self, on: bool):
         """While the pedal is being updated nobody may touch it."""
         self.blocked = on
@@ -89,16 +116,23 @@ class LastMinutes(QObject):
         self.memory.feed(block, takes.BOTH if sound is None else takes.DRY if sound.all_dry else sound.sides)
 
     def save(self, seconds: float | None = None, preset: str = ""):
-        heard, dry = self.memory.take(seconds)
-        if heard is None or self.saving:
+        """The last `seconds`, or everything; named after the preset it was played with, else after `preset`."""
+        clip = self.memory.clip()
+        a = 0.0 if seconds is None else max(0.0, clip.seconds - seconds)
+        known = clip.main_preset(a)
+        self.write(clip, a, clip.seconds, time.strftime(takes.STAMP), known[1] if known and known[1] else preset)
+
+    def write(self, clip: takes.Clip, a: float, b: float, when: str, title: str):
+        if not clip.pieces or self.saving:
             return
         self.saving = True
-        plain = re.sub(r"[^\w +#&-]", " ", preset)                         # not inside the f-string: Python 3.10 refuses a backslash there
-        name = " ".join(f"{time.strftime('%Y-%m-%d %H-%M-%S')} {plain}".split())
-        job = Job(0, lambda _progress: takes.save(self.folder, name, heard, dry), self)
+        job = Job(0, lambda _progress: takes.save(self.folder, takes.file_name(when, title), *clip.cut(a, b)), self)
         job.signals.done.connect(self._saved)
         job.signals.failed.connect(self._not_saved)
         job.start()
+
+    def open_folder(self):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.folder)))
 
     def _saved(self, _id, files):
         self.saving = False
@@ -131,6 +165,7 @@ class LastMinutesButton(QPushButton):
         last.saved.connect(lambda files: self._say(tr("Saved"), "\n".join(map(str, files))))
         last.failed.connect(lambda text: self._say(tr("Could not save"), text))
         self.setVisible(listen.POSSIBLE)
+        self.window_ = None                                              # the open "Cut and save"
         self.short = None
         self.set_short(False)
 
@@ -163,7 +198,7 @@ class LastMinutesButton(QPushButton):
             self._write(tr("Remember my playing"))
             self.setToolTip(tr("Remember my playing") + ". " + tr("Keeps the last {n} minutes you played in memory, without pauses, so that a good idea is not lost. Nothing is "
                                "written to the disk until you save it. While it is on the pedal has a little less power for effects, as always "
-                               "when it sends its sound to the computer.", n=takes.MINUTES))
+                               "when it sends its sound to the computer.", n=last.minutes))
             return
         if seconds:
             self._write(tr("Save {time}…", time=clock(seconds)), clock(seconds))
@@ -184,16 +219,50 @@ class LastMinutesButton(QPushButton):
     def fill(self, menu: QMenu):
         seconds = self.last.memory.seconds
         if seconds:
+            cut = menu.addAction(tr("Cut and save…"), self.cut)
+            menu.setDefaultAction(cut)
+            menu.setActiveAction(cut)
             for s in CHOICES:
                 if s < seconds:
                     menu.addAction(tr("Save the last {time}", time=clock(s)), lambda s=s: self.last.save(s, self.preset()))
             menu.addAction(tr("Save everything ({time})", time=clock(seconds)), lambda: self.last.save(None, self.preset()))
-            menu.addSeparator()
-        menu.addAction(tr("Open the folder"), self._folder).setEnabled(self.last.folder.is_dir())
+        else:
+            menu.addAction(tr("Nothing played yet")).setEnabled(False)
+        menu.addSeparator()
+        lengths = menu.addMenu(tr("Remember the last"))
+        group = QActionGroup(lengths)
+        for n in takes.LENGTHS:
+            a = lengths.addAction(tr("{n} min · {mb} MB of memory", n=n, mb=n * MB), lambda n=n: self.choose_length(n))
+            a.setCheckable(True)
+            a.setChecked(n == self.last.minutes)
+            group.addAction(a)
+        menu.addAction(tr("Open the folder"), self.last.open_folder).setEnabled(self.last.folder.is_dir())
         menu.addAction(tr("Stop and forget"), lambda: self.last.switch(False))
 
-    def _folder(self):
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last.folder)))
+    def cut(self):
+        """Its own window beside the app: the volume and the presets stay at hand."""
+        if self.window_ is not None:
+            self.window_.close()
+        d = self.window_ = ClipDialog(self.last, self.window())
+        d.destroyed.connect(lambda *_: self._window_gone(d))
+        d.show()
+
+    def _window_gone(self, d):
+        if self.window_ is d:
+            self.window_ = None
+
+    def choose_length(self, minutes: int):
+        there = self.last.memory.seconds
+        if there > minutes * 60:
+            box = QMessageBox(QMessageBox.Question, tr("Remember the last"), trn(minutes, "Keep only the last {n} minute?", "Keep only the last {n} minutes?"),
+                              QMessageBox.NoButton, self.window())
+            box.setInformativeText(tr("{time} is in memory now. The oldest {cut} will be forgotten.", time=clock(there), cut=clock(there - minutes * 60)))
+            yes = box.addButton(tr("Shorten"), QMessageBox.AcceptRole)
+            box.setDefaultButton(box.addButton(tr("Cancel"), QMessageBox.RejectRole))
+            box.exec()
+            if box.clickedButton() is not yes:
+                return
+        self.last.set_minutes(minutes)
 
     def _say(self, text, tip):
         self._write(text, "✓" if text == tr("Saved") else "!")
