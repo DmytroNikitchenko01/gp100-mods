@@ -299,7 +299,7 @@ class Catalog:
         return " ".join(text)
 
     def story(self, effect) -> dict:
-        """What there is to tell about an effect (data/effect_stories.json): "genres" (keys of `genres`) and "sound" are our own judgement, "known" and "heard"
+        """What there is to tell about an effect (data/effect_stories.json): "genres" (keys of `genres`), "sound" and "use" (a hint) are our own words, "known" and "heard"
         (who played the original, on which album) have a source each. In "heard", "like" is an example of that kind of sound for
         an effect without a named original, and "with" the device when it was another one than the effect is modelled on. Two channels of one amplifier share the last two. {} for one without a story."""
         own = self.stories.get((effect.family, effect.index), {}) if effect else {}

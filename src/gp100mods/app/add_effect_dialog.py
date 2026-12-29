@@ -543,6 +543,8 @@ class AddEffectDialog(QDialog):
             text += part(tr("GOOD FOR"), " · ".join(self.cat.genres[g] for g in story["genres"]))
         if "sound" in story:
             text += part(tr("SOUND"), escape(story["sound"][language()]))
+        if "use" in story:
+            text += part(tr("HOW TO USE IT"), escape(story["use"][language()]))
         if "known" in story:
             text += part(tr("KNOWN FOR"), escape(story["known"][language()]))
         for head, like in ((tr("THE ORIGINAL WAS PLAYED BY"), False), (tr("THIS KIND OF SOUND: LISTEN TO"), True)):
