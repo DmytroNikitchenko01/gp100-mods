@@ -2,12 +2,13 @@
 name: app
 on:
   push:
-    branches: [main, dev]                # not tags: release.yml publishes what was tested on main
+    branches: [main]                # not tags: release.yml publishes what was tested on main
     paths-ignore:                   # nothing in the app or its tests reads these
       - "docs/img/**"
   pull_request:
     paths-ignore:
       - "docs/img/**"
+  workflow_dispatch:                # by hand, for dev: Actions > app > Run workflow, or: gh workflow run app.yml --ref dev
   workflow_call:                    # release.yml, for a commit that has no packages
 concurrency:
   group: app-${{ github.ref }}      # a newer push makes the run of the older one useless
