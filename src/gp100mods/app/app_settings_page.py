@@ -5,11 +5,11 @@ from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QCheckBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
-from gp100mods import i18n
+from gp100mods import i18n, listen
 from gp100mods.i18n import tr
 from gp100mods.music import audio
 
-from . import scale, theme
+from . import last_minutes, scale, theme
 from .menu_order import MenuRows
 from .learn_widgets import InstrumentBox, Segments, button, heading, scrolled
 from .theme import C
@@ -125,6 +125,11 @@ class AppSettingsPage(QWidget):
         self.home.setChecked(s.value(HOME_ALWAYS, False, type=bool))
         self.home.toggled.connect(lambda on: app_settings().setValue(HOME_ALWAYS, on))
         card.body.addLayout(option(self.home, tr("Otherwise it opens on the page you used last.")))
+        self.remember = QCheckBox(tr("Turn on “Remember my playing” every time"))
+        self.remember.setChecked(s.value(last_minutes.ALWAYS, False, type=bool))
+        self.remember.toggled.connect(lambda on: app_settings().setValue(last_minutes.ALWAYS, on))
+        if listen.POSSIBLE:                                      # as its button in the bar below
+            card.body.addLayout(option(self.remember, tr("Otherwise it stays as you left it. While it is on the pedal has a little less power for effects.")))
         v.addWidget(card)
 
         card = self.menu_card = Card(tr("Menu on the left"))

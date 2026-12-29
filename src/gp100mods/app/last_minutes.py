@@ -17,6 +17,7 @@ from .widgets import app_settings
 from .workers import Job
 
 ON = "studio/remember_playing"
+ALWAYS = "studio/remember_playing_always"          # setting: on at every start, also when it was switched off the last time
 AGAIN_MS = 5000                                    # how often it looks for a pedal that was not there
 SAID_MS = 4000
 CHOICES = (30, 60, 120)                            # seconds, besides everything
@@ -46,7 +47,7 @@ class LastMinutes(QObject):
         self.timer.setInterval(AGAIN_MS)
         self.timer.timeout.connect(self._listen)
         studio.listeningChanged.connect(self.changed)
-        self.on = app_settings().value(ON, False, bool)
+        self.on = app_settings().value(ON, False, bool) or app_settings().value(ALWAYS, False, bool)
         if self.on:
             self.timer.start()
             QTimer.singleShot(0, self, self._listen)
