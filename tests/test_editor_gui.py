@@ -714,6 +714,7 @@ def test_assigning_a_footswitch_shows_on_the_tile_and_under_the_chain(page, qapp
 
 
 def test_firmware_without_footswitch_editing_only_shows_them(qapp):
+    from gp100mods.editor import protocol as P
     fake = FakeOg()
     fake.protocol = 3
     fake.record[model.BLOCK_START + 1] |= model.FS_MINUS << 1           # assigned on the pedal itself
@@ -723,10 +724,10 @@ def test_firmware_without_footswitch_editing_only_shows_them(qapp):
         assert wait_for(lambda: p.patch is not None and p.names, qapp)
         assert p.chain.tiles[0].footswitch == model.FS_MINUS and "EHX Big Muff '74" in p.fs_overview.text()
         assert not p.fs_btn.isEnabled() and "0.3.8" in p.message.text()
-        sent = len(fake.calls)
+        sent = [c for c in fake.calls if c[1] == P.WRITE]
         p._set_footswitch(p.patch.blocks[0], model.FS_PLUS)
         wait_for(lambda: False, qapp, 200)
-        assert len(fake.calls) == sent
+        assert [c for c in fake.calls if c[1] == P.WRITE] == sent
     finally:
         p.shutdown(); p.close()
 

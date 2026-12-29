@@ -19,6 +19,7 @@ from .through import NoSound
 from .widgets import app_settings
 from .workers import Cancelled
 
+MASTER_S = 0.9                 # the volume is asked for this seldom beside the preset
 PRESET_CHECK_S = 0.25
 CHANGED_S = .4                         # after a preset change: its sound has begun and the echoes of the one before are gone
 NO_PEDAL = tr("No pedal found. Connect the powered GP-100 by USB.")
@@ -129,6 +130,7 @@ class EditorWorker(QObject):
         super().__init__()
         self._position, self._computer_plays = None, False
         self._draft = None
+        self._polled, self._master_told = None, 0.0
         self._preset_checked = 0.0            # when the pedal last said that it still plays the preset the window shows
         self.connector, self.client, self._close = connector, None, None
         self.cancel_dump = False               # set from the window's thread; read between memory reads
@@ -147,7 +149,8 @@ class EditorWorker(QObject):
             except Exception:                                  # noqa: BLE001
                 pass
         self.client = self._close = None
-        self._position = self._draft = None
+        self._position = self._draft = self._polled = None
+        self._master_told = 0.0
 
     def _run(self, fn):
         """Run one pedal call; report a pedal refusal or a lost connection. Returns True if it worked."""
@@ -558,12 +561,24 @@ class EditorWorker(QObject):
         if self.client is None:
             return
         try:
-            self.stateLoaded.emit(*self._read_patch())
-            self._tell_master()
+            self.stateLoaded.emit(*self._read_whole())
+            if time.monotonic() - self._master_told > MASTER_S:
+                self._master_told = time.monotonic()
+                self._tell_master()
         except protocol.PedalError:
             pass
         except (TimeoutError, OSError, RuntimeError) as e:
             self._lost(e)
+
+    def _read_whole(self):
+        """A record comes in pieces, and a foot may change the preset between two of them. So one that differs from the last is read again
+        until it holds still; a knob that is being turned never does, that one is taken as it is."""
+        for _ in range(3):
+            before, record = self.client.status(), self.client.read_patch()
+            still, self._polled = record == self._polled, record
+            if still and self.client.status()["position"] == before["position"]:
+                break
+        return self._read_patch(record)
 
     def _tell_master(self):
         if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:

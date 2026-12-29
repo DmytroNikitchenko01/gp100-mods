@@ -42,7 +42,10 @@ STAR = "★"
 STEP_MS = 400                  # a knob that rests this long has made its step for Undo
 PEDAL_SETTINGS = "pedal settings"        # who wants the connection: pedal_page.py
 SEND_INTERVAL_MS = 25          # knob changes are merged and sent at most this often
-STATE_MS = 1000                # how often the pedal's on/off states are read back
+STATE_MS = 100                 # how often the pedal is asked what a foot or a hand changed on it, while the preset is in view
+OTHER_S = 1.0                  # ... and for the drums, and for what plays while another page is in view
+EDIT_S = .3                    # the worker answers in order, so a poll asked for this long after an edit knows of it
+SHARE = 3                      # after an answer the pedal rests this many times as long as it took: other requests go first
 POWER_MS = 1000                # how often the measured load is asked for (one point of the load graph)
 RETRY_MS = 1500                # while the pedal is not found, look again this often
 USB_LIMIT_BEFORE_0_8 = 45      # the recommended USB limit then: saved as it was, it means "recommended", not a choice
@@ -264,10 +267,12 @@ class EditorPage(QWidget):
         self.timer.setSingleShot(True)
         self.timer.setInterval(SEND_INTERVAL_MS)
         self.timer.timeout.connect(self._flush)
-        self.state_timer = QTimer(self)                      # the pedal's patch, read every second: footswitch presses show up here
+        self.state_timer = QTimer(self)                      # the pedal's patch: footswitch presses show up here
         self.state_timer.setInterval(STATE_MS)
         self.state_timer.timeout.connect(self._poll_state)
         self.poll_sent = 0.0                                 # when the last poll was asked for and not yet answered (0 = none)
+        self.poll_next = self.other_next = 0.0               # not before
+        self.poll_seen = None                                # the last answer the page took over, and the edit it came after
         self.last_edit = 0.0                                 # when this page last sent a change (a poll answer from before it is stale)
         self.step_timer = QTimer(self)                       # a knob movement is one step for Undo: it ends when the knob rests
         self.step_timer.setSingleShot(True)
@@ -1157,16 +1162,21 @@ class EditorPage(QWidget):
             self._show_block()
 
     def _poll_state(self):
+        now = time.monotonic()
+        others = now >= self.other_next
         if not self.isVisible():                             # nobody looks at the preset: only what the bar below every page shows
-            if self.connected_ok and not self.dumping:
+            if self.connected_ok and not self.dumping and others:
+                self.other_next = now + OTHER_S * .95
                 self._pollMaster.emit()
                 self.beat.ask()
         elif self.connected_ok and not self.pending and not self.pending_exp and not self.dumping:
-            if self.poll_sent and time.monotonic() - self.poll_sent < 5.0:
+            if self.poll_sent and now - self.poll_sent < 5.0 or now < self.poll_next:
                 return                                       # the last one is still queued (the worker is busy, e.g. a capture upload)
-            self.poll_sent = time.monotonic()
+            self.poll_sent = now
             self._pollState.emit()
-            self.beat.ask()
+            if others:
+                self.other_next = now + OTHER_S * .95
+                self.beat.ask()
 
     def _position_seen(self, slot: int):
         name = self.patch.name if self.patch and slot == self.position else self.names[slot] if self.names and 0 <= slot < len(self.names) else ""
@@ -1175,11 +1185,17 @@ class EditorPage(QWidget):
     def _on_state_poll(self, record, status):
         """The pedal's patch as it is now: footswitch presses and knobs turned on the pedal show up here. If the pedal switched to
         another preset or changed the chain, load it as a whole."""
-        self.poll_sent = 0.0
+        asked, self.poll_sent, now = self.poll_sent, 0.0, time.monotonic()
+        if asked:
+            self.poll_next = now + SHARE * (now - asked)
         self._show_output(status)
         if (self.pending or self.sent or self.pending_exp or self.pending_inserts
-                or self.fields_edited or time.monotonic() - self.last_edit < 1.5):
+                or self.fields_edited or (asked or now) < self.last_edit + EDIT_S):
             return                                           # an answer that may predate our own change
+        seen = bytes(record), status, self.last_edit
+        if seen == self.poll_seen and self.patch is not None and status["position"] == self.position:
+            return                                           # nothing happened: ten times a second is too often to look at it all again
+        self.poll_seen = seen
         if status["position"] != self.position:
             self._on_patch(record, status)
             return
@@ -1561,7 +1577,7 @@ class EditorPage(QWidget):
         self.preset_list.setVisible(not nothing)
 
     def _on_patch(self, record, status, inserted=None):
-        selected_id = None
+        selected_id, self.poll_seen = None, None
         self._show_output(status)
         not_saved = self.position != status["position"] and "save" in self.steps       # it waited for a step that did not come any more
         if self.position != status["position"]:
