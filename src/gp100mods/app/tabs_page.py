@@ -703,7 +703,7 @@ class SongPlayer(QWidget):
             self.playing = data["playing"]
             self.play_btn.setText(tr("Pause") if self.playing else tr("Play"))
             if self.playing:
-                QTimer.singleShot(150, lambda: self.view.send_sound_to(self.studio.output()))
+                QTimer.singleShot(150, self, lambda: self.view.send_sound_to(self.studio.output()))
         elif kind == "finished":                                        # with Repeat on it comes after every round, and the song goes on
             if self.trainer.isChecked() and self.loop.isChecked() and not self.session.running and self.speed.value() < 100:
                 self.speed.setValue(min(100, self.speed.value() + 5))

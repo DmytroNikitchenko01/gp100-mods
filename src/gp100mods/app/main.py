@@ -675,7 +675,7 @@ def run(argv=None):
     if splash:
         splash.finish(w)
     if news:
-        QTimer.singleShot(500, w.show_whats_new)
+        QTimer.singleShot(500, w, w.show_whats_new)
     if selftest:                                       # used by the packaging CI: window builds, encoder imports, exit 0
         import imageio_ffmpeg
         imageio_ffmpeg.get_ffmpeg_exe()

@@ -654,7 +654,7 @@ class EditorPage(QWidget):
                 self._ask_usb_mode()
         else:
             self._say(self.UPDATING if self.blocked else self.LOOKING)
-            QTimer.singleShot(150, self._try_connect)       # let the window paint first
+            QTimer.singleShot(150, self, self._try_connect)      # let the window paint first
             self.retry_timer.start(RETRY_MS)
 
     def want_connection(self, who, on: bool):
@@ -663,7 +663,7 @@ class EditorPage(QWidget):
         if on:
             if not self.connected_ok:
                 self.retry_timer.start(RETRY_MS)
-                QTimer.singleShot(150, self._try_connect)
+                QTimer.singleShot(150, self, self._try_connect)
             else:
                 self.power_timer.start()
         elif not self._wanted_by and not self.isVisible():
@@ -1445,7 +1445,7 @@ class EditorPage(QWidget):
     def _preset_chosen(self, item):
         """A click loads the preset. With Ctrl or Shift it only chooses it, together with others, for the menu."""
         if QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
-            QTimer.singleShot(0, self._keep_selection)
+            QTimer.singleShot(0, self, self._keep_selection)
         else:
             self._preset_clicked(item)
 
@@ -1563,7 +1563,7 @@ class EditorPage(QWidget):
         same_preset = self.position == status["position"]
         before = [b.id for b in self.patch.blocks] if self.patch and same_preset else []
         self.position, self.modified = status["position"], status["modified"]
-        QTimer.singleShot(0, self._remember_preset)
+        QTimer.singleShot(0, self, self._remember_preset)
         try:
             now = model.parse_record(record, self.cat)
             if same_preset and inserted is None and not self.redraw and self._same_layout(now):
@@ -2259,11 +2259,11 @@ class EditorPage(QWidget):
         if position == self.position:
             return
         if self.protocol >= REMOTE_PROTOCOL and not self.preset_list.may_move:      # presets are moving: this number is another preset's soon
-            QTimer.singleShot(0, self._restore_selection)
+            QTimer.singleShot(0, self, self._restore_selection)
             return
         if not self._confirm_discard():
             # Qt finishes applying the mouse selection after currentItemChanged.
-            QTimer.singleShot(0, self._restore_selection)
+            QTimer.singleShot(0, self, self._restore_selection)
             return
         self.selected = 0
         self._discard_and_recall(position)

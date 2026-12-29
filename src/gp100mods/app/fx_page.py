@@ -1082,7 +1082,7 @@ class FxPage(QWidget):
         self._changed(rebuild=False)
         if field == "name" and c["name"] != value:                          # fitted to what the pedal can show
             self._say(tr("The pedal shows up to {n} plain letters: {name}", n=fx.compile.CONTROL_NAME_MAX, name=c["name"]))
-            QTimer.singleShot(0, self._rebuild_knobs)                       # not from inside the text field's own signal
+            QTimer.singleShot(0, self, self._rebuild_knobs)                       # not from inside the text field's own signal
 
     def _knob_moved(self, index, value):
         c = self.graph.controls[index]
