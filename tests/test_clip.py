@@ -317,6 +317,28 @@ def test_it_plays_the_piece_and_remembers_nothing_meanwhile(window, last, studio
     window.repeat.setChecked(False)
 
 
+def test_the_close_button_and_esc_close_the_window(last):                            # noqa: F811
+    from PySide6.QtWidgets import QPushButton
+    played(last.memory)
+    for how in ("button", "x", "esc", "button while it plays"):
+        d = ClipDialog(last)
+        gone = []
+        d.destroyed.connect(lambda *_, gone=gone: gone.append(1))
+        d.show()
+        QTest.qWait(20)
+        if how == "button while it plays":
+            d.studio.player_class = Player
+            d.toggle()
+        if how.startswith("button"):
+            next(b for b in d.findChildren(QPushButton) if b.text() == "Close").click()
+        elif how == "x":
+            d.windowHandle().close()
+        else:
+            QTest.keyClick(d.view, Qt.Key_Escape)
+        wait(lambda gone=gone: gone)                                                # noqa: B023
+        assert gone, how
+
+
 def test_no_sound_card_is_said_and_cutting_goes_on(window, studio, last):           # noqa: F811
     studio.player_class = Player
     window.toggle()

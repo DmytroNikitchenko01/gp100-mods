@@ -90,7 +90,7 @@ def unmute_pedal():
 
 def _pactl(*command) -> str:
     try:
-        return subprocess.run(["pactl", *command], capture_output=True, text=True, timeout=3, env={**os.environ, "LC_ALL": "C"}).stdout
+        return subprocess.run(["pactl", *command], capture_output=True, encoding="utf-8", errors="replace", timeout=3, env={**os.environ, "LC_ALL": "C"}).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ""
 
@@ -118,11 +118,14 @@ def outputs() -> list:
     if not shutil.which("pactl"):
         return [(p["node.name"], p.get("node.description") or p["node.name"]) for p in pipewire()[0]
                 if p.get("media.class") == SINK and "OpenGP100" not in p["node.name"]]
-    try:
-        return [(d["name"], d.get("description") or d["name"]) for d in json.loads(_pactl("-f", "json", "list", "sinks") or "[]")
-                if "OpenGP100" not in d["name"]]
-    except (ValueError, KeyError, TypeError):
-        return []
+    found, name = [], ""                                          # not its JSON: that has "(null)" for a name with Cyrillic letters
+    for line in _pactl("list", "sinks").splitlines():
+        if line.startswith("\tName: "):
+            name = line[len("\tName: "):].strip()
+        elif line.startswith("\tDescription: ") and name and "OpenGP100" not in name:
+            says = line[len("\tDescription: "):].strip()
+            found.append((name, says if says and says != "(null)" else name))
+    return found
 
 
 class Channel:

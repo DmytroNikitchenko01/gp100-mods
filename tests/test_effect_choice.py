@@ -100,7 +100,6 @@ def test_the_bundled_firmware_can_lose_any_effect_and_all_of_them(shipped):
 
 def test_the_map_knows_every_effect_of_the_catalog(shipped):
     cat = model.catalog()
-    cat.set_user_fx({})                                  # another test may have left the ones of its pedal there
     known = {f"{e.family}:{e.index}" for e in cat._by_index.values()
              if not e.name.startswith("User ") and not cat.is_free_user_fx(e)}
     assert set(shipped[1].effects) == known

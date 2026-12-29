@@ -136,6 +136,15 @@ def _isolated_settings(tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _no_effects_of_another_pedal():
+    """The catalog is made once for all tests and remembers the user effects of the pedal that a test pretended."""
+    yield
+    from gp100mods.editor import model
+    if model.catalog.cache_info().currsize:
+        model.catalog().set_user_fx({})
+
+
+@pytest.fixture(autouse=True)
 def _no_real_pedal(tmp_path, monkeypatch):
     """A test may connect a fake pedal (portable.install); the next one starts without a pedal again. Device records and install
     plans go into the test's own folder, not the user's."""

@@ -58,6 +58,44 @@ class SoundButton(QPushButton):
         self.setText("" if self.wordless else self.fontMetrics().elidedText(text, Qt.ElideRight, NAME_WIDTH + (0 if self.shown else 60)))
 
 
+class GuitarLight(QWidget):
+    """The guitar's level in the bar, on every page: CLIP in red while the pedal cuts the tops off. A click opens the volumes."""
+    clicked, resized = Signal(), Signal()
+    CUT_S = 5.0                                               # longer than in the panel: the player looks at the strings
+
+    def __init__(self):
+        super().__init__()
+        self.setCursor(Qt.PointingHandCursor)
+        self.word, self.meter = label(tr("Guitar"), role="small", wrap=False), LevelMeter(self.CUT_S)
+        self.word.setAlignment(Qt.AlignCenter)
+        self.meter.setFixedWidth(64)
+        self.word.setFixedWidth(64)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(3)
+        column.addStretch(1)
+        column.addWidget(self.word)
+        column.addWidget(self.meter)
+        column.addStretch(1)
+        self.meter.cutChanged.connect(self._show_cut)
+        self.hide()
+
+    def _show_cut(self, cut: bool):
+        self.word.setText(tr("CLIP") if cut else tr("Guitar"))
+        self.word.setStyleSheet(f"color:{C['danger']}; font-weight:700" if cut else "")
+
+    def show_for(self, playing: bool):
+        if not playing:
+            self.meter.clear()
+        if playing == self.isHidden():
+            self.setVisible(playing)
+            self.resized.emit()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+
+
 class Level(QWidget):
     """One volume: its name, what it is, the slider and its number."""
 
@@ -97,6 +135,8 @@ class SoundPanel(QFrame):
         self.setFocusPolicy(Qt.ClickFocus)
         self.button = SoundButton()
         self.button.clicked.connect(self._clicked)
+        self.light = GuitarLight()
+        self.light.clicked.connect(self._clicked)
         column = QVBoxLayout(self)
         column.setContentsMargins(20, 14, 20, 14)
         column.setSpacing(10)
@@ -157,6 +197,7 @@ class SoundPanel(QFrame):
         self.meter.cutChanged.connect(self._show_cut)
         if self.computer is not None:
             self.computer.level.connect(self.meter.show_level)
+            self.computer.level.connect(self.light.meter.show_level)
         self.others_level = Level(tr("Other programs"), tr("browser, player"), self.others)
         self.master_level = Level(tr("Pedal"), "", self.master)
         self.levels = [self.guitar_level, Level(tr("Music"), tr("tabs, examples"), self.music)]
@@ -317,6 +358,7 @@ class SoundPanel(QFrame):
     def _show_button(self):
         p, c = self.listening, self.computer
         silent = p.where == HERE and not c.on
+        self.light.show_for(p.where == HERE and c.on)
         name = p.name()
         if silent:
             text = short = tr("Sound did not start") if c.error else tr("Guitar off")

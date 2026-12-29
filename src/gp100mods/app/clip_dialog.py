@@ -374,4 +374,4 @@ class ClipDialog(QDialog):
     def closeEvent(self, e):
         self.stop()
         app_settings().setValue("studio/clip_size", self.size())
-        super().closeEvent(e)
+        e.accept()                                                # QDialog's own asks reject(), which would ask close() again: it stayed open

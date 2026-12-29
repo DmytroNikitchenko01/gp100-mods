@@ -54,6 +54,14 @@
    {
     "en": "Remember my playing can be on at every start (App settings)",
     "ru": "Запоминание игры можно включать при каждом запуске (настройки приложения)"
+   },
+   {
+    "en": "The guitar's level is in the bar on every page: CLIP lights up red when the pedal cuts the tops off",
+    "ru": "Уровень гитары теперь в нижней панели на каждой странице: если звук режется, красным загорается «КЛИП»"
+   },
+   {
+    "en": "Linux: outputs whose names have Cyrillic letters are no longer called (null)",
+    "ru": "Linux: выходы с кириллицей в названии больше не называются (null)"
    }
   ],
   "firmware": [

@@ -200,6 +200,18 @@ def test_the_outputs_of_a_linux_without_pactl(monkeypatch):
         assert audio.outputs() == [] and audio.default_output() is None and audio.pedal_output() is None
 
 
+def test_the_outputs_of_a_linux_that_speaks_ukrainian(monkeypatch):
+    """The JSON of pactl says "(null)" for such a name, its text has it."""
+    from gp100mods.music import audio
+    text = ("Sink #54\n\tState: RUNNING\n\tName: alsa_output.usb-Arctis\n\tDescription: Arctis Nova 5 Аналогове стерео\n\tProperties:\n"
+            "\t\tdevice.description = \"x\"\n\nSink #55\n\tName: alsa_output.usb-OpenGP100\n\tDescription: OpenGP100\n\n"
+            "Sink #56\n\tName: nameless\n\tDescription: (null)\n")
+    monkeypatch.setattr(audio, "WINDOWS", False)
+    monkeypatch.setattr(audio.shutil, "which", lambda name: "/usr/bin/pactl")
+    monkeypatch.setattr(audio, "_pactl", lambda *command: text if command == ("list", "sinks") else "")
+    assert audio.outputs() == [("alsa_output.usb-Arctis", "Arctis Nova 5 Аналогове стерео"), ("nameless", "nameless")]
+
+
 # ---- the panel
 @pytest.fixture
 def panel(system):
@@ -274,6 +286,20 @@ def test_the_pedals_volume(panel):
     assert sent == [70]
     panel.show_phones(True)
     assert panel.master_level.what.text() == "its headphones"
+
+
+def test_cut_tops_show_in_the_bar_with_the_panel_closed(panel):
+    light, computer = panel.light, panel.computer
+    assert light.isHidden()                                        # nothing comes over USB: no empty meter
+    panel.listening.choose(HERE)
+    assert not light.isHidden() and not panel.isVisible() and light.word.text() == "Guitar"
+    computer.level.emit(1.0)
+    assert light.word.text() == "CLIP" and light.meter.cut
+    light.show()
+    QTest.mouseClick(light, Qt.LeftButton)
+    computer.stop()
+    assert light.isHidden() and light.word.text() == "Guitar"
+    light.close()
 
 
 def test_the_guitars_level_and_the_lamp_for_cut_tops(panel):
