@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.22.2",
+  "date": "",
+  "app": [
+   {
+    "en": "Input Level now says what it does and how to use it, in the window for adding an effect",
+    "ru": "У Input Level теперь есть описание: что он делает и как им пользоваться, в окне добавления эффекта"
+   }
+  ],
+  "firmware": []
+ },
+ {
   "version": "0.22.1",
   "date": "2026-12-29",
   "app": [],

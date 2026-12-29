@@ -450,9 +450,9 @@ def test_every_story_is_complete(cat):
     stories = json.loads((DATA / "effect_stories.json").read_text(encoding="utf-8"))
     assert all(set(names) == set(LANGUAGES) for names in stories["genres"].values())
     for place, s in stories["effects"].items():
-        assert tuple(map(int, place.split(":"))) in cat._by_index and set(s) <= {"genres", "sound", "known", "heard", "same_as"}, place
+        assert tuple(map(int, place.split(":"))) in cat._by_index and set(s) <= {"genres", "sound", "use", "known", "heard", "same_as"}, place
         assert set(s.get("genres", ())) <= set(stories["genres"]), place
-        assert "sound" not in s or set(s["sound"]) == set(LANGUAGES), place
+        assert all(set(s[k]) == set(LANGUAGES) for k in ("sound", "use") if k in s), place
         assert "same_as" not in s or "same_as" not in stories["effects"][s["same_as"]], place
         assert len(s.get("heard", ())) <= 5 and len({h["who"] for h in s.get("heard", ())}) == len(s.get("heard", ())), place
         assert all({"who", "on", "source"} <= set(h) <= {"who", "on", "source", "with", "like"} for h in s.get("heard", ())), place
@@ -463,6 +463,8 @@ def test_every_story_is_complete(cat):
     for title, members in cat.shelves():
         if title in ("Drive", "Amp", "Cabinet"):
             assert all({"genres", "sound"} <= set(cat.story(e)) for e in members if not e.name.startswith("User ")), title
+    silent = [e.name for _title, members in cat.shelves() for e in members if "sound" not in cat.story(e) and not e.name.startswith("User ")]
+    assert not silent, f"a new effect needs its line in effect_stories.json: {silent}"
 
 
 def test_a_genre_narrows_the_list(qapp, cat):
