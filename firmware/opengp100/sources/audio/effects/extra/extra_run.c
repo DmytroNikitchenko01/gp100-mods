@@ -63,6 +63,16 @@ static float from_tempo(const gp100_extra_parameter_t *knob, float selector, uin
     return value > knob->maximum ? knob->maximum : value < knob->minimum ? knob->minimum : value;
 }
 
+static void process(const gp100_extra_effect_t *extra, void *state, const float *knobs, float *audio, size_t frames, bool on,
+                    uint16_t beat_ms)
+{
+    if (extra->process_beat != NULL) {
+        extra->process_beat(state, knobs, audio, frames, on, beat_ms);
+    } else {
+        extra->process(state, knobs, audio, frames, on);
+    }
+}
+
 bool gp100_extra_run(gp100_effect_processor_t *processor, gp100_effect_family_t family,
                      const gp100_effect_slot_state_t *slot, const gp100_extra_effect_t *extra, const float *stored,
                      float *interleaved_stereo, size_t frame_count, bool prepare_only, bool initialize)
@@ -100,12 +110,12 @@ bool gp100_extra_run(gp100_effect_processor_t *processor, gp100_effect_family_t 
             for (size_t i = 0u; i < frames * 2u; ++i) {
                 wet[i] = 0.0f;
             }
-            extra->process(at.state, knobs, wet, frames, true);
+            process(extra, at.state, knobs, wet, frames, true, processor->tempo_period_ms);
             for (size_t i = 0u; i < frames * 2u; ++i) {
                 interleaved_stereo[i] += wet[i];
             }
         } else {
-            extra->process(at.state, knobs, interleaved_stereo, frames, slot->enabled);
+            process(extra, at.state, knobs, interleaved_stereo, frames, slot->enabled, processor->tempo_period_ms);
         }
         interleaved_stereo += frames * 2u;
         frame_count -= frames;

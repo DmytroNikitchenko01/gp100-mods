@@ -69,6 +69,9 @@ typedef struct gp100_extra_effect {
      * follows the tempo arrives here in Hz or ms, within its range. A knob may jump from one call to the next: smooth what clicks.
      * With "Trail" on, a delay or reverb that is switched off is called with silence and its output is added to the dry signal. */
     void (*process)(void *state, const float *knobs, float *audio, size_t frame_count, bool on);
+    /* Instead of `process` (leave that out), for an effect that does its own timing: also gets the length of a beat (a quarter
+     * note) at the current tempo, in ms: 240 (250 BPM) to 1500 (40 BPM). It can change from one call to the next. */
+    void (*process_beat)(void *state, const float *knobs, float *audio, size_t frame_count, bool on, uint16_t beat_ms);
 } gp100_extra_effect_t;
 
 #define GP100_EXTRA_RGB(r, g, b) ((uint16_t)((((r) & 0xf8) << 8) | (((g) & 0xfc) << 3) | ((b) >> 3)))
