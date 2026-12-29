@@ -162,6 +162,10 @@
   ],
   "firmware": [
    {
+    "en": "Once in a while the pedal started without any sound after an update, until it was switched off and on. Now it tries again by itself",
+    "ru": "Изредка после обновления процессор запускался совсем без звука, и помогало только выключить его и включить. Теперь он сам пробует снова"
+   },
+   {
     "en": "The expression pedal switches between volume and knob with every hard press on the toe, one after the other. Before, it had to be moved back first",
     "ru": "Педаль экспрессии переключается между громкостью и ручкой при каждом сильном нажатии на носок. Раньше после первого её нужно было отвести назад"
    },
