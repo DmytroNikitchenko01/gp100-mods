@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.22.0 | 239 | 14.0 | 22.8 | 44.4 | 59.4 | 647 |
 | 0.21.0 | 251 | 14.1 | 23.7 | 44.4 | 59.4 | 669 |
 | 0.20.0 | 270 | 20.3 | 6.6 | 44.4 | 59.4 | 557 |
 | 0.19.0 | 322 | 27.1 | 6.9 | 77.2 | 59.4 | 644 |
@@ -70,17 +71,17 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.21.0)
+## What fills them (0.22.0)
 
-**Flash for code**: the firmware itself, up to Valeton's drum samples. 469 of 719 KB used, **251 KB free**.
+**Flash for code**: the firmware itself, up to Valeton's drum samples. 480 of 719 KB used, **239 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
-| 406 | code for the SDRAM (608 KB) and the ITCM (114 KB), compressed |  |
-| 48.0 | code that runs from the flash |  |
+| 416 | code for the SDRAM (623 KB) and the ITCM (114 KB), compressed |  |
+| 48.8 | code that runs from the flash |  |
 | 14.8 | everything smaller | |
 
-**ITCM**: code that runs in every audio block. 114 of 128 KB used, **14.1 KB free**.
+**ITCM**: code that runs in every audio block. 114 of 128 KB used, **14.0 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
@@ -95,7 +96,7 @@ What the big steps were:
 | 3.3 | `usb_device_ehci.c` |  |
 | 45.5 | everything smaller | |
 
-**DTCM**: data of the audio engine, stack. 104 of 128 KB used, **23.7 KB free**.
+**DTCM**: data of the audio engine, stack. 105 of 128 KB used, **22.8 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
@@ -106,9 +107,9 @@ What the big steps were:
 | 4.5 | `s_runtime` | `application.c` |
 | 4.0 | heap |  |
 | 3.9 | `s_eventQueue` | `control_input.c` |
-| 2.6 | `s_rhythmPlayer` | `audio_binding.c` |
+| 2.7 | `s_rhythmPlayer` | `audio_binding.c` |
 | 2.2 | `s_pendingPatch` | `audio_binding.c` |
-| 31.8 | everything smaller | |
+| 32.6 | everything smaller | |
 
 **OCRAM cached**: NAM's network. 148 of 192 KB used, **44.4 KB free**.
 
@@ -126,20 +127,20 @@ What the big steps were:
 | 1.0 | `s_rxSaiWords` | `audio_transport.c` |
 | 1.1 | everything smaller | |
 
-**SDRAM**: everything else. 32,099 of 32,768 KB used, **669 KB free**.
+**SDRAM**: everything else. 32,121 of 32,768 KB used, **647 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 15,676 | `s_looperStorage`: the looper's recording | `application.c` |
 | 14,336 | effect state: pool for the effects of the current preset |  |
 | 912 | `s_image`: a backup or restore of the user data on its way | `user_data_transfer.c` |
-| 608 | code of the effects and the core: unpacked from the flash at the start; all effects, played or not |  |
+| 623 | code of the effects and the core: unpacked from the flash at the start; all effects, played or not |  |
 | 193 | `s_strumPitch` | `application.c` |
 | 85.0 | `s_monoOverdubBackup`: the looper's undo while overdubbing | `application.c` |
 | 40.0 | `s_transferPixels`: a picture on its way to the panel | `display_transport.c` |
 | 40.0 | `s_renderPixels`: the picture being drawn | `display_transport.c` |
 | 40.0 | `s_packedPixels`: the picture the panel shows | `display_transport.c` |
-| 169 | everything smaller | |
+| 175 | everything smaller | |
 <!-- /newest -->
 
 ## The flash chip (8 MB)

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication,
 from gp100mods import finding
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, copy, key
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, REMOTE_PROTOCOL, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, MOMENTARY_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, REMOTE_PROTOCOL, SAVED_LIMITS_PROTOCOL, SETTINGS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
 from . import effect_icons
@@ -28,7 +28,7 @@ from .side_panels import SidePanels
 from .spectrum_card import SpectrumCard
 from .theme import C, family_color
 from .add_effect_dialog import AddEffectDialog
-from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainScroll, ChainStrip, ExpressionBox, FootswitchLine,
+from .editor_widgets import (FOOT_MODES, FOOT_TIPS, FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainScroll, ChainStrip, ExpressionBox, FootswitchLine,
                              KnobGrid, NoWheelComboBox, Tile, make_control, release_focus)
 from .editor_worker import NO_PEDAL, EditorWorker, real_connector
 from .power import PowerCard
@@ -42,7 +42,13 @@ STAR = "★"
 STEP_MS = 400                  # a knob that rests this long has made its step for Undo
 PEDAL_SETTINGS = "pedal settings"        # who wants the connection: pedal_page.py
 SEND_INTERVAL_MS = 25          # knob changes are merged and sent at most this often
-STATE_MS = 1000                # how often the pedal's on/off states are read back
+STATE_MS = 100                 # how often the pedal is asked what a foot or a hand changed on it, while the preset is in view; firmware that
+                               # says so by itself (hello["notices"]) is asked then, and else only every OTHER_S
+PEDAL_MS, PEDAL_RESTS_MS, PEDAL_RESTS_S = 40, 100, 3.0   # how often it is asked where the expression pedal stands, only while a knob in view hangs on it;
+                               # and how often after it stood still for so long
+OTHER_S = 1.0                  # ... and for the drums, and for what plays while another page is in view
+EDIT_S = .3                    # the worker answers in order, so a poll asked for this long after an edit knows of it
+SHARE = 3                      # after an answer the pedal rests this many times as long as it took: other requests go first
 POWER_MS = 1000                # how often the measured load is asked for (one point of the load graph)
 RETRY_MS = 1500                # while the pedal is not found, look again this often
 USB_LIMIT_BEFORE_0_8 = 45      # the recommended USB limit then: saved as it was, it means "recommended", not a choice
@@ -71,7 +77,7 @@ class EditorPage(QWidget):
     _setParams = Signal(int, object)
     _setEnabled = Signal(int, int, bool)
     _replace = Signal(int, int, int, int)
-    _save = Signal()
+    _save = Signal(int)
     _saveAs = Signal(int, int, str, str)
     _recall = Signal(int)
     _deletePreset = Signal(int, int, str)
@@ -99,6 +105,8 @@ class EditorPage(QWidget):
     _loadDiagnostics = Signal()
     _setLimits = Signal(object)
     _pollState = Signal()
+    _pollPedal = Signal()
+    _setPedalOnKnobs = Signal(int, bool)
     _setMaster = Signal(int)
     _pollMaster = Signal()
     phonesPlay = Signal(bool)             # which of the pedal's two output settings plays: headphones or jacks
@@ -172,6 +180,7 @@ class EditorPage(QWidget):
         self.last_knob = None               # (block id, parameter index) of the last movement
         self.saved_key = None               # what that saved version is like
         self.saved = None                   # the preset as it is stored, once the page has seen it without changes; None = not known
+        self.saved_sure = False             # ... and the pedal cannot have stored another one since: no other connection was between
         self.reconnected = False            # the next patch is the first one of this connection
         self.nameless = Nameless()
         self.labels = PresetMarks()         # favorites and tags
@@ -211,7 +220,7 @@ class EditorPage(QWidget):
                           (self._movePresets, self.worker.move_presets), (self._factoryReset, self.worker.factory_reset),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
-                          (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state),
+                          (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state), (self._pollPedal, self.worker.poll_pedal), (self._setPedalOnKnobs, self.worker.set_pedal_on_knobs),
                           (self._addCapture, self.worker.add_capture), (self._deleteCapture, self.worker.delete_capture),
                           (self._loadFx, self.worker.load_fx), (self._writeFx, self.worker.write_fx), (self._deleteFx, self.worker.delete_fx),
                           (self._usageFx, self.worker.usage_fx), (self._dumpMemory, self.worker.dump_memory),
@@ -230,6 +239,10 @@ class EditorPage(QWidget):
         w.fxLoaded.connect(self.fx_changed)
         w.diagnosticsLoaded.connect(self._on_diagnostics)
         w.stateLoaded.connect(self._on_state_poll)
+        w.changedOnPedal.connect(self._on_pedal_change)
+        w.pedalStands.connect(self._on_pedal_stands)
+        w.menuLoaded.connect(self._on_menu)
+        w.settingsLoaded.connect(self._on_settings)
         w.outputLoaded.connect(self._output_loaded)
         w.positionSeen.connect(self._position_seen)
         w.masterLoaded.connect(self._master_loaded)
@@ -263,10 +276,16 @@ class EditorPage(QWidget):
         self.timer.setSingleShot(True)
         self.timer.setInterval(SEND_INTERVAL_MS)
         self.timer.timeout.connect(self._flush)
-        self.state_timer = QTimer(self)                      # the pedal's patch, read every second: footswitch presses show up here
+        self.state_timer = QTimer(self)                      # the pedal's patch: footswitch presses show up here
         self.state_timer.setInterval(STATE_MS)
         self.state_timer.timeout.connect(self._poll_state)
+        self.pedal_timer = QTimer(self)                      # where the expression pedal stands
+        self.pedal_timer.timeout.connect(self._poll_pedal)
+        self.pedal_stands, self.pedal_sent, self.pedal_moved = None, 0.0, 0.0      # Client.pedal(); asked at; when it last was elsewhere
         self.poll_sent = 0.0                                 # when the last poll was asked for and not yet answered (0 = none)
+        self.poll_next = self.other_next = self.safety_next = 0.0      # not before
+        self.notices = self.told = False                     # the pedal says when something was changed on it; it did, and nobody has looked yet
+        self.poll_seen = None                                # the last answer the page took over, and the edit it came after
         self.last_edit = 0.0                                 # when this page last sent a change (a poll answer from before it is stale)
         self.step_timer = QTimer(self)                       # a knob movement is one step for Undo: it ends when the knob rests
         self.step_timer.setSingleShot(True)
@@ -486,8 +505,18 @@ class EditorPage(QWidget):
         self.chain_scroll = ChainScroll(self.chain)
         chain_card.body.addWidget(self.chain_scroll)
         self.fs_overview = FootswitchLine()                 # what each footswitch switches, like the pedal's STOMP screen
+        self.foot_mode, self.foot_sent = None, False        # "stomp" of protocol.SETTINGS; a change of it is on its way
+        self.foot_btn, self.pedal_btn = QPushButton(), QPushButton()
+        self.foot_btn.setToolTip(tr("What the pedal's − and + footswitches do, in every preset. Holding + on the pedal changes it too"))
+        self.pedal_btn.setToolTip(tr("What the expression pedal moves now. A hard press on its toe changes it too"))
+        self.foot_btn.clicked.connect(self._foot_menu)
+        self.pedal_btn.clicked.connect(self._pedal_menu)
+        self.foot_btn.hide()
         under_chain = QHBoxLayout()
+        under_chain.setSpacing(10)
+        under_chain.addWidget(self.foot_btn)
         under_chain.addWidget(self.fs_overview, 1)
+        under_chain.addWidget(self.pedal_btn)
         self.chain_count = QLabel()
         self.chain_count.setProperty("role", "small")
         under_chain.addWidget(self.chain_count)
@@ -591,7 +620,8 @@ class EditorPage(QWidget):
         self.panel.body.addLayout(middle, 1)
         self.exp_row = ExpressionBox()
         self.exp_text, self.exp_holder = self.exp_row.text, self.exp_row.knobs
-        self.exp_text.linkActivated.connect(self._show_link)
+        self.exp_row.chosen.connect(self._show_link)
+        self.exp_row.now.linkActivated.connect(lambda _: self._pedal_moves(True))
         self.exp_row.hide()
         middle.addWidget(self.exp_row)
         under.addWidget(self.panel, 1)
@@ -647,6 +677,7 @@ class EditorPage(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         if self.connected_ok:
+            self.told = True
             self._poll_state()                              # the preset may have changed meanwhile
             self.state_timer.start()
             self.power_timer.start()
@@ -859,6 +890,9 @@ class EditorPage(QWidget):
             self._disconnect.emit()
             return
         self.protocol, self.max_blocks = hello["protocol"], hello["max_blocks"]
+        self.notices = hello.get("notices", False)
+        self.foot_sent = False
+        self._show_foot_mode(hello.get("settings", {}).get("stomp"))
         self.computer.set_recording(hello.get("settings", {}))
         self.redraw = self.reconnected = True
         self._set_connected(True)
@@ -1134,7 +1168,15 @@ class EditorPage(QWidget):
 
     def fx_changed(self, slots):
         """The pedal's user effects were read: they get their own names and knobs."""
+        same = self.comparing and self.patch is not None and key(self.patch) == self.saved_key
         self.cat.set_user_fx(slots)
+        # A block holds the effect it was read with: every kept one (the page, its Undo steps, the clipboard) gets the new one
+        states = [p for p in (self.patch, self.history.now, *self.history.undo, *self.history.redo) if p]
+        for b in [*(b for p in states for b in p.blocks), *(b for b, _ in self.clipboard)]:
+            if b.effect and model.is_user_fx(b.effect):
+                b.effect = self.cat.by_id(b.family, b.algorithm_id)
+        if same:                                            # an effect with other knobs is no edit of the saved version
+            self.saved_key = key(self.patch)
         if self.patch and any(b.effect and model.is_user_fx(b.effect) for b in self.patch.blocks):
             self._rebuild()
             self._show_block()
@@ -1148,16 +1190,79 @@ class EditorPage(QWidget):
             self._show_block()
 
     def _poll_state(self):
+        now = time.monotonic()
+        if self._pedal_in_view() and not self.pedal_timer.isActive():
+            self.pedal_timer.start(PEDAL_MS)
+        others = now >= self.other_next - (.7 * OTHER_S if self.told else 0)
         if not self.isVisible():                             # nobody looks at the preset: only what the bar below every page shows
-            if self.connected_ok and not self.dumping:
+            if self.connected_ok and not self.dumping and others:
+                self.other_next = now + OTHER_S * .95
                 self._pollMaster.emit()
                 self.beat.ask()
         elif self.connected_ok and not self.pending and not self.pending_exp and not self.dumping:
-            if self.poll_sent and time.monotonic() - self.poll_sent < 5.0:
+            if self.poll_sent and now - self.poll_sent < 5.0 or now < self.poll_next:
                 return                                       # the last one is still queued (the worker is busy, e.g. a capture upload)
-            self.poll_sent = time.monotonic()
+            if self.notices and not self.told and now < self.safety_next:
+                return                                       # the pedal says when there is something to read
+            self.told, self.safety_next = False, now + OTHER_S * .95
+            self.poll_sent = now
             self._pollState.emit()
-            self.beat.ask()
+            if others:
+                self.other_next = now + OTHER_S * .95
+                self.beat.ask()
+
+    def _pedal_in_view(self) -> bool:
+        """A knob on the page is moved by the expression pedal now."""
+        block = self.patch.blocks[self.selected] if self.patch and self.patch.blocks else None
+        return (self.connected_ok and self.isVisible() and not self.dumping and self.protocol >= REMOTE_PROTOCOL
+                and block is not None and self.patch.pedal_on_knobs and bool(self.patch.links_of(block.id)))
+
+    def _poll_pedal(self):
+        now = time.monotonic()
+        if not self._pedal_in_view() or not self.state_timer.isActive():
+            self.pedal_timer.stop()                          # _poll_state starts it again
+            self.pedal_stands, self.pedal_sent = None, 0.0
+            self._show_pedal()
+        elif not (self.pedal_sent and now - self.pedal_sent < 5.0) and QApplication.activeModalWidget() is None:      # the calibration asks for itself
+            self.pedal_sent = now
+            self._pollPedal.emit()
+
+    def _on_pedal_stands(self, stands):
+        self.pedal_sent, now = 0.0, time.monotonic()
+        if not self.pedal_timer.isActive():
+            return                                           # asked before the knob went out of view
+        if stands is None or self.pedal_stands is None or stands["now"] != self.pedal_stands["now"]:
+            self.pedal_moved = now
+        self.pedal_timer.setInterval(PEDAL_MS if now - self.pedal_moved < PEDAL_RESTS_S else PEDAL_RESTS_MS)
+        self.pedal_stands = stands
+        self._show_pedal()
+
+    def _show_pedal(self):
+        """The knobs that the expression pedal moves stand where it holds them, and the box beside them says what it does now."""
+        self._show_pedal_button()
+        block = self.patch.blocks[self.selected] if self.patch and self.patch.blocks else None
+        shown = self._shown_link(block) if block is not None and block.effect is not None else None
+        way = model.pedal_way(self.pedal_stands) if self.pedal_stands and self._pedal_in_view() else None
+        text = ""
+        for param in block.effect.params if shown else ():
+            link = next((x for x in self.patch.links_of(block.id) if x.parameter == param.index), None)
+            knob = self.knobs.get(param.index)
+            if knob is None:
+                continue
+            live = model.pedal_value(link, way, block.view(param)) if link and way is not None else None
+            knob.set_live(live)
+            if link is shown and not self.patch.pedal_on_knobs:
+                text = tr("Now it moves the volume.") if self.patch.pedal_moves_volume else tr("Now it moves nothing.")
+                switch = tr("Switch to {knob}", knob=param.name)
+                text = f"<span style='color:{C['warn']}'>{text}</span><br><a href='knobs' style='color:{C['accent']}'>{switch}</a>"
+            elif link is shown and live is not None:
+                text = tr("Now: {value}", value=knob.text(live))
+        if self.exp_row.now.text() != text:
+            self.exp_row.now.setText(text)
+
+    def _on_pedal_change(self):
+        self.told, self.poll_next = True, 0.0
+        self._poll_state()                                   # still one on the way: _on_state_poll asks again
 
     def _position_seen(self, slot: int):
         name = self.patch.name if self.patch and slot == self.position else self.names[slot] if self.names and 0 <= slot < len(self.names) else ""
@@ -1166,11 +1271,21 @@ class EditorPage(QWidget):
     def _on_state_poll(self, record, status):
         """The pedal's patch as it is now: footswitch presses and knobs turned on the pedal show up here. If the pedal switched to
         another preset or changed the chain, load it as a whole."""
-        self.poll_sent = 0.0
+        asked, self.poll_sent, now = self.poll_sent, 0.0, time.monotonic()
+        if asked:
+            self.poll_next = now + SHARE * (now - asked)
+        if self.told:                                        # changed again while this one was read
+            self.poll_next = 0.0
+            QTimer.singleShot(0, self, self._poll_state)
         self._show_output(status)
         if (self.pending or self.sent or self.pending_exp or self.pending_inserts
-                or self.fields_edited or time.monotonic() - self.last_edit < 1.5):
-            return                                           # an answer that may predate our own change
+                or self.fields_edited or (asked or now) < self.last_edit + EDIT_S):
+            self.told = True
+            return                                           # an answer that may predate our own change: ask again soon
+        seen = bytes(record), status, self.last_edit
+        if seen == self.poll_seen and self.patch is not None and status["position"] == self.position:
+            return                                           # nothing happened: ten times a second is too often to look at it all again
+        self.poll_seen = seen
         if status["position"] != self.position:
             self._on_patch(record, status)
             return
@@ -1190,11 +1305,13 @@ class EditorPage(QWidget):
             self.saved_key = key(self.patch)
         else:
             self.history.absorb(self.patch)                  # a footswitch: no step, and Undo leaves it as it is
+            if not self.modified and not status["modified"]:
+                self.saved = copy(self.patch)                # nor is it a change to save
         if status["modified"] != self.modified:
             if self.modified:                                # stored on the pedal itself
                 self.saved = None
             self.modified = status["modified"]
-            self._update_state()
+        self._update_state()                                 # also a knob turned back on the pedal itself
         if renamed and self.names:
             self._fill_presets()
 
@@ -1221,7 +1338,7 @@ class EditorPage(QWidget):
                 tile.switch.blockSignals(False)
                 tile.update()
         self.patch.name, self.patch.level, self.patch.tempo, self.patch.pedal_volume = now.name, now.level, now.tempo, now.pedal_volume
-        self.patch.volume_before = now.volume_before
+        self.patch.volume_before, self.patch.pedal_on_knobs = now.volume_before, now.pedal_on_knobs
         if not self.pending_exp:
             for mine, new in zip(self.patch.links, now.links):
                 mine.heel, mine.toe = new.heel, new.toe
@@ -1268,6 +1385,7 @@ class EditorPage(QWidget):
                 self.sync_timer.start()
             else:
                 knob.set_value(value)
+        self._show_pedal()
 
     def _show_effect_choice(self):
         """The effect list shows the selected block's effect (also after the pedal refused another one)."""
@@ -1348,9 +1466,8 @@ class EditorPage(QWidget):
         self._say(message, bad=True)
         self._restore_selection()
 
-    def _on_saved(self):
-        if self.patch:
-            self.labels.renamed(self.position, self.patch.name)
+    def _on_saved(self, slot, name):
+        self.labels.renamed(slot, name)
         self.saved = None                                    # another one now; known again as soon as the page shows it without changes
         self._update_state()
         self._say(tr("Saved to the pedal."))
@@ -1364,7 +1481,7 @@ class EditorPage(QWidget):
         self._fill_presets()
         number = f"{slot + 1:02d}"
         self._say(tr("Saved a copy as \u201c{name}\u201d in slot {slot}. This preset still has unsaved changes.", name=name, slot=number)
-                  if self.modified else tr("Saved a copy as \u201c{name}\u201d in slot {slot}.", name=name, slot=number))
+                  if self._has_changes() else tr("Saved a copy as \u201c{name}\u201d in slot {slot}.", name=name, slot=number))
 
     def _on_preset_deleted(self, slot, name):
         self.nameless.note(slot, False)
@@ -1412,6 +1529,7 @@ class EditorPage(QWidget):
             self.nameless.moved(source, target)
             self.position = model.moved_position(self.position, source, target)
             now = [model.moved_position(row, source, target) for row in now]
+        self.slot_badge.setText(f"P{self.position + 1:02d}")
         self.spectrum.set_preset(self.position, self.patch.name if self.patch else "")
         self._position_seen(self.position)
         self._remember_preset()
@@ -1550,10 +1668,12 @@ class EditorPage(QWidget):
         self.preset_list.setVisible(not nothing)
 
     def _on_patch(self, record, status, inserted=None):
-        selected_id = None
+        selected_id, self.poll_seen = None, None
         self._show_output(status)
+        not_saved = self.position != status["position"] and "save" in self.steps       # it waited for a step that did not come any more
         if self.position != status["position"]:
             self._forget_edits()                             # they were meant for the preset before
+            self.last_edit = 0.0                             # so follow the pedal to the next one at once
             self.marks.clear()
             self.steps.clear()
             self.comparing, self.saved = False, None
@@ -1604,15 +1724,25 @@ class EditorPage(QWidget):
         self._update_state()
         if self.names:
             self._fill_presets()
+        if not_saved:
+            self.after_save = None
+            self._say(tr("The preset was not saved. {error}", error=EditorWorker.SWITCHED), bad=True)
 
     def _first_patch(self):
         """After a new connection: the steps from before are only good for the preset they were made in."""
         if self.reconnected and self.history.now and self.patch and self.patch.name != self.history.now.name:
             self.history.start(None)
+        if self.reconnected:
+            self.saved_sure = False
         self.reconnected = False
 
     def _has_changes(self):
-        return bool(self.modified or self.comparing or self.pending_inserts or self.fields_edited or self.pending or self.sent or self.pending_exp)
+        return bool(self.comparing or self.pending_inserts or self.fields_edited or self.pending or self.sent or self.pending_exp
+                    or self.modified and not self._as_saved())
+
+    def _as_saved(self) -> bool:
+        """Everything was turned back to what is stored. The pedal calls a preset modified after any edit, also then."""
+        return self.saved_sure and None not in (self.saved, self.patch) and key(self.patch) == key(self.saved)
 
     def unsaved(self) -> bool:
         """The pedal is connected and its preset has changes that are not saved."""
@@ -1625,8 +1755,8 @@ class EditorPage(QWidget):
 
     def _update_state(self):
         dirty = self._has_changes()
-        if not dirty:
-            self.saved = copy(self.patch) if self.patch else None
+        if not dirty and not self.modified:
+            self.saved, self.saved_sure = copy(self.patch) if self.patch else None, True
         self._show_history()
         self.state_label.setText(f'<span style="color:{C["accent"]}">{tr("A: saved version")}</span>' if self.comparing else
                                  f'<span style="color:{C["warn"]}">● {tr("Unsaved")}</span>' if dirty
@@ -1656,6 +1786,7 @@ class EditorPage(QWidget):
         self.slot_badge.setText(f"P{self.position + 1:02d}")
         self.empty_btn.setVisible(self.patch is None and self.connected_ok and self.protocol >= 2)
         self._show_fields()
+        self._show_pedal_button()
         for w in (self.chain_card, self.power, self.panel):             # nothing to show for a slot without an OpenGP100 preset
             w.setVisible(self.patch is not None)
         self._show_power()
@@ -1684,7 +1815,7 @@ class EditorPage(QWidget):
             self.chain.add(tile)
         count = len(self.patch.blocks)
         add = AddTile(self.can_chain and count < self.max_blocks)
-        add.clicked.connect(lambda: self._add_menu(len(self.patch.blocks), add.mapToGlobal(add.rect().bottomLeft())))
+        add.clicked.connect(self._add_behind)
         self.chain.add(add, is_tile=False)
         self._show_count(count)
         if count >= self.max_blocks:
@@ -1855,10 +1986,10 @@ class EditorPage(QWidget):
             names = {p.index: p.name for p in block.effect.params}
             param = next((p for p in block.effect.params if p.index == link.parameter), None)
             if param:
-                self.exp_text.setText(tr("Pedal moves<br>{knob}", knob=" · ".join(
-                    f"<b style='color:{C['text']}'>{names[x.parameter]}</b>" if x is link else
-                    f"<a href='{x.parameter}' style='color:{C['accent']}'>{names[x.parameter]}</a>"
-                    for x in self.patch.links_of(block.id) if x.parameter in names)))
+                linked = [(x, p) for x in self.patch.links_of(block.id) for p in block.effect.params if p.index == x.parameter]
+                self.exp_text.setText(tr("Pedal moves<br>{knob}", knob=f"<b style='color:{C['text']}'>{names[link.parameter]}</b>") if len(linked) < 2
+                                      else tr("Which knob to set up:"))
+                self.exp_row.set_links([(p.index, p.name, tr("Heel and toe of {knob}", knob=p.name)) for _, p in linked], link.parameter)
                 self.exp_row.setToolTip(tr("The expression pedal moves this knob from the heel value to the toe value. ") + (
                     tr("It can move up to three knobs of a preset, also of different effects.") if self.exp_links > 1 else
                     tr("A preset has one expression link: linking another knob moves it.")))
@@ -1871,6 +2002,7 @@ class EditorPage(QWidget):
                     kn.valueChanged.connect(lambda _v, b=block, p=param: self._exp_range_changed(b, p))
                     self.exp_holder.addWidget(kn)
                 self.exp_knobs = (heel, toe)
+                self._show_pedal()
                 self.exp_row.show()
 
     # ---------------------------------------------------------------- user actions
@@ -1916,7 +2048,7 @@ class EditorPage(QWidget):
             if not self.stepping:
                 self._next_step()
         else:
-            self._save.emit()
+            self._save.emit(self.position)
 
     def _refresh_current(self):
         self._finish_edits()
@@ -1962,6 +2094,7 @@ class EditorPage(QWidget):
             return
         block.values[param.slot] = value
         self._sync_controls()
+        self._update_state()                                 # it may be back where it was
 
     def _on_refused(self, block_id, index):
         self._answered((block_id, index))                    # the patch that follows has the pedal's value
@@ -2283,13 +2416,16 @@ class EditorPage(QWidget):
             return False
         return True
 
+    def _add_behind(self):
+        """The "+": the new effect goes behind the chosen one, wherever in the chain that is."""
+        self._add_menu(self.selected + 1 if self.patch.blocks else 0)
+
     def _add_menu(self, position, where=None):
         """Open the "Add effect" screen (group list + effect list) and insert the chosen effect at `position`."""
         if not self._need_chain():
             return
         preset = self.position
-        dialog = AddEffectDialog(self.cat, self, tr("It goes in position {n} of {count}.", n=position + 1, count=len(self.patch.blocks) + 1),
-                                 self.patch.blocks)
+        dialog = AddEffectDialog(self.cat, self, self._where(position), self.patch.blocks)
         done = dialog.exec()
         if dialog.build:
             self.builderRequested.emit()
@@ -2298,6 +2434,13 @@ class EditorPage(QWidget):
                 self._say(tr("The pedal switched to another preset. Nothing was added."), bad=True)
                 return
             self._insert_block(min(position, len(self.patch.blocks)), *dialog.choice)
+
+    def _where(self, position) -> str:
+        before = self.patch.blocks[position - 1].effect if 0 < position <= len(self.patch.blocks) else None
+        n, count = position + 1, len(self.patch.blocks) + 1
+        if before is None:
+            return tr("It goes in position {n} of {count}.", n=n, count=count)
+        return tr("It goes behind {effect}, position {n} of {count}.", effect=self.cat.label(before), n=n, count=count)
 
     def _insert_block(self, position, family, algorithm):
         if not self._need_chain():
@@ -2484,7 +2627,7 @@ class EditorPage(QWidget):
             self._update_state()
             self._say(tr("You changed the saved version, so the comparison is over. Undo (Ctrl+Z) brings your version back."))
         self.history.note(self.patch)
-        self._show_history()
+        self._update_state()
 
     def _show_history(self):
         ok = self.connected_ok
@@ -2526,7 +2669,7 @@ class EditorPage(QWidget):
         self._note()
         what = self.steps.pop(0)
         if what == "save":
-            self._save.emit()
+            self._save.emit(self.position)
             self._next_step()
             return
         if what == "compare":
@@ -2735,7 +2878,10 @@ class EditorPage(QWidget):
             act.setEnabled(value != model.FS_TOE or linked)
             act.triggered.connect(lambda _checked=False, b=block, v=value: self._set_footswitch(b, v))
         menu.addSeparator()
-        menu.addAction(tr("Works in STOMP mode: hold + on the pedal")).setEnabled(False)
+        if self.foot_mode == 0:
+            menu.addAction(tr("The footswitches change presets now. Let them switch effects"), lambda: self._set_foot_mode(1))
+        elif self.foot_mode is None:
+            menu.addAction(tr("Works in STOMP mode: hold + on the pedal")).setEnabled(False)
 
     def _footswitch_button(self):
         if not self.patch or not self.patch.blocks:
@@ -2755,7 +2901,84 @@ class EditorPage(QWidget):
             self._finish_edits()
             self._setFootswitch.emit(self.position, block.id, value)
 
+    def _on_menu(self, settings):
+        if not self.foot_sent:                               # else it may have been read before the change
+            self._show_foot_mode(settings.get("stomp"))
+
+    def _on_settings(self, settings, refused):
+        """The answer to a change, from here or from the Pedal settings page."""
+        if self.foot_sent and refused:
+            self._say(refused, bad=True)
+        self.foot_sent = False
+        if settings is not None:
+            self._show_foot_mode(settings.get("stomp"))
+
+    def _show_foot_mode(self, mode):
+        self.foot_mode = mode if self.protocol >= SETTINGS_PROTOCOL and mode in (0, 1, 2) else None
+        self.foot_btn.setVisible(self.foot_mode is not None)
+        self.fs_overview.set_works(self.foot_mode != 0)
+        if self.foot_mode is not None:
+            self.foot_btn.setText(tr("Footswitches: {what} ▾", what=FOOT_MODES[self.foot_mode]))
+
+    def _foot_menu(self):
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        group = QActionGroup(menu)
+        for mode, (text, tip) in enumerate(zip(FOOT_MODES, FOOT_TIPS)):
+            act = group.addAction(menu.addAction(text))
+            act.setCheckable(True)
+            act.setChecked(mode == self.foot_mode)
+            act.setToolTip(tip)
+            if mode == 2 and self.protocol < MOMENTARY_PROTOCOL:
+                act.setEnabled(False)
+                act.setToolTip(self.TOO_OLD)
+            act.triggered.connect(lambda _checked=False, m=mode: self._set_foot_mode(m))
+        menu.exec(self.foot_btn.mapToGlobal(self.foot_btn.rect().bottomLeft()))
+
+    def _set_foot_mode(self, mode):
+        if self.connected_ok and mode != self.foot_mode:
+            self._show_foot_mode(mode)
+            self.foot_sent = True
+            self.change_settings({"stomp": mode})
+
     # ---------------------------------------------------------------- expression pedal
+    def _linked_names(self) -> str:
+        blocks = {b.id: b for b in self.patch.blocks}
+        return ", ".join(p.name for x in self.patch.links if (b := blocks.get(x.block_id)) and b.effect
+                         for p in b.effect.params if p.index == x.parameter)
+
+    def _show_pedal_button(self):
+        if self.patch is None:
+            return
+        names = self._linked_names() if self.patch.pedal_on_knobs else ""
+        volume = tr("Volume") if self.patch.pedal_moves_volume else tr("Nothing now")
+        text = tr("Expression: {what} ▾", what=(names if len(names) <= 24 else names[:23] + "…") or volume)
+        if self.pedal_btn.text() != text:
+            self.pedal_btn.setText(text)
+
+    def _pedal_menu(self):
+        if self.patch is None or not self._need_chain():
+            return
+        menu, names = QMenu(self), self._linked_names()
+        menu.addAction(tr("The expression pedal moves now:")).setEnabled(False)
+        group = QActionGroup(menu)
+        for on, text in ((False, tr("Volume") if self.patch.pedal_moves_volume else tr("Nothing now")),
+                         (True, names or tr("A knob: choose one with the button “Expression pedal” below"))):
+            act = group.addAction(menu.addAction(text))
+            act.setCheckable(True)
+            act.setChecked(on == self.patch.pedal_on_knobs)
+            act.setEnabled(not on or bool(names))
+            act.triggered.connect(lambda _checked=False, on=on: self._pedal_moves(on))
+        menu.addSeparator()
+        self._pedal_volume_action(menu)
+        menu.exec(self.pedal_btn.mapToGlobal(self.pedal_btn.rect().bottomLeft()))
+
+    def _pedal_moves(self, knobs):
+        """What a hard press on the toe does."""
+        if self._need_chain() and self.patch.links and knobs != self.patch.pedal_on_knobs:
+            self._finish_edits()
+            self._setPedalOnKnobs.emit(self.position, knobs)
+
     def _exp_menu(self):
         block = self.patch.blocks[self.selected] if self.patch and self.patch.blocks else None
         if block is None or block.effect is None or not self._need_chain():
@@ -2834,7 +3057,7 @@ class EditorPage(QWidget):
 
     @property
     def exp_links(self) -> int:
-        """How many knobs the expression pedal can move at once: one with firmware from before protocol 19."""
+        """How many knobs the expression pedal can move at once: one with firmware from before protocol 15."""
         return model.EXPRESSION_LINKS if self.protocol >= EXPRESSION_PROTOCOL else 1
 
     def _shown_link(self, block):
@@ -2843,7 +3066,7 @@ class EditorPage(QWidget):
         return next((x for x in links if (x.block_id, x.parameter) == self.exp_shown), links[0] if links else None)
 
     def _show_link(self, parameter):
-        """Another of the names in the expression box was clicked."""
+        """Another of the knobs in the expression box was chosen."""
         if self.patch and self.patch.blocks:
             self._finish_edits()
             self.exp_shown = self.patch.blocks[self.selected].id, int(parameter)
@@ -2856,6 +3079,7 @@ class EditorPage(QWidget):
             return
         link = self.patch.links[number]
         link.heel, link.toe = heel.value(), toe.value()
+        self._show_pedal()
         self.pending_exp = (block.id, param.index, heel.value(), toe.value(), number)
         self.step_timer.start()
         self.modified = True

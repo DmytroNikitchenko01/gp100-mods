@@ -122,6 +122,8 @@ class Effect:
 def knob_step(recipe: dict, index: int) -> float:
     """One click of a user effect's knob, as on the pedal (fx_slots.c, knob_steps)."""
     c = recipe["controls"][index]
+    if c.get("options"):
+        return 1.0
     for m in recipe.get("maps", ()):
         if m["control"] == index and m["curve"] == "direct":
             block = block_by_name(recipe["blocks"][m["block"]]["type"])
@@ -205,6 +207,7 @@ class Catalog:
                 self._by_index[(f["id"], a["index"])] = e
                 self._by_id[(f["id"], a["id"])] = e
         self._cabinets = {place: e for place, e in self._by_index.items() if e.family == CABINET_FAMILY}
+        self.cabinet_knobs = next((e.params[1:] for e in self._cabinets.values()), ())      # behind VOL; also for a pedal with VOL alone
         for title, members in self.shelves():
             for e in members:
                 self._group_names[(e.family, e.index)] = (*self._group_names.get((e.family, e.index), ()), title)
@@ -222,7 +225,8 @@ class Catalog:
             elif "controls" not in rec:
                 params, name = (Param(0, 0, "-", 0, 99, 0),), rec.get("name") or "(bad FX)"
             else:
-                params = tuple(Param(k, k, c["name"], c["min"], c["max"], c["default"], fixed_step=knob_step(rec, k))
+                params = tuple(Param(k, k, c["name"], 0.0, float(len(c["options"]) - 1), c["default"], choices=tuple(c["options"]), fixed_step=1.0)
+                               if c.get("options") else Param(k, k, c["name"], c["min"], c["max"], c["default"], fixed_step=knob_step(rec, k))
                                for k, c in enumerate(rec["controls"]))
                 name = rec["name"]
             cost = old.cost
@@ -489,6 +493,24 @@ def _read_fork_chain(record, count) -> list | None:
 
 def read_chain(record) -> list:
     """The effects of a record in signal order, as Blocks without their Effect. ValueError = not a chain."""
+    blocks = _stored_chain(record)
+    for block in blocks:
+        if block.family == CABINET_FAMILY:
+            drop_cabinet_leftovers(block.values)
+    return blocks
+
+
+def drop_cabinet_leftovers(values: list):
+    """A cabinet's places behind VOL can hold anything in presets from before it had more knobs (converted Valeton files: 65535 and the
+    like), some of it possible by chance. One value that no knob can have gives it away: then none of them counts. As the pedal reads it."""
+    knobs = catalog().cabinet_knobs
+    if any(not k.min <= values[k.slot] <= k.max for k in knobs):
+        for k in knobs:
+            values[k.slot] = 0.0
+
+
+def _stored_chain(record) -> list:
+    """read_chain() as the record says."""
     version, count = record[CHAIN_AT], record[CHAIN_AT + 1]
     blocks = []
     if version == CHAIN_FIXED and count <= FIXED_BLOCKS:
@@ -575,6 +597,7 @@ class Expression:
 
 
 PEDAL_VOLUME_AT, PEDAL_MOVES_VOLUME, PEDAL_LEAVES_VOLUME = 0x29E, (0.0, 99.0), (99.0, 99.0)       # Global > EXP Setting > VOL Range
+PEDAL_MOVES_AT = 0x282                              # 0 = the volume, 1 = the linked knobs: a hard press on the toe goes from one to the other
 VOLUME_BEFORE_AT = 0x284                            # Global > EXP Setting > Position: 1 = Pre
 
 
@@ -587,6 +610,7 @@ class Patch:
     links: list = field(default_factory=list)       # Expression: the knobs the expression pedal moves
     pedal_volume: tuple = (0.0, 99.0)               # the volume with the expression pedal's heel down, and with its toe down
     volume_before: bool = False                     # that volume is before the effects, like the guitar's own, not behind them
+    pedal_on_knobs: bool = False                    # the pedal moves the linked knobs now, not the volume
 
     @property
     def expression(self) -> Expression | None:
@@ -603,6 +627,22 @@ class Patch:
     @property
     def pedal_moves_volume(self) -> bool:
         return self.pedal_volume != PEDAL_LEAVES_VOLUME
+
+
+def pedal_way(stands: dict) -> float | None:
+    """How far the expression pedal is down, 0 = heel, 1 = toe, from Client.pedal(): the firmware's gp100_expression_runtime_normalize_adc()."""
+    heel, toe = stands["heel"] + 3, stands["toe"]
+    if heel >= toe:
+        return None
+    return (min(max(stands["now"], heel), toe) - heel) * 255 // (toe - heel) / 255
+
+
+def pedal_value(link: Expression, way: float, param) -> float:
+    """Where the pedal holds a linked knob: the firmware's apply_link()."""
+    value = link.heel + (link.toe - link.heel) * way
+    if param.min == 0 and param.max <= 10:
+        value = float(int(value + .5))
+    return min(max(value, param.min), param.max)
 
 
 class NotNative(ValueError):
@@ -645,6 +685,7 @@ def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
     patch.pedal_volume = struct.unpack_from("<ff", record, PEDAL_VOLUME_AT)
     patch.volume_before = struct.unpack_from("<H", record, VOLUME_BEFORE_AT)[0] == 1
     patch.links = read_links(record)
+    patch.pedal_on_knobs = bool(patch.links) and struct.unpack_from("<H", record, PEDAL_MOVES_AT)[0] == 1
     switched = record[EXP_START + EXP_TOE_SWITCH]
     toe_block = patch.links[switched - 1].block_id if 0 < switched <= len(patch.links) else None
     for block in blocks:

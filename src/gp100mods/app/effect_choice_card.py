@@ -92,7 +92,8 @@ class EffectChoiceDialog(QDialog):
         self.choices, self.left_out = choices, set(left_out) & set(choices.effects)
         self.full = choices.free(())
         self.setWindowTitle(tr("Effects in the firmware"))
-        self.setMinimumSize(860, 640)
+        self.setMinimumSize(640, 420)                             # a small or scaled screen: OK stays on it
+        self.resize(QSize(860, 640).boundedTo(self.screen().availableGeometry().size() - QSize(40, 60)))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 18, 20, 18)
         outer.setSpacing(12)

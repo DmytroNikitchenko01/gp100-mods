@@ -253,7 +253,9 @@ class AddEffectDialog(QDialog):
         for keys, by in (("Ctrl+Down", 1), ("Ctrl+Up", -1)):
             QShortcut(QKeySequence(keys), self, lambda by=by: step(self.groups, by))
         QShortcut(QKeySequence("Ctrl+D"), self, self._toggle_favorite)
-        start = ALL
+        start = str(self._saved("group", ALL))   # the one of the last time, as long as there is something in it
+        if not self._members(start):
+            start = ALL
         if current:                              # its own group, unless it is only in one that lists effects twice
             start = next((name for name, members in catalog.shelves() if current in members), ALL)
         self._show_genre()
@@ -292,6 +294,12 @@ class AddEffectDialog(QDialog):
         inside.setObjectName("story")
         self.panel.setStyleSheet(f"QScrollArea, #story {{ background: {C['card']}; border-radius: 10px; }}")
         return self.panel
+
+    def done(self, result):
+        """Changing an effect opens its own group; where the person was when adding one stays as it is."""
+        if self.current is None:
+            self.settings.setValue("effects/group", self.group_before_search or self._group())
+        super().done(result)
 
     # ---------------------------------------------------------------- the filters
     def _saved(self, key, default):

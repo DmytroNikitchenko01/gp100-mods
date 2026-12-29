@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.21.0",
+      "id": "opengp100-0.22.0",
       "label": "OpenGP100",
-      "version": "0.21.0",
-      "file": "opengp100-0.21.0.sec0",
-      "sha256": "7a74436db49989585fc3e6d05e8a1fdaa1796989aa6a1eddeac3d4ee25afd17f",
-      "notes": "The tuner shows every string of one strum. A preset change without a hole in the sound, knobs and loops without clicks, and more effects fit into a preset. Pre Delay of five reverbs moves the whole reverb.",
+      "version": "0.22.0",
+      "file": "opengp100-0.22.0.sec0",
+      "sha256": "088258e02757f1384668221c5295b3fed9cb43e32f665ac37175be615941233b",
+      "notes": "Sound on pedals of the other hardware revision. Momentary footswitches, 11 drum kits, the Input Level effect, switches in your own effects, count-in sounds of your choice, and a Test Drive for the expression pedal.",
       "features": [],
       "fills": [
         {
@@ -95,7 +95,7 @@
           ]
         }
       ],
-      "effects": "opengp100-0.21.0.effects.json"
+      "effects": "opengp100-0.22.0.effects.json"
     }
   ]
 }

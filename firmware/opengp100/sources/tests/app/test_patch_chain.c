@@ -103,6 +103,7 @@ static void test_front_panel(void)
     knob(&fixture, GP100_ENCODER_PARA, true);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     knob(&fixture, GP100_ENCODER_PARA, true);
+    knob(&fixture, GP100_ENCODER_PARA, true);      /* to one with two knobs or more: two are turned below */
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->chain.count == 2u);
     assert(gp100_patch_block_at(&runtime->preset, 0u, &first));
@@ -111,7 +112,7 @@ static void test_front_panel(void)
     assert(first.id != second.id);
     assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 0u, &listed));
     assert(first.family == listed.family && first.algorithm == listed.algorithm && first.footswitches == 1u);
-    assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 1u, &listed));
+    assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 2u, &listed));
     assert(second.family == listed.family && second.algorithm == listed.algorithm && second.footswitches == 0u);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT);
     knob(&fixture, GP100_ENCODER_QUICK_3, false);
@@ -224,7 +225,8 @@ static void test_front_panel(void)
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->chain.count == 3u);
     assert(runtime->chain.slot_at_position[0] == inserted);
-    assert(runtime->effects.slots[inserted].algorithm_index == 1u);
+    assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 1u, &listed));
+    assert(runtime->effects.slots[inserted].algorithm_index == listed.algorithm);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_HOLD);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT);
@@ -354,7 +356,7 @@ static void test_picker_cross_family_replace(void)
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(fixture.runtime.ui.patch_editor.group == GP100_EFFECT_GROUP_DYNAMICS);
-    for (size_t i = 0u; i < 3u; ++i) {
+    for (size_t i = 0u; i < 4u; ++i) {
         knob(&fixture, GP100_ENCODER_PARA, true);
     }
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
@@ -718,6 +720,95 @@ static void test_performance_is_not_unsaved(void)
     runtime->clock_ms = 4000u;
     knob(&fixture, GP100_ENCODER_PARA, true);
     assert(runtime->ui.unsaved_warning && runtime->ui.logical_preset == 0u);
+}
+
+/* A knob, an effect or the tempo put back to where it was is no unsaved edit; anything else stays one. */
+static void test_turned_back_is_not_unsaved(void)
+{
+    static int32_t looper_storage[128];
+    patch_fixture_t fixture = {0};
+    gp100_settings_record_t settings;
+    gp100_clean_preset_t clean = {0};
+    gp100_patch_block_t block;
+    empty_patch(&fixture.slots[0]);
+    for (size_t i = 0u; i < 10u; ++i) {                        /* packed, like every chain of more than 8 */
+        assert(gp100_patch_insert(&fixture.slots[0], i, i % 2u == 0u ? GP100_EFFECT_PRE_FX : GP100_EFFECT_EQUALIZER, 0u) == GP100_PATCH_OK);
+    }
+    empty_patch(&fixture.slots[1]);
+    assert(gp100_patch_insert(&fixture.slots[1], 0u, GP100_EFFECT_PRE_FX, 0u) == GP100_PATCH_OK);
+    assert(gp100_make_development_settings(&settings));
+    for (uint16_t slot = 0u; slot < 2u; ++slot) {
+        assert(gp100_firmware_runtime_init(&fixture.runtime, slot, &fixture.slots[slot], &settings,
+                                           looper_storage, 128u, 0u, 239u));
+        gp100_firmware_runtime_t *runtime = &fixture.runtime;
+        memset(&clean, 0, sizeof(clean));
+        runtime->preset_modified = true;                       /* never seen clean: stays */
+        assert(!gp100_firmware_runtime_settle(runtime, &clean) && runtime->preset_modified);
+        runtime->preset_modified = false;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean) && clean.known);
+
+        button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
+        knob(&fixture, GP100_ENCODER_QUICK_2, false);
+        assert(runtime->preset_modified && !gp100_firmware_runtime_settle(runtime, &clean) && runtime->preset_modified);
+        knob(&fixture, GP100_ENCODER_QUICK_2, true);
+        assert(gp100_firmware_runtime_settle(runtime, &clean) && !runtime->preset_modified);
+
+        /* a tenth there and back is not the same float */
+        assert(gp100_patch_block_at(&runtime->preset, 0u, &block));
+        const float was = block.parameters[0];
+        block.parameters[0] = was + 0.00001f;
+        assert(gp100_patch_update(&runtime->preset, &block));
+        runtime->preset_modified = true;
+        assert(gp100_firmware_runtime_settle(runtime, &clean));
+        block.parameters[0] = was - 0.1f;
+        assert(gp100_patch_update(&runtime->preset, &block));
+        runtime->preset_modified = true;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        block.parameters[0] = was;
+        block.enabled = !block.enabled;
+        assert(gp100_patch_update(&runtime->preset, &block));
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        block.enabled = !block.enabled;
+        assert(gp100_patch_update(&runtime->preset, &block));
+        assert(gp100_firmware_runtime_settle(runtime, &clean));
+
+        /* name, level and an expression link are looked at too */
+        gp100_preset_record_t before = runtime->preset;
+        runtime->preset_modified = true;
+        assert(gp100_preset_set_name(&runtime->preset, "Other") && !gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->preset = before;
+        runtime->preset.bytes[0x274] ^= 1u;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->preset = before;
+        assert(gp100_patch_expression_set(&runtime->preset, &(gp100_patch_expression_t){
+            .block_id = block.id, .parameter = 0u, .heel = 0.0f, .toe = 50.0f}));
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->preset = before;
+
+        /* the tempo: the patch's own counts, the global one does not */
+        const uint16_t bpm = gp100_preset_tempo_bpm(&before);
+        assert(gp100_preset_set_tempo_bpm(&runtime->preset, (uint16_t)(bpm + 1u)));
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->tempo_overlay = true;
+        runtime->patch_tempo = bpm;
+        assert(gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->patch_tempo = (uint16_t)(bpm + 1u);
+        runtime->preset_modified = true;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->tempo_overlay = false;
+        runtime->preset = before;
+
+        /* what a foot switched while nothing was unsaved belongs to it; another preset's memory is not used */
+        block.enabled = !block.enabled;
+        assert(gp100_patch_update(&runtime->preset, &block));
+        runtime->preset_modified = false;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->preset_modified = true;
+        assert(gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->preset_modified = true;
+        ++runtime->ui.logical_preset;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean) && runtime->preset_modified);
+    }
 }
 
 static bool load_any(void *context, uint16_t index, gp100_preset_record_t *preset)
@@ -1336,6 +1427,7 @@ static void test_live_preview(void)
     const gp100_preset_record_t original = runtime->preset;
     assert(gp100_patch_block_at(&runtime->preset, 0u, &block));
     const uint8_t id = block.id;
+    const unsigned started_with = block.algorithm;
     gp100_picker_effect_t next;
     assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 1u, &next));
 
@@ -1361,7 +1453,7 @@ static void test_live_preview(void)
     button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
     assert(runtime->ui.patch_editor.picker == GP100_PATCH_PICK_NONE);
     assert(memcmp(&runtime->preset, &original, sizeof(original)) == 0);
-    assert(runtime->effects.slots[id].algorithm_index == 0u && !runtime->preset_modified);
+    assert(runtime->effects.slots[id].algorithm_index == started_with && !runtime->preset_modified);
 
     /* PARA right after turning (no tick yet) still keeps exactly the highlighted effect. */
     button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
@@ -1424,7 +1516,7 @@ static void test_live_preview(void)
     knob(&fixture, GP100_ENCODER_PARA, true);
     assert(!runtime->ui.patch_editor.preview_pending);
     tick(&fixture);
-    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == 0u);
+    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == started_with);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == next.algorithm);
 
@@ -1715,7 +1807,9 @@ static void test_picker_knobs(void)
     knob(&fixture, GP100_ENCODER_QUICK_2, true);
     assert(editor->choice == 1u && editor->preview_pending);
     tick(&fixture);
-    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == 1u);
+    gp100_picker_effect_t shown;
+    assert(gp100_effect_picker_at(editor->group, 1u, &shown));
+    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.family == shown.family && block.algorithm == shown.algorithm);
     /* Quick 3 left: preview off. The sound from before the picker comes back, turning no longer loads anything. */
     knob(&fixture, GP100_ENCODER_QUICK_3, false);
     assert(editor->preview_muted && !editor->preview_applied);
@@ -1731,7 +1825,6 @@ static void test_picker_knobs(void)
     assert(!editor->preview_muted && editor->preview_pending);
     tick(&fixture);
     assert(gp100_patch_block_at(&runtime->preset, 0u, &block));
-    gp100_picker_effect_t shown;
     assert(gp100_effect_picker_at(editor->group, editor->choice, &shown));
     assert(block.family == shown.family && block.algorithm == shown.algorithm);
     /* PARA keeps what is highlighted even while the preview is off. */
@@ -2285,6 +2378,38 @@ static void test_first_cabinet_is_cheaper(void)
 
 /* The running chain never exceeds the limit of the moment, whatever was stored or switched on afterwards: this is what
  * keeps a heavy standalone preset from freezing the pedal when USB audio starts. */
+/* Presets from before a cabinet had more knobs than VOL can hold anything behind it: Valeton's converted files have numbers
+ * like these, a few of them possible ones. None of them is a knob. What the knobs can do is never taken away. */
+static void test_cabinet_leftovers(void)
+{
+    static const float leftovers[10] = {72, 50, 65280, 65535, 65535, 65535, 50, 50, 1535, 12800};
+    static const float turned[10] = {0, 40, 30, 20, -50, 99, 15, -20, 70, 40};
+    static const float ends[10] = {0, 99, 99, 99, 50, 99, 60, -50, 99, 99};
+    gp100_preset_record_t preset;
+    gp100_patch_block_t block;
+
+    empty_patch(&preset);
+    assert(gp100_patch_insert(&preset, 0u, GP100_EFFECT_CABINET, 0u) == GP100_PATCH_OK);
+    assert(gp100_patch_block_at(&preset, 0u, &block));
+    memcpy(block.parameters, leftovers, sizeof(leftovers));
+    assert(gp100_patch_update(&preset, &block));              /* stored as an older app stored it */
+    const unsigned plain = gp100_patch_effect_cpu_cost(GP100_EFFECT_CABINET, 0u);
+    assert(gp100_patch_block_at(&preset, 0u, &block));
+    assert(block.parameters[0] == 72.0f && block.parameters[1] == 50.0f);     /* VOL stays */
+    for (size_t slot = 2u; slot < 10u; ++slot) {
+        assert(block.parameters[slot] == 0.0f);
+    }
+    assert(gp100_patch_chain_cpu(&preset) == plain && gp100_patch_validate(&preset));
+
+    const float *const good[] = {turned, ends};
+    for (size_t i = 0u; i < 2u; ++i) {
+        memcpy(block.parameters, good[i], 10u * sizeof(float));
+        assert(gp100_patch_update(&preset, &block));
+        assert(gp100_patch_block_at(&preset, 0u, &block));
+        assert(memcmp(block.parameters, good[i], 10u * sizeof(float)) == 0);
+    }
+}
+
 /* The other knobs of a cabinet cost power only while they are in use, and no knob takes the chain over the limit. */
 static void test_cabinet_knobs_cost(void)
 {
@@ -2474,6 +2599,7 @@ int main(void)
     test_knob_lock();
     test_unsaved_warning();
     test_performance_is_not_unsaved();
+    test_turned_back_is_not_unsaved();
     test_live_preview();
     test_picker_navigation();
     test_hold_edit_menu_and_undo();
@@ -2493,6 +2619,7 @@ int main(void)
     test_experimental_limits();
     test_first_cabinet_is_cheaper();
     test_cabinet_knobs_cost();
+    test_cabinet_leftovers();
     test_cabinet_in_a_full_long_chain();
     test_shed_keeps_the_pedal_alive();
     test_independent_processors();

@@ -9,8 +9,8 @@
 | drum samples inside section 0 (an exact copy of Valeton's block) | 604 KB |
 | drum pattern table inside section 0 (Valeton's, plus 251 bytes of OpenGP100's) | 17 KB |
 
-The drum sample block is only restored when the user unticks **New drum sounds**; with it on (the default), the
-file contains our own samples instead (see below). The pattern table is always Valeton's.
+Valeton's drum sounds are only in the file if you choose the **Valeton** drum kit, or use some of its sounds in your own kit.
+The drum rhythms are always Valeton's.
 
 The bundled firmware (committed to this repository) stores the last two blank; `update_file.compose` restores them and refuses unless
 the result matches a hard-coded hash. Valeton's bootloader and updater are never shipped.
@@ -22,9 +22,15 @@ USB updater (`sources/tools/`), which the packaged app includes.
 **Committed:** the current compiled OpenGP100 build, `src/gp100mods/data/firmware/*.sec0` (only one version is kept), so the
 app works out of the box. Its two Valeton regions are blank; `tests/test_committed_bundle.py` fails if they are not.
 
-**Drum sounds (committed, `src/gp100mods/data/drums/`):** derived from CrocellKit (CC BY 4.0, Lars Muldjord / Crocell /
-JBOSound). The original is not in the repository, only the converted WAVs. Anyone distributing a generated file or a packaged app must
-keep the credit in `data/drums/CREDITS.md` (the app shows a short version next to the option). Changes are described there.
+**Drum kits (committed, `src/gp100mods/data/drums/`):** shortened and converted sounds from free drum kits, plus one kit of our own.
+Who made each kit, its licence and what was changed: [`CREDITS.md`](../src/gp100mods/data/drums/CREDITS.md).
+
+* **CC BY 4.0:** CrocellKit (the default), DRSKit, MuldjordKit. Keep the credit when you share them.
+* **CC0:** Virtuosity Drums, Big Rusty Drums, Swirly Drums, Unruly Drums. No conditions.
+* **GPL 3.0 or later:** GMRockKit, TR-808. These sounds stay under the GPL, not this project's MIT licence.
+* **MIT, like this project:** Synth kit.
+
+This also applies to a firmware file you share: it contains the sounds of the kit you chose.
 
 **Names of devices:** effects are named after the amps, pedals and cabinets they are modelled on, so that players can find the sound,
 and the strobe view of the tuner after Peterson's strobe tuners.

@@ -1,7 +1,7 @@
 # New effects in OpenGP100
 
-Forty-one effects were added to the stock list. They are in the effect list on the pedal under the group shown in the table.
-The first ten came with OpenGP100 up to 0.5; the others came with 0.20.0. You choose which effects your firmware has:
+Forty-two effects were added to the stock list. They are in the effect list on the pedal under the group shown in the table.
+The first ten came with OpenGP100 up to 0.5; the others came with 0.20.0 and later. You choose which effects your firmware has:
 [Choose the effects](#choose-the-effects).
 
 | Effect | Group | What it is |
@@ -21,6 +21,7 @@ The first ten came with OpenGP100 up to 0.5; the others came with 0.20.0. You ch
 | [Mu-Tron III](#mu-tron-iii) | Wah | An envelope filter whose sweep follows your picking |
 | [Talk Box](#talk-box) | Wah | The guitar speaks: it glides from one vowel to another |
 | [Key Harmony](#key-harmony) | Pitch | A second voice that stays in the key you set |
+| [Input Level](#input-level) | Dynamics | The global input gain, for one preset |
 | [Mono Synth](#mono-synth) | Pitch | A synthesizer that plays your notes |
 | [Foxx Tone Machine](#foxx-tone-machine) | Drive | A fuzz with an octave above |
 | [Marshall Bluesbreaker](#marshall-bluesbreaker) | Drive | A soft, open overdrive; many boutique drives grew from it |
@@ -161,6 +162,10 @@ After the Musitronics Mu-Tron III. The harder you pick, the further the filter o
 ## Key Harmony
 
 For single notes. Set **Key** and **Scale**, and **Voice** plays a third, fourth, fifth, sixth or octave above or below that fits the scale. The voice comes in 10 to 30 ms after the pick, the latest on the low E string. A bend takes it along; for a chord it goes silent.
+
+## Input Level
+
+The same as the input gain in **Global > I/O** (-20 to +20 dB), but saved with the preset. Put it first in the chain. It is added to the global one.
 
 ## Mono Synth
 

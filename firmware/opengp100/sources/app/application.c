@@ -1,5 +1,6 @@
 #include "application.h"
 #include "user_data_transfer.h"
+#include "protocol/midi/sysex/change_notice.h"
 
 #include "board/input/analog_acquisition.h"
 #include "assets/ui/iq_boot_logo.h"
@@ -23,6 +24,7 @@
 #include "assets/ui/development_font.h"
 #include "audio/effects/cab/cabinet.h"
 #include "storage/expression_calibration_record.h"
+#include "ui/screens/test_drive.h"
 #include "input/expression_runtime.h"
 #include "storage/capture_store.h"
 #include "storage/fx_slot_store.h"
@@ -84,6 +86,7 @@ GP100_SDRAM_NOINIT_SECTION_ALIGN(
 GP100_SDRAM_NOINIT_SECTION_ALIGN(static uint32_t s_looperUndo[GP100_LOOPER_UNDO_WORDS], 32);
 
 static gp100_firmware_runtime_t s_runtime;
+static gp100_clean_preset_t s_cleanPreset;    /* here and not in the SDRAM: it is touched with every message */
 static gp100_preset_order_t s_presetOrder;
 static gp100_application_status_t s_status;
 static gp100_display_framebuffer_t s_framebuffer;
@@ -112,6 +115,7 @@ GP100_SDRAM_BSS_SECTION_ALIGN(static uint8_t s_midiMessage[GP100_MIDI_STREAM_CAP
 static gp100_midi_runtime_t s_midiRuntime;
 static uint8_t s_midiResponse[GP100_SYSEX_FACTORY_MAX_MESSAGE_BYTES];
 static size_t s_midiResponseSize;
+static gp100_change_notice_t s_changeNotice;
 GP100_SDRAM_BSS_SECTION_ALIGN(
     static gp100_sysex_live_session_t s_sysexSession, 32);
 static uint32_t s_sysexUiUpdates;
@@ -670,6 +674,13 @@ static bool GP100_ApplicationHandleSysEx(
         if (request.address == GP100_SYSEX_SYSTEM_READ_DEVICE_RECORD)
         {
             return GP100_ApplicationReadDeviceRecord(&request);
+        }
+        if (request.address == GP100_OG_EDIT_WATCH && request.message_class == GP100_SYSEX_REQUEST_CLASS &&
+            s_midiResponseSize == 0u)
+        {
+            gp100_change_notice_watch(&s_changeNotice, g_gp100_board_state.milliseconds);
+            return gp100_og_edit_build_status(request.address, GP100_OG_EDIT_OK,
+                s_midiResponse, sizeof(s_midiResponse), &s_midiResponseSize);
         }
     }
     if (dataPath && s_midiResponseSize != 0u)
@@ -1711,6 +1722,12 @@ bool GP100_ApplicationTakeMidiResponse(
         return false;
     }
     interruptMask = DisableGlobalIRQ();
+    if (s_midiResponseSize == 0u && !GP100_UserDataTransferActive() &&
+        gp100_change_notice_take(&s_changeNotice, g_gp100_board_state.milliseconds))
+    {
+        (void)gp100_og_edit_build_status(GP100_OG_EDIT_CHANGED, GP100_OG_EDIT_OK,
+            s_midiResponse, sizeof(s_midiResponse), &s_midiResponseSize);
+    }
     size = s_midiResponseSize;
     *responseSize = size;
     if (size == 0u || destination == NULL || capacity < size)
@@ -2185,6 +2202,8 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     /* The audio ISR advances the same Looper object. Keep its control-state
      * transitions atomic with respect to one 64-frame processing block. */
     s_runtime.clock_ms = g_gp100_board_state.milliseconds;
+    (void)gp100_firmware_runtime_settle(&s_runtime, &s_cleanPreset);
+    const bool wasModified = s_runtime.preset_modified;
     /* Which preset a press goes to is known only when it is handled. The first try is refused there and changes nothing but
      * the screen's state, which is put back; then the preset is read, and the press is handled again with it at hand. */
     static gp100_ui_runtime_t before;
@@ -2275,6 +2294,16 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
                 ? GP100_EXPRESSION_CALIBRATE_COMPLETE
                 : GP100_EXPRESSION_CALIBRATE_SAVE_FAILED;
     }
+    if (gp100_firmware_runtime_settle(&s_runtime, &s_cleanPreset))
+    {
+        result.live.ui_updates |= GP100_UI_UPDATE_REDRAW;
+    }
+    if (result.live.preset_loaded || result.settings_changed || s_runtime.preset_modified != wasModified ||
+        (result.live.ui_updates & (GP100_UI_UPDATE_PRESET | GP100_UI_UPDATE_PRESET_LOAD | GP100_UI_UPDATE_SETTINGS |
+                                   GP100_UI_UPDATE_SAVE_COMMIT | GP100_UI_UPDATE_DRUM)) != 0u)
+    {
+        gp100_change_notice_changed(&s_changeNotice);
+    }
     if ((result.live.ui_updates & GP100_UI_UPDATE_REDRAW) != 0u &&
         s_status.display_initialized)
     {
@@ -2303,6 +2332,10 @@ static void GP100_ApplicationApplyMidiResult(
     gp100_volume_pedal_position_t volumePosition;
     uint32_t updates = GP100_UI_UPDATE_NONE;
 
+    if (result->action == GP100_MIDI_ACTION_CONTROL_CHANGE || result->action == GP100_MIDI_ACTION_PRESET_RECALL)
+    {
+        gp100_change_notice_changed(&s_changeNotice);
+    }
     if (result->action == GP100_MIDI_ACTION_CONTROL_CHANGE)
     {
         updates = result->control_change.ui_updates;
@@ -2377,6 +2410,10 @@ static void GP100_ApplicationApplyMidiResult(
     {
         ++s_status.audio_sync_errors;
     }
+    if (gp100_firmware_runtime_settle(&s_runtime, &s_cleanPreset))
+    {
+        updates |= GP100_UI_UPDATE_REDRAW;
+    }
     if ((updates & GP100_UI_UPDATE_REDRAW) != 0u &&
         s_status.display_initialized)
     {
@@ -2447,6 +2484,7 @@ static bool GP100_ApplicationServiceMidi(void)
                 GP100_ApplicationStoreWaitingSettings();
             }
             GP100_ApplicationReadAhead(s_midiMessage, messageLength);
+            (void)gp100_firmware_runtime_settle(&s_runtime, &s_cleanPreset);
             if (gp100_sysex_parse(s_midiMessage, messageLength, &request) && GP100_OG_EDIT_IS_KNOB(request.address))
             {
                 /* Changes only what the main loop owns; the audio takes it in GP100_AudioBindingSync. */
@@ -2721,6 +2759,39 @@ static bool GP100_ApplicationServiceGenreWriter(void)
     return true;
 }
 
+/* The Test drive screen moves on its own. The other ways out of it than EXIT (a footswitch, GLOBAL, EDIT) stop the car here. */
+static void GP100_ApplicationServiceTestDrive(void)
+{
+    static bool wasOpen;
+    static uint32_t frameAtMs;
+    const uint32_t now = g_gp100_board_state.milliseconds;
+    const bool open = s_runtime.ui.mode == GP100_UI_MODE_GLOBAL &&
+        s_runtime.ui.global.view == GP100_GLOBAL_VIEW_TEST_DRIVE;
+    uint16_t position = 0u;
+
+    if (!open)
+    {
+        if (wasOpen)
+        {
+            gp100_test_drive_close();
+            /* The pedal moved the car, not the volume: that catches up now. */
+            GP100_ApplicationFollowPedalVolume(true);
+        }
+        wasOpen = false;
+        return;
+    }
+    if (wasOpen && (uint32_t)(now - frameAtMs) < GP100_TEST_DRIVE_FRAME_MS)
+    {
+        return;
+    }
+    wasOpen = true;
+    frameAtMs = now;
+    (void)gp100_expression_runtime_normalize_adc(
+        s_expressionValue, s_runtime.calibration_heel, s_runtime.calibration_toe, &position);
+    gp100_test_drive_tick(position);
+    (void)GP100_ApplicationRender();
+}
+
 static bool GP100_ApplicationServicePass(void)
 {
     gp100_event_t event;
@@ -2799,6 +2870,7 @@ static bool GP100_ApplicationServicePass(void)
             (void)GP100_ApplicationHandleEvent(&tick);
         }
     }
+    GP100_ApplicationServiceTestDrive();
     if ((uint32_t)(g_gp100_board_state.milliseconds - s_hintDeadlineMs) < UINT32_C(0x80000000))
     {
         s_hintDeadlineMs = g_gp100_board_state.milliseconds + GP100_HINT_SWAP_MS;

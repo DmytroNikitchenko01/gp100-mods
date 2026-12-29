@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QBuffer, QIODevice, QRegularExpression, QSettings, QSize, Qt
 from PySide6.QtGui import QMovie, QRegularExpressionValidator
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
-                               QRadioButton, QSlider, QVBoxLayout, QWidget)
+                               QPushButton, QRadioButton, QSlider, QVBoxLayout, QWidget)
 
 from gp100mods.bootanim import format as F
 from gp100mods.i18n import tr, trn
@@ -46,13 +46,40 @@ class Card(QFrame):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(18, 16, 18, 18)
         outer.setSpacing(10)
+        self.title = None
         if title:
-            t = QLabel(title.upper())
-            t.setObjectName("cardTitle")
-            outer.addWidget(t)
+            self.title = QLabel(title.upper())
+            self.title.setObjectName("cardTitle")
+            outer.addWidget(self.title)
         self.body = QVBoxLayout()
         self.body.setSpacing(10)
         outer.addLayout(self.body)
+
+    def make_foldable(self, key: str, open_: bool = True):
+        """A click on the title hides or shows the content (`part`). Remembered in the app's settings under `key`; `open_` = until then."""
+        name, outer = self.title.text(), self.layout()
+        self.part = QWidget()
+        outer.removeItem(self.body)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.part.setLayout(self.body)
+        self.title.hide()
+        self.fold = QPushButton()
+        self.fold.setProperty("fold", True)
+        self.fold.setProperty("card", True)
+        self.fold.setCursor(Qt.PointingHandCursor)
+        outer.addWidget(self.fold)
+        outer.addWidget(self.part)
+
+        def show(on):
+            self.part.setVisible(on)
+            self.fold.setText(("▾   " if on else "▸   ") + name)
+
+        def clicked():
+            on = self.part.isHidden()
+            show(on)
+            app_settings().setValue(key, on)
+        self.fold.clicked.connect(clicked)
+        show(app_settings().value(key, open_, type=bool))
 
     def set_warn(self, on: bool):
         self.setProperty("warn", on)

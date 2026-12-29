@@ -7,6 +7,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
+from conftest import russian_gap
 from fake_og import FakeOg
 from gp100mods import fxbuilder as fx
 from gp100mods import i18n
@@ -423,7 +424,7 @@ def test_ctrl_v_with_json_loads_it_and_other_text_is_left_alone(page):
 
 def test_the_file_menu_and_the_memory_bar(page):
     labels = [a.text() for a in page.file_menu.actions() if not a.isSeparator()]
-    assert labels == ["Empty", "From an example", "Ask an AI…", "Open…", "Export…"]
+    assert labels == ["Empty", "From an example", "Ask an AI…", "View or edit as JSON…", "Open…", "Export…"]
     assert page.btn["ask"].isVisible()                                # on the Blocks tab too
     page.show_tab(1)
     assert page.btn["ask"].isVisible() and page.library.isVisible()
@@ -683,48 +684,56 @@ def test_stop_lets_the_riff_ring_out_and_play_takes_over(page, monkeypatch):
     assert page.player is None and not p.playing
 
 
-def test_the_riff_moves_to_the_output_one_chooses(page, monkeypatch):
-    """It went on where it was, and outputs plugged in after the start of the app were unknown."""
+def test_the_riff_plays_where_the_player_listens(page, monkeypatch, tmp_path):
+    """It has no output of its own: it goes where the sound button says, also while it plays."""
+    from gp100mods.app import listening
+    from gp100mods.app.studio import Studio
     from gp100mods.fxbuilder import audition
     if not audition.available():
         pytest.skip("no audition library")
-    system, known, started = {"now": [(3, "iRig")]}, {"list": [(3, "iRig")]}, []
+    made = []
 
-    def start(self):
-        self.stream = True
-        started.append(self.device)
+    class Player:
+        PERIOD = 512
 
-    def refresh():
-        assert page.player is None                                    # it would end the sound that plays
-        known["list"] = system["now"]
-    monkeypatch.setattr(audition, "audio_output_available", lambda: True)
-    monkeypatch.setattr(audition, "output_devices", lambda: known["list"])
-    monkeypatch.setattr(audition, "preferred_output", lambda devices: None)
-    monkeypatch.setattr(audition, "refresh_devices", refresh)
-    monkeypatch.setattr(audition.Player, "start", start)
-    monkeypatch.setattr(audition.Player, "stop", lambda self: setattr(self, "stream", None))
+        def __init__(self, failed=None, to=None):
+            self.failed, self.to, self.got, self.gain = failed, to, [], 1.0
+            made.append(self)
+
+        def start(self):
+            pass
+
+        def add(self, sound, starts=None, done=None):
+            self.got.append(sound)
+            self.done = done
+
+        def stop(self):
+            self.to = None
+    for name, value in (("pedal_output", lambda: "pedal"), ("default_output", lambda: "speakers"), ("POSSIBLE", True),
+                        ("outputs", lambda: [("speakers", "Speakers"), ("irig", "iRig")])):
+        monkeypatch.setattr(listening.audio, name, value)
+    studio = page.studio = Studio(None, tmp_path, player=Player)
+    studio.place.where = listening.PEDAL
+    studio.place.changed.connect(page._listens_elsewhere)
+    studio.volumeChanged.connect(page._volume)
     page.load_graph(Graph.load(fx.recipes_dir() / "harm_trem.ogfx"))
-    box = page.device_box
-
-    def choose(name):
-        box.setCurrentIndex(box.findText(name))
-        box.activated.emit(box.currentIndex())
-    system["now"] = [(2, "Headphones"), (4, "iRig")]                   # plugged in later: the others get new numbers
-    page.sound_menu.aboutToShow.emit()
-    assert box.findText("Headphones") > 0 and box.currentIndex() == 0
     page.toggle_play()
-    choose("iRig")
-    assert started == [None, 4] and page.player.playing and "Stop" in page.play.text()
-    system["now"] = [(7, "iRig")]                                      # and once more, while it plays
-    choose("iRig")
-    assert started[-1] == 7 and box.currentText() == "iRig"
+    assert made[-1].to == "pedal" and made[-1].got[0].shape == (512, 2)
+    made[-1].done()                                                   # played: the next piece
+    assert len(made[-1].got) == 2 and made[-1].gain == studio.volume()
+    studio.set_volume(80)
+    assert made[-1].gain == pytest.approx(.64)
+    studio.place.choose(listening.OTHER)
+    assert len(made) == 2 and made[-1].to == "speakers" and "Stop" in page.play.text()
+    studio.place.choose_output("irig")
+    assert len(made) == 3 and made[-1].to == "irig"
     page.toggle_play()                                                # it only rings out: choosing does not start it again
-    choose("iRig")
-    assert page.player is None and len(started) == 3
-    system["now"] = [(1, "Speakers")]                                  # the chosen one is gone: the default
+    studio.place.choose_output("")
+    assert len(made) == 3 and page.player is None
     page.toggle_play()
-    assert started[-1] is None and box.currentIndex() == 0
-    page._stop_player()
+    made[-1].failed("The computer does not see the pedal's sound card.")
+    page._level()
+    assert page.player is None and "sound card" in page.problem.text()
 
 
 def test_the_pedal_slot_list_says_why_it_is_empty(connected, qapp):
@@ -1018,7 +1027,8 @@ def test_the_page_in_russian(russian, qapp, tmp_path):
         p._reload_engine()
         assert p.problem.text() == "Готово: Harm Trem, блоков: 5, ручек: 4."
         texts = [b.text() for b in p.findChildren(QPushButton) if len(b.text()) > 3 and b.text() not in ("LFO",)]
-        assert texts and not [t for t in texts if not cyrillic(t)]
+        assert any(cyrillic(t) for t in texts)
+        russian_gap([t for t in texts if not cyrillic(t)])
         p.graph.disconnect(OUT, 0)
         p._changed()
         p._reload_engine()
@@ -1149,7 +1159,7 @@ def test_a_block_shows_its_text_in_the_tooltip_of_the_app(page, qapp):
         QTest.mouseMove(page.view.viewport(), pos)
         qapp.processEvents()
         qapp.sendEvent(page.view.viewport(), QHelpEvent(QEvent.ToolTip, pos, page.view.viewport().mapToGlobal(pos)))
-        assert t.text and "crossover" in t.text
+        assert t.text and "lows and highs" in t.text
     finally:
         qapp.removeEventFilter(t)
         t.deleteLater()
@@ -1216,3 +1226,234 @@ def test_a_click_adds_a_block_once_and_no_drag_begins_after_it(page, qapp, monke
     qapp.sendEvent(button, move)
     QTest.mouseRelease(button, Qt.LeftButton, pos=QPoint(60, 12))
     assert len(drags) == 1 and len(page.graph.nodes) == before + 1
+
+
+# ---- File, View or edit as JSON
+def as_json(page):
+    page.show_json()
+    return page.json_window
+
+
+def apply(page, change=lambda text: text):
+    """The window opened, the text changed, Apply pressed. Returns the window."""
+    w = as_json(page)
+    w.text.setPlainText(change(w.text.toPlainText()))
+    w.apply_btn.click()
+    return w
+
+
+def edited(change):
+    """`change` works on the recipe as a dict; knobs stay linked by name."""
+    def run(text):
+        doc = json.loads(text)
+        change(doc)
+        return json.dumps(doc)
+    return run
+
+
+def test_json_window_is_in_the_file_menu(page):
+    next(a for a in page.file_menu.actions() if a.text() == "View or edit as JSON…").trigger()
+    assert page.json_window.isVisible() and page.json_window.isModal()
+    assert json.loads(page.json_window.text.toPlainText())["name"] == page.graph.name
+
+
+def test_json_of_every_example_goes_through_unchanged(page):
+    examples = library.examples()
+    assert len(examples) > 20
+    for e in examples:
+        page.open_entry(e)
+        before, steps = page.graph.to_recipe(), len(page.graph._undo)
+        text = as_json(page).text.toPlainText()
+        read = fx.ai.load_pasted(text, edit=True)
+        assert read.ok and not read.notes, (e.name, read.errors, read.notes)
+        assert read.graph.to_recipe() == before, e.name
+        page.json_window.apply_btn.click()
+        assert not page.json_window.isVisible()
+        assert page.graph.to_recipe() == before and len(page.graph._undo) == steps and not page.dirty, e.name
+        assert page.problem.text() == "Nothing changed."
+
+
+@pytest.mark.parametrize("change, says", [
+    (lambda t: t.replace('"controls": [', '"controls": '), "not valid JSON"),
+    (lambda t: t.replace('"type": "vca"', '"type": "vcaa"', 1), "unknown type 'vcaa'"),
+    (lambda t: t.replace('"crossover": 800', '"crosover": 800'), "Did you mean 'crossover'?"),
+    (lambda t: "hello", "No effect recipe was found"),
+    (lambda t: '{"name": "x", "blocks": []}', "It needs at least one block"),
+    (edited(lambda d: d.update(controls=5)), "not in the expected shape"),
+    (edited(lambda d: d.update(maps=5)), "not in the expected shape"),
+    (edited(lambda d: d["blocks"][0].update(ui=5)), "could not be opened"),
+])
+def test_json_that_is_wrong_changes_nothing(page, change, says):
+    before, steps, name = page.graph.to_recipe(), len(page.graph._undo), page.graph.name
+    w = apply(page, change)
+    assert w.isVisible() and w.error_card.isVisible()
+    assert says in w.errors.toPlainText()
+    assert page.graph.to_recipe() == before and len(page.graph._undo) == steps and page.graph.name == name and not page.dirty
+
+
+def test_json_apply_is_one_undo_step(page):
+    before = page.graph.to_recipe()
+
+    def change(d):
+        d["name"] = "Other"
+        d["controls"][1]["default"] = 10
+        d["blocks"][0]["params"]["crossover"] = 500
+
+    apply(page, edited(change))
+    assert page.graph.name == page.name.text() == "Other" and page.dirty
+    assert page.graph.controls[1]["default"] == 10 and page.graph.nodes[0]["params"]["crossover"] == 500
+    assert page.problem.text() == "Applied."
+    after = page.graph.to_recipe()
+    page.undo()
+    assert page.graph.to_recipe() == before and page.name.text() == before["name"]
+    page.redo()
+    assert page.graph.to_recipe() == after
+
+
+def test_save_after_json_replaces_my_own_effect(page, tmp_path):
+    page.save()
+    mine = page.path
+    apply(page, edited(lambda d: d["controls"][1].update(default=11)))
+    assert page.path == mine and page.dirty
+    page.save()
+    assert page.path == mine and Graph.load(mine).controls[1]["default"] == 11
+    assert len(library.my_effects(page.lib_dir)) == 1
+
+
+def test_save_after_json_leaves_an_example_alone(page):
+    example = next(e for e in library.examples() if e.path.stem == "harm_trem")
+    page.open_entry(example)
+    was = example.path.read_bytes()
+    apply(page, edited(lambda d: d["controls"][1].update(default=11)))
+    assert page.path is None and page.origin == str(example.path) and page.dirty
+    page.save()
+    assert page.path.parent == page.lib_dir and example.path.read_bytes() == was
+
+
+def test_json_of_an_unfinished_or_empty_effect(page):
+    text = as_json(page).text.toPlainText()                    # a finished one, to paste back later
+    page.json_window.reject()
+    for unfinished in (lambda: page.add_block("delay"), page.new):
+        unfinished()
+        w = as_json(page)
+        assert w.text.toPlainText() == "" and w.hint.text().startswith("Finish the effect first")
+        assert not w.apply_btn.isEnabled() and not w.copy_btn.isEnabled()
+        w.text.setPlainText(text)
+        w.apply_btn.click()
+        assert not w.isVisible() and page.graph.problems() == [] and page.dirty
+
+
+def test_json_over_the_dsp_limit_applies_but_cannot_be_sent(page):
+    doc = {"name": "Huge", "blocks": [{"type": "pitch", "in": [0], "out": [0]}] * 20}
+    assert not fx.ai.load_pasted(json.dumps(doc)).ok           # a chatbot's answer is still refused
+    w = apply(page, lambda _: json.dumps(doc))
+    assert not w.isVisible() and page.graph.name == "Huge" and page.graph.cost() > page.limit()
+    assert "needs more DSP" in page.problem.text() and not page.send_btn.isEnabled()
+    before = page.graph.to_recipe()
+    apply(page)                                                # its own text goes back in too
+    assert page.graph.to_recipe() == before
+
+
+def test_json_says_what_loading_changed(page):
+    def change(d):
+        d.update(group="reverb", comment="mine", name="Тремоло", short="TremoloTrem")
+        d["controls"][0]["name"] = d["maps"][0]["control"] = "Very long"
+        d["controls"][1]["colour"] = "red"
+        d["blocks"][0]["type"] = "Split"
+        d["blocks"][0]["parms"] = {}
+        del d["blocks"][1]["ui"]
+
+    w = apply(page, edited(change))
+    assert not w.isVisible(), w.errors.toPlainText()
+    said = page.problem.text()
+    for part in ("group: 'reverb' became 'modulation'", "comment is not part", "name: 'Тремоло' became 'Tremolo'", "short: 'TremoloTrem'",
+                 '"Very long" was shortened', "controls[1].colour is not part", "blocks[0].type: 'Split' became 'split'",
+                 "blocks[0].parms is not part", "arranged again"):
+        assert part in said, part
+    assert page.graph.group == "modulation"
+
+
+def test_json_keeps_a_knob_name_with_a_space_and_positions(page):
+    page.graph.update_control(0, name="My Vol")
+    page.scene.graph.move_node(page.graph.nodes[0]["id"], 61, 47)
+    before = page.graph.to_recipe()
+    apply(page, edited(lambda d: d["controls"][1].update(default=12)))
+    assert page.graph.controls[0]["name"] == "My Vol" and page.problem.text() == "Applied."
+    assert [b["ui"] for b in page.graph.to_recipe()["blocks"]] == [b["ui"] for b in before["blocks"]]
+
+
+def test_json_copy(page):
+    w = as_json(page)
+    w.copy_btn.click()
+    assert QApplication.clipboard().text() == w.text.toPlainText()
+
+
+# ---- switches
+def drive_trem(page, qapp):
+    page.open_entry(next(e for e in library.examples() if e.path.stem == "drive_trem"))
+    qapp.processEvents()
+    return {n["type"]: n["id"] for n in page.graph.nodes}
+
+
+def voice(page):
+    page.knob_rows[0].more.setChecked(True)
+    return page.knob_rows[0]
+
+
+def test_picking_an_option_shows_and_sets_its_values(page, qapp):
+    ids = drive_trem(page, qapp)
+    drive = next(p for p in page.graph.spec(ids["shaper"])["params"] if p["name"] == "drive")
+    assert page.scene.nodes[ids["shaper"]].row_info(drive)["value"] == 18          # it starts on Crunch
+    voice(page).option_buttons[2].click()
+    qapp.processEvents()
+    assert page.scene.nodes[ids["shaper"]].row_info(drive)["value"] == 34 and not page.dirty
+    page.scene.set_value(ids["shaper"], drive, 30)                                  # on the block
+    qapp.processEvents()
+    row = page.knob_rows[0]
+    assert page.graph.map_of(ids["shaper"], "drive")["values"] == [2, 18, 30] and row.sets[(ids["shaper"], "drive")].value() == 30
+    box = row.sets[(ids["shaper"], "drive")]                                        # in the panel
+    box.setValue(26)
+    box.editingFinished.emit()
+    qapp.processEvents()
+    assert page.graph.map_of(ids["shaper"], "drive")["values"] == [2, 18, 26]
+    page.undo()
+    assert page.graph.map_of(ids["shaper"], "drive")["values"] == [2, 18, 30]
+
+
+def test_a_switch_is_made_edited_and_turned_back(page, qapp):
+    drive_trem(page, qapp)
+    row = page.knob_rows[2]                                                         # Depth, a knob
+    row.more.setChecked(True)
+    row.kind_buttons["switch"].click()
+    qapp.processEvents()
+    assert page.graph.controls[2]["options"] == ["Off", "On"]
+    page.knob_rows[2].add.click()
+    qapp.processEvents()
+    e = page.knob_rows[2].option_names[2]
+    e.setText("Max")
+    e.editingFinished.emit()
+    qapp.processEvents()
+    assert page.graph.controls[2]["options"] == ["Off", "On", "Max"] and page.knob_rows[2].option_buttons[2].isChecked()
+    page.knob_rows[2].option_removes[0].click()
+    qapp.processEvents()
+    assert page.graph.controls[2]["options"] == ["On", "Max"]
+    page.knob_rows[2].kind_buttons["knob"].click()
+    qapp.processEvents()
+    assert "options" not in page.graph.controls[2] and page.last_blob is not None
+
+
+def test_a_switch_effect_plays_and_goes_to_the_pedal(connected, qapp, monkeypatch):
+    p, fake = connected, connected.editor.fake
+    drive_trem(p, qapp)
+    p._reload_engine()
+    p.knob_rows[0].option_buttons[0].click()
+    qapp.processEvents()
+    assert p.engine is None or p.knob_values["Voice"] == 0
+    from gp100mods.editor import protocol as P
+    monkeypatch.setattr(P.time, "sleep", lambda s: None)
+    monkeypatch.setattr(fx_page.SendDialog, "exec", lambda d: (wait_for(lambda: d.send_btn.isEnabled(), qapp), d.send_btn.click(),
+                                                               wait_for(lambda: not d.sending, qapp)))
+    p.send()
+    assert wait_for(lambda: any(fake.fx_slots), qapp)
+    sent = next(s for s in fake.fx_slots if s)
+    assert fx.blob_to_recipe(sent)["controls"][0]["options"] == ["Clean", "Crunch", "Lead"]

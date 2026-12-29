@@ -4,11 +4,13 @@
 #include "audio/effects/builder/fx_slots.h"
 #include "audio/effects/effect_catalog.h"
 #include "audio/effects/effect_processor.h"
+#include "fx_switch_blob.h"
 #include "storage/patch_chain.h"
 
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* DELAY 500 ms, feedback 0.5 -> MIX with the dry signal: a ring of 256 KB */
@@ -184,6 +186,66 @@ static void test_other_slots_stay_readable(void)
     assert(gp100_fx_slot_info(3u)->state == GP100_FX_SLOT_OK);
 }
 
+static uint32_t fuzz_random(void)
+{
+    static uint32_t state = UINT32_C(2463534242);
+    state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+    return state;
+}
+
+/* Damaged and hostile recipes with switches, straight from "flash": whatever the parser accepts must play in exactly the memory it
+ * asked for, whatever the knobs hold. Buffers have their exact size, so AddressSanitizer sees a step outside. */
+static void test_switch_fuzz(void)
+{
+    static const float odd[] = {0.0f, 1.0f, 2.0f, 0.5f, -1.0f, 7.0f, 99.0f, 1e30f, -1e30f, NAN, INFINITY, -INFINITY};
+    static gp100_fxb_recipe_t recipe;
+    size_t section = 0u, accepted = 0u;
+
+    for (size_t at = 16u; at + 4u <= sizeof(SWITCHES);) {      /* where section 6 starts */
+        if (SWITCHES[at] == 6u) section = at;
+        at += 4u + (size_t)(SWITCHES[at + 2u] | SWITCHES[at + 3u] << 8);
+    }
+    assert(section != 0u);
+    for (unsigned run = 0u; run < 200000u; ++run) {
+        size_t n = sizeof(SWITCHES);
+        if (run % 8u == 7u) n = 16u + fuzz_random() % (sizeof(SWITCHES) - 16u);
+        uint8_t *blob = malloc(n);
+        memcpy(blob, SWITCHES, n);
+        for (unsigned change = 1u + fuzz_random() % 3u; change != 0u && n > 16u; --change) {
+            const bool in_switches = (fuzz_random() & 1u) != 0u && n > section;
+            const size_t at = in_switches ? section + fuzz_random() % (n - section) : 16u + fuzz_random() % (n - 16u);
+            blob[at] = (fuzz_random() & 1u) != 0u ? (uint8_t)fuzz_random() : (uint8_t)(fuzz_random() % 10u);
+        }
+        const uint32_t total = (uint32_t)n;
+        uint32_t crc;
+        memcpy(blob + 8, &total, 4u);
+        memset(blob + 12, 0, 4u);
+        crc = gp100_crc32(blob, n);
+        memcpy(blob + 12, &crc, 4u);
+        char name[GP100_FXB_OPTION_NAME_MAX + 1u];
+        for (unsigned c = 0u; c < 4u; ++c) {
+            for (unsigned o = 0u; o < 4u; ++o) (void)gp100_fxb_option_name(blob, n, c, o, name);
+        }
+        if (gp100_fxb_parse(blob, n, &recipe) == GP100_FXB_OK) {
+            const size_t bytes = gp100_fxb_recipe_memory(&recipe);
+            uint8_t *memory = malloc(bytes ? bytes : 1u);
+            assert(bytes <= GP100_FXB_MEMORY_BUDGET && gp100_fx_builder_reset(&builder, &recipe, NULL, memory, bytes));
+            ++accepted;
+            for (unsigned block = 0u; block < 6u; ++block) {
+                float controls[GP100_FXB_MAX_CONTROLS];
+                for (unsigned c = 0u; c < GP100_FXB_MAX_CONTROLS; ++c) controls[c] = odd[fuzz_random() % (sizeof(odd) / sizeof(odd[0]))];
+                if ((fuzz_random() & 7u) == 0u) gp100_fx_builder_set_tempo(&builder, 20.0f + (float)(fuzz_random() % 380u));
+                fill(0.5f, block);
+                assert(gp100_fx_builder_process(&builder, controls, audio, 64u, true));
+                (void)peak();
+            }
+            free(memory);
+        }
+        free(blob);
+    }
+    assert(accepted > 1000u);
+}
+
 int main(int argc, char **argv)
 {
     memset(flash, 0xff, sizeof(flash));
@@ -194,6 +256,7 @@ int main(int argc, char **argv)
     if (only < 0 || only == 2) test_no_old_echo();
     if (only < 0 || only == 3) test_replaced_while_it_plays();
     if (only < 0 || only == 4) test_other_slots_stay_readable();
+    if (only < 0 || only == 5) test_switch_fuzz();
     puts("fx_safety: ok");
     return 0;
 }

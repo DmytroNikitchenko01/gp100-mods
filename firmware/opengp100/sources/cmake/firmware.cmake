@@ -50,6 +50,7 @@ endif()
 # -O3 is for the code that computes sound. This one file only hands blocks to the effects, but GCC inlines its
 # per-algorithm switches into 67 KB of the 128 KB of ITCM; for size it is 19 KB.
 set_source_files_properties(audio/effects/effect_processor.c PROPERTIES COMPILE_OPTIONS -Os)
+set_source_files_properties(audio/engine/car_engine.c PROPERTIES COMPILE_OPTIONS -Os)
 # The same for the code that computes no sound: -O2, and -Os for the screens.
 get_target_property(core_sources gp100_core SOURCES)
 foreach(source IN LISTS core_sources)

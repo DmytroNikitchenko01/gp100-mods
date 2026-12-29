@@ -7,7 +7,7 @@ import errno
 import os
 import time
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, Qt, Signal, Slot
 
 from gp100mods.editor import loudness, model, protocol
 from gp100mods.editor.history import copy, key
@@ -19,9 +19,18 @@ from .through import NoSound
 from .widgets import app_settings
 from .workers import Cancelled
 
+MASTER_S = 0.9                 # the volume is asked for this seldom beside the preset
+WATCH_S = 2.0                  # the pedal says for 5 s what changes on it, then it has to be asked again
 PRESET_CHECK_S = 0.25
 CHANGED_S = .4                         # after a preset change: its sound has begun and the echoes of the one before are gone
 NO_PEDAL = tr("No pedal found. Connect the powered GP-100 by USB.")
+
+
+class Draft:
+    """The unsaved state of one preset, in case the pedal switches away (which drops it) before it is stored: the last record read
+    with changes (None = as stored), and by key what was done since: calls that make those changes once more."""
+    def __init__(self, preset, record=None):
+        self.preset, self.record, self.since = preset, record, {}
 
 
 class NotReady(ConnectionError):
@@ -79,7 +88,7 @@ class EditorWorker(QObject):
     synced = Signal()                     # everything asked for before `sync` is done and was told
     patchApplied = Signal(bool)           # the state that `apply_patch` was given plays now
     patchOpened = Signal(bool)            # a preset from a file plays now, or (False) `failed` said why not
-    saved = Signal()
+    saved = Signal(int, str)              # the preset that was stored, its name
     savedAs = Signal(int, str)
     presetDeleted = Signal(int, str)      # slot, the name it had
     presetCopied = Signal(int, int, str)  # from, to, name
@@ -109,10 +118,14 @@ class EditorWorker(QObject):
     presetMeasured = Signal(int, object, str)     # measure_presets: slot, (loudness, level, peak) or None, a note
     measuringEnded = Signal(str)          # "" or what went wrong
     presetWritten = Signal(int)
+    changedOnPedal = Signal()             # a hand or a foot changed something there: read it again (firmware that says so)
+    _heard = Signal()                     # from the port's thread: something came
     writingEnded = Signal(int, str)       # write_levels: how many were stored, "" or what went wrong
     drumsLoaded = Signal(object)          # Client.drums()
     masterLoaded = Signal(int)            # MASTER, 0..99, of the output settings that play
     settingsLoaded = Signal(object, str)  # Client.settings() after a question or a change (None = it did not work), and what the pedal refused
+    menuLoaded = Signal(object)           # Client.settings(), read beside the preset: a foot changes what the footswitches do, too
+    pedalStands = Signal(object)          # Client.pedal() after poll_pedal, None = it did not work
     pedalLoaded = Signal(object, int)     # Client.pedal() after a question or a calibration with this number; None = it did not work
     looperLoaded = Signal(object, int)    # Client.looper() after a question or a button with this number; None = it did not work
     presetsMoved = Signal(list, list)     # [(from, to)] as they were stored, one after the other; the presets that were to move
@@ -121,6 +134,10 @@ class EditorWorker(QObject):
     def __init__(self, connector=real_connector):
         super().__init__()
         self._position, self._computer_plays = None, False
+        self._draft = None
+        self._polled, self._master_told = None, 0.0
+        self._watched = None                  # when the pedal was last asked to say what changes; None = it cannot
+        self._heard.connect(self._look, Qt.QueuedConnection)
         self._preset_checked = 0.0            # when the pedal last said that it still plays the preset the window shows
         self.connector, self.client, self._close = connector, None, None
         self.cancel_dump = False               # set from the window's thread; read between memory reads
@@ -138,8 +155,9 @@ class EditorWorker(QObject):
                 self._close()
             except Exception:                                  # noqa: BLE001
                 pass
-        self.client = self._close = None
-        self._position = None
+        self.client = self._close = self._watched = None
+        self._position = self._draft = self._polled = None
+        self._master_told = 0.0
 
     def _run(self, fn):
         """Run one pedal call; report a pedal refusal or a lost connection. Returns True if it worked."""
@@ -160,26 +178,55 @@ class EditorWorker(QObject):
         # can we distinguish its saved name from a discarded edit or an empty slot.
         if self._position is not None and self._position != status["position"]:
             self.slotNameLoaded.emit(self._position, self.client.names(self._position, 1)[0])
+            self._preset_checked = 0.0
         self._position = status["position"]
+        if status["modified"]:
+            self._draft = Draft(self._position, record)
+        elif self._draft and self._draft.preset == self._position:
+            self._draft = None
         return record, status
+
+    def _remember(self, preset, change, key=None):
+        """This was changed in `preset`, or should have been and the pedal had switched away already: save() may have to do it again."""
+        if self._draft is None or self._draft.preset != preset:
+            self._draft = Draft(preset)
+        key = key or object()
+        self._draft.since.pop(key, None)                       # the newest value goes last
+        self._draft.since[key] = change
 
     def _send_patch(self, record=None):
         return self._run(lambda: self.patchLoaded.emit(*self._read_patch(record)))
 
+    def _change(self, preset, change, key=None) -> bool:
+        """Make a change that save() may have to make again. False = the pedal plays another preset by now."""
+        there = self.client.status()["position"] == preset
+        if there:
+            try:
+                change()
+            except protocol.PedalError:
+                there = self.client.status()["position"] == preset       # refused because it met another preset?
+                if there:
+                    raise
+        self._remember(preset, change, key)
+        return there
+
     SWITCHED = tr("The pedal switched to another preset. Nothing was changed.")
 
-    def _edit(self, fn, preset=None, switched=SWITCHED, known=lambda: None) -> bool:
+    def _edit(self, fn, preset=None, switched=SWITCHED, known=lambda: None, again=True) -> bool:
         """Make one change to the patch, then send the window what the pedal has now, also after a refusal: it may already show the
         change. `preset`: the change was meant for this preset, and the pedal may have switched since (a footswitch). `known()`: the
-        record, if `fn` has read it after its last change."""
+        record, if `fn` has read it after its last change. `again`: save() may do it once more."""
         if self.client is None:
             return False
         problem = ""
         try:
-            if preset is not None and self.client.status()["position"] != preset:
+            if preset is None or not again:
+                if preset is not None and self.client.status()["position"] != preset:
+                    problem = switched
+                else:
+                    fn()
+            elif not self._change(preset, fn):
                 problem = switched
-            else:
-                fn()
         except protocol.PedalError as e:
             problem = tr("The pedal said: {error}.", error=e)
         except (TimeoutError, OSError, RuntimeError) as e:
@@ -242,8 +289,23 @@ class EditorWorker(QObject):
             hello["settings"] = self.client.settings()          # which sides are recorded dry: ComputerSound wants to know
         except Exception:                                      # noqa: BLE001 - old firmware; nothing else needs it
             pass
+        try:
+            if self.client.listen(self._heard.emit):
+                hello["notices"], self._watched = True, time.monotonic()
+        except (TimeoutError, OSError):
+            pass                                                # then the window asks often instead
         self.connected.emit(hello)
         self.refresh()
+
+    @Slot()
+    def _look(self):
+        if self.client is not None and self._watched is not None and self.client.take_change():
+            self.changedOnPedal.emit()
+
+    def _keep_watching(self):
+        if self._watched is not None and time.monotonic() - self._watched > WATCH_S:
+            self.client.watch()
+            self._watched = time.monotonic()
 
     @Slot()
     def stop(self):
@@ -272,6 +334,9 @@ class EditorWorker(QObject):
         for block, index, value in changes:
             if self.client is None:
                 return
+
+            def change(block=block, index=index, value=value):
+                return self.client.set_param(block, index, value)
             try:
                 if time.monotonic() - self._preset_checked > PRESET_CHECK_S:      # not with every step of a knob being turned
                     if self.client.status()["position"] != preset:
@@ -280,8 +345,10 @@ class EditorWorker(QObject):
                         self._preset_checked = time.monotonic()
                 if problem == self.SWITCHED:
                     self.refused.emit(block, index)
+                    self._remember(preset, change, (block, index))
                     continue
-                self.applied.emit(block, index, self.client.set_param(block, index, value))
+                self.applied.emit(block, index, change())
+                self._remember(preset, change, (block, index))
             except protocol.PedalError as e:                   # the other knobs are still worth sending
                 self.refused.emit(block, index)
                 problem = tr("The pedal said: {error}.", error=e)
@@ -303,11 +370,101 @@ class EditorWorker(QObject):
     def replace_block(self, preset, block, family, algorithm):
         self._edit(lambda: self.client.replace_block(self._position_of(block), family, algorithm), preset)
 
-    @Slot()
-    def save(self):
-        if self._run(lambda: (self.client.save(), self.client.wait_saved())):
-            if self._send_patch():
-                self.saved.emit()
+    @Slot(int)
+    def save(self, preset):
+        """Store `preset` with its changes, also if the pedal has switched to another one since."""
+        if self.client is None:
+            return
+        name = ""
+
+        def go():
+            nonlocal name
+            self._store(preset)
+            name = self.client.names(preset, 1)[0]
+        error = self._attempt(go)
+        if not self._send_patch():
+            return
+        if error:
+            self.failed.emit(tr("The preset was not saved. {error}", error=error))
+        else:
+            self.slotNameLoaded.emit(preset, name)
+            self.saved.emit(preset, name)
+
+    def _store(self, preset):
+        """SAVE stores whatever plays, and a footswitch may change that at any moment. So look before and after it; if the pedal was
+        on another preset, go back, make the changes again, store them and return to where the player went."""
+        draft, self._draft = self._draft, None
+        if draft and draft.preset != preset:
+            draft = None
+        switched = protocol.PedalError(protocol.SWITCHED)
+        at = self.client.status()
+        back = at["position"]
+        try:
+            for _ in range(self.SAVE_TRIES):
+                if at["position"] != preset or draft and not at["modified"]:
+                    if draft is None or at["position"] != preset and at["modified"]:
+                        raise switched                         # nothing to store, or it would cost the changes made over there
+                    found = self._make_again(draft, at["position"] != preset)
+                    if found == self.STORED:
+                        break
+                    if found != self.READY:
+                        at = self.client.status()
+                        if at["position"] != preset:
+                            back = at["position"]
+                            if at["modified"]:                 # some of the changes went here
+                                self.client.recall(back)
+                                at["modified"] = False
+                        continue
+                self.client.save()
+                for tries in range(40):                        # the pedal writes its flash after answering
+                    try:
+                        at = self.client.status()
+                    except TimeoutError:                       # still writing
+                        if tries == 2:
+                            raise
+                        continue
+                    if at["position"] != preset or not at["modified"]:
+                        break
+                    time.sleep(0.05)
+                if at["position"] == preset and not at["modified"]:
+                    break
+                if at["position"] != preset:                   # before or after it was stored? The next round finds out
+                    back = at["position"]
+            else:
+                raise switched if at["position"] != preset else protocol.PedalError(protocol.NOT_STORED)
+        finally:
+            if back != preset and self.client.status()["position"] == preset:
+                self.client.recall(back)
+
+    SAVE_TRIES = 4
+    READY, STORED = "ready", "stored"
+
+    def _make_again(self, draft, away):
+        """Load the preset of `draft` and change it like that. -> READY to be stored, STORED already, None = the pedal switched again."""
+        try:
+            if away:
+                self.client.recall(draft.preset)
+            wanted = model.parse_record(draft.record) if draft.record else None
+            if wanted:
+                try:
+                    model.parse_record(self.client.read_patch())
+                except ValueError:                             # an empty slot, or a preset of Valeton's firmware
+                    self.client.new_patch()
+                self._become(wanted)
+                if not self._plays(self.client.read_patch(), wanted) or draft.since and self.client.chain() != [b.id for b in wanted.blocks]:
+                    raise protocol.PedalError(protocol.NOT_STORED)
+            for change in list(draft.since.values()):
+                change()
+            at = self.client.status()
+        except protocol.PedalError:
+            if self.client.status()["position"] == draft.preset:
+                raise
+            return None
+        if at["position"] != draft.preset:
+            return None
+        if at["modified"]:
+            return self.READY
+        return self.STORED if wanted and self._plays(self.client.read_patch(), wanted) else None
 
     @Slot(int, int, str, str)
     def save_as(self, source, slot, name, expected):
@@ -343,7 +500,7 @@ class EditorWorker(QObject):
                     self.client.recall(back)
             if slot != back:
                 self.slotNameLoaded.emit(slot, self.client.names(slot, 1)[0])
-        if self._edit(go, back):
+        if self._edit(go, back, again=False):
             self.presetDeleted.emit(slot, expected)
 
     def _many(self, back, go) -> str:
@@ -426,10 +583,38 @@ class EditorWorker(QObject):
         if self.client is None:
             return
         try:
-            self.stateLoaded.emit(*self._read_patch())
-            self._tell_master()
+            self._keep_watching()
+            self.stateLoaded.emit(*self._read_whole())
+            seldom = time.monotonic() - self._master_told > MASTER_S
+            if seldom:
+                self._master_told = time.monotonic()
+                self._tell_master()
+            if (seldom or self._watched is not None) and self.client.hello(cached=True)["protocol"] >= protocol.SETTINGS_PROTOCOL:
+                self.menuLoaded.emit(self.client.settings())
         except protocol.PedalError:
             pass
+        except (TimeoutError, OSError, RuntimeError) as e:
+            self._lost(e)
+
+    def _read_whole(self):
+        """A record comes in pieces, and a foot may change the preset between two of them. So one that differs from the last is read again
+        until it holds still; a knob that is being turned never does, that one is taken as it is."""
+        for _ in range(3):
+            before, record = self.client.status(), self.client.read_patch()
+            still, self._polled = record == self._polled, record
+            if still and self.client.status()["position"] == before["position"]:
+                break
+        return self._read_patch(record)
+
+    @Slot()
+    def poll_pedal(self):
+        """Where the expression pedal stands: it moves the sound, not the preset, so the patch does not show it. Quiet, like poll_state."""
+        if self.client is None:
+            return
+        try:
+            self.pedalStands.emit(self.client.pedal())
+        except protocol.PedalError:
+            self.pedalStands.emit(None)
         except (TimeoutError, OSError, RuntimeError) as e:
             self._lost(e)
 
@@ -443,6 +628,7 @@ class EditorWorker(QObject):
         if self.client is None:
             return
         try:
+            self._keep_watching()
             self.positionSeen.emit(self.client.status()["position"])
             if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:
                 self.outputLoaded.emit(self.client.output(), 0)           # also which of the two volumes plays
@@ -644,6 +830,8 @@ class EditorWorker(QObject):
         if self.client is not None and not self._run(go) and self._position is not None:
             for source, target in done:
                 self._position = model.moved_position(self._position, source, target)
+        for source, target in done if self._draft else ():
+            self._draft.preset = model.moved_position(self._draft.preset, source, target)
         self.presetsMoved.emit(done, rows)
 
     @Slot()
@@ -890,9 +1078,7 @@ class EditorWorker(QObject):
 
         def insert():
             nonlocal result, switched
-            switched = self.client.status()["position"] != preset
-            if not switched:
-                self.client.insert_block(position, family, algorithm)
+            switched = not self._change(preset, lambda: self.client.insert_block(position, family, algorithm))
             result = self._read_patch()
 
         self._run(insert)
@@ -944,6 +1130,7 @@ class EditorWorker(QObject):
 
         def add():
             nonlocal result
+            places.clear()
             new, count = [], len(self.client.chain())
             try:
                 for position, block, link in items:
@@ -1117,8 +1304,12 @@ class EditorWorker(QObject):
             self.client.clear_expression(link) if link is None or isinstance(link, int) else self.client.set_expression(*link)
         if reread:
             self._edit(change, preset)
-        else:
-            self._run(change)
+            return
+
+        def go():
+            if not self._change(preset, change, ("expression", link if link is None or isinstance(link, int) else link[4:])):
+                raise protocol.PedalError(protocol.SWITCHED)
+        self._run(go)
 
     @Slot(int, object)
     def set_pedal_volume(self, preset, volume):
@@ -1127,6 +1318,10 @@ class EditorWorker(QObject):
     @Slot(int, bool)
     def set_volume_before(self, preset, on):
         self._edit(lambda: self.client.set_volume_before(on), preset)
+
+    @Slot(int, bool)
+    def set_pedal_on_knobs(self, preset, on):
+        self._edit(lambda: self.client.set_pedal_on_knobs(on), preset)
 
     @Slot(int, str, int, int)
     def set_fields(self, preset, name, level, tempo):

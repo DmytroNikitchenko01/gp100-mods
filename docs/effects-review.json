@@ -30,6 +30,7 @@
  "0:28": ["new", "0.20.0: ours, checked by measurement", "listen on a guitar"],
  "0:29": ["new", "0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks", "listen on a guitar"],
  "0:30": ["new", "0.20.0: ours, checked by measurement; 0.21.0: knobs turn without clicks", "listen on a guitar"],
+ "0:31": ["fine", "0.22.0: from the author; at 0 dB bit for bit nothing, glides, cuts off at full scale like the global one", ""],
  "1:0": ["new", "0.17.0: solved from the circuit, usable from Gain 0; 0.21.0: knobs turn without clicks", ""],
  "1:1": ["fixed", "0.17.0: antialiased clipper, Tone over the whole knob; 0.21.0: knobs turn without clicks", ""],
  "1:2": ["fixed", "0.17.0: smooth curve, antialiased; 0.21.0: knobs turn without clicks", ""],

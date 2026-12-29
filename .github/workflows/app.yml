@@ -12,6 +12,7 @@ on:
       - ".agent-kit/README.md"
   pull_request:
     paths-ignore: *not-in-the-app
+  workflow_dispatch:                # by hand: Actions > app > Run workflow
   workflow_call:
 concurrency:
   group: app-${{ github.ref }}
@@ -53,7 +54,7 @@ jobs:
       - name: Tests
         shell: bash
         run: pytest -q -n 0 --splits "$PYTEST_SHARDS" --group ${{ matrix.shard }} --splitting-algorithm least_duration --durations-path tests/.test_durations --durations 5
-        env: { QT_QPA_PLATFORM: offscreen }
+        env: { QT_QPA_PLATFORM: offscreen, GP100_STRICT_RU: 1 }
   package:
     name: package, ${{ matrix.name }}
     strategy:

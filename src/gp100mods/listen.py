@@ -1,7 +1,7 @@
 """Play what the pedal records over USB (the guitar with its effects) on the computer's sound output.
 
 `python -m gp100mods.listen` is the process that does it: apart from the app, so that drawing a window never stops the sound. It reads
-the pedal's sound card directly and writes to the system's default output, the one chosen in the system's sound settings (Linux: ALSA, which
+the pedal's sound card directly and writes to the system's default output, or to the one of `--output` (Linux: ALSA, which
 PipeWire or PulseAudio answers; Windows: WASAPI, gp100mods.wasapi). Two sound cards never run equally fast, so it resamples a little: the buffer stays as short as it can be.
 
 With `--tap PATH` it also hands on what it records, unchanged, to whoever has a datagram socket there (gp100mods.music.audio.SharedRecorder):
@@ -344,13 +344,25 @@ class Tap:
 
 
 # ---- the loop
+def pipewire() -> tuple[list, str | None]:
+    """The properties of all PipeWire nodes with a name (`id` is their number), and the name of the default output. Its own tool is there where
+    pactl is not: a small Ubuntu desktop comes without pactl."""
+    try:
+        things = json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=3).stdout or "[]")
+        nodes = [{**t["info"]["props"], "id": t["id"]} for t in things if (t.get("info") or {}).get("props", {}).get("node.name")]
+        default = next((m["value"]["name"] for t in things for m in t.get("metadata") or [] if m["key"] == "default.audio.sink"), None)
+        return nodes, default
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired):
+        return [], None
+
+
 def plays_on_the_pedal() -> bool:
     """The computer's sound goes to the pedal itself: then the guitar would come back to it a second time."""
     if WINDOWS:
         output = wasapi.default_output()
         return output is not None and output == wasapi.pedal_output()
     if not shutil.which("pactl"):
-        return False
+        return "OpenGP100" in (pipewire()[1] or "")
     try:
         out = subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=3).stdout
     except (OSError, subprocess.TimeoutExpired):
@@ -510,7 +522,7 @@ def listen_fast(a, volume, sides, feeding, others, say, stop, tap):
     note = Path(a.note) if a.note else None
     if note:
         fast_windows.put_back(note)
-    device, pedal = fast_windows.headphones(a.headphones), wasapi.pedal_output()
+    device, pedal = fast_windows.headphones(a.output), wasapi.pedal_output()
     if device is None:
         raise SoundError("There are no headphones or speakers to play on.")
     if note and pedal:
@@ -534,9 +546,9 @@ def main(argv=None) -> int:
     ap.add_argument("--buffer", type=int, choices=BUFFERS, help="by hand: the system's buffer for all programs while this one plays")
     ap.add_argument("--reserve", type=int, choices=RESERVES, help="by hand: frames kept in reserve, also after gaps")
     ap.add_argument("--sides", choices=SIDES, default="both")
+    ap.add_argument("--output", help="the system's name of the output (Windows: its id); the one of its sound settings without it")
     if WINDOWS:
         ap.add_argument("--fast", action="store_true", help="12 to 16 ms instead of 30: the headphones for this program alone, which plays the others' sound too")
-        ap.add_argument("--headphones", help="with --fast: the output's id; the system's choice without it")
         ap.add_argument("--others", type=float, default=1.0, help="with --fast: so much louder the other programs")
         ap.add_argument("--share", action="store_true", help="with --fast: other programs may record the pedal meanwhile, for some ms more")
         ap.add_argument("--note", help=argparse.SUPPRESS)             # with --fast: may change the default output, and writes the old one here
@@ -577,8 +589,8 @@ def main(argv=None) -> int:
     if not POSSIBLE:
         say(error="This works on Linux and Windows only so far.")
         return 2
-    os.environ.setdefault("PIPEWIRE_ALSA", '{ application.name = "GP-100" node.name = "%s" media.name = "Guitar"%s }'
-                          % (NODE, f" node.force-quantum = {a.buffer}" if a.buffer else ""))
+    os.environ.setdefault("PIPEWIRE_ALSA", '{ application.name = "GP-100" node.name = "%s" media.name = "Guitar"%s%s }'
+                          % (NODE, f" node.force-quantum = {a.buffer}" if a.buffer else "", f' target.object = "{a.output}"' if a.output else ""))
     threading.Thread(target=commands, daemon=True).start()
     if WINDOWS:
         wasapi.whole_program_first()
@@ -593,7 +605,9 @@ def main(argv=None) -> int:
         if WINDOWS and a.fast:
             listen_fast(a, volume, sides, feeding, others, say, stop, Tap(a.tap) if a.tap else None)
             return 0
-        if a.playback == "default" and plays_on_the_pedal():
+        if WINDOWS and a.output:
+            a.playback = a.output
+        if a.playback == "default" and not a.output and plays_on_the_pedal():
             raise SoundError("The computer's own sound goes to the pedal. Choose other headphones or speakers in the sound settings first.")
         listen(a.capture, a.playback, volume, say, stop, period, Tap(a.tap) if a.tap else None, sides, spare, bool(a.reserve))
     except SoundError as e:

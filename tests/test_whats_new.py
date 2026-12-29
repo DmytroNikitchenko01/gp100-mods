@@ -13,7 +13,7 @@ def qapp():
     return themed_app()
 
 
-def test_the_newest_version_is_described_in_every_language():
+def test_the_newest_version_is_described_in_english():
     listed = whats_new.versions()
     order = [_parse(v["version"]) for v in listed]
     assert order == sorted(order, reverse=True) and _parse(__version__) in order
@@ -21,7 +21,7 @@ def test_the_newest_version_is_described_in_every_language():
         assert v["app"] or v["firmware"]
         assert v["date"] or _parse(v["version"]) > _parse(__version__), "a released version needs its date"
         for text in v["app"] + v["firmware"]:
-            assert set(text) == set(i18n.LANGUAGES) and all(t.strip() for t in text.values())
+            assert "en" in text and set(text) <= set(i18n.LANGUAGES) and all(t.strip() for t in text.values())
 
 
 def test_shown_once_after_an_update_and_not_to_a_new_user(tmp_path, monkeypatch):

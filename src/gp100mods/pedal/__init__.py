@@ -109,7 +109,7 @@ def version() -> str | None:
                 hello = u.decode(u.vendor_reply(midi, HELLO, 0x11, timeout=0.5))
         except (OSError, ValueError, RuntimeError):         # busy, or it does not know the question
             return None
-        text = hello[11:].split(b"\0")[0].decode("ascii", "replace")        # behind protocol, sizes, limits and names (protocol 19)
+        text = hello[11:].split(b"\0")[0].decode("ascii", "replace")        # behind protocol, sizes, limits and names (protocol 15)
         _firmware[key] = text or None
     return _firmware[key]
 

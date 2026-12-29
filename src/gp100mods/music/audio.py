@@ -7,6 +7,7 @@ On Linux the recorder needs the card for itself; while gp100mods.listen has it, 
 Times are time.perf_counter: on Linux the same as time.monotonic, which moves in steps of 16 ms on Windows."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import socket
@@ -20,9 +21,12 @@ from pathlib import Path
 import numpy as np
 
 from gp100mods import listen
-from gp100mods.listen import CAPTURE_STREAM, FLOAT, PLAYBACK_STREAM, POSSIBLE, RATE, S16, S32, SAMPLES, WINDOWS, Pcm, SoundError, explain
+from gp100mods.listen import CAPTURE_STREAM, FLOAT, PLAYBACK_STREAM, POSSIBLE, RATE, S16, S32, SAMPLES, WINDOWS, Pcm, SoundError, explain, pipewire
 
 AUTO, LEFT, RIGHT, BOTH = "auto", "left", "right", "both"
+
+
+SINK = "Audio/Sink"
 
 
 def pedal_output() -> str | None:
@@ -30,12 +34,17 @@ def pedal_output() -> str | None:
     if WINDOWS:
         return listen.wasapi.pedal_output()
     if not shutil.which("pactl"):
-        return None
+        return next((p["node.name"] for p in pipewire()[0] if p.get("media.class") == SINK and "OpenGP100" in p["node.name"]), None)
     try:
         out = subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True, timeout=3).stdout
     except (OSError, subprocess.TimeoutExpired):
         return None
     return next((line.split("\t")[1] for line in out.splitlines() if "OpenGP100" in line and "\t" in line), None)
+
+
+def pedal_is_here() -> bool:
+    """Its sound card is there, whatever the system does with it."""
+    return listen.wasapi.pedal_output() is not None if WINDOWS else CARD.exists()
 
 
 DIRECT = "plughw:CARD=OpenGP100"                                  # the pedal's sound card without the system's mixer
@@ -81,7 +90,7 @@ def unmute_pedal():
 
 def _pactl(*command) -> str:
     try:
-        return subprocess.run(["pactl", *command], capture_output=True, text=True, timeout=3, env={**os.environ, "LC_ALL": "C"}).stdout
+        return subprocess.run(["pactl", *command], capture_output=True, encoding="utf-8", errors="replace", timeout=3, env={**os.environ, "LC_ALL": "C"}).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ""
 
@@ -90,22 +99,33 @@ def default_output() -> str | None:
     """The system's name of the output chosen in its sound settings."""
     if WINDOWS:
         return listen.wasapi.default_output()
+    if not shutil.which("pactl"):
+        return pipewire()[1]
     try:
         return subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=3).stdout.strip() or None
     except (OSError, subprocess.TimeoutExpired):
         return None
 
 
-def default_output_name() -> str:
-    """What its sound settings call that output. "" = not known, or it is the pedal, which then only passes for the default (fast_windows)."""
-    if not WINDOWS:
-        return ""
-    try:
-        chosen = listen.wasapi.default_output()
-        return next((name for id_, name, wired_to in listen.wasapi.outputs_or_inputs(listen.wasapi.RENDER)
-                     if id_ == chosen and not listen.wasapi.is_the_pedal(name, wired_to)), "")
-    except OSError:
-        return ""
+def outputs() -> list:
+    """[(the system's name, what people call it)] of all outputs but the pedal."""
+    if WINDOWS:
+        w = listen.wasapi
+        try:
+            return [(id_, name) for id_, name, wired_to in w.outputs_or_inputs(w.RENDER) if not w.is_the_pedal(name, wired_to)]
+        except OSError:
+            return []
+    if not shutil.which("pactl"):
+        return [(p["node.name"], p.get("node.description") or p["node.name"]) for p in pipewire()[0]
+                if p.get("media.class") == SINK and "OpenGP100" not in p["node.name"]]
+    found, name = [], ""                                          # not its JSON: that has "(null)" for a name with Cyrillic letters
+    for line in _pactl("list", "sinks").splitlines():
+        if line.startswith("\tName: "):
+            name = line[len("\tName: "):].strip()
+        elif line.startswith("\tDescription: ") and name and "OpenGP100" not in name:
+            says = line[len("\tDescription: "):].strip()
+            found.append((name, says if says and says != "(null)" else name))
+    return found
 
 
 class Channel:

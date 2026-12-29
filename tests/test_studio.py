@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("PySide6")
 from conftest import themed_app                                                    # noqa: E402
 from fake_og import FakeOg                                                         # noqa: E402
-
+from gp100mods.editor import protocol as P                                           # noqa: E402
 from gp100mods.app import theme                                                    # noqa: E402
 from gp100mods.app.widgets import app_settings                                     # noqa: E402
 from gp100mods.music import audio, synth                                           # noqa: E402
@@ -273,11 +273,77 @@ def test_recording_is_switched_to_dry_from_the_app(pedal_page):
     assert fake.settings["input_db"] == -7 and fake.settings["limiter"] == 1
 
 
+def test_momentary_footswitches_are_chosen_from_the_app(pedal_page):
+    page, fake = pedal_page(22)
+    assert page.momentary.isEnabled() and "Update pedal" not in page.momentary.toolTip()
+    page.momentary.click()
+    wait(lambda: fake.settings["stomp"] == 2 and page.values["stomp"] == 2)
+    page.rows["stomp"].choice.buttons[1].click()
+    wait(lambda: fake.settings["stomp"] == 1)
+
+
+def test_a_pedal_set_to_momentary_shows_it(pedal_page):
+    page, fake = pedal_page(16)
+    fake.settings["stomp"] = 2                                     # chosen on the pedal
+    page.editor.change_settings({})
+    wait(lambda: page.momentary.isChecked())
+
+
+def test_firmware_without_momentary_greys_the_button_and_says_so(pedal_page):
+    page, fake = pedal_page(15)
+    assert not page.momentary.isEnabled() and "Update pedal" in page.momentary.toolTip()
+    page.rows["stomp"].choice.buttons[1].click()                   # the other two still work
+    wait(lambda: fake.settings["stomp"] == 1)
+
+
+def test_cards_fold_and_stay_as_they_were_left(pedal_page):
+    from gp100mods.app.widgets import Card
+
+    def cards(page):
+        return {c.title.text(): c for c in page.findChildren(Card) if hasattr(c, "fold")}
+    first = cards(pedal_page(15)[0])
+    assert {name for name, c in first.items() if c.part.isHidden()} == {"PEDAL MEMORY", "FACTORY RESET"} and len(first) == 9
+    first["PEDAL MEMORY"].fold.click()
+    first["PLAYING"].fold.click()
+    again = cards(pedal_page(15)[0])
+    assert {name for name, c in again.items() if c.part.isHidden()} == {"PLAYING", "FACTORY RESET"}
+
+
 def test_older_firmware_is_shown_but_not_changed(pedal_page):
     """Only the Global menu: its USB audio choice and the memory copy came with earlier firmware than that."""
     page, fake = pedal_page(12)
     assert not any(card.isEnabled() for card in page.menu) and not page.old.isHidden() and "limiter" not in page.values
     assert page.usb.picker.isEnabled() and page.usb_old.isHidden() and page.memory.save_btn.isEnabled()
+
+
+def test_the_drums_and_looper_are_set_from_the_app(pedal_page):
+    page, fake = pedal_page(22)
+    assert page.drums.isEnabled() and page.drums_old.isHidden()
+    box = page.rows["click_other"].choice
+    assert page.rows["click_first"].choice.currentText() == "12  ·  Ride bell" and box.currentText() == "7  ·  Closed hi-hat"
+    box.activated.emit(11)                                         # as a click on the twelfth entry
+    page.rows["click_volume"].slider.setValue(180)
+    page.rows["loop_sync"].choice.buttons[3].click()
+    wait(lambda: fake.settings["click_other"] == 12 and fake.settings["click_volume"] == 180 and fake.settings["loop_sync"] == 3)
+
+
+def test_firmware_that_counts_the_settings_in_another_order(pedal_page):
+    """Protocols 20 and 21: the Looper's settings came first and the count-in had no sounds to choose."""
+    page, fake = pedal_page(21)
+    wait(lambda: "loop_sync" in page.values)
+    assert page.drums.isEnabled() and not page.rows["count_in"].isHidden() and not page.momentary.isEnabled()
+    assert all(page.rows[name].isHidden() for name in ("click_first", "click_other", "click_volume"))
+    page.rows["loop_sync"].choice.buttons[3].click()
+    page.rows["after_rec"].choice.buttons[1].click()
+    wait(lambda: fake.settings["loop_sync"] == 3 and fake.settings["after_rec"] == 1)
+    numbers = {raw[0] for address, _, raw in fake.calls if address == P.SET_SETTING}
+    assert numbers == {20, 21}                                     # as gp100_og_edit_setting_t of 0.20.0 and 0.21.0
+
+
+def test_firmware_without_the_drum_settings_says_so(pedal_page):
+    page, fake = pedal_page(14)
+    assert not page.drums.isEnabled() and not page.drums_old.isHidden() and not page.rows["click_first"].isHidden()
+    assert all(card.isEnabled() for card in page.menu) and "count_in" not in page.values
 
 
 def test_firmware_without_usb_audio_settings(pedal_page):
@@ -411,6 +477,73 @@ os._exit(0)
     assert len(t) == 31 and t[3]["slur"] and t[9]["bend"] == 2 and t[8]["pitches"] == [40, 47, 52, 56, 59, 64] and t[-1]["dead"]
 
 
+@pytest.mark.skipif(importlib.util.find_spec("PySide6.QtWebEngineWidgets") is None, reason="needs PySide6-Addons")
+def test_the_output_is_open_only_while_a_tab_plays(tmp_path):
+    """The pedal takes an open output for USB audio, silent or not, and switches effects off."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    (tmp_path / "s.atex").write_text(SONG)
+    code = """
+import base64, json, os, sys, time
+from conftest import themed_app
+from gp100mods.app import tab_view
+tab_view.prepare()
+app = themed_app()
+view, seen, ticks, got = tab_view.TabView(), [], [], {}
+def heard(k, d):
+    seen.append(k)
+    if k == "position" and not d["seek"]: ticks.append(d["tick"])
+view.event.connect(heard)
+view.show()
+def until(true, seconds=15):
+    end = time.time() + seconds
+    while not true() and time.time() < end:
+        app.processEvents(); time.sleep(.01)
+    return bool(true())
+def ask(js):
+    box = []
+    view.page.runJavaScript(js, 0, box.append)
+    until(lambda: box)
+    return box[0] if box else None
+state = lambda: ask("api.player.output.context.state")
+def becomes(what): return until(lambda: state() == what, 6)
+def moves():
+    n = len(ticks)
+    return until(lambda: len(ticks) > n + 5, 8)
+view.call("load", base64.b64encode(open(sys.argv[1], "rb").read()).decode())
+until(lambda: view.sounds and "ready" in seen)
+got["start"] = becomes("suspended")
+ask("window.opened = 0; window.AudioContext = class extends AudioContext { constructor() { super(); window.opened++; } }; 1")
+ask("document.body.click(); 1")
+until(lambda: False, .2)
+got["click"] = becomes("suspended")
+for name in ("pause", "stop"):
+    view.call("play")
+    got["plays before " + name] = moves() and state() == "running"
+    view.call("output", "")
+    until(lambda: False, .8)
+    got["goes on before " + name] = moves() and state() == "running"
+    view.call(name)
+    got[name] = becomes("suspended")
+view.call("play"); moves(); view.call("pause"); until(lambda: False, .45); view.call("play")       # again just before it closes
+until(lambda: False, 1)
+got["quickly again"] = moves() and state() == "running"
+view.call("options", {"speed": 3})
+got["end"] = until(lambda: "finished" in seen, 15) and becomes("suspended")
+got["no more outputs"] = ask("window.opened") == 0
+print("RESULT" + json.dumps(got)); sys.stdout.flush()
+os._exit(0)
+"""
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in (str(Path(__file__).parent), str(Path(__file__).parents[1] / "src")))}
+    out = subprocess.run([sys.executable, "-c", code, str(tmp_path / "s.atex")], capture_output=True, text=True, timeout=120, env=env)
+    line = next((x for x in out.stdout.splitlines() if x.startswith("RESULT")), None)
+    assert line, out.stderr[-2000:]
+    got = json.loads(line[6:])
+    assert not [k for k, ok in got.items() if not ok]
+
+
 # ---- the guitar goes on sounding on the computer while the app listens
 def test_listening_and_hearing_the_pedal_on_the_computer_go_together(tmp_path, card):
     import types
@@ -421,7 +554,7 @@ def test_listening_and_hearing_the_pedal_on_the_computer_go_together(tmp_path, c
 
     class Computer(QObject):
         starting, changed = Signal(), Signal()
-        on, tap = True, "/the/tap"
+        on, tap, POSSIBLE = True, "/the/tap", True
 
         def switch(self, on):
             if on:
@@ -551,13 +684,14 @@ def test_a_downloaded_tab_opens_by_itself(studio, tmp_path, monkeypatch):
 
 
 # ---- volumes and the delay
-def test_the_volumes_in_the_sidebar_work_at_once(tmp_path, card):
+def test_the_volumes_in_the_panel_work_at_once(tmp_path, card, monkeypatch):
     import sys
     from PySide6.QtCore import QObject
-    from gp100mods.app.computer_sound import ComputerCard, ComputerSound
+    from gp100mods.app import listening
+    from gp100mods.app.computer_sound import ComputerSound
     from gp100mods.app.session import Plan, Session
     from gp100mods.app.studio import Studio
-    from gp100mods.app.volume import PEDAL_MS, VolumePanel
+    from gp100mods.app.volume import PEDAL_MS, SoundPanel
     from gp100mods.app.widgets import label
     import types
     themed_app()
@@ -571,7 +705,10 @@ sys.stdin.read()"""]))
     computer = window.editor_page.computer
     computer.POSSIBLE = True
     s = Studio(window, tmp_path, card.Recorder, card.Player)
-    panel, other = VolumePanel(s), ComputerCard(computer)
+    monkeypatch.setattr(listening.audio, "outputs", lambda: [("phones", "Headphones")])
+    monkeypatch.setattr(listening.audio, "default_output", lambda: "phones")
+    panel = SoundPanel(s)
+    panel.show()
     assert panel.music.value() == 40 and panel.guitar.value() == 40           # careful with ears at the start
     session = Session(s, marking=False)
     session.start(Plan([], 5, 0, np.zeros(44100, np.float32)))
@@ -580,14 +717,16 @@ sys.stdin.read()"""]))
     assert session.player.gain == s._player.gain == .25
     session.stop()
     panel.guitar.setValue(30)
-    assert computer.volume == 30 and other.slider.value() == 30
-    other.slider.setValue(60)
+    assert computer.volume == 30
+    computer.set_volume(60)
     assert panel.guitar.value() == 60
-    panel.here.click()
+    panel.where.buttons[listening.HERE].click()
     wait(lambda: computer.delay() is not None)
-    assert f"{20 + PEDAL_MS} ms" in panel.more.text() and panel.here.isChecked()
-    panel.here.click()
-    assert "ms" not in panel.more.text() and not computer.on
+    assert f"{20 + PEDAL_MS} ms" in panel.delay.text() and panel.guitar_on.isChecked() and panel.button.text() == "Listening: Headphones"
+    panel.guitar_on.click()
+    assert "ms" not in panel.delay.text() and not computer.on and panel.button.text() == "Guitar off"
+    panel.where.buttons[listening.PEDAL].click()
+    panel.hide()
     s.close()
 
 

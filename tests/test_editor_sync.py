@@ -2,6 +2,7 @@
 import struct
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -12,6 +13,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from fake_og import FakeOg, make_record  # noqa: E402
+from gp100mods import fxbuilder as fx  # noqa: E402
 from gp100mods.app import editor_page, editor_worker  # noqa: E402
 from gp100mods.app.editor_page import EditorPage  # noqa: E402
 from gp100mods.app.widgets import app_settings  # noqa: E402
@@ -185,6 +187,50 @@ def test_changes_made_on_the_pedal_show_up(page, qapp):                         
     assert page.preset_list.item(0).text().endswith("NEW") and "Unsaved" in page.state_label.text()
 
 
+def test_a_foot_on_the_pedal_shows_at_once(page, qapp):                                            # noqa: F811
+    tile, asked = page.chain.tiles[0], []
+    settle(qapp, 500)
+    for on in (False, True, False):
+        page.fake.record[model.BLOCK_START + model.BLOCK_SIZE * page.patch.blocks[0].id + 1] ^= 1
+        began = time.monotonic()
+        assert wait_for(lambda: tile.switch.isChecked() == on, qapp, 1500)
+        assert time.monotonic() - began < .6                                                      # it was up to a second
+    page.knobs[0]._user_set(40)                                                                   # an edit of our own: soon it listens again
+    assert wait_for(lambda: not page.sent and not page.pending, qapp)
+    page.fake.turn(0, 0, 33)
+    began = time.monotonic()
+    assert wait_for(lambda: page.knobs[0].value() == 33, qapp) and time.monotonic() - began < 1.2
+
+
+def test_a_slow_pedal_is_asked_less_often(page, qapp):                                             # noqa: F811
+    settle(qapp, 400)
+    page.poll_sent, page.poll_next = time.monotonic() - .2, 0.0                                   # this answer took 200 ms
+    page._on_state_poll(bytes(page.fake.record), {"position": page.position, "modified": page.modified, "blocks": 2, "output": None})
+    assert .5 < page.poll_next - time.monotonic() < .7
+
+
+def test_a_preset_change_between_two_pieces_is_read_again(page, qapp):                             # noqa: F811
+    from gp100mods.app.editor_worker import EditorWorker
+    from fake_og import FakeOg
+    from gp100mods.editor.protocol import Client
+    fake = FakeOg()
+    fake.stored[1] = bytearray(fake.stored[0]); fake.stored[1][2:14] = b"SECOND".ljust(12, b"\0")
+    worker, got, asked = EditorWorker(lambda: None), [], []
+    worker.client = Client(fake)
+    worker.stateLoaded.connect(lambda record, status: got.append((record, status)))
+    worker.poll_state()
+    plain = worker.client._call
+
+    def call(address, *rest):
+        asked.append(address)
+        if len(asked) == 5:
+            fake.position, fake.record = 1, bytearray(fake.stored[1])
+        return plain(address, *rest)
+    worker.client._call = call
+    worker.poll_state()
+    assert got[-1][1]["position"] == 1 and got[-1][0] == bytes(fake.stored[1])
+
+
 def test_changing_the_tempo_does_not_write_back_old_values(page, qapp):                             # noqa: F811
     page.fake.record[0x274], page.fake.record[2:6] = 80, b"NEW\0"
     quiet(page)
@@ -196,6 +242,7 @@ def test_changing_the_tempo_does_not_write_back_old_values(page, qapp):         
 
 def test_an_action_meant_for_another_preset_is_not_done(page, qapp):                                # noqa: F811
     two = bytes(page.fake.stored[1])
+    page.state_timer.stop()                                # the window does not look what plays
     page.fake.footswitch(1)                                # the window still shows preset 1
     page._insert_block(1, 1, page.cat.effects(1)[0].index)
     assert wait_for(lambda: "Nothing was added" in page.message.text(), qapp)
@@ -518,3 +565,107 @@ def test_the_first_time_question_comes_back_until_it_is_answered(qapp):         
     finally:
         p.shutdown()
         p.close()
+
+
+# ---------------------------------------------------------------- user effects (effect builder) in the preset
+def recipe_blob(path) -> bytes:
+    return fx.compile_recipe(fx.load_ogfx(path))
+
+
+HARM_TREM = fx.recipes_dir() / "harm_trem.ogfx"
+CHORUS = Path(__file__).parent / "data" / "chorus.ogfx"
+
+
+def user_fx_page(qapp, slot0=None):
+    """A preset of a booster and the effect in user slot 1, which holds `slot0` (None: nothing yet)."""
+    cat = model.catalog()
+    user = (6, P.FXSLOT_BASE_ID, True, {0: 4, 1: 60, 2: 50, 3: 50})
+    pedal = Pedal([make_record("ONE", chain_of(cat, (1, "EHX Big Muff '74")) + [user])] + [bytes(model.RECORD_BYTES)] * 98, protocol=P.FX_SLOT_PROTOCOL)
+    pedal.fx_slots[0] = slot0
+    p = open_page(qapp, pedal)
+    settle(qapp, 300)                                      # the slots have been read
+    p._select(1)
+    return p
+
+
+def slot_changes(page, qapp, blob, name):
+    """Slot 1 now holds `blob` and the page reads the slots again (as after Send or Delete in the Effect builder). Returns what was written."""
+    n = len(page.fake.calls)
+    page.fake.fx_slots[0] = blob
+    page._loadFx.emit()
+    assert wait_for(lambda: page.cat.by_id(6, P.FXSLOT_BASE_ID).name == name, qapp)
+    settle(qapp, 200)
+    return [c for c in page.fake.calls[n:] if c[1] == P.WRITE]
+
+
+def shows(page):
+    block = page.patch.blocks[1]
+    return (block.effect.name, page.cat.label(block.effect) in page.chain.tiles[1].toolTip(), page.effect_combo.currentText(),
+            [k.name for k in page.knobs.values()])
+
+
+def kept(page):
+    """The effect of the user block in every state kept for Undo, and in what was copied."""
+    states = [page.history.now, *page.history.undo, *page.history.redo]
+    return {p.blocks[1].effect.name for p in states} | {b.effect.name for b, _ in page.clipboard}
+
+
+def test_a_preset_with_a_user_effect_shows_its_name_and_knobs(qapp):                                # noqa: F811
+    page = user_fx_page(qapp, recipe_blob(HARM_TREM))              # the preset is read before the slots are
+    assert shows(page) == ("Harm Trem", True, "Harm Trem", ["Rate", "Depth", "Tone", "VOL"])
+    assert page.knobs[1].value() == 60 and not page.modified and not page.save_btn.isEnabled() and not page.undo_btn.isEnabled()
+    assert kept(page) == {"Harm Trem"}
+    page.shutdown(); page.close()
+
+
+def test_user_effects_read_after_an_unsaved_edit_lose_nothing(qapp):                                # noqa: F811
+    page = user_fx_page(qapp)
+    assert shows(page)[0] == "(empty)"
+    page._copy(1)
+    page.chain.tiles[1].switch.click()                             # an edit of that very block, then one of the other
+    assert wait_for(lambda: not page.patch.blocks[1].enabled and len(page.history.undo) == 1, qapp)
+    page._select(0)
+    page.knobs[0]._user_set(20)
+    assert wait_for(lambda: len(page.history.undo) == 2 and not page.sent, qapp)
+    page._select(1)
+    assert slot_changes(page, qapp, recipe_blob(HARM_TREM), "Harm Trem") == []
+    assert shows(page) == ("Harm Trem", True, "Harm Trem", ["Rate", "Depth", "Tone", "VOL"])
+    assert page.selected == 1 and not page.patch.blocks[1].enabled and page.patch.blocks[0].values[0] == 20
+    assert page.modified and "Unsaved" in page.state_label.text() and len(page.history.undo) == 2 and kept(page) == {"Harm Trem"}
+    page.undo_btn.click()
+    assert wait_for(lambda: len(page.history.undo) == 1 and not page.stepping, qapp)
+    page.undo_btn.click()
+    assert wait_for(lambda: not page.history.undo and not page.stepping, qapp)
+    assert page.patch.blocks[1].enabled and page.patch.blocks[0].values[0] != 20 and shows(page)[0] == "Harm Trem"
+    page.shutdown(); page.close()
+
+
+def test_user_effects_read_while_the_saved_version_plays_keep_the_comparison(qapp):                 # noqa: F811
+    page = user_fx_page(qapp)
+    page._select(0)
+    page.knobs[0]._user_set(20)
+    assert wait_for(lambda: page.history.undo and not page.sent, qapp)
+    page.compare_btn.click()
+    assert wait_for(lambda: page.comparing and not page.stepping, qapp)
+    assert slot_changes(page, qapp, recipe_blob(HARM_TREM), "Harm Trem") == []
+    page._note()                                                   # the saved version has more knobs now: that is no edit of it
+    assert page.comparing and len(page.history.undo) == 1
+    page.compare_btn.click()
+    assert wait_for(lambda: not page.comparing and not page.stepping, qapp)
+    assert page.patch.blocks[0].values[0] == 20
+    page.shutdown(); page.close()
+
+
+def test_a_user_slot_overwritten_or_emptied_under_the_open_preset(qapp):                            # noqa: F811
+    page = user_fx_page(qapp, recipe_blob(HARM_TREM))
+    page.chain.tiles[1].switch.click()
+    assert wait_for(lambda: page.history.undo and not page.sent, qapp)
+    page._copy(1)
+    chorus = fx.load_ogfx(CHORUS)
+    assert slot_changes(page, qapp, recipe_blob(CHORUS), chorus["name"]) == []
+    assert shows(page) == (chorus["name"], True, chorus["name"], [c["name"] for c in chorus["controls"]])
+    assert page.selected == 1 and page.modified and len(page.history.undo) == 1 and kept(page) == {chorus["name"]}
+    assert slot_changes(page, qapp, None, "(empty)") == []
+    assert shows(page) == ("(empty)", True, "(empty)", ["-"])
+    assert page.selected == 1 and page.modified and len(page.history.undo) == 1 and kept(page) == {"(empty)"}
+    page.shutdown(); page.close()

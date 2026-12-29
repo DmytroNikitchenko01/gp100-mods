@@ -8,7 +8,7 @@
  * Dynamics, wah, pitch and tone all belong to the Pre FX family; the shelf in the picker is the descriptor's own. */
 #define GP100_EXTRA_PRE_FX_LIST(X) \
     X(para_eq) X(tilt_eq) X(opto_comp) X(slow_swell) X(env_filter) X(talker) X(key_harmony) \
-    X(mono_synth)
+    X(mono_synth) X(input_level)
 #define GP100_EXTRA_DISTORTION_LIST(X) \
     X(octave_fuzz) X(blues_drive) X(oxide_drive) X(treble_boost) X(chainsaw) X(metal_area)
 #define GP100_EXTRA_MODULATION_LIST(X) \

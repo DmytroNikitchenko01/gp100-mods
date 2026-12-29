@@ -11,7 +11,7 @@ static uint32_t s_generation;
 static gp100_fx_slot_info_t s_info[GP100_FX_SLOT_COUNT];
 static const gp100_fx_slot_info_t s_empty;
 
-/* One click of each knob, from its range. A knob that directly drives a list (off/on, a shape) keeps whole steps. The app's
+/* One click of each knob, from its range. A switch and a knob that directly drives a list (off/on, a shape) keep whole steps. The app's
  * Editor has the same rule (editor/model.py, knob_step). */
 static void knob_steps(const gp100_fxb_recipe_t *recipe, float *step)
 {
@@ -20,7 +20,7 @@ static void knob_steps(const gp100_fxb_recipe_t *recipe, float *step)
         const float span = control->max - control->min;
         const bool whole = floorf(control->min) == control->min && floorf(control->max) == control->max;
 
-        step[k] = span <= 2.0f ? 0.01f : span <= 20.0f && !whole ? 0.1f : 1.0f;
+        step[k] = control->options != 0u ? 1.0f : span <= 2.0f ? 0.01f : span <= 20.0f && !whole ? 0.1f : 1.0f;
         for (unsigned m = 0u; m < recipe->map_count; ++m) {
             const gp100_fxb_map_t *map = &recipe->map[m];
             if (map->control == k && map->curve == GP100_FXB_DIRECT &&
@@ -175,6 +175,14 @@ int gp100_fx_slot_format_value(unsigned slot, size_t index, float value, char *o
     if (index >= gp100_fx_slot_parameter_count(slot) || (output == NULL && output_size != 0u)) return -1;
     if (!ok) {
         (void)snprintf(text, sizeof(text), "-");
+    } else if (control->options != 0u) {   /* a switch: the option's name, read from the recipe in flash */
+        const float at = isfinite(value) ? value : control->def;
+        const unsigned option = at <= 0.0f ? 0u : at >= control->max ? control->options - 1u : (unsigned)(at + 0.5f);
+        size_t length = 0u;
+        const uint8_t *blob = gp100_fx_slot_blob(slot, &length);
+        if (!gp100_fxb_option_name(blob, length, (unsigned)index, option, text)) {
+            (void)snprintf(text, sizeof(text), "%u", option + 1u);
+        }
     } else if (step < 0.05f) {
         (void)snprintf(text, sizeof(text), "%.2f%s", (double)value, units[control->unit]);
     } else if (span <= 20.0f && !(step == 1.0f && span <= 2.0f)) {

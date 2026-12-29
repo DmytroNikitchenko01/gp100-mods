@@ -1,0 +1,23 @@
+{
+  "format": 2,
+  "name": "Drive Trem",
+  "short": "DrvTrm",
+  "group": "modulation",
+  "controls": [
+    {"name": "Voice", "options": ["Clean", "Crunch", "Lead"], "default": 1},
+    {"name": "Speed", "options": ["Slow", "Fast"], "default": 0},
+    {"name": "Depth", "min": 0, "max": 99, "default": 45}
+  ],
+  "blocks": [
+    {"type": "shaper", "in": [0], "out": [0], "params": {"drive": 18, "level": 0.6}, "ui": {"x": 20, "y": 120}},
+    {"type": "lfo", "out": [1], "params": {"rate": 3}, "ui": {"x": 250, "y": 10}},
+    {"type": "vca", "in": [0, 1], "out": [0], "ui": {"x": 480, "y": 120}}
+  ],
+  "ui": {"in": [-150, 150], "out": [700, 150]},
+  "maps": [
+    {"control": "Voice", "block": 0, "param": "drive", "curve": "steps", "values": [2, 18, 34]},
+    {"control": "Voice", "block": 0, "param": "level", "curve": "steps", "values": [1.6, 0.6, 0.4]},
+    {"control": "Speed", "block": 1, "param": "rate", "curve": "steps", "values": [3, 7]},
+    {"control": "Depth", "block": 1, "param": "depth", "curve": "linear", "min": 0, "max": 1}
+  ]
+}

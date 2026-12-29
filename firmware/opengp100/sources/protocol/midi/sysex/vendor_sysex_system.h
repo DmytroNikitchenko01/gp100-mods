@@ -29,7 +29,8 @@ extern "C" {
 
 typedef enum gp100_footswitch_mode {
     GP100_FOOTSWITCH_MODE_PATCH = 0,
-    GP100_FOOTSWITCH_MODE_STOMP = 1
+    GP100_FOOTSWITCH_MODE_STOMP = 1,
+    GP100_FOOTSWITCH_MODE_MOMENTARY = 2   /* Stomp; a held footswitch switches back when let go (ui/ui_runtime.c) */
 } gp100_footswitch_mode_t;
 
 typedef enum gp100_usb_record_source {

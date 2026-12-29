@@ -1,18 +1,17 @@
 """How the app itself looks and behaves: theme, language, practice."""
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QCheckBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
-from gp100mods import i18n
+from gp100mods import i18n, listen
 from gp100mods.i18n import tr
 from gp100mods.music import audio
 
-from . import scale, theme
+from . import last_minutes, scale, theme
+from .menu_order import MenuRows
 from .learn_widgets import InstrumentBox, Segments, button, heading, scrolled
-from .pedal_page import SliderRow
-from .studio import TO_PEDAL, TO_SYSTEM
 from .theme import C
 from .widgets import Card, app_settings, label, option
 
@@ -126,21 +125,32 @@ class AppSettingsPage(QWidget):
         self.home.setChecked(s.value(HOME_ALWAYS, False, type=bool))
         self.home.toggled.connect(lambda on: app_settings().setValue(HOME_ALWAYS, on))
         card.body.addLayout(option(self.home, tr("Otherwise it opens on the page you used last.")))
+        self.remember = QCheckBox(tr("Turn on “Remember my playing” every time"))
+        self.remember.setChecked(s.value(last_minutes.ALWAYS, False, type=bool))
+        self.remember.toggled.connect(lambda on: app_settings().setValue(last_minutes.ALWAYS, on))
+        if listen.POSSIBLE:                                      # as its button in the bar below
+            card.body.addLayout(option(self.remember, tr("Otherwise it stays as you left it. While it is on the pedal has a little less power for effects.")))
         v.addWidget(card)
 
-        card = Card(tr("Effect builder"))
-        self.builder = QCheckBox(tr("Show it in the menu on the left"))
-        self.builder.setChecked(s.value("menu/effect_builder", True, type=bool))
-        self.builder.toggled.connect(lambda on: self.studio.window.show_builder_in_menu(on))
-        card.body.addLayout(option(self.builder, tr("Effects of your own, wired from blocks. It also opens from “Make your own effect…” in the window "
-                                                    "that adds an effect.")))
+        card = self.menu_card = Card(tr("Menu on the left"))
+        card.body.addWidget(label(tr("Drag the pages into your order and untick the ones you do not use. Home, Firmware and App settings are "
+                                     "always there, and a page that is not in the menu still opens from Home."), role="small"))
+        names = (tr("Effects"), tr("Tabs"), tr("Learn"), tr("Effect builder"), tr("Pedal settings"))
+        from .main import MENU_CHOICES             # main imports this module
+        self.menu_rows = MenuRows(dict(zip(MENU_CHOICES, names)), self.studio.window.menu_order)
+        self.menu_rows.moved.connect(lambda order: self.studio.window.set_menu_order(order))
+        self.menu_boxes = self.menu_rows.boxes
+        for key, box in self.menu_boxes.items():
+            box.setChecked(s.value(key, True, type=bool))
+            box.toggled.connect(lambda on, key=key: self.studio.window.show_in_menu(key, on))
+        card.body.addWidget(self.menu_rows, 0, Qt.AlignLeft)
+        reset = button(tr("Reset"), lambda: self.studio.window.reset_menu(), link=True)
+        reset.setStyleSheet("padding: 2px 0 2px 35px;")          # under the tick boxes
+        card.body.addWidget(reset, 0, Qt.AlignLeft)
         v.addWidget(card)
 
         card = Card(tr("Practice"))
         self._row(card, tr("Instrument"), InstrumentBox(studio))
-        self.output = Segments([(TO_PEDAL, tr("The pedal")), (TO_SYSTEM, tr("This computer"))], s.value("practice/output", TO_PEDAL, str))
-        self.output.changed.connect(lambda v_: app_settings().setValue("practice/output", v_))
-        self._row(card, tr("Metronome, examples and tabs play on"), self.output)
         self.channel = Segments([(audio.AUTO, tr("Find it")), (audio.LEFT, tr("Left")), (audio.RIGHT, tr("Right")), (audio.BOTH, tr("Both"))],
                                 s.value("practice/channel", audio.AUTO, str))
         self.channel.changed.connect(lambda v_: app_settings().setValue("practice/channel", v_))
@@ -148,11 +158,6 @@ class AppSettingsPage(QWidget):
         self.strict = Segments([(90, tr("Relaxed")), (60, tr("Normal")), (35, tr("Strict"))], s.value("practice/tolerance", 60, int))
         self.strict.changed.connect(lambda v_: app_settings().setValue("practice/tolerance", v_))
         self._row(card, tr("Timing is marked"), self.strict)
-        self.volume = SliderRow(tr("Volume of practice sounds"), 0, 100, "%")
-        self.volume.set(studio.percent())
-        self.volume.changed.connect(studio.set_volume)
-        studio.volumeChanged.connect(lambda: self.volume.set(studio.percent()))
-        card.body.addWidget(self.volume)
         row = QHBoxLayout()
         self.delay = label("", role="small")
         row.addWidget(self.delay, 1)
@@ -163,7 +168,13 @@ class AppSettingsPage(QWidget):
         v.addStretch(1)
         out = QVBoxLayout(self)
         out.setContentsMargins(0, 0, 0, 0)
-        out.addWidget(scrolled(inner))
+        self.area = scrolled(inner)
+        out.addWidget(self.area)
+
+    def show_menu_card(self):
+        def go():                                                # once the page has its size
+            self.area.verticalScrollBar().setValue(self.menu_card.mapTo(self.area.widget(), QPoint(0, 0)).y())
+        QTimer.singleShot(0, self, go)
 
     @staticmethod
     def _row(card, title, widget):

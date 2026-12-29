@@ -136,7 +136,7 @@ def test_choices_are_remembered_and_can_be_reset(window, tmp_path, official):   
     og = window.og
     make_gif(tmp_path / "a.gif")
     assert og.reset_btn.isHidden()
-    og.new_drums.setChecked(False)
+    og.drum_kit.choose("tr808")
     og.media.set_media(str(tmp_path / "a.gif"))
     og.media.fps.setValue(17)
     og.media.colors.setValue(33)
@@ -144,11 +144,11 @@ def test_choices_are_remembered_and_can_be_reset(window, tmp_path, official):   
     again = MainWindow(firmwares=window.firmwares, valeton_dir=tmp_path / "vcache", profile=official[1])
     try:
         media = again.og.media
-        assert not again.og.new_drums.isChecked() and again.og.fine_master.isChecked()
+        assert again.og.drum_kit.id == "tr808" and again.og.fine_master.isChecked()
         assert (media.mode, media.media, media.fps.value(), media.colors.value()) == ("custom", str(tmp_path / "a.gif"), 17, 33)
         assert wait_for(lambda: media.result is not None)       # and it is converted without a click
         again.og.reset_btn.click()
-        assert again.og.new_drums.isChecked() and again.og.reset_btn.isHidden()
+        assert again.og.drum_kit.id == "crocell" and again.og.reset_btn.isHidden()
     finally:
         again.close()
     assert QThreadPool.globalInstance().waitForDone(8000)       # the first window converts it too, and Windows deletes no file that is open

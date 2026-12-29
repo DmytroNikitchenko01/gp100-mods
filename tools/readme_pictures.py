@@ -19,6 +19,7 @@ os.environ["QT_SCALE_FACTOR"] = "2"
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "src")]
 
+from PySide6.QtWidgets import QPushButton                             # noqa: E402
 from conftest import themed_app                                        # noqa: E402  offscreen, English, no pedal, no network
 from fake_og import FakeOg, make_record                                # noqa: E402
 from gp100mods.app import main                                         # noqa: E402
@@ -79,7 +80,7 @@ def run(out: Path):
             time.sleep(0.01)
 
     fake = FakeOg(presets())
-    fake.protocol, fake.load = 14, (430, 450)
+    fake.protocol, fake.load = 15, (430, 450)
     main.EditorPage = lambda: EditorPage(connector=fake.connector)
     window = main.MainWindow()
     window.resize(1280, 800)
@@ -111,6 +112,10 @@ def run(out: Path):
     window.show_page(main.TABS_PAGE)
     tabs = window.made[main.TABS_PAGE]
     tabs.add_files([file])
+    wait(seconds=2)
+    for b in tabs.findChildren(QPushButton):
+        if b.text() == "\u23ee":                         # few Linux fonts have this sign: they show an empty box
+            b.setText("|\u25c0")
     picture("tabs", main.TABS_PAGE, 12)
     editor.shutdown()
     window.close()

@@ -602,6 +602,13 @@ that is marked `GP100_OG_EDIT_IS_KNOB` writes the preset's part only and runs wi
 **Evidence:** `fullchains.py`, the same presets before and after: 76 units 67 -> 0 late blocks, 80 145 -> 0, 76 with USB audio 238 -> 0 (2026-12-28).
 `test_a_knob_leaves_the_looper_alone` fails when the looper is copied.
 
+### 3.25 The expression pedal's mode switches on, but not off again
+Symptom: a hard press on the toe changes volume/knob once, the next press does nothing until the pedal was moved back. It is not the app:
+`gp100_event_router_sample_expression` waited for a fixed position below the calibrated toe, and a real pedal rests above it (toe 81,
+threshold 86, at rest 82 to 84; between quick presses only 85 to 87). Made-up calibrations with 35 steps of way hid it: on a real pedal the
+whole press is 5 to 10 steps. Record `Client.pedal()` while a foot presses and replay it in the host test (`test_a_recorded_foot`, `1ef68a68`, `34299ada`).
+There is no switch that clicks in the toe, the sensor measures force: do not write "click" in texts for the player.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
@@ -875,6 +882,24 @@ that error pending, skips the next Python override and takes a reference too man
 
 **Evidence:** 2026-12-29, PR #15: `EditorPage._remember_preset` killed `test_clip.py` on both systems. Twenty lines show it: 23 references before, 22 after, 0 paints.
 
+### 4.30 An output of the computer is called `(null)`
+
+**Looks like:** *System default: (null)* in the sound panel on Linux, though `pactl list sinks` shows every name.
+
+**Rule:** Take what people read from the text of `LC_ALL=C pactl list sinks`, not from `pactl -f json`: that one refuses every letter that is not ASCII and writes
+`(null)` instead. A Ukrainian or Russian desktop has such letters in every description. `node.name` is ASCII, there JSON is fine.
+
+**Evidence:** 2026-12-29, `music/audio.py outputs()`; "Invalid non-ASCII character" on stderr, which nobody sees.
+
+### 4.31 Neither *Close* nor the window's X closes a dialog
+
+**Looks like:** nothing happens and nothing is printed, though the button's slot runs.
+
+**Rule:** `QDialog.closeEvent` calls `reject()`. If ours calls `close()`, that runs into the close under way and does nothing, and Qt takes the event back. In such a
+dialog `closeEvent` ends with `e.accept()`, without `super()`. A test waits for `destroyed`; calling `close()` and going on proves nothing.
+
+**Evidence:** 2026-12-29, `clip_dialog.py`: the window of 0.21.0.1 could not be closed at all, with 18 green tests.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity
@@ -955,6 +980,18 @@ files, so his deletion wins wherever we did not touch the file since; a plain `g
 `git checkout origin/main -- <paths>` (the list: AGENTS.md, *Between the fork and the author*).
 
 **Evidence:** `ca92299`, `4cebb81` in his `dev` (2026-12-24): 52 of our files deleted, our `main` was their ancestor.
+
+### 5.9 After a merge with the author every pedal setting is shifted by a few places, or the settings are gone after the update
+
+**Looks like:** All tests of the merged tree pass; with a pedal of an earlier release the app shows the count-in in the row of another setting, or
+the new firmware starts with default settings.
+
+**Cause.** Both sides put new settings into the same places: `SETTING_*` of the live edit and the stored record of `settings_store.c` (his code
+ignored our record of 247 bytes, 0.19.0 to 0.21.0). The protocol number was the same too (15 to 20).
+
+**Rule.** After a merge compare both enums and every record length with the *released* firmware of both sides (`git show v0.21.0:...`), not only with
+each other. The new firmware gets a number neither side has used; the app keeps one order for each (`editor/model.py`, `_settings_order()`), the
+firmware reads each old record (`SETTINGS_FORK_TUNER_BYTES`). Evidence: merge 77a28647; `test_firmware_that_counts_the_settings_in_another_order`.
 
 ## How to add an entry
 

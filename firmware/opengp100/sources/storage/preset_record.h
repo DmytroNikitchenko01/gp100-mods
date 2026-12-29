@@ -13,6 +13,7 @@ extern "C" {
 
 #define GP100_PRESET_RECORD_SIZE       0x30eu
 #define GP100_PRESET_CRC_OFFSET        0x30au
+#define GP100_PRESET_TEMPO_OFFSET      0x272u
 #define GP100_PRESET_NAME_SIZE         12u
 #define GP100_PRESET_AUTHOR_OFFSET     0x2c2u
 #define GP100_PRESET_AUTHOR_SIZE       20u

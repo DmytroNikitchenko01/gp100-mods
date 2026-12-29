@@ -186,7 +186,7 @@ def test_the_pedal_is_asked_for_its_effects(cat):
 
 
 def test_older_firmware_has_none_of_the_new_effects(cat):
-    cat.set_pedal(None, 16)
+    cat.set_pedal(None, 14)
     assert all(cat.missing(e) == e.extra for e in cat._by_index.values())
 
 

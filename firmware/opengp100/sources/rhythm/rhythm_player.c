@@ -79,6 +79,22 @@ const uint8_t gp100_rhythm_factory_meters[100] = {
     [99] = GP100_RHYTHM_METER(9, true),
 };
 
+/* The slot of a count-in click: the chosen sound, unless the kit leaves it empty. */
+static uint16_t click_slot(const gp100_rhythm_player_t *player, uint8_t chosen, uint16_t usual)
+{
+    return chosen != 0u && chosen <= player->sample_count && chosen <= 16u &&
+           (player->silent_samples >> (chosen - 1u) & 1u) == 0u ? (uint16_t)(chosen - 1u) : usual;
+}
+
+void gp100_rhythm_player_set_count_in(gp100_rhythm_player_t *player, uint8_t first, uint8_t other, uint8_t volume)
+{
+    if (player != NULL) {
+        player->click_first = first;
+        player->click_other = other;
+        player->click_volume = volume;
+    }
+}
+
 /* One bar of the current pattern: accent on beat 1, then ticks. */
 static void load_count_in(gp100_rhythm_player_t *player)
 {
@@ -97,12 +113,14 @@ static void load_count_in(gp100_rhythm_player_t *player)
     }
     for (uint16_t beat = 1u; beat <= beats; ++beat) {
         player->pattern[n++] = (uint16_t)(RHYTHM_EVENT_COUNT_IN_BEAT + beat);
-        if (player->loud_count_in && beat == 1u) {
+        const bool loud = player->loud_count_in;
+        if (loud && beat == 1u) {
             player->pattern[n++] = RHYTHM_TRIGGER(RHYTHM_SLOT_KICK, RHYTHM_ACCENT_GAIN);
         }
-        player->pattern[n++] = beat == 1u || player->loud_count_in
-            ? RHYTHM_TRIGGER(RHYTHM_SLOT_ACCENT, RHYTHM_ACCENT_GAIN)
-            : RHYTHM_TRIGGER(RHYTHM_SLOT_TICK, RHYTHM_TICK_GAIN);
+        player->pattern[n++] = beat == 1u
+            ? RHYTHM_TRIGGER(click_slot(player, player->click_first, RHYTHM_SLOT_ACCENT), RHYTHM_ACCENT_GAIN)
+            : RHYTHM_TRIGGER(click_slot(player, player->click_other, loud ? RHYTHM_SLOT_ACCENT : RHYTHM_SLOT_TICK),
+                             loud ? RHYTHM_ACCENT_GAIN : RHYTHM_TICK_GAIN);
         player->pattern[n++] = step;
     }
     player->pattern[n++] = RHYTHM_EVENT_COUNT_IN_END;
@@ -188,6 +206,12 @@ bool gp100_rhythm_player_init(
     }
     player->current_pattern = UINT16_MAX;
     player->tempo_bpm = UINT16_MAX;
+    for (size_t slot = 0u; slot < sample_count && slot < 16u; ++slot) {   /* a real sound ends this at once */
+        const size_t length = (size_t)samples[slot].block_count * GP100_RHYTHM_BLOCK_SAMPLES;
+        size_t at = 0u;
+        while (at < length && samples[slot].pcm[at] == 0) ++at;
+        if (at == length) player->silent_samples |= (uint16_t)(1u << slot);
+    }
     return true;
 }
 
@@ -204,6 +228,8 @@ void gp100_rhythm_player_reset(gp100_rhythm_player_t *player)
         return;
     }
     meters = player->meters;
+    const uint8_t first = player->click_first, other = player->click_other, volume = player->click_volume;
+    const uint16_t silent = player->silent_samples;
     patterns = player->patterns;
     pattern_count = player->pattern_count;
     samples = player->samples;
@@ -217,6 +243,8 @@ void gp100_rhythm_player_reset(gp100_rhythm_player_t *player)
     player->sample_count = sample_count;
     player->clock = clock;
     player->meters = meters;
+    player->silent_samples = silent;
+    gp100_rhythm_player_set_count_in(player, first, other, volume);
     player->current_pattern = UINT16_MAX;
     player->tempo_bpm = UINT16_MAX;
 }
@@ -426,6 +454,10 @@ static void start_queued_voices(gp100_rhythm_player_t *player)
 
             if (voice->blocks_remaining == 0u) {
                 voice->trigger = trigger;
+                voice->gain = (uint16_t)(trigger & RHYTHM_TRIGGER_GAIN_MASK);
+                if (player->pattern_is_count_in && player->click_volume != 0u) {
+                    voice->gain = (uint16_t)(voice->gain * player->click_volume / 100u);
+                }
                 voice->next_block = player->samples[sample_index].pcm;
                 voice->blocks_remaining =
                     player->samples[sample_index].block_count;
@@ -477,7 +509,7 @@ bool gp100_rhythm_player_render(
                 &player->voices[voice_index];
             int32_t contribution =
                 (int32_t)voice->block[sample_index] *
-                (int32_t)(voice->trigger & RHYTHM_TRIGGER_GAIN_MASK);
+                (int32_t)voice->gain;
 
             mixed = clamp_mix(mixed + contribution);
         }

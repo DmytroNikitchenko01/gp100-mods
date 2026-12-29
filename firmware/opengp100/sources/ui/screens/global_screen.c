@@ -1,4 +1,5 @@
 #include "global_screen.h"
+#include "ui/screens/test_drive.h"
 
 #include "audio/effects/dynamics/output_limiter.h"
 #include "audio/engine/audio_output.h"
@@ -238,6 +239,11 @@ gp100_global_navigation_result_t gp100_global_controller_activate(
             controller->calibration_peak = 0u;
             return GP100_GLOBAL_NAVIGATION_UPDATED;
         }
+        if (controller->expression_item == GP100_EXPRESSION_TEST_DRIVE) {
+            controller->view = GP100_GLOBAL_VIEW_TEST_DRIVE;
+            gp100_test_drive_open();
+            return GP100_GLOBAL_NAVIGATION_UPDATED;
+        }
     }
     return GP100_GLOBAL_NAVIGATION_UNCHANGED;
 }
@@ -272,6 +278,11 @@ gp100_global_navigation_result_t gp100_global_controller_exit(
     case GP100_GLOBAL_VIEW_EXPRESSION_CALIBRATION:
         controller->view = GP100_GLOBAL_VIEW_EXPRESSION;
         controller->expression_item = GP100_EXPRESSION_CALIBRATE;
+        return GP100_GLOBAL_NAVIGATION_UPDATED;
+    case GP100_GLOBAL_VIEW_TEST_DRIVE:
+        gp100_test_drive_close();
+        controller->view = GP100_GLOBAL_VIEW_EXPRESSION;
+        controller->expression_item = GP100_EXPRESSION_TEST_DRIVE;
         return GP100_GLOBAL_NAVIGATION_UPDATED;
     case GP100_GLOBAL_VIEW_GUIDE:
         controller->view = GP100_GLOBAL_VIEW_MENU;
@@ -426,8 +437,8 @@ bool gp100_global_adjust_panel_setting(
         if (page_index != 0u || control != 1u) {
             return false;
         }
-        adjusted = set_boolean_setting(
-            settings, GP100_SETTINGS_FOOTSWITCH_MODE, increase);
+        adjusted = adjust_integer_setting(
+            settings, GP100_SETTINGS_FOOTSWITCH_MODE, GP100_FOOTSWITCH_MODE_PATCH, GP100_FOOTSWITCH_MODE_MOMENTARY, increase);
         break;
     case GP100_GLOBAL_EDITING:
         if (page_index != 0u || control != 1u) {
@@ -603,8 +614,10 @@ static gp100_global_event_result_t handle_calibration_event(
     const gp100_expression_calibration_step_t step =
         controller->expression_calibration.step;
     if (step == GP100_EXPRESSION_CALIBRATE_COMPLETE) {
-        return navigation_event_result(
-            gp100_global_controller_exit(controller), next_mode);
+        /* "Take a test drive?": PARA is yes, EXIT (above) is no. */
+        controller->view = GP100_GLOBAL_VIEW_TEST_DRIVE;
+        gp100_test_drive_open();
+        return GP100_GLOBAL_EVENT_NAVIGATED;
     }
     observation = step == GP100_EXPRESSION_CALIBRATE_SWITCH
         ? controller->calibration_peak
@@ -657,6 +670,7 @@ gp100_global_controller_handle_expression_event(
         }
         break;
     case GP100_EXPRESSION_CALIBRATE:
+    case GP100_EXPRESSION_TEST_DRIVE:
         break;
     default:
         return GP100_GLOBAL_EVENT_INVALID;
@@ -789,6 +803,17 @@ gp100_global_event_result_t gp100_global_controller_handle_event(
     if (controller->view ==
             GP100_GLOBAL_VIEW_EXPRESSION_CALIBRATION) {
         return handle_calibration_event(controller, &decoded, next_mode);
+    }
+    if (controller->view == GP100_GLOBAL_VIEW_TEST_DRIVE) {
+        if (decoded.kind == GP100_UI_CONTROL_EXPRESSION_ACTIVATE) {
+            gp100_test_drive_press();
+            return GP100_GLOBAL_EVENT_NAVIGATED;
+        }
+        if (decoded.kind == GP100_UI_CONTROL_BUTTON && decoded.action == GP100_BUTTON_RELEASE &&
+            decoded.control == GP100_BUTTON_EXIT) {
+            return navigation_event_result(gp100_global_controller_exit(controller), next_mode);
+        }
+        return GP100_GLOBAL_EVENT_UNHANDLED;
     }
     if (decoded.kind == GP100_UI_CONTROL_ENCODER &&
         decoded.control == GP100_ENCODER_PARA) {
@@ -1293,9 +1318,10 @@ bool gp100_global_screen_snapshot_from_settings(
         if (!read_setting(settings, GP100_SETTINGS_FOOTSWITCH_MODE,
                           &value) ||
             !set_control(&next.controls[1], "Mode",
+                         value == GP100_FOOTSWITCH_MODE_MOMENTARY ? "MOMENTARY" :
                          value == GP100_FOOTSWITCH_MODE_STOMP
                              ? "STOMP" : "PATCH",
-                         (float)value, 0.0f, 1.0f)) return false;
+                         (float)value, 0.0f, 2.0f)) return false;
         break;
     case GP100_GLOBAL_EQ:
         if (!fill_global_eq(&next, settings)) return false;
@@ -1462,6 +1488,10 @@ bool gp100_global_screen_render(
         return false;
     }
     /* Knob columns: left = Quick 1, middle = Quick 2, right = Quick 3. */
+    unsigned columns = 0u;
+    for (row = 0u; row < GP100_GLOBAL_CONTROL_SLOTS; ++row) {
+        columns |= snapshot->controls[row].present ? 1u << row : 0u;
+    }
     for (row = 0u; row < GP100_GLOBAL_CONTROL_SLOTS; ++row) {
         const gp100_global_control_t *control = &snapshot->controls[row];
         const gp100_knob_style_t style = {
@@ -1471,7 +1501,7 @@ bool gp100_global_screen_render(
         if (!control->present) {
             continue;
         }
-        if (!gp100_knob_box_draw(canvas, &style, row, control->label, control->value, -1.0f)) {
+        if (!gp100_knob_box_draw(canvas, &style, row, columns, control->label, control->value, -1.0f)) {
             return false;
         }
     }

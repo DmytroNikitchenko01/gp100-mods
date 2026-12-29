@@ -6,7 +6,7 @@
 #include <string.h>
 
 static const char *const menu_names[GP100_EXPRESSION_MENU_ITEMS] = {
-    "VOL Range", "Calibrate"
+    "VOL Range", "Calibrate", "Test Drive"
 };
 
 static bool copy_text(char *destination, size_t capacity, const char *source)
@@ -103,6 +103,8 @@ bool gp100_expression_settings_snapshot_from_preset(
         return fill_volume_range(snapshot, preset);
     case GP100_EXPRESSION_CALIBRATE:
         return set_control(&snapshot->controls[1], "", "Enter Setting");
+    case GP100_EXPRESSION_TEST_DRIVE:
+        return set_control(&snapshot->controls[1], "Learn the pedal", "Start");
     default:
         return false;
     }
@@ -297,7 +299,7 @@ bool gp100_expression_calibration_render(
         "Calibration saved", "Calibration failed", "Save failed"
     };
     static const char *const action[] = {
-        "Next", "Next", "Save", "OK", "Retry", "Retry"
+        "Next", "Next", "Save", "PARA: yes   EXIT: no", "Retry", "Retry"
     };
 
     if (canvas == NULL || calibration == NULL || theme == NULL ||
@@ -313,6 +315,12 @@ bool gp100_expression_calibration_render(
         GP100_UI_LOGICAL_HEIGHT, theme->background_rgb565);
     (void)gp100_display_fill_rect(
         canvas, 2, 83, 156u, 43u, theme->panel_rgb565);
+    if (calibration->step == GP100_EXPRESSION_CALIBRATE_COMPLETE &&
+        !draw_text(canvas, theme->regular_font, 80, 65, "Take a test drive?",
+                   GP100_TEXT_ALIGN_CENTER, theme->selected_rgb565,
+                   theme->background_rgb565)) {
+        return false;
+    }
     return draw_text(canvas, theme->regular_font, 5, 7, "< Calibrate",
                      GP100_TEXT_ALIGN_LEFT, theme->foreground_rgb565,
                      theme->background_rgb565) &&

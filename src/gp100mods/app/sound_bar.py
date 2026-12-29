@@ -1,4 +1,4 @@
-"""The bar below every page: something to play to, the tuner, the last minutes, and every volume."""
+"""The bar below every page: something to play to, the tuner, the last minutes, and the sound button with every volume behind it."""
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer
@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from . import theme
 from .last_minutes import LastMinutes, LastMinutesButton
 from .look import nav_icon
-from .volume import VolumePanel
+from .volume import SoundPanel
 from .widgets import label
 
 SAID_MS = 9000
@@ -28,7 +28,15 @@ class SoundBar(QWidget):
         for b, text, kind in self.windows:
             b.setAccessibleName(text)
         theme.changed.signal.connect(self._name_windows)
-        self.volumes = VolumePanel(studio)
+        self.volumes = SoundPanel(studio, self.beat, self.window())
+        self.sound_btn = self.volumes.button
+        self.sound_btn.resized.connect(self._again)
+        self.volumes.light.resized.connect(self._again)
+        self.volumes.opened.connect(self.beat_panel.hide)     # both lie over the page, and there is no room for two
+        self.beat.name.clicked.connect(self.volumes.hide)
+        self.volumes.pedalOutputs.connect(editor.output_btn.click)
+        for signal in (self.volumes.opened, editor.masterChanged):
+            signal.connect(lambda *_: self.volumes.outputs_btn.setEnabled(editor.output_btn.isEnabled()))
         self.volumes.masterMoved.connect(editor.set_master)
         editor.phonesPlay.connect(self.volumes.show_phones)
         editor.masterChanged.connect(self.volumes.show_master)
@@ -53,7 +61,8 @@ class SoundBar(QWidget):
         self.row.addWidget(editor.tools)
         self.row.addWidget(self.remember)
         self.row.addStretch(1)
-        self.row.addWidget(self.volumes)
+        self.row.addWidget(self.volumes.light)
+        self.row.addWidget(self.sound_btn)
         column.addLayout(self.row)
 
     def say(self, text: str):
@@ -65,21 +74,26 @@ class SoundBar(QWidget):
         return QSize(0, super().minimumSizeHint().height())    # it makes itself smaller, see _fit
 
     def _fit(self):
-        """The first of a few sizes that has room: thinner sliders, a shorter name of the rhythm, then buttons without words or with less around them."""
+        """The first of a few sizes that has room: a shorter name of the rhythm, shorter texts, then buttons without words or with less around them."""
         for level in range(LEVELS):
             if level != self.level:
                 self.level = level
                 self.beat.set_narrow(level > 0, level > 3)
-                self.volumes.set_narrow(level > 0, level > 2, level > 3)
+                self.sound_btn.set_narrow(level > 0, level > 3)
                 self.remember.set_short(level > 1)
                 self.tools.setSpacing(8 if level > 3 else 12)
                 self._name_windows()
-                for w in (self.beat, self.beat.parentWidget(), self.volumes):      # else the row still counts with their sizes from before
+                for w in (self.beat, self.beat.parentWidget()):      # else the row still counts with their sizes from before
                     w.layout().activate()
                     w.updateGeometry()
                 self.row.invalidate()
             if self.row.minimumSize().width() + 32 <= self.width():
                 break
+
+    def _again(self):
+        """The sound button's text has another length."""
+        self.level = None
+        self._fit()
 
     def _name_windows(self):
         """The buttons for the tuner and the Looper: their words, or an icon where there is no room for words."""
@@ -98,5 +112,6 @@ class SoundBar(QWidget):
         self._place_panel()
 
     def _place_panel(self):
-        if self.beat_panel.isVisible():
-            self.beat_panel.place()
+        for panel in (self.beat_panel, self.volumes):
+            if panel.isVisible():
+                panel.place()

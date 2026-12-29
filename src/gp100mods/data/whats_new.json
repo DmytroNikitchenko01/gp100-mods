@@ -1,5 +1,117 @@
 [
  {
+  "version": "0.22.0",
+  "date": "2026-12-29",
+  "app": [
+   {
+    "en": "A new effect goes behind the one you have chosen in the chain, not to the end",
+    "ru": "Новый эффект встаёт в цепи сразу после выбранного, а не в самый конец"
+   },
+   {
+    "en": "Choosing an effect opens with the group you were in last time, not with all effects",
+    "ru": "Выбор эффекта открывается на той группе, в которой вы были в прошлый раз, а не на всех эффектах"
+   },
+   {
+    "en": "What you do on the pedal shows in the app at once: footswitches, knobs, effects. It took a second or more",
+    "ru": "Всё, что вы делаете на процессоре, сразу видно в приложении: кнопки, ручки, эффекты. Раньше проходило до секунды и больше"
+   },
+   {
+    "en": "The expression pedal turns its knob on the screen too, and beside it stands whether it moves the knob or the volume now",
+    "ru": "Крутите педаль экспрессии, и её ручка поворачивается на экране. Рядом написано, что педаль крутит сейчас: ручку или громкость"
+   },
+   {
+    "en": "Under the signal chain: what the footswitches do now (presets, effects, momentary) and what the expression pedal moves. Click to change it",
+    "ru": "Под цепью эффектов видно, что сейчас делают футсвитчи (меняют пресеты, включают эффекты, «пока держу») и что крутит педаль экспрессии. Там же это можно переключить"
+   },
+   {
+    "en": "A knob turned back to where it was is no change: Save stays grey and nobody asks",
+    "ru": "Вернули ручку как было: изменений нет, «Сохранить» не загорается и приложение ничего не спрашивает"
+   },
+   {
+    "en": "Cut and save: your playing is divided into takes at the pauses. A click on a take chooses it",
+    "ru": "«Вырезать и сохранить»: запись делится на дубли по паузам. Щелчок по дублю его выделяет"
+   },
+   {
+    "en": "Firmware → Build: choose from 11 drum kits, or mix your own",
+    "ru": "«Прошивка → Сборка»: 11 наборов барабанов на выбор, а можно собрать свой"
+   },
+   {
+    "en": "Effect builder: a guide with six short missions, plain words for every block, switches with named options (Clean, Crunch, Lead), and an effect as JSON",
+    "ru": "Конструктор эффектов: обучение из шести коротких заданий, понятные описания блоков, переключатели с названиями (Clean, Crunch, Lead) и эффект в виде JSON"
+   },
+   {
+    "en": "One button for all sound at the right end of the bar: where you listen, the output and every volume",
+    "ru": "Одна кнопка для всего звука в правом конце панели: где вы слушаете, какой выход и все громкости"
+   },
+   {
+    "en": "Pedal settings: momentary footswitches, the sounds and the volume of the count-in (needs the new firmware), and cards that fold",
+    "ru": "Настройки процессора: кнопки «пока держу», звуки и громкость отсчёта (нужна новая прошивка), карточки сворачиваются"
+   },
+   {
+    "en": "The menu on the left: choose its pages and drag them into your own order. All names have the same size",
+    "ru": "Меню слева: выберите страницы и перетащите их в своём порядке. Все названия одного размера"
+   },
+   {
+    "en": "Save stores the preset it was clicked for, also when the pedal has just switched to another one",
+    "ru": "«Сохранить» записывает именно тот пресет, для которого вы нажали, даже если процессор только что переключился"
+   },
+   {
+    "en": "Report a problem: the app packs what is needed into a .zip and opens a filled-in report",
+    "ru": "«Сообщить о проблеме»: приложение само собирает нужное в .zip и открывает заполненное сообщение"
+   },
+   {
+    "en": "Remember my playing can be on at every start (App settings)",
+    "ru": "Запоминание игры можно включать при каждом запуске (настройки приложения)"
+   },
+   {
+    "en": "The guitar's level is in the bar on every page: CLIP lights up red when the pedal cuts the tops off",
+    "ru": "Уровень гитары теперь в нижней панели на каждой странице: если звук режется, красным загорается «КЛИП»"
+   },
+   {
+    "en": "Linux: outputs whose names have Cyrillic letters are no longer called (null)",
+    "ru": "Linux: выходы с кириллицей в названии больше не называются (null)"
+   }
+  ],
+  "firmware": [
+   {
+    "en": "Pedals of another hardware revision had no sound at all with OpenGP100. They have it now",
+    "ru": "Процессоры другой аппаратной ревизии с OpenGP100 молчали. Теперь звук есть"
+   },
+   {
+    "en": "The expression pedal switches between volume and knob with every hard press on the toe, one after the other. Before, it had to be moved back first",
+    "ru": "Педаль экспрессии переключается между громкостью и ручкой при каждом сильном нажатии на носок. Раньше после первого её нужно было отвести назад"
+   },
+   {
+    "en": "Momentary footswitches: the effects switch while your foot is down",
+    "ru": "Кнопки «пока держу» (MOMENTARY): эффекты переключены, пока нога на кнопке"
+   },
+   {
+    "en": "Input Level: the global input gain as an effect, so a preset can have its own",
+    "ru": "Эффект Input Level: входное усиление, своё у каждого пресета"
+   },
+   {
+    "en": "Test Drive: learn the expression pedal with a car (Global → EXP Setting)",
+    "ru": "Test Drive: освойте педаль экспрессии на машине (Global → EXP Setting)"
+   },
+   {
+    "en": "Count-in: other sounds and its own volume. Effects from the Effect builder can have switches",
+    "ru": "Отсчёт: другие звуки и своя громкость. У эффектов из конструктора могут быть переключатели"
+   },
+   {
+    "en": "A knob or an effect put back to where it was: the pedal, too, no longer calls the preset changed",
+    "ru": "Вернули ручку или эффект как было: и сам процессор больше не считает пресет изменённым"
+   },
+   {
+    "en": "All other effects and your presets sound exactly as in 0.21.0 (live-edit protocol 22)",
+    "ru": "Остальные эффекты и ваши пресеты звучат точно как в 0.21.0 (протокол редактирования 22)"
+   },
+   {
+    "en": "The pedal itself tells the app what you change on it, so the app shows it sooner and need not keep asking",
+    "ru": "Процессор сам сообщает приложению, что вы на нём изменили: оно показывает это быстрее и не опрашивает его всё время"
+   }
+  ]
+ },
+ {
   "version": "0.21.0.1",
   "date": "2026-12-29",
   "app": [

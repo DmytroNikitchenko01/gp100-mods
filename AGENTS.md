@@ -29,7 +29,7 @@ Paths below are from the repository root.
 | `src/gp100mods/app/` | the Qt app: `main.py` (`run`), `pages.py` (firmware builder), `update_page.py`, `editor_*.py`, `settings_dialog.py`, `power.py` |
 | `src/gp100mods/app/studio.py`, `session.py`, `*_page.py` | playing and learning: `studio.py` (instruments, recorder, history), `session.py` (one marked session), `tab_view.py` + `data/alphatab/page.js` (tabs), `pedal_link.py` + `pedal_page.py` (the Global menu) |
 | `src/gp100mods/music/` | notes, neck, exercises, sound card, pitch, marking: no Qt in it (`docs/architecture.md`, *Practice*) |
-| `src/gp100mods/i18n.py`, `data/i18n/ru/` | `tr("English text")`; a new text needs its Russian line, `tests/test_i18n_*.py` fail without |
+| `src/gp100mods/i18n.py`, `data/i18n/ru/` | `tr("English text")`; a new text needs its Russian line, `tests/test_i18n_*.py` only warn without (the author's rule), fail with `GP100_STRICT_RU=1`: set it, our CI does |
 | `src/gp100mods/editor/` | live-edit protocol (`protocol.py`: SysEx client), preset model (`model.py`: `cpu_ref` = 76, `percent()`) |
 | `src/gp100mods/pedal/` | install, backup, restore over USB; wraps the author's `sources/tools/stock_usb_update.py` |
 | `src/gp100mods/update_file.py`, `bundle.py`, `valeton.py`, `features.py`, `frmw.py` | composing an update file from the bundled section 0, the user's official V2.1 parts and option flags |
@@ -49,9 +49,10 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
 | What | Command | Time |
 |---|---|---|
 | set up | `python3 -m venv .venv && .venv/bin/pip install -e ".[app,tabs,dev]"` | |
-| Python tests | `.venv/bin/pytest -q` (1758 tests with `GP100_V21_FILE` set; 58 skip on Windows, some need `GP100_FW_LIB`: README) | 3 min; about 1 min as 6 processes with a part of the files each and a `--basetemp` of their own |
+| Python tests | `.venv/bin/pytest -q` (2130 tests with `GP100_V21_FILE` set; 58 skip on Windows, some need `GP100_FW_LIB`: README) | 3 min; about 1 min as 6 processes with a part of the files each and a `--basetemp` of their own |
 | the tests on GitHub | `PYTEST_SHARDS` in `.github/workflows/app.yml`: so many machines for each system. After many new or slower tests: `.venv/bin/pytest -q --store-durations --durations-path tests/.test_durations` | 1-2 min |
 | the app | `.venv/bin/python -m gp100mods.app` | |
+| the app, taking your changes while it runs (the author's tool) | `.venv/bin/python tools/hot_app.py`, then `date > .reload` in the top folder after each change | 1-2 s |
 | CLI | `.venv/bin/python -m gp100mods --help` (`info`, `opengp100-build`, `firmware-add`, `pedal`, `edit` ...) | |
 | C host tests | `make -C firmware/opengp100/sources host-check REFERENCE_FLASH=<dump>`: what-works §1.3 | |
 | effects in the emulator | `.venv/bin/python .agent-kit/tools/emubench/emubench.py NAME --ref REF \| --worktree [--vs main]` | 1 min |
@@ -82,8 +83,8 @@ Outside the repository, in `../gp100-deps` (`GP100_DEPS`): the Arm toolchain, th
   counts in units of 10,000 cycles: 87 per block, of which `CPU_BUDGET_STANDALONE` = 76 (70 with USB audio in Auto mode) may be charged
   (`storage/patch_chain.c`, `cpu_cost()`). Charges are a static table, not a measurement; the Editor's "uses X %" is the
   charge over 76.
-* Memory, free in 0.21.0: flash for code **251 of 719 KB** (compressed, `tools/pack_code.py`), ITCM (hot code, `.ram_function`) 14 of 128, DTCM (engine data, first cabinet, stack) **24 of
-  128**, cached OCRAM (NAM, the first cabinet's extras) 44 of 192, OCRAM for DMA 59 of 64, SDRAM **0.7 of 32 MB** (looper 15.3, effect state 14: a bump allocator from
+* Memory, free in 0.22.0: flash for code **240 of 719 KB** (compressed, `tools/pack_code.py`), ITCM (hot code, `.ram_function`) 14 of 128, DTCM (engine data, first cabinet, stack) **23 of
+  128**, cached OCRAM (NAM, the first cabinet's extras) 44 of 192, OCRAM for DMA 59 of 64, SDRAM **0.6 of 32 MB** (looper 15.3, effect state 14: a bump allocator from
   `__effect_state_start__`). What fills each, by release, and the map of the flash chip: [`docs/memory.md`](docs/memory.md). Look there before you add
   a table, a buffer or an effect. The D-cache makes SDRAM-heavy effects (delays, reverbs) vary from run to run.
 * The emulator bench and the pedal give the same output hash for every algorithm (258 of 258 checked), so a change that

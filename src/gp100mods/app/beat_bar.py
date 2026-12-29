@@ -19,7 +19,7 @@ from gp100mods.i18n import tr
 from gp100mods.music import audio, beats, synth
 
 from .output_problem import OutputProblem
-from .studio import TO_PEDAL
+from .listening import HERE as COMPUTER, PEDAL as PEDALS_JACKS
 from .theme import C
 from .widgets import NoWheelSlider, app_settings, label
 
@@ -98,16 +98,16 @@ def _chip(text, tip, width=0, checkable=False):
 
 
 class WhereNote(QWidget):
-    """While the guitar is heard on the computer: says which side the drums come from. It goes when that is over, or with its button, and then it
-    does not say the same again until the app starts anew."""
+    """The player listens on the computer, but the drums were started on the pedal and play there. It goes when that is over, or with its button,
+    and then it does not come again until the app starts anew."""
 
     def __init__(self):
         super().__init__()
-        self.where, self.dismissed = None, set()
+        self.odd = self.dismissed = False
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
-        self.text = label("", role="small", wrap=False)
+        self.text = label(tr("The drums play on the pedal: they were started there."), role="small", wrap=False)
         row.addWidget(self.text)
         self.close_btn = QPushButton(tr("Dismiss"))
         self.close_btn.setProperty("link", True)
@@ -118,21 +118,13 @@ class WhereNote(QWidget):
         row.addStretch(1)
         self.hide()
 
-    def tell(self, where):
-        """HERE, PEDAL or None = nothing out of the ordinary."""
-        if where == self.where:                               # asked twice a second
-            return
-        self.where = where
-        if where == HERE:
-            name = audio.default_output_name()
-            self.text.setText(tr("Metronome and drums play on this computer, where you hear the guitar: {output}.", output=name) if name else
-                              tr("Metronome and drums play on this computer, where you hear the guitar."))
-        elif where == PEDAL:
-            self.text.setText(tr("The drums play on the pedal: they were started there."))
-        self.setVisible(where is not None and where not in self.dismissed)
+    def tell(self, odd: bool):
+        if odd != self.odd:                                   # asked twice a second
+            self.odd = odd
+            self.setVisible(odd and not self.dismissed)
 
     def _dismiss(self):
-        self.dismissed.add(self.where)
+        self.dismissed = True
         self.hide()
 
 
@@ -147,6 +139,7 @@ class BeatBar(QWidget):
         s = app_settings()
         self.studio = self.player = self.sounds = None
         self.parts_of_valeton = lambda: None                  # valeton.Parts, for the patterns
+        self.kit = lambda: None                               # the sounds of the chosen drum kit, None = the usual one
         self._patterns = None
         self.on, self.where, self.paused = False, None, False
         self._making = threading.Lock()
@@ -184,13 +177,12 @@ class BeatBar(QWidget):
         self.after = _chip("›", tr("The next rhythm (Ctrl+PgDn)"), 24)
         self.before.clicked.connect(lambda: self.step(-1))
         self.after.clicked.connect(lambda: self.step(1))
-        self.volume, self.loud = NoWheelSlider(Qt.Horizontal), NoWheelSlider(Qt.Horizontal)       # in the list, and always in sight in the bar
-        for s_ in (self.volume, self.loud):
-            s_.setRange(0, 100)
-            s_.setAccessibleName(tr("Volume of the metronome and drums"))
-            s_.setToolTip(tr("Volume of the metronome and drums"))
-            s_.valueChanged.connect(self._volume_changed)
-        for w in (self.play, self.bpm, self.tap, self.before, self.name, self.after, self.loud):
+        self.volume = NoWheelSlider(Qt.Vertical)              # with all the others in the sound button's panel
+        self.volume.setRange(0, 100)
+        self.volume.setAccessibleName(tr("Volume of the metronome and drums"))
+        self.volume.setToolTip(tr("Volume of the metronome and drums"))
+        self.volume.valueChanged.connect(self._volume_changed)
+        for w in (self.play, self.bpm, self.tap, self.before, self.name, self.after):
             row.addWidget(w)
         self.problem = OutputProblem()                        # the bar shows it above the line
         self.problem.changed.connect(lambda good: good and self._update())
@@ -204,12 +196,10 @@ class BeatBar(QWidget):
 
     def set_studio(self, studio):
         self.studio = studio
-        if studio.computer is not None:
-            studio.computer.changed.connect(self._update)     # the guitar is heard somewhere else now: so is the beat
+        studio.place.changed.connect(self._update)            # the player listens somewhere else now: so the beat goes there
 
     def set_narrow(self, on: bool, tight: bool = False):
         self.name.setFixedWidth(96 if tight else 104 if on else 132)
-        self.loud.setFixedWidth(46 if tight else 52 if on else 70)
         self._show()
 
     # ---- on and off
@@ -282,9 +272,8 @@ class BeatBar(QWidget):
             return HERE
         if self.where == PEDAL and self.by_foot:              # started on the pedal: they stay there, also while the guitar is heard here
             return PEDAL
-        computer = self.studio.computer
         fits = self.follow.isChecked() or self.pedal is not None and not self.pedal["from_preset"]
-        if fits and self.connected and not (computer is not None and computer.on):
+        if fits and self.connected and self._to_pedal():
             return PEDAL
         return HERE if audio.POSSIBLE and self.patterns() else PEDAL
 
@@ -314,7 +303,7 @@ class BeatBar(QWidget):
                 tell["on"], self.by_foot = True, False
             if tell:
                 self._tell(**tell)
-            if before != PEDAL and self.studio.computer is not None and self.studio.computer.on:
+            if before != PEDAL and self.studio.place.where == COMPUTER:
                 self.say.emit(tr("The drums play from the pedal's own outputs only. To hear them on this computer too, choose Valeton's official "
                                  "update file under Firmware: the rhythms are in it."))
         self._show()
@@ -367,15 +356,11 @@ class BeatBar(QWidget):
 
     # ---- this computer
     def _to_pedal(self) -> bool:
-        computer = self.studio.computer
-        return not (computer is not None and computer.on) and app_settings().value("practice/output", TO_PEDAL, str) == TO_PEDAL
+        return self.studio.place.where == PEDALS_JACKS
 
     def _output(self):
         """Where the guitar is heard."""
-        if self._to_pedal():
-            return audio.pedal_device()
-        computer = self.studio.computer
-        return audio.default_output() if computer is not None and computer.on else None
+        return audio.pedal_device() if self._to_pedal() else self.studio.output()
 
     def _silence(self):
         player, self.player, self.sounds = self.player, None, None
@@ -397,13 +382,17 @@ class BeatBar(QWidget):
         else:
             pattern = self.patterns()[self.source]
             if not isinstance(self.sounds, beats.Groove) or self.sounds.pattern is not pattern:
-                self.sounds = beats.Groove(pattern, self.bpm.value())
+                self.sounds = beats.Groove(pattern, self.bpm.value(), self.kit())
         self.sounds.bpm = self.bpm.value()
+
+    def kit_changed(self):
+        """Another drum kit was chosen: a rhythm the computer plays goes on with it."""
+        if isinstance(self.sounds, beats.Groove):
+            self.sounds.sounds = self.kit() or beats.kit()
 
     def _play_here(self):
         running = self.player is not None
-        # where the sound goes changes only with this switch; asking the system about it at every turn of a knob would be slow
-        way = self._to_pedal(), self.studio.computer is not None and self.studio.computer.on
+        way = self.studio.place.way()                         # asking the system for the output at every turn of a knob would be slow
         if running and way == self.player.way:
             self._make()
             self.player.gain = self._gain()
@@ -501,16 +490,13 @@ class BeatBar(QWidget):
 
     def _show(self):
         self.play.setChecked(self.on)
-        computer = self.studio.computer if self.studio is not None else None
-        odd = self.on and self.connected and computer is not None and computer.on
-        self.where_note.tell(self.where if odd and (self.where == HERE or self.by_foot) else None)
+        self.where_note.tell(self.on and self.connected and self.where == PEDAL and self.by_foot and self.studio.place.where == COMPUTER)
         text = self.title()
         self.name.setText(self.name.fontMetrics().elidedText(text, Qt.ElideRight, self.name.width() - 14))
         self.name.setToolTip(text + "\n" + tr("Choose a click or a rhythm"))
         self._setting = True
-        for s in (self.volume, self.loud):
-            if not s.isSliderDown():
-                s.setValue(self.volumes[self.source == CLICK])
+        if not self.volume.isSliderDown():
+            self.volume.setValue(self.volumes[self.source == CLICK])
         self._setting = False
         if getattr(self, "panel", None) is not None:
             self.panel.show_choice()
@@ -524,7 +510,7 @@ class BeatBar(QWidget):
 
 
 class BeatPanel(QFrame):
-    """Clicks and rhythms to choose from, their volume, and whose tempo they have. It lies over the page and stays open: one click after the
+    """Clicks and rhythms to choose from, and whose tempo they have. It lies over the page and stays open: one click after the
     other, and the knobs go on working."""
     W, H = 500, 264
 
@@ -599,10 +585,8 @@ class BeatPanel(QFrame):
         row.addWidget(close, 0, Qt.AlignTop)
         below = QHBoxLayout()
         below.setSpacing(10)
-        below.addWidget(label(tr("Volume"), role="small", wrap=False))
-        below.addWidget(bar.volume, 1)
-        below.addSpacing(10)
         below.addWidget(bar.follow)
+        below.addStretch(1)
         column.addLayout(below)
         self.kinds.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.kinds.itemClicked.connect(lambda _i: self.kinds.currentRow() == 0 and self.bar.source != CLICK and self.bar.choose(CLICK))

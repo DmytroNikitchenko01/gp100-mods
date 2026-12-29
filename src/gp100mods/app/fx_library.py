@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QMimeData, QUrl, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QDesktopServices, QDrag, QGuiApplication
+from PySide6.QtGui import QBrush, QColor, QDesktopServices, QDrag, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
@@ -12,7 +12,7 @@ from gp100mods.fxbuilder import ai, library, shown
 from gp100mods.fxbuilder.compile import NAME_MAX
 from gp100mods.i18n import tr
 
-from . import theme
+from . import fx_texts, theme
 from .widgets import Card, label
 
 C = theme.C
@@ -104,7 +104,7 @@ class LibraryWidget(_Tree):
         self.clear()
         g = self._group(tr("EXAMPLES"))
         for e in library.examples():
-            self._add(g, e.name, "example", e)
+            self._add(g, e.name, "example", e).setToolTip(0, fx_texts.effect(e.path.stem))
         g = self._group(tr("MY EFFECTS"))
         draft = library.draft_load(self.folder)
         if draft is not None and draft.error is None:
@@ -260,6 +260,73 @@ IDEAS = (("Swirly phaser", "a slow swirling phaser with a rate knob"),
          ("Ambient wash", "a huge shimmering reverb that ducks while I play"),
          ("Surprise me", "something unusual and playable that I would not think of myself"))
 CHATBOTS = (("ChatGPT", "https://chatgpt.com/"), ("Claude", "https://claude.ai/new"), ("Gemini", "https://gemini.google.com/app"))
+
+
+class JsonWindow(QDialog):
+    """The open effect as text, to read, copy or change. `text` is empty for an effect that is not finished: there is no recipe yet."""
+    loaded = Signal(object)                          # what Apply loaded (ai.PasteResult)
+
+    def __init__(self, parent, name: str, text: str):
+        super().__init__(parent)
+        self.setWindowTitle(tr("{name} as JSON", name=name))
+        self.setModal(True)                          # the builder behind must not change under the text
+        self.resize(860, min(680, parent.window().height() - 40))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(10)
+        hint = (tr("The effect as text. Change it and press Apply to load it into the builder (Undo takes it back). “in” and “out” are the numbers "
+                   "of the cables; 0 is the guitar and the output. Blocks are counted from 0.") if text else
+                tr("Finish the effect first: there is nothing to show yet. Or paste the JSON of an effect here and press Apply."))
+        self.hint = label(hint, role="small")
+        lay.addWidget(self.hint)
+        self.text = QPlainTextEdit()
+        self.text.setStyleSheet(f"QPlainTextEdit {{ font-family: '{QFontDatabase.systemFont(QFontDatabase.FixedFont).family()}'; font-size: 12px; }}")
+        self.text.setPlaceholderText(tr("The effect's JSON"))
+        self.text.setPlainText(text)
+        lay.addWidget(self.text, 1)
+        self.error_card = Card()
+        self.error_card.layout().setContentsMargins(14, 12, 14, 14)
+        self.error_card.body.setSpacing(8)
+        self.error_card.body.addWidget(label(tr("Not applied. The effect is as it was."), role="strong"))
+        self.errors = QPlainTextEdit()
+        self.errors.setReadOnly(True)
+        self.errors.setFixedHeight(112)
+        self.error_card.body.addWidget(self.errors)
+        self.error_card.set_warn(True)
+        self.error_card.hide()
+        lay.addWidget(self.error_card)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.copy_btn = QPushButton(tr("Copy"))
+        self.copy_btn.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.text.toPlainText()))
+        row.addWidget(self.copy_btn)
+        row.addStretch(1)
+        close = QPushButton(tr("Close"))
+        close.clicked.connect(self.reject)
+        row.addWidget(close)
+        self.apply_btn = QPushButton(tr("Apply"))
+        self.apply_btn.setProperty("primary", True)
+        self.apply_btn.clicked.connect(self.apply)
+        row.addWidget(self.apply_btn)
+        lay.addLayout(row)
+        for b in (self.copy_btn, close, self.apply_btn):
+            b.setAutoDefault(False)
+        self.text.textChanged.connect(self._typed)
+        self._typed()
+
+    def _typed(self):
+        some = bool(self.text.toPlainText().strip())
+        self.copy_btn.setEnabled(some)
+        self.apply_btn.setEnabled(some)
+
+    def apply(self):
+        res = ai.load_pasted(self.text.toPlainText(), edit=True)
+        if res.ok:
+            self.loaded.emit(res)
+            self.accept()
+        else:
+            self.errors.setPlainText("\n".join(f"{i + 1}. {shown(e)}" for i, e in enumerate(res.errors)) or tr("No effect was found in the text."))
+            self.error_card.show()
 
 
 class AskAiWindow(QDialog):

@@ -15,7 +15,7 @@ The pedal also has a built-in guide: hold **GLOBAL** on any screen to see help f
 * Every screen shows its mode as a colored tag in the top right (PLAY green, EDIT blue, SIGNAL CHAIN orange, effect list purple).
 * The three knobs under the screen are **Q1, Q2, Q3**. The boxes above them on screen say what each does. The bottom line lists the buttons.
 * **EXIT** goes back one step and never keeps a change. **PARA** turn moves, **PARA** press confirms.
-* **Hold a footswitch** to switch between PATCH and STOMP.
+* **Hold a footswitch** to switch between PATCH and STOMP. In MOMENTARY (**GLOBAL > Footswitch Mode**) a hold switches the effects while your foot is down, and the mode stays.
 * **Hold PARA** switches between Edit and Signal Chain. In Play it locks the knobs and buttons (footswitches and the expression pedal keep working). Hold PARA again to unlock.
 * A **\*** next to the preset number means unsaved edits. Turning PARA in Play then shows **UNSAVED CHANGES**: turn again to continue (edits are lost) or press SAVE.
   The footswitches never ask. You can switch the warning off in **GLOBAL > Editing**.
@@ -45,7 +45,7 @@ Hold PARA in Edit. Turn PARA to a slot.
 
 ## Looper and drums
 
-Press **EDIT** in the Looper or Drum screen for the **LOOP + DRUMS** menu: tempo (patch or drums), count-in, what happens after recording, sync (1/4, 1/8, 1/16) and edit tone.
+Press **EDIT** in the Looper or Drum screen for the **LOOP + DRUMS** menu: tempo (patch or drums), count-in, what happens after recording, sync (1/4, 1/8, 1/16) and edit tone. The app's **Pedal settings** page also has the count-in, after recording and sync, plus the count-in's sounds and volume.
 
 * **REC** starts the drums with the take, **STOP** and **PLAY** stop and start both, **CLEAR** leaves both stopped.
 * **DRUM** in the Looper takes the drums out of the loop and back in. Hold it for the Drum screen.
@@ -69,7 +69,7 @@ ends the tuner; leaving the tuner on the pedal closes the window.
 
 ## From the computer
 
-* **Looper** at the bottom of the app: record, overdub, undo and redo of the last overdub (for loops up to about 22 s behind the effects, 45 s in front of them), stop, clear, the volumes, before or after the effects, sync, count-in, drums. The footswitches go on working beside it.
+* **Looper** at the bottom of the app: record, overdub, undo and redo of the last overdub (for loops up to about 22 s behind the effects, 45 s in front of them), stop, clear, the volumes, before or after the effects, drums. The footswitches go on working beside it. Count-in, what happens after recording and sync are in **Pedal settings**.
 * **Pedal settings > Calibrate…:** heel down, toe down, press the toe switch. The same as GLOBAL > EXP Setting > Calibrate; nothing is changed before the last step.
 * **Effects, list of presets:** drag a preset (several chosen with Ctrl or Shift go together), or Alt with the arrow keys, or right click > *Move to slot…*. The presets in between move by one; the sound does not change.
 * **Pedal settings > Factory reset…:** as GLOBAL > Factory Reset, after a warning.

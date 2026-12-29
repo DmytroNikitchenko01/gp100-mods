@@ -2,6 +2,7 @@
 
 #include "board.h"
 #include "fsl_iomuxc.h"
+#include "hardware_version.h"
 
 #define PAD_GPIO      0x000010b0u
 #define PAD_GPIO_IN   0x0001b040u
@@ -112,8 +113,12 @@ static void BOARD_InitSerialPins(void)
 
 static void BOARD_InitAudioPins(void)
 {
-    /* All five writes use ALT3 | SION in the shipped application. */
-    MUX_PAD(IOMUXC_GPIO_AD_B1_09_SAI1_MCLK, 1u, PAD_GPIO);
+    /* All five writes use ALT3 | SION in the shipped application, which
+     * leaves the MCLK pad alone on the board before V1.0.0. */
+    if (GP100_HardwareIsV1())
+    {
+        MUX_PAD(IOMUXC_GPIO_AD_B1_09_SAI1_MCLK, 1u, PAD_GPIO);
+    }
     MUX_PAD(IOMUXC_GPIO_AD_B1_12_SAI1_RX_DATA00, 1u, PAD_GPIO);
     MUX_PAD(IOMUXC_GPIO_AD_B1_13_SAI1_TX_DATA00, 1u, PAD_GPIO);
     MUX_PAD(IOMUXC_GPIO_AD_B1_14_SAI1_TX_BCLK, 1u, PAD_GPIO);

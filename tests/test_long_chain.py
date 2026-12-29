@@ -121,8 +121,8 @@ def test_effects_are_added_until_the_power_is_used_up():
             break
     ids = client.chain()
     assert len(ids) == 32 and sorted(ids) == list(range(32))
-    client.set_param(31, 0, 42.0)
-    assert next(b for b in model.read_chain(client.read_patch()) if b.id == 31).values[0] == 42.0
+    client.set_param(31, 0, 12.0)
+    assert next(b for b in model.read_chain(client.read_patch()) if b.id == 31).values[0] == 12.0
     amp = fake.cat.effects(2)[0]
     client.remove_block(3)
     while True:

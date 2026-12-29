@@ -6,6 +6,8 @@ build-*/
 dist/
 *.spec
 .pytest_cache/
+# touched to load new code (tools/hot_app.py)
+/.reload
 # firmware files are never committed: official Valeton updates, OpenGP100 builds, flash dumps
 *.bin
 *.frmw

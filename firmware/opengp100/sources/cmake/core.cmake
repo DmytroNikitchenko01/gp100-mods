@@ -70,6 +70,9 @@ add_library(gp100_core STATIC
     storage/expression_calibration_record.c
     input/expression_event.c
     ui/screens/expression_settings.c
+    ui/screens/test_drive.c
+    assets/ui/test_drive_art.c
+    audio/engine/car_engine.c
     input/expression_runtime.c
     storage/factory_reset_plan.c
     storage/factory_reset_recovery.c
@@ -227,6 +230,7 @@ add_library(gp100_core STATIC
     protocol/midi/sysex/vendor_sysex_genre.c
     protocol/midi/sysex/vendor_sysex_global.c
     protocol/midi/sysex/vendor_sysex_live.c
+    protocol/midi/sysex/change_notice.c
     protocol/midi/sysex/vendor_sysex_og_edit.c
     protocol/midi/sysex/vendor_sysex_performance.c
     protocol/midi/sysex/vendor_sysex_preset.c
@@ -256,6 +260,7 @@ add_library(gp100_core STATIC
     audio/effects/extra/gate_verb.c
     audio/effects/extra/grain_delay.c
     audio/effects/extra/harmonic_trem.c
+    audio/effects/extra/input_level.c
     audio/effects/extra/key_harmony.c
     audio/effects/extra/lofi.c
     audio/effects/extra/lofi_delay.c

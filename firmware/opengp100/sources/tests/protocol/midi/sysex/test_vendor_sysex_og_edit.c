@@ -167,6 +167,13 @@ static void test_settings(void)
             assert(i == number || read_setting(&rt, i) == before[i]);
     }
 
+    /* The looper keeps Sync itself: a change from the computer reaches it at once. */
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOP_SYNC, 2, true);
+    assert(rt.looper.sync_grid == 2u);
+    /* A default count-in sound is stored as 0, so an untouched record keeps its older format. */
+    assert(write_setting(&rt, GP100_OG_EDIT_SETTING_CLICK_FIRST, 12, true) == 12);
+    assert(rt.settings.bytes[GP100_SETTINGS_CLICK_FIRST] == 0u);
+
     /* Unknown number, wrong length. */
     const uint8_t unknown[3] = {GP100_OG_EDIT_SETTING_COUNT, 0u, 0u};
     assert(send(&rt, NULL, 0x12, GP100_OG_EDIT_SET_SETTING, unknown, 3u, reply, &len, &res) ==
@@ -717,7 +724,7 @@ static void test_looper(void)
     init(&rt);
     (void)gp100_settings_normalize(&rt.settings, 9u);
     (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DRUMS_OUT, 1, read_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DRUMS_OUT) != 1);
-    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_DRUM_COUNT_IN, 0, read_setting(&rt, GP100_OG_EDIT_SETTING_DRUM_COUNT_IN) != 0);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_COUNT_IN, 0, read_setting(&rt, GP100_OG_EDIT_SETTING_COUNT_IN) != 0);
     assert(press(&rt, 4u, false) == GP100_OG_EDIT_BAD_REQUEST);
 
     /* No drums, no count-in: it records at once; the second press plays, stop stops, clear clears. */
@@ -738,7 +745,7 @@ static void test_looper(void)
     /* Volumes and options reach the engine; a setting of something else leaves the loop alone; the position clears it. */
     (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_RECORD_LEVEL, 41, true);
     (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_PLAY_LEVEL, 42, true);
-    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_SYNC, 2, true);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOP_SYNC, 2, true);
     assert(rt.looper.record_level_target == 41u && rt.looper.playback_level_target == 42u && rt.looper.sync_grid == 2u);
     rt.looper.position = rt.looper.position == GP100_LOOPER_POST_EFFECTS ? GP100_LOOPER_PRE_EFFECTS : GP100_LOOPER_POST_EFFECTS;
     (void)write_setting(&rt, GP100_OG_EDIT_SETTING_GLOBAL_BPM, 97, true);     /* the engine was set another way (MIDI) */
@@ -749,9 +756,9 @@ static void test_looper(void)
     assert((int)rt.looper.position == read_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_POSITION));
 
     /* Count-in and "After rec: overdub", as with the footswitch. */
-    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_SYNC, 0, true);
-    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_DRUM_COUNT_IN, 1, read_setting(&rt, GP100_OG_EDIT_SETTING_DRUM_COUNT_IN) != 1);
-    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DUB_AFTER_REC, 1, read_setting(&rt, GP100_OG_EDIT_SETTING_LOOPER_DUB_AFTER_REC) != 1);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_LOOP_SYNC, 0, true);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_COUNT_IN, 1, read_setting(&rt, GP100_OG_EDIT_SETTING_COUNT_IN) != 1);
+    (void)write_setting(&rt, GP100_OG_EDIT_SETTING_AFTER_REC, 1, read_setting(&rt, GP100_OG_EDIT_SETTING_AFTER_REC) != 1);
     assert(press(&rt, GP100_LOOPER_BUTTON_RECORD_PLAY, true) == GP100_OG_EDIT_OK && rt.looper.count_in_wait);
     assert(send(&rt, NULL, 0x11, GP100_OG_EDIT_READ_LOOPER, NULL, 0u, reply, &len, &res) == GP100_SYSEX_LIVE_RESPONSE);
     assert(reply[1] == GP100_LOOPER_RECORDING && (reply[2] & 1u) == 1u);

@@ -2,6 +2,7 @@
 #include "audio/effects/builder/fx_slots.h"
 #include "audio/effects/effect_catalog.h"
 #include "audio/effects/effect_processor.h"
+#include "fx_switch_blob.h"
 #include "storage/factory_reset_plan.h"
 #include "storage/fx_slot_store.h"
 #include "storage/patch_chain.h"
@@ -98,6 +99,59 @@ static void test_small_range_knob(void)
     assert(gp100_fx_slot_format_value(0u, 1u, 0.45f, text, sizeof(text)) > 0 && strncmp(text, "0.45", 4u) == 0);
 }
 
+/* A switch: one option per click, its name as the value (read from the slot's flash). */
+static void test_switch_slot(void)
+{
+    static uint8_t blob[GP100_FXB_MAX_BLOB];
+    const unsigned algorithm = GP100_MODULATION_USER_FX + 2u;
+    const char *const voice[] = {"Clean", "Crunch", "Lead"};
+    float stored[GP100_PARAMETERS_PER_FAMILY] = {0};
+    gp100_parameter_rule_t rule;
+    char text[24];
+
+    put(2u, SWITCHES, sizeof(SWITCHES));
+    assert(gp100_fx_slot_info(2u)->state == GP100_FX_SLOT_OK && gp100_fx_slot_info(2u)->control_count == 3u);
+    assert(gp100_fx_slot_info(2u)->memory == 524288u);
+    assert(strcmp(gp100_effect_parameter_name(GP100_EFFECT_MODULATION, algorithm, 0u), "Voice") == 0);
+    for (unsigned option = 0u; option < 3u; ++option) {
+        assert(gp100_effect_format_parameter_value(GP100_EFFECT_MODULATION, algorithm, 0u, (float)option, NULL, text, sizeof(text)) ==
+               (int)strlen(voice[option]) && strcmp(text, voice[option]) == 0);
+    }
+    assert(gp100_fx_slot_format_value(2u, 1u, 1.0f, text, sizeof(text)) > 0 && strcmp(text, "1/8.") == 0);
+    assert(gp100_fx_slot_format_value(2u, 2u, 40.0f, text, sizeof(text)) > 0 && strcmp(text, "40") == 0);   /* the knob as ever */
+    /* what another effect of the slot may have left in a preset: always one of the names */
+    assert(gp100_fx_slot_format_value(2u, 0u, 0.6f, text, sizeof(text)) > 0 && strcmp(text, "Crunch") == 0);
+    assert(gp100_fx_slot_format_value(2u, 0u, -3.0f, text, sizeof(text)) > 0 && strcmp(text, "Clean") == 0);
+    assert(gp100_fx_slot_format_value(2u, 0u, 50.0f, text, sizeof(text)) > 0 && strcmp(text, "Lead") == 0);
+    assert(gp100_fx_slot_format_value(2u, 0u, NAN, text, sizeof(text)) > 0 && strcmp(text, "Crunch") == 0);
+    {   /* a short buffer cuts the name and says how long it is */
+        char small[4];
+        assert(gp100_fx_slot_format_value(2u, 0u, 1.0f, small, sizeof(small)) == 6 && strcmp(small, "Cru") == 0);
+    }
+    assert(gp100_effect_parameter_rule(GP100_EFFECT_MODULATION, algorithm, 0u, stored, &rule));
+    assert(rule.minimum == 0.0f && rule.maximum == 2.0f && rule.default_value == 1.0f && rule.step == 1.0f);
+    assert(gp100_edit_turn_parameter(&rule, 1.0f, true) == 2.0f && gp100_edit_turn_parameter(&rule, 2.0f, true) == 2.0f);
+    assert(gp100_edit_turn_parameter(&rule, 1.0f, false) == 0.0f && gp100_edit_turn_parameter(&rule, 0.0f, false) == 0.0f);
+    assert(gp100_effect_parameter_rule(GP100_EFFECT_MODULATION, algorithm, 1u, stored, &rule) && rule.step == 1.0f && rule.maximum == 1.0f);
+    assert(gp100_effect_apply_parameter_change(GP100_EFFECT_MODULATION, algorithm, 0u, 2.0f, stored, NULL) && stored[0] == 2.0f);
+    assert(!gp100_effect_apply_parameter_change(GP100_EFFECT_MODULATION, algorithm, 0u, 3.0f, stored, NULL));
+
+    /* the slot gets a knob effect: numbers again, no name left over */
+    put(2u, GP100_FXB_BLOB_HARM_TREM, GP100_FXB_BLOB_HARM_TREM_SIZE);
+    assert(gp100_fx_slot_format_value(2u, 0u, 1.0f, text, sizeof(text)) > 0 && strcmp(text, "1.0Hz") == 0);
+    /* a damaged switch effect is a damaged effect */
+    memcpy(blob, SWITCHES, sizeof(SWITCHES));
+    blob[sizeof(SWITCHES) - 1u] ^= 1u;
+    put(2u, blob, sizeof(SWITCHES));
+    assert(gp100_fx_slot_info(2u)->state == GP100_FX_SLOT_BAD);
+    assert(gp100_fx_slot_format_value(2u, 0u, 1.0f, text, sizeof(text)) > 0 && strcmp(text, "-") == 0);
+    /* the flash changes before the slots are read again: the number, never garbage */
+    put(2u, SWITCHES, sizeof(SWITCHES));
+    memset(flash[2], 0xff, GP100_FX_SLOT_BYTES);
+    assert(gp100_fx_slot_format_value(2u, 0u, 1.0f, text, sizeof(text)) > 0 && strcmp(text, "2") == 0);
+    gp100_fx_slots_changed();
+}
+
 int main(void)
 {
     test_reset_plans_keep_slots();
@@ -116,6 +170,7 @@ int main(void)
     memset(flash, 0xff, sizeof(flash));
     gp100_fx_slots_set_reader(reader);
     test_small_range_knob();
+    test_switch_slot();
     memset(flash, 0xff, sizeof(flash));
     gp100_fx_slots_changed();
     assert(picker_user_count(NULL) == 0u);
@@ -129,7 +184,7 @@ int main(void)
     blob[n - 1u] ^= 1u;
     put(4u, blob, n);
     memcpy(blob, GP100_FXB_BLOB_HARM_TREM, n);
-    blob[6] = 2u;   /* min engine version 2 */
+    blob[6] = 3u;   /* min engine version 3: newer than this firmware's 2 */
     reseal(blob, n);
     put(5u, blob, n);
     assert(gp100_fx_slot_info(3u)->state == GP100_FX_SLOT_OK);

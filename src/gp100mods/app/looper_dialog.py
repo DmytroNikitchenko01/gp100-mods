@@ -1,5 +1,5 @@
-"""The pedal's Looper from the computer: its footswitches, its volumes and its LOOP + DRUMS options. The loop is on the pedal; the window only
-shows it, and stays open beside the Editor."""
+"""The pedal's Looper from the computer: its footswitches, its volumes, where it records and whether the drums play with it. Count-in, after
+recording and sync are in Pedal settings. The loop is on the pedal; the window only shows it, and stays open beside the Editor."""
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QTimer, Qt
@@ -92,11 +92,7 @@ class LooperDialog(QDialog):
             self._add(o, name, w)
         self._choice(o, "loop_before", tr("The loop is recorded"), ((1, tr("Before the effects")), (0, tr("After the effects"))),
                      tr("Before: you hear the loop through the effects of the preset that plays. Changing this clears the loop"))
-        self._choice(o, "loop_dub", tr("After the first take"), ((0, tr("Play")), (1, tr("Overdub"))))
-        self._choice(o, "loop_sync", tr("Loop length snaps to"), ((0, tr("Off")), (1, "1/4"), (2, "1/8"), (3, "1/16")),
-                     tr("Only while the drums play with the loop"))
         self._toggle(o, "loop_no_drums", tr("Drums play with the loop"), inverted=True)
-        self._toggle(o, "count_in", tr("Count in before a take"))
         lay.addWidget(self.options)
         self.note = label("", role="small")
         self.note.hide()

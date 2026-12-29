@@ -183,10 +183,57 @@ static bool footswitch_mode(
     if (!gp100_settings_get_i16(
             settings, GP100_SETTINGS_FOOTSWITCH_MODE, &value) ||
         value < GP100_FOOTSWITCH_MODE_PATCH ||
-        value > GP100_FOOTSWITCH_MODE_STOMP) {
+        value > GP100_FOOTSWITCH_MODE_MOMENTARY) {
         return false;
     }
     *mode = (gp100_footswitch_mode_t)value;
+    return true;
+}
+
+/* Footswitch mode Momentary: on the Play screen a footswitch switches its effects when it is pressed. Let go soon, they stay
+ * that way; after a hold they switch back. A footswitch without effects does nothing when held. True: the event is used up. */
+static bool momentary_stomp(gp100_ui_runtime_t *runtime, gp100_preset_record_t *preset,
+                            const gp100_settings_record_t *settings, const gp100_event_t *event, uint32_t *updates)
+{
+    gp100_ui_control_event_t control;
+    gp100_footswitch_mode_t mode;
+    uint16_t logical_preset = runtime->logical_preset;
+
+    if (!gp100_decode_ui_control_event(event, &control)) return false;
+    const bool stomp = footswitch_mode(settings, &mode) && mode == GP100_FOOTSWITCH_MODE_MOMENTARY;
+    const bool same = stomp && runtime->momentary_preset == logical_preset;
+    if (control.kind == GP100_UI_CONTROL_FOOTSWITCH_PAIR) {
+        /* Both together (tuner, Looper): take back what the first one switched. */
+        for (size_t i = 0u; i < 2u; ++i) {
+            if (runtime->momentary_state[i] != 0u && same &&
+                gp100_play_footswitch(settings, preset, &logical_preset, i) == GP100_PLAY_ACTION_PRESET_CHANGED)
+                *updates |= GP100_UI_UPDATE_PRESET | GP100_UI_UPDATE_REDRAW;
+            runtime->momentary_state[i] = 0u;
+        }
+        return false;
+    }
+    if (control.kind != GP100_UI_CONTROL_BUTTON || control.control > GP100_BUTTON_FOOTSWITCH_PLUS) return false;
+    uint8_t *state = &runtime->momentary_state[control.control];
+    if (control.action == GP100_BUTTON_PRESS || control.action == GP100_BUTTON_DOUBLE_PRESS) {
+        *state = 0u;
+        if (!stomp || runtime->mode != GP100_UI_MODE_PLAY || runtime->tap_tempo_enabled ||
+            gp100_play_footswitch(settings, preset, &logical_preset, control.control) != GP100_PLAY_ACTION_PRESET_CHANGED)
+            return false;
+        *state = 1u;
+        runtime->momentary_preset = logical_preset;
+        runtime->play_footswitch_release_pending = false;
+        *updates |= GP100_UI_UPDATE_PRESET | GP100_UI_UPDATE_REDRAW;
+        return true;
+    }
+    if (*state == 0u) return false;
+    if (control.action != GP100_BUTTON_RELEASE) {   /* HOLD, REPEAT */
+        *state = 2u;
+        return true;
+    }
+    if (*state == 2u && same &&
+        gp100_play_footswitch(settings, preset, &logical_preset, control.control) == GP100_PLAY_ACTION_PRESET_CHANGED)
+        *updates |= GP100_UI_UPDATE_PRESET | GP100_UI_UPDATE_REDRAW;
+    *state = 0u;
     return true;
 }
 
@@ -211,6 +258,10 @@ bool gp100_ui_runtime_handle_event(
     if (gp100_looper_screen_follow_drums(looper, settings, &runtime->looper_drum_follow,
                                          &runtime->drum_enabled)) {
         next_updates |= GP100_UI_UPDATE_DRUM | GP100_UI_UPDATE_REDRAW;
+    }
+    if (momentary_stomp(runtime, preset, settings, event, &next_updates)) {
+        *updates = next_updates;
+        return true;
     }
     if (help_requested(runtime, event)) {
         const gp100_ui_mode_t context = runtime->mode;

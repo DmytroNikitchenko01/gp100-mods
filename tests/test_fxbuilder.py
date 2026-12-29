@@ -74,7 +74,7 @@ def test_blob_refusals():
     with pytest.raises(fx.RecipeError, match="unknown format"):
         b = bytearray(good); b[4] = 2; fx.parse_blob(reseal(b))
     with pytest.raises(fx.RecipeError, match="newer firmware"):
-        b = bytearray(good); b[6] = 2; fx.parse_blob(reseal(b))
+        b = bytearray(good); b[6] = 3; fx.parse_blob(reseal(b))
     # unknown required section: refused; unknown optional: skipped
     extra = lambda flags: struct.pack("<BBH", 99, flags, 2) + b"xy"  # noqa: E731
     for flags, ok in ((1, False), (0, True)):

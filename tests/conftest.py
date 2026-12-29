@@ -1,4 +1,5 @@
 """Shared fixtures: a tiny synthetic OpenGP100-style update file (no real firmware needed)."""
+import warnings
 import os
 import struct
 import sys
@@ -21,6 +22,30 @@ from gp100mods.pedal import portable      # noqa: E402
 # A pedal may be plugged into the developer's computer, with somebody using it: tests never see it. Replaced for the whole run and
 # not per test, because a background thread can outlive the test that started it.
 portable._system = portable._System(usb=lambda: [], raw_midi=lambda: {})
+
+
+_turn = None                                   # the open lock file: the system frees it when this process ends, however it ends
+
+
+def pytest_configure(config):
+    """Two full test runs at once overload a computer, so the second one waits for the first. A run of chosen files or tests (-k, -m, --lf)
+    never waits, and GP100_NO_TEST_LOCK=1 switches this off. The path is also used by scripts outside this repository."""
+    global _turn
+    o = config.option
+    full = all(Path(a).is_dir() for a in config.args) and not (o.keyword or o.markexpr or o.collectonly or getattr(o, "lf", False))
+    if not full or hasattr(config, "workerinput") or os.environ.get("GP100_NO_TEST_LOCK") == "1":
+        return
+    try:
+        import fcntl
+    except ImportError:                        # Windows
+        return
+    _turn = open(f"/tmp/gp100-tests-{os.getuid()}.lock", "a")
+    try:
+        fcntl.flock(_turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        with config.pluginmanager.getplugin("capturemanager").global_and_fixture_disabled():
+            print("Waiting for another full test run to end (GP100_NO_TEST_LOCK=1: do not wait)", flush=True)
+        fcntl.flock(_turn, fcntl.LOCK_EX)
 
 
 def make_stock(path: Path):
@@ -108,6 +133,15 @@ def _isolated_settings(tmp_path):
     QSettings.setDefaultFormat(QSettings.IniFormat)          # not NativeFormat: that is the registry on Windows
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path / "qsettings"))
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_effects_of_another_pedal():
+    """The catalog is made once for all tests and remembers the user effects of the pedal that a test pretended."""
+    yield
+    from gp100mods.editor import model
+    if model.catalog.cache_info().currsize:
+        model.catalog().set_user_fx({})
 
 
 @pytest.fixture(autouse=True)
@@ -213,3 +247,15 @@ def _keep_catalog_limits():
     yield
     cat.cpu_budget, cat.cpu_budget_usb = saved
     cat.on_pedal = None
+
+
+def russian_gap(texts, what="no Russian"):
+    """Russian may lag behind English: a missing or left over text is shown as a warning, it does not fail.
+
+    For whoever looks after the Russian (and their coding agent): run the tests with GP100_STRICT_RU=1 and they fail instead,
+    with every text listed."""
+    if not texts:
+        return
+    if os.environ.get("GP100_STRICT_RU") == "1":
+        pytest.fail(f"{what}: {sorted(map(str, texts))}", pytrace=False)
+    warnings.warn(f"{what}: {len(texts)}, for example {sorted(map(str, texts))[:3]}")

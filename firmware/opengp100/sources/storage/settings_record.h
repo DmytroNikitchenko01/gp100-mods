@@ -43,9 +43,21 @@ extern "C" {
 #define GP100_SETTINGS_OUTPUTS_OFFSET GP100_SETTINGS_BALANCE_RECORD_SIZE
 #define GP100_SETTINGS_OUTPUTS_BYTES (8u * 2u + GP100_SYSEX_GLOBAL_PARAMETER_COUNT * 4u)
 #define GP100_SETTINGS_OUTPUTS_RECORD_SIZE (GP100_SETTINGS_OUTPUTS_OFFSET + GP100_SETTINGS_OUTPUTS_BYTES)
-/* OGS8 appends what the tuner has more than Valeton's: capo (frets, 0..12), view (gp100_tuner_view_t) and the player's own two tunings,
- * each a number of strings (0 = never set) and 7 notes (0 = E0). */
-#define GP100_SETTINGS_TUNER_OFFSET GP100_SETTINGS_OUTPUTS_RECORD_SIZE
+/* OGS8 appends the count-in's clicks and what the tuner has more than Valeton's.
+ * Clicks: the drum sound of the first beat and of the others (1..13) and their volume in percent (25..200). Three words; 0 = as
+ * before (ride bell, closed hi-hat, 100 %). */
+#define GP100_SETTINGS_CLICK_OFFSET GP100_SETTINGS_OUTPUTS_RECORD_SIZE
+#define GP100_SETTINGS_CLICK_BYTES 6u
+#define GP100_SETTINGS_CLICK_RECORD_SIZE (GP100_SETTINGS_CLICK_OFFSET + GP100_SETTINGS_CLICK_BYTES)
+#define GP100_SETTINGS_CLICK_SOUNDS 13
+#define GP100_SETTINGS_CLICK_FIRST_DEFAULT 12    /* ride bell */
+#define GP100_SETTINGS_CLICK_OTHER_DEFAULT 7     /* closed hi-hat */
+#define GP100_SETTINGS_CLICK_VOLUME_DEFAULT 100
+#define GP100_SETTINGS_CLICK_VOLUME_MIN 25
+#define GP100_SETTINGS_CLICK_VOLUME_MAX 200
+/* Tuner: capo (frets, 0..12), view (gp100_tuner_view_t) and the player's own two tunings, each a number of strings
+ * (0 = never set) and 7 notes (0 = E0). */
+#define GP100_SETTINGS_TUNER_OFFSET GP100_SETTINGS_CLICK_RECORD_SIZE
 #define GP100_SETTINGS_TUNER_BYTES (2u + GP100_TUNER_OWN_COUNT * (1u + GP100_TUNER_MAX_STRINGS))
 #define GP100_SETTINGS_TUNER_RECORD_SIZE (GP100_SETTINGS_TUNER_OFFSET + GP100_SETTINGS_TUNER_BYTES)
 #define GP100_SETTINGS_PAYLOAD_SIZE 0x80u
@@ -130,6 +142,10 @@ typedef enum gp100_settings_field {
     GP100_SETTINGS_TEMPO_SOURCE = GP100_SETTINGS_TEMPO_OFFSET,        /* 0 = each patch's tempo, 1 = one global tempo */
     GP100_SETTINGS_GLOBAL_BPM = GP100_SETTINGS_TEMPO_OFFSET + 2,      /* the global tempo; 0 = never set */
     GP100_SETTINGS_OUTPUT_BALANCE = GP100_SETTINGS_BALANCE_OFFSET,    /* half dB; 0 = centre, positive = right louder */
+    /* get gives the default for a stored 0, and set stores 0 for the default */
+    GP100_SETTINGS_CLICK_FIRST = GP100_SETTINGS_CLICK_OFFSET,
+    GP100_SETTINGS_CLICK_OTHER = GP100_SETTINGS_CLICK_OFFSET + 2,
+    GP100_SETTINGS_CLICK_VOLUME = GP100_SETTINGS_CLICK_OFFSET + 4,
     /* Drum menu options (0/1). They reuse tap-sync flag words of effects that have no tempo:
      * nothing reads those, and they are already stored and repaired as 0/1. */
     GP100_SETTINGS_DRUM_BPM_FROM_PATCH = GP100_SETTINGS_TAP_SYNC_WAH,

@@ -22,6 +22,10 @@ QUIET = 10 ** (-60 / 20)        # a peak below this is a pause; the hum of a hig
 STEP = 256                      # frames for one point of the picture
 SOFT = 220                      # frames of a file that fade in, and out: it may begin in the middle of a note
 PAUSE = 3.0                     # seconds of a pause that stay
+REST = 2.0                      # so long without a note divides one take from the next
+SOFTER = 10 ** (-30 / 20)       # below the loud notes of the same preset by this much is no note: hum, or the end of one that rings
+RING = 1.5                      # seconds a last note may ring on
+TAKE = 1.0                      # shorter ones are a knock or a cable
 BOTH, LEFT, RIGHT, DRY = "both", "left", "right", "dry"          # which of the two USB sides has the effects; DRY = none of them
 
 
@@ -75,6 +79,30 @@ class Clip:
     def gaps(self) -> list:
         """Seconds where a long pause was left out."""
         return [self.starts[i] / RATE for i, p in enumerate(self.pieces) if p.after_gap and i]
+
+    def takes(self) -> list:
+        """[(from, to)] in seconds: what was played in one go, between two rests. A long pause that was left out is a rest too."""
+        peaks, rate = self.peaks(), RATE / STEP
+        played = np.zeros(len(peaks), bool)
+        for a, b, _ in self.stretches():                           # a clean preset is softer than a lead
+            part = slice(round(a * rate), max(round(a * rate) + 1, round(b * rate)))
+            if len(peaks[part]):
+                played[part] = peaks[part] >= max(QUIET, float(np.percentile(peaks[part], 95)) * SOFTER)
+        at = np.flatnonzero(played) / rate
+        if not len(at):
+            return []
+        cuts = np.asarray(self.gaps())
+        new = np.diff(at) > REST
+        if len(cuts):
+            new |= np.searchsorted(cuts, at[1:] + .5 / rate) > np.searchsorted(cuts, at[:-1] + .5 / rate)
+        first, last = np.concatenate([[True], new]), np.concatenate([new, [True]])
+        spans = [(float(a), float(b) + 1 / rate) for a, b in zip(at[first], at[last]) if b - a >= TAKE]
+        out = []
+        for i, (a, b) in enumerate(spans):
+            low = max([0.0, *(g for g in cuts if g <= a + 1 / rate), *(out[-1][1:] if out else ())])
+            high = min([self.seconds, *(g for g in cuts if g >= b - 1 / rate), *((spans[i + 1][0] - .2,) if i + 1 < len(spans) else ())])
+            out.append((float(max(low, a - .2)), float(min(high, b + RING))))
+        return out
 
     def _part(self, a: float, b: float, sides) -> np.ndarray:
         """Packed frames from second a to b."""

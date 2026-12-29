@@ -160,6 +160,8 @@ def convert_preset(el: ET.Element) -> Preset:
             warnings.append(tr("{effect} is not available in OpenGP100; left out", effect=e.get("effectName", mod)))
             continue
         params = [_num(e, f"params_{i}") for i in range(15)]
+        if fam == model.CABINET_FAMILY:                # Valeton's cabinet has VOL alone: its other places hold leftovers (65535), ours are knobs
+            model.drop_cabinet_leftovers(params)
         blocks.append({"fam": fam, "alg": alg, "on": on, "fs": fs_of.get(fam, 0), "pos": _num(e, "x"), "params": params})
     if len(seen) != len(FAMILIES):
         raise PresetError(tr("{preset}: has {n} of 9 effect blocks", preset=name, n=len(seen)))
