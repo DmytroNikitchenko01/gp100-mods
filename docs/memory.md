@@ -18,6 +18,7 @@ Free KB, by the tool; in brackets the size of the memory. The rows up to 0.12.0 
 <!-- history -->
 | Release | Flash for code (719) | ITCM (128) | DTCM (128) | OCRAM cached (192) | OCRAM for DMA (64) | SDRAM (32,768) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.22.1 | 239 | 14.0 | 22.8 | 44.4 | 59.4 | 647 |
 | 0.22.0 | 239 | 14.0 | 22.8 | 44.4 | 59.4 | 647 |
 | 0.21.0 | 251 | 14.1 | 23.7 | 44.4 | 59.4 | 669 |
 | 0.20.0 | 270 | 20.3 | 6.6 | 44.4 | 59.4 | 557 |
@@ -71,14 +72,14 @@ What the big steps were:
 * **Large buffers** go to the SDRAM. The two that could give some back are the looper's recording (15.3 MB) and the pool (14 MB).
 
 <!-- newest -->
-## What fills them (0.22.0)
+## What fills them (0.22.1)
 
 **Flash for code**: the firmware itself, up to Valeton's drum samples. 480 of 719 KB used, **239 KB free**.
 
 | KB | What | File |
 | ---: | --- | --- |
 | 416 | code for the SDRAM (623 KB) and the ITCM (114 KB), compressed |  |
-| 48.8 | code that runs from the flash |  |
+| 49.1 | code that runs from the flash |  |
 | 14.8 | everything smaller | |
 
 **ITCM**: code that runs in every audio block. 114 of 128 KB used, **14.0 KB free**.

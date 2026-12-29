@@ -1,11 +1,11 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.22.0",
+      "id": "opengp100-0.22.1",
       "label": "OpenGP100",
-      "version": "0.22.0",
-      "file": "opengp100-0.22.0.sec0",
-      "sha256": "088258e02757f1384668221c5295b3fed9cb43e32f665ac37175be615941233b",
+      "version": "0.22.1",
+      "file": "opengp100-0.22.1.sec0",
+      "sha256": "63a4c833c2c8753066d4582a9c42873870718418c72f5d7af26b3fb41f12b07d",
       "notes": "Sound on pedals of the other hardware revision. Momentary footswitches, 11 drum kits, the Input Level effect, switches in your own effects, count-in sounds of your choice, and a Test Drive for the expression pedal.",
       "features": [],
       "fills": [
@@ -95,7 +95,7 @@
           ]
         }
       ],
-      "effects": "opengp100-0.22.0.effects.json"
+      "effects": "opengp100-0.22.1.effects.json"
     }
   ]
 }
