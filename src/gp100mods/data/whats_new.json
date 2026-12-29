@@ -12,6 +12,10 @@
     "ru": "Выбор эффекта открывается на той группе, в которой вы были в прошлый раз, а не на всех эффектах"
    },
    {
+    "en": "A knob turned back to where it was is no change: Save stays grey and nobody asks",
+    "ru": "Вернули ручку как было: изменений нет, «Сохранить» не загорается и приложение ничего не спрашивает"
+   },
+   {
     "en": "Cut and save: your playing is divided into takes at the pauses. A click on a take chooses it",
     "ru": "«Вырезать и сохранить»: запись делится на дубли по паузам. Щелчок по дублю его выделяет"
    },

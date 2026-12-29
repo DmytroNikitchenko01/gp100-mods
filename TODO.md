@@ -130,6 +130,12 @@ there.
   `gp100_settings_phones_active()`, then `gp100_settings_switch_output()` and the notice, as holding EXIT does (`ui/screens/play_screen.c`). An off switch in Global > I/O page 3 needs one more word in the
   settings record: ❓ that changes what is stored in the flash.
 
+### T84 The pedal, too, sees that a preset is as it was saved ❓ S
+* **Why:** the Editor (0.22.0) no longer offers to save when a knob was turned there and back. The pedal's own screen still marks the preset as changed and asks at the PARA knob.
+* **How:** `app/firmware_runtime.c` sets `preset_modified` after any edit. Compare the working record with the stored one, not in the audio path: when the mark is drawn and before the warning.
+  First find out what differs without an edit: the tempo in global mode, effects switched with the foot (`performance`), padding of old records.
+* **Proof:** a C host test: +1 and back clears the mark, a save clears it, a real change keeps it.
+
 ### T83 The pedal's own list without the two double cabinets ❓ S
 * **Why:** (the owner, 2026-12-28) Bogner Uber Open 4x12 is the recording of Mesa Rectifier 4x12, Bad Cat Hot Cat 1x12 that of Mesa '80s 1x12. The app shows one of each (`Catalog.TWINS`), the pedal still shows both.
 * **How:** leave 4:12 and 4:25 out of the picker's group only (`sources/ui/screens/effect_picker.c`), not out of the engine: presets that use them must sound on. Their two places in the bank could hold other

@@ -731,6 +731,36 @@ def test_firmware_without_footswitch_editing_only_shows_them(qapp):
         p.shutdown(); p.close()
 
 
+def test_what_is_turned_back_is_no_change(page, qapp):
+    def said(text):
+        return wait_for(lambda: text in page.state_label.text() and page.save_btn.isEnabled() == (text == "Unsaved"), qapp)
+    assert said("All changes saved")
+    knob, block = page.knobs[0], page.patch.blocks[0]
+    was = knob.value()                                       # 0.6 or the like: any step inside its range will do
+    other = was - 1 if was >= 1 else was + 1
+    knob.set_value(other)
+    knob.valueChanged.emit(other)
+    assert said("Unsaved") and wait_for(lambda: page.fake.modified and not page.sent and not page.pending, qapp) and page.unsaved()
+    knob.set_value(was)
+    knob.valueChanged.emit(was)
+    assert said("All changes saved") and page.fake.modified and not page.unsaved() and not page.discard_btn.isEnabled()
+    page._poll_state()                                       # the pedal still calls it modified
+    wait_for(lambda: False, qapp, 300)
+    assert said("All changes saved")
+    page._toggle(block, not block.enabled)
+    assert said("Unsaved")
+    page._toggle(block, not block.enabled)
+    assert said("All changes saved")
+    level = page.level_spin.value()
+    for value, text in ((level + 1, "Unsaved"), (level, "All changes saved")):
+        page.level_spin.setValue(value)
+        page._send_fields()
+        assert said(text), value
+    page.saved_sure = False                                  # after a new connection only the pedal's word counts
+    page._update_state()
+    assert said("Unsaved")
+
+
 def test_save_as_keeps_the_original_modified(page, qapp, monkeypatch):
     """Edit a preset, store a copy under a new name in another slot: the original stays open and unsaved."""
     page.knobs[0]._user_set(33)
@@ -1060,6 +1090,7 @@ def test_preset_arrow_keys_recall_and_respect_cancel(page, qapp, monkeypatch):
     QTest.keyClick(page.preset_list, Qt.Key_Down)
     assert wait_for(lambda: page.position == 1, qapp)
     assert page.patch.name == "Other" and page.preset_list.currentRow() == 1
+    page.patch.level += 1
     page.modified = True
     monkeypatch.setattr(QMessageBox, "exec", lambda box: QMessageBox.Cancel)
     QTest.keyClick(page.preset_list, Qt.Key_Up)

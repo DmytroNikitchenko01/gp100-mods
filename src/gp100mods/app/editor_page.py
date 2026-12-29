@@ -172,6 +172,7 @@ class EditorPage(QWidget):
         self.last_knob = None               # (block id, parameter index) of the last movement
         self.saved_key = None               # what that saved version is like
         self.saved = None                   # the preset as it is stored, once the page has seen it without changes; None = not known
+        self.saved_sure = False             # ... and the pedal cannot have stored another one since: no other connection was between
         self.reconnected = False            # the next patch is the first one of this connection
         self.nameless = Nameless()
         self.labels = PresetMarks()         # favorites and tags
@@ -1198,11 +1199,13 @@ class EditorPage(QWidget):
             self.saved_key = key(self.patch)
         else:
             self.history.absorb(self.patch)                  # a footswitch: no step, and Undo leaves it as it is
+            if not self.modified and not status["modified"]:
+                self.saved = copy(self.patch)                # nor is it a change to save
         if status["modified"] != self.modified:
             if self.modified:                                # stored on the pedal itself
                 self.saved = None
             self.modified = status["modified"]
-            self._update_state()
+        self._update_state()                                 # also a knob turned back on the pedal itself
         if renamed and self.names:
             self._fill_presets()
 
@@ -1371,7 +1374,7 @@ class EditorPage(QWidget):
         self._fill_presets()
         number = f"{slot + 1:02d}"
         self._say(tr("Saved a copy as \u201c{name}\u201d in slot {slot}. This preset still has unsaved changes.", name=name, slot=number)
-                  if self.modified else tr("Saved a copy as \u201c{name}\u201d in slot {slot}.", name=name, slot=number))
+                  if self._has_changes() else tr("Saved a copy as \u201c{name}\u201d in slot {slot}.", name=name, slot=number))
 
     def _on_preset_deleted(self, slot, name):
         self.nameless.note(slot, False)
@@ -1622,10 +1625,17 @@ class EditorPage(QWidget):
         """After a new connection: the steps from before are only good for the preset they were made in."""
         if self.reconnected and self.history.now and self.patch and self.patch.name != self.history.now.name:
             self.history.start(None)
+        if self.reconnected:
+            self.saved_sure = False
         self.reconnected = False
 
     def _has_changes(self):
-        return bool(self.modified or self.comparing or self.pending_inserts or self.fields_edited or self.pending or self.sent or self.pending_exp)
+        return bool(self.comparing or self.pending_inserts or self.fields_edited or self.pending or self.sent or self.pending_exp
+                    or self.modified and not self._as_saved())
+
+    def _as_saved(self) -> bool:
+        """Everything was turned back to what is stored. The pedal calls a preset modified after any edit, also then."""
+        return self.saved_sure and None not in (self.saved, self.patch) and key(self.patch) == key(self.saved)
 
     def unsaved(self) -> bool:
         """The pedal is connected and its preset has changes that are not saved."""
@@ -1638,8 +1648,8 @@ class EditorPage(QWidget):
 
     def _update_state(self):
         dirty = self._has_changes()
-        if not dirty:
-            self.saved = copy(self.patch) if self.patch else None
+        if not dirty and not self.modified:
+            self.saved, self.saved_sure = copy(self.patch) if self.patch else None, True
         self._show_history()
         self.state_label.setText(f'<span style="color:{C["accent"]}">{tr("A: saved version")}</span>' if self.comparing else
                                  f'<span style="color:{C["warn"]}">● {tr("Unsaved")}</span>' if dirty
@@ -1975,6 +1985,7 @@ class EditorPage(QWidget):
             return
         block.values[param.slot] = value
         self._sync_controls()
+        self._update_state()                                 # it may be back where it was
 
     def _on_refused(self, block_id, index):
         self._answered((block_id, index))                    # the patch that follows has the pedal's value
@@ -2507,7 +2518,7 @@ class EditorPage(QWidget):
             self._update_state()
             self._say(tr("You changed the saved version, so the comparison is over. Undo (Ctrl+Z) brings your version back."))
         self.history.note(self.patch)
-        self._show_history()
+        self._update_state()
 
     def _show_history(self):
         ok = self.connected_ok
