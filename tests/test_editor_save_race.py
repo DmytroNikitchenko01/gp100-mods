@@ -29,7 +29,7 @@ class Stomped(Pedal):
         return super().exchange(address, cls, raw)
 
 
-def start(first=None, protocol=15):
+def start(first=None, protocol=20):
     presets = [first or make_record("ONE", chain_of(CAT, FUZZ, AMP)), make_record("TWO", chain_of(CAT, AMP)),
                make_record("THREE", chain_of(CAT, ROOM))] + [bytes(model.RECORD_BYTES)] * 195
     pedal = Stomped(presets, protocol)
@@ -84,7 +84,7 @@ def run(change, presses, from_save=False, **how):
 
 
 @pytest.mark.parametrize("change", [knob, switch, insert, remove, rename, several])
-@pytest.mark.parametrize("protocol", [14, 15])
+@pytest.mark.parametrize("protocol", [14, 20])
 def test_one_press_anywhere(qapp, change, protocol):                                                # noqa: F811
     pedal, w, _ = run(change, {}, protocol=protocol)
     wanted, commands = content(pedal.stored[0]), pedal.count

@@ -1,5 +1,5 @@
-"""The part that draws and plays tabs: alphaTab (data/alphatab) in a web view. The web engine is an optional part of the app (PySide6-Addons,
-about 170 MB; the packaged app: web_engine.py); while `available()` is False nothing here may be created.
+"""The part that draws and plays tabs: alphaTab (data/alphatab) in a web view. The web engine is an optional part of the app (PySide6-WebEngine,
+about 130 MB; the packaged app: web_engine.py); while `available()` is False nothing here may be created.
 
 The page is served from this program under its own address scheme, so it can read the few files listed here and nothing else: not the
 disk, not the network."""
@@ -30,6 +30,7 @@ SCHEME = b"gp100"
 SOUND = "tabs/sound_file"
 PEDAL_LABEL = "(84ef:0021)"                              # Chromium adds the USB numbers to the name of an output
 PLAYER, BAND = "alphaTab.min.js", "band.js"               # band.js: a metal band in place of the sound font's guitars, bass and drums
+SOFT = "soft.js"                                          # no clicks at pause, stop and jumps
 MUSICIANS = "band.sf3"                                    # what it plays (tools/band_font.py)
 FILES = {"index.html": "text/html", "page.css": "text/css", "page.js": "text/javascript", "alphaTab.min.js": "text/javascript",
          "Bravura.woff2": "font/woff2"}
@@ -106,8 +107,8 @@ class TabView(QWidget):
                     data, kind = bytes(source.readAll().data()), "text/javascript"
                 elif name in FILES:
                     data, kind = (DIR / name).read_bytes(), FILES[name]
-                    if name == PLAYER:                            # one file, because the synthesizer's worker loads it again by itself
-                        data += b"\n" + (DIR / BAND).read_bytes()
+                    if name == PLAYER:                            # one file: the synthesizer's worker and the audio worklet load it again
+                        data = (DIR / SOFT).read_bytes() + b"\n" + data + b"\n" + (DIR / BAND).read_bytes()
                 else:
                     job.fail(job.Error.UrlNotFound)
                     return

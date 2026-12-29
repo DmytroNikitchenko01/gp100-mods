@@ -117,7 +117,7 @@ class UsbAudioCard(Card):
     `default_limits` = the recommended (standalone, usb) in pedal units; 100 % = default_limits[0]."""
     changed = Signal()
 
-    def __init__(self, default_limits=(76, 65)):
+    def __init__(self, default_limits=(76, 70)):
         super().__init__(tr("USB audio"))
         self.default_limits = tuple(default_limits)
         ref = self.default_limits[0]

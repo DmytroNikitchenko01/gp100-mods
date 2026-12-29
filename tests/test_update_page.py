@@ -295,7 +295,7 @@ def test_a_slow_pedal_is_not_old_for_ever(fake, monkeypatch):
 def test_the_versions_of_the_pedal_and_of_the_file(page, fake, qapp, tmp_path, monkeypatch):          # noqa: F811
     from gp100mods import update_file
     assert page.pedal_version is None and page.version_note.isHidden()                       # this pedal is too old to tell
-    fake.og.protocol = 15
+    fake.og.protocol = 19
     fake.og.version = "0.19.5"
     pedal._firmware.clear()
     page.poll()

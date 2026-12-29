@@ -71,7 +71,7 @@ class NavButton(QPushButton):
 
     def __init__(self, text: str, short: str = ""):
         super().__init__(text)
-        self.short, self.openness = short or text, 1.0
+        self.short, self.openness, self.beside = short or text, 1.0, ()
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Maximum)
@@ -97,10 +97,11 @@ class NavButton(QPushButton):
         return font
 
     def short_font(self, width: int) -> QFont:
-        """As big as the tile allows: a long word in another language gets smaller, not cut."""
+        """As big as the tile allows: a long word in another language gets smaller, not cut, and the names `beside` it with it."""
+        names = {self.short, *(b.short for b in self.beside)}
         for size in (12, 11, 10):
             font = self._font(size)
-            if QFontMetrics(font).horizontalAdvance(self.short) <= width:
+            if max(map(QFontMetrics(font).horizontalAdvance, names)) <= width:
                 break
         return font
 

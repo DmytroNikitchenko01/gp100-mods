@@ -1,0 +1,13 @@
+The impulse responses in this folder (*.wav)
+
+Computed for this app, under the app's own licence. No recording of a cabinet is in
+them. Each one starts from the frequency response that the maker of the speaker publishes; the pages are listed in speakers.json beside the script.
+
+The names say what a cabinet is modelled on. They are trademarks of their owners, who have nothing to do with this app.
+Where no curve of the original speaker is published, a near relative stands in for it:
+  Supro 1x15        Jensen C15N
+  Vibroverb 1x15    Eminence Legend 1518
+  Ampeg B-15 1x15   Eminence Legend CB158
+  Eden 4x10         Eminence Legend B102, and a horn after Eden's figures for the whole cabinet
+  Mesa EV 2x15      Electro-Voice DL15X
+Deluxe Rev 1x12 has the speaker of the reissue (Jensen C12K), Mesa Recto 4x12 the Vintage 30 as sold in shops, not Mesa's own version of it.

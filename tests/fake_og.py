@@ -32,6 +32,7 @@ class FakeOg:
                                                       (2, amp.id, True, {0: 50, 1: 50, 2: 50})])] + [bytes(model.RECORD_BYTES)] * 98
         self.record = bytearray(self.stored[0])
         self.position, self.modified, self.calls, self.protocol, self.cpu_limit = 0, False, [], 5, None
+        self.authors = False                     # his firmware: the number it says (15, 16), with `protocol` = 20 for what it can do
         self.left_out = set()                    # (family, algorithm) of the effects this firmware was made without
         self.power = None                        # refuse chains that cost more than this (the real pedal: 76)
         self.usb_allowed, self.computer_plays = True, False
@@ -43,8 +44,9 @@ class FakeOg:
         self.outputs, self.output = [list(self.OUTPUT), None], P.JACKS       # both sets of output settings, the one that plays
         self.tuner = {"open": 0, "sounds": 0, "note": 0, "target": 0, "string": 0, "chosen": 255, "tuning": 0, "output": 0,
                       "tuned": 0, "reference": 440, "note_cents": 0.0, "cents": 0.0, "capo": 0, "view": 0}
+        self.strum = []                              # cents of every string of the last strum, None = not heard
         self.own_tunings = [[24, 29, 34, 39, 43, 48], [24, 29, 34, 39, 43, 48]]
-        self.version = "0.20.0"
+        self.version = "0.21.0"
         self.pedal = [90, 0, 10, 200, 215]       # position, highest since asked, heel, toe, where the switch acts
         self.loop = {"state": 0, "flags": 0, "beat": 0, "beats": 4, "length": 0, "at": 0, "room": 44100 * 60}
         self.erased = False
@@ -263,6 +265,13 @@ class FakeOg:
             struct.pack_into("<H", self.record, model.VOLUME_BEFORE_AT, int(value < 64))
             self.modified = True
 
+        if number == P.EXPRESSION_TARGET_CC:
+            struct.pack_into("<H", self.record, model.PEDAL_MOVES_AT, int(value >= 64 and bool(model.read_links(self.record))))
+
+    def control_changes(self, *changes):
+        for number, value in changes:
+            self.control_change(number, value)
+
     def _output(self, address, raw):
         """The two sets of output settings of protocol 11 (settings_record.c)."""
         if self.protocol < P.OUTPUTS_PROTOCOL or len(raw) > 0 and raw[0] > 1:
@@ -296,13 +305,17 @@ class FakeOg:
         t = self.tuner
         if self.protocol < P.TUNER_PROTOCOL:
             return bytes([1])
-        more = self.protocol >= P.V15_PROTOCOL
+        more = self.protocol >= P.TUNER_MORE_PROTOCOL
         tunings = [*self.TUNINGS, *((f"Own {i + 1}", tuple(notes)) for i, notes in enumerate(self.own_tunings if more else ()))]
         if address == P.READ_TUNING:
             name, notes = tunings[raw[0]]
             return bytes([0, raw[0], len(tunings), len(notes), *notes]).ljust(11, b"\0") + name.encode().ljust(12, b"\0")
         if address == P.READ_TUNER:
             reply = bytes([0]) + struct.pack("<9BH2f", *list(t.values())[:12])
+            if raw == b"\x02" and self.protocol >= P.TUNER_STRUM_PROTOCOL:
+                strum = self.strum if t["view"] == 2 else []
+                return (reply + bytes([t["capo"], t["view"], len(strum), sum(1 << i for i, c in enumerate(strum) if c is not None)])
+                        + struct.pack("<7h", *([round(10 * (c or 0)) for c in strum] + [0] * 7)[:7]))
             return reply + bytes([t["capo"], t["view"]]) if raw == b"\x01" and more else bytes([1]) if raw else reply
         what, value = struct.unpack("<BH", raw)
         if what == P.TUNER_OPEN:
@@ -313,7 +326,7 @@ class FakeOg:
             return bytes([8])
         if (what == P.TUNER_TUNING and value >= len(tunings) or what == P.TUNER_OUTPUT and value > 2
                 or what == P.TUNER_REFERENCE and not 435 <= value <= 445 or what == P.TUNER_STRING and value != 255 and value >= strings
-                or what == P.TUNER_CAPO and value > 12 or what == P.TUNER_VIEW and value > 1 or what > P.TUNER_STRING and not more):
+                or what == P.TUNER_CAPO and value > 12 or what == P.TUNER_VIEW and value > (2 if self.protocol >= P.TUNER_STRUM_PROTOCOL else 1) or what > P.TUNER_STRING and not more):
             return bytes([4])
         own = t["tuning"] - len(self.TUNINGS)
         if what in (P.TUNER_OWN_NOTE, P.TUNER_OWN_STRINGS):
@@ -336,21 +349,24 @@ class FakeOg:
         """The settings of the Global menu of protocol 13 (vendor_sysex_og_edit.c)."""
         if self.protocol < P.SETTINGS_PROTOCOL:
             return bytes([1])
-        known = len(P.SETTINGS) if self.protocol >= P.V15_PROTOCOL else list(P.SETTINGS).index("count_in")
+        order = P.SETTINGS_20 if P.REMOTE_PROTOCOL <= self.protocol < P.MOMENTARY_PROTOCOL and not self.authors else list(P.SETTINGS)
+        if self.protocol < P.REMOTE_PROTOCOL:
+            order = order[:order.index("count_in")]
+        known = len(order)
         if address == P.READ_SETTINGS:
-            return bytes([0, known]) + struct.pack(f"<{known}h", *list(self.settings.values())[:known])
+            return bytes([0, known]) + struct.pack(f"<{known}h", *(self.settings[name] for name in order))
         number, value = struct.unpack("<Bh", raw)
         if number >= known:
             return bytes([4])
-        name = list(P.SETTINGS)[number]
+        name = order[number]
         low, high, _ = P.SETTINGS[name]
-        if name == "stomp" and self.protocol < P.V16_PROTOCOL:
-            high = 1                                   # Momentary came with protocol 16
+        if name == "stomp" and self.protocol < P.MOMENTARY_PROTOCOL:
+            high = 1                                   # Momentary came with protocol 22
         self.settings[name] = max(low, min(high, value))
         return bytes([0]) + struct.pack("<h", self.settings[name])
 
     def _remote(self, address, raw):
-        """Protocol 15: the expression pedal, the Looper, the order of the presets."""
+        """Protocol 20: the expression pedal, the Looper, the order of the presets."""
         if address == P.READ_PEDAL:
             now, peak = self.pedal[:2]
             self.pedal[1] = now
@@ -365,11 +381,17 @@ class FakeOg:
         if address == P.READ_LOOPER:
             return bytes([0]) + struct.pack("<4B3I", *loop.values())
         if address == P.LOOPER_BUTTON:
-            if raw[0] == P.LOOP_CLEAR:
-                loop.update(state=P.LOOP_IDLE, length=0, at=0)
+            if raw[0] == P.LOOP_UNDO:
+                if not loop["flags"] & 4 or loop["state"] not in (P.LOOP_PLAY, P.LOOP_STOPPED):
+                    return bytes([5])
+                loop["flags"] ^= 8
+            elif raw[0] == P.LOOP_CLEAR:
+                loop.update(state=P.LOOP_IDLE, length=0, at=0, flags=0)
             elif raw[0] == P.LOOP_STOP:
                 loop["state"] = P.LOOP_STOPPED if loop["state"] != P.LOOP_IDLE else P.LOOP_IDLE
             else:
+                if loop["state"] == P.LOOP_OVERDUB:
+                    loop["flags"] = 4
                 loop["state"] = {P.LOOP_IDLE: P.LOOP_RECORD, P.LOOP_PLAY: P.LOOP_OVERDUB}.get(loop["state"], P.LOOP_PLAY)
             return bytes([0])
         source, target = raw
@@ -378,6 +400,21 @@ class FakeOg:
         self.stored.insert(target, self.stored.pop(source))
         self.position = model.moved_position(self.position, source, target)
         return bytes([0])
+
+    # -- a firmware that says by itself what changed on it; only for a test that sets `notices`
+    notices, told, change_waits = False, None, False
+
+    def listen(self, told):
+        self.told = told
+        return self.notices
+
+    def take_change(self):
+        came, self.change_waits = self.change_waits, False
+        return came
+
+    def changed_by_hand(self):
+        self.change_waits = True
+        self.told()
 
     def exchange(self, address, cls, raw):
         self.calls.append((address, cls, bytes(raw)))
@@ -392,22 +429,24 @@ class FakeOg:
         if P.READ_TUNER <= address <= P.READ_TUNING:
             return self._tuner(address, bytes(raw))
         if address == P.HELLO:
-            hello = bytes([0, self.protocol, self.max_blocks, 96, 9]) + struct.pack("<H", model.RECORD_BYTES)
+            hello = bytes([0, self.authors or self.protocol, self.max_blocks, 96, 9]) + struct.pack("<H", model.RECORD_BYTES)
             if self.protocol >= P.SAVED_LIMITS_PROTOCOL:
                 hello += bytes(self.saved_limits or (0, 0, 0))
-            if self.protocol >= P.V15_PROTOCOL:
+            if self.protocol >= P.EXPRESSION_PROTOCOL:
                 hello += b"\0" + self.version.encode()       # which effect names it shows, then the firmware's version
             return hello
         if address in (P.READ_PEDAL, P.SET_CALIBRATION, P.READ_LOOPER, P.LOOPER_BUTTON, P.MOVE_PRESET):
-            return self._remote(address, bytes(raw)) if self.protocol >= P.V15_PROTOCOL else bytes([1])
+            return self._remote(address, bytes(raw)) if self.protocol >= P.REMOTE_PROTOCOL else bytes([1])
         if address == P.CABINET_DELETE:
-            if self.protocol < P.V15_PROTOCOL or len(raw) != 1 or raw[0] >= P.CAB_SLOTS:
+            if self.protocol < P.CAB_DELETE_PROTOCOL or len(raw) != 1 or raw[0] >= P.CAB_SLOTS:
                 return bytes([1])
             self._cab_setup()
             self.cab_records[raw[0]] = b"\xff" * P.CAB_RECORD
             return bytes([0])
+        if address == P.WATCH:
+            return bytes([0 if self.notices else 1])
         if address == P.READ_EFFECTS:
-            if self.protocol < P.V15_PROTOCOL:
+            if self.protocol < P.EFFECTS_PROTOCOL:
                 return bytes([1])
             masks = [0] * 9
             for family, index in model.catalog()._by_index:
@@ -512,7 +551,7 @@ class FakeOg:
             blocks.insert(raw[1], blocks.pop(raw[0]))
             return self._store(blocks)
         if address == P.SET_PEDAL_VOLUME:
-            if self.protocol < P.V15_PROTOCOL or len(raw) != 8:
+            if self.protocol < P.PEDAL_VOLUME_PROTOCOL or len(raw) != 8:
                 return bytes([1])
             if not all(0 <= v <= 99 for v in struct.unpack("<ff", raw)):
                 return bytes([4])
@@ -521,7 +560,7 @@ class FakeOg:
             return bytes([0])
         if address == P.SET_EXPRESSION:
             links, toe_block = model.read_links(self.record), self._toe_block()
-            most = model.EXPRESSION_LINKS if self.protocol >= P.V15_PROTOCOL else 1
+            most = model.EXPRESSION_LINKS if self.protocol >= P.EXPRESSION_PROTOCOL else 1
             if len(raw) not in ((1, 10) if most == 1 else (1, 2, 10, 11)) or len(raw) in (2, 11) and raw[-1] >= most:
                 return bytes([1])
             if len(raw) < 3:
@@ -573,7 +612,7 @@ class FakeOg:
             self.usb_allowed = bool(raw[0])
             return bytes([0])
         if address == P.SET_INPUT:
-            if self.protocol < P.V15_PROTOCOL or len(raw) != 1 or raw[0] > 1:
+            if self.protocol < P.INPUT_PROTOCOL or len(raw) != 1 or raw[0] > 1:
                 return bytes([1])
             self.computer_plays = bool(raw[0])
             return bytes([0])

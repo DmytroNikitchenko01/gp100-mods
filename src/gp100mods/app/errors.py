@@ -74,6 +74,7 @@ class ErrorReporter(QObject):
             elif report is not None and box.clickedButton() is report:
                 from .report_dialog import without_home             # it imports this module
                 title = without_home(text.strip().splitlines()[-1])[:120]
-                QTimer.singleShot(0, lambda: self.report_problem(title))
+                app = QApplication.instance()
+                QTimer.singleShot(0, app, lambda: self.report_problem(title))
         finally:
             self._open = False

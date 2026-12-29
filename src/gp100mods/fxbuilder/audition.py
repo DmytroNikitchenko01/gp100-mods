@@ -17,6 +17,8 @@ from pathlib import Path
 
 import numpy as np
 
+from gp100mods.listen import Bridge
+
 from .compile import RecipeError, Said, compile_recipe, parse_blob
 
 RATE = 44100
@@ -96,6 +98,9 @@ def available() -> bool:
     return load_library() is not None
 
 
+CHANGE = 512              # samples in which a changed effect takes over from the one before
+
+
 class Engine:
     """One recipe on the pedal's engine. Thread-safe: the audio thread calls process(), the UI calls load() / set_control()."""
 
@@ -105,12 +110,15 @@ class Engine:
             raise RuntimeError(Said("the audition engine is not available"))
         self.lib, self.h, self.lock = lib, lib.fxa_new(), threading.Lock()
         self.controls = []
+        self.old, self.faded, self.heard = None, 0, False              # the effect before this one, while it fades out; was anything played yet?
+        self.tempo, self.enabled, self.amp = None, True, (False, 0.5)
 
     def close(self):
         with self.lock:
-            if self.h:
-                self.lib.fxa_free(self.h)
-                self.h = None
+            for h in (self.h, self.old):
+                if h:
+                    self.lib.fxa_free(h)
+            self.h = self.old = None
 
     def __del__(self):
         try:
@@ -120,14 +128,27 @@ class Engine:
 
     def load(self, recipe_or_blob, controls=None):
         """Load a recipe (dict, as compile_recipe takes) or a blob; controls = knob values in their own units (None = defaults).
-        Returns the knobs [{"name","min","max","default","unit"}]. Raises RecipeError if the recipe is invalid."""
+        Returns the knobs [{"name","min","max","default","unit"}]. Raises RecipeError if the recipe is invalid. While it plays the new effect
+        fades in and the old one out."""
         blob = recipe_or_blob if isinstance(recipe_or_blob, (bytes, bytearray)) else compile_recipe(recipe_or_blob)
         rec = parse_blob(bytes(blob))
         arr = None
         if controls is not None:
             arr = (ctypes.c_float * 10)(*[float(v) for v in controls][:10])
-        with self.lock:
-            st = self.lib.fxa_load(self.h, bytes(blob), len(blob), ctypes.cast(arr, ctypes.c_void_p) if arr is not None else None)
+        new = self.lib.fxa_new()
+        st = self.lib.fxa_load(new, bytes(blob), len(blob), ctypes.cast(arr, ctypes.c_void_p) if arr is not None else None)
+        if st == 0:
+            if self.tempo is not None:
+                self.lib.fxa_set_tempo(new, self.tempo)
+            self.lib.fxa_set_enabled(new, int(self.enabled))
+            self.lib.fxa_set_amp(new, int(self.amp[0]), self.amp[1])
+            with self.lock:
+                gone, self.old = (self.old, self.h) if self.heard else (self.h, None)
+                self.h, self.faded = new, 0
+        else:
+            gone = new
+        if gone:
+            self.lib.fxa_free(gone)
         if st != 0:
             raise RecipeError("the engine refused the recipe (status {n})", n=st)
         self.controls = rec["controls"]
@@ -138,20 +159,41 @@ class Engine:
 
     def set_tempo(self, bpm: float):
         """The tempo of the synced blocks (the pedal uses its Global BPM). Survives load()."""
-        self.lib.fxa_set_tempo(self.h, float(bpm))
+        self.tempo = float(bpm)
+        self.lib.fxa_set_tempo(self.h, self.tempo)
 
     def set_enabled(self, on: bool):
+        self.enabled = bool(on)
         self.lib.fxa_set_enabled(self.h, int(on))
 
     def set_amp(self, on: bool, drive: float = 0.5):
+        self.amp = bool(on), float(drive)
         self.lib.fxa_set_amp(self.h, int(on), float(drive))
+
+    def forget(self):
+        """The sound has stopped: what is loaded next has nothing to fade over from."""
+        with self.lock:
+            gone, self.old, self.heard = self.old, None, False
+        if gone:
+            self.lib.fxa_free(gone)
 
     def process(self, mono: np.ndarray) -> np.ndarray:
         """mono float32 -> (n, 2) float32."""
         x = np.ascontiguousarray(mono, dtype=np.float32)
         out = np.empty((len(x), 2), dtype=np.float32)
         with self.lock:
+            self.heard = True
             self.lib.fxa_process(self.h, x.ctypes.data, out.ctypes.data, len(x))
+            if self.old:
+                n = min(len(x), CHANGE - self.faded)
+                before = np.empty((n, 2), dtype=np.float32)
+                self.lib.fxa_process(self.old, x.ctypes.data, before.ctypes.data, n)
+                new = ((self.faded + np.arange(n, dtype=np.float32)) / CHANGE)[:, None]
+                out[:n] = before + (out[:n] - before) * new
+                self.faded += n
+                if self.faded >= CHANGE:
+                    self.lib.fxa_free(self.old)
+                    self.old = None
         return out
 
 
@@ -298,6 +340,7 @@ TAIL_QUIET = 1e-3        # output peak (about -60 dB) under which the ring-out c
 TAIL_HOLD = 2.0          # seconds of silence before the end: longer than the longest echo, so a repeat still to come is not cut
 TAIL_MAX = 20.0          # an effect that never goes quiet (an oscillator, endless feedback) is faded out here
 FADE = 0.02              # the riff itself stops with a short fade, not a click
+END = 512                # samples of the fade when everything stops at once
 
 
 class Player:
@@ -313,6 +356,10 @@ class Player:
         self.tail = None                  # None while the source plays, else samples since release()
         self.quiet = 0
         self.done = False                 # the ring-out has finished: the stream can be closed
+        self.bridge = Bridge()            # over every place where the source does not go on: its start, its end, another one
+        self.bridge.cut = True
+        self._new = None                  # another source, from the next block on
+        self._end, self.silent = None, threading.Event()               # samples since fade_out(); it is over
 
     def release(self):
         """The guitarist stops playing: no more source, the echoes go on until they have died away."""
@@ -321,7 +368,16 @@ class Player:
 
     def resume(self):
         """Play the source from its start again, over whatever still rings."""
-        self.pos, self.quiet, self.done, self.tail = 0, 0, False, None
+        self.play(self.source)
+        self.quiet, self.done, self.tail = 0, False, None
+
+    def play(self, source: np.ndarray):
+        """This one from now on, from its start."""
+        self._new = np.asarray(source, dtype=np.float32)
+
+    def fade_out(self):
+        """`silent` is set when nothing is heard any more."""
+        self._end = self._end or 0
 
     @property
     def releasing(self) -> bool:
@@ -332,20 +388,24 @@ class Player:
         i = 0
         while i < frames:
             take = min(frames - i, len(self.source) - self.pos)
-            out[i:i + take] = self.source[self.pos:self.pos + take]
+            out[i:i + take] = self.bridge.run(self.source[self.pos:self.pos + take, None])[:, 0]
             self.pos = (self.pos + take) % len(self.source)
+            self.bridge.cut |= self.pos == 0
             i += take
         return out
 
     def _render(self, frames: int) -> np.ndarray:
         tail = self.tail                  # read once: the UI thread may change it
         fade = int(FADE * RATE)
+        if self._new is not None:
+            self.source, self._new, self.pos, self.bridge.cut = self._new, None, 0, True
         if tail is None:
             return np.clip(self.engine.process(self._next(frames)), -1.0, 1.0)
         x = np.zeros(frames, np.float32)
         if tail < fade:
             n = min(frames, fade - tail)
             x[:n] = self._next(n) * (1.0 - (tail + np.arange(n, dtype=np.float32)) / fade)
+            self.bridge.end = x[n - 1:n, None]                        # from here it goes on if somebody presses Play now
         out = np.clip(self.engine.process(x), -1.0, 1.0)
         left = int(TAIL_MAX * RATE) - tail          # the last second fades, if it is still sounding then
         if left < RATE + frames:
@@ -359,6 +419,11 @@ class Player:
     def _sound(self, frames: int) -> np.ndarray:
         try:
             out = self._render(frames)
+            if self._end is not None:
+                out = out * (1 - (self._end + np.arange(frames, dtype=np.float32)) / END).clip(0)[:, None]
+                self._end += frames
+                if self._end >= END + self.block:                      # a block later: this one has yet to get out
+                    self.silent.set()
             self.level = min(1.0, float(np.sqrt(np.mean(out ** 2))) * 5.0)
             return out
         except Exception as e:            # never let an error in here end the stream without a word
@@ -389,6 +454,9 @@ class Player:
 
     def stop(self):
         if self.stream is not None:
+            if self.output is None and self.stream.active and not self.error:      # the player of the app fades by itself
+                self.fade_out()
+                self.silent.wait(.1)
             self.stream.stop()
             if self.output is None:
                 self.stream.close()

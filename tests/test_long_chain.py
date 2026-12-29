@@ -112,7 +112,7 @@ def test_effects_are_added_until_the_power_is_used_up():
     fake.protocol, fake.power = 10, 76
     client = P.Client(fake)
     assert client.hello()["max_blocks"] == 32
-    trem = next(e for e in fake.cat.effects(6) if e.id == fake.cat.effects(6)[8].id)
+    trem = min((e for f in range(9) for e in fake.cat.effects(f)), key=lambda e: e.cost)      # the cheapest effect
     used = fake.cat.chain_cost([b.effect for b in fake._chain()])
     while used + trem.cost <= 76:
         client.insert_block(1, trem.family, trem.index)
@@ -121,8 +121,8 @@ def test_effects_are_added_until_the_power_is_used_up():
             break
     ids = client.chain()
     assert len(ids) == 32 and sorted(ids) == list(range(32))
-    client.set_param(31, 0, 42.0)
-    assert next(b for b in model.read_chain(client.read_patch()) if b.id == 31).values[0] == 42.0
+    client.set_param(31, 0, 12.0)
+    assert next(b for b in model.read_chain(client.read_patch()) if b.id == 31).values[0] == 12.0
     amp = fake.cat.effects(2)[0]
     client.remove_block(3)
     while True:
@@ -187,7 +187,7 @@ def test_the_tuner_settings_in_a_backup(codec):
         codec.write(image, codec.SETTINGS_STORE, stored)
         return codec.decode_settings(image)
     assert "tuner_more" not in through(settings)
-    settings["tuner_more"] = {"capo": 3, "view": 1, "own_tunings": [[], [24, 28, 34, 39]]}
+    settings["tuner_more"] = {"capo": 3, "view": 2, "own_tunings": [[], [24, 28, 34, 39]]}
     assert through(settings) == settings                              # and no second output set appears out of nothing
     settings["tuner_more"]["capo"] = 13
     with pytest.raises(ValueError):

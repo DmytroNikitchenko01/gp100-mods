@@ -1,0 +1,15 @@
+[
+ {"name": "Vox AC30 2x12", "file": "vox-ac30-2x12.wav", "for": "guitar", "about": {"en": "Celestion Blue, open back. Indie, British rock", "ru": "Celestion Blue, открытый. Инди, британский рок"}},
+ {"name": "Tweed Dlx 1x12", "file": "fender-tweed-deluxe-1x12.wav", "for": "guitar", "about": {"en": "Fender Tweed Deluxe, Jensen P12R. Blues, garage", "ru": "Fender Tweed Deluxe, Jensen P12R. Блюз, гараж"}},
+ {"name": "Deluxe Rev 1x12", "file": "fender-deluxe-reverb-1x12.wav", "for": "guitar", "about": {"en": "Fender Deluxe Reverb, Jensen C12K. Country, funk, clean", "ru": "Fender Deluxe Reverb, Jensen C12K. Кантри, фанк, чистый звук"}},
+ {"name": "Vibroverb 1x15", "file": "fender-vibroverb-1x15.wav", "for": "guitar", "about": {"en": "Fender Vibroverb, Eminence 15\". Texas blues, surf", "ru": "Fender Vibroverb, Eminence 15\". Техасский блюз, сёрф"}},
+ {"name": "G12H-30 4x12", "file": "marshall-g12h30-4x12.wav", "for": "guitar", "about": {"en": "Marshall with Celestion G12H-30. Classic rock, doom", "ru": "Marshall с Celestion G12H-30. Классический рок, дум"}},
+ {"name": "G12-65 4x12", "file": "marshall-g12-65-4x12.wav", "for": "guitar", "about": {"en": "Marshall with Celestion G12-65. Rock of the 80s, punk", "ru": "Marshall с Celestion G12-65. Рок 80-х, панк"}},
+ {"name": "Mesa Recto 4x12", "file": "mesa-rectifier-4x12.wav", "for": "guitar", "about": {"en": "Mesa Rectifier, oversized, Vintage 30. Metal, grunge", "ru": "Mesa Rectifier, большой, Vintage 30. Метал, гранж"}},
+ {"name": "Mesa EVM 1x12", "file": "mesa-evm12l-1x12.wav", "for": "guitar", "about": {"en": "Mesa Thiele, EV EVM12L. Leads, fusion, tight metal", "ru": "Mesa Thiele, EV EVM12L. Соло, фьюжн, собранный метал"}},
+ {"name": "Supro 1x15", "file": "supro-thunderbolt-1x15.wav", "for": "guitar", "about": {"en": "Supro Thunderbolt, Jensen 15\". Garage, dirty blues", "ru": "Supro Thunderbolt, Jensen 15\". Гараж, грязный блюз"}},
+ {"name": "Silvertone 2x12", "file": "silvertone-1484-2x12.wav", "for": "guitar", "about": {"en": "Silvertone 1484, Jensen C12Q. Garage rock, lo-fi", "ru": "Silvertone 1484, Jensen C12Q. Гаражный рок, лоу-фай"}},
+ {"name": "Ampeg B-15 1x15", "file": "ampeg-b15-1x15.wav", "for": "bass", "about": {"en": "Portaflex. Soul, Motown, round and deep", "ru": "Portaflex. Соул, Motown, круглый и глубокий"}},
+ {"name": "Eden 4x10", "file": "eden-d410xlt-4x10.wav", "for": "bass", "about": {"en": "D410XLT with a horn. Slap, modern, clear", "ru": "D410XLT с твитером. Слэп, современный, ясный"}},
+ {"name": "Mesa EV 2x15", "file": "mesa-ev-2x15.wav", "for": "bass", "about": {"en": "Two EV 15\". Rock, deep with a growl", "ru": "Два EV 15\". Рок, глубокий, с рыком"}}
+]

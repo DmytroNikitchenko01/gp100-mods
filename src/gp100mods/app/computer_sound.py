@@ -218,7 +218,7 @@ class ComputerSoundDialog(QDialog):
         self.show_state()
         width = max(800, self.sizeHint().width())            # the texts wrap, so the height a window needs follows from its width
         self.setMinimumSize(width, lay.heightForWidth(width))
-        self.finished.connect(lambda _: self.buffers.watch.close())
+        self.finished.connect(lambda _: (self.buffers.watch.close(), self.buffers.music.watch.close()))
 
     def show_state(self):
         s, bad = self.sound, not self.sound.on and bool(self.sound.error)

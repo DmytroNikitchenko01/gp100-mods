@@ -176,10 +176,10 @@ def cat():
 
 def test_the_pedal_is_asked_for_its_effects(cat):
     fake = FakeOg()
-    fake.protocol, fake.left_out = 15, {(2, 0)}
+    fake.protocol, fake.left_out = 17, {(2, 0)}
     have = P.Client(Direct(fake)).effects()
     assert (2, 0) not in have and (2, 1) in have
-    cat.set_pedal(have, 15)
+    cat.set_pedal(have, 17)
     amp = cat._by_index[(2, 0)]
     assert cat.missing(amp) and not cat.missing(cat._by_index[(2, 1)])
     assert cat.chain_cost([amp]) == 0                            # the pedal does not run it
@@ -192,6 +192,6 @@ def test_older_firmware_has_none_of_the_new_effects(cat):
 
 def test_the_add_window_hides_what_the_pedal_does_not_have(cat, qapp):
     from gp100mods.app.add_effect_dialog import ALL, AddEffectDialog
-    cat.set_pedal({place for place in cat._by_index if place != (2, 1)}, 15)
+    cat.set_pedal({place for place in cat._by_index if place != (2, 1)}, 17)
     dialog = AddEffectDialog(cat)
     assert cat._by_index[(2, 1)] not in dialog._members(ALL) and cat._by_index[(2, 2)] in dialog._members(ALL)

@@ -24,6 +24,9 @@ PATCH_BPM_DEFAULT = 1 << 4                      # a new install starts with Glob
 
 
 CLASSIC_NAMES = 1 << 5                   # effects have the names they had until 0.5.5 (pedal and Editor)
+NO_LOOPER = 1 << 7                       # the Looper cannot be opened (ui/ui_runtime.c)
+NO_DRUMS = 1 << 8                        # the drum machine cannot be started
+LOUD_COUNT_IN = 1 << 6                   # the looper counts in with the ride bell on every beat (rhythm_player.c)
 
 
 def build_block(flags: int, theme: bytes = b"\xff" * (BLOCK_BYTES - THEME_OFFSET)) -> bytes:
@@ -61,7 +64,7 @@ def supports_presets(section0: bytes) -> bool:
 
 
 def firmware_version(section0: bytes) -> str | None:
-    """The version of this OpenGP100 build (app/feature_flags.c carries it since live-edit protocol 15), None = it does not say."""
+    """The version of this OpenGP100 build (app/feature_flags.c carries it from 0.20.0 on), None = it does not say."""
     found = re.search(rb"GP100-VERSION-(\d+(?:\.\d+){1,3})\0", section0[:REL])
     return found[1].decode("ascii") if found else None
 
@@ -89,6 +92,16 @@ def supports_global_bpm_default(section0: bytes) -> bool:
 def supports_screen_theme(section0: bytes) -> bool:
     """True if this OpenGP100 build takes a screen theme from the update file (ui/ui_palette.c carries this marker string)."""
     return b"GP100-SCREEN-THEME-1" in section0[:REL]
+
+
+def supports_loud_count_in(section0: bytes) -> bool:
+    """True if this OpenGP100 build has the loud count-in (app/feature_flags.c carries this marker string)."""
+    return b"GP100-LOUD-COUNT-IN-1" in section0[:REL]
+
+
+def supports_leaving_out(section0: bytes) -> bool:
+    """True if this OpenGP100 build can go without the Looper and the drums (app/feature_flags.c carries this marker string)."""
+    return b"GP100-LEAVE-OUT-1" in section0[:REL]
 
 
 def supports_classic_names(section0: bytes) -> bool:

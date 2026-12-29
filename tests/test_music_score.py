@@ -241,3 +241,26 @@ def test_a_level_that_stands_still_is_not_judged():
     e = np.sqrt(np.convolve(x * x, np.ones(400) / 400, "same")) + 1e-3
     r = S.mark((x / e * .1).astype(np.float32), targets)
     assert r.count(S.MISSED) == r.count(S.WRONG) == 0
+
+
+def test_the_shorter_fft_hears_the_same():
+    """The comparison of the sound with itself, summed up lag by lag."""
+    from gp100mods.music import pitch as module
+    rng = np.random.default_rng(1)
+    assert all(module.fft_size(n) >= n and module.fft_size(n) % 2 == 0 for n in range(1, 6000))
+    for hz in (41, 110, 440, 1320):
+        x = (np.sin(2 * np.pi * hz * np.arange(4000) / RATE) + rng.normal(0, .05, 4000)).astype(np.float32)
+        got = pitch(x)
+        before, module.fft_size = module.fft_size, lambda least: 1 << 14
+        try:
+            want = pitch(x)
+        finally:
+            module.fft_size = before
+        assert abs(got[0] / want[0] - 1) < 1e-9 and abs(got[1] - want[1]) < 1e-9 and abs(1200 * np.log2(got[0] / hz)) < 10
+
+
+def test_without_the_quick_look_the_rest_is_the_same():
+    x = np.concatenate([np.sin(2 * np.pi * hz * np.arange(12000) / RATE) * np.exp(-np.arange(12000) / 9000) for hz in (110, 330, 660)]).astype(np.float32)
+    a, b = Tracker().feed(x), Tracker().feed(x, quick=False)
+    assert [(h.midi, h.clarity, h.attack) for h in a] == [(h.midi, h.clarity, h.attack) for h in b]
+    assert all(h.quick == h.midi for h in b) and any(h.quick != h.midi for h in a)

@@ -8,26 +8,16 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QListWidget, QListWidget
 from gp100mods.i18n import tr
 from gp100mods.music import exercises, synth
 from gp100mods.music.fretboard import CAGED_SCALES, Shape, grips
-from gp100mods.music.theory import INTERVAL_NAMES, pitch_class
+from gp100mods.music.theory import INTERVAL_NAMES, pitch_class, triads_in
 
 from .fretboard_page import CAGED, CHORD, INTERVAL, LIBRARY, SCALE, show_system, swatches, system_box
 from .learn_widgets import Grip, InstrumentBox, RootBox, Segments, bar_with_gap, button, heading, scrolled
 from .neck import NOTES, Neck, scale_marks
+from .side_panels import SidePanels
 from .theme import C, changed
 from .widgets import Card, app_settings, label
 
 GRIPS_PER_ROW = 5
-
-
-def triads_in(scale, root: str) -> list[str]:
-    """The chords that the notes of a seven-note scale make on each of them: C Dm Em F G Am Bdim."""
-    if len(scale.steps) != 7:
-        return []
-    names, steps, out = scale.notes(root), scale.steps, []
-    for i in range(7):
-        third, fifth = (steps[(i + 2) % 7] - steps[i]) % 12, (steps[(i + 4) % 7] - steps[i]) % 12
-        out.append(names[i] + {(4, 7): "", (3, 7): "m", (3, 6): "dim", (4, 8): "aug"}.get((third, fifth), "?"))
-    return out
 
 
 class TheoryPage(QWidget):
@@ -40,10 +30,8 @@ class TheoryPage(QWidget):
         self.root = RootBox(s.value("theory/root", "C", str))
         self.root.chosen.connect(lambda _: self._show())
         v.addLayout(heading(tr("Scales & chords"), label(tr("Root"), muted=True, wrap=False), self.root, InstrumentBox(studio)))
-        body = QHBoxLayout()
-        body.setSpacing(14)
+        self.sides = body = SidePanels(14)
         left = Card()
-        left.setFixedWidth(306)
         self.kind = Segments([(SCALE, tr("Scales")), (CHORD, tr("Chords")), (INTERVAL, tr("Intervals"))], s.value("theory/kind", SCALE, str))
         self.kind.changed.connect(lambda _: self._fill())
         left.body.addWidget(self.kind)
@@ -52,7 +40,7 @@ class TheoryPage(QWidget):
         bar_with_gap(self.list)
         self.list.currentItemChanged.connect(lambda *_: self._show())
         left.body.addWidget(self.list, 1)
-        body.addWidget(left)
+        body.add_panel(left, "theory/list_width", 306, 306)
 
         inner = QWidget()
         rv = QVBoxLayout(inner)
@@ -92,8 +80,8 @@ class TheoryPage(QWidget):
         self.grips_card.body.addLayout(self.grips)
         rv.addWidget(self.grips_card)
         rv.addStretch(1)
-        body.addWidget(scrolled(inner), 1)
-        v.addLayout(body, 1)
+        body.add_main(scrolled(inner))
+        v.addWidget(body, 1)
         self.shape, self.cards = None, []
         studio.instrumentChanged.connect(self._instrument_changed)
         changed.signal.connect(lambda: self._fill(self.list.currentItem().data(Qt.UserRole)))        # the titles in the list have a colour of their own

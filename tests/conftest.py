@@ -136,6 +136,15 @@ def _isolated_settings(tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _no_effects_of_another_pedal():
+    """The catalog is made once for all tests and remembers the user effects of the pedal that a test pretended."""
+    yield
+    from gp100mods.editor import model
+    if model.catalog.cache_info().currsize:
+        model.catalog().set_user_fx({})
+
+
+@pytest.fixture(autouse=True)
 def _no_real_pedal(tmp_path, monkeypatch):
     """A test may connect a fake pedal (portable.install); the next one starts without a pedal again. Device records and install
     plans go into the test's own folder, not the user's."""
@@ -210,10 +219,15 @@ def _windows_end_with_their_test():
     yield
     if "PySide6.QtWidgets" not in sys.modules:
         return
-    from PySide6.QtCore import QCoreApplication, QEvent
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QCoreApplication, QEvent, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QWidget
     if QApplication.instance() is None:
         return
+    if QApplication.mouseButtons() != Qt.NoButton:           # a press without a release: with a button down no tip comes in any later test
+        nobody = QWidget()
+        QTest.mouseRelease(nobody, Qt.LeftButton)
+        nobody.deleteLater()
     from gp100mods.app.editor_page import EditorPage
     for widget in QApplication.allWidgets():
         if isinstance(widget, EditorPage):

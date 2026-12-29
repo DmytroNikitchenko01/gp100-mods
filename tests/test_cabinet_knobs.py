@@ -1,4 +1,4 @@
-"""The knobs a cabinet has beside VOL since protocol 15 (firmware: audio/effects/cab/cabinet_shape.h)."""
+"""The knobs a cabinet has beside VOL since protocol 18 (firmware: audio/effects/cab/cabinet_shape.h)."""
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -24,9 +24,9 @@ def qapp():
 @pytest.fixture
 def cat():
     c = model.catalog()
-    c.set_pedal(None, 15)
+    c.set_pedal(None, 18)
     yield c
-    c.set_pedal(None, 15)
+    c.set_pedal(None, 18)
     c.cab_names = {}
 
 
@@ -79,7 +79,7 @@ def test_the_cuts_are_lines_in_the_frequencies(qapp, cat, cabs):
     off = block(cabs[0], LowCut=50)
     off.enabled = False
     assert model.cabinet_cuts([off, block(cabs[1])]) == [] and len(model.cabinet_cuts([block(cabs[0], LowCut=50), block(cabs[1], LowCut=50)])) == 1
-    p = page_with(qapp, [(4, cabs[8].name, {}), (2, AMP, {})], protocol=15)
+    p = page_with(qapp, [(4, cabs[8].name, {}), (2, AMP, {})], protocol=18)
     try:
         curves = p.spectrum.curves
         curves.resize(700, 150)
@@ -103,7 +103,7 @@ def test_an_older_pedal_has_vol_alone(cat):
     cat.set_pedal(None, 14)
     assert all([p.name for p in e.params] == ["VOL"] for e in cat.effects(4))
     assert model.second_cabinet(block(cat.effects(4)[0])) == 0
-    cat.set_pedal(None, 15)
+    cat.set_pedal(None, 18)
     assert len(cat.effects(4)[0].params) == 9 and PROTOCOL_VERSION >= 15
 
 
@@ -146,7 +146,7 @@ def test_converted_presets_use_none_of_them():
 
 
 def test_the_editor_turns_them(qapp, cat, cabs):
-    p = page_with(qapp, [(4, cabs[8].name, {}), (2, AMP, {})], protocol=15)
+    p = page_with(qapp, [(4, cabs[8].name, {}), (2, AMP, {})], protocol=18)
     try:
         before = p.power.cost
         low, second = control(p, "Low Cut"), control(p, "Cab 2")
@@ -166,7 +166,7 @@ def test_the_editor_turns_them(qapp, cat, cabs):
 
 
 def test_a_knob_the_pedal_has_no_power_for_goes_back(qapp, cat, cabs):
-    p = page_with(qapp, [(4, cabs[8].name, {})], protocol=15)
+    p = page_with(qapp, [(4, cabs[8].name, {})], protocol=18)
     try:
         p.fake.power = cabs[8].cost
         control(p, "Room")._user_set(40)

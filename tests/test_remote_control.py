@@ -27,7 +27,7 @@ def presets():
     return [make_record(n, [(2, amp.id, True, {0: 50, 1: 50, 2: 50})]) for n in NAMES] + [bytes(model.RECORD_BYTES)] * 193
 
 
-def fake(protocol=15):
+def fake(protocol=20):
     f = FakeOg(presets())
     f.protocol = protocol
     return f
@@ -117,8 +117,24 @@ def test_a_refusal_in_the_middle_tells_what_was_moved(monkeypatch):
 
 
 def test_older_firmware_tells_the_settings_it_has():
-    old, new = P.Client(fake(14)).settings(), P.Client(fake()).settings()
+    old, new = P.Client(fake(14)).settings(), P.Client(fake(22)).settings()
     assert "loop_record" not in old and len(old) == 17 and len(new) == len(P.SETTINGS)
+    assert list(P.Client(fake(21)).settings()) == P.SETTINGS_20
+
+
+@pytest.mark.parametrize("his", [15, 16])
+def test_the_authors_firmware_counts_otherwise(his):
+    """His 15 has everything that ours calls 20, with the settings in the new order; the version at the end of HELLO tells it."""
+    f = fake(20)
+    f.authors, f.version = his, "0.6.2"
+    client = P.Client(f)
+    assert client.hello()["protocol"] == P.REMOTE_PROTOCOL and client.hello()["firmware"] == "0.6.2"
+    f.settings["click_volume"] = 150
+    assert client.settings()["click_volume"] == 150
+    client.set_setting("loop_sync", 2)
+    assert f.settings["loop_sync"] == 2 and f.settings["loop_play"] == 0
+    f.authors, f.protocol = False, 16                              # ours of that number does not tell its version
+    assert "firmware" not in client.hello() and client.hello()["protocol"] == 16
 
 
 def test_marks_go_with_a_moved_preset(qapp):                                                        # noqa: F811
@@ -146,7 +162,7 @@ def test_where_the_pedals_volume_sits_goes_into_a_file_and_counts_as_a_change():
 # ---- the windows
 @pytest.fixture
 def opened(qapp):                                                                                   # noqa: F811
-    f = Pedal(presets(), protocol=15)
+    f = Pedal(presets(), protocol=20)
     f.saved_limits = (76, 65, True)
     page = EditorPage(connector=f.connector)
     page.resize(900, 640)
@@ -200,6 +216,16 @@ def test_looper_window(opened, qapp):                                           
     d.record.click()
     assert wait_for(lambda: d.state["state"] == P.LOOP_PLAY and d.time.text() == "0:01.0 / 0:02.0", qapp)
     d.grab()
+    assert not d.undo.isEnabled()
+    d.record.click()
+    assert wait_for(lambda: d.state["state"] == P.LOOP_OVERDUB, qapp)
+    d.record.click()
+    assert wait_for(lambda: d.undo.isEnabled() and not d.state["undone"], qapp)
+    word = d.undo.text()
+    d.undo.click()
+    assert wait_for(lambda: d.state["undone"] and d.undo.text() != word, qapp)
+    d.undo.click()
+    assert wait_for(lambda: not d.state["undone"] and d.undo.text() == word, qapp)
     d.stop.click()
     assert wait_for(lambda: d.state["state"] == P.LOOP_STOPPED and not d.stop.isEnabled(), qapp)
     d.rows["loop_play"].slider.setValue(33)

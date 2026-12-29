@@ -14,24 +14,33 @@ from PySide6.QtGui import QActionGroup, QDesktopServices, QKeySequence, QShortcu
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QApplication, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMenu, QMessageBox, QProgressBar, QPushButton,
                                QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
-from gp100mods import web_engine
+from gp100mods import finding, web_engine
 from gp100mods.i18n import tr
-from gp100mods.music import score, tabs
+from gp100mods.music import midi_tab, score, tabs
 from gp100mods.music.theory import note_name
 
 from . import tab_view
 from .learn_widgets import ResultCard, button, heading, percent, scrolled, verdict_color
 from .neck import Neck
+from .search_field import SearchField
 from .session import Plan, Session
+from .side_panels import SidePanels
 from .song_parts import SongMap, TrackPanel
 from .studio import TAB_FILES, read_json, report_entry, write_json
 from .widgets import Card, NoWheelComboBox, NoWheelSlider, app_settings, label
 from .workers import Job
 
 SIGNS = {score.MISSED: "×", score.WRONG: "×", score.UNSURE: "?"}
+MIDI = (".mid", ".midi")
 BIGGEST_FILE = 30 * 2 ** 20
 BIGGEST_SOUND = 200 * 2 ** 20
 NECK_FROM = 640                                            # below this height of the page the tab needs the room
+
+
+def _reason(e: Exception) -> str:
+    """Why a file was not taken, for the player."""
+    return {midi_tab.DAMAGED: tr("This MIDI file is damaged."), midi_tab.UNREADABLE: tr("This kind of MIDI file cannot be read."),
+            midi_tab.EMPTY: tr("There are no notes in this MIDI file.")}.get(str(e), str(e))
 
 
 class Songs:
@@ -41,9 +50,12 @@ class Songs:
         self.directory = directory / "songs"
         self.index = self.directory / "songs.json"
         self.all = {k: v for k, v in read_json(self.index, {}).items() if isinstance(v, dict) and (self.directory / str(v.get("file"))).is_file()}
+        self.converted = {}
 
     def add(self, path: Path) -> str:
         data = path.read_bytes()
+        if path.suffix.lower() in MIDI:
+            midi_tab.read(data)                                          # a damaged one is not taken: ValueError
         id_ = hashlib.sha256(data).hexdigest()[:16]
         if id_ not in self.all:
             name = re.sub(r"[^\w.-]+", "_", path.stem)[:60] + "-" + id_[:6] + path.suffix.lower()
@@ -55,6 +67,15 @@ class Songs:
 
     def path(self, id_: str) -> Path:
         return self.directory / self.all[id_]["file"]
+
+    def for_player(self, id_: str) -> bytes:
+        """What the tab player gets: the file itself, or a MIDI file written as a tab. ValueError if that cannot be done."""
+        path = self.path(id_)
+        if path.suffix not in MIDI:
+            return path.read_bytes()
+        if id_ not in self.converted:
+            self.converted[id_] = midi_tab.to_alphatex(path.read_bytes()).encode()
+        return self.converted[id_]
 
     def remove(self, id_: str):
         self.path(id_).unlink(missing_ok=True)
@@ -89,8 +110,8 @@ class TabsPage(QWidget):
                 if p.suffix.lower() not in TAB_FILES or p.stat().st_size > BIGGEST_FILE:
                     raise OSError(tr("This is not a tab this app can read."))
                 added.append(self.songs.add(p))
-            except OSError as e:
-                QMessageBox.warning(self, tr("Could not add the song"), f"{p.name}\n\n{e}")
+            except (OSError, ValueError) as e:
+                QMessageBox.warning(self, tr("Could not add the song"), f"{p.name}\n\n{_reason(e)}")
         self.library.refresh()
         if len(added) == 1 and tab_view.available():
             self.open(added[0])
@@ -225,8 +246,7 @@ class SongLibrary(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(14)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Search"))
+        self.search = SearchField(tr("Find in my songs"), owner=self)
         self.search.setFixedWidth(200)
         self.search.textChanged.connect(self.refresh)
         self.add = button(tr("Add tabs…"), self._choose, primary=True)
@@ -237,7 +257,7 @@ class SongLibrary(QWidget):
         v.addWidget(self.fetch)
         self.need = Card(tr("One more part is needed"))
         self.need.set_warn(True)
-        self.need.body.addWidget(label(tr("Drawing and playing tabs needs a web engine. It is a separate part because of its size: about 170 MB to download.")))
+        self.need.body.addWidget(label(tr("Drawing and playing tabs needs a web engine. It is a separate part because of its size: about 130 MB to download.")))
         row = QHBoxLayout()
         there = web_engine.packaged() and web_engine.installed()           # downloaded, but it did not start
         self.install_btn = button(tr("Try again") if there else tr("Download tab support"), self._retry if there else self._install, primary=True)
@@ -271,12 +291,12 @@ class SongLibrary(QWidget):
             if w:
                 w.hide()
                 w.deleteLater()
-        songs, words = self.page.songs.all, self.search.text().lower().split()
+        songs, query = self.page.songs.all, self.search.text().strip()
         self.search.setVisible(bool(songs))
         if not songs:
             card = Card()
             card.body.addWidget(label(tr("Drop your tabs here"), role="h2"))
-            card.body.addWidget(label(tr("Guitar Pro files (.gp3, .gp4, .gp5, .gpx, .gp) and MusicXML. The app shows the notes and the tab, plays all "
+            card.body.addWidget(label(tr("Guitar Pro files (.gp3, .gp4, .gp5, .gpx, .gp), MusicXML and MIDI. The app shows the notes and the tab, plays all "
                                          "instruments at any speed, repeats the hard part, and listens to you playing along."), muted=True))
             self.list.addWidget(card)
         best = {}
@@ -284,7 +304,7 @@ class SongLibrary(QWidget):
             if h.get("kind") == "tab" and h.get("overall") is not None:
                 best[h["id"]] = max(best.get(h["id"], 0), h["overall"])
         for id_, s in sorted(songs.items(), key=lambda x: -x[1].get("opened", x[1].get("added", 0))):
-            if all(w in f"{s['title']} {s['artist']}".lower() for w in words):
+            if not query or finding.matches(query, s["title"], s["artist"]):
                 row = SongRow(id_, s, best.get(id_))
                 row.open.connect(self.page.open)
                 row.remove.connect(self._remove)
@@ -312,7 +332,7 @@ class SongLibrary(QWidget):
     def _install(self):
         def with_pip(_progress):
             import subprocess
-            done = subprocess.run([sys.executable, "-m", "pip", "install", f"{web_engine.PACKAGE}=={web_engine.qt_version()}"],
+            done = subprocess.run([sys.executable, "-m", "pip", "install", f"{web_engine.PACKAGE}=={web_engine.version()}"],
                                   capture_output=True, text=True)
             if done.returncode:
                 raise RuntimeError((done.stderr.strip().splitlines() or ["pip"])[-1])
@@ -487,16 +507,15 @@ class SongPlayer(QWidget):
         v.addWidget(self.result)
         self.view = tab_view.TabView()
         self.view.event.connect(self._event)
-        middle = QHBoxLayout()
-        middle.setSpacing(10)
-        middle.addWidget(self.view, 1)
+        self.sides = middle = SidePanels(10)
+        middle.add_main(self.view, 260)
         self.panel = TrackPanel()
         self.panel.setVisible(self.tracks_btn.isChecked())
         self.panel.show_track.connect(self._choose_track)
         self.panel.changed.connect(self._mixed)
         self.panel.sounds.connect(self._sounds)
-        middle.addWidget(self.panel)
-        v.addLayout(middle, 1)
+        middle.add_panel(self.panel, "tabs/panel_width", 226, 226)
+        v.addWidget(middle, 1)
         self._show_sounds()
         self.neck = Neck(self.studio.instrument)
         v.addWidget(self.neck)
@@ -669,9 +688,9 @@ class SongPlayer(QWidget):
             w.setEnabled(False)
         import base64
         try:
-            self.view.call("load", base64.b64encode(self.songs.path(id_).read_bytes()).decode())
-        except OSError as e:
-            self._say(str(e))
+            self.view.call("load", base64.b64encode(self.songs.for_player(id_)).decode())
+        except (OSError, ValueError) as e:
+            self._say(_reason(e))
         self.songs.update(id_, opened=time.time())
 
     def _event(self, kind, data):
@@ -683,7 +702,7 @@ class SongPlayer(QWidget):
             self.playing = data["playing"]
             self.play_btn.setText(tr("Pause") if self.playing else tr("Play"))
             if self.playing:
-                QTimer.singleShot(150, lambda: self.view.send_sound_to(self.studio.output()))
+                QTimer.singleShot(150, self, lambda: self.view.send_sound_to(self.studio.output()))
         elif kind == "finished":                                        # with Repeat on it comes after every round, and the song goes on
             if self.trainer.isChecked() and self.loop.isChecked() and not self.session.running and self.speed.value() < 100:
                 self.speed.setValue(min(100, self.speed.value() + 5))

@@ -5,6 +5,8 @@ noise has a low one and is reported as "not a single note", not as a wrong note.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
+from statistics import median
 
 import numpy as np
 
@@ -21,6 +23,20 @@ def midi_of(hz: float) -> float:
     return 69 + 12 * np.log2(hz / 440.0)
 
 
+@lru_cache(maxsize=None)
+def fft_size(least: int) -> int:
+    """The next even length that the FFT is quick with: only 2, 3 and 5 in it."""
+    n = least + least % 2
+    while True:
+        rest = n
+        for p in (2, 3, 5):
+            while rest % p == 0:
+                rest //= p
+        if rest == 1:
+            return n
+        n += 2
+
+
 def pitch(x: np.ndarray, rate: int = RATE, lowest: float = LOWEST, highest: float = HIGHEST, window: int = WINDOW) -> tuple[float, float]:
     """(Hz, clarity 0 to 1) of the end of `x`; (0, clarity) when there is no pitch."""
     longest = int(rate / lowest) + 2
@@ -29,7 +45,7 @@ def pitch(x: np.ndarray, rate: int = RATE, lowest: float = LOWEST, highest: floa
         return 0.0, 0.0
     x = x - x.mean()
     n = len(x)
-    size = 1 << (2 * n - 1).bit_length()
+    size = fft_size(n + longest - 1)                           # what wraps around falls on lags that nobody looks at
     spectrum = np.fft.rfft(x, size)
     r = np.fft.irfft(spectrum.real ** 2 + spectrum.imag ** 2, size)[:longest]
     total = np.concatenate(([0.0], np.cumsum(x * x)))
@@ -62,7 +78,8 @@ class Heard:
     midi: float = 0.0           # with its fraction: 57.1 = A3 and 10 cents. 0 = no single note
     clarity: float = 0.0
     attack: bool = False        # a new note starts here
-    quick: float = 0.0          # midi as well, from a shorter look: follows a fast bend, in which `midi` finds nothing. `midi` for low notes
+    quick: float = 0.0          # midi as well, from a shorter look: follows a fast bend, in which `midi` finds nothing. `midi` for low notes,
+                                # and when nobody asked for the quick look
 
     @property
     def note(self) -> int:
@@ -86,21 +103,21 @@ class Tracker:
     _recent: list = field(default_factory=list)
     _quick: float = 0.0                                         # what the last quick look found
 
-    def feed(self, block: np.ndarray, time: float = 0.0) -> list[Heard]:
-        """`time` = when the last frame of `block` was recorded."""
+    def feed(self, block: np.ndarray, time: float = 0.0, quick: bool = True) -> list[Heard]:
+        """`time` = when the last frame of `block` was recorded. `quick`: somebody reads Heard.quick, which costs a second look."""
         self._x = np.concatenate((self._x, np.asarray(block, np.float32)))
         keep = WINDOW + int(self.rate / self.lowest) + 2
         out = []
         ends = range(HOP, len(self._x) - self._at + 1, HOP)
         for e in ends:
             end = self._at + e
-            out.append(self._look(self._x[max(0, end - keep):end], time - (len(self._x) - end) / self.rate))
+            out.append(self._look(self._x[max(0, end - keep):end], time - (len(self._x) - end) / self.rate, quick))
         self._at += len(ends) * HOP
         drop = max(0, self._at - keep)
         self._x, self._at = self._x[drop:], self._at - drop
         return out
 
-    def _look(self, x, time) -> Heard:
+    def _look(self, x, time, quick) -> Heard:
         level = 10 * np.log10(float(np.mean(x[-HOP:] ** 2)) + 1e-12)
         heard = Heard(time, level)
         tail = x[-1024:]
@@ -108,7 +125,7 @@ class Tracker:
             bands = np.log1p(1000 * np.abs(np.fft.rfft(tail * _HANN))[4:372])
             if self._band is not None:
                 flux = float(np.maximum(bands - self._band, 0).mean())
-                usual = float(np.median(self._flux)) if self._flux else flux
+                usual = median(self._flux) if self._flux else flux
                 self._since += 1
                 if level > SILENCE_DB + 8 and flux > 0.22 + 1.9 * usual and self._since > 4:
                     heard.attack, self._since = True, 0
@@ -124,7 +141,10 @@ class Tracker:
                     heard.midi = float(midi)
             else:
                 self._recent = []
-            heard.quick = self._look_quickly(x, heard.midi)
+            if quick:
+                heard.quick = self._look_quickly(x, heard.midi)
+            else:
+                heard.quick, self._quick = heard.midi, 0.0
         else:
             self._recent, self._quick = [], 0.0
         return heard

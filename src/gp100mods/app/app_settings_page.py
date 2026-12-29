@@ -174,7 +174,7 @@ class AppSettingsPage(QWidget):
     def show_menu_card(self):
         def go():                                                # once the page has its size
             self.area.verticalScrollBar().setValue(self.menu_card.mapTo(self.area.widget(), QPoint(0, 0)).y())
-        QTimer.singleShot(0, go)
+        QTimer.singleShot(0, self, go)
 
     @staticmethod
     def _row(card, title, widget):

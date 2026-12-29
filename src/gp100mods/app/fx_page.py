@@ -28,6 +28,7 @@ from .fx_graph_view import KNOB_COLORS, GraphScene, GraphView, choices, is_int
 from .fx_guide import MISSIONS, BlockCard, Coach, GuidePage
 from .fx_library import AskAiWindow, JsonWindow, LibraryWidget
 from .fx_palette import BlockPalette, QuickAdd, block_names
+from .side_panels import SidePanels
 from .widgets import app_settings, ask_save_path, label
 
 C = theme.C
@@ -610,12 +611,10 @@ class FxPage(QWidget):
         self.btn["file"].setMenu(self.file_menu)
         outer.addLayout(head)
 
-        mid = QHBoxLayout()
-        mid.setSpacing(8)
+        self.sides = mid = SidePanels(8)
 
         # ---- left: the blocks, or the effects
         self.left = QWidget()
-        self.left.setFixedWidth(206)
         lv = QVBoxLayout(self.left)
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(6)
@@ -654,7 +653,7 @@ class FxPage(QWidget):
         ask.clicked.connect(self.show_ask_ai)
         self.btn["ask"] = ask
         lv.addWidget(ask)
-        mid.addWidget(self.left)
+        mid.add_panel(self.left, "fx/left_width", 206, 206)
 
         # ---- the canvas
         frame = QFrame()
@@ -675,7 +674,7 @@ class FxPage(QWidget):
         self.coach.start_next.connect(self.start_mission)
         fl.addWidget(self.coach)
         fl.addWidget(self.view, 1)
-        mid.addWidget(frame, 1)
+        mid.add_main(frame, 260)
         self.scene.quick_add.connect(self.quick_add)
         self.view.block_dropped.connect(self.add_block)
 
@@ -703,9 +702,8 @@ class FxPage(QWidget):
         self.right.setFrameShape(QFrame.NoFrame)
         self.right.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.right.setWidget(kn)
-        self.right.setFixedWidth(214)
-        mid.addWidget(self.right)
-        outer.addLayout(mid, 1)
+        mid.add_panel(self.right, "fx/right_width", 214, 214)
+        outer.addWidget(mid, 1)
 
         self.panels_menu = QMenu(self)
         self.panel_actions = {}
@@ -1379,7 +1377,7 @@ class FxPage(QWidget):
         if what == "rename" and self.graph.controls[index]["options"][value[0]] != value[1] and value[1]:
             self._say(tr("The pedal shows up to {n} plain letters: {name}", n=fx.compile.OPTION_MAX,
                          name=self.graph.controls[index]["options"][value[0]]))
-        QTimer.singleShot(0, self._rebuild_knobs)                              # not from inside one of the row's own signals
+        QTimer.singleShot(0, self, self._rebuild_knobs)                              # not from inside one of the row's own signals
 
     def _knob_edited(self, index, field, value):
         if index >= len(self.graph.controls):
@@ -1408,13 +1406,13 @@ class FxPage(QWidget):
             self.knob_values[c["name"]] = self.knob_values.pop(old)
         if field != "name":
             if c.get("options"):
-                QTimer.singleShot(0, self._rebuild_knobs)
+                QTimer.singleShot(0, self, self._rebuild_knobs)
             else:
                 self._rebuild_knobs()
         self._changed(rebuild=False)
         if field == "name" and c["name"] != value:                          # fitted to what the pedal can show
             self._say(tr("The pedal shows up to {n} plain letters: {name}", n=fx.compile.CONTROL_NAME_MAX, name=c["name"]))
-            QTimer.singleShot(0, self._rebuild_knobs)                       # not from inside the text field's own signal
+            QTimer.singleShot(0, self, self._rebuild_knobs)                       # not from inside the text field's own signal
 
     def _knob_moved(self, index, value):
         c = self.graph.controls[index]
@@ -1424,7 +1422,7 @@ class FxPage(QWidget):
         if c.get("options"):                               # the blocks and the row show what this option sets
             for it in self.scene.nodes.values():
                 it.update()
-            QTimer.singleShot(0, self._rebuild_knobs)
+            QTimer.singleShot(0, self, self._rebuild_knobs)
 
     def _knob_removed(self, index):
         self.graph.remove_control(index)
@@ -1513,8 +1511,7 @@ class FxPage(QWidget):
         if self.engine is not None:
             self.engine.set_tempo(audition.RIFF_BPM if i == 0 else 120.0)
         if self.player is not None:
-            self.player.source = self._source_samples()
-            self.player.pos = 0
+            self.player.play(self._source_samples())
 
     def _output(self, failed):
         """The riff plays where the player listens (the sound button in the bar)."""
@@ -1583,10 +1580,11 @@ class FxPage(QWidget):
         self.scene.level = self.player.level if self.player is not None and self.player.playing else 0.0
 
     def _stop_player(self):
-        """Silence now (no ring-out)."""
+        """Silence now (no ring-out, only a short fade)."""
         if self.player is not None:
             self.player.stop()
             self.player = None
+            self.engine.forget()
         self.play.setText(tr("▶  Play riff"))
 
     def export_wav(self):

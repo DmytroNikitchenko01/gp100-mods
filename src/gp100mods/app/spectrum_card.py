@@ -16,6 +16,7 @@ from .widgets import Card, app_settings, label
 
 PICTURES_MS = 40
 LOW_CARD, HIGH_CARD = 150, 320                     # pixels: beside the knobs, or to look closely
+OCTAVES = np.log2(CENTRES / LOW)                 # where each point lies from the left
 SPAN = 60                                        # dB from top to bottom
 NAMES = {"rumble": tr("Rumble"), "low": tr("Low end"), "mud": tr("Mud"), "middle": tr("Mids"), "bite": tr("Bite"), "harsh": tr("Harshness"), "fizz": tr("Fizz")}
 ADVICE = {
@@ -88,10 +89,13 @@ class Curves(QWidget):
         self.update()
 
     def _path(self, power) -> QPainterPath:
-        path = QPainterPath()
-        for i, (f, db) in enumerate(zip(CENTRES, decibels(power))):
-            point = QPointF(self.x_of(f), self.y_of(db))
-            path.lineTo(point) if i else path.moveTo(point)
+        a, path = self.area(), QPainterPath()
+        across = a.left() + a.width() * OCTAVES / np.log2(HIGH / LOW)                            # x_of and y_of for all points at once
+        down = a.top() + a.height() * np.clip((self.top - decibels(power)) / SPAN, 0.0, 1.0)
+        points = list(zip(across.tolist(), down.tolist()))
+        path.moveTo(*points[0])
+        for x, y in points[1:]:
+            path.lineTo(x, y)
         return path
 
     def paintEvent(self, _e):

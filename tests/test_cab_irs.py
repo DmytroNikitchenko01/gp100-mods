@@ -106,7 +106,7 @@ def test_factory_cabs_exported_and_imported_again():
             assert abs(convert.loudness(again) - own) < 1
         else:                                                 # the others would need a peak above full scale: the pedal's trims lift them
             assert abs(np.abs(taps(again)).max() - convert.PEAK) < 1e-6 and convert.quieter_by(again) < 4
-    assert loud_enough == 23
+    assert loud_enough == 19
 
 
 def test_loud_clipping_input_fits_q23():
@@ -204,7 +204,7 @@ def test_upload_list_rename():
         client.cab_rename(2, "x" * 17)
     with pytest.raises(ValueError):
         client.cab_upload(20, record)
-    fake.protocol = 15
+    fake.protocol = 19
     client.cab_delete(2)
     assert client.cab_info(2)["name"] is None and fake.cab_records[2] == b"\xff" * P.CAB_RECORD
     with pytest.raises(ValueError):
@@ -257,7 +257,7 @@ def test_dialog_upload_and_names_in_editor(qapp, tmp_path, monkeypatch):
         assert wait_for(lambda: page.patch is not None and page.cabs_btn.isEnabled(), qapp)
         path = tmp_path / "Big Cab.wav"
         path.write_bytes(wav(np.stack([ir(654, 48000)] * 2, axis=1), rate=48000, channels=2, float32=True))
-        monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(path), "")))
+        monkeypatch.setattr(QFileDialog, "getOpenFileNames", staticmethod(lambda *a, **k: ([str(path)], "")))
         monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: (k["text"], True)))
         dlg = CabsDialog(page)
         assert wait_for(lambda: dlg.status.text() == "", qapp) and dlg.list.count() == 20
