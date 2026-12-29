@@ -680,7 +680,7 @@ class AddTile(QWidget):
         self.setFixedSize(44, Tile.H)
         self.setEnabled(enabled)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(tr("Add an effect"))
+        self.setToolTip(tr("Add an effect behind the chosen one"))
         self.setFocusPolicy(Qt.TabFocus)
         self.setAccessibleName(tr("Add an effect"))
 

@@ -51,7 +51,7 @@ MOVABLE = MENU_CHOICES[:4]                  # pedal settings stays at the bottom
 FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE, KIT_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
-SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 84
+SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 94
 WINDOW_FRAME = 40              # room for the title bar, which is not part of the window's own size
 
 
@@ -250,6 +250,7 @@ class MainWindow(QMainWindow):
         self.menu_order = menu_order.clean(self.settings.value(menu_order.ORDER, ""), MOVABLE)
         self._place_menu()
         for b in self.side_buttons:
+            b.beside = self.side_buttons                      # their names have one size
             b.setContextMenuPolicy(Qt.CustomContextMenu)
             b.customContextMenuRequested.connect(lambda at, b=b: self._menu_of(b, at))
         sv.addItem(QSpacerItem(0, 12, QSizePolicy.Minimum, QSizePolicy.Preferred))    # the version is no place to go to; gives way in a low window

@@ -80,7 +80,7 @@ blocks. So:
 | Rotary Speaker, AD900 as loud as the rest | the Rotary added both inputs; the AD900 was louder with Mix at 0 | on a riff +5.3 → -0.7 dB; +2.5 → 0 (render) | 0.17.0 |
 | Bias Trem without ticks | the edges take 3 to 12 ms, set by Bias, instead of a jump | above 2 kHz on a 110 Hz note: -54 → -101 dB (render) | 0.17.0 |
 | Cabinets equally loud | each of the 40 has a trim. Presets change by up to 5 dB | a riff and chords through six amps: 8.8 dB apart on average → 0 (one amp alone: 0.8 dB rms, 4.5 at worst) (computed) | 0.17.0 |
-| Famous cabinets the 40 lack | | 13 come with the app, 10 for guitar and 3 for bass: Vox AC30, Fender Tweed Deluxe, Deluxe Reverb and Vibroverb, Marshall with G12H-30 and G12-65, Mesa Rectifier, Ampeg B-15 and others. Computed from the speaker makers' curves, not recorded: about 3 dB (rms over thirds) from a recording, as far as two recordings of such a cabinet are from each other. Not yet judged by ear | 0.21.0.1 |
+| Famous cabinets the 40 lack | | 13 come with the app, 10 for guitar and 3 for bass: Vox AC30, Fender Tweed Deluxe, Deluxe Reverb and Vibroverb, Marshall with G12H-30 and G12-65, Mesa Rectifier, Ampeg B-15 and others. Computed from the speaker makers' curves, not recorded: about 3 dB (rms over thirds) from a recording, as far as two recordings of such a cabinet are from each other. The author of this fork played through them and found them good | 0.21.0.1 |
 | Cabinets equally loud for every amp | the trims come from seven amps now, among them those with little middle. Presets change by at most 1.5 dB | the same riff through 40 cabinets behind seven amps: 1.31 → 0.95 dB rms apart, worst 7.3 → 5.8, pairs more than 2 dB apart 11 → 5 % (computed) | 0.21.0 |
 | The first note after a preset change | the cabinet took its level at once instead of climbing for 0.36 s | first 150 ms through TS-808, JCM800 and a cabinet: 12 dB too quiet → 0 (render) | 0.17.0 |
 | Volume swells without buzz | volume pedal, preset level and MASTER move in a line instead of steps of 1.5 ms | noise in the quiet part of a 2 s swell: pedal -54 → -71 dB, MASTER -42 → -55 (render) | 0.17.0 |
@@ -157,6 +157,9 @@ of a resting knob done once, hot code and data in the processor's fast memory. T
 | Undo in the looper | | takes the last overdub away and brings it back, from the computer. For loops up to about 22 s behind the effects and 45 s in front of them | 0.21.0 |
 | Tuner for all strings at once | | strum, and six bars say which string is off. On the pedal, with strums mixed by the computer: the same answer as the computer's own to 0.1 to 0.3 cents. Not yet tried on a guitar | 0.21.0 |
 | A count-in that is heard | | build option: the bell on every beat, about 10 dB more audible than the hi-hat with the kit of the app (computed) | 0.21.0 |
+| Drums that are not Valeton's | one kit | 11 free kits to choose from in the builder, or a kit mixed from them or from your own WAV files (from the author's 0.6) | 0.22.0 |
+| Count-in sounds | one | several sounds and a volume of its own (from the author's 0.6) | 0.22.0 |
+| Momentary footswitches | | the effects switch while the foot is down (from the author's 0.6) | 0.22.0 |
 | No looper, no drum machine | | build options for those who never use them. They free no memory for effects | 0.21.0 |
 | Memory of short delays | 4 s for each | Slapback takes 106 KB instead of 1.4 MB, Sweet Echo and 999 Echo half | 0.21.0 |
 | Drum sounds | Valeton's | a sampled acoustic kit, or Valeton's: [drums](drums.md) | 0.3 |
@@ -218,6 +221,8 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | The last minutes, cut to the good moment | the app remembers the last 2 to 30 minutes of playing without the pauses; a window shows the sound and which preset was played when, plays a piece and saves it as WAV, with the dry guitar beside it if the pedal sends it | 0.17.0, the window 0.21.0.1 |
 | Panels as wide as you like | drag the line beside the presets, the blocks and knobs of the Effect builder, the scales, the instruments of a song, the story of an effect; remembered, a double-click puts it back | 0.21.0.1 |
 | Several ready-made cabinets at once | Shift, Ctrl and Ctrl+A, as in any list of files | 0.21.0.1 |
+| A new effect where you are | the "+" puts it behind the effect chosen in the chain, and the window opens in the group you were in last time | 0.22.0 |
+| Your playing divided into takes | the window that cuts the last minutes shows a box for what was played between two pauses of 2 s or more; a click chooses it | 0.22.0 |
 | Tuner window | big note, needle, strings of the tuning, and which way to turn the peg | 0.10.0 |
 | Your presets come along | converts Valeton's `.prst` files; one bad preset no longer rejects the whole file | 0.3, 0.8.0 |
 | Your own sounds | loads `.nam` captures and `.wav` cabinets, and refuses what the pedal could not play | 0.5.0, 0.6.0 |

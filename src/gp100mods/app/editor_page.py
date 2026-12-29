@@ -1697,7 +1697,7 @@ class EditorPage(QWidget):
             self.chain.add(tile)
         count = len(self.patch.blocks)
         add = AddTile(self.can_chain and count < self.max_blocks)
-        add.clicked.connect(lambda: self._add_menu(len(self.patch.blocks), add.mapToGlobal(add.rect().bottomLeft())))
+        add.clicked.connect(self._add_behind)
         self.chain.add(add, is_tile=False)
         self._show_count(count)
         if count >= self.max_blocks:
@@ -2296,13 +2296,16 @@ class EditorPage(QWidget):
             return False
         return True
 
+    def _add_behind(self):
+        """The "+": the new effect goes behind the chosen one, wherever in the chain that is."""
+        self._add_menu(self.selected + 1 if self.patch.blocks else 0)
+
     def _add_menu(self, position, where=None):
         """Open the "Add effect" screen (group list + effect list) and insert the chosen effect at `position`."""
         if not self._need_chain():
             return
         preset = self.position
-        dialog = AddEffectDialog(self.cat, self, tr("It goes in position {n} of {count}.", n=position + 1, count=len(self.patch.blocks) + 1),
-                                 self.patch.blocks)
+        dialog = AddEffectDialog(self.cat, self, self._where(position), self.patch.blocks)
         done = dialog.exec()
         if dialog.build:
             self.builderRequested.emit()
@@ -2311,6 +2314,13 @@ class EditorPage(QWidget):
                 self._say(tr("The pedal switched to another preset. Nothing was added."), bad=True)
                 return
             self._insert_block(min(position, len(self.patch.blocks)), *dialog.choice)
+
+    def _where(self, position) -> str:
+        before = self.patch.blocks[position - 1].effect if 0 < position <= len(self.patch.blocks) else None
+        n, count = position + 1, len(self.patch.blocks) + 1
+        if before is None:
+            return tr("It goes in position {n} of {count}.", n=n, count=count)
+        return tr("It goes behind {effect}, position {n} of {count}.", effect=self.cat.label(before), n=n, count=count)
 
     def _insert_block(self, position, family, algorithm):
         if not self._need_chain():

@@ -501,6 +501,8 @@
  "Preset not known": "Пресет неизвестен",
  "The Editor was not connected to the pedal then": "Редактор в это время не был подключён к процессору",
  "A long pause was left out here": "Здесь пропущена длинная пауза",
+ "Take {n}": "Дубль {n}",
+ "What you played between two pauses. Click: choose it.": "То, что вы сыграли между двумя паузами. Щелчок: выделить.",
  "Click: listen from here. Drag: choose a piece.": "Щелчок: слушать отсюда. Протяните: выбрать отрывок.",
  "Start of the piece": "Начало отрывка",
  "End of the piece": "Конец отрывка",

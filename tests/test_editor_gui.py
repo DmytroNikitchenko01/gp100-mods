@@ -339,6 +339,24 @@ def test_plus_tile_click_opens_the_picker_and_adds(page, qapp, monkeypatch):
     assert len(seen["groups"]) >= 5 and "All effects" in seen["groups"][0]
 
 
+def test_the_plus_puts_an_effect_behind_the_chosen_one(page, qapp, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QLabel
+    from gp100mods.app import editor_page
+    before, places = [b.id for b in page.patch.blocks], []
+
+    def fake_exec(self):
+        places.append(next(w.text() for w in self.findChildren(QLabel) if "position" in w.text()))
+        self.choice = (1, page.cat.effects(1)[0].index)
+        return QDialog.Accepted
+    monkeypatch.setattr(editor_page.AddEffectDialog, "exec", fake_exec)
+    page._select(0)
+    page._add_behind()
+    assert wait_for(lambda: len(page.patch.blocks) == len(before) + 1, qapp)
+    assert [b.id for b in page.patch.blocks if b.id in before] == before and page.patch.blocks[0].id == before[0]
+    assert page.selected == 1 and page.patch.blocks[1].id not in before     # the new one is chosen: the next goes behind it
+    assert page.cat.label(page.patch.blocks[0].effect) in places[0] and "position 2 of" in places[0]
+
+
 def test_a_full_chain_says_why_nothing_can_be_added(qapp):
     from gp100mods.app.editor_widgets import AddTile
     p = page_with(qapp, [(1, "EHX Big Muff '74", {})] * 7, size=(800, 600))

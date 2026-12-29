@@ -12,7 +12,7 @@ from test_last_minutes import feed, inner, last, sound                          
 from test_studio import card, studio, wait                                          # noqa: E402, F401
 
 from gp100mods.app.clip_dialog import ClipDialog, TimeBox                           # noqa: E402
-from gp100mods.app.clip_view import BAND, LEFT, MOVE, OVER, RIGHT                    # noqa: E402
+from gp100mods.app.clip_view import BAND, GRIP, LEFT, MOVE, OVER, RIGHT, TAKES       # noqa: E402
 from gp100mods.app.last_minutes import LENGTH, LastMinutesButton                    # noqa: E402
 from gp100mods.app.widgets import app_settings                                      # noqa: E402
 from gp100mods.music import takes                                                   # noqa: E402
@@ -42,6 +42,30 @@ def test_it_knows_which_preset_was_played_when():
     assert abs(a - 40.7) < .2 and b == clip.seconds
     assert len(clip.gaps()) == 1 and abs(clip.gaps()[0] - (90.7 + takes.PAUSE)) < .3
     assert clip.main_preset() == LEAD and clip.main_preset(0, 45) == WAH and takes.Clip([]).main_preset() is None
+
+
+def test_pauses_divide_it_into_takes():
+    m = takes.Memory(300)
+    m.plays(WAH)
+    hum = .002
+    for seconds, loud in ((8, .3), (2.6, hum), (.3, .3), (2.6, hum), (6, .3), (1.2, hum), (6, .3), (10, 0), (12, .3)):
+        feed(m, sound(seconds, loud, loud), block=4096)
+    m.plays(LEAD)                                                            # louder, no pause before it
+    feed(m, sound(5, .9, .9), block=4096)
+    clip = m.clip()
+    found = clip.takes()                                                     # the knock is none, a second of rest divides nothing
+    assert len(found) == 3
+    gap = clip.gaps()[0]
+    for (a, b), (x, y) in zip(found, ((0, 9.5), (13.3, 28.2), (gap, clip.seconds))):
+        assert abs(a - x) < .3 and abs(b - y) < .3, found
+    assert all(a[1] <= b[0] for a, b in zip(found, found[1:]))
+    assert takes.Clip([]).takes() == []
+
+
+def test_silence_alone_has_no_take():
+    m = takes.Memory(300)
+    feed(m, sound(2, 0, 0), block=4096)
+    assert m.clip().takes() == []
 
 
 def test_news_of_a_preset_that_come_late_count_from_before():
@@ -146,6 +170,19 @@ def test_a_click_on_a_preset_takes_what_was_played_with_it(window):
     assert window.name.text() == "My riff E R" and window.player is None
 
 
+def test_a_click_on_a_take_chooses_it(window):
+    v = window.view
+    v.show_all()
+    first, last = v.takes
+    QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, spot(window, 60, TAKES[0] + 10))
+    assert (v.a, v.b) == first and first[1] - first[0] > 85
+    assert "Take 2" in v._tip("takes", v._x(last[0] + 5)) and v._place(QPoint(round(v._x(last[0] - .8)), TAKES[0] + 10)) == ""
+    QTest.keyClick(v, Qt.Key_PageDown, Qt.ShiftModifier)
+    assert (v.a, v.b) == last
+    QTest.keyClick(v, Qt.Key_PageUp, Qt.ShiftModifier)
+    assert (v.a, v.b) == first
+
+
 def test_dragging_chooses_and_edges_move(window):
     v = window.view
     v.show_all()
@@ -155,7 +192,7 @@ def test_dragging_chooses_and_edges_move(window):
     drag(window, v.b, 32, y)
     assert abs(v.a - 10) < .3 and abs(v.b - 32) < .3
     long = v.b - v.a
-    drag(window, 20, 24, 78)                                                                 # the grip: the length stays
+    drag(window, 20, 24, GRIP[0] + 8)                                                        # the grip: the length stays
     assert abs(v.a - 14) < .3 and abs(v.b - v.a - long) < 1e-6
     drag(window, v.b, v.a - 5, y)                                                            # never over the other edge
     assert abs(v.b - v.a - 1) < 1e-6

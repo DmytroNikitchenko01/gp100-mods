@@ -17,7 +17,7 @@ VISIT = 2.0                                          # a preset for less than th
 CLOSEST = 5.0                                        # seconds across the window when zoomed in fully
 GRAB, SNAP, DRAG = 8, 6, 6                           # pixels
 SIDE = 7                                             # room for the handles at both ends
-OVER, BAND, GRIP, RULER = (0, 32), (38, 64), (70, 86), 20           # from, to; the wave takes the rest
+OVER, BAND, TAKES, GRIP, RULER = (0, 32), (38, 64), (68, 88), (94, 110), 20           # from, to; the wave takes the rest
 LEFT, RIGHT, MOVE = "left", "right", "move"
 STEPS = (.5, 1, 2, 5, 10, 30, 60, 120, 300)
 FLOOR = 48                                           # dB below full that can still be seen
@@ -44,7 +44,7 @@ class ClipView(QWidget):
     def __init__(self, clip: takes.Clip):
         super().__init__()
         self.clip, self.seconds = clip, clip.seconds
-        self.stretches, self.gaps = clip.stretches(), clip.gaps()
+        self.stretches, self.gaps, self.takes = clip.stretches(), clip.gaps(), clip.takes()
         self.level = np.clip(20 * np.log10(np.maximum(clip.peaks(), 1e-6)) / FLOOR + 1, 0, 1)
         self.hues = self._hues()
         self.a, self.b = self._last_phrase()
@@ -71,6 +71,8 @@ class ClipView(QWidget):
         return out
 
     def _last_phrase(self) -> tuple:
+        if self.takes and 5 <= self.takes[-1][1] - self.takes[-1][0] <= 60:
+            return self.takes[-1]
         a = self.gaps[-1] if self.gaps else 0
         if not 5 <= self.seconds - a <= 60:
             a = self.seconds - 30
@@ -95,6 +97,10 @@ class ClipView(QWidget):
 
     def _stretch(self, t: float):
         return next((s for s in self.stretches if s[0] <= t < s[1]), self.stretches[-1])
+
+    def _take(self, t: float):
+        """The number of the take at this moment, or None in a rest."""
+        return next((i for i, (a, b) in enumerate(self.takes) if a <= t < b), None)
 
     # ---- the piece
     def select(self, a: float, b: float, show=True):
@@ -122,9 +128,9 @@ class ClipView(QWidget):
             a = max(0.0, min(to, self.seconds - long))
             self.select(a, a + long, show=False)
 
-    def step_stretch(self, by: int):
-        """The next or the last preset that was really played."""
-        long = [s for s in self.stretches if s[1] - s[0] >= VISIT]
+    def step_stretch(self, by: int, takes=False):
+        """The next or the last preset that was really played, or take."""
+        long = self.takes if takes else [s for s in self.stretches if s[1] - s[0] >= VISIT]
         if by > 0:
             new = next((s for s in long if s[0] > self.a + .05), None)
         else:
@@ -170,6 +176,8 @@ class ClipView(QWidget):
             return "over"
         if y < BAND[1] + 3:
             return "band"
+        if y < TAKES[1] + 3:
+            return "takes" if self._take(self._t(x)) is not None else ""
         left, right = abs(x - self._x(self.a)), abs(x - self._x(self.b))
         if y < self.height() - RULER and min(left, right) <= GRAB:
             return LEFT if left < right else RIGHT
@@ -184,7 +192,7 @@ class ClipView(QWidget):
         if event.modifiers() & Qt.AltModifier:
             return t
         near = SNAP / max(1, self.width() - 2 * SIDE) * (self.v1 - self.v0)
-        lines = [0.0, self.seconds, *self.gaps, *(s[0] for s in self.stretches)]
+        lines = [0.0, self.seconds, *self.gaps, *(s[0] for s in self.stretches), *(t for take in self.takes for t in take)]
         best = min(lines, key=lambda x: abs(x - t))
         if abs(best - t) <= near:
             self.snapped = best
@@ -210,6 +218,9 @@ class ClipView(QWidget):
             if b - a >= VISIT or len(self.stretches) == 1:
                 self.select(a, b)
                 self.moved.emit(LEFT)
+        elif place == "takes":
+            self.select(*self.takes[self._take(self._t(x))])
+            self.moved.emit(LEFT)
         self.update()
 
     def _view_to(self, x: float):
@@ -281,8 +292,11 @@ class ClipView(QWidget):
 
     def _tip(self, place: str, x: float) -> str:
         t = self._t(x)
-        if place not in ("band", "wave") or not 0 <= t <= self.seconds:
+        if place not in ("band", "takes", "wave") or not 0 <= t <= self.seconds:
             return ""
+        if place == "takes":
+            i = self._take(t)
+            return f"{tr('Take {n}', n=i + 1)}, {short(self.takes[i][1] - self.takes[i][0])}\n" + tr("What you played between two pauses. Click: choose it.")
         a, b, preset = self._stretch(t)
         if place == "band":
             if preset is None:
@@ -326,7 +340,7 @@ class ClipView(QWidget):
             self.show_span(edge, edge)
             self.moved.emit("")
         elif key in (Qt.Key_PageUp, Qt.Key_PageDown):
-            self.step_stretch(1 if key == Qt.Key_PageDown else -1)
+            self.step_stretch(1 if key == Qt.Key_PageDown else -1, takes=bool(e.modifiers() & Qt.ShiftModifier))
         elif key == Qt.Key_Home:
             self.select(0, self.b)
         elif key == Qt.Key_End:
@@ -350,6 +364,7 @@ class ClipView(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         self._draw_overview(p)
         self._draw_band(p)
+        self._draw_takes(p)
         self._draw_wave(p)
         self._draw_grip(p)
         self._draw_ruler(p)
@@ -418,6 +433,30 @@ class ClipView(QWidget):
                 text = full if room >= 60 or preset is None else f"{preset[0] + 1:02d}"
                 p.setPen(QColor(C["muted"] if preset is None else C["text"]))
                 p.drawText(QRectF(left + 7, top + 2, room - 10, high - 2), Qt.AlignVCenter | Qt.AlignLeft, fm.elidedText(text, Qt.ElideRight, room - 10))
+        p.restore()
+
+    def _draw_takes(self, p):
+        """One box for what was played in one go; the rests between them stay empty."""
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        p.setFont(font)
+        fm, top, high = QFontMetricsF(font), TAKES[0], TAKES[1] - TAKES[0]
+        p.save()
+        p.setClipRect(QRectF(SIDE, top - 1, self.width() - 2 * SIDE, high + 2))
+        for i, (a, b) in enumerate(self.takes):
+            if b < self.v0 or a > self.v1:
+                continue
+            x, wide = self._x(a), max(3.0, self._x(b) - self._x(a))
+            chosen = abs(a - self.a) < .06 and abs(b - self.b) < .06
+            p.setPen(QPen(QColor(C["accent" if chosen else "border"]), 1))
+            p.setBrush(QColor(C["soft" if chosen else "raised"]))
+            p.drawRoundedRect(QRectF(x, top + .5, wide, high - 1), min(5, wide / 2), min(5, wide / 2))
+            left, right = max(x, SIDE), min(x + wide, self.width() - SIDE)
+            for text in (f"{tr('Take {n}', n=i + 1)}  ·  {short(b - a)}", tr("Take {n}", n=i + 1), str(i + 1)):
+                if fm.horizontalAdvance(text) <= right - left - 6:
+                    p.setPen(QColor(C["text" if chosen else "muted"]))
+                    p.drawText(QRectF(left, top, right - left, high), Qt.AlignCenter, text)
+                    break
         p.restore()
 
     def _draw_wave(self, p):

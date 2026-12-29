@@ -194,6 +194,23 @@ def test_what_does_not_fit_cannot_be_added(qapp, cat):
     assert max(e.cost for e in left) <= free and not any(e.family == 4 for e in left) == (free < cat.cpu_next_cabinet)
 
 
+def test_it_opens_in_the_group_of_the_last_time(qapp, cat):
+    d = AddEffectDialog(cat)
+    assert d._group() == ALL
+    d._open_group("Drive")
+    d.search.setText("chorus")                                   # a search looks everywhere, the group stays what it was
+    d.reject()
+    again = AddEffectDialog(cat)
+    assert again._group() == "Drive"
+    change = AddEffectDialog(cat, current=again._members("Drive")[0])
+    change._open_group(ALL)
+    change.reject()
+    assert AddEffectDialog(cat)._group() == "Drive"
+    again._open_group(FAVORITES)                                 # empty: nothing to begin with
+    again.reject()
+    assert AddEffectDialog(cat)._group() == ALL
+
+
 def test_favorites_stay(qapp, cat):
     d = AddEffectDialog(cat)
     d._open_group(FAVORITES)

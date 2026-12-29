@@ -148,6 +148,15 @@ def test_short_names_fit_below_the_icons():
             assert QFontMetrics(NavButton(text).short_font(width)).horizontalAdvance(text) <= width, text
 
 
+def test_names_below_the_icons_have_one_size():
+    themed_app()
+    buttons = [NavButton(t) for t in ("Tabs", "A much longer name")]
+    alone = buttons[0].short_font(80).pixelSize()
+    for b in buttons:
+        b.beside = buttons
+    assert buttons[0].short_font(80).pixelSize() == buttons[1].short_font(80).pixelSize() < alone
+
+
 @pytest.mark.parametrize("collapsed", [False, True])
 def test_the_bar_and_the_menu_fit_the_smallest_window(w, collapsed):
     w.resize(MIN_SIZE)
