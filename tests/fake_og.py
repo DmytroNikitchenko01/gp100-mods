@@ -265,6 +265,13 @@ class FakeOg:
             struct.pack_into("<H", self.record, model.VOLUME_BEFORE_AT, int(value < 64))
             self.modified = True
 
+        if number == P.EXPRESSION_TARGET_CC:
+            struct.pack_into("<H", self.record, model.PEDAL_MOVES_AT, int(value >= 64 and bool(model.read_links(self.record))))
+
+    def control_changes(self, *changes):
+        for number, value in changes:
+            self.control_change(number, value)
+
     def _output(self, address, raw):
         """The two sets of output settings of protocol 11 (settings_record.c)."""
         if self.protocol < P.OUTPUTS_PROTOCOL or len(raw) > 0 and raw[0] > 1:

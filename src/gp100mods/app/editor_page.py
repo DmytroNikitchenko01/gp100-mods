@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication,
 from gp100mods import finding
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, copy, key
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, REMOTE_PROTOCOL, SAVED_LIMITS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, MOMENTARY_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, REMOTE_PROTOCOL, SAVED_LIMITS_PROTOCOL, SETTINGS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
 from . import effect_icons
@@ -28,7 +28,7 @@ from .side_panels import SidePanels
 from .spectrum_card import SpectrumCard
 from .theme import C, family_color
 from .add_effect_dialog import AddEffectDialog
-from .editor_widgets import (FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainScroll, ChainStrip, ExpressionBox, FootswitchLine,
+from .editor_widgets import (FOOT_MODES, FOOT_TIPS, FOOTSWITCH_NAMES, FOOTSWITCH_TAGS, AddTile, ChainScroll, ChainStrip, ExpressionBox, FootswitchLine,
                              KnobGrid, NoWheelComboBox, Tile, make_control, release_focus)
 from .editor_worker import NO_PEDAL, EditorWorker, real_connector
 from .power import PowerCard
@@ -106,6 +106,7 @@ class EditorPage(QWidget):
     _setLimits = Signal(object)
     _pollState = Signal()
     _pollPedal = Signal()
+    _setPedalOnKnobs = Signal(int, bool)
     _setMaster = Signal(int)
     _pollMaster = Signal()
     phonesPlay = Signal(bool)             # which of the pedal's two output settings plays: headphones or jacks
@@ -219,7 +220,7 @@ class EditorPage(QWidget):
                           (self._movePresets, self.worker.move_presets), (self._factoryReset, self.worker.factory_reset),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
-                          (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state), (self._pollPedal, self.worker.poll_pedal),
+                          (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state), (self._pollPedal, self.worker.poll_pedal), (self._setPedalOnKnobs, self.worker.set_pedal_on_knobs),
                           (self._addCapture, self.worker.add_capture), (self._deleteCapture, self.worker.delete_capture),
                           (self._loadFx, self.worker.load_fx), (self._writeFx, self.worker.write_fx), (self._deleteFx, self.worker.delete_fx),
                           (self._usageFx, self.worker.usage_fx), (self._dumpMemory, self.worker.dump_memory),
@@ -240,6 +241,8 @@ class EditorPage(QWidget):
         w.stateLoaded.connect(self._on_state_poll)
         w.changedOnPedal.connect(self._on_pedal_change)
         w.pedalStands.connect(self._on_pedal_stands)
+        w.menuLoaded.connect(self._on_menu)
+        w.settingsLoaded.connect(self._on_settings)
         w.outputLoaded.connect(self._output_loaded)
         w.positionSeen.connect(self._position_seen)
         w.masterLoaded.connect(self._master_loaded)
@@ -502,8 +505,18 @@ class EditorPage(QWidget):
         self.chain_scroll = ChainScroll(self.chain)
         chain_card.body.addWidget(self.chain_scroll)
         self.fs_overview = FootswitchLine()                 # what each footswitch switches, like the pedal's STOMP screen
+        self.foot_mode, self.foot_sent = None, False        # "stomp" of protocol.SETTINGS; a change of it is on its way
+        self.foot_btn, self.pedal_btn = QPushButton(), QPushButton()
+        self.foot_btn.setToolTip(tr("What the pedal's − and + footswitches do, in every preset. Holding + on the pedal changes it too"))
+        self.pedal_btn.setToolTip(tr("What the expression pedal moves now. Pressing its toe until it clicks changes it too"))
+        self.foot_btn.clicked.connect(self._foot_menu)
+        self.pedal_btn.clicked.connect(self._pedal_menu)
+        self.foot_btn.hide()
         under_chain = QHBoxLayout()
+        under_chain.setSpacing(10)
+        under_chain.addWidget(self.foot_btn)
         under_chain.addWidget(self.fs_overview, 1)
+        under_chain.addWidget(self.pedal_btn)
         self.chain_count = QLabel()
         self.chain_count.setProperty("role", "small")
         under_chain.addWidget(self.chain_count)
@@ -608,6 +621,7 @@ class EditorPage(QWidget):
         self.exp_row = ExpressionBox()
         self.exp_text, self.exp_holder = self.exp_row.text, self.exp_row.knobs
         self.exp_text.linkActivated.connect(self._show_link)
+        self.exp_row.now.linkActivated.connect(lambda _: self._pedal_moves(True))
         self.exp_row.hide()
         middle.addWidget(self.exp_row)
         under.addWidget(self.panel, 1)
@@ -877,6 +891,8 @@ class EditorPage(QWidget):
             return
         self.protocol, self.max_blocks = hello["protocol"], hello["max_blocks"]
         self.notices = hello.get("notices", False)
+        self.foot_sent = False
+        self._show_foot_mode(hello.get("settings", {}).get("stomp"))
         self.computer.set_recording(hello.get("settings", {}))
         self.redraw = self.reconnected = True
         self._set_connected(True)
@@ -1223,6 +1239,7 @@ class EditorPage(QWidget):
 
     def _show_pedal(self):
         """The knobs that the expression pedal moves stand where it holds them, and the box beside them says what it does now."""
+        self._show_pedal_button()
         block = self.patch.blocks[self.selected] if self.patch and self.patch.blocks else None
         shown = self._shown_link(block) if block is not None and block.effect is not None else None
         way = model.pedal_way(self.pedal_stands) if self.pedal_stands and self._pedal_in_view() else None
@@ -1235,9 +1252,9 @@ class EditorPage(QWidget):
             live = model.pedal_value(link, way, block.view(param)) if link and way is not None else None
             knob.set_live(live)
             if link is shown and not self.patch.pedal_on_knobs:
-                text = (tr("Now it moves the volume. Press the toe until it clicks: then it moves {knob}.", knob=param.name) if self.patch.pedal_moves_volume
-                        else tr("Now it moves nothing. Press the toe until it clicks: then it moves {knob}.", knob=param.name))
-                text = f"<span style='color:{C['warn']}'>{text}</span>"
+                text = tr("Now it moves the volume.") if self.patch.pedal_moves_volume else tr("Now it moves nothing.")
+                switch = tr("Switch to {knob}", knob=param.name)
+                text = f"<span style='color:{C['warn']}'>{text}</span><br><a href='knobs' style='color:{C['accent']}'>{switch}</a>"
             elif link is shown and live is not None:
                 text = tr("Now: {value}", value=knob.text(live))
         if self.exp_row.now.text() != text:
@@ -1769,6 +1786,7 @@ class EditorPage(QWidget):
         self.slot_badge.setText(f"P{self.position + 1:02d}")
         self.empty_btn.setVisible(self.patch is None and self.connected_ok and self.protocol >= 2)
         self._show_fields()
+        self._show_pedal_button()
         for w in (self.chain_card, self.power, self.panel):             # nothing to show for a slot without an OpenGP100 preset
             w.setVisible(self.patch is not None)
         self._show_power()
@@ -2860,7 +2878,10 @@ class EditorPage(QWidget):
             act.setEnabled(value != model.FS_TOE or linked)
             act.triggered.connect(lambda _checked=False, b=block, v=value: self._set_footswitch(b, v))
         menu.addSeparator()
-        menu.addAction(tr("Works in STOMP mode: hold + on the pedal")).setEnabled(False)
+        if self.foot_mode == 0:
+            menu.addAction(tr("The footswitches change presets now. Let them switch effects"), lambda: self._set_foot_mode(1))
+        elif self.foot_mode is None:
+            menu.addAction(tr("Works in STOMP mode: hold + on the pedal")).setEnabled(False)
 
     def _footswitch_button(self):
         if not self.patch or not self.patch.blocks:
@@ -2880,7 +2901,84 @@ class EditorPage(QWidget):
             self._finish_edits()
             self._setFootswitch.emit(self.position, block.id, value)
 
+    def _on_menu(self, settings):
+        if not self.foot_sent:                               # else it may have been read before the change
+            self._show_foot_mode(settings.get("stomp"))
+
+    def _on_settings(self, settings, refused):
+        """The answer to a change, from here or from the Pedal settings page."""
+        if self.foot_sent and refused:
+            self._say(refused, bad=True)
+        self.foot_sent = False
+        if settings is not None:
+            self._show_foot_mode(settings.get("stomp"))
+
+    def _show_foot_mode(self, mode):
+        self.foot_mode = mode if self.protocol >= SETTINGS_PROTOCOL and mode in (0, 1, 2) else None
+        self.foot_btn.setVisible(self.foot_mode is not None)
+        self.fs_overview.set_works(self.foot_mode != 0)
+        if self.foot_mode is not None:
+            self.foot_btn.setText(tr("Footswitches: {what} ▾", what=FOOT_MODES[self.foot_mode]))
+
+    def _foot_menu(self):
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        group = QActionGroup(menu)
+        for mode, (text, tip) in enumerate(zip(FOOT_MODES, FOOT_TIPS)):
+            act = group.addAction(menu.addAction(text))
+            act.setCheckable(True)
+            act.setChecked(mode == self.foot_mode)
+            act.setToolTip(tip)
+            if mode == 2 and self.protocol < MOMENTARY_PROTOCOL:
+                act.setEnabled(False)
+                act.setToolTip(self.TOO_OLD)
+            act.triggered.connect(lambda _checked=False, m=mode: self._set_foot_mode(m))
+        menu.exec(self.foot_btn.mapToGlobal(self.foot_btn.rect().bottomLeft()))
+
+    def _set_foot_mode(self, mode):
+        if self.connected_ok and mode != self.foot_mode:
+            self._show_foot_mode(mode)
+            self.foot_sent = True
+            self.change_settings({"stomp": mode})
+
     # ---------------------------------------------------------------- expression pedal
+    def _linked_names(self) -> str:
+        blocks = {b.id: b for b in self.patch.blocks}
+        return ", ".join(p.name for x in self.patch.links if (b := blocks.get(x.block_id)) and b.effect
+                         for p in b.effect.params if p.index == x.parameter)
+
+    def _show_pedal_button(self):
+        if self.patch is None:
+            return
+        names = self._linked_names() if self.patch.pedal_on_knobs else ""
+        volume = tr("Volume") if self.patch.pedal_moves_volume else tr("Nothing now")
+        text = tr("Expression: {what} ▾", what=(names if len(names) <= 24 else names[:23] + "…") or volume)
+        if self.pedal_btn.text() != text:
+            self.pedal_btn.setText(text)
+
+    def _pedal_menu(self):
+        if self.patch is None or not self._need_chain():
+            return
+        menu, names = QMenu(self), self._linked_names()
+        menu.addAction(tr("The expression pedal moves now:")).setEnabled(False)
+        group = QActionGroup(menu)
+        for on, text in ((False, tr("Volume") if self.patch.pedal_moves_volume else tr("Nothing now")),
+                         (True, names or tr("A knob: choose one with the button “Expression pedal” below"))):
+            act = group.addAction(menu.addAction(text))
+            act.setCheckable(True)
+            act.setChecked(on == self.patch.pedal_on_knobs)
+            act.setEnabled(not on or bool(names))
+            act.triggered.connect(lambda _checked=False, on=on: self._pedal_moves(on))
+        menu.addSeparator()
+        self._pedal_volume_action(menu)
+        menu.exec(self.pedal_btn.mapToGlobal(self.pedal_btn.rect().bottomLeft()))
+
+    def _pedal_moves(self, knobs):
+        """What a click of the toe switch does."""
+        if self._need_chain() and self.patch.links and knobs != self.patch.pedal_on_knobs:
+            self._finish_edits()
+            self._setPedalOnKnobs.emit(self.position, knobs)
+
     def _exp_menu(self):
         block = self.patch.blocks[self.selected] if self.patch and self.patch.blocks else None
         if block is None or block.effect is None or not self._need_chain():

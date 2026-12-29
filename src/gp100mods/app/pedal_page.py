@@ -9,6 +9,7 @@ from gp100mods.editor.protocol import DRY, EFFECT, SETTINGS, SETTINGS_PROTOCOL, 
 from gp100mods.i18n import tr
 
 from .editor_page import PEDAL_SETTINGS
+from .editor_widgets import FOOT_MODES, FOOT_TIPS
 from .learn_widgets import Segments, button, heading, scrolled
 from .look import Dot, ToggleRow, hover_hint
 from .memory_page import MemoryPage
@@ -90,13 +91,12 @@ class PedalPage(QWidget):
 
         card = Card(tr("Playing"))
         self._slider(card, "input_db", tr("Input level"), tr("dB"), tr("For the loudness of your pickups"))
-        self._choice(card, "stomp", tr("Footswitches"), ((0, tr("Change presets")), (1, tr("Switch effects")), (2, tr("Momentary"))))
+        self._choice(card, "stomp", tr("Footswitches"), tuple(enumerate(FOOT_MODES)))
         modes = self.rows["stomp"].choice.buttons
         self.momentary = modes[2]
-        self.momentary_hint = tr("Like Switch effects, but you can also hold: the effects switch while your foot is down and switch back "
-                                 "when you let go. A short tap leaves them switched. The pedal calls this MOMENTARY.")
-        hover_hint(modes[0], tr("− and + go to the previous and next preset. The pedal calls this PATCH."))
-        hover_hint(modes[1], tr("− and + switch the effects you gave them on and off: tap for on, tap again for off. The pedal calls this STOMP."))
+        self.momentary_hint = FOOT_TIPS[2]
+        for mode in (0, 1):
+            hover_hint(modes[mode], FOOT_TIPS[mode])
         self.foot = QWidget()
         row = QHBoxLayout(self.foot)
         row.setContentsMargins(0, 2, 0, 2)

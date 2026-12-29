@@ -20,6 +20,10 @@
     "ru": "Крутите педаль экспрессии, и её ручка поворачивается на экране. Рядом написано, что педаль крутит сейчас: ручку или громкость"
    },
    {
+    "en": "Under the signal chain: what the footswitches do now (presets, effects, momentary) and what the expression pedal moves. Click to change it",
+    "ru": "Под цепью эффектов видно, что сейчас делают футсвитчи (меняют пресеты, включают эффекты, «пока держу») и что крутит педаль экспрессии. Там же это можно переключить"
+   },
+   {
     "en": "A knob turned back to where it was is no change: Save stays grey and nobody asks",
     "ru": "Вернули ручку как было: изменений нет, «Сохранить» не загорается и приложение ничего не спрашивает"
    },

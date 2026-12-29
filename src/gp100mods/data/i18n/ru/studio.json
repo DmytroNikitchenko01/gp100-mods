@@ -173,8 +173,6 @@
  "Dry on the left, effects on the right": "Слева без обработки, справа с эффектами",
  "Best for practice here: the app hears single notes and chords most clearly in the dry signal.": "Лучше всего для занятий: в сигнале без обработки приложение яснее слышит ноты и аккорды.",
  "Outputs, the phones/jacks switch and the global EQ are on the Effects page, behind the output button.": "Выходы, переключатель «наушники/разъёмы» и глобальный эквалайзер находятся на странице «Эффекты», за кнопкой выходов.",
- "Change presets": "Меняют пресеты",
- "Switch effects": "Включают эффекты",
  "The preset": "Из пресета",
  "One tempo for all": "Один на всех",
  "Stage": "Сцена",
@@ -887,11 +885,7 @@
  "Ride": "Райд",
  "Ride bell": "Купол райда",
  "Side stick": "Удар по ободу",
- "Like Switch effects, but you can also hold: the effects switch while your foot is down and switch back when you let go. A short tap leaves them switched. The pedal calls this MOMENTARY.": "Как «Включать эффекты», но можно и держать: эффекты переключены, пока нога на кнопке, и возвращаются, когда вы её отпустите. После короткого нажатия остаются переключёнными. На процессоре это называется MOMENTARY.",
- "Momentary": "Пока держу",
  "Otherwise it stays as you left it. While it is on the pedal has a little less power for effects.": "Иначе остаётся так, как вы оставили. Пока запоминание включено, у процессора чуть меньше мощности для эффектов.",
  "This pedal's firmware does not have this yet. Update it on Firmware → Update pedal.": "В прошивке этого процессора этого ещё нет. Обновите её: «Прошивка» → «Обновить процессор».",
- "Turn on “Remember my playing” every time": "Включать запоминание игры при каждом запуске",
- "− and + go to the previous and next preset. The pedal calls this PATCH.": "− и + переключают на предыдущий и следующий пресет. На процессоре это называется PATCH.",
- "− and + switch the effects you gave them on and off: tap for on, tap again for off. The pedal calls this STOMP.": "− и + включают и выключают назначенные им эффекты: нажали, включили, нажали ещё раз, выключили. На процессоре это называется STOMP."
+ "Turn on “Remember my playing” every time": "Включать запоминание игры при каждом запуске"
 }

@@ -464,6 +464,12 @@ MIME = "application/x-gp100-block"
 # what switches an effect on and off (model.FS_*): the short name, and the tags drawn on its tile
 FOOTSWITCH_NAMES = (tr("None"), "−", "+", tr("Both"), tr("Toe"))
 FOOTSWITCH_TAGS = ((), ("−",), ("+",), ("−", "+"), ("TOE",))
+# what the footswitches do, by the value of the pedal's setting ("stomp" in protocol.SETTINGS)
+FOOT_MODES = (tr("Change presets"), tr("Switch effects"), tr("Momentary"))
+FOOT_TIPS = (tr("− and + go to the previous and next preset. The pedal calls this PATCH."),
+             tr("− and + switch the effects you gave them on and off: tap for on, tap again for off. The pedal calls this STOMP."),
+             tr("Like Switch effects, but you can also hold: the effects switch while your foot is down and switch back "
+                "when you let go. A short tap leaves them switched. The pedal calls this MOMENTARY."))
 
 
 def _footswitch_tags(p: QPainter, value: int):
@@ -488,6 +494,7 @@ class FootswitchLine(QWidget):
     def __init__(self):
         super().__init__()
         self.groups = []                       # (tag, "name, name")
+        self.works = True                      # False: the footswitches change presets now
         self.setFixedHeight(20)
         self.setMinimumWidth(100)
 
@@ -495,6 +502,11 @@ class FootswitchLine(QWidget):
         self.groups = [(tag, ", ".join(names)) for tag, names in groups]
         self.setToolTip("\n".join(f"{tag}   {names}" for tag, names in self.groups))
         self.update()
+
+    def set_works(self, works):
+        if works != self.works:
+            self.works = works
+            self.update()
 
     def text(self) -> str:
         """Everything the line stands for, not shortened."""
@@ -505,6 +517,8 @@ class FootswitchLine(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         f = QFont(self.font()); f.setPixelSize(12); p.setFont(f)
         metrics = QFontMetrics(f)
+        if not self.works:
+            p.setOpacity(.45)
         if not self.groups:
             p.setPen(QColor(C["muted"]))
             p.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, metrics.elidedText(self.EMPTY, Qt.ElideRight, self.width()))

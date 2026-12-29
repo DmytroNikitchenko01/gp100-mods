@@ -71,3 +71,44 @@ def test_the_knob_follows_the_pedal_and_the_preset_does_not_change(page, qapp): 
     before = asked()
     wait_for(lambda: False, qapp, 300)
     assert asked() == before                                                   # nothing to show: nobody asks
+
+
+def test_the_pedal_is_switched_between_volume_and_knob(page, qapp):            # noqa: F811
+    fake, block = page.fake, page.patch.blocks[page.selected]
+    assert "Volume" in page.pedal_btn.text()
+    page._pedal_moves(True)                                                    # no knob is linked: nothing to switch to
+    assert not page.patch.pedal_on_knobs
+    page._expression_toggled(block, block.effect.params[0], True)
+    assert wait_for(lambda: page.patch.links, qapp)
+    page.exp_row.now.linkActivated.emit("knobs")
+    assert wait_for(lambda: page.patch.pedal_on_knobs and block.effect.params[0].name in page.pedal_btn.text(), qapp)
+    cc = [c for c in fake.calls if c[0] == "cc"]
+    assert cc == [("cc", 11, 127), ("cc", 13, 127)]                            # the volume first: a heel that is down would leave silence
+    page._pedal_moves(False)
+    assert wait_for(lambda: not page.patch.pedal_on_knobs and "Volume" in page.pedal_btn.text(), qapp)
+    assert [c for c in fake.calls if c[0] == "cc"][2:] == [("cc", 13, 0)]
+
+
+def test_two_control_changes_leave_in_one_piece():
+    sent = []
+    midi = type("Midi", (), {"send": lambda self, data: sent.append(data)})()
+    transport = P.MidiTransport.__new__(P.MidiTransport)
+    transport.midi = midi
+    transport.control_changes((11, 127), (13, 127))
+    transport.control_change(69, 0)
+    assert sent == [bytes([0xB0, 11, 127, 0xB0, 13, 127]), bytes([0xB0, 69, 0])]
+
+
+def test_the_footswitch_mode_is_shown_and_changed(page, qapp):                 # noqa: F811
+    fake = page.fake
+    fake.settings["stomp"] = 0
+    fake.changed_by_hand()                                                     # + was held on the pedal
+    assert wait_for(lambda: page.foot_mode == 0 and "presets" in page.foot_btn.text() and not page.fs_overview.works, qapp)
+    page._set_foot_mode(2)
+    assert page.foot_mode == 2 and "Momentary" in page.foot_btn.text()
+    page._on_menu({"stomp": 0})                                                # read before the change
+    assert page.foot_mode == 2
+    assert wait_for(lambda: fake.settings["stomp"] == 2 and not page.foot_sent, qapp) and page.foot_mode == 2 and page.fs_overview.works
+    fake.settings["stomp"] = 1
+    fake.changed_by_hand()
+    assert wait_for(lambda: page.foot_mode == 1, qapp)

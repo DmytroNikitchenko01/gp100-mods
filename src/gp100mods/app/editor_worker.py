@@ -124,6 +124,7 @@ class EditorWorker(QObject):
     drumsLoaded = Signal(object)          # Client.drums()
     masterLoaded = Signal(int)            # MASTER, 0..99, of the output settings that play
     settingsLoaded = Signal(object, str)  # Client.settings() after a question or a change (None = it did not work), and what the pedal refused
+    menuLoaded = Signal(object)           # Client.settings(), read beside the preset: a foot changes what the footswitches do, too
     pedalStands = Signal(object)          # Client.pedal() after poll_pedal, None = it did not work
     pedalLoaded = Signal(object, int)     # Client.pedal() after a question or a calibration with this number; None = it did not work
     looperLoaded = Signal(object, int)    # Client.looper() after a question or a button with this number; None = it did not work
@@ -584,9 +585,12 @@ class EditorWorker(QObject):
         try:
             self._keep_watching()
             self.stateLoaded.emit(*self._read_whole())
-            if time.monotonic() - self._master_told > MASTER_S:
+            seldom = time.monotonic() - self._master_told > MASTER_S
+            if seldom:
                 self._master_told = time.monotonic()
                 self._tell_master()
+            if (seldom or self._watched is not None) and self.client.hello(cached=True)["protocol"] >= protocol.SETTINGS_PROTOCOL:
+                self.menuLoaded.emit(self.client.settings())
         except protocol.PedalError:
             pass
         except (TimeoutError, OSError, RuntimeError) as e:
@@ -1314,6 +1318,10 @@ class EditorWorker(QObject):
     @Slot(int, bool)
     def set_volume_before(self, preset, on):
         self._edit(lambda: self.client.set_volume_before(on), preset)
+
+    @Slot(int, bool)
+    def set_pedal_on_knobs(self, preset, on):
+        self._edit(lambda: self.client.set_pedal_on_knobs(on), preset)
 
     @Slot(int, str, int, int)
     def set_fields(self, preset, name, level, tempo):

@@ -113,7 +113,7 @@ PEDAL_RANGE, PEDAL_LEAST_WAY = 255, 4      # the expression pedal's positions; h
 LOOP_PRESS, LOOP_STOP, LOOP_CLEAR, LOOP_UNDO = range(4)                      # the Looper's footswitches: -, +, hold +; and undo
 LOOP_IDLE, LOOP_RECORD, LOOP_PLAY, LOOP_OVERDUB, LOOP_STOPPED = range(5)
 LOOP_RATE = 44100
-VOLUME_POSITION_CC = 69
+EXPRESSION_VALUE_CC, EXPRESSION_TARGET_CC, VOLUME_POSITION_CC = 11, 13, 69
 FACTORY_RESET = 0x12002000                 # Valeton's own command, without an answer
 DRY, EFFECT = 0, 1                         # "usb_left" and "usb_right": what the computer records on this side
 SETTINGS_SNAPSHOT = 0x13000000             # Valeton's own command, read only
@@ -203,7 +203,11 @@ class MidiTransport:
 
     def control_change(self, number: int, value: int):
         """An ordinary MIDI message, as from a foot controller: no answer."""
-        self.midi.send(bytes([0xB0, number, value]))
+        self.control_changes((number, value))
+
+    def control_changes(self, *changes):
+        """Several at once: nothing else happens on the pedal between them."""
+        self.midi.send(b"".join(bytes([0xB0, number, value]) for number, value in changes))
 
 
 class Client:
@@ -563,6 +567,12 @@ class Client:
     def set_volume_before(self, on: bool):
         """Where the expression pedal's volume sits: before the effects or behind them. Valeton's own MIDI message, without an answer."""
         self.t.control_change(VOLUME_POSITION_CC, 0 if on else 127)
+
+    def set_pedal_on_knobs(self, on: bool):
+        """What a click of the toe switch does: the expression pedal moves the linked knobs (True) or the volume. The volume stays where the
+        pedal left it, and with the heel down that is silence. A foot that clicks is at the toe, so the volume goes there first."""
+        if (struct.unpack_from("<H", self.read_patch(), model.PEDAL_MOVES_AT)[0] == 1) != on:
+            self.t.control_changes(*([(EXPRESSION_VALUE_CC, 127), (EXPRESSION_TARGET_CC, 127)] if on else [(EXPRESSION_TARGET_CC, 0)]))
 
     def set_fields(self, name: str, level: int, tempo: int):
         """Name (at most 11 printable ASCII characters), level 0-100, tempo 40-250."""
