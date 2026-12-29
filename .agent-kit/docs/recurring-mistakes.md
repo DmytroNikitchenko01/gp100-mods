@@ -875,6 +875,24 @@ that error pending, skips the next Python override and takes a reference too man
 
 **Evidence:** 2026-12-29, PR #15: `EditorPage._remember_preset` killed `test_clip.py` on both systems. Twenty lines show it: 23 references before, 22 after, 0 paints.
 
+### 4.30 An output of the computer is called `(null)`
+
+**Looks like:** *System default: (null)* in the sound panel on Linux, though `pactl list sinks` shows every name.
+
+**Rule:** Take what people read from the text of `LC_ALL=C pactl list sinks`, not from `pactl -f json`: that one refuses every letter that is not ASCII and writes
+`(null)` instead. A Ukrainian or Russian desktop has such letters in every description. `node.name` is ASCII, there JSON is fine.
+
+**Evidence:** 2026-12-29, `music/audio.py outputs()`; "Invalid non-ASCII character" on stderr, which nobody sees.
+
+### 4.31 Neither *Close* nor the window's X closes a dialog
+
+**Looks like:** nothing happens and nothing is printed, though the button's slot runs.
+
+**Rule:** `QDialog.closeEvent` calls `reject()`. If ours calls `close()`, that runs into the close under way and does nothing, and Qt takes the event back. In such a
+dialog `closeEvent` ends with `e.accept()`, without `super()`. A test waits for `destroyed`; calling `close()` and going on proves nothing.
+
+**Evidence:** 2026-12-29, `clip_dialog.py`: the window of 0.21.0.1 could not be closed at all, with 18 green tests.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity
