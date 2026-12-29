@@ -22,9 +22,6 @@ there.
   that tells one string from several and chooses the display by it. Ours does not do that, on purpose: the view is the player's choice and always has a mark per string. **Do not add a switch to the needle for one string.**
   What is left is US 8,338,683 (the player chooses between two views): a US court found it not patentable in July 2026 (their suit against Roland; Google lists an appeal, 26-2147, not confirmed).
 * **T58, T59** 🎧 Effects of the builder: turning a time knob without clicks, and distortion with fewer false tones. Effects with a Shaper block that somebody stored sound a little cleaner.
-* **T60** 🎧 The fast way on Windows (`docs/usb-audio.md`, *Fast*) with a guitar and Discord: is it free of clicks for an hour, does Discord follow when the default
-  output changes, is the loudness right with the volume keys, and does a call go on when the guitar is recorded there. Also a voice message in Telegram while playing (*Other programs may record the pedal*).
-  Measured 2026-12-25: a second recording opened and closed 3 times in 55 s, 0 gaps in both.
 
 ### T74 The branch `strum-tuner-predelay` on Linux: what needs ears and hands 🎧 S
 * **Done** on 2026-12-28 on Linux: both test suites, the new windows, the strums on the pedal (13 of 13), the firmware without the Looper and the drums.
