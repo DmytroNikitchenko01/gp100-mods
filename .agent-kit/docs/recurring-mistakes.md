@@ -602,6 +602,13 @@ that is marked `GP100_OG_EDIT_IS_KNOB` writes the preset's part only and runs wi
 **Evidence:** `fullchains.py`, the same presets before and after: 76 units 67 -> 0 late blocks, 80 145 -> 0, 76 with USB audio 238 -> 0 (2026-12-28).
 `test_a_knob_leaves_the_looper_alone` fails when the looper is copied.
 
+### 3.25 The expression pedal's mode switches on, but not off again
+Symptom: a hard press on the toe changes volume/knob once, the next press does nothing until the pedal was moved back. It is not the app:
+`gp100_event_router_sample_expression` waited for a fixed position below the calibrated toe, and a real pedal rests above it (toe 81,
+threshold 86, at rest 82 to 84; between quick presses only 85 to 87). Made-up calibrations with 35 steps of way hid it: on a real pedal the
+whole press is 5 to 10 steps. Record `Client.pedal()` while a foot presses and replay it in the host test (`test_a_recorded_foot`, `1ef68a68`, `34299ada`).
+There is no switch that clicks in the toe, the sensor measures force: do not write "click" in texts for the player.
+
 ## 4. App, tests, update files
 
 ### 4.1 Qt does not start on Linux
