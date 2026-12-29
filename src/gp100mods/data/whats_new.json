@@ -16,6 +16,10 @@
     "ru": "Всё, что вы делаете на процессоре, сразу видно в приложении: кнопки, ручки, эффекты. Раньше проходило до секунды и больше"
    },
    {
+    "en": "The expression pedal turns its knob on the screen too, and beside it stands whether it moves the knob or the volume now",
+    "ru": "Крутите педаль экспрессии, и её ручка поворачивается на экране. Рядом написано, что педаль крутит сейчас: ручку или громкость"
+   },
+   {
     "en": "A knob turned back to where it was is no change: Save stays grey and nobody asks",
     "ru": "Вернули ручку как было: изменений нет, «Сохранить» не загорается и приложение ничего не спрашивает"
    },

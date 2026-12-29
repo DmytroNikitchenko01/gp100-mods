@@ -124,6 +124,7 @@ class EditorWorker(QObject):
     drumsLoaded = Signal(object)          # Client.drums()
     masterLoaded = Signal(int)            # MASTER, 0..99, of the output settings that play
     settingsLoaded = Signal(object, str)  # Client.settings() after a question or a change (None = it did not work), and what the pedal refused
+    pedalStands = Signal(object)          # Client.pedal() after poll_pedal, None = it did not work
     pedalLoaded = Signal(object, int)     # Client.pedal() after a question or a calibration with this number; None = it did not work
     looperLoaded = Signal(object, int)    # Client.looper() after a question or a button with this number; None = it did not work
     presetsMoved = Signal(list, list)     # [(from, to)] as they were stored, one after the other; the presets that were to move
@@ -600,6 +601,18 @@ class EditorWorker(QObject):
             if still and self.client.status()["position"] == before["position"]:
                 break
         return self._read_patch(record)
+
+    @Slot()
+    def poll_pedal(self):
+        """Where the expression pedal stands: it moves the sound, not the preset, so the patch does not show it. Quiet, like poll_state."""
+        if self.client is None:
+            return
+        try:
+            self.pedalStands.emit(self.client.pedal())
+        except protocol.PedalError:
+            self.pedalStands.emit(None)
+        except (TimeoutError, OSError, RuntimeError) as e:
+            self._lost(e)
 
     def _tell_master(self):
         if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:

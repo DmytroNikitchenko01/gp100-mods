@@ -57,6 +57,7 @@ class Control(QWidget):
         super().__init__()
         self.name, self.min, self.max, self.step, self.decimals, self.default = name, minimum, maximum, step, decimals, default
         self._value = minimum
+        self.live = None                  # where the expression pedal holds it now; value() stays what the preset has
         self.exp_state = None             # None = menu entry hidden, False = not linked, True = linked
         self._last_user = 0.0             # time of the last change made by the user
         self.setFixedSize(self.W, self.H)
@@ -72,6 +73,11 @@ class Control(QWidget):
         v = min(self.max, max(self.min, v))
         if v != self._value:
             self._value = v
+            self.update()
+
+    def set_live(self, v: float | None):
+        if v != self.live:
+            self.live = v
             self.update()
 
     def text(self, value: float | None = None) -> str:
@@ -249,13 +255,23 @@ class Knob(Control):
         p.setRenderHint(QPainter.Antialiasing)
         cx, cy, r = self.width() / 2, 50, 44
         accent = QColor(self.accent)
-        frac = 0 if self.max == self.min else (self._value - self.min) / (self.max - self.min)
+        held = self.live is not None and not self.busy()         # by the expression pedal
+        shown = self.live if held else self._value
+
+        def part(value):
+            return 0 if self.max == self.min else (value - self.min) / (self.max - self.min)
+        frac = part(shown)
         track = QRectF(cx - r + 3, cy - r + 3, 2 * r - 6, 2 * r - 6)
         p.setPen(QPen(QColor(C["track"]), 5, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(track, 225 * 16, -270 * 16)
         if frac > 0:
             p.setPen(QPen(accent, 5, Qt.SolidLine, Qt.RoundCap))
             p.drawArc(track, 225 * 16, int(-270 * frac * 16))
+        if held:                                                 # a dot where the preset has it
+            angle = math.radians(225 - 270 * part(self._value))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(C["text"]))
+            p.drawEllipse(QPointF(cx + (r - 3) * math.cos(angle), cy - (r - 3) * math.sin(angle)), 3.5, 3.5)
         cap = QRectF(cx - 33, cy - 33, 66, 66)
         shade = QLinearGradient(cap.topLeft(), cap.bottomLeft())
         shade.setColorAt(0, QColor(C["knob_top"]))
@@ -269,9 +285,9 @@ class Knob(Control):
         p.drawLine(QPointF(cx + 22 * dx, cy + 22 * dy), QPointF(cx + 28 * dx, cy + 28 * dy))
         f = QFont(self.font()); f.setPixelSize(18); f.setBold(True); p.setFont(f)
         p.setPen(QColor(C["text"]))
-        if len(self.text()) > 5:                                 # 10.9kHz
+        if len(self.text(shown)) > 5:                            # 10.9kHz
             f.setPixelSize(14); p.setFont(f)
-        p.drawText(cap, Qt.AlignCenter, self.text())
+        p.drawText(cap, Qt.AlignCenter, self.text(shown))
         self._paint_label(p)
 
 
@@ -858,6 +874,12 @@ class ExpressionBox(QFrame):
         self.text.setWordWrap(True)
         self.text.setAlignment(Qt.AlignHCenter)
         outer.addWidget(self.text)
+        self.now = QLabel()                           # what the pedal does at this moment
+        self.now.setProperty("role", "small")
+        self.now.setWordWrap(True)
+        self.now.setAlignment(Qt.AlignHCenter)
+        self.now.setContentsMargins(8, 0, 8, 0)
+        outer.addWidget(self.now)
         self.knobs = QBoxLayout(QBoxLayout.LeftToRight)
         self.knobs.setSpacing(0)
         self.knobs.setAlignment(Qt.AlignCenter)

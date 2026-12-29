@@ -597,6 +597,7 @@ class Expression:
 
 
 PEDAL_VOLUME_AT, PEDAL_MOVES_VOLUME, PEDAL_LEAVES_VOLUME = 0x29E, (0.0, 99.0), (99.0, 99.0)       # Global > EXP Setting > VOL Range
+PEDAL_MOVES_AT = 0x282                              # 0 = the volume, 1 = the linked knobs: a click of the toe switch goes from one to the other
 VOLUME_BEFORE_AT = 0x284                            # Global > EXP Setting > Position: 1 = Pre
 
 
@@ -609,6 +610,7 @@ class Patch:
     links: list = field(default_factory=list)       # Expression: the knobs the expression pedal moves
     pedal_volume: tuple = (0.0, 99.0)               # the volume with the expression pedal's heel down, and with its toe down
     volume_before: bool = False                     # that volume is before the effects, like the guitar's own, not behind them
+    pedal_on_knobs: bool = False                    # the pedal moves the linked knobs now, not the volume
 
     @property
     def expression(self) -> Expression | None:
@@ -625,6 +627,22 @@ class Patch:
     @property
     def pedal_moves_volume(self) -> bool:
         return self.pedal_volume != PEDAL_LEAVES_VOLUME
+
+
+def pedal_way(stands: dict) -> float | None:
+    """How far the expression pedal is down, 0 = heel, 1 = toe, from Client.pedal(): the firmware's gp100_expression_runtime_normalize_adc()."""
+    heel, toe = stands["heel"] + 3, stands["toe"]
+    if heel >= toe:
+        return None
+    return (min(max(stands["now"], heel), toe) - heel) * 255 // (toe - heel) / 255
+
+
+def pedal_value(link: Expression, way: float, param) -> float:
+    """Where the pedal holds a linked knob: the firmware's apply_link()."""
+    value = link.heel + (link.toe - link.heel) * way
+    if param.min == 0 and param.max <= 10:
+        value = float(int(value + .5))
+    return min(max(value, param.min), param.max)
 
 
 class NotNative(ValueError):
@@ -667,6 +685,7 @@ def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
     patch.pedal_volume = struct.unpack_from("<ff", record, PEDAL_VOLUME_AT)
     patch.volume_before = struct.unpack_from("<H", record, VOLUME_BEFORE_AT)[0] == 1
     patch.links = read_links(record)
+    patch.pedal_on_knobs = bool(patch.links) and struct.unpack_from("<H", record, PEDAL_MOVES_AT)[0] == 1
     switched = record[EXP_START + EXP_TOE_SWITCH]
     toe_block = patch.links[switched - 1].block_id if 0 < switched <= len(patch.links) else None
     for block in blocks:

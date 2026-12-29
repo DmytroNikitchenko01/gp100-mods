@@ -231,6 +231,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Your own look | screen theme, boot animation from a picture, GIF or video | 0.3, 0.8.0 |
 | Backup | presets, settings, cabinets, amps and calibration in one file | 0.3.3 |
 | The Global menu on the computer | recording dry or with effects, levels, footswitches, tempo, limiter: changed at once, kept by the pedal | 0.13.0 |
+| The expression pedal on the screen | the knob it moves turns in the Editor while the foot moves, a dot shows the preset's own value, and the box says whether the pedal moves the knob or the volume now | 0.22.0 |
 | The pedal tells the app what you do on it | a footswitch or a knob shows on the screen as soon as the pedal says so, without the app asking all the time | 0.22.0 |
 | Play along to tabs | Guitar Pro and MusicXML: notes and tab, all instruments, any speed, a part repeated | 0.13.0 |
 | MIDI files as tabs | places on the neck by the least movement of the hand, tuning chosen by the lowest note. A made-up song with triplets, 7/8 and tempo changes: every note within 2 ms of the file | 0.21.0 |
