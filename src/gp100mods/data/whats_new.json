@@ -1,16 +1,8 @@
 [
  {
   "version": "0.6.2",
-  "date": "",
+  "date": "2026-12-29",
   "app": [
-   {
-    "en": "A new effect goes behind the one you have chosen in the chain, not to the end",
-    "ru": "Новый эффект встаёт в цепи сразу после выбранного, а не в самый конец"
-   },
-   {
-    "en": "Choosing an effect opens with the group you were in last time, not with all effects",
-    "ru": "Выбор эффекта открывается на той группе, в которой вы были в прошлый раз, а не на всех эффектах"
-   },
    {
     "en": "What you do on the pedal shows in the app at once: footswitches, knobs, effects. It took a second or more",
     "ru": "Всё, что вы делаете на процессоре, сразу видно в приложении: кнопки, ручки, эффекты. Раньше проходило до секунды и больше"
@@ -28,52 +20,24 @@
     "ru": "Вернули ручку как было: изменений нет, «Сохранить» не загорается и приложение ничего не спрашивает"
    },
    {
-    "en": "Cut and save: your playing is divided into takes at the pauses. A click on a take chooses it",
-    "ru": "«Вырезать и сохранить»: запись делится на дубли по паузам. Щелчок по дублю его выделяет"
-   },
-   {
-    "en": "Firmware → Build: choose from 11 drum kits, or mix your own",
-    "ru": "«Прошивка → Сборка»: 11 наборов барабанов на выбор, а можно собрать свой"
-   },
-   {
-    "en": "Effect builder: a guide with six short missions, plain words for every block, switches with named options (Clean, Crunch, Lead), and an effect as JSON",
-    "ru": "Конструктор эффектов: обучение из шести коротких заданий, понятные описания блоков, переключатели с названиями (Clean, Crunch, Lead) и эффект в виде JSON"
-   },
-   {
-    "en": "Pedal settings: momentary footswitches, the sounds and the volume of the count-in (needs the new firmware), and cards that fold",
-    "ru": "Настройки процессора: кнопки «пока держу», звуки и громкость отсчёта (нужна новая прошивка), карточки сворачиваются"
-   },
-   {
-    "en": "The menu on the left: choose its pages and drag them into your own order. All names have the same size",
-    "ru": "Меню слева: выберите страницы и перетащите их в своём порядке. Все названия одного размера"
-   },
-   {
-    "en": "Save stores the preset it was clicked for, also when the pedal has just switched to another one",
-    "ru": "«Сохранить» записывает именно тот пресет, для которого вы нажали, даже если процессор только что переключился"
-   },
-   {
-    "en": "Report a problem: the app packs what is needed into a .zip and opens a filled-in report",
-    "ru": "«Сообщить о проблеме»: приложение само собирает нужное в .zip и открывает заполненное сообщение"
-   },
-   {
-    "en": "Remember my playing can be on at every start (App settings)",
-    "ru": "Запоминание игры можно включать при каждом запуске (настройки приложения)"
-   },
-   {
-    "en": "The guitar's level is in the bar on every page: CLIP lights up red when the pedal cuts the tops off",
-    "ru": "Уровень гитары теперь в нижней панели на каждой странице: если звук режется, красным загорается «КЛИП»"
-   },
-   {
-    "en": "Linux: outputs whose names have Cyrillic letters are no longer called (null)",
-    "ru": "Linux: выходы с кириллицей в названии больше не называются (null)"
-   },
-   {
     "en": "Choosing an effect is new: a list with the sound of every effect and what it costs. The genre is one button, × takes it off. What does not fit stands at the end instead of vanishing, and your choice comes back after a search",
     "ru": "Выбор эффекта сделан заново: список, где у каждого эффекта написано, как он звучит и сколько мощности берёт. Жанр теперь одна кнопка, × его снимает. То, что не поместится, не исчезает, а стоит в конце. Ваш выбор возвращается после поиска"
    },
    {
     "en": "Choosing an effect: a list or tiles, and in every group the effects most guitarists use come first",
     "ru": "Выбор эффекта: список или плитки, и в каждой группе сначала идут эффекты, которыми гитаристы пользуются чаще всего"
+   },
+   {
+    "en": "Choosing an effect opens with the group you were in last time, not with all effects",
+    "ru": "Выбор эффекта открывается на той группе, в которой вы были в прошлый раз, а не на всех эффектах"
+   },
+   {
+    "en": "A new effect goes behind the one you have chosen in the chain, not to the end",
+    "ru": "Новый эффект встаёт в цепи сразу после выбранного, а не в самый конец"
+   },
+   {
+    "en": "Who played it: up to five guitarists and bands with songs and albums for almost every effect, now also for delays, reverbs, modulation, wahs, compressors and cabinets. The search finds effects by them",
+    "ru": "Кто на этом играл: до пяти гитаристов и групп с песнями и альбомами почти у каждого эффекта, теперь и у дилеев, ревербов, модуляций, вау, компрессоров и кабинетов. По ним работает и поиск"
    },
    {
     "en": "Effects → Cab IRs → Ready-made: 13 famous cabinets. Vox AC30, Fender Tweed Deluxe, Deluxe Reverb and Vibroverb, Marshall with G12H-30 and G12-65, Mesa Rectifier, Ampeg B-15 and others. Computed from the speaker makers' curves.",
@@ -84,32 +48,30 @@
     "ru": "Два встроенных кабинета больше не предлагаются: Bogner Uber Open 4x12 это та же запись, что Mesa Rectifier 4x12, а Bad Cat Hot Cat 1x12 та же, что Mesa '80s 1x12. Пресеты с ними остаются как были"
    },
    {
+    "en": "Firmware → Build: choose from 11 drum kits, or mix your own",
+    "ru": "«Прошивка → Сборка»: 11 наборов барабанов на выбор, а можно собрать свой"
+   },
+   {
+    "en": "Effect builder: a guide with six short missions, and plain words for every block"
+   },
+   {
+    "en": "Pedal settings: momentary footswitches (needs the new firmware), and cards that fold"
+   },
+   {
     "en": "Remember my playing: cut out the good moment before you save it. The window shows the sound and which preset was played when, plays the piece, and saves one after the other. How much is remembered is your choice now: 2, 5, 10, 15 or 30 minutes",
     "ru": "Запоминание игры: удачный момент можно вырезать перед сохранением. Окно показывает звук и то, какой пресет когда играл, даёт послушать отрывок и сохраняет один за другим. Сколько помнить, теперь выбираете вы: 2, 5, 10, 15 или 30 минут"
    },
    {
-    "en": "Who played it: up to five guitarists and bands with songs and albums for almost every effect, now also for delays, reverbs, modulation, wahs, compressors and cabinets. The search finds effects by them",
-    "ru": "Кто на этом играл: до пяти гитаристов и групп с песнями и альбомами почти у каждого эффекта, теперь и у дилеев, ревербов, модуляций, вау, компрессоров и кабинетов. По ним работает и поиск"
+    "en": "Cut and save: your playing is divided into takes at the pauses. A click on a take chooses it",
+    "ru": "«Вырезать и сохранить»: запись делится на дубли по паузам. Щелчок по дублю его выделяет"
    },
    {
-    "en": "Side panels can be made wider: drag the line beside the presets, the blocks and knobs of the Effect builder, the scales and chords, the instruments of a song, the description of an effect. The width is remembered, a double-click puts it back",
-    "ru": "Боковые панели можно расширять: потяните линию рядом с пресетами, с блоками и ручками в конструкторе эффектов, со списком гамм и аккордов, с инструментами песни, с описанием эффекта. Ширина запоминается, двойной щелчок возвращает прежнюю"
+    "en": "Remember my playing can be on at every start (App settings)",
+    "ru": "Запоминание игры можно включать при каждом запуске (настройки приложения)"
    },
    {
-    "en": "The search understands slips, words in Russian and the wrong keyboard layout, and shows the best match first",
-    "ru": "Поиск понимает опечатки, русские слова («маршал», «хорус») и забытую раскладку, самое подходящее стоит первым"
-   },
-   {
-    "en": "Every search in the app works alike: Ctrl+F goes to it, Esc clears it",
-    "ru": "Все поиски в приложении работают одинаково: Ctrl+F открывает, Esc очищает"
-   },
-   {
-    "en": "Lists with ticks (ready-made cabinets, effects of the firmware): a click on the line ticks it, Shift and a click ticks all lines up to there, Ctrl+A ticks all",
-    "ru": "Списки с галочками (готовые кабинеты, эффекты прошивки): щелчок по строке ставит галочку, с Shift сразу до этой строки, Ctrl+A отмечает все"
-   },
-   {
-    "en": "Cab IRs and NAM captures: choose several with Shift, Ctrl or Ctrl+A and remove them at once, also with the Delete key. The buttons of these windows are no longer cut off",
-    "ru": "Импульсы кабинетов и захваты NAM: выделите несколько с Shift, Ctrl или Ctrl+A и удалите сразу, можно и клавишей Delete. Подписи кнопок в этих окнах больше не обрезаются"
+    "en": "The guitar's level is in the bar on every page: CLIP lights up red when the pedal cuts the tops off",
+    "ru": "Уровень гитары теперь в нижней панели на каждой странице: если звук режется, красным загорается «КЛИП»"
    },
    {
     "en": "Practice → Play over chords: choose a key, a scale and a progression and improvise. The notes of the chord that sounds are bright on the neck, nothing is marked",
@@ -128,50 +90,70 @@
     "ru": "Окно тюнера: в списке «Вид» есть «Все струны». Ударьте по струнам один раз, и видно, какая расстроена"
    },
    {
-    "en": "NAM captures and cabinets: choose several files at once, they go into the free slots. The folder is remembered",
-    "ru": "Захваты NAM и кабинеты: можно выбрать сразу несколько файлов, они лягут в свободные места. Папка запоминается"
+    "en": "Cab IRs and NAM captures: choose several with Shift, Ctrl or Ctrl+A and remove them at once, also with the Delete key. The buttons of these windows are no longer cut off",
+    "ru": "Импульсы кабинетов и захваты NAM: выделите несколько с Shift, Ctrl или Ctrl+A и удалите сразу, можно и клавишей Delete. Подписи кнопок в этих окнах больше не обрезаются"
    },
    {
-    "en": "Choosing an effect: buttons for genres, and a panel that says what an amp, cabinet or drive sounds like, what it is known for and who played it. The search finds players too",
-    "ru": "Выбор эффекта: кнопки жанров и описание справа. Оно говорит, как звучит усилитель, кабинет или перегруз, чем он знаменит и кто на нём играл. Поиск находит и музыкантов"
+    "en": "NAM captures and cabinets: choose several files at once, they go into the free slots. The folder is remembered",
+    "ru": "Захваты NAM и кабинеты: можно выбрать сразу несколько файлов, они лягут в свободные места. Папка запоминается"
    },
    {
     "en": "Firmware → Build: a loud count-in for the looper, and a firmware without the looper or without the drum machine",
     "ru": "«Прошивка → Сборка»: громкий отсчёт для лупера, а также прошивка без лупера или без драм-машины"
    },
    {
-    "en": "Linux: when another program already plays, the guitar in the headphones came about 10 ms later. The window Sound on this computer now offers to shorten that, and to undo it",
-    "ru": "Linux: если уже играла другая программа, гитара в наушниках звучала примерно на 10 мс позже. Теперь окно «Звук на этом компьютере» предлагает это сократить, и это можно отменить"
+    "en": "Report a problem: the app packs what is needed into a .zip and opens a filled-in report",
+    "ru": "«Сообщить о проблеме»: приложение само собирает нужное в .zip и открывает заполненное сообщение"
    },
    {
-    "en": "Effect builder: turning a time knob no longer clicks, and distortion blocks are cleaner on high notes",
-    "ru": "Конструктор эффектов: ручка времени больше не щёлкает, а блоки искажения чище на высоких нотах"
+    "en": "The search understands slips, words in Russian and the wrong keyboard layout, and shows the best match first",
+    "ru": "Поиск понимает опечатки, русские слова («маршал», «хорус») и забытую раскладку, самое подходящее стоит первым"
+   },
+   {
+    "en": "Every search in the app works alike: Ctrl+F goes to it, Esc clears it",
+    "ru": "Все поиски в приложении работают одинаково: Ctrl+F открывает, Esc очищает"
+   },
+   {
+    "en": "Side panels can be made wider: drag the line beside the presets, the blocks and knobs of the Effect builder, the scales and chords, the instruments of a song, the description of an effect. The width is remembered, a double-click puts it back",
+    "ru": "Боковые панели можно расширять: потяните линию рядом с пресетами, с блоками и ручками в конструкторе эффектов, со списком гамм и аккордов, с инструментами песни, с описанием эффекта. Ширина запоминается, двойной щелчок возвращает прежнюю"
+   },
+   {
+    "en": "Lists with ticks (ready-made cabinets, effects of the firmware): a click on the line ticks it, Shift and a click ticks all lines up to there, Ctrl+A ticks all",
+    "ru": "Списки с галочками (готовые кабинеты, эффекты прошивки): щелчок по строке ставит галочку, с Shift сразу до этой строки, Ctrl+A отмечает все"
+   },
+   {
+    "en": "Linux: when another program already plays, the guitar in the headphones came about 10 ms later. The window Sound on this computer now offers to shorten that, and to undo it",
+    "ru": "Linux: если уже играла другая программа, гитара в наушниках звучала примерно на 10 мс позже. Теперь окно «Звук на этом компьютере» предлагает это сократить, и это можно отменить"
    },
    {
     "en": "No more clicks when something starts, stops, jumps or changes its volume: tabs, metronome, drums, exercises, your guitar on the computer, the effect builder's riff",
     "ru": "Больше нет щелчков, когда звук начинается, обрывается, перескакивает или меняет громкость: табы, метроном, барабаны, упражнения, гитара на компьютере, рифф в конструкторе эффектов"
    },
    {
-    "en": "Tabs: click Download tab support once more after this update. The app has a newer Qt, and the download is smaller now, about 130 MB",
-    "ru": "Табы: после этого обновления один раз снова нажмите «Скачать поддержку табов». В приложении новая версия Qt, а скачивать теперь меньше, около 130 МБ"
+    "en": "Effect builder: turning a time knob no longer clicks, and distortion blocks are cleaner on high notes",
+    "ru": "Конструктор эффектов: ручка времени больше не щёлкает, а блоки искажения чище на высоких нотах"
    },
    {
     "en": "Another colour theme appears three times as fast, and Undo, Redo, the comparison with the saved preset and Save as wait less for the pedal",
     "ru": "Цветовая тема меняется втрое быстрее, а отмена, повтор, сравнение с сохранённым пресетом и «Сохранить как» меньше ждут процессор"
    },
    {
-    "en": "Input Level now says what it does and how to use it, in the window for adding an effect",
-    "ru": "У Input Level теперь есть описание: что он делает и как им пользоваться, в окне добавления эффекта"
+    "en": "Linux: outputs whose names have Cyrillic letters are no longer called (null)",
+    "ru": "Linux: выходы с кириллицей в названии больше не называются (null)"
+   },
+   {
+    "en": "Tabs: click Download tab support once more after this update. The app has a newer Qt, and the download is smaller now, about 130 MB",
+    "ru": "Табы: после этого обновления один раз снова нажмите «Скачать поддержку табов». В приложении новая версия Qt, а скачивать теперь меньше, около 130 МБ"
    }
   ],
   "firmware": [
    {
-    "en": "Once in a while the pedal started without any sound after an update, until it was switched off and on. Now it tries again by itself",
-    "ru": "Изредка после обновления процессор запускался совсем без звука, и помогало только выключить его и включить. Теперь он сам пробует снова"
+    "en": "A preset change without a hole in the sound: 4 ms instead of 19, with NAM 5 to 8 ms instead of 65 to 75",
+    "ru": "Пресеты переключаются без провала в звуке: 4 мс вместо 19, с NAM от 5 до 8 мс вместо 65–75"
    },
    {
-    "en": "The expression pedal switches between volume and knob with every hard press on the toe, one after the other. Before, it had to be moved back first",
-    "ru": "Педаль экспрессии переключается между громкостью и ручкой при каждом сильном нажатии на носок. Раньше после первого её нужно было отвести назад"
+    "en": "The Looper and the drums play on without a hole when you change the preset or a setting. The pedal stores the change when it is quiet, so stop the loop and the drums and let the strings fall silent for a second before you pull the plug",
+    "ru": "Лупер и барабаны играют без провалов, когда вы меняете пресет или настройку. Процессор запоминает их, когда звук стихнет, поэтому перед выключением остановите лупер и барабаны и дайте струнам секунду тишины"
    },
    {
     "en": "Momentary footswitches: the effects switch while your foot is down",
@@ -186,32 +168,19 @@
     "ru": "Test Drive: освойте педаль экспрессии на машине (Global → EXP Setting)"
    },
    {
-    "en": "Count-in: other sounds and its own volume. Effects from the Effect builder can have switches",
-    "ru": "Отсчёт: другие звуки и своя громкость. У эффектов из конструктора могут быть переключатели"
+    "en": "After the expression pedal is calibrated, the pedal offers a Test Drive"
    },
    {
-    "en": "A knob or an effect put back to where it was: the pedal, too, no longer calls the preset changed",
-    "ru": "Вернули ручку или эффект как было: и сам процессор больше не считает пресет изменённым"
-   },
-   {
-    "en": "The pedal itself tells the app what you change on it, so the app shows it sooner and need not keep asking",
-    "ru": "Процессор сам сообщает приложению, что вы на нём изменили: оно показывает это быстрее и не опрашивает его всё время"
-   },
-   {
-    "en": "A preset change without a hole in the sound: 4 ms instead of 19, with NAM 5 to 8 ms instead of 65 to 75",
-    "ru": "Пресеты переключаются без провала в звуке: 4 мс вместо 19, с NAM от 5 до 8 мс вместо 65–75"
-   },
-   {
-    "en": "The Looper and the drums play on without a hole when you change the preset or a setting. The pedal stores the change when it is quiet, so stop the loop and the drums and let the strings fall silent for a second before you pull the plug",
-    "ru": "Лупер и барабаны играют без провалов, когда вы меняете пресет или настройку. Процессор запоминает их, когда звук стихнет, поэтому перед выключением остановите лупер и барабаны и дайте струнам секунду тишины"
-   },
-   {
-    "en": "Pre Delay of Room, Hall, Church, Mod Verb and Shimmer moves the whole reverb, so the note stays clear. Presets with one of these reverbs sound different: at 50 the reverb comes 50 ms later",
-    "ru": "Pre Delay у Room, Hall, Church, Mod Verb и Shimmer сдвигает всю реверберацию, и нота остаётся чёткой. Пресеты с этими ревербами звучат иначе: при значении 50 реверберация начинается на 50 мс позже"
+    "en": "The expression pedal switches between volume and knob with every hard press on the toe, one after the other. Before, it had to be moved back first",
+    "ru": "Педаль экспрессии переключается между громкостью и ручкой при каждом сильном нажатии на носок. Раньше после первого её нужно было отвести назад"
    },
    {
     "en": "Tuner: All strings (EDIT in the tuner, View). One strum shows which string is off",
     "ru": "Тюнер: вид All strings (EDIT в тюнере, View). Один удар по струнам показывает, какая из них расстроена"
+   },
+   {
+    "en": "Pre Delay of Room, Hall, Church, Mod Verb and Shimmer moves the whole reverb, so the note stays clear. Presets with one of these reverbs sound different: at 50 the reverb comes 50 ms later",
+    "ru": "Pre Delay у Room, Hall, Church, Mod Verb и Shimmer сдвигает всю реверберацию, и нота остаётся чёткой. Пресеты с этими ревербами звучат иначе: при значении 50 реверберация начинается на 50 мс позже"
    },
    {
     "en": "The built-in cabinets are closer in loudness with every amp. Presets change by at most 1.5 dB",
@@ -222,24 +191,35 @@
     "ru": "В пресет помещается больше эффектов: 44 из них теперь считаются легче, например RE-201 за 12 вместо 15, Guv'nor за 8 вместо 11. При звуке по USB разрешено 92 % процессора вместо 86 %. 15 эффектов считаются тяжелее, как показал замер: Klon Centaur за 14 вместо 12, остальные на единицу больше. Заполненный до предела пресет с ними может стать слишком тяжёлым: тогда процессор отключит в нём один эффект, самый лёгкий из тех, которых хватит"
    },
    {
-    "en": "Turning knobs in the app no longer clicks in a full preset",
-    "ru": "Ручки, которые крутят в приложении, больше не щёлкают в заполненном пресете"
-   },
-   {
     "en": "Short delays take less of the memory for effects",
     "ru": "Короткие дилеи занимают меньше памяти для эффектов"
    },
    {
-    "en": "The computer can undo the last overdub of the Looper and read every string of a strum (live-edit protocol 16)",
-    "ru": "С компьютера можно отменить последний слой лупера и увидеть строй каждой струны (протокол редактирования 16)"
+    "en": "The pedal itself tells the app what you change on it, so the app shows it sooner and need not keep asking",
+    "ru": "Процессор сам сообщает приложению, что вы на нём изменили: оно показывает это быстрее и не опрашивает его всё время"
+   },
+   {
+    "en": "A knob or an effect put back to where it was: the pedal, too, no longer calls the preset changed",
+    "ru": "Вернули ручку или эффект как было: и сам процессор больше не считает пресет изменённым"
+   },
+   {
+    "en": "Turning a knob clicks much less: drives, amps (Bright, Presence), pitch effects, the limiter, Decay of the reverbs, Gated Reverb, Ambience, Harmonic Trem, Electric Mistress and every knob of the effects from the Effect builder. 80s Rack Delay and Solid-State Tape Echo with Trail on no longer click when you switch them off",
+    "ru": "Поворот ручки почти не щёлкает: перегрузы, усилители (Bright, Presence), эффекты высоты тона, лимитер, Decay у ревербераций, Gated Reverb, Ambience, Harmonic Trem, Electric Mistress и все ручки эффектов из конструктора. 80s Rack Delay и Solid-State Tape Echo с включённым Trail больше не щёлкают при выключении"
    },
    {
     "en": "Starting, stopping and overdubbing a loop, opening and closing the tuner, switching the drums, Global EQ, the limiter and the outputs no longer click",
     "ru": "Больше не щёлкают запуск, остановка и наложение в лупере, вход в тюнер и выход из него, включение барабанов, общий эквалайзер, лимитер и выбор выходов"
    },
    {
-    "en": "Turning a knob clicks much less: drives, amps (Bright, Presence), pitch effects, the limiter, Decay of the reverbs, Gated Reverb, Ambience, Harmonic Trem, Electric Mistress and every knob of the effects from the Effect builder. 80s Rack Delay and Solid-State Tape Echo with Trail on no longer click when you switch them off",
-    "ru": "Поворот ручки почти не щёлкает: перегрузы, усилители (Bright, Presence), эффекты высоты тона, лимитер, Decay у ревербераций, Gated Reverb, Ambience, Harmonic Trem, Electric Mistress и все ручки эффектов из конструктора. 80s Rack Delay и Solid-State Tape Echo с включённым Trail больше не щёлкают при выключении"
+    "en": "Turning knobs in the app no longer clicks in a full preset",
+    "ru": "Ручки, которые крутят в приложении, больше не щёлкают в заполненном пресете"
+   },
+   {
+    "en": "Once in a while the pedal started without any sound after an update, until it was switched off and on. Now it tries again by itself",
+    "ru": "Изредка после обновления процессор запускался совсем без звука, и помогало только выключить его и включить. Теперь он сам пробует снова"
+   },
+   {
+    "en": "Long texts on the pedal's screen are no longer cut off when there is room beside the knob"
    }
   ]
  },

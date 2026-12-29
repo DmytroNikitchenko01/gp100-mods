@@ -1,12 +1,12 @@
 {
   "firmwares": [
     {
-      "id": "opengp100-0.6.1",
+      "id": "opengp100-0.6.2",
       "label": "OpenGP100",
-      "version": "0.6.1",
-      "file": "opengp100-0.6.1.sec0",
-      "sha256": "bab651f12aa2386c1c6526b9e7964f9da3d731af9b0cf2ae30a37216d9b400f0",
-      "notes": "31 new effects, two cabinets in one with cuts, mic and room, up to three expression links, effects with switches. Sound on pedals of another hardware revision. Cleaner amps, drives and reverbs: presets can be some dB louder or quieter.",
+      "version": "0.6.2",
+      "file": "opengp100-0.6.2.sec0",
+      "sha256": "44f9750b7cf42f018658f5d7a82ffa1397319b4cc65f9c2d97aa8d3415d3c9cd",
+      "notes": "Preset changes almost without a gap, far fewer clicks, momentary footswitches, Input Level, a tuner for all strings, Test Drive. Pre Delay moves the whole reverb: presets with it sound different.",
       "features": [],
       "fills": [
         {
@@ -95,7 +95,7 @@
           ]
         }
       ],
-      "effects": "opengp100-0.6.1.effects.json"
+      "effects": "opengp100-0.6.2.effects.json"
     }
   ]
 }

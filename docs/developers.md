@@ -37,7 +37,7 @@ Needs your official V2.1 file, an Arm GNU toolchain (10.3), CMake and git. Paths
 ```sh
 pip install -e .
 python -m gp100mods opengp100-build --stock-fw GP-100-Firmware-V2.1.bin --fetch-deps \
-    --out opengp100-update.bin --register-version 0.6.1 --register-notes "what changed"   # the number in sources/VERSION
+    --out opengp100-update.bin --register-version 0.6.2 --register-notes "what changed"   # the number in sources/VERSION
 ```
 
 On Windows put the toolchain's `bin` folder into `PATH` (CMake does not find it by `--toolchain` with a full path) and set
