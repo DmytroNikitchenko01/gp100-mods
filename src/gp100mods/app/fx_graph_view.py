@@ -20,7 +20,7 @@ from gp100mods.fxbuilder.compile import reachable, shown
 from gp100mods.fxbuilder.graph import IN, OUT, TITLE, Graph, GraphError
 from gp100mods.i18n import tr
 
-from . import theme, tips
+from . import fx_texts, theme, tips
 from .fx_curve import has_curve, paint_curve, points_of
 
 C = theme.C
@@ -295,6 +295,8 @@ class NodeItem(QGraphicsObject):
             prm = hit[0]
             m = self.g.map_of(self.nid, prm["name"])
             lines = [tr(prm["name"]) + (f" ({tr(prm['unit'])})" if prm["unit"] and not choices(prm) else "")]
+            if about := fx_texts.value(self.g.node(self.nid)["type"], prm["name"]):
+                lines.append(about)
             if m and m["curve"] == "steps":
                 c = self.g.controls[m["control"]]
                 lines.append(tr("Switch {name}: each option has its own value. Drag to set it for “{option}”.", name=c["name"],
@@ -309,7 +311,8 @@ class NodeItem(QGraphicsObject):
         elif (box := self.curve_rect()) is not None and box.contains(e.pos()):
             self.setToolTip(tr("Click to draw"))
         else:
-            self.setToolTip(tr(self.g.spec(self.nid)["doc"]) if not self.is_pill else "")
+            self.setToolTip(fx_texts.block_tip(self.g.node(self.nid)["type"]) if not self.is_pill else
+                            tr("Your guitar comes in here.") if self.nid == IN else tr("What arrives here is what you hear."))
         super().hoverMoveEvent(e)
 
     def paint(self, p: QPainter, option, widget=None):

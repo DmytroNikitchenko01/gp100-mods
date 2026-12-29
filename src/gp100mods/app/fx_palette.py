@@ -9,12 +9,13 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QLineEdit, QLi
 from gp100mods import fxbuilder as fx
 from gp100mods.i18n import tr
 
-from . import theme
+from . import fx_texts, theme
 from .fx_graph_view import BLOCK_MIME, CATEGORY, CONTROL, DRIVE, LEVEL, TIME, TITLE, TONE, title
 from .widgets import label
 
 C = theme.C
 GROUPS = (("Time", TIME), ("Tone", TONE), ("Drive", DRIVE), ("Level", LEVEL), ("Control", CONTROL))
+GLOW = f" QPushButton {{ border: 2px solid {C['accent']}; font-weight: 700; }}"
 SHORT = {"vca": "Gain"}                                     # two columns: the full title does not fit
 
 
@@ -34,6 +35,13 @@ def title_of(name: str) -> str:
 def matches(name: str, text: str) -> bool:
     text = text.strip().lower()
     return not text or any(text in t.lower() for t in (title_of(name), title(name), TITLE.get(name, name), name))
+
+
+def found(names, text: str) -> list[str]:
+    """Blocks with that name first, then those that do what was typed ("echo", "wah")."""
+    text = text.strip().lower()
+    named = [n for n in names if matches(n, text)]
+    return named + [n for n in names if n not in named and any(w.startswith(text) for w in fx_texts.words(n).split())]
 
 
 class _BlockButton(QPushButton):
@@ -85,7 +93,6 @@ class BlockPalette(QScrollArea):
         self.search.textChanged.connect(self._filter)
         self.search.returnPressed.connect(self._enter)
         v.addWidget(self.search)
-        docs = {b["name"]: b["doc"] for b in fx.table()["blocks"]}
         self.buttons, self._groups = {}, []
         for group, family in GROUPS:
             color = theme.family_color(family)
@@ -100,7 +107,7 @@ class BlockPalette(QScrollArea):
             v.addLayout(grid)
             for name in names:
                 b = _BlockButton(name)
-                b.setToolTip(tr(docs[name]))
+                b.setToolTip(fx_texts.block_tip(name))
                 b.setStyleSheet(f"QPushButton {{ text-align: left; padding: 5px 6px; font-size: 12px; border-radius: 6px; "
                                 f"border-left: 3px solid {color}; }}")
                 b.setMinimumWidth(0)
@@ -113,14 +120,23 @@ class BlockPalette(QScrollArea):
         self._filter("")
 
     def shown(self) -> list[str]:
-        return [n for n in block_names() if matches(n, self.search.text())]
+        return found(block_names(), self.search.text())
+
+    def glow(self, name: str):
+        """Point at one block ("" = none): the guide's missions."""
+        for n, b in self.buttons.items():
+            plain = b.styleSheet().replace(GLOW, "")
+            b.setStyleSheet(plain + GLOW if n == name else plain)
+        if name:
+            self.search.clear()
+            self.ensureWidgetVisible(self.buttons[name])
 
     def _filter(self, text):
         for head, grid, names in self._groups:
             for b in (self.buttons[n] for n in names):
                 grid.removeWidget(b)
                 b.setVisible(False)
-            fit = [n for n in names if matches(n, text)]
+            fit = found(names, text)
             for k, n in enumerate(fit):
                 grid.addWidget(self.buttons[n], k // 2, k % 2)
                 self.buttons[n].setVisible(True)
@@ -152,7 +168,14 @@ class QuickAdd(QFrame):
         self.list = QListWidget()
         self.list.setFocusPolicy(Qt.NoFocus)
         v.addWidget(self.list)
-        self.setFixedSize(200, 240)
+        self.about = label("", role="small")
+        self.about.setFixedHeight(50)
+        self.about.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        v.addWidget(self.about)
+        self.list.currentItemChanged.connect(lambda item, _=None: self.about.setText(fx_texts.about(item.data(Qt.UserRole)) if item else ""))
+        self.list.setMouseTracking(True)
+        self.list.itemEntered.connect(self.list.setCurrentItem)
+        self.setFixedSize(270, 310)
         self.search.textChanged.connect(self._filter)
         self.search.returnPressed.connect(self._enter)
         self.search.installEventFilter(self)
@@ -168,11 +191,10 @@ class QuickAdd(QFrame):
 
     def _filter(self, text):
         self.list.clear()
-        for n in self.names:
-            if matches(n, text):
-                item = QListWidgetItem(title(n))
-                item.setData(Qt.UserRole, n)
-                self.list.addItem(item)
+        for n in found(self.names, text):
+            item = QListWidgetItem(title(n))
+            item.setData(Qt.UserRole, n)
+            self.list.addItem(item)
         self.list.setCurrentRow(0)
 
     def eventFilter(self, obj, e):

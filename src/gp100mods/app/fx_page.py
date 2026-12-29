@@ -22,12 +22,12 @@ from gp100mods.fxbuilder.graph import Graph, GraphError, block_said
 from gp100mods.i18n import tr
 from gp100mods.music import audio
 
-from . import theme
+from . import fx_texts, theme
 from .fx_curve import CurveDialog
 from .fx_graph_view import KNOB_COLORS, GraphScene, GraphView, choices, is_int
+from .fx_guide import MISSIONS, BlockCard, Coach, GuidePage
 from .fx_library import AskAiWindow, JsonWindow, LibraryWidget
 from .fx_palette import BlockPalette, QuickAdd, block_names
-from .look import help_button
 from .widgets import app_settings, ask_save_path, label
 
 C = theme.C
@@ -588,12 +588,8 @@ class FxPage(QWidget):
         button("redo", tr("Redo"), self.redo, tr("Redo (Ctrl+Shift+Z)"))
         button("fit", tr("Fit ").strip(), lambda: self.view.fit(), tr("Show the whole effect"))      # "Fit" alone is the size of a picture elsewhere
         head.addStretch(1)
-        head.addWidget(help_button(tr(
-            "Click a block on the left or drag it onto the canvas. Double-click the canvas, or let a cable go over "
-            "empty space, to add one right there. Drag from a dot to another dot to connect them. Orange cables carry "
-            "sound, purple dashed ones carry a control signal (for example from an LFO). Right-click a value to put it "
-            "on a pedal knob. Pull a cable off the dot it ends in to take it out, or click a cable or a block and press "
-            "Delete. Mouse wheel zooms, drag the background to move around.")))
+        button("guide", tr("Guide"), self.show_guide, tr("Learn the builder in six short missions, and what every block does"))
+        self.btn["guide"].setProperty("primary", True)
         button("file", tr("File"))
         button("save", tr("Save"), self.save, tr("Keep it in My effects (Ctrl+S)"))
         button("save_new", tr("Save as new…"), self.save_as_new).hide()          # only for an effect that is already in My effects
@@ -602,7 +598,8 @@ class FxPage(QWidget):
         self.file_menu.addAction(tr("Empty ").strip(), self.new)                 # not the "Empty" of a slot
         self.examples_menu = self.file_menu.addMenu(tr("From an example"))
         for e in library.examples():
-            self.examples_menu.addAction(e.name, lambda e=e: self.open_entry(e))
+            self.examples_menu.addAction(e.name, lambda e=e: self.open_entry(e)).setToolTip(fx_texts.effect(e.path.stem))
+        self.examples_menu.setToolTipsVisible(True)
         self.file_menu.addAction(tr("Ask an AI…"), self.show_ask_ai)
         self.file_menu.addAction(tr("View or edit as JSON…"), self.show_json)
         self.file_menu.addSeparator()
@@ -670,7 +667,13 @@ class FxPage(QWidget):
         self.open_tag.setTextFormat(Qt.RichText)
         self.open_tag.setStyleSheet(f"QLabel {{ background: {C['raised']}; border: none; border-left: 3px solid {C['accent']}; "
                                     "border-top-left-radius: 10px; border-top-right-radius: 10px; padding: 6px 12px; }")
+        self.open_tag.setWordWrap(True)
         fl.addWidget(self.open_tag)
+        self.coach = Coach(self)
+        self.coach.ended.connect(self.end_mission)
+        self.coach.show_guide.connect(lambda: (self.end_mission(), self.show_guide()))
+        self.coach.start_next.connect(self.start_mission)
+        fl.addWidget(self.coach)
         fl.addWidget(self.view, 1)
         mid.addWidget(frame, 1)
         self.scene.quick_add.connect(self.quick_add)
@@ -681,6 +684,9 @@ class FxPage(QWidget):
         kl = QVBoxLayout(kn)
         kl.setContentsMargins(0, 2, 4, 0)
         kl.setSpacing(6)
+        self.block_card = BlockCard()
+        kl.addWidget(self.block_card)
+        self.scene.selected.connect(self._show_block)
         cap = label(tr("PEDAL KNOBS"), role="caps", wrap=False)
         cap.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)           # must not widen the panel (Windows fonts are wide)
         kl.addWidget(cap)
@@ -769,6 +775,7 @@ class FxPage(QWidget):
         self.send_btn.clicked.connect(lambda: self.send())      # not the click's `checked` value: False would mean slot 1
         bar.addWidget(self.send_btn)
         outer.addLayout(bar)
+        self.guide = None                             # made when it is opened
         guard_wheel(self)
         QShortcut(QKeySequence.Save, self, activated=self.save)
 
@@ -782,6 +789,60 @@ class FxPage(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._fit_title()
+        if self.guide is not None:
+            self.guide.setGeometry(self.rect())
+
+    # ------------------------------------------------------------ the guide
+    def show_guide(self):
+        if self.guide is None:
+            self.guide = GuidePage(self)
+            self.guide.start.connect(self.start_mission)
+        self.guide.open()
+
+    def start_mission(self, index):
+        """The mission's own small effect on the canvas. Only the last mission's can be saved. What was open comes back at the end."""
+        if not self.coach.active:
+            self._name_edited()                       # a name still being typed
+            self._confirm_discard()                   # also on the disk, should the app close during the mission
+            self.before_mission = {k: getattr(self, k) for k in ("path", "origin", "dirty", "saved_name", "draft_is_this")}
+            self.before_mission.update(graph=self.graph, knobs=dict(self.knob_values))
+        if self.guide is not None:
+            self.guide.hide()
+        for act in self.panel_actions.values():
+            act.setChecked(True)
+        self.show_tab(0)
+        self.path, self.origin = None, "new"
+        self.load_graph(MISSIONS[index].start())
+        self.coach.start(index)
+        self._show_open_effect()
+
+    def end_mission(self):
+        """Back to the effect that was open before the missions, as it was."""
+        if self._is_mine():                           # the last mission's effect was saved: go on with that one
+            self.coach.stop()
+            if self.dirty:
+                self._draft_timer.start(2500)
+            self._show_open_effect()
+            return
+        was = self.before_mission
+        self.path, self.origin = was["path"], was["origin"]
+        self.load_graph(was["graph"])                 # ends the mission
+        self.knob_values.update(was["knobs"])
+        self._rebuild_knobs()
+        self._changed(rebuild=False)
+        self.dirty, self.saved_name, self.draft_is_this = was["dirty"], was["saved_name"], was["draft_is_this"]
+        if not self.dirty:
+            self._draft_timer.stop()
+        self._show_open_effect()
+
+    def _practice(self) -> bool:
+        """True, and the line says so, while a practice mission runs: nothing is saved or sent."""
+        if self.coach.practice:
+            self._say(tr("This is practice: nothing is saved or sent."))
+        return self.coach.practice
+
+    def _show_block(self, nid):
+        self.block_card.show_block(self.graph.node(nid)["type"] if any(n["id"] == nid for n in self.graph.nodes) else None)
 
     def show_tab(self, i):
         i = 1 if i == 1 else 0
@@ -855,6 +916,7 @@ class FxPage(QWidget):
 
     # ------------------------------------------------------------ the graph as a document
     def load_graph(self, graph: Graph):
+        self.coach.stop()                             # another effect is opened: the mission is over
         if self.curve_window is not None:             # it draws a block of the effect that was open
             self.curve_window.close()
         self.knob_values.clear()                      # the knobs of the new effect start where it says
@@ -946,6 +1008,8 @@ class FxPage(QWidget):
     def save(self, path=None):
         """Save: into My effects (an effect that came from there replaces its file). With a path: writes that file."""
         self._name_edited()                                    # Ctrl+S while still typing the name
+        if self._practice():
+            return
         if path is not None:
             self.graph.save(path)
             app_settings().setValue("fx/dir", str(Path(path).parent))
@@ -1030,11 +1094,13 @@ class FxPage(QWidget):
         example = isinstance(self.origin, str) and self.origin.endswith(".ogfx")
         where = (tr("in My effects") if mine else tr("example") if example else
                  tr("from pedal slot {slot}", slot=self.origin + 1) if isinstance(self.origin, int) else
-                 tr("from an AI") if self.origin == "ai" else tr("new effect"))
+                 tr("from an AI") if self.origin == "ai" else tr("practice, nothing is saved") if self.coach.practice else tr("new effect"))
         text = (f"<span style='font-size:16px; font-weight:700'>{html.escape(self.graph.name)}</span>"
                 f"&nbsp;&nbsp;<span style='color:{C['muted']}; font-size:12px'>{where}</span>")
-        if self.dirty:
+        if self.dirty and not self.coach.practice:
             text += f"&nbsp;&nbsp;<span style='color:{C['accent']}; font-size:12px'>● {tr('not saved')}</span>"
+        if example and (about := fx_texts.effect(Path(self.origin).stem)):
+            text += f"<br><span style='font-size:12px'>{html.escape(about)}</span>"
         self.open_tag.setText(text)
         self.library.set_current(str(self.path) if mine else self.origin if example or isinstance(self.origin, int) else None, self.dirty)
         self.btn["save_new"].setVisible(mine)
@@ -1052,6 +1118,8 @@ class FxPage(QWidget):
             return False
 
     def export_file(self):
+        if self._practice():
+            return
         start = str(Path(app_settings().value("fx/dir", "")) / f"{self.graph.name}.ogfx")
         path = ask_save_path(self, tr("Save a copy of the effect"), start, tr("Effect recipes") + " (*.ogfx)", ".ogfx")
         if path:
@@ -1070,6 +1138,8 @@ class FxPage(QWidget):
         return True
 
     def _save_draft(self):
+        if self.coach.active:                                    # a mission's exercise must not take the place of real unsaved work
+            return
         try:
             new = not self.draft_is_this
             if new:
@@ -1590,7 +1660,7 @@ class FxPage(QWidget):
             self.send_dialog.set_usage(slot, usage)
 
     def send(self, slot=None):
-        if self.last_blob is None:
+        if self.last_blob is None or self._practice():
             return
         self._open_send(self.last_blob, self.graph.name, self.graph.cost(), slot)
 

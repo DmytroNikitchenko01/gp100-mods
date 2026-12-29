@@ -12,7 +12,7 @@ from gp100mods.fxbuilder import ai, library, shown
 from gp100mods.fxbuilder.compile import NAME_MAX
 from gp100mods.i18n import tr
 
-from . import theme
+from . import fx_texts, theme
 from .widgets import Card, label
 
 C = theme.C
@@ -104,7 +104,7 @@ class LibraryWidget(_Tree):
         self.clear()
         g = self._group(tr("EXAMPLES"))
         for e in library.examples():
-            self._add(g, e.name, "example", e)
+            self._add(g, e.name, "example", e).setToolTip(0, fx_texts.effect(e.path.stem))
         g = self._group(tr("MY EFFECTS"))
         draft = library.draft_load(self.folder)
         if draft is not None and draft.error is None:
