@@ -60,6 +60,7 @@ gp100_add_test(clip_stage audio/dsp/test_clip_stage.c)
 set_source_files_properties(audio/dsp/test_word_memmove.c
     PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 gp100_add_test(hardware_version board/test_hardware_version.c)
+gp100_add_test(audio_retry app/test_audio_retry.c)
 gp100_add_test(memset_memcpy board/test_memset_memcpy.c)
 set_source_files_properties(board/test_memset_memcpy.c
     PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)

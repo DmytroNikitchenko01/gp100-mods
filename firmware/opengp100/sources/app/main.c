@@ -196,10 +196,7 @@ int main(void)
 #if defined(GP100_AUTOSTART_AUDIO)
             /* Start the codec and transport with the current expression level,
              * even without a panel: a dark pedal must still play. */
-            if (!GP100_ApplicationStartAudio())
-            {
-                g_gp100_board_state.peripheral_errors |= kGP100_ErrorAudioStart;
-            }
+            (void)GP100_ApplicationStartAudio();     /* the main loop tries again when it failed */
 #endif
             if (!GP100_ApplicationStartControls())
             {

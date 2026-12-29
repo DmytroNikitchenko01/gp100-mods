@@ -300,6 +300,10 @@ class Client:
             out["limit_standalone"], out["limit_usb"] = r[76], r[77]       # the pedal's DSP limits now (charge units)
         if len(r) >= 86:     # the main loop's longest pass since the peaks were reset: so long can a knob or a request wait
             out["longest_pass_ms"] = round(struct.unpack_from("<I", r, 82)[0] / 600e3, 2)              # sent as cycles
+        if len(r) >= 91:     # a start of the sound that failed: where, how often it was tried again, what the converter took
+            steps = ("", "preset", "clock", "converter", "engine")
+            out["audio_failed_at"], out["audio_retries"] = steps[r[86]] if r[86] < len(steps) else str(r[86]), r[87]
+            out["converter"] = {"address": hex(r[88]), "registers": r[89], "lines": r[90]}
         if len(r) >= 76:
             mask = struct.unpack_from("<I", r, 78)[0] if len(r) >= 82 else r[75]       # protocol 10: 32 blocks
             out["usb_shed_ids"] = [i for i in range(32) if mask >> i & 1]      # ids of the blocks that are off over USB audio

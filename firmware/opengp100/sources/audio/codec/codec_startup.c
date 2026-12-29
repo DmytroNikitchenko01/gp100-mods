@@ -43,8 +43,7 @@ static const gp100_codec_register_t s_earlyCodecRegisters[] = {
     {0x05u, 0x00u}, {0x06u, 0x10u}, {0x07u, 0x02u},
 };
 
-static volatile uint8_t s_codecAddress;
-static volatile uint8_t s_codecRegistersWritten;
+static gp100_codec_report_t s_report;
 
 static void GP100_CodecDelay(void)
 {
@@ -98,20 +97,21 @@ static bool GP100_CodecStop(void)
     return clockHigh;
 }
 
-static bool GP100_CodecRecoverBus(void)
+static bool GP100_CodecRecoverBus(bool always)
 {
     GPIO_PinWrite(GPIO1, GP100_CODEC_SDA_PIN, 1u);
     if (!GP100_CodecReleaseClock())
     {
         return false;
     }
-    if ((GPIO1->PSR & (1u << GP100_CODEC_SDA_PIN)) != 0u)
+    if (!always && (GPIO1->PSR & (1u << GP100_CODEC_SDA_PIN)) != 0u)
     {
         return true;
     }
 
     /* The powered codec can hold SDA after an MCU reset during an ACK.
-     * Clock the unfinished byte out before issuing a STOP (UM10204). */
+     * Clock the unfinished byte out before issuing a STOP (UM10204). After a
+     * failed attempt do it anyway: it may wait for the rest of a byte with SDA high. */
     for (uint32_t pulse = 0u; pulse < 9u; ++pulse)
     {
         GPIO_PinWrite(GPIO1, GP100_CODEC_SCL_PIN, 0u);
@@ -120,7 +120,7 @@ static bool GP100_CodecRecoverBus(void)
         {
             return false;
         }
-        if ((GPIO1->PSR & (1u << GP100_CODEC_SDA_PIN)) != 0u)
+        if (!always && (GPIO1->PSR & (1u << GP100_CODEC_SDA_PIN)) != 0u)
         {
             break;
         }
@@ -152,16 +152,24 @@ static bool GP100_CodecTrySequence(uint8_t address,
                                   const gp100_codec_register_t *sequence,
                                   size_t count)
 {
-    s_codecAddress = address;
-    s_codecRegistersWritten = 0u;
+    uint8_t written = 0u;
+
     for (size_t index = 0u; index < count; ++index)
     {
         if (!GP100_CodecWrite(address, sequence[index]))
         {
+            /* the try that came furthest says most: the chip has one of the addresses, the others never answer */
+            if (written >= s_report.written)
+            {
+                s_report = (gp100_codec_report_t){
+                    .address = address, .written = written,
+                    .lines = (uint8_t)((GPIO1->PSR & GP100_CODEC_BUS_MASK) >> GP100_CODEC_SCL_PIN)};
+            }
             return false;
         }
-        ++s_codecRegistersWritten;
+        ++written;
     }
+    s_report = (gp100_codec_report_t){.address = address, .written = written, .lines = 3u};
     return true;
 }
 
@@ -187,6 +195,8 @@ bool GP100_CodecStartup(void)
 {
     const bool hardwareV1 = GP100_HardwareIsV1();
 
+    s_report = (gp100_codec_report_t){0};
+
     /* GPIO1_IO01 is CCLK and GPIO1_IO02 is CDATA. Force the GPIO input
      * path on so the open-drain pins can be sampled while released. */
     GPIO1->GDIR &= ~GP100_CODEC_BUS_MASK;
@@ -200,8 +210,9 @@ bool GP100_CodecStartup(void)
 
     for (uint32_t attempt = 0u; attempt < 3u; ++attempt)
     {
-        if (!GP100_CodecRecoverBus())
+        if (!GP100_CodecRecoverBus(attempt != 0u))
         {
+            s_report.lines = (uint8_t)((GPIO1->PSR & GP100_CODEC_BUS_MASK) >> GP100_CODEC_SCL_PIN);
             SDK_DelayAtLeastUs(3000u, SystemCoreClock);
             continue;
         }
@@ -230,4 +241,9 @@ bool GP100_CodecStartup(void)
         SDK_DelayAtLeastUs(3000u, SystemCoreClock);
     }
     return false;
+}
+
+gp100_codec_report_t GP100_CodecReport(void)
+{
+    return s_report;
 }
