@@ -181,6 +181,7 @@ gp100_add_test(bias_trem audio/effects/modulation/test_bias_trem.c)
 
 gp100_add_test(acoustic_simulator audio/effects/tone/test_acoustic_simulator.c)
 gp100_add_test(compressor audio/effects/dynamics/test_compressor.c)
+gp100_add_test(input_level audio/effects/dynamics/test_input_level.c)
 gp100_add_test(touch_wah audio/effects/wah/test_touch_wah.c)
 gp100_add_test(auto_wah audio/effects/wah/test_auto_wah.c)
 gp100_add_test(vintage_wah audio/effects/wah/test_vintage_wah.c)

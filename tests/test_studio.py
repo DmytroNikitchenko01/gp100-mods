@@ -264,6 +264,19 @@ def test_recording_is_switched_to_dry_from_the_app(pedal_page):
     assert fake.settings["input_db"] == -7 and fake.settings["limiter"] == 1
 
 
+def test_cards_fold_and_stay_as_they_were_left(pedal_page):
+    from gp100mods.app.widgets import Card
+
+    def cards(page):
+        return {c.title.text(): c for c in page.findChildren(Card) if hasattr(c, "fold")}
+    first = cards(pedal_page(15)[0])
+    assert {name for name, c in first.items() if c.part.isHidden()} == {"PEDAL MEMORY", "FACTORY RESET"} and len(first) == 9
+    first["PEDAL MEMORY"].fold.click()
+    first["PLAYING"].fold.click()
+    again = cards(pedal_page(15)[0])
+    assert {name for name, c in again.items() if c.part.isHidden()} == {"PLAYING", "FACTORY RESET"}
+
+
 def test_older_firmware_is_shown_but_not_changed(pedal_page):
     """Only the Global menu: its USB audio choice and the memory copy came with earlier firmware than that."""
     page, fake = pedal_page(12)
