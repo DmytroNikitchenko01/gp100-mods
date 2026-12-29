@@ -1,4 +1,5 @@
 #include "firmware_renderer.h"
+#include "ui/screens/test_drive.h"
 #include "audio/engine/audio_output.h"
 
 #include "ui/render/mode_chip.h"
@@ -244,6 +245,8 @@ static bool render_global(
         return gp100_expression_calibration_render(
             canvas, &global->expression_calibration,
             &renderer->expression);
+    case GP100_GLOBAL_VIEW_TEST_DRIVE:
+        return gp100_test_drive_render(canvas, renderer->global.regular_font, renderer->global.small_font);
     case GP100_GLOBAL_VIEW_PRESET_REORDER:
         return gp100_preset_reorder_render(canvas, &global->reorder,
             context == NULL ? NULL : context->load_preset_name,
@@ -340,6 +343,9 @@ bool gp100_firmware_renderer_render(
             return gp100_display_draw_text(canvas, renderer->global.small_font, 120, 13, tag, &style);
         }
         return true;
+    }
+    if (runtime->ui.mode == GP100_UI_MODE_GLOBAL && runtime->ui.global.view == GP100_GLOBAL_VIEW_TEST_DRIVE) {
+        return true;   /* its title takes the whole width */
     }
     const bool loop_drums = (runtime->ui.mode == GP100_UI_MODE_DRUM ||
                              runtime->ui.mode == GP100_UI_MODE_LOOPER) &&

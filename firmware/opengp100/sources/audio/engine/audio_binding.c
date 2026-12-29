@@ -1,5 +1,6 @@
 #include "audio/effects/builder/fx_slots.h"
 #include "audio_binding.h"
+#include "audio/engine/car_engine.h"
 
 #include "app/feature_flags.h"
 #include "audio/transport/audio_transport.h"
@@ -904,6 +905,10 @@ static void GP100_AudioBindingProcess(
         if (monitorMuted)
         {
             memset(s_interleaved, 0, sizeof(s_interleaved));
+        }
+        if (gp100_car_engine_active())
+        {
+            gp100_car_engine_add(s_interleaved, GP100_AUDIO_BLOCK_FRAMES);
         }
         GP100_AudioBindingAddPcm(s_interleaved, s_usbPlaybackPcm);
         /* Foreground publication follows the core acknowledgement. Keep the

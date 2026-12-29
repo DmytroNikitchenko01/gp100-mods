@@ -6,7 +6,7 @@
 #include <string.h>
 
 static const char *const menu_names[GP100_EXPRESSION_MENU_ITEMS] = {
-    "VOL Range", "Calibrate"
+    "VOL Range", "Calibrate", "Test Drive"
 };
 
 static bool copy_text(char *destination, size_t capacity, const char *source)
@@ -103,6 +103,8 @@ bool gp100_expression_settings_snapshot_from_preset(
         return fill_volume_range(snapshot, preset);
     case GP100_EXPRESSION_CALIBRATE:
         return set_control(&snapshot->controls[1], "", "Enter Setting");
+    case GP100_EXPRESSION_TEST_DRIVE:
+        return set_control(&snapshot->controls[1], "Learn the pedal", "Start");
     default:
         return false;
     }

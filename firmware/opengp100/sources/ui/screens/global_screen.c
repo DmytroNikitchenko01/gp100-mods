@@ -1,4 +1,5 @@
 #include "global_screen.h"
+#include "ui/screens/test_drive.h"
 
 #include "audio/effects/dynamics/output_limiter.h"
 #include "audio/engine/audio_output.h"
@@ -238,6 +239,11 @@ gp100_global_navigation_result_t gp100_global_controller_activate(
             controller->calibration_peak = 0u;
             return GP100_GLOBAL_NAVIGATION_UPDATED;
         }
+        if (controller->expression_item == GP100_EXPRESSION_TEST_DRIVE) {
+            controller->view = GP100_GLOBAL_VIEW_TEST_DRIVE;
+            gp100_test_drive_open();
+            return GP100_GLOBAL_NAVIGATION_UPDATED;
+        }
     }
     return GP100_GLOBAL_NAVIGATION_UNCHANGED;
 }
@@ -272,6 +278,11 @@ gp100_global_navigation_result_t gp100_global_controller_exit(
     case GP100_GLOBAL_VIEW_EXPRESSION_CALIBRATION:
         controller->view = GP100_GLOBAL_VIEW_EXPRESSION;
         controller->expression_item = GP100_EXPRESSION_CALIBRATE;
+        return GP100_GLOBAL_NAVIGATION_UPDATED;
+    case GP100_GLOBAL_VIEW_TEST_DRIVE:
+        gp100_test_drive_close();
+        controller->view = GP100_GLOBAL_VIEW_EXPRESSION;
+        controller->expression_item = GP100_EXPRESSION_TEST_DRIVE;
         return GP100_GLOBAL_NAVIGATION_UPDATED;
     case GP100_GLOBAL_VIEW_GUIDE:
         controller->view = GP100_GLOBAL_VIEW_MENU;
@@ -657,6 +668,7 @@ gp100_global_controller_handle_expression_event(
         }
         break;
     case GP100_EXPRESSION_CALIBRATE:
+    case GP100_EXPRESSION_TEST_DRIVE:
         break;
     default:
         return GP100_GLOBAL_EVENT_INVALID;
@@ -789,6 +801,17 @@ gp100_global_event_result_t gp100_global_controller_handle_event(
     if (controller->view ==
             GP100_GLOBAL_VIEW_EXPRESSION_CALIBRATION) {
         return handle_calibration_event(controller, &decoded, next_mode);
+    }
+    if (controller->view == GP100_GLOBAL_VIEW_TEST_DRIVE) {
+        if (decoded.kind == GP100_UI_CONTROL_EXPRESSION_ACTIVATE) {
+            gp100_test_drive_press();
+            return GP100_GLOBAL_EVENT_NAVIGATED;
+        }
+        if (decoded.kind == GP100_UI_CONTROL_BUTTON && decoded.action == GP100_BUTTON_RELEASE &&
+            decoded.control == GP100_BUTTON_EXIT) {
+            return navigation_event_result(gp100_global_controller_exit(controller), next_mode);
+        }
+        return GP100_GLOBAL_EVENT_UNHANDLED;
     }
     if (decoded.kind == GP100_UI_CONTROL_ENCODER &&
         decoded.control == GP100_ENCODER_PARA) {

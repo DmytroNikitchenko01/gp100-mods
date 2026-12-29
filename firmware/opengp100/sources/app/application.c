@@ -23,6 +23,7 @@
 #include "assets/ui/development_font.h"
 #include "audio/effects/cab/cabinet.h"
 #include "storage/expression_calibration_record.h"
+#include "ui/screens/test_drive.h"
 #include "input/expression_runtime.h"
 #include "storage/capture_store.h"
 #include "storage/fx_slot_store.h"
@@ -2524,6 +2525,39 @@ static bool GP100_ApplicationServiceGenreWriter(void)
     return true;
 }
 
+/* The Test drive screen moves on its own. The other ways out of it than EXIT (a footswitch, GLOBAL, EDIT) stop the car here. */
+static void GP100_ApplicationServiceTestDrive(void)
+{
+    static bool wasOpen;
+    static uint32_t frameAtMs;
+    const uint32_t now = g_gp100_board_state.milliseconds;
+    const bool open = s_runtime.ui.mode == GP100_UI_MODE_GLOBAL &&
+        s_runtime.ui.global.view == GP100_GLOBAL_VIEW_TEST_DRIVE;
+    uint16_t position = 0u;
+
+    if (!open)
+    {
+        if (wasOpen)
+        {
+            gp100_test_drive_close();
+            /* The pedal moved the car, not the volume: that catches up now. */
+            GP100_ApplicationFollowPedalVolume(true);
+        }
+        wasOpen = false;
+        return;
+    }
+    if (wasOpen && (uint32_t)(now - frameAtMs) < GP100_TEST_DRIVE_FRAME_MS)
+    {
+        return;
+    }
+    wasOpen = true;
+    frameAtMs = now;
+    (void)gp100_expression_runtime_normalize_adc(
+        s_expressionValue, s_runtime.calibration_heel, s_runtime.calibration_toe, &position);
+    gp100_test_drive_tick(position);
+    (void)GP100_ApplicationRender();
+}
+
 static bool GP100_ApplicationServicePass(void)
 {
     gp100_event_t event;
@@ -2602,6 +2636,7 @@ static bool GP100_ApplicationServicePass(void)
             (void)GP100_ApplicationHandleEvent(&tick);
         }
     }
+    GP100_ApplicationServiceTestDrive();
     if ((uint32_t)(g_gp100_board_state.milliseconds - s_hintDeadlineMs) < UINT32_C(0x80000000))
     {
         s_hintDeadlineMs = g_gp100_board_state.milliseconds + GP100_HINT_SWAP_MS;

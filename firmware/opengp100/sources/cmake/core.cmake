@@ -69,6 +69,9 @@ add_library(gp100_core STATIC
     storage/expression_calibration_record.c
     input/expression_event.c
     ui/screens/expression_settings.c
+    ui/screens/test_drive.c
+    assets/ui/test_drive_art.c
+    audio/engine/car_engine.c
     input/expression_runtime.c
     storage/factory_reset_plan.c
     storage/factory_reset_recovery.c
