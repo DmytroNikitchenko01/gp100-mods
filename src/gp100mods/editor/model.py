@@ -597,7 +597,7 @@ class Expression:
 
 
 PEDAL_VOLUME_AT, PEDAL_MOVES_VOLUME, PEDAL_LEAVES_VOLUME = 0x29E, (0.0, 99.0), (99.0, 99.0)       # Global > EXP Setting > VOL Range
-PEDAL_MOVES_AT = 0x282                              # 0 = the volume, 1 = the linked knobs: a click of the toe switch goes from one to the other
+PEDAL_MOVES_AT = 0x282                              # 0 = the volume, 1 = the linked knobs: a hard press on the toe goes from one to the other
 VOLUME_BEFORE_AT = 0x284                            # Global > EXP Setting > Position: 1 = Pre
 
 

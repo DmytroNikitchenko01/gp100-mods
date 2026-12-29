@@ -8,7 +8,7 @@ import time
 from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QDrag, QFont, QFontMetrics, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QMenu, QScrollArea, QVBoxLayout, QWidget)
+                               QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
 from gp100mods.i18n import tr
@@ -873,8 +873,11 @@ class ChainScroll(QScrollArea):
 
 class ExpressionBox(QFrame):
     """Beside the knobs: which one the expression pedal moves, and its heel and toe values (put into `knobs`). The two are
-    stacked in a high window and sit side by side in a low one (`set_tall`). The box must not decide that by its own height, which
+    stacked in a high window and sit side by side in a low one (`set_tall`). With several linked knobs a button for each chooses whose
+    heel and toe are shown. The box must not decide that by its own height, which
     depends on how many knobs fit beside it: the two could change each other without end."""
+
+    chosen = Signal(int)                              # a parameter's index
 
     def __init__(self):
         super().__init__()
@@ -888,6 +891,10 @@ class ExpressionBox(QFrame):
         self.text.setWordWrap(True)
         self.text.setAlignment(Qt.AlignHCenter)
         outer.addWidget(self.text)
+        self.choices = QBoxLayout(QBoxLayout.LeftToRight)
+        self.choices.setContentsMargins(8, 3, 8, 3)
+        self.choices.setSpacing(4)
+        outer.addLayout(self.choices)
         self.now = QLabel()                           # what the pedal does at this moment
         self.now.setProperty("role", "small")
         self.now.setWordWrap(True)
@@ -901,7 +908,27 @@ class ExpressionBox(QFrame):
         outer.addStretch(1)
         self.set_tall(False)
 
+    def set_links(self, links, shown):
+        """links: [(parameter index, name, tooltip)]. One needs no button."""
+        while self.choices.count():
+            b = self.choices.takeAt(0).widget()
+            release_focus(b)
+            b.hide()
+            b.deleteLater()
+        for index, name, tip in links if len(links) > 1 else ():
+            b = QPushButton(name)
+            b.setProperty("chip", True)
+            b.setStyleSheet("padding:4px 6px; border-radius:12px")
+            b.setCheckable(True)
+            b.setChecked(index == shown)
+            b.setMinimumWidth(30)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, i=index: self.chosen.emit(i))
+            self.choices.addWidget(b)
+
     def set_tall(self, tall: bool):
+        self.choices.setDirection(QBoxLayout.TopToBottom if tall else QBoxLayout.LeftToRight)
         self.knobs.setDirection(QBoxLayout.TopToBottom if tall else QBoxLayout.LeftToRight)
         self.setFixedWidth(132 if tall else 218)       # 218: three knobs still fit beside it in the smallest window
 

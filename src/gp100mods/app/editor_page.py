@@ -508,7 +508,7 @@ class EditorPage(QWidget):
         self.foot_mode, self.foot_sent = None, False        # "stomp" of protocol.SETTINGS; a change of it is on its way
         self.foot_btn, self.pedal_btn = QPushButton(), QPushButton()
         self.foot_btn.setToolTip(tr("What the pedal's − and + footswitches do, in every preset. Holding + on the pedal changes it too"))
-        self.pedal_btn.setToolTip(tr("What the expression pedal moves now. Pressing its toe until it clicks changes it too"))
+        self.pedal_btn.setToolTip(tr("What the expression pedal moves now. A hard press on its toe changes it too"))
         self.foot_btn.clicked.connect(self._foot_menu)
         self.pedal_btn.clicked.connect(self._pedal_menu)
         self.foot_btn.hide()
@@ -620,7 +620,7 @@ class EditorPage(QWidget):
         self.panel.body.addLayout(middle, 1)
         self.exp_row = ExpressionBox()
         self.exp_text, self.exp_holder = self.exp_row.text, self.exp_row.knobs
-        self.exp_text.linkActivated.connect(self._show_link)
+        self.exp_row.chosen.connect(self._show_link)
         self.exp_row.now.linkActivated.connect(lambda _: self._pedal_moves(True))
         self.exp_row.hide()
         middle.addWidget(self.exp_row)
@@ -1986,10 +1986,10 @@ class EditorPage(QWidget):
             names = {p.index: p.name for p in block.effect.params}
             param = next((p for p in block.effect.params if p.index == link.parameter), None)
             if param:
-                self.exp_text.setText(tr("Pedal moves<br>{knob}", knob=" · ".join(
-                    f"<b style='color:{C['text']}'>{names[x.parameter]}</b>" if x is link else
-                    f"<a href='{x.parameter}' style='color:{C['accent']}'>{names[x.parameter]}</a>"
-                    for x in self.patch.links_of(block.id) if x.parameter in names)))
+                linked = [(x, p) for x in self.patch.links_of(block.id) for p in block.effect.params if p.index == x.parameter]
+                self.exp_text.setText(tr("Pedal moves<br>{knob}", knob=f"<b style='color:{C['text']}'>{names[link.parameter]}</b>") if len(linked) < 2
+                                      else tr("Which knob to set up:"))
+                self.exp_row.set_links([(p.index, p.name, tr("Heel and toe of {knob}", knob=p.name)) for _, p in linked], link.parameter)
                 self.exp_row.setToolTip(tr("The expression pedal moves this knob from the heel value to the toe value. ") + (
                     tr("It can move up to three knobs of a preset, also of different effects.") if self.exp_links > 1 else
                     tr("A preset has one expression link: linking another knob moves it.")))
@@ -2974,7 +2974,7 @@ class EditorPage(QWidget):
         menu.exec(self.pedal_btn.mapToGlobal(self.pedal_btn.rect().bottomLeft()))
 
     def _pedal_moves(self, knobs):
-        """What a click of the toe switch does."""
+        """What a hard press on the toe does."""
         if self._need_chain() and self.patch.links and knobs != self.patch.pedal_on_knobs:
             self._finish_edits()
             self._setPedalOnKnobs.emit(self.position, knobs)
@@ -3066,7 +3066,7 @@ class EditorPage(QWidget):
         return next((x for x in links if (x.block_id, x.parameter) == self.exp_shown), links[0] if links else None)
 
     def _show_link(self, parameter):
-        """Another of the names in the expression box was clicked."""
+        """Another of the knobs in the expression box was chosen."""
         if self.patch and self.patch.blocks:
             self._finish_edits()
             self.exp_shown = self.patch.blocks[self.selected].id, int(parameter)

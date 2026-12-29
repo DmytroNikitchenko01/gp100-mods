@@ -78,6 +78,10 @@
     "ru": "Процессоры другой аппаратной ревизии с OpenGP100 молчали. Теперь звук есть"
    },
    {
+    "en": "The expression pedal switches between volume and knob with every hard press on the toe, one after the other. Before, it had to be moved back first",
+    "ru": "Педаль экспрессии переключается между громкостью и ручкой при каждом сильном нажатии на носок. Раньше после первого её нужно было отвести назад"
+   },
+   {
     "en": "Momentary footswitches: the effects switch while your foot is down",
     "ru": "Кнопки «пока держу» (MOMENTARY): эффекты переключены, пока нога на кнопке"
    },

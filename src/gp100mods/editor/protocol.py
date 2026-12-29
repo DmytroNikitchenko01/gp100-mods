@@ -413,7 +413,7 @@ class Client:
         return dict(zip(("now", "peak", "heel", "toe", "switch"), struct.unpack("<5H", r)))
 
     def calibrate(self, heel: int, toe: int, pressed: int):
-        """The positions with the heel down, the toe down, and the toe pressed so hard that the switch clicks. Stored on the pedal."""
+        """The positions with the heel down, the toe down, and the toe pressed as hard as it takes to switch. Stored on the pedal."""
         self._call(SET_CALIBRATION, WRITE, struct.pack("<3H", heel, toe, pressed))
         wanted = heel, toe, (toe + pressed + 1) // 2
         self._until(lambda: tuple(self.pedal()[k] for k in ("heel", "toe", "switch")) == wanted)
@@ -569,8 +569,8 @@ class Client:
         self.t.control_change(VOLUME_POSITION_CC, 0 if on else 127)
 
     def set_pedal_on_knobs(self, on: bool):
-        """What a click of the toe switch does: the expression pedal moves the linked knobs (True) or the volume. The volume stays where the
-        pedal left it, and with the heel down that is silence. A foot that clicks is at the toe, so the volume goes there first."""
+        """What a hard press on the toe does: the expression pedal moves the linked knobs (True) or the volume. The volume stays where the
+        pedal left it, and with the heel down that is silence. A foot that presses is at the toe, so the volume goes there first."""
         if (struct.unpack_from("<H", self.read_patch(), model.PEDAL_MOVES_AT)[0] == 1) != on:
             self.t.control_changes(*([(EXPRESSION_VALUE_CC, 127), (EXPRESSION_TARGET_CC, 127)] if on else [(EXPRESSION_TARGET_CC, 0)]))
 

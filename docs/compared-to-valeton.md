@@ -232,6 +232,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Backup | presets, settings, cabinets, amps and calibration in one file | 0.3.3 |
 | The Global menu on the computer | recording dry or with effects, levels, footswitches, tempo, limiter: changed at once, kept by the pedal | 0.13.0 |
 | The expression pedal on the screen | the knob it moves turns in the Editor while the foot moves, a dot shows the preset's own value, and the box says whether the pedal moves the knob or the volume now | 0.22.0 |
+| Hard press on the expression pedal's toe | every press switches between volume and knob; before 0.22.0 the pedal had to go back below the calibrated toe between two presses | 0.22.0 |
 | Footswitch and expression pedal modes on the screen | under the signal chain: what the footswitches do (presets, effects, momentary) and what the expression pedal moves, both follow the pedal and can be changed there | 0.22.0 |
 | The pedal tells the app what you do on it | a footswitch or a knob shows on the screen as soon as the pedal says so, without the app asking all the time | 0.22.0 |
 | Play along to tabs | Guitar Pro and MusicXML: notes and tab, all instruments, any speed, a part repeated | 0.13.0 |

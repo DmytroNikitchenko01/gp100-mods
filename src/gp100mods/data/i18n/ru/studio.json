@@ -843,7 +843,7 @@
  "Your presets, cabinets and settings are gone afterwards. Only a backup brings them back. The firmware stays, and the pedal restarts: do not unplug it until it plays again.": "Ваши пресеты, кабинеты и настройки исчезнут. Вернуть их сможет только резервная копия. Прошивка останется, процессор перезапустится: не отключайте его, пока он снова не заиграет.",
  "Back up first…": "Сначала сделать копию…",
  "Erase everything": "Стереть всё",
- "When it does not reach both ends, or the toe switch acts too early or too late": "Если педаль не доходит до нуля или до максимума либо щелчок носком срабатывает не вовремя",
+ "When it does not reach both ends, or the toe switch acts too early or too late": "Если педаль не доходит до нуля или до максимума либо нажатие на носок срабатывает не вовремя",
  "Calibrate…": "Откалибровать…",
  "Erases your presets, cabinets and settings on the pedal, as Global > Factory Reset does there.": "Стирает на процессоре ваши пресеты, кабинеты и настройки, как Global > Factory Reset на нём самом.",
  "Factory reset…": "Сбросить к заводским…",

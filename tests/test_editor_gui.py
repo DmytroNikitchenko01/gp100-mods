@@ -216,8 +216,10 @@ def test_the_expression_pedal_moves_three_knobs(page, qapp):
     assert "three knobs" in page.message.text() and len(page.patch.links) == 3
     # The box shows the knob that was linked last; the other one is a click away, and each has its own heel and toe.
     first, second = muff.effect.params[1], muff.effect.params[0]
-    assert page.exp_text.text().count("<a href") == 1
-    page._show_link(str(second.index))
+    chips = [page.exp_row.choices.itemAt(i).widget() for i in range(page.exp_row.choices.count())]
+    assert [(b.text(), b.isChecked()) for b in chips] == [(first.name, True), (second.name, False)]
+    next(b for b in chips if b.text() == second.name).click()
+    assert page.exp_shown[1] == second.index
     page.exp_knobs[0]._user_set(second.min + 7)
     assert wait_for(lambda: model.read_links(page.fake.record)[1].heel == second.min + 7, qapp)
     page._show_link(str(first.index))
