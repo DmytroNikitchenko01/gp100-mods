@@ -174,7 +174,7 @@ static bool footswitch_mode(
 }
 
 /* Footswitch mode Momentary: on the Play screen a footswitch switches its effects when it is pressed. Let go soon, they stay
- * that way; after a hold they switch back. A footswitch without effects keeps its usual hold. True: the event is used up. */
+ * that way; after a hold they switch back. A footswitch without effects does nothing when held. True: the event is used up. */
 static bool momentary_stomp(gp100_ui_runtime_t *runtime, gp100_preset_record_t *preset,
                             const gp100_settings_record_t *settings, const gp100_event_t *event, uint32_t *updates)
 {

@@ -344,6 +344,8 @@ class FakeOg:
             return bytes([4])
         name = list(P.SETTINGS)[number]
         low, high, _ = P.SETTINGS[name]
+        if name == "stomp" and self.protocol < P.V16_PROTOCOL:
+            high = 1                                   # Momentary came with protocol 16
         self.settings[name] = max(low, min(high, value))
         return bytes([0]) + struct.pack("<h", self.settings[name])
 

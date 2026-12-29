@@ -264,6 +264,29 @@ def test_recording_is_switched_to_dry_from_the_app(pedal_page):
     assert fake.settings["input_db"] == -7 and fake.settings["limiter"] == 1
 
 
+def test_momentary_footswitches_are_chosen_from_the_app(pedal_page):
+    page, fake = pedal_page(16)
+    assert page.momentary.isEnabled() and "Update pedal" not in page.momentary.toolTip()
+    page.momentary.click()
+    wait(lambda: fake.settings["stomp"] == 2 and page.values["stomp"] == 2)
+    page.rows["stomp"].choice.buttons[1].click()
+    wait(lambda: fake.settings["stomp"] == 1)
+
+
+def test_a_pedal_set_to_momentary_shows_it(pedal_page):
+    page, fake = pedal_page(16)
+    fake.settings["stomp"] = 2                                     # chosen on the pedal
+    page.editor.change_settings({})
+    wait(lambda: page.momentary.isChecked())
+
+
+def test_firmware_without_momentary_greys_the_button_and_says_so(pedal_page):
+    page, fake = pedal_page(15)
+    assert not page.momentary.isEnabled() and "Update pedal" in page.momentary.toolTip()
+    page.rows["stomp"].choice.buttons[1].click()                   # the other two still work
+    wait(lambda: fake.settings["stomp"] == 1)
+
+
 def test_cards_fold_and_stay_as_they_were_left(pedal_page):
     from gp100mods.app.widgets import Card
 

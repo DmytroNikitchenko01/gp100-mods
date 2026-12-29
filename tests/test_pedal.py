@@ -734,6 +734,24 @@ def test_backup_keeps_the_global_tempo_and_dsp_limits(monkeypatch):
     assert back["other_output"] == other and back["balance"] == 0 and back["tempo"] == [1, 133]
 
 
+@pytest.mark.parametrize("mode", [0, 1, 2])                                         # patch, stomp, momentary
+def test_backup_keeps_the_footswitch_mode(monkeypatch, tmp_path, mode):
+    monkeypatch.syspath_prepend(str(TOOLS))
+    ud = importlib.import_module("user_data_v1")
+    user_backup = importlib.import_module("user_backup")
+    settings = {name: 0 for name in ud.SETTINGS_FIELDS.values() if name}
+    settings.update(footswitch_mode=mode, limiter_release_db_per_sec=15, global_eq={name: 0.0 for name in ud.EQ_FIELDS})
+    image = bytearray(b"\xff" * ud.IMAGE_BYTES)
+    ud.write(image, ud.SETTINGS_STORE, ud.encode_settings(settings))
+    state, assets = ud.decode_image(bytes(image))
+    assert state["settings"]["footswitch_mode"] == mode
+    restored = ud.encode_image(state, assets)
+    path = tmp_path / "pedal.ogpbackup"
+    path.write_bytes(user_backup.create_backup(restored, 1))
+    again = user_backup.restore_image(user_backup.open_backup(path), 1)
+    assert again == restored and ud.decode_settings(again)["footswitch_mode"] == mode
+
+
 # ---- chains of more than 8 effects (chain version 2) and backups made before them -------------------------------------
 def _long_preset(u, slot, count, effect_id=None, knobs=None):
     codec = u.user_backup.codec_for(1)

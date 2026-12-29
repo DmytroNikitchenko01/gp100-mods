@@ -389,8 +389,8 @@ gp100_play_action_result_t gp100_play_footswitch_hold(
         *last_tap_tick = event_tick;
         return GP100_PLAY_ACTION_TAP_TEMPO_TOGGLED;
     }
-    /* Otherwise holding either footswitch switches Patch/Stomp. The only exception is a tap-tempo mode that is
-     * already active: then a hold (either switch) just leaves it. */
+    /* Otherwise holding either footswitch switches Patch/Stomp (not in Momentary). The only exception is a tap-tempo
+     * mode that is already active: then a hold (either switch) just leaves it. */
     if (*tap_tempo_enabled) {
         *tap_tempo_enabled = false;
         *tap_count = 0u;
@@ -401,8 +401,13 @@ gp100_play_action_result_t gp100_play_footswitch_hold(
             settings, GP100_SETTINGS_FOOTSWITCH_MODE, &mode) ||
         (mode != GP100_FOOTSWITCH_MODE_PATCH &&
          mode != GP100_FOOTSWITCH_MODE_STOMP &&
-         mode != GP100_FOOTSWITCH_MODE_MOMENTARY) ||
-        !gp100_settings_set_i16(
+         mode != GP100_FOOTSWITCH_MODE_MOMENTARY)) {
+        return GP100_PLAY_ACTION_INVALID;
+    }
+    if (mode == GP100_FOOTSWITCH_MODE_MOMENTARY) {
+        return GP100_PLAY_ACTION_UNCHANGED;     /* holding is how Momentary is played: it never leaves the mode */
+    }
+    if (!gp100_settings_set_i16(
             settings, GP100_SETTINGS_FOOTSWITCH_MODE,
             mode == GP100_FOOTSWITCH_MODE_PATCH
                 ? GP100_FOOTSWITCH_MODE_STOMP
