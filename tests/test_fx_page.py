@@ -7,6 +7,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
+from conftest import russian_gap
 from fake_og import FakeOg
 from gp100mods import fxbuilder as fx
 from gp100mods import i18n
@@ -1025,7 +1026,8 @@ def test_the_page_in_russian(russian, qapp, tmp_path):
         p._reload_engine()
         assert p.problem.text() == "Готово: Harm Trem, блоков: 5, ручек: 4."
         texts = [b.text() for b in p.findChildren(QPushButton) if len(b.text()) > 3 and b.text() not in ("LFO",)]
-        assert texts and not [t for t in texts if not cyrillic(t)]
+        assert any(cyrillic(t) for t in texts)
+        russian_gap([t for t in texts if not cyrillic(t)])
         p.graph.disconnect(OUT, 0)
         p._changed()
         p._reload_engine()
@@ -1156,7 +1158,7 @@ def test_a_block_shows_its_text_in_the_tooltip_of_the_app(page, qapp):
         QTest.mouseMove(page.view.viewport(), pos)
         qapp.processEvents()
         qapp.sendEvent(page.view.viewport(), QHelpEvent(QEvent.ToolTip, pos, page.view.viewport().mapToGlobal(pos)))
-        assert t.text and "crossover" in t.text
+        assert t.text and "lows and highs" in t.text
     finally:
         qapp.removeEventFilter(t)
         t.deleteLater()

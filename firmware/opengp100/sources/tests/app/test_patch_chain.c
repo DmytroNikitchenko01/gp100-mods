@@ -103,6 +103,7 @@ static void test_front_panel(void)
     knob(&fixture, GP100_ENCODER_PARA, true);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     knob(&fixture, GP100_ENCODER_PARA, true);
+    knob(&fixture, GP100_ENCODER_PARA, true);      /* to one with two knobs or more: two are turned below */
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->chain.count == 2u);
     assert(gp100_patch_block_at(&runtime->preset, 0u, &first));
@@ -111,7 +112,7 @@ static void test_front_panel(void)
     assert(first.id != second.id);
     assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 0u, &listed));
     assert(first.family == listed.family && first.algorithm == listed.algorithm && first.footswitches == 1u);
-    assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 1u, &listed));
+    assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 2u, &listed));
     assert(second.family == listed.family && second.algorithm == listed.algorithm && second.footswitches == 0u);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT);
     knob(&fixture, GP100_ENCODER_QUICK_3, false);
@@ -224,7 +225,8 @@ static void test_front_panel(void)
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->chain.count == 3u);
     assert(runtime->chain.slot_at_position[0] == inserted);
-    assert(runtime->effects.slots[inserted].algorithm_index == 1u);
+    assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 1u, &listed));
+    assert(runtime->effects.slots[inserted].algorithm_index == listed.algorithm);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_HOLD);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(runtime->ui.mode == GP100_UI_MODE_CONSTRUCT);
@@ -354,7 +356,7 @@ static void test_picker_cross_family_replace(void)
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(fixture.runtime.ui.patch_editor.group == GP100_EFFECT_GROUP_DYNAMICS);
-    for (size_t i = 0u; i < 3u; ++i) {
+    for (size_t i = 0u; i < 4u; ++i) {
         knob(&fixture, GP100_ENCODER_PARA, true);
     }
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
@@ -1332,6 +1334,7 @@ static void test_live_preview(void)
     const gp100_preset_record_t original = runtime->preset;
     assert(gp100_patch_block_at(&runtime->preset, 0u, &block));
     const uint8_t id = block.id;
+    const unsigned started_with = block.algorithm;
     gp100_picker_effect_t next;
     assert(gp100_effect_picker_at(GP100_EFFECT_GROUP_DYNAMICS, 1u, &next));
 
@@ -1357,7 +1360,7 @@ static void test_live_preview(void)
     button(&fixture, GP100_BUTTON_EXIT, GP100_BUTTON_RELEASE);
     assert(runtime->ui.patch_editor.picker == GP100_PATCH_PICK_NONE);
     assert(memcmp(&runtime->preset, &original, sizeof(original)) == 0);
-    assert(runtime->effects.slots[id].algorithm_index == 0u && !runtime->preset_modified);
+    assert(runtime->effects.slots[id].algorithm_index == started_with && !runtime->preset_modified);
 
     /* PARA right after turning (no tick yet) still keeps exactly the highlighted effect. */
     button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
@@ -1420,7 +1423,7 @@ static void test_live_preview(void)
     knob(&fixture, GP100_ENCODER_PARA, true);
     assert(!runtime->ui.patch_editor.preview_pending);
     tick(&fixture);
-    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == 0u);
+    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == started_with);
     button(&fixture, GP100_BUTTON_PARA, GP100_BUTTON_RELEASE);
     assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == next.algorithm);
 
@@ -1711,7 +1714,9 @@ static void test_picker_knobs(void)
     knob(&fixture, GP100_ENCODER_QUICK_2, true);
     assert(editor->choice == 1u && editor->preview_pending);
     tick(&fixture);
-    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.algorithm == 1u);
+    gp100_picker_effect_t shown;
+    assert(gp100_effect_picker_at(editor->group, 1u, &shown));
+    assert(gp100_patch_block_at(&runtime->preset, 0u, &block) && block.family == shown.family && block.algorithm == shown.algorithm);
     /* Quick 3 left: preview off. The sound from before the picker comes back, turning no longer loads anything. */
     knob(&fixture, GP100_ENCODER_QUICK_3, false);
     assert(editor->preview_muted && !editor->preview_applied);
@@ -1727,7 +1732,6 @@ static void test_picker_knobs(void)
     assert(!editor->preview_muted && editor->preview_pending);
     tick(&fixture);
     assert(gp100_patch_block_at(&runtime->preset, 0u, &block));
-    gp100_picker_effect_t shown;
     assert(gp100_effect_picker_at(editor->group, editor->choice, &shown));
     assert(block.family == shown.family && block.algorithm == shown.algorithm);
     /* PARA keeps what is highlighted even while the preview is off. */
