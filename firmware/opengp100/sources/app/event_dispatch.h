@@ -13,10 +13,12 @@ extern "C" {
 #define GP100_EXPRESSION_POSITION_EVENT_PREFIX UINT32_C(0x11000000)
 #define GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX UINT32_C(0x61000000)
 #define GP100_EXPRESSION_ACTIVATION_HOLD_MS 50u
-/* The toe switch re-arms once the pedal rocks back this far below the calibrated
- * toe (0-255 scale), or once the press was let go for RELEASE_MS, and this long
- * after the last toggle: a hard press wobbles down to the toe for less than that
- * and must not toggle again. */
+/* A press of the toe switches once. The next one counts when the foot has given
+ * way for RELEASE_MS (below the threshold, or clearly below the hardest point of
+ * the press) or the pedal has rocked back REARM_MARGIN below the calibrated toe
+ * (0-255 scale), and when it is a clear rise again, REARM_MIN_MS after the last.
+ * So nobody has to let go of the toe completely, and a shaky hard press, which
+ * gives way for a shorter time, does not switch again. */
 #define GP100_EXPRESSION_REARM_MARGIN 6u
 #define GP100_EXPRESSION_REARM_MIN_MS 300u
 #define GP100_EXPRESSION_RELEASE_MS 150u
@@ -49,7 +51,9 @@ typedef struct gp100_event_router {
     uint16_t previous_expression_value;
     bool expression_activation_pending;
     bool expression_activation_latched;
-    bool expression_released;                /* clearly below the threshold since expression_released_ms */
+    bool expression_released;                /* the foot has given way since expression_released_ms */
+    uint16_t expression_peak;                /* the hardest point since the last switch */
+    uint16_t expression_valley;              /* the lowest since the foot gave way: the next press rises from there */
     uint32_t expression_activation_started_ms;
     uint32_t expression_activation_fired_ms;
     uint32_t expression_released_ms;
@@ -69,7 +73,7 @@ bool gp100_event_hooks_are_valid(const gp100_event_hooks_t *hooks);
 
 /*
  * Report raw positions during travel and toe-switch debounce. A sustained
- * press toggles the target once, until it is let go.
+ * press toggles the target once, until the foot gives way.
  */
 gp100_expression_route_result_t
 gp100_event_router_sample_expression(

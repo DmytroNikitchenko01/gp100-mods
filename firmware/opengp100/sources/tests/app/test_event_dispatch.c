@@ -267,6 +267,48 @@ static int test_a_second_press_needs_no_way_back(void)
     return 0;
 }
 
+/* What the sensor of a real pedal (toe 81, switch 86) said while a foot pressed thirteen times, often without letting go:
+ * {milliseconds, position}. Before, five of them were lost. */
+static int test_a_recorded_foot(void)
+{
+    static const struct { uint32_t ms; uint16_t value; } foot[] = {
+        {10u, 83u}, {18090u, 85u}, {18170u, 87u}, {18220u, 87u}, {18360u, 85u}, {18470u, 83u}, {18670u, 85u}, {18750u,
+        87u}, {18800u, 87u}, {19010u, 85u}, {19300u, 87u}, {19340u, 89u}, {19460u, 87u}, {19690u, 85u}, {19950u, 87u},
+        {20030u, 89u}, {20080u, 91u}, {20210u, 89u}, {20330u, 87u}, {20450u, 85u}, {20470u, 87u}, {20530u, 85u},
+        {20590u, 87u}, {20780u, 89u}, {20820u, 91u}, {21000u, 89u}, {21110u, 87u}, {21790u, 89u}, {21840u, 91u},
+        {22150u, 89u}, {22340u, 87u}, {22790u, 89u}, {22850u, 91u}, {23260u, 89u}, {23670u, 87u}, {23840u, 85u},
+        {23920u, 83u}, {24340u, 85u}, {24380u, 87u}, {24400u, 89u}, {24420u, 89u}, {24640u, 87u}, {24720u, 85u},
+        {24770u, 83u}, {25080u, 85u}, {25090u, 87u}, {25140u, 87u}, {25350u, 85u}, {25430u, 83u}, {25910u, 85u},
+        {26000u, 87u}, {26050u, 87u}, {26220u, 85u}, {26330u, 83u}, {26570u, 85u}, {26910u, 83u}, {27200u, 85u},
+        {27250u, 87u}, {27300u, 87u}, {27410u, 85u}, {27730u, 83u}, {27910u, 85u}, {27950u, 87u}, {28000u, 87u},
+        {28160u, 85u}, {28210u, 83u}, {28510u, 85u}, {28540u, 87u}, {28590u, 87u}
+    };
+    gp100_event_router_t router = {.expression_toe = 81u, .expression_activation_threshold = 86u, .expression_activation_latched = true};
+    gp100_event_t event;
+
+    for (size_t i = 0u; i < sizeof(foot) / sizeof(foot[0]); ++i) {
+        const uint32_t end = i + 1u < sizeof(foot) / sizeof(foot[0]) ? foot[i + 1u].ms : foot[i].ms + 100u;
+        for (uint32_t now = foot[i].ms; now < end; ++now) {
+            if (gp100_event_router_sample_expression(&router, foot[i].value, now, &event) == GP100_EXPRESSION_ROUTE_ACTIVATION) {
+                printf("recorded foot: switch at %u ms\n", (unsigned)now);
+            }
+        }
+    }
+    return router.expression_activation_event_count == 13u ? 0 : (int)router.expression_activation_event_count + 1;
+}
+
+/* A foot that only rests on the toe, one step of the sensor to and fro around the threshold, switches nothing. */
+static int test_a_resting_foot(void)
+{
+    gp100_event_router_t router = {.expression_toe = 81u, .expression_activation_threshold = 86u, .expression_activation_latched = true};
+    gp100_event_t event;
+
+    for (uint32_t now = 0u; now < 20000u; ++now) {
+        (void)gp100_event_router_sample_expression(&router, (now / 400u) % 2u ? 87u : 85u, now, &event);
+    }
+    return (int)router.expression_activation_event_count;
+}
+
 static int test_mode_tick_gate(void)
 {
     gp100_event_router_t router = {
@@ -404,6 +446,16 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "wobbling press test failed: %d\n", result);
         return 60 + result;
+    }
+    result = test_a_recorded_foot();
+    if (result != 0) {
+        fprintf(stderr, "recorded foot test failed: %d\n", result);
+        return 210 + result;
+    }
+    result = test_a_resting_foot();
+    if (result != 0) {
+        fprintf(stderr, "resting foot test failed: %d\n", result);
+        return 240 + result;
     }
     result = test_a_second_press_needs_no_way_back();
     if (result != 0) {
