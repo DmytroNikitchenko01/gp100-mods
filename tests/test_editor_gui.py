@@ -216,8 +216,10 @@ def test_the_expression_pedal_moves_three_knobs(page, qapp):
     assert "three knobs" in page.message.text() and len(page.patch.links) == 3
     # The box shows the knob that was linked last; the other one is a click away, and each has its own heel and toe.
     first, second = muff.effect.params[1], muff.effect.params[0]
-    assert page.exp_text.text().count("<a href") == 1
-    page._show_link(str(second.index))
+    chips = [page.exp_row.choices.itemAt(i).widget() for i in range(page.exp_row.choices.count())]
+    assert [(b.text(), b.isChecked()) for b in chips] == [(first.name, True), (second.name, False)]
+    next(b for b in chips if b.text() == second.name).click()
+    assert page.exp_shown[1] == second.index
     page.exp_knobs[0]._user_set(second.min + 7)
     assert wait_for(lambda: model.read_links(page.fake.record)[1].heel == second.min + 7, qapp)
     page._show_link(str(first.index))
@@ -337,6 +339,24 @@ def test_plus_tile_click_opens_the_picker_and_adds(page, qapp, monkeypatch):
     QTest.mouseClick(add, Qt.LeftButton, Qt.NoModifier, QPoint(30, 30))      # a real click, not a direct call
     assert wait_for(lambda: len(page.patch.blocks) == 3, qapp)
     assert len(seen["groups"]) >= 5 and "All effects" in seen["groups"][0]
+
+
+def test_the_plus_puts_an_effect_behind_the_chosen_one(page, qapp, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QLabel
+    from gp100mods.app import editor_page
+    before, places = [b.id for b in page.patch.blocks], []
+
+    def fake_exec(self):
+        places.append(next(w.text() for w in self.findChildren(QLabel) if "position" in w.text()))
+        self.choice = (1, page.cat.effects(1)[0].index)
+        return QDialog.Accepted
+    monkeypatch.setattr(editor_page.AddEffectDialog, "exec", fake_exec)
+    page._select(0)
+    page._add_behind()
+    assert wait_for(lambda: len(page.patch.blocks) == len(before) + 1, qapp)
+    assert [b.id for b in page.patch.blocks if b.id in before] == before and page.patch.blocks[0].id == before[0]
+    assert page.selected == 1 and page.patch.blocks[1].id not in before     # the new one is chosen: the next goes behind it
+    assert page.cat.label(page.patch.blocks[0].effect) in places[0] and "position 2 of" in places[0]
 
 
 def test_a_full_chain_says_why_nothing_can_be_added(qapp):
@@ -696,6 +716,7 @@ def test_assigning_a_footswitch_shows_on_the_tile_and_under_the_chain(page, qapp
 
 
 def test_firmware_without_footswitch_editing_only_shows_them(qapp):
+    from gp100mods.editor import protocol as P
     fake = FakeOg()
     fake.protocol = 3
     fake.record[model.BLOCK_START + 1] |= model.FS_MINUS << 1           # assigned on the pedal itself
@@ -705,12 +726,42 @@ def test_firmware_without_footswitch_editing_only_shows_them(qapp):
         assert wait_for(lambda: p.patch is not None and p.names, qapp)
         assert p.chain.tiles[0].footswitch == model.FS_MINUS and "EHX Big Muff '74" in p.fs_overview.text()
         assert not p.fs_btn.isEnabled() and "0.3.8" in p.message.text()
-        sent = len(fake.calls)
+        sent = [c for c in fake.calls if c[1] == P.WRITE]
         p._set_footswitch(p.patch.blocks[0], model.FS_PLUS)
         wait_for(lambda: False, qapp, 200)
-        assert len(fake.calls) == sent
+        assert [c for c in fake.calls if c[1] == P.WRITE] == sent
     finally:
         p.shutdown(); p.close()
+
+
+def test_what_is_turned_back_is_no_change(page, qapp):
+    def said(text):
+        return wait_for(lambda: text in page.state_label.text() and page.save_btn.isEnabled() == (text == "Unsaved"), qapp)
+    assert said("All changes saved")
+    knob, block = page.knobs[0], page.patch.blocks[0]
+    was = knob.value()                                       # 0.6 or the like: any step inside its range will do
+    other = was - 1 if was >= 1 else was + 1
+    knob.set_value(other)
+    knob.valueChanged.emit(other)
+    assert said("Unsaved") and wait_for(lambda: page.fake.modified and not page.sent and not page.pending, qapp) and page.unsaved()
+    knob.set_value(was)
+    knob.valueChanged.emit(was)
+    assert said("All changes saved") and page.fake.modified and not page.unsaved() and not page.discard_btn.isEnabled()
+    page._poll_state()                                       # the pedal still calls it modified
+    wait_for(lambda: False, qapp, 300)
+    assert said("All changes saved")
+    page._toggle(block, not block.enabled)
+    assert said("Unsaved")
+    page._toggle(block, not block.enabled)
+    assert said("All changes saved")
+    level = page.level_spin.value()
+    for value, text in ((level + 1, "Unsaved"), (level, "All changes saved")):
+        page.level_spin.setValue(value)
+        page._send_fields()
+        assert said(text), value
+    page.saved_sure = False                                  # after a new connection only the pedal's word counts
+    page._update_state()
+    assert said("Unsaved")
 
 
 def test_save_as_keeps_the_original_modified(page, qapp, monkeypatch):
@@ -929,7 +980,7 @@ def test_the_old_recommended_usb_limit_moves_to_the_new_one(qapp):
     fake, p = _open(qapp, 9, fake)
     try:
         assert wait_for(lambda: fake.saved_limits == (*p.default_limits, False), qapp)
-        assert p.usb_mode() == "auto" and p.default_limits == (76, 65)
+        assert p.usb_mode() == "auto" and p.default_limits == (76, 70)
     finally:
         p.shutdown(); p.close()
     st.setValue("editor/usb_mode", "auto")
@@ -1042,6 +1093,7 @@ def test_preset_arrow_keys_recall_and_respect_cancel(page, qapp, monkeypatch):
     QTest.keyClick(page.preset_list, Qt.Key_Down)
     assert wait_for(lambda: page.position == 1, qapp)
     assert page.patch.name == "Other" and page.preset_list.currentRow() == 1
+    page.patch.level += 1
     page.modified = True
     monkeypatch.setattr(QMessageBox, "exec", lambda box: QMessageBox.Cancel)
     QTest.keyClick(page.preset_list, Qt.Key_Up)
@@ -1323,3 +1375,16 @@ def test_a_block_whose_effect_the_pedal_does_not_have(qapp):
         p.shutdown()
         p.close()
         p.cat.on_pedal = None
+
+
+def test_the_playing_preset_is_told_on_every_page(page, qapp):
+    """The last minutes mark it, also when a footswitch changes it while the Effects page is not shown."""
+    seen = []
+    page.presetPlays.connect(lambda slot, name: seen.append((slot, name)))
+    page._recall.emit(1)
+    assert wait_for(lambda: seen and seen[-1][0] == 1, qapp)
+    page.want_connection("the sound bar", True)
+    page.hide()
+    page.fake.position = 0
+    seen.clear()
+    assert wait_for(lambda: page._poll_state() or seen and seen[-1] == (0, page.names[0]), qapp)          # like its timer

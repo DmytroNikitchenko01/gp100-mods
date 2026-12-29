@@ -260,14 +260,15 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
         freeze->playing = false;
     }
     const float level = gp100_tank_follow(freeze->level, level_of(knobs));
-    freeze->tone = gp100_tank_follow(freeze->tone, gp100_tank_pole(knobs[TONE]));
+    const float tone_to = gp100_tank_follow(freeze->tone, gp100_tank_pole(knobs[TONE]));
+    const float tone_slope = (tone_to - freeze->tone) * share;
     const float from = freeze->level * freeze->swell * freeze->change;
     const float gain_slope = (level * swell * change - from) * share;
     const tape_t *tape = &freeze->tape[freeze->record ^ 1u];
 
     for (size_t side = 0u; side < 2u; ++side) {
         reader_t *reader = &freeze->reader[side];
-        float gain = from;
+        float gain = from, tone = freeze->tone;
         for (size_t i = 0u; i < frame_count; ++i) {
             if (reader->at == HOP) {
                 reader->last = reader->now;
@@ -288,12 +289,14 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
                 const float part = 0.5f + 0.5f * gp100_lfo_sine(0xC0000000u + at * (0x80000000u / HOP));
                 out = last + part * (now - last);
             }
-            reader->low += freeze->tone * (out - reader->low);
+            tone += tone_slope;
+            reader->low += tone * (out - reader->low);
             gain += gain_slope;
             audio[2u * i + side] += gain * reader->low;
         }
         search(tape, reader, frame_count);
     }
+    freeze->tone = tone_to;
     freeze->level = level;
     freeze->swell = swell;
     freeze->change = change;
@@ -310,7 +313,7 @@ static const gp100_extra_parameter_t parameters[KNOBS] = {
 
 const gp100_extra_effect_t gp100_extra_freeze = {
     .id = UINT32_C(0x4f470264), .name = "EHX Freeze", .short_name = "Freez",
-    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_ALWAYS_RUNS, .cost = 11u,
+    .shelf = GP100_EXTRA_REVERB, .flags = GP100_EXTRA_ALWAYS_RUNS, .cost = 10u,
     .parameter_count = KNOBS, .parameters = parameters,
     .state_bytes = sizeof(freeze_t),
     .color = GP100_EXTRA_RGB(98, 170, 206),

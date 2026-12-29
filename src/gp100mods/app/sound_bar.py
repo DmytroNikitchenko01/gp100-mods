@@ -31,6 +31,7 @@ class SoundBar(QWidget):
         self.volumes = SoundPanel(studio, self.beat, self.window())
         self.sound_btn = self.volumes.button
         self.sound_btn.resized.connect(self._again)
+        self.volumes.light.resized.connect(self._again)
         self.volumes.opened.connect(self.beat_panel.hide)     # both lie over the page, and there is no room for two
         self.beat.name.clicked.connect(self.volumes.hide)
         self.volumes.pedalOutputs.connect(editor.output_btn.click)
@@ -60,6 +61,7 @@ class SoundBar(QWidget):
         self.row.addWidget(editor.tools)
         self.row.addWidget(self.remember)
         self.row.addStretch(1)
+        self.row.addWidget(self.volumes.light)
         self.row.addWidget(self.sound_btn)
         column.addLayout(self.row)
 

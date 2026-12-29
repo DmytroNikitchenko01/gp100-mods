@@ -26,11 +26,13 @@ class Header(ctypes.Structure):       # MIDIHDR
 
 class InCaps(ctypes.Structure):
     _pack_ = 1
+    _layout_ = "ms"
     _fields_ = [("maker", c_uint16), ("product", c_uint16), ("version", c_uint32), ("name", c_wchar * 32), ("support", c_uint32)]
 
 
 class OutCaps(ctypes.Structure):
     _pack_ = 1
+    _layout_ = "ms"
     _fields_ = [("maker", c_uint16), ("product", c_uint16), ("version", c_uint32), ("name", c_wchar * 32),
                 ("technology", c_uint16), ("voices", c_uint16), ("notes", c_uint16), ("channels", c_uint16), ("support", c_uint32)]
 

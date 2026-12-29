@@ -92,10 +92,10 @@ class ExpressionDialog(QDialog):
         self.timer.start()
 
     TEXTS = {HEEL: (tr("1 of 3: heel down"), tr("Press the heel of the pedal all the way down and hold it there.")),
-             TOE: (tr("2 of 3: toe down"), tr("Push the toe down until it stops, but do not press through to the click of the switch.")),
-             PRESS: (tr("3 of 3: press hard"), tr("Press the toe hard, until the switch clicks. You can let go then.")),
+             TOE: (tr("2 of 3: toe down"), tr("Push the toe down until it stops, but do not press hard yet.")),
+             PRESS: (tr("3 of 3: press hard"), tr("Press the toe as hard as you want to switch with it. You can let go then.")),
              SAVING: (tr("Saving…"), ""),
-             DONE: (tr("Done"), tr("The pedal is calibrated: heel and toe reach both ends, and the switch acts where you pressed."))}
+             DONE: (tr("Done"), tr("The pedal is calibrated: heel and toe reach both ends, and the toe switches at the force you pressed with."))}
 
     def _start(self):
         self.step, self.taken, self.peak = HEEL, [], 0        # peak: the highest position since the last step began
@@ -128,7 +128,7 @@ class ExpressionDialog(QDialog):
             return
         if self.step == PRESS:
             if self.peak <= self.taken[1]:
-                self.note.setText(tr("The pedal did not go further than before. Press harder, until it clicks."))
+                self.note.setText(tr("The pedal did not go further than before. Press harder."))
                 return
             self.step = SAVING
             self._show()

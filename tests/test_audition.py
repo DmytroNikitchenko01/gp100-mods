@@ -105,7 +105,8 @@ def test_player_loops_the_source_without_a_sound_card(blob):
     p = A.Player(e, src)
     out = np.zeros((2500, 2), np.float32)
     p._callback(out, 2500, None, None)
-    assert np.allclose(out[:, 0], np.tile(src, 3)[:2500], atol=1e-6)          # wraps around twice
+    calm = np.arange(2500) % 1000 >= 256                                      # the jumps at the ends are smoothed: test_clicks.py
+    assert np.allclose(out[calm, 0], np.tile(src, 3)[:2500][calm], atol=1e-6)          # wraps around twice
     e.close()
 
 
@@ -241,3 +242,39 @@ def test_an_effect_that_runs_away_goes_quiet_and_comes_back():
     loud = e.process(np.full(44100, 1.0, np.float32))
     assert np.isfinite(loud).all() and np.abs(loud).max() < 1e6
     assert np.isfinite(e.process(np.full(44100, .01, np.float32))).all()
+
+
+def _recipe(block, controls=(), maps=()):
+    return {"format": 1, "name": "x", "short": "x", "group": "modulation", "controls": list(controls), "blocks": [block], "maps": list(maps)}
+
+
+def _tone(hz, seconds=2.0):
+    return (.5 * np.sin(2 * np.pi * hz * np.arange(int(seconds * A.RATE)) / A.RATE)).astype(np.float32)
+
+
+@pytest.mark.parametrize("kind,params,before,after", [("delay", {"feedback": 0}, 300, 318), ("delay", {}, 100, 110), ("diffuse", {}, 30, 31.8)])
+def test_a_time_turned_while_it_sounds_makes_no_click(kind, params, before, after):
+    x = _tone(220)
+    e = A.Engine()
+    e.load(_recipe({"type": kind, "in": [0], "out": [0], "params": {**params, "time": before}},
+                   [{"name": "T", "unit": "ms", "min": 1, "max": 100 if kind == "diffuse" else 900, "default": before}],
+                   [{"control": 0, "block": 0, "param": "time", "curve": "direct"}]))
+    half = 689 * 64
+    first = e.process(x[:half])
+    e.set_control(0, after)
+    y = np.concatenate((first, e.process(x[half:])))[:, 0]
+    e.close()
+    settled = y[40000:]
+    assert np.abs(settled).max() > .1                                    # it sounds
+    assert np.abs(np.diff(settled)).max() < 1.1 * np.abs(np.diff(x)).max()
+
+
+@pytest.mark.parametrize("curve,limit", [(0, -40), (1, -37), (2, -40)])
+def test_a_distortion_block_keeps_its_false_tones_down(curve, limit):
+    """Overtones above half the sample rate come back as tones that belong to no note. 1318 Hz, 30 dB of drive."""
+    hz = 1318
+    y = A.render(_recipe({"type": "shaper", "in": [0], "out": [0], "params": {"curve": curve, "drive": 30}}), _tone(hz))[-A.RATE:, 0]
+    power = np.abs(np.fft.rfft(y * np.blackman(len(y)))) ** 2
+    bins = np.arange(len(power))                                         # one bin is 1 Hz
+    false = (bins > 60) & (bins < 12000) & (np.abs((bins + hz / 2) % hz - hz / 2) > 6)
+    assert 10 * np.log10(power[false].sum() / power[hz - 6:hz + 7].sum()) < limit

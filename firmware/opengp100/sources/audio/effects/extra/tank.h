@@ -130,7 +130,7 @@ typedef struct gp100_tank {
     gp100_extra_line_t input[4];
     gp100_tank_half_t half[2];
     uint32_t phase;
-    float decay, level; /* on their way */
+    float decay, level, damping; /* on their way */
     /* from here on only gp100_extra_line_reset, no clearing */
     float in_1[GP100_TANK_IN_1], in_2[GP100_TANK_IN_2], in_3[GP100_TANK_IN_3], in_4[GP100_TANK_IN_4];
     float moving_a[GP100_TANK_AP_A + GP100_TANK_MOVE], long_a[GP100_TANK_LONG_A + 64];

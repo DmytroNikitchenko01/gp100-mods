@@ -464,7 +464,7 @@ class UpdatePage(QWidget):
         self.step.setText(tr("{action} Do not unplug the pedal or its power.", action=title))
         self.progress.setRange(0, 0)                      # moving bar until the first packet count arrives
         self._update_buttons()
-        QTimer.singleShot(50, self._show_progress)        # once the card has its place on the page
+        QTimer.singleShot(50, self, self._show_progress)        # once the card has its place on the page
         job = Job(self._job_id, alone, self)
         job.signals.progress.connect(self._line)
         job.signals.done.connect(self._done)

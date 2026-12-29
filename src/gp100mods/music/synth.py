@@ -47,7 +47,9 @@ def pluck(midi: float, seconds: float = 1.5, velocity: float = 1.0, seed: int = 
 def click(accent: bool) -> np.ndarray:
     n = int(.045 * RATE)
     t = np.arange(n) / RATE
-    return (np.sin(2 * np.pi * (1760 if accent else 1175) * t) * np.exp(-t * 95) * (1.0 if accent else .7)).astype(np.float32)
+    x = np.sin(2 * np.pi * (1760 if accent else 1175) * t) * np.exp(-t * 95) * (1.0 if accent else .7)
+    x[-200:] *= np.linspace(1, 0, 200)                          # it ended at 1 % of its loudness, a tick of its own
+    return x.astype(np.float32)
 
 
 ACCENT, BEAT, PART = range(3)

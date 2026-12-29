@@ -33,6 +33,7 @@ typedef struct gp100_bad_kt_od_amplifier
     float edge_target;
     float treble;
     float treble_target;
+    float presence_b0, presence_a1; /* on the way to PRESENCE */
     bool configured;
 } gp100_bad_kt_od_amplifier_t;
 

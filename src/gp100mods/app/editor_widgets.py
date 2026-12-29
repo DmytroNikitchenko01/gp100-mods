@@ -8,7 +8,7 @@ import time
 from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QDrag, QFont, QFontMetrics, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QMenu, QScrollArea, QVBoxLayout, QWidget)
+                               QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
 from gp100mods.i18n import tr
@@ -57,6 +57,7 @@ class Control(QWidget):
         super().__init__()
         self.name, self.min, self.max, self.step, self.decimals, self.default = name, minimum, maximum, step, decimals, default
         self._value = minimum
+        self.live = None                  # where the expression pedal holds it now; value() stays what the preset has
         self.exp_state = None             # None = menu entry hidden, False = not linked, True = linked
         self._last_user = 0.0             # time of the last change made by the user
         self.setFixedSize(self.W, self.H)
@@ -72,6 +73,11 @@ class Control(QWidget):
         v = min(self.max, max(self.min, v))
         if v != self._value:
             self._value = v
+            self.update()
+
+    def set_live(self, v: float | None):
+        if v != self.live:
+            self.live = v
             self.update()
 
     def text(self, value: float | None = None) -> str:
@@ -249,13 +255,23 @@ class Knob(Control):
         p.setRenderHint(QPainter.Antialiasing)
         cx, cy, r = self.width() / 2, 50, 44
         accent = QColor(self.accent)
-        frac = 0 if self.max == self.min else (self._value - self.min) / (self.max - self.min)
+        held = self.live is not None and not self.busy()         # by the expression pedal
+        shown = self.live if held else self._value
+
+        def part(value):
+            return 0 if self.max == self.min else (value - self.min) / (self.max - self.min)
+        frac = part(shown)
         track = QRectF(cx - r + 3, cy - r + 3, 2 * r - 6, 2 * r - 6)
         p.setPen(QPen(QColor(C["track"]), 5, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(track, 225 * 16, -270 * 16)
         if frac > 0:
             p.setPen(QPen(accent, 5, Qt.SolidLine, Qt.RoundCap))
             p.drawArc(track, 225 * 16, int(-270 * frac * 16))
+        if held:                                                 # a dot where the preset has it
+            angle = math.radians(225 - 270 * part(self._value))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(C["text"]))
+            p.drawEllipse(QPointF(cx + (r - 3) * math.cos(angle), cy - (r - 3) * math.sin(angle)), 3.5, 3.5)
         cap = QRectF(cx - 33, cy - 33, 66, 66)
         shade = QLinearGradient(cap.topLeft(), cap.bottomLeft())
         shade.setColorAt(0, QColor(C["knob_top"]))
@@ -269,9 +285,9 @@ class Knob(Control):
         p.drawLine(QPointF(cx + 22 * dx, cy + 22 * dy), QPointF(cx + 28 * dx, cy + 28 * dy))
         f = QFont(self.font()); f.setPixelSize(18); f.setBold(True); p.setFont(f)
         p.setPen(QColor(C["text"]))
-        if len(self.text()) > 5:                                 # 10.9kHz
+        if len(self.text(shown)) > 5:                            # 10.9kHz
             f.setPixelSize(14); p.setFont(f)
-        p.drawText(cap, Qt.AlignCenter, self.text())
+        p.drawText(cap, Qt.AlignCenter, self.text(shown))
         self._paint_label(p)
 
 
@@ -448,6 +464,12 @@ MIME = "application/x-gp100-block"
 # what switches an effect on and off (model.FS_*): the short name, and the tags drawn on its tile
 FOOTSWITCH_NAMES = (tr("None"), "−", "+", tr("Both"), tr("Toe"))
 FOOTSWITCH_TAGS = ((), ("−",), ("+",), ("−", "+"), ("TOE",))
+# what the footswitches do, by the value of the pedal's setting ("stomp" in protocol.SETTINGS)
+FOOT_MODES = (tr("Change presets"), tr("Switch effects"), tr("Momentary"))
+FOOT_TIPS = (tr("− and + go to the previous and next preset. The pedal calls this PATCH."),
+             tr("− and + switch the effects you gave them on and off: tap for on, tap again for off. The pedal calls this STOMP."),
+             tr("Like Switch effects, but you can also hold: the effects switch while your foot is down and switch back "
+                "when you let go. A short tap leaves them switched. The pedal calls this MOMENTARY."))
 
 
 def _footswitch_tags(p: QPainter, value: int):
@@ -472,6 +494,7 @@ class FootswitchLine(QWidget):
     def __init__(self):
         super().__init__()
         self.groups = []                       # (tag, "name, name")
+        self.works = True                      # False: the footswitches change presets now
         self.setFixedHeight(20)
         self.setMinimumWidth(100)
 
@@ -479,6 +502,11 @@ class FootswitchLine(QWidget):
         self.groups = [(tag, ", ".join(names)) for tag, names in groups]
         self.setToolTip("\n".join(f"{tag}   {names}" for tag, names in self.groups))
         self.update()
+
+    def set_works(self, works):
+        if works != self.works:
+            self.works = works
+            self.update()
 
     def text(self) -> str:
         """Everything the line stands for, not shortened."""
@@ -489,6 +517,8 @@ class FootswitchLine(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         f = QFont(self.font()); f.setPixelSize(12); p.setFont(f)
         metrics = QFontMetrics(f)
+        if not self.works:
+            p.setOpacity(.45)
         if not self.groups:
             p.setPen(QColor(C["muted"]))
             p.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, metrics.elidedText(self.EMPTY, Qt.ElideRight, self.width()))
@@ -680,7 +710,7 @@ class AddTile(QWidget):
         self.setFixedSize(44, Tile.H)
         self.setEnabled(enabled)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(tr("Add an effect"))
+        self.setToolTip(tr("Add an effect behind the chosen one"))
         self.setFocusPolicy(Qt.TabFocus)
         self.setAccessibleName(tr("Add an effect"))
 
@@ -843,8 +873,11 @@ class ChainScroll(QScrollArea):
 
 class ExpressionBox(QFrame):
     """Beside the knobs: which one the expression pedal moves, and its heel and toe values (put into `knobs`). The two are
-    stacked in a high window and sit side by side in a low one (`set_tall`). The box must not decide that by its own height, which
+    stacked in a high window and sit side by side in a low one (`set_tall`). With several linked knobs a button for each chooses whose
+    heel and toe are shown. The box must not decide that by its own height, which
     depends on how many knobs fit beside it: the two could change each other without end."""
+
+    chosen = Signal(int)                              # a parameter's index
 
     def __init__(self):
         super().__init__()
@@ -858,6 +891,16 @@ class ExpressionBox(QFrame):
         self.text.setWordWrap(True)
         self.text.setAlignment(Qt.AlignHCenter)
         outer.addWidget(self.text)
+        self.choices = QBoxLayout(QBoxLayout.LeftToRight)
+        self.choices.setContentsMargins(8, 3, 8, 3)
+        self.choices.setSpacing(4)
+        outer.addLayout(self.choices)
+        self.now = QLabel()                           # what the pedal does at this moment
+        self.now.setProperty("role", "small")
+        self.now.setWordWrap(True)
+        self.now.setAlignment(Qt.AlignHCenter)
+        self.now.setContentsMargins(8, 0, 8, 0)
+        outer.addWidget(self.now)
         self.knobs = QBoxLayout(QBoxLayout.LeftToRight)
         self.knobs.setSpacing(0)
         self.knobs.setAlignment(Qt.AlignCenter)
@@ -865,7 +908,27 @@ class ExpressionBox(QFrame):
         outer.addStretch(1)
         self.set_tall(False)
 
+    def set_links(self, links, shown):
+        """links: [(parameter index, name, tooltip)]. One needs no button."""
+        while self.choices.count():
+            b = self.choices.takeAt(0).widget()
+            release_focus(b)
+            b.hide()
+            b.deleteLater()
+        for index, name, tip in links if len(links) > 1 else ():
+            b = QPushButton(name)
+            b.setProperty("chip", True)
+            b.setStyleSheet("padding:4px 6px; border-radius:12px")
+            b.setCheckable(True)
+            b.setChecked(index == shown)
+            b.setMinimumWidth(30)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, i=index: self.chosen.emit(i))
+            self.choices.addWidget(b)
+
     def set_tall(self, tall: bool):
+        self.choices.setDirection(QBoxLayout.TopToBottom if tall else QBoxLayout.LeftToRight)
         self.knobs.setDirection(QBoxLayout.TopToBottom if tall else QBoxLayout.LeftToRight)
         self.setFixedWidth(132 if tall else 218)       # 218: three knobs still fit beside it in the smallest window
 

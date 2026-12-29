@@ -24,9 +24,9 @@ def qapp():
 @pytest.fixture
 def cat():
     c = model.catalog()
-    c.set_pedal(None, 15)
+    c.set_pedal(None, 18)
     yield c
-    c.set_pedal(None, 15)
+    c.set_pedal(None, 18)
     c.cab_names = {}
 
 
@@ -103,7 +103,7 @@ def test_an_older_pedal_has_vol_alone(cat):
     cat.set_pedal(None, 14)
     assert all([p.name for p in e.params] == ["VOL"] for e in cat.effects(4))
     assert model.second_cabinet(block(cat.effects(4)[0])) == 0
-    cat.set_pedal(None, 15)
+    cat.set_pedal(None, 18)
     assert len(cat.effects(4)[0].params) == 9 and PROTOCOL_VERSION >= 15
 
 

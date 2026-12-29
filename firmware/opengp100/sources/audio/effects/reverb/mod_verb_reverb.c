@@ -10,7 +10,8 @@ static const gp100_reverb_fdn_profile_t mod_verb_profile = {
     0.95f,
     0.05f, 1.0f,
     false, false, false, true, true, false, false,
-    {1277u, 1381u, 1511u, 1931u}, 24.0f, 1.0f, 0.0f
+    {1277u, 1381u, 1511u, 1931u}, 24.0f, 1.0f, 0.0f,
+    true
 };
 
 bool gp100_mod_verb_reverb_reset(

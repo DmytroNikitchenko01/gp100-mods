@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("PySide6")
 from conftest import themed_app                                                    # noqa: E402
 from fake_og import FakeOg                                                         # noqa: E402
-
+from gp100mods.editor import protocol as P                                           # noqa: E402
 from gp100mods.app import theme                                                    # noqa: E402
 from gp100mods.app.widgets import app_settings                                     # noqa: E402
 from gp100mods.music import audio, synth                                           # noqa: E402
@@ -200,6 +200,15 @@ def test_every_page_follows_instrument_language_of_colours_and_theme(studio, car
         theme.set_theme(QApplication.instance(), theme.DEFAULT_THEME)
 
 
+def test_a_new_theme_starts_from_an_empty_sheet(studio, monkeypatch):
+    """With the old one in place every widget is dressed three times: a second instead of a third of one."""
+    from PySide6.QtWidgets import QApplication
+    app, seen, dress = QApplication.instance(), [], theme._dress
+    monkeypatch.setattr(theme, "_dress", lambda a: (seen.append(a.styleSheet()), dress(a)))
+    theme.set_theme(app, theme.DEFAULT_THEME)
+    assert seen == [""] and theme.C["accent"] in app.styleSheet()
+
+
 def test_instrument_dialog_takes_any_tuning(studio):
     from gp100mods.app.learn_widgets import InstrumentDialog
     d = InstrumentDialog(studio)
@@ -308,7 +317,7 @@ def test_older_firmware_is_shown_but_not_changed(pedal_page):
 
 
 def test_the_drums_and_looper_are_set_from_the_app(pedal_page):
-    page, fake = pedal_page(15)
+    page, fake = pedal_page(16)
     assert page.drums.isEnabled() and page.drums_old.isHidden()
     box = page.rows["click_other"].choice
     assert page.rows["click_first"].choice.currentText() == "12  ·  Ride bell" and box.currentText() == "7  ·  Closed hi-hat"
@@ -403,7 +412,7 @@ def test_without_the_web_engine_the_page_offers_it(studio, tmp_path, monkeypatch
 
 def test_the_bundled_player_is_complete():
     from gp100mods.app import tab_view
-    for name in (*tab_view.FILES, tab_view.BAND, tab_view.MUSICIANS, "LICENSE-band.txt", "GeneralUser-GS.sf3", "LICENSE-alphaTab.txt", "LICENSE-Bravura.txt", "LICENSE-GeneralUser-GS.txt"):
+    for name in (*tab_view.FILES, tab_view.BAND, tab_view.SOFT, tab_view.MUSICIANS, "LICENSE-band.txt", "GeneralUser-GS.sf3", "LICENSE-alphaTab.txt", "LICENSE-Bravura.txt", "LICENSE-GeneralUser-GS.txt"):
         assert (tab_view.DIR / name).stat().st_size > 100
     page = (tab_view.DIR / "index.html").read_text()
     assert "http" not in page.replace("http-equiv", "") and "default-src 'self'" in page
@@ -416,7 +425,7 @@ SONG = r'''\title "Riff" \tempo 100
 '''
 
 
-@pytest.mark.skipif(importlib.util.find_spec("PySide6.QtWebEngineWidgets") is None, reason="needs PySide6-Addons")
+@pytest.mark.skipif(importlib.util.find_spec("PySide6.QtWebEngineWidgets") is None, reason="needs PySide6-WebEngine")
 def test_a_tab_is_read_in_the_real_player(tmp_path):
     """In a process of its own: the web engine must be prepared before the application exists."""
     import os
@@ -605,6 +614,23 @@ def test_a_gap_in_the_recording_moves_nothing():
     take.add(one, 10.6)                                              # 0.4 s are missing
     x = take.since(10.0)
     assert len(x) == round(.6 * audio.RATE) // 2 and x[2000] == 1 and x[5000] == 0 and x[-100] == 1 and x[-2300] == 0
+
+
+def test_a_piece_of_a_long_recording_is_what_was_played_there():
+    """The marking asks for a few seconds after every note: only those are put together, not the whole song."""
+    rng, take, end, played = np.random.default_rng(1), audio.Take(), 10.0, []
+    for _ in range(300):
+        played.append(rng.normal(0, .1, int(rng.integers(0, 700))).astype(np.float32))
+        end += len(played[-1]) / audio.RATE
+        take.add(played[-1], end)
+    whole, rate = np.concatenate(played), audio.RATE // 2
+    whole = (whole[:len(whole) // 2 * 2:2] + whole[1::2]) / 2
+    for a, b in [(0, None), (-.5, None), (-.5, -.1), (.7, .2), (99, None), *np.sort(rng.uniform(0, end - 10, (60, 2)))]:
+        got = take.since(take.start + a, None if b is None else take.start + b)
+        first, last = max(0, round(a * rate)), len(whole) if b is None else max(0, round(b * rate))
+        silence = max(0, round(-a * rate))
+        assert got.dtype == np.float32 and not got[:silence].any() and np.array_equal(got[silence:], whole[first:last])
+    assert len(take._parts) == 300
 
 
 # ---- Songsterr

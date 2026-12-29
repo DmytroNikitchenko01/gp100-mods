@@ -41,11 +41,31 @@ gp100_event_router_sample_expression(
     const uint16_t rearm = router->expression_toe > GP100_EXPRESSION_REARM_MARGIN
         ? (uint16_t)(router->expression_toe - GP100_EXPRESSION_REARM_MARGIN)
         : 0u;
-    if (expression_value < router->expression_activation_threshold) {
-        router->expression_activation_pending = false;
-        if (expression_value <= rearm) {
-            router->expression_activation_latched = false;
+    const uint16_t threshold = router->expression_activation_threshold;
+    const uint16_t press = (uint16_t)(threshold - router->expression_toe);
+    const uint16_t step = press < 3u ? press : press / 2u > 3u ? press / 2u : 3u;     /* a clear rise or fall */
+
+    if (router->expression_activation_latched) {
+        if (expression_value > router->expression_peak) {
+            router->expression_peak = expression_value;
         }
+        if (expression_value >= threshold && expression_value + step > router->expression_peak) {
+            router->expression_released = false;
+        } else if (!router->expression_released) {
+            router->expression_released = true;
+            router->expression_released_ms = now_ms;
+        }
+        if (expression_value <= rearm ||
+            (router->expression_released && now_ms - router->expression_released_ms >= GP100_EXPRESSION_RELEASE_MS)) {
+            router->expression_activation_latched = false;
+            router->expression_released = false;
+            router->expression_valley = expression_value;
+        }
+    } else if (expression_value < router->expression_valley) {
+        router->expression_valley = expression_value;
+    }
+    if (expression_value < threshold || expression_value < router->expression_valley + step) {
+        router->expression_activation_pending = false;
     } else if (!router->expression_activation_latched &&
                (router->expression_activation_event_count == 0u ||
                 now_ms - router->expression_activation_fired_ms >=
@@ -57,6 +77,8 @@ gp100_event_router_sample_expression(
                    GP100_EXPRESSION_ACTIVATION_HOLD_MS) {
             router->expression_activation_pending = false;
             router->expression_activation_latched = true;
+            router->expression_released = false;
+            router->expression_peak = expression_value;
             router->expression_activation_fired_ms = now_ms;
             router->previous_expression_value = expression_value;
             event->value = 1u;

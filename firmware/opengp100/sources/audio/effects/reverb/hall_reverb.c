@@ -10,7 +10,8 @@ static const gp100_reverb_fdn_profile_t hall_profile = {
     0.9f,
     0.015f, 1.0f,
     false, false, false, false, false, false, false,
-    {1327u, 1447u, 1877u, 2473u}, 12.0f, 0.7f, 0.0f
+    {1327u, 1447u, 1877u, 2473u}, 12.0f, 0.7f, 0.0f,
+    true
 };
 
 bool gp100_hall_reverb_reset(gp100_hall_reverb_t *reverb,

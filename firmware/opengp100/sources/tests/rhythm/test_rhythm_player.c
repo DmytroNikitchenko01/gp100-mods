@@ -255,6 +255,24 @@ static int test_count_in_and_metronome_accent(void)
         return 4;
     }
 
+    /* The loud one: the bell on every beat, with the kick on the first. */
+    player.loud_count_in = true;
+    player.trigger_count = 0u;
+    if (!gp100_rhythm_player_update(&player, 0u, false, 120u)) {
+        return 20;
+    }
+    gp100_rhythm_player_request_count_in(&player, GP100_RHYTHM_COUNT_IN_ONLY);
+    if (!gp100_rhythm_player_update(&player, 0u, true, 120u) || player.trigger_count != 2u || last_trigger(&player) != bell) {
+        return 21;
+    }
+    for (uint8_t beat = 2u; beat <= 4u; ++beat) {
+        log.pending = 120u;
+        if (!gp100_rhythm_player_update(&player, 0u, true, 120u) || player.count_in_beat != beat || last_trigger(&player) != bell) {
+            return 22;
+        }
+    }
+    player.loud_count_in = false;
+
     /* Count-in only (Looper recording with the drums off). */
     player.trigger_count = 0u;
     if (!gp100_rhythm_player_update(&player, 0u, false, 120u)) {

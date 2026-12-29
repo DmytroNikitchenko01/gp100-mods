@@ -202,7 +202,7 @@ def test_captures_dialog_adds_and_removes(monkeypatch, tmp_path):
         monkeypatch.setattr(convert, "convert_nam", lambda data, name: sample_blob())
         nam = tmp_path / "Amp one.nam"
         nam.write_bytes(b"{}")
-        monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(nam), "")))
+        monkeypatch.setattr(QFileDialog, "getOpenFileNames", staticmethod(lambda *a, **k: ([str(nam)], "")))
         monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("My amp", True)))
         monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.Yes)
         dialog = CapturesDialog(page)
@@ -211,7 +211,9 @@ def test_captures_dialog_adds_and_removes(monkeypatch, tmp_path):
         dialog._add()
         assert wait_for(lambda: fake.captures[4] is not None and not dialog.busy, qapp)
         assert dialog.status.text() == "Done." and dialog.bar.isHidden()      # not stuck on "Sending to the pedal..."
-        assert dialog.list.minimumHeight() >= 330
+        dialog.show()
+        qapp.processEvents()
+        assert dialog.list.height() >= 330                                    # all ten without scrolling
         assert dialog.list.item(4).text().strip().endswith(convert.read_capture_header(sample_blob())["name"])
         assert page.capture_names[4] == convert.read_capture_header(sample_blob())["name"]
         dialog.list.setCurrentRow(4)

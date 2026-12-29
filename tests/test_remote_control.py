@@ -117,7 +117,7 @@ def test_a_refusal_in_the_middle_tells_what_was_moved(monkeypatch):
 
 
 def test_older_firmware_tells_the_settings_it_has():
-    old, new = P.Client(fake(14)).settings(), P.Client(fake()).settings()
+    old, new = P.Client(fake(14)).settings(), P.Client(fake(16)).settings()
     assert "loop_record" not in old and len(old) == 17 and len(new) == len(P.SETTINGS)
 
 
@@ -200,6 +200,16 @@ def test_looper_window(opened, qapp):                                           
     d.record.click()
     assert wait_for(lambda: d.state["state"] == P.LOOP_PLAY and d.time.text() == "0:01.0 / 0:02.0", qapp)
     d.grab()
+    assert not d.undo.isEnabled()
+    d.record.click()
+    assert wait_for(lambda: d.state["state"] == P.LOOP_OVERDUB, qapp)
+    d.record.click()
+    assert wait_for(lambda: d.undo.isEnabled() and not d.state["undone"], qapp)
+    word = d.undo.text()
+    d.undo.click()
+    assert wait_for(lambda: d.state["undone"] and d.undo.text() != word, qapp)
+    d.undo.click()
+    assert wait_for(lambda: not d.state["undone"] and d.undo.text() == word, qapp)
     d.stop.click()
     assert wait_for(lambda: d.state["state"] == P.LOOP_STOPPED and not d.stop.isEnabled(), qapp)
     d.rows["loop_play"].slider.setValue(33)

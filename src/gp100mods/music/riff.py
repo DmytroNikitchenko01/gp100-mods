@@ -30,8 +30,12 @@ def cut(sound: np.ndarray) -> np.ndarray | None:
     loud = np.flatnonzero(np.abs(sound[:n * PIECE]).reshape(n, PIECE).max(axis=1) > QUIET)
     if not len(loud) or (loud[-1] + 1 - loud[0]) * PIECE < SHORTEST:
         return None
-    x = np.array(sound[max(0, loud[0] * PIECE - BEFORE):(loud[-1] + 1) * PIECE + AFTER], np.float32)[:LONGEST_S * RATE]
-    ramp = np.linspace(0, 1, SEAM, dtype=np.float32)
+    return soft_ends(sound[max(0, loud[0] * PIECE - BEFORE):(loud[-1] + 1) * PIECE + AFTER][:LONGEST_S * RATE])
+
+
+def soft_ends(sound: np.ndarray) -> np.ndarray:
+    """A piece cut out of a sound: it must not begin or end with a step, which is heard as a click."""
+    x, ramp = np.array(sound, np.float32), np.linspace(0, 1, SEAM, dtype=np.float32)
     x[:SEAM] *= ramp
     x[-SEAM:] *= ramp[::-1]
     return x
@@ -57,7 +61,7 @@ def busiest(sound: np.ndarray, seconds: float) -> np.ndarray:
         return sound
     power = np.concatenate(([0], np.cumsum(np.asarray(sound, np.float64) ** 2)))
     a = int(np.argmax(power[n:] - power[:-n]))
-    return sound[a:a + n]
+    return soft_ends(sound[a:a + n])
 
 
 def gain_for(played: np.ndarray, came_in: np.ndarray, like: float = 1.0) -> float | None:

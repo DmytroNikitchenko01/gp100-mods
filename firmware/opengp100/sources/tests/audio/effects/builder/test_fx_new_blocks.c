@@ -140,7 +140,7 @@ static void test_osc(void)
     run(&r, NULL, N);
     {
         int falls = 0;
-        for (size_t f = 1u; f < N; ++f) if (audio[2u * f] < audio[2u * (f - 1u)] - 0.3f && !(audio[2u * (f - 1u)] < audio[2u * (f - 2u)] - 0.3f)) ++falls;
+        for (size_t f = 2u; f < N; ++f) if (audio[2u * f] < audio[2u * (f - 1u)] - 0.3f && !(audio[2u * (f - 1u)] < audio[2u * (f - 2u)] - 0.3f)) ++falls;
         CHECK(falls >= 440 && falls <= 442, "saw falls %d (441 expected)", falls);
     }
     /* the control input scales the frequency: LFO ~0.5 -> mod 2 octaves = x2 */

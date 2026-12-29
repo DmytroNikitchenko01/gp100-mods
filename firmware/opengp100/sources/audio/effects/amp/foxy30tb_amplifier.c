@@ -1,6 +1,7 @@
 #include "foxy30tb_amplifier.h"
 
 #include "power_envelope_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -91,7 +92,7 @@ static foxy30tb_coefficients_t volume_coefficients(float volume)
         2u};
 }
 
-static foxy30tb_coefficients_t character_tone_coefficients(float bass,
+static inline __attribute__((always_inline)) foxy30tb_coefficients_t character_tone_coefficients(float bass,
                                                            float treble)
 {
     float squared = bass * bass;
@@ -171,6 +172,18 @@ static bool controls_valid(uint8_t volume, uint8_t cut, uint8_t master,
            treble <= 99u;
 }
 
+/* One sample while the Char switch turns: from one way to the other in 6 ms. */
+static __attribute__((noinline)) float turn_character(gp100_foxy30tb_amplifier_t *amplifier, float signal, bool character)
+{
+    const float toned = filter(
+        &amplifier->character_tone_filter,
+        character_tone_coefficients(amplifier->bass, amplifier->treble),
+        signal);
+    amplifier->tone_share =
+        gp100_switch_follow(amplifier->tone_share, !character);
+    return signal + amplifier->tone_share * (toned - signal);
+}
+
 __attribute__((cold)) bool gp100_foxy30tb_amplifier_reset(
     gp100_foxy30tb_amplifier_t *amplifier, uint8_t volume, uint8_t cut,
     uint8_t master, uint8_t bass, uint8_t treble, bool character)
@@ -184,6 +197,7 @@ __attribute__((cold)) bool gp100_foxy30tb_amplifier_reset(
     amplifier->bass = amplifier->bass_target = control_curve(bass, 3.0f) * .9f;
     amplifier->treble = amplifier->treble_target = control_curve(treble, 3.0f);
     amplifier->character = character;
+    amplifier->tone_share = character ? 0.0f : 1.0f;
     amplifier->configured = true;
     return true;
 }
@@ -222,6 +236,12 @@ bool gp100_foxy30tb_amplifier_process(
     amplifier->bass_target = control_curve(bass, 3.0f) * .9f;
     amplifier->treble_target = control_curve(treble, 3.0f);
     amplifier->character = character;
+    const bool turning = amplifier->tone_share != (!character ? 1.0f : 0.0f);
+    if (!character && amplifier->tone_share == 0.0f)
+    {
+        /* nothing left in it from the last time it was on */
+        amplifier->character_tone_filter = (gp100_foxy30tb_filter_t){0};
+    }
     cut_after = amplifier->cut;
     for (frame = 0u; frame < frames; ++frame)
     {
@@ -233,7 +253,10 @@ bool gp100_foxy30tb_amplifier_process(
         amplifier->bass = glide(amplifier->bass, amplifier->bass_target);
         amplifier->treble = glide(amplifier->treble, amplifier->treble_target);
         if (!enabled)
+        {
+            amplifier->tone_share = !character ? 1.0f : 0.0f;
             continue;
+        }
         if (!(amplifier->cut == cut_key))
         {
             cut_key = amplifier->cut;
@@ -252,7 +275,9 @@ bool gp100_foxy30tb_amplifier_process(
         }
         signal = filter(&amplifier->volume_filter,
                         volume_coefficients(amplifier->volume), signal);
-        if (!amplifier->character)
+        if (turning)
+            signal = turn_character(amplifier, signal, character);
+        else if (!amplifier->character)
             signal = filter(
                 &amplifier->character_tone_filter,
                 character_tone_coefficients(amplifier->bass, amplifier->treble),

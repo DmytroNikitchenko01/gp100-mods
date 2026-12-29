@@ -22,8 +22,9 @@ LAMP, GAP = 7, 2
 class LevelMeter(QWidget):
     cutChanged = Signal(bool)
 
-    def __init__(self):
+    def __init__(self, cut_s: float = CUT_S):
         super().__init__()
+        self.cut_s = cut_s
         self.setFixedHeight(6)
         self.setAccessibleName(tr("Level of the guitar from the pedal"))
         self.now = self.highest = FLOOR
@@ -58,7 +59,7 @@ class LevelMeter(QWidget):
         self._at = now
         if now - self._high_at > HOLD_S:
             self.highest = self.now
-        if self.cut and now - self._cut_at > CUT_S:
+        if self.cut and now - self._cut_at > self.cut_s:
             self._set_cut(False)
         if self.now <= FLOOR and not self.cut:
             self.timer.stop()
@@ -72,7 +73,7 @@ class LevelMeter(QWidget):
 
     def _tip(self):
         self.setToolTip(tr("Too loud: the tops of the sound are cut off, and it crackles. Turn down the VOL of the cabinet or the volume of the preset (P-VOL), "
-                           "then turn this slider up.") if self.cut else
+                           "then turn the guitar up on this computer.") if self.cut else
                         tr("How loud the guitar comes from the pedal. Yellow: little room left. The red lamp at the end: the tops are cut off, and it crackles. "
                            "It works while the guitar plays on this computer."))
 

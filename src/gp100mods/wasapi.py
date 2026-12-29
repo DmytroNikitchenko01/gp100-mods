@@ -51,6 +51,7 @@ class Variant(ctypes.Structure):                                      # PROPVARI
 
 class Format(ctypes.Structure):                                       # WAVEFORMATEXTENSIBLE
     _pack_ = 1
+    _layout_ = "ms"
     _fields_ = [("tag", c_uint16), ("channels", c_uint16), ("rate", c_uint32), ("bytes_per_second", c_uint32), ("frame", c_uint16),
                 ("bits", c_uint16), ("extra", c_uint16), ("valid_bits", c_uint16), ("mask", c_uint32), ("sub", Guid)]
 

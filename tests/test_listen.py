@@ -54,7 +54,9 @@ class Cards:
                 card.now += len(raw) + (3000 if card.count // len(raw) in card.late_at else 0)      # the computer had no time
                 if card.count // len(raw) == card.slow_at:
                     card.slow = .6
-                card.stop.set() if card.count >= card.blocks * len(raw) else None
+                if card.count >= card.blocks * len(raw) and not card.stop.is_set():
+                    card.stop.set()
+                    card.until = len(card.out)                    # after that it fades out
                 return len(raw)
 
             def waiting(self):
@@ -92,7 +94,7 @@ class Cards:
         # its reports come by the clock: the cards' own one, or a fast computer is done before the first of them
         monkeypatch.setattr(L, "time", SimpleNamespace(**{**vars(time), "perf_counter": lambda: self.now / L.RATE}))
         L.listen("pedal", "output", [volume], lambda **line: self.lines.append(line), self.stop)
-        return np.concatenate(self.out)[:, 0]
+        return np.concatenate(self.out[:self.until])[:, 0]
 
 
 @pytest.mark.parametrize("ppm", (-200, 0, 90, 300))
@@ -114,7 +116,7 @@ def test_what_piles_up_while_the_output_starts_is_left_out(monkeypatch):
     after = L.START * L.WINDOW + 60                                   # a third of a second
     assert max(cards.low[:after - 60]) > 2500 and max(cards.low[after:]) < L.SPARE + 128 + 90 and cards.empty == 0
     heard = np.flatnonzero(np.abs(y) > 0)[0]
-    assert heard > 2500 and np.abs(y[heard + 200:][2:] - 2 * np.cos(TONE) * y[heard + 200:][1:-1] + y[heard + 200:][:-2]).max() < 1e-4
+    assert heard > 2500 and np.abs(y[heard + 300:][2:] - 2 * np.cos(TONE) * y[heard + 300:][1:-1] + y[heard + 300:][:-2]).max() < 1e-4
 
 
 def test_after_a_gap_it_keeps_more_in_reserve(monkeypatch):
@@ -364,3 +366,98 @@ def test_what_is_recorded_is_handed_on_and_one_side_can_play_in_both_ears(monkey
     L.listen("pedal", "output", [1.0], lambda **_: None, cards.stop, tap=OneSide(path), sides=["right"])
     out = np.concatenate(cards.out)
     assert np.array_equal(out[:, 0], out[:, 1]) and np.abs(out).max() > .4
+
+
+# ---- Linux: headphones that another program opened with a long buffer
+PACTL = """Default Sink: alsa_output.usb-Headset-00.analog-stereo
+Sink #1
+	Name: alsa_output.pci-0000.analog-stereo
+	Properties:
+		api.alsa.headroom = "0"
+Sink #2
+	Name: alsa_output.usb-Headset-00.analog-stereo
+	Properties:
+		api.alsa.period-size = "512"
+		api.alsa.headroom = "512"
+"""
+
+
+def test_the_default_outputs_buffer_is_read():
+    from gp100mods.app import short_output as S
+    name = "alsa_output.usb-Headset-00.analog-stereo"
+    assert S.read_output(PACTL) == (name, 512) and S.read_output("") is None
+    assert S.read_output(PACTL.replace('api.alsa.headroom = "512"', "")) is None                     # nobody has opened it yet
+    assert S.read_output(PACTL.replace(f"Sink: {name}", "Sink: bluez_output.AA")) is None
+
+
+def test_the_rule_is_written_and_taken_away(monkeypatch, tmp_path):
+    from gp100mods.app import short_output as S
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    back = [True]
+    monkeypatch.setattr(S, "_restart", lambda name: back[0])
+    S.change("alsa_output.a", True)
+    S.change("alsa_output.b", True)
+    S.change("alsa_output.a", True)
+    assert S.with_rule() == ["alsa_output.b", "alsa_output.a"] and '["api.alsa.period-size"] = 64' in S.rule_file().read_text(encoding="utf-8")
+    back[0] = False                                                   # the sound does not come back: as it was
+    with pytest.raises(RuntimeError):
+        S.change("alsa_output.c", True)
+    assert S.with_rule() == ["alsa_output.b", "alsa_output.a"]
+    S.change("alsa_output.a", False)
+    assert not S.rule_file().exists() and S.with_rule() == []
+
+
+def test_the_short_buffer_is_offered_only_when_it_is_long(sound, qapp, monkeypatch, tmp_path):     # noqa: F811
+    from PySide6.QtWidgets import QMessageBox
+
+    from gp100mods.app import short_output as S, sound_buffers as B
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(S, "_restart", lambda name: True)
+    row = B.OtherMusic(sound, B.GraphWatch(command=("no such program",)))
+    row.possible = True
+    sound.start()
+    row._seen(("alsa_output.a", 64))
+    assert row.isHidden()
+    row._seen(("alsa_output.a", 512))
+    assert not row.isHidden() and "10 ms later" in row.text.text()
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.No)
+    row.button.click()
+    assert not S.with_rule() and sound.on                             # nothing without a yes
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    row.button.click()
+    assert not sound.on and wait_for(lambda: row.job is None, qapp)
+    assert S.with_rule() == ["alsa_output.a"] and sound.on and "keep a short buffer" in row.text.text()
+    row.button.click()
+    assert wait_for(lambda: row.job is None, qapp) and not S.with_rule() and row.isHidden()
+    row.possible = False                                              # WirePlumber 0.5
+    row._seen(("alsa_output.a", 512))
+    assert row.isHidden()
+
+
+def test_the_resampler_gives_what_its_formula_says_to_the_last_bit():
+    class Plain(L.Resampler):
+        def run(self, block, step):
+            x = np.concatenate((self.kept, block))
+            count = max(0, int(np.ceil((len(x) - L.TAPS - self.at) / step)))
+            at = self.at + step * np.arange(count)
+            first = at.astype(np.int64)
+            row = ((at - first) * L.PHASES).astype(np.int64)
+            part = ((at - first) * L.PHASES - row).astype(np.float32)[:, None]
+            weights = self.table[row] + (self.table[row + 1] - self.table[row]) * part
+            windows = np.lib.stride_tricks.sliding_window_view(x, L.TAPS, axis=0)
+            used = min(len(x) - L.TAPS, int(self.at + step * count))
+            self.at += step * count - used
+            self.kept = x[used:]
+            return (windows[first] @ weights[:, :, None])[:, :, 0]
+    rng, plain, real = np.random.default_rng(1), Plain(), L.Resampler()
+    for _ in range(500):
+        block, step = rng.normal(0, .3, (int(rng.integers(1, 200)), 2)).astype(np.float32), float(rng.uniform(.9, 1.1))
+        want, got = plain.run(block, step), real.run(block, step)
+        assert got.dtype == np.float32 and np.array_equal(got, want)
+
+
+def test_a_volume_that_has_arrived_costs_nothing_and_still_fits():
+    sound = np.random.default_rng(1).normal(0, .3, (32, 2)).astype(np.float32)
+    volumes, now = L.towards(.3, .3, 32)
+    assert volumes.size == 1 and now == .3
+    assert (sound * volumes).dtype == np.float32 and np.array_equal(sound * volumes, sound * np.full((32, 1), .3, np.float32))

@@ -1,7 +1,6 @@
 # New effects in OpenGP100
 
-Forty-two effects were added to the stock list. They are in the effect list on the pedal
-under the group shown in the table. Descriptions follow the OpenGP100 author's documentation.
+Forty-two effects were added to the stock list. They are in the effect list on the pedal under the group shown in the table.
 You choose which effects your firmware has: [Choose the effects](#choose-the-effects).
 
 | Effect | Group | What it is |
@@ -54,7 +53,7 @@ Until 0.5.5 some of them had other names: [effect names](effect-names.md).
 All of them are together in their own group: **OG100** on the pedal, **OpenGP100** in the app's Add screen. The other effects stay in
 the groups above as well.
 
-In the app, each effect in the Add screen shows how much of the pedal's processing power it uses ("light · 8%"), and the Effects page has a
+In the app, each effect in the Add screen shows how much of the pedal's processing power it uses, and the Effects page has a
 **Pedal power** strip under the signal chain: the chain's expected use, and a graph of the load the pedal measures while you play (the busiest moment of each second, last minute). At 100% the pedal is full.
 While your computer plays audio through the pedal (USB audio) the pedal has less room: the strip shows that lower limit as a tick (in Auto mode), and the part of the chain past it is hatched. A preset above
 it still works on its own; if it is played over USB audio, the pedal switches off some effects ("USB -1" on its screen) so the sound stays clean, and

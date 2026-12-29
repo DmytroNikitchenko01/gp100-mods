@@ -134,3 +134,14 @@ def identify(pitches) -> list[tuple[str, NoteSet]]:
                 name = min((r for r in ROOTS if pitch_class(r) == root), key=lambda r: (sum(len(n) - 1 for n in chord.notes(r)), "b" in r))
                 found.append((root != notes[0] % 12, len(chord.intervals), name, chord))
     return [(name, chord) for *_, name, chord in sorted(found, key=lambda f: f[:3])]
+
+
+def triads_in(scale, root: str) -> list[str]:
+    """The chords that the notes of a seven-note scale make on each of them: C Dm Em F G Am Bdim."""
+    if len(scale.steps) != 7:
+        return []
+    names, steps, out = scale.notes(root), scale.steps, []
+    for i in range(7):
+        third, fifth = (steps[(i + 2) % 7] - steps[i]) % 12, (steps[(i + 4) % 7] - steps[i]) % 12
+        out.append(names[i] + {(4, 7): "", (3, 7): "m", (3, 6): "dim", (4, 8): "aug"}.get((third, fifth), "?"))
+    return out

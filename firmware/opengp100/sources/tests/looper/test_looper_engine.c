@@ -29,12 +29,15 @@ static int test_post_record_play_and_clear(void)
     }
     if (!gp100_looper_handle_event(
             &engine, GP100_LOOPER_PLAY, &changed) ||
-        engine.state != GP100_LOOPER_PLAYING ||
-        !gp100_looper_process(
+        engine.state != GP100_LOOPER_PLAYING || engine.playback_gain_q8 != 0u) {
+        return 4;
+    }
+    engine.playback_gain_q8 = engine.playback_gain_target_q8;   /* faded in */
+    if (!gp100_looper_process(
             &engine, playback_block, 3u, &result) ||
-        playback_block[0] != 1 || playback_block[1] != 2 ||
-        playback_block[2] != 5 || playback_block[3] != 1 ||
-        playback_block[4] != 6 || playback_block[5] != 4 ||
+        playback_block[0] != 1 + 98 || playback_block[1] != 2 - 196 ||
+        playback_block[2] != 3 + 294 || playback_block[3] != 4 - 392 ||
+        playback_block[4] != 5 + 98 || playback_block[5] != 6 - 196 ||
         !result.loop_wrapped) {
         return 2;
     }
@@ -342,8 +345,8 @@ static int test_factory_short_aligned_wrap(void)
                 return 3;
             }
             if (callback == 8u &&
-                (audio[0] != 30100 + 14692 ||
-                 audio[1] != -40200 + (channels == 1u ? 7403 : -9811))) {
+                (audio[0] != 30100 + 14739 ||
+                 audio[1] != -40200 + (channels == 1u ? 14911 : -19915))) {
                 return 4;
             }
             if (callback == 9u) {
@@ -365,12 +368,12 @@ static int test_factory_short_aligned_wrap(void)
 static int test_factory_recording_fades(void)
 {
     enum { FRAMES = GP100_LOOPER_FACTORY_BLOCK_FRAMES };
-    static const int32_t first_rise[] = {0, 0, 0, -4, 5, -13, 13, -26};
+    static const int32_t first_rise[] = {0, -1, 5, -16, 21, -44, 48, -87};
     static const int32_t second_rise[] = {
-        14899, -10028, 7624, -10342, 7862, -10662, 8103, -10986
+        14899, -20132, 15248, -20598, 15597, -21064, 15946, -21529
     };
-    static const int32_t falling[] = {
-        29682, -39334, 29219, -38718, 28760, -38107, 28304, -37501
+    static const int32_t ending[] = {
+        29777, -39769, 29713, -39683, 29608, -39543, 29464, -39351
     };
     int32_t storage[FRAMES * 6u * 2u];
     int32_t audio[FRAMES * 2u];
@@ -433,7 +436,8 @@ static int test_factory_recording_fades(void)
         }
         for (i = 0u; i < 4u * channels; ++i) {
             size_t word = channels == 1u ? i * 2u : i;
-            if (storage[4u * FRAMES * channels + i] != falling[word]) {
+            if (storage[4u * FRAMES * channels + i] != ending[word] ||
+                storage[5u * FRAMES * channels - 1u - i] > 260 || storage[5u * FRAMES * channels - 1u - i] < -260) {
                 return 6;
             }
         }
@@ -443,7 +447,7 @@ static int test_factory_recording_fades(void)
             }
         }
         if (!gp100_looper_process_factory_block(&engine, audio, &result) ||
-            engine.playback_position != 0u || audio[0] != 37359 || audio[1] != -42550) {
+            engine.playback_position != 0u || audio[0] != 30100 || audio[1] != -40200) {
             return 8;
         }
         for (frame = 0u; frame < FRAMES; ++frame) {
@@ -463,7 +467,7 @@ static int test_factory_recording_fades(void)
         engine.playback_gain_q8 = GP100_LOOPER_TRANSITION_FRAMES;
         memset(audio, 0, sizeof(audio));
         if (!gp100_looper_process_factory_block(&engine, audio, &result) ||
-            !result.loop_wrapped || result.seam_smoothed || audio[0] == 0) {
+            !result.loop_wrapped || result.seam_smoothed || audio[0] != 0) {
             return 10;
         }
         memset(audio, 0, sizeof(audio));
@@ -490,9 +494,9 @@ static int test_factory_recording_fades(void)
         engine.state != GP100_LOOPER_STOPPED ||
         !gp100_looper_process_factory_block(&engine, audio, &result) ||
         engine.recorded_samples != 4u * FRAMES ||
-        memcmp(storage + 2u * FRAMES, falling, sizeof(falling)) != 0 ||
+        memcmp(storage + 2u * FRAMES, ending, sizeof(ending)) != 0 ||
         !gp100_looper_process_factory_block(&engine, audio, &result) ||
-        audio[0] != 37359 || audio[1] != -42550 ||
+        audio[0] != 30100 || audio[1] != -40200 ||
         !gp100_looper_process_factory_block(&engine, audio, &result) ||
         engine.playback_position != 0u || engine.fade_out_active) {
         return 13;
@@ -504,7 +508,7 @@ static int test_factory_recording_capacity(void)
 {
     enum { FRAMES = GP100_LOOPER_FACTORY_BLOCK_FRAMES };
     static const size_t last_full_block[] = {4012864u, 4012672u};
-    static const int32_t falling[] = {29682, -39334, 29219, -38718};
+    static const int32_t ending[] = {29777, -39769, 29713};
     static int32_t storage[GP100_LOOPER_FACTORY_STORAGE_SAMPLES];
     int32_t audio[FRAMES * 2u];
     gp100_looper_engine_t engine;
@@ -541,8 +545,8 @@ static int test_factory_recording_capacity(void)
         }
         if (!gp100_looper_process_factory_block(&engine, audio, &result) ||
             result.capacity_reached || engine.playback_position != 0u ||
-            storage[tail] != falling[0] ||
-            storage[tail + 1u] != falling[channels == 1u ? 2u : 1u] ||
+            storage[tail] != ending[0] ||
+            storage[tail + 1u] != ending[channels == 1u ? 2u : 1u] ||
             !gp100_looper_process_factory_block(&engine, audio, &result) ||
             engine.playback_position != 0u ||
             !gp100_looper_process_factory_block(&engine, audio, &result) ||
@@ -557,10 +561,10 @@ static int test_factory_overdub_wrap_envelope(void)
 {
     enum { FRAMES = GP100_LOOPER_FACTORY_BLOCK_FRAMES };
     static const int32_t ordinary[] = {29799, -39798};
-    static const int32_t first_fall[] = {29682, -39334};
-    static const int32_t second_fall[] = {14783, -9718};
-    static const int32_t first_rise_end[] = {36960, -49516};
-    static const int32_t second_rise_start[] = {44698, -49826};
+    static const int32_t first_fall[] = {29797, -39790};
+    static const int32_t second_fall[] = {14724, -19432};
+    static const int32_t first_rise_end[] = {44349, -59463};
+    static const int32_t second_rise_start[] = {44698, -59930};
     int32_t storage[9u * FRAMES * 2u];
     int32_t audio[FRAMES * 2u];
     gp100_looper_engine_t engine;
@@ -618,11 +622,11 @@ static int test_factory_wet_transition(void)
 {
     enum { FRAMES = GP100_LOOPER_FACTORY_BLOCK_FRAMES };
     static const int32_t rise[2][8] = {
-        {0, 0, 0, -3, 4, -12, 12, -25},
-        {14899, -10027, 7623, -10342, 7861, -10662, 8102, -10986}
+        {0, 0, 4, -15, 20, -44, 47, -87},
+        {14899, -20131, 15247, -20597, 15597, -21064, 15945, -21529}
     };
     static const int32_t falling[] = {
-        29682, -39333, 29218, -38717, 28759, -38107, 28304, -37501
+        29797, -39790, 29786, -39768, 29765, -39732, 29732, -39683
     };
     int32_t storage[8u * FRAMES * 2u];
     int32_t silence[FRAMES * 2u] = {0};
@@ -653,8 +657,8 @@ static int test_factory_wet_transition(void)
         if (i == 1u) {
             audio[0] = 30100;
             audio[1] = -40200;
-            expected_left = 37359;
-            expected_right = -42550;
+            expected_left = 30100;
+            expected_right = -40200;
         }
         if (!gp100_looper_process_factory_block(&engine, audio, &result) ||
             audio[0] != expected_left || audio[1] != expected_right ||
@@ -686,7 +690,7 @@ static int test_factory_wet_transition(void)
     if (!gp100_looper_handle_event(&engine, GP100_LOOPER_STOP, NULL) ||
         !engine.fade_out_active ||
         !gp100_looper_process_factory_block(&engine, audio, &result) ||
-        memcmp(silence, audio, sizeof(silence)) != 0 ||
+        audio[0] != 14724 || audio[1] != -19431 || audio[126] != 0 || audio[127] != 0 ||
         engine.fade_out_active || engine.playback_position != 0u) {
         return 6;
     }
@@ -698,8 +702,8 @@ static int test_factory_overdub_mode_switch(void)
     enum { FRAMES = GP100_LOOPER_FACTORY_BLOCK_FRAMES, LOOP_FRAMES = 1024u };
     static const size_t head[] = {320u, 320u, 384u, 448u, 512u, 576u};
     static const int32_t wet[][2] = {
-        {11833, -14677}, {7259, -2350}, {0, 0},
-        {0, 0}, {5940, -3742}, {11880, -14850}
+        {11879, -14847}, {5869, -7250}, {0, 0},
+        {0, 0}, {5940, -7511}, {11880, -14850}
     };
     int32_t storage[LOOP_FRAMES * 2u];
     int32_t audio[FRAMES * 2u];
@@ -746,8 +750,8 @@ static int test_factory_overdub_mode_switch(void)
                 return 3;
             }
         }
-        if (storage[256u * 2u] != (entering != 0u ? 12000 : 41682) ||
-            storage[320u * 2u] != 12000 ||
+        if (storage[256u * 2u] != (entering != 0u ? 12000 : 41797) ||
+            storage[320u * 2u] != (entering != 0u ? 12000 : 26724) ||
             storage[448u * 2u] != (entering != 0u ? 26899 : 12000) ||
             storage[512u * 2u] != (entering != 0u ? 41799 : 12000)) {
             return 4;
@@ -819,7 +823,7 @@ static int test_factory_mono_overdub_backup(void)
             return 4;
         }
         if (cases[test].length == 530u &&
-            (storage[64] != 24170 || storage[211] != 0 || storage[256] != 4000 ||
+            (storage[64] != 24247 || storage[211] != 0 || storage[256] != 4000 ||
              storage[529] != 7703)) {
             return 5;
         }
@@ -858,6 +862,7 @@ static int test_factory_clear_transition(void)
             }
             engine.state = state;
             engine.last_callback_was_factory_block = true;
+            engine.playback_gain_q8 = audible ? GP100_LOOPER_TRANSITION_FRAMES : 0u;
             engine.recorded_samples = 8u * FRAMES * channels;
             engine.playback_position = audible ? 2u * FRAMES * channels : 0u;
             if (!gp100_looper_handle_event(
@@ -876,12 +881,14 @@ static int test_factory_clear_transition(void)
                     return 3;
                 }
                 if (callback == 0u && audible) {
-                    if (audio[0] != 30100 + 10847 ||
-                        audio[1] != -40200 + (channels == 1u ? 10762 : 8804)) {
+                    if (audio[0] != 30100 + 10889 ||
+                        audio[1] != -40200 + (channels == 1u ? 10887 : 8908)) {
                         return 4;
                     }
-                } else if (callback == 1u) {
-                    if (audio[0] != 30100 + 7259 || audio[1] != -40200 - 2350) {
+                } else if (callback == 1u && audible) {
+                    if (audio[0] != 30100 + 5380 ||
+                        audio[1] != -40200 + (channels == 1u ? 5317 : 4350) ||
+                        audio[126] != 30100 || audio[127] != -40200) {
                         return 5;
                     }
                 } else if (audio[0] != 30100 || audio[1] != -40200) {
@@ -975,6 +982,106 @@ static int test_drum_grid(void)
     return 0;
 }
 
+/* What is heard at `index`: a block marked for the undo is still in its copy. */
+static int32_t undo_heard(const gp100_looper_engine_t *e, size_t index)
+{
+    const size_t block = index / GP100_LOOPER_UNDO_BLOCK_WORDS;
+    const bool copy = (e->undo_swap[block / 32u] >> (block % 32u) & 1u) != 0u;
+    const size_t at = index + e->loop_start + (copy ? e->recorded_samples : 0u);
+
+    return e->storage[at % e->storage_capacity_samples];
+}
+
+static uint32_t undo_random(void)
+{
+    static uint32_t state = 12345u;
+
+    state = state * 1664525u + 1013904223u;
+    return state >> 12;
+}
+
+static bool undo_run(gp100_looper_engine_t *e, size_t blocks)
+{
+    for (size_t b = 0u; b < blocks; ++b) {
+        int32_t audio[GP100_LOOPER_FACTORY_BLOCK_FRAMES * 2u];
+        gp100_looper_process_result_t result;
+
+        for (size_t i = 0u; i < GP100_LOOPER_FACTORY_BLOCK_FRAMES * 2u; ++i) {
+            audio[i] = (int32_t)(undo_random() % 20001u) - 10000;
+        }
+        if (!gp100_looper_process_factory_block(e, audio, &result)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Overdubs of any length, taken back and brought back at any moment, before the blocks of the last change were all reached. */
+static int test_undo(void)
+{
+    enum { CAPACITY = 9000, MAX = 4500 };
+    static int32_t storage[CAPACITY], scratch[GP100_LOOPER_MONO_BACKUP_SAMPLES], before[MAX], after[MAX];
+    static uint32_t memory[GP100_LOOPER_UNDO_WORDS];
+    unsigned compared = 0u;
+
+    for (unsigned round = 0u; round < 400u; ++round) {
+        gp100_looper_engine_t e;
+        const gp100_looper_position_t position = round % 2u ? GP100_LOOPER_PRE_EFFECTS : GP100_LOOPER_POST_EFFECTS;
+        const bool synced = round % 3u == 0u;
+
+        if (!gp100_looper_init(&e, storage, CAPACITY, position, 99u, 99u) ||
+            !gp100_looper_set_mono_overdub_backup(&e, scratch, GP100_LOOPER_MONO_BACKUP_SAMPLES) ||
+            gp100_looper_undo(&e) || !gp100_looper_set_undo_memory(&e, memory, GP100_LOOPER_UNDO_WORDS) || gp100_looper_can_undo(&e)) {
+            return 1;
+        }
+        e.beat_extension_enabled = false;
+        (void)gp100_looper_handle_event(&e, GP100_LOOPER_RECORD_OR_OVERDUB, NULL);
+        if (!undo_run(&e, 6u + undo_random() % 24u)) return 2;
+        (void)gp100_looper_handle_event(&e, GP100_LOOPER_PLAY, NULL);
+        if (!undo_run(&e, 5u)) return 3;
+        if (synced) {               /* a rotated loop of a length that is no whole number of blocks */
+            e.synced_loop = true;
+            e.recorded_samples -= 2u * (undo_random() % 50u);
+            e.loop_start = 2u * (undo_random() % 3000u);
+            e.playback_position = 0u;
+        }
+        const size_t length = e.recorded_samples;
+        if (gp100_looper_can_undo(&e) || gp100_looper_undo(&e)) return 4;
+        for (unsigned dub = 0u; dub < 4u; ++dub) {
+            for (size_t i = 0u; i < length && length <= MAX; ++i) before[i] = undo_heard(&e, i);
+            (void)gp100_looper_handle_event(&e, GP100_LOOPER_RECORD_OR_OVERDUB, NULL);
+            if (e.state != GP100_LOOPER_OVERDUBBING || !undo_run(&e, 7u + undo_random() % 90u) || gp100_looper_undo(&e)) return 5;
+            (void)gp100_looper_handle_event(&e, GP100_LOOPER_PLAY, NULL);
+            /* A mono dub of under half a second that ends with STOP is thrown away as the factory does it, a sample off. */
+            if ((synced || position == GP100_LOOPER_POST_EFFECTS) && undo_random() % 4u == 0u) (void)gp100_looper_handle_event(&e, GP100_LOOPER_STOP, NULL);
+            if (!undo_run(&e, 5u + undo_random() % 40u)) return 6;
+            if (length > MAX) {     /* no room for a copy */
+                if (gp100_looper_can_undo(&e)) return 7;
+                break;
+            }
+            for (size_t i = 0u; i < length; ++i) after[i] = undo_heard(&e, i);
+            for (unsigned press = undo_random() % 5u; press-- != 0u;) {
+                const bool back = !e.undo_done;
+
+                if (!gp100_looper_can_undo(&e) || !gp100_looper_undo(&e) || !undo_run(&e, 1u + undo_random() % 60u) || e.undo_done != back) return 8;
+                for (size_t i = 0u; i < length; ++i) {
+                    if (undo_heard(&e, i) != (back ? before : after)[i]) return 9;
+                }
+                ++compared;
+            }
+            if (e.state == GP100_LOOPER_STOPPED) {
+                (void)gp100_looper_handle_event(&e, GP100_LOOPER_PLAY, NULL);
+                if (!undo_run(&e, 6u)) return 10;
+            }
+        }
+        (void)gp100_looper_handle_event(&e, GP100_LOOPER_CLEAR, NULL);
+        for (size_t i = 0u; i < 2u * GP100_LOOPER_UNDO_MAP_WORDS; ++i) {
+            if (memory[i] != 0u) return 11;
+        }
+    }
+    return compared > 500u ? 0 : 12;
+}
+
 int main(void)
 {
     int result;
@@ -988,6 +1095,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "post record/play test failed: %d\n", result);
         return 10 + result;
+    }
+    result = test_undo();
+    if (result != 0) {
+        fprintf(stderr, "undo test failed: %d\n", result);
+        return 200 + result;
     }
     result = test_pre_mono_and_capacity();
     if (result != 0) {

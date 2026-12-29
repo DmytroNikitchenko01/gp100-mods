@@ -84,7 +84,7 @@ def run(change, presses, from_save=False, **how):
 
 
 @pytest.mark.parametrize("change", [knob, switch, insert, remove, rename, several])
-@pytest.mark.parametrize("protocol", [14, 15])
+@pytest.mark.parametrize("protocol", [14, 15, 16])
 def test_one_press_anywhere(qapp, change, protocol):                                                # noqa: F811
     pedal, w, _ = run(change, {}, protocol=protocol)
     wanted, commands = content(pedal.stored[0]), pedal.count

@@ -12,7 +12,9 @@ extern "C" {
 typedef struct gp100_audio_engine {
     gp100_audio_transition_t transition;
     gp100_audio_output_level_t output_level;
-    gp100_cabinet_bypass_t cabinet_bypass;
+    gp100_cabinet_bypass_t cabinet_bypass;          /* asked for */
+    gp100_cabinet_bypass_t cabinet_bypass_running;  /* follows at the bottom of a dip: out in one block, in with the next */
+    bool cabinet_rises;
 } gp100_audio_engine_t;
 
 typedef enum gp100_audio_block_result {
@@ -30,6 +32,9 @@ void gp100_audio_engine_reset(gp100_audio_engine_t *engine);
 bool gp100_audio_engine_request_mode(
     gp100_audio_engine_t *engine,
     gp100_audio_mode_t target_mode);
+
+/* The next block runs the effects: they are on, or they come back in it. */
+bool gp100_audio_engine_runs_effects(const gp100_audio_engine_t *engine);
 
 bool gp100_audio_engine_set_cabinet_bypass(
     gp100_audio_engine_t *engine,

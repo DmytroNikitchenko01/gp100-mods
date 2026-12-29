@@ -44,12 +44,12 @@ def test_starter_preset_and_feature_flags(tmp_path):
     src = Path(TREE) / "sources"
     incs = [f"-I{d}" for d in sorted({str(p.parent) for p in src.rglob("*.h")} | {str(src)}) if "/tests" not in d and "/build" not in d]
     exe = tmp_path / "t"
-    subprocess.run(["gcc", "-O1", *incs, "-o", str(exe), str(Path(__file__).parent / "c" / "test_starter.c"),
+    subprocess.run(["gcc", "-O1", *incs, f"-I{Path(LIB).parent / 'generated'}", "-o", str(exe), str(Path(__file__).parent / "c" / "test_starter.c"),
                     str(src / "app" / "starter_preset.c"), str(src / "app" / "feature_flags.c"), LIB, "-lm"], check=True)
     out = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout.splitlines()
     assert out[0] == "starter native=1 blocks=5"
-    assert out[1:] == ["block 0 Distortion/Green OD enabled=1 fs=1", "block 1 Amplifier/Bellman 59N enabled=1 fs=0",
-                       "block 2 Cabinet/Bellman 4x10 enabled=1 fs=0", "block 3 Delay/Slapbk enabled=0 fs=2",
+    assert out[1:] == ["block 0 Distortion/Ibanez TS-808 enabled=1 fs=1", "block 1 Amplifier/Fender '59 Bassman N enabled=1 fs=0",
+                       "block 2 Cabinet/Fender '59 Bassman 4x10 enabled=1 fs=0", "block 3 Delay/Slapback Echo enabled=0 fs=2",
                        "block 4 Reverb/Spring enabled=1 fs=0"]
     damaged = bytearray(features.build_block(1)); damaged[13] ^= 1
     for blob, want in ((features.build_block(1), 1), (features.build_block(0), 0), (features.build_block(0xA5), 0xA5),

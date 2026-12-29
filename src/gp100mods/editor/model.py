@@ -11,11 +11,14 @@ from functools import lru_cache
 from pathlib import Path
 
 from gp100mods.fxbuilder.compile import block_by_name
-from gp100mods.i18n import tr
+from gp100mods import finding
+from gp100mods.i18n import language, tr
 
 CABINET_FAMILY, FACTORY_CABINETS, SECOND_CABINET = 4, 40, 5     # its knob "Cab 2": 0 = off, 1..40 factory, 41..60 the user's
-V15_PROTOCOL = 15            # the first edit protocol with what came after 0.6.0, e.g. cabinets with more knobs than VOL
+V15_PROTOCOL = 15            # everything new after 0.6.0
+CABINET_PROTOCOL = V15_PROTOCOL    # the first protocol whose cabinets have more knobs than VOL
 USER_FX_FIRST, USER_FX_COUNT, MODULATION_FAMILY = 13, 16, 6     # user effects (effect builder): Modulation algorithms 13..28
+AMP_FAMILY = 2
 RECORD_BYTES = 0x30E
 EMPTY_NAME = "Empty"                # what the pedal calls a slot nobody has used, and what a deleted preset leaves behind
 NATIVE_MAGIC_AT = 0x308
@@ -162,17 +165,18 @@ def second_cabinet(block) -> int:
     return round(block.value(block.effect.params[SECOND_CABINET]))
 
 
-def _squeeze(text: str) -> str:
-    return "".join(c for c in text.lower() if c.isalnum())
-
-
 def is_user_fx(effect) -> bool:
     """One of the 16 places for effects from the Effect builder. Our own effects come behind them."""
     return effect.family == MODULATION_FAMILY and USER_FX_FIRST <= effect.index < USER_FX_FIRST + USER_FX_COUNT
 
 
 class Catalog:
-    def __init__(self, data: dict, origins: dict | None = None):
+    def __init__(self, data: dict, origins: dict | None = None, stories: dict | None = None, popularity: dict | None = None):
+        self._popularity = {tuple(map(int, place.split(":"))): i / len(places) for places in (popularity or {}).values() for i, place in enumerate(places)}
+        stories = stories or {"genres": {}, "effects": {}}
+        self.genres = {k: names[language()] for k, names in stories["genres"].items()}
+        self.genre_names = stories["genres"]
+        self.stories = {tuple(map(int, k.split(":"))): s for k, s in stories["effects"].items()}      # see story()
         self.families = [f["name"] for f in data["families"]]
         self.cpu_budget = data.get("cpu_budget", 76)           # the pedal's limit for one chain, in the same units as Effect.cost
         self.cpu_budget_usb = data.get("cpu_budget_usb", self.cpu_budget)   # the lower limit while the computer streams audio
@@ -182,7 +186,7 @@ class Catalog:
         self.cpu_ref = self.cpu_budget     # 100 % in every percentage shown to people: the recommended limit, fixed even if the user lowers the limits
         self.groups = [(g["name"], [(e["family"], e["index"]) for e in g["effects"]]) for g in data.get("groups", [])]
         self._by_index, self._by_id = {}, {}
-        self._group_names = {}           # (family, index) -> the groups it is in, squeezed: "amp"
+        self._group_names = {}           # (family, index) -> the titles of the groups it is in
         self.cab_names = {}              # user cab slot (1-20) -> name stored on the pedal; see label()
         self.on_pedal = None             # {(family, index)} of the effects in the connected pedal's firmware, None = not known
         self.classic = False             # the pedal shows the names until 0.5.5: so does label()
@@ -207,7 +211,7 @@ class Catalog:
         self.cabinet_knobs = next((e.params[1:] for e in self._cabinets.values()), ())      # behind VOL; also for a pedal with VOL alone
         for title, members in self.shelves():
             for e in members:
-                self._group_names[(e.family, e.index)] = self._group_names.get((e.family, e.index), "") + " " + _squeeze(title)
+                self._group_names[(e.family, e.index)] = (*self._group_names.get((e.family, e.index), ()), title)
 
     def set_user_fx(self, slots: dict):
         """The user effects stored on the pedal (effect builder): {slot 0-15: recipe dict from blob_to_recipe, or {"name": text} for
@@ -236,9 +240,9 @@ class Catalog:
 
     def set_pedal(self, present, protocol: int):
         """What the connected pedal has: its answer (protocol 15), or everything but the effects that came with that protocol."""
-        self.on_pedal = set(present) if present is not None else None if protocol >= 17 else \
+        self.on_pedal = set(present) if present is not None else None if protocol >= V15_PROTOCOL else \
             {place for place, e in self._by_index.items() if not e.extra}
-        self._cabinet_knobs(protocol >= V15_PROTOCOL)
+        self._cabinet_knobs(protocol >= CABINET_PROTOCOL)
 
     def _cabinet_knobs(self, all_of_them: bool):
         """Before protocol 15 a cabinet had VOL alone."""
@@ -249,6 +253,15 @@ class Catalog:
     def missing(self, effect) -> bool:
         """The connected pedal's firmware was made without this effect: a block with it lets the sound through."""
         return effect is not None and self.on_pedal is not None and (effect.family, effect.index) not in self.on_pedal
+
+    # Cabinets that are one recording under two names in Valeton's bank (docs/user-irs.md): {the one the lists leave out: the one they show}.
+    # Which name is the true one the file does not tell; the better known one stays.
+    TWINS = {(4, 12): (4, 18), (4, 25): (4, 27)}
+
+    def is_twin(self, effect) -> bool:
+        """Another name for a sound that is in the list already. Presets with it keep it."""
+        other = self._by_index.get(self.TWINS.get((effect.family, effect.index)))
+        return other is not None and not self.missing(other)
 
     def user_fx_effects(self) -> list:
         """The user effects (effect builder) stored on the pedal, filled slots only: they are Modulation algorithms 13..28."""
@@ -286,16 +299,45 @@ class Catalog:
             text.append(tr("Its old name: {name}.", name=effect.old_name) if own else tr("Valeton calls it: {name}.", name=effect.old_name))
         return " ".join(text)
 
+    def story(self, effect) -> dict:
+        """What there is to tell about an effect (data/effect_stories.json): "genres" (keys of `genres`), "sound" and "use" (a hint) are our own words, "known" and "heard"
+        (who played the original, on which album) have a source each. In "heard", "like" is an example of that kind of sound for
+        an effect without a named original, and "with" the device when it was another one than the effect is modelled on. Two channels of one amplifier share the last two. {} for one without a story."""
+        own = self.stories.get((effect.family, effect.index), {}) if effect else {}
+        other = self.stories.get(tuple(map(int, own["same_as"].split(":"))), {}) if "same_as" in own else {}
+        return {**{k: v for k, v in other.items() if k in ("known", "heard")}, **own}
+
+    def _searchable(self, effect) -> list:
+        """[(weight, what it is, text)] for finding.find()."""
+        story = self.story(effect)
+        out = [(100, "name", self.label(effect)), (100, "name", effect.name), (95, "name", effect.old_name), (70, "name", effect.gear), (60, "name", effect.short)]
+        out += [(96, "group", g) for g in self._group_names.get((effect.family, effect.index), ())]
+        out += [(45, "artist", f"{h['who']} {h['on']}") for h in story.get("heard", ())]
+        out += [(40, "genre", name) for g in story.get("genres", ()) for name in self.genre_names.get(g, {}).values()]
+        out += [(25, "sound", text) for text in story.get("sound", {}).values()]
+        return [x for x in out if x[2]]
+
+    def search(self, effects, query: str) -> finding.Found:
+        """The effects a query means, the best first; `Hit.key` is the effect. By any of its names, new or old, its group, who played the original, a
+        genre or a word about its sound. Of what an artist played the amplifiers come first, and those with a song or an album. Who writes the name of an
+        effect does not mean a player or a song with that word: "NAM" is not "My Name Is Jonas"."""
+        found = finding.find([(e, self._searchable(e)) for e in effects], query)
+        artist_order = {AMP_FAMILY: 0, 1: 1}
+        if any(h.kind == "name" and h.points >= 95 for h in found.hits):
+            found.hits[:] = [h for h in found.hits if h.kind != "artist"]
+        found.hits.sort(key=lambda h: (-round(h.points), *((artist_order.get(h.key.family, 2), h.text.endswith(" ")) if h.kind == "artist" else (0, 0))))
+        return found
+
     def matches(self, effect, query: str) -> bool:
-        """Every word of the query is in one of the effect's names, new or old, or starts the name of its group. Case, spaces and signs do not count: "ts 808",
-        "TS808" and "ts-808" are the same."""
-        names = [_squeeze(n) for n in (self.label(effect), effect.name, effect.short, effect.gear, effect.old_name)]
-        groups = self._group_names.get((effect.family, effect.index), "").split()
-        return all(any(word in n for n in names) or any(g.startswith(word) for g in groups) for word in map(_squeeze, query.split()))
+        return bool(finding.find([(effect, self._searchable(effect))], query, guess=False).hits)
 
     def listed(self, effect) -> bool:
         """Is it in one of the pedal's groups? Two boosters are in two families, and the groups have each of them once."""
         return (effect.family, effect.index) in self._group_names
+
+    def popularity(self, effect) -> float:
+        """0 = what most guitarists use in its group, 1 = hardly anybody (data/effect_popularity.json); one's own effects and cabinets come last."""
+        return self._popularity.get((effect.family, effect.index), 2)
 
     def group(self, effect) -> str:
         """The title of the group an effect belongs to. OpenGP100's own effects are in two: this is the one named after what they do."""
@@ -370,7 +412,9 @@ class Catalog:
 def catalog() -> Catalog:
     data = Path(__file__).resolve().parent.parent / "data"
     return Catalog(json.loads((data / "opengp100_params.json").read_text(encoding="utf-8")),
-                   json.loads((data / "effect_origins.json").read_text(encoding="utf-8")))
+                   json.loads((data / "effect_origins.json").read_text(encoding="utf-8")),
+                   json.loads((data / "effect_stories.json").read_text(encoding="utf-8")),
+                   json.loads((data / "effect_popularity.json").read_text(encoding="utf-8")))
 
 
 @dataclass
@@ -554,6 +598,7 @@ class Expression:
 
 
 PEDAL_VOLUME_AT, PEDAL_MOVES_VOLUME, PEDAL_LEAVES_VOLUME = 0x29E, (0.0, 99.0), (99.0, 99.0)       # Global > EXP Setting > VOL Range
+PEDAL_MOVES_AT = 0x282                              # 0 = the volume, 1 = the linked knobs: a hard press on the toe goes from one to the other
 VOLUME_BEFORE_AT = 0x284                            # Global > EXP Setting > Position: 1 = Pre
 
 
@@ -566,6 +611,7 @@ class Patch:
     links: list = field(default_factory=list)       # Expression: the knobs the expression pedal moves
     pedal_volume: tuple = (0.0, 99.0)               # the volume with the expression pedal's heel down, and with its toe down
     volume_before: bool = False                     # that volume is before the effects, like the guitar's own, not behind them
+    pedal_on_knobs: bool = False                    # the pedal moves the linked knobs now, not the volume
 
     @property
     def expression(self) -> Expression | None:
@@ -582,6 +628,22 @@ class Patch:
     @property
     def pedal_moves_volume(self) -> bool:
         return self.pedal_volume != PEDAL_LEAVES_VOLUME
+
+
+def pedal_way(stands: dict) -> float | None:
+    """How far the expression pedal is down, 0 = heel, 1 = toe, from Client.pedal(): the firmware's gp100_expression_runtime_normalize_adc()."""
+    heel, toe = stands["heel"] + 3, stands["toe"]
+    if heel >= toe:
+        return None
+    return (min(max(stands["now"], heel), toe) - heel) * 255 // (toe - heel) / 255
+
+
+def pedal_value(link: Expression, way: float, param) -> float:
+    """Where the pedal holds a linked knob: the firmware's apply_link()."""
+    value = link.heel + (link.toe - link.heel) * way
+    if param.min == 0 and param.max <= 10:
+        value = float(int(value + .5))
+    return min(max(value, param.min), param.max)
 
 
 class NotNative(ValueError):
@@ -624,6 +686,7 @@ def parse_record(record: bytes, cat: Catalog | None = None) -> Patch:
     patch.pedal_volume = struct.unpack_from("<ff", record, PEDAL_VOLUME_AT)
     patch.volume_before = struct.unpack_from("<H", record, VOLUME_BEFORE_AT)[0] == 1
     patch.links = read_links(record)
+    patch.pedal_on_knobs = bool(patch.links) and struct.unpack_from("<H", record, PEDAL_MOVES_AT)[0] == 1
     switched = record[EXP_START + EXP_TOE_SWITCH]
     toe_block = patch.links[switched - 1].block_id if 0 < switched <= len(patch.links) else None
     for block in blocks:

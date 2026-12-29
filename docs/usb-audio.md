@@ -40,8 +40,9 @@ PipeWire 1.0.5): 4 to 9 breaks each at 32, 0 to 2 at 64, none at 128.
 
 ### While other music plays
 
-PipeWire opens the headphones with periods of 512 frames when a music player starts first, and keeps one more in reserve. With WirePlumber 0.4
-save this as `~/.config/wireplumber/main.lua.d/52-headphones.lua`, with the name of your output (`pactl get-default-sink`; `*` stands for any text):
+PipeWire opens the headphones with periods of 512 frames when a music player starts first, and keeps one more in reserve. With WirePlumber 0.4 the app
+notices that: *Sound on this computer* then shows **Shorten…**, which writes the rule below for your headphones and restarts WirePlumber, and **Undo…** takes
+it away again. By hand: save this as `~/.config/wireplumber/main.lua.d/52-headphones.lua`, with the name of your output (`pactl get-default-sink`; `*` stands for any text):
 
 ```lua
 table.insert(alsa_monitor.rules, {

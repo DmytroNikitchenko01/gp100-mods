@@ -15,6 +15,7 @@ add_library(gp100_core STATIC
     audio/dsp/clip_stage.c
     audio/engine/audio_route.c
     audio/engine/audio_transition.c
+    audio/engine/effect_pool.c
     audio/effects/modulation/b_chorus.c
     audio/effects/amp/bad_kt_cl_amplifier.c
     audio/effects/amp/bad_kt_od_amplifier.c
@@ -200,6 +201,7 @@ add_library(gp100_core STATIC
     audio/effects/drive/taichi_overdrive.c
     tuner/tuner_model.c
     tuner/tuner_pitch.c
+    tuner/strum_pitch.c
     ui/screens/tuner_screen.c
     audio/effects/wah/touch_wah.c
     audio/effects/modulation/triangle_trem.c
@@ -228,6 +230,7 @@ add_library(gp100_core STATIC
     protocol/midi/sysex/vendor_sysex_genre.c
     protocol/midi/sysex/vendor_sysex_global.c
     protocol/midi/sysex/vendor_sysex_live.c
+    protocol/midi/sysex/change_notice.c
     protocol/midi/sysex/vendor_sysex_og_edit.c
     protocol/midi/sysex/vendor_sysex_performance.c
     protocol/midi/sysex/vendor_sysex_preset.c

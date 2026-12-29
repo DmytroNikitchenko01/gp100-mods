@@ -26,6 +26,8 @@ typedef struct gp100_flex_overdrive {
     float volume, volume_target;
     float blend, blend_target;
     float gain, tone;
+    float mode_share;           /* 0 .. 1: from the mode before to `mode` while the switch turns */
+    uint8_t mode, mode_before;
     bool configured;
 } gp100_flex_overdrive_t;
 

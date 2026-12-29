@@ -165,12 +165,19 @@ bool gp100_m_echo_process(gp100_m_echo_t *echo,
             continue;
         }
         echo->rings_active = true;
-        const float tap = enabled ? modulation_tap(echo) : 0.0f;
+        /* Off with Trail on, what is still in the modulation line plays out: cut off there, it left a step in the echoes. */
+        if (enabled) {
+            echo->modulation_left = GP100_M_ECHO_MOD_SAMPLES;
+        } else if (echo->modulation_left != 0u) {
+            --echo->modulation_left;
+        }
+        const bool modulated = echo->modulation_left != 0u;
+        const float tap = modulated ? modulation_tap(echo) : 0.0f;
         for (channel = 0u; channel < 2u; ++channel) {
             float write_value = echo->last_wet[channel] *
                                 echo->current_feedback;
-            if (enabled) {
-                write_value += modulation_delay(echo, channel, input[channel], tap);
+            if (modulated) {
+                write_value += modulation_delay(echo, channel, enabled ? input[channel] : 0.0f, tap);
             }
             echo->last_wet[channel] = main_delay(echo, channel, write_value);
             audio[frame * 2u + channel] =

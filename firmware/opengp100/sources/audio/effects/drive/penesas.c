@@ -226,7 +226,7 @@ static float clip_stage(gp100_penesas_t *effect, float input)
 #define PENESAS_INPUT_VOLTS 1.6f
 #define PENESAS_OUTPUT_SCALE 0.31f
 
-static float process_sample(gp100_penesas_t *effect, float input)
+static inline __attribute__((always_inline)) float process_sample(gp100_penesas_t *effect, float input)
 {
     /* The gain stage: 1 + (R12 422k || C8 390p) / (R10 2k + pot + R11 15k || C7 82n). */
     static const float low_cap = 88200.0f * 82.0e-9f;
@@ -272,6 +272,58 @@ static bool parameters_valid(uint8_t gain, uint8_t tone, uint8_t volume)
     return gain <= 99u && tone <= 99u && volume <= 99u;
 }
 
+/* `now` = the way from one network to the next, `part` of it done. */
+static void blend_network(gp100_penesas_network_t *now, const gp100_penesas_network_t *from,
+                          const gp100_penesas_network_t *to, float part)
+{
+    const size_t count = sizeof(*now) / sizeof(float);
+    float *out = (float *)now; /* nothing but floats in it */
+    const float *a = (const float *)from, *b = (const float *)to;
+
+    for (size_t i = 0u; i < count; ++i) out[i] = a[i] + part * (b[i] - a[i]);
+}
+
+/* A block in which Gain or Tone moves: in steps of 8 samples, for a step a block buzzes at 690 Hz. The networks cost too much to
+ * be worked out that often, so they are blended from the last ones to the new ones. */
+static __attribute__((noinline)) void process_moving(gp100_penesas_t *effect, float next_gain, float next_tone,
+                                                     float *audio, size_t frame_count)
+{
+    const gp100_penesas_network_t input_from = effect->input_network, mix_from = effect->mix_network;
+    const float conductance_from = effect->stage_conductance, tone_from = effect->tone;
+    const bool gain_moves = next_gain != effect->gain;
+
+    if (gain_moves) {
+        effect->gain = next_gain;
+        update_gain(effect);
+    }
+    const gp100_penesas_network_t input_to = effect->input_network, mix_to = effect->mix_network;
+    const float conductance_to = effect->stage_conductance;
+
+    for (size_t start = 0u; start < frame_count; start += 8u) {
+        const size_t end = frame_count - start > 8u ? start + 8u : frame_count;
+        const float part = (float)end / (float)frame_count;
+
+        if (gain_moves) {
+            blend_network(&effect->input_network, &input_from, &input_to, part);
+            blend_network(&effect->mix_network, &mix_from, &mix_to, part);
+            effect->stage_conductance = conductance_from + part * (conductance_to - conductance_from);
+        }
+        effect->tone = tone_from + part * (next_tone - tone_from);
+        update_tone(effect);
+        for (size_t frame = start; frame < end; ++frame) {
+            effect->output_level = move_toward(effect->output_level, effect->output_level_target, 0.0008f);
+            const float output = process_sample(effect, audio[frame * 2u]) * effect->output_level;
+            audio[frame * 2u] = output;
+            audio[frame * 2u + 1u] = output;
+        }
+    }
+    effect->input_network = input_to;
+    effect->mix_network = mix_to;
+    effect->stage_conductance = conductance_to;
+    effect->tone = next_tone;
+    update_tone(effect);
+}
+
 bool gp100_penesas_reset(gp100_penesas_t *effect,
                               uint8_t gain,
                               uint8_t tone,
@@ -312,11 +364,15 @@ bool gp100_penesas_process(gp100_penesas_t *effect,
     effect->output_level_target = (float)volume * 0.01f;
     /* Gain and Tone move once a block, a full turn in 58 ms (Gain) and 29 ms; off: straight to their targets. */
     next_gain = enabled ? move_toward(effect->gain, effect->gain_target, 0.025f) : effect->gain_target;
+    next_tone = enabled ? move_toward(effect->tone, effect->tone_target, 0.05f) : effect->tone_target;
+    if (enabled && frame_count != 0u && (next_gain != effect->gain || next_tone != effect->tone)) {
+        process_moving(effect, next_gain, next_tone, interleaved_stereo, frame_count);
+        return true;
+    }
     if (next_gain != effect->gain) {
         effect->gain = next_gain;
         update_gain(effect);
     }
-    next_tone = enabled ? move_toward(effect->tone, effect->tone_target, 0.05f) : effect->tone_target;
     if (next_tone != effect->tone) {
         effect->tone = next_tone;
         update_tone(effect);

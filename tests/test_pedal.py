@@ -870,8 +870,8 @@ def test_backup_keeps_the_count_in_sounds(monkeypatch):
 
 
 def test_backup_and_the_settings_records_of_both_sides(monkeypatch):
-    """One OGS8 of 253 bytes holds the count-in and the tuner. The count-in's alone (235) is read; the one of PR #49 with the tuner at the
-    count-in's place (247) is not: it would be misread, so the record before it plays. As settings_store.c reads them."""
+    """One OGS8 of 253 bytes holds the count-in and the tuner. The count-in's alone (235) and the one of the fork's 0.19.0 to
+    0.21.0 with the tuner at the count-in's place (247) are read. As settings_store.c reads them."""
     monkeypatch.syspath_prepend(str(TOOLS))
     ud = importlib.import_module("user_data_v1")
     settings = {name: 0 for name in ud.SETTINGS_FIELDS.values() if name}
@@ -901,7 +901,8 @@ def test_backup_and_the_settings_records_of_both_sides(monkeypatch):
     his = bytes(seven) + bytes((5, 1, 4, 7, 12, 17, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     assert len(his) == 0xf7
     store(3, his, b"OGS8", 4)
-    assert ud.decode_settings(bytes(image)) == back                                     # nothing is taken from it
+    moved = ud.decode_settings(bytes(image))
+    assert moved["tuner_more"] == {"capo": 5, "view": 1, "own_tunings": [[7, 12, 17, 22], []]} and "count_in_clicks" not in moved
 
     whole = ud.encode_settings({**back, "tuner_more": tuner})
     assert whole[256:260] == b"OGS8" and ud.crc32(whole[:ud.TUNER_END]) == struct.unpack_from("<I", whole, 268)[0]
@@ -909,7 +910,7 @@ def test_backup_and_the_settings_records_of_both_sides(monkeypatch):
     ud.write(image, ud.SETTINGS_STORE, whole)
     again = ud.decode_settings(bytes(image))
     assert again["count_in_clicks"] == [3, 5, 180] and again["tuner_more"] == tuner
-    for wrong in ({"capo": 13, "view": 0, "own_tunings": [[], []]}, {"capo": 0, "view": 2, "own_tunings": [[], []]},
+    for wrong in ({"capo": 13, "view": 0, "own_tunings": [[], []]}, {"capo": 0, "view": 3, "own_tunings": [[], []]},
                   {"capo": 0, "view": 0, "own_tunings": [[1, 2, 3, 4], []]}):
         with pytest.raises(ValueError):
             ud.encode_settings({**settings, "tuner_more": wrong})

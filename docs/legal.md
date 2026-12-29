@@ -37,6 +37,10 @@ and the strobe view of the tuner after Peterson's strobe tuners.
 These names are trademarks of their owners, who have nothing to do with this project and did not approve it. What an effect is modelled on
 comes from Valeton's manuals ([effect names](effect-names.md)).
 
+**Cabinets (committed, `src/gp100mods/data/cabs/`):** 13 impulse responses computed from the frequency
+responses the makers of the speakers publish. No recording is in them. The names say what each is modelled on, and which speaker stands in for one without a curve is in
+`data/cabs/LICENSE.txt`.
+
 **Font (committed, `src/gp100mods/data/fonts/`):** Inter by The Inter Project Authors, SIL Open Font License 1.1, unmodified.
 Anyone distributing the app must keep `data/fonts/LICENSE.txt` with it.
 

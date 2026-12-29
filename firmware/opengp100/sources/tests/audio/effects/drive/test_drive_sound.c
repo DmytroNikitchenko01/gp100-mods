@@ -140,7 +140,7 @@ static int booster_glides(void)
     if (!gp100_boost_reset(&boost, 0u, true) || !gp100_boost_reset(&full, 99u, true) ||
         !gp100_boost_process(&boost, 99u, true, block, 64u, true) || boost.drive == full.drive)
         return 1;
-    for (b = 0u; b < 60u; ++b)
+    for (b = 0u; b < 120u; ++b)
         if (!gp100_boost_process(&boost, 99u, true, block, 64u, true)) return 1;
     return boost.drive != full.drive || boost.input_denominator != full.input_denominator;
 }

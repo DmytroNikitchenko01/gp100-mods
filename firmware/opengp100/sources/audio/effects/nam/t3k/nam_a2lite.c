@@ -4010,6 +4010,30 @@ void nam_a2lite_process(nam_a2lite_t* inst, const float* const* input, float* co
     }
 }
 
+/* OpenGP100. After endless silence every column of a ring is the same one. Six frames through one layer at a time give that
+ * column, and the whole ring gets it before the next layer reads it. Ring 0 is the scaled input: zero. */
+void nam_a2lite_idle(nam_a2lite_t* inst) {
+    enum { N = 6 };
+    static const float zero[N] = {0};
+    nam_blk_t blk = {.cond = zero, .nf = N};
+
+    nam_a2lite_reset(inst);
+    blk.head = inst->la0_hbuf + 45;
+    memset(blk.head, 0, sizeof(float) * 3 * N);
+    for (int l = 0; l < 23; l++) {
+        nam_a2lite_layer_t* const d = &inst->la0_layers[l];
+        if (l == 14 || l == 15) nam_la0_layer_k15(d, &blk); else nam_la0_layer_k6(d, &blk);
+        d->wp = 0;
+        if (d->out_cols != 0) {
+            float* const ring = d->out;
+            const float a = ring[0], b = ring[1], c = ring[2];
+            const int cols = d->out_cols + NAM_A2LITE_MAX_BUFFER_SIZE;
+            for (int i = 0; i < cols; i++) { ring[3 * i] = a; ring[3 * i + 1] = b; ring[3 * i + 2] = c; }
+        }
+    }
+    for (int i = 0; i < 15; i++) memcpy(inst->la0_hbuf + 3 * i, blk.head, 3 * sizeof(float));
+}
+
 void nam_a2lite_prewarm(nam_a2lite_t* inst) {
     float zero[NAM_A2LITE_MAX_BUFFER_SIZE], out[NAM_A2LITE_MAX_BUFFER_SIZE];
     const float* in_ptrs[1];

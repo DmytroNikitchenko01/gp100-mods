@@ -121,6 +121,18 @@ void gp100_firmware_runtime_mark_preset_saved(
     uint32_t flash_address,
     const gp100_preset_record_t *saved_preset);
 
+/* The preset as it was when nothing in it was unsaved, to see an edit that was turned back. */
+typedef struct gp100_clean_preset {
+    gp100_preset_record_t record;
+    uint16_t logical_preset;
+    uint16_t tempo;          /* the patch's own, also while the global BPM plays */
+    bool known;
+} gp100_clean_preset_t;
+
+/* Call before and after each event, MIDI message and save. While nothing is unsaved it remembers the preset (with what the feet
+ * switched); while something is, and the preset is again as remembered, the "unsaved" mark goes. True = it went. */
+bool gp100_firmware_runtime_settle(gp100_firmware_runtime_t *runtime, gp100_clean_preset_t *clean);
+
 /* Clear dirty state after the board layer has durably persisted settings. */
 void gp100_firmware_runtime_mark_settings_saved(
     gp100_firmware_runtime_t *runtime);

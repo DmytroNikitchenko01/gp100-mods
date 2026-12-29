@@ -7,10 +7,10 @@ import errno
 import os
 import time
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, Qt, Signal, Slot
 
 from gp100mods.editor import loudness, model, protocol
-from gp100mods.editor.history import key
+from gp100mods.editor.history import copy, key
 from gp100mods.i18n import tr
 from gp100mods.music import riff
 
@@ -19,6 +19,8 @@ from .through import NoSound
 from .widgets import app_settings
 from .workers import Cancelled
 
+MASTER_S = 0.9                 # the volume is asked for this seldom beside the preset
+WATCH_S = 2.0                  # the pedal says for 5 s what changes on it, then it has to be asked again
 PRESET_CHECK_S = 0.25
 CHANGED_S = .4                         # after a preset change: its sound has begun and the echoes of the one before are gone
 NO_PEDAL = tr("No pedal found. Connect the powered GP-100 by USB.")
@@ -105,6 +107,7 @@ class EditorWorker(QObject):
     diagnosticsLoaded = Signal(object)    # the pedal's own load numbers (dict), or None if this firmware cannot tell
     dumpStage = Signal(str, float)        # memory dump: what is read, 0..1
     dumpDone = Signal(bytes)              # memory dump: the .zip (empty = cancelled or failed; `failed` says why)
+    positionSeen = Signal(int)             # the preset that plays, asked for while no page shows it
     outputLoaded = Signal(object, int)    # Client.output() after a question or a change with this number; None = it did not work
     tunerLoaded = Signal(object, int)     # Client.tuner() after a question or a change with this number; None = it did not work
     tuningsLoaded = Signal(object)        # Client.tunings()
@@ -115,10 +118,14 @@ class EditorWorker(QObject):
     presetMeasured = Signal(int, object, str)     # measure_presets: slot, (loudness, level, peak) or None, a note
     measuringEnded = Signal(str)          # "" or what went wrong
     presetWritten = Signal(int)
+    changedOnPedal = Signal()             # a hand or a foot changed something there: read it again (firmware that says so)
+    _heard = Signal()                     # from the port's thread: something came
     writingEnded = Signal(int, str)       # write_levels: how many were stored, "" or what went wrong
     drumsLoaded = Signal(object)          # Client.drums()
     masterLoaded = Signal(int)            # MASTER, 0..99, of the output settings that play
     settingsLoaded = Signal(object, str)  # Client.settings() after a question or a change (None = it did not work), and what the pedal refused
+    menuLoaded = Signal(object)           # Client.settings(), read beside the preset: a foot changes what the footswitches do, too
+    pedalStands = Signal(object)          # Client.pedal() after poll_pedal, None = it did not work
     pedalLoaded = Signal(object, int)     # Client.pedal() after a question or a calibration with this number; None = it did not work
     looperLoaded = Signal(object, int)    # Client.looper() after a question or a button with this number; None = it did not work
     presetsMoved = Signal(list, list)     # [(from, to)] as they were stored, one after the other; the presets that were to move
@@ -128,6 +135,9 @@ class EditorWorker(QObject):
         super().__init__()
         self._position, self._computer_plays = None, False
         self._draft = None
+        self._polled, self._master_told = None, 0.0
+        self._watched = None                  # when the pedal was last asked to say what changes; None = it cannot
+        self._heard.connect(self._look, Qt.QueuedConnection)
         self._preset_checked = 0.0            # when the pedal last said that it still plays the preset the window shows
         self.connector, self.client, self._close = connector, None, None
         self.cancel_dump = False               # set from the window's thread; read between memory reads
@@ -145,8 +155,9 @@ class EditorWorker(QObject):
                 self._close()
             except Exception:                                  # noqa: BLE001
                 pass
-        self.client = self._close = None
-        self._position = self._draft = None
+        self.client = self._close = self._watched = None
+        self._position = self._draft = self._polled = None
+        self._master_told = 0.0
 
     def _run(self, fn):
         """Run one pedal call; report a pedal refusal or a lost connection. Returns True if it worked."""
@@ -161,8 +172,8 @@ class EditorWorker(QObject):
             self._lost(e)
         return False
 
-    def _read_patch(self):
-        record, status = self.client.read_patch(), self.client.status()
+    def _read_patch(self, record=None):
+        record, status = record or self.client.read_patch(), self.client.status()
         # READ_NAMES returns the live edit for the active slot. Only after leaving
         # can we distinguish its saved name from a discarded edit or an empty slot.
         if self._position is not None and self._position != status["position"]:
@@ -183,8 +194,8 @@ class EditorWorker(QObject):
         self._draft.since.pop(key, None)                       # the newest value goes last
         self._draft.since[key] = change
 
-    def _send_patch(self):
-        return self._run(lambda: self.patchLoaded.emit(*self._read_patch()))
+    def _send_patch(self, record=None):
+        return self._run(lambda: self.patchLoaded.emit(*self._read_patch(record)))
 
     def _change(self, preset, change, key=None) -> bool:
         """Make a change that save() may have to make again. False = the pedal plays another preset by now."""
@@ -201,10 +212,10 @@ class EditorWorker(QObject):
 
     SWITCHED = tr("The pedal switched to another preset. Nothing was changed.")
 
-    def _edit(self, fn, preset=None, switched=SWITCHED, again=True) -> bool:
+    def _edit(self, fn, preset=None, switched=SWITCHED, known=lambda: None, again=True) -> bool:
         """Make one change to the patch, then send the window what the pedal has now, also after a refusal: it may already show the
-        change. `preset`: the change was meant for this preset, and the pedal may have switched since (a footswitch). `again`: save()
-        may do it once more."""
+        change. `preset`: the change was meant for this preset, and the pedal may have switched since (a footswitch). `known()`: the
+        record, if `fn` has read it after its last change. `again`: save() may do it once more."""
         if self.client is None:
             return False
         problem = ""
@@ -221,7 +232,7 @@ class EditorWorker(QObject):
         except (TimeoutError, OSError, RuntimeError) as e:
             self._lost(e)
             return False
-        read = self._send_patch()
+        read = self._send_patch(known())
         if problem and self.client is not None:
             self.failed.emit(problem)              # last: a new patch clears the window's message
         return read and not problem
@@ -268,7 +279,7 @@ class EditorWorker(QObject):
             self._drop(); self.unavailable.emit(tr("This pedal's editing protocol is newer than this app. Update the app.")); return
         if os.environ.get("GP100_EDITOR_DEBUG"):
             print(f"[editor] connected in {time.monotonic() - t0:.2f} s, protocol {hello['protocol']}", flush=True)
-        if hello["protocol"] >= protocol.V15_PROTOCOL:
+        if hello["protocol"] >= protocol.EFFECTS_PROTOCOL:
             try:
                 hello["effects"] = self.client.effects()
             except (TimeoutError, OSError, protocol.PedalError):
@@ -278,8 +289,23 @@ class EditorWorker(QObject):
             hello["settings"] = self.client.settings()          # which sides are recorded dry: ComputerSound wants to know
         except Exception:                                      # noqa: BLE001 - old firmware; nothing else needs it
             pass
+        try:
+            if self.client.listen(self._heard.emit):
+                hello["notices"], self._watched = True, time.monotonic()
+        except (TimeoutError, OSError):
+            pass                                                # then the window asks often instead
         self.connected.emit(hello)
         self.refresh()
+
+    @Slot()
+    def _look(self):
+        if self.client is not None and self._watched is not None and self.client.take_change():
+            self.changedOnPedal.emit()
+
+    def _keep_watching(self):
+        if self._watched is not None and time.monotonic() - self._watched > WATCH_S:
+            self.client.watch()
+            self._watched = time.monotonic()
 
     @Slot()
     def stop(self):
@@ -425,7 +451,7 @@ class EditorWorker(QObject):
                 except ValueError:                             # an empty slot, or a preset of Valeton's firmware
                     self.client.new_patch()
                 self._become(wanted)
-                if not self._plays(wanted) or draft.since and self.client.chain() != [b.id for b in wanted.blocks]:
+                if not self._plays(self.client.read_patch(), wanted) or draft.since and self.client.chain() != [b.id for b in wanted.blocks]:
                     raise protocol.PedalError(protocol.NOT_STORED)
             for change in list(draft.since.values()):
                 change()
@@ -438,7 +464,7 @@ class EditorWorker(QObject):
             return None
         if at["modified"]:
             return self.READY
-        return self.STORED if wanted and self._plays(wanted) else None
+        return self.STORED if wanted and self._plays(self.client.read_patch(), wanted) else None
 
     @Slot(int, int, str, str)
     def save_as(self, source, slot, name, expected):
@@ -454,7 +480,7 @@ class EditorWorker(QObject):
                 return
             self.client.save_as(slot, name)
             time.sleep(0.4)                    # the pedal writes its flash after answering
-            self.namesLoaded.emit(self.client.names())
+            self.slotNameLoaded.emit(slot, self.client.names(slot, 1)[0])
             self.savedAs.emit(slot, name)
         self._run(go)
 
@@ -557,10 +583,38 @@ class EditorWorker(QObject):
         if self.client is None:
             return
         try:
-            self.stateLoaded.emit(*self._read_patch())
-            self._tell_master()
+            self._keep_watching()
+            self.stateLoaded.emit(*self._read_whole())
+            seldom = time.monotonic() - self._master_told > MASTER_S
+            if seldom:
+                self._master_told = time.monotonic()
+                self._tell_master()
+            if (seldom or self._watched is not None) and self.client.hello(cached=True)["protocol"] >= protocol.SETTINGS_PROTOCOL:
+                self.menuLoaded.emit(self.client.settings())
         except protocol.PedalError:
             pass
+        except (TimeoutError, OSError, RuntimeError) as e:
+            self._lost(e)
+
+    def _read_whole(self):
+        """A record comes in pieces, and a foot may change the preset between two of them. So one that differs from the last is read again
+        until it holds still; a knob that is being turned never does, that one is taken as it is."""
+        for _ in range(3):
+            before, record = self.client.status(), self.client.read_patch()
+            still, self._polled = record == self._polled, record
+            if still and self.client.status()["position"] == before["position"]:
+                break
+        return self._read_patch(record)
+
+    @Slot()
+    def poll_pedal(self):
+        """Where the expression pedal stands: it moves the sound, not the preset, so the patch does not show it. Quiet, like poll_state."""
+        if self.client is None:
+            return
+        try:
+            self.pedalStands.emit(self.client.pedal())
+        except protocol.PedalError:
+            self.pedalStands.emit(None)
         except (TimeoutError, OSError, RuntimeError) as e:
             self._lost(e)
 
@@ -570,10 +624,12 @@ class EditorWorker(QObject):
 
     @Slot()
     def poll_master(self):
-        """Only the volume, while another page than the Effects is shown. Quiet, like poll_state."""
+        """Only the volume and which preset plays, while another page than the Effects is shown. Quiet, like poll_state."""
         if self.client is None:
             return
         try:
+            self._keep_watching()
+            self.positionSeen.emit(self.client.status()["position"])
             if self.client.hello(cached=True)["protocol"] >= protocol.OUTPUTS_PROTOCOL:
                 self.outputLoaded.emit(self.client.output(), 0)           # also which of the two volumes plays
         except protocol.PedalError:
@@ -995,7 +1051,7 @@ class EditorWorker(QObject):
                         self.client.set_param(k.block, k.index, k.value)
                     self.client.set_fields(patch.name, level, patch.tempo)
                     self.client.save()
-                    time.sleep(0.4)                            # the pedal writes its flash after answering
+                    self.client.wait_saved()
                     done.append(slot)
                     self.presetWritten.emit(slot)
             finally:
@@ -1098,10 +1154,10 @@ class EditorWorker(QObject):
         """Make the preset that plays like `patch`, sending only what differs: the rest goes on sounding. None = as it is stored.
         `stored`: `patch` is what the slot holds. Loading it would silence the pedal and start every effect anew, which is heard as a
         click; it is only done when the changes alone do not lead there."""
-        done = False
+        done, record = False, None
 
         def go():
-            nonlocal done
+            nonlocal done, record
             if patch is None:
                 self.client.recall(preset)
             else:
@@ -1111,9 +1167,12 @@ class EditorWorker(QObject):
                     self.client.new_patch()
                     before = None
                 try:
-                    self._become(patch)
-                    if stored and not self._plays(patch):
-                        self.client.recall(preset)
+                    self._become(patch, before)
+                    if stored:
+                        record = self.client.read_patch()
+                        if not self._plays(record, patch):
+                            record = None
+                            self.client.recall(preset)
                 except protocol.PedalError:
                     if stored:
                         self.client.recall(preset)
@@ -1122,19 +1181,20 @@ class EditorWorker(QObject):
                             self._become(before)
                         raise
             done = True
-        self._edit(go, preset)
+        self._edit(go, preset, known=lambda: record)
         self.patchApplied.emit(done)
 
-    def _plays(self, patch) -> bool:
-        """The pedal's working copy is like `patch`."""
-        now = model.parse_record(self.client.read_patch())
+    def _plays(self, record, patch) -> bool:
+        """The pedal's working copy, just read, is like `patch`."""
+        now = model.parse_record(record)
         for block, want in zip(now.blocks, patch.blocks):    # the page may know effects that this thread does not
             if block.algorithm_id == want.algorithm_id:
                 block.effect = want.effect
         return key(now) == key(patch)
 
-    def _become(self, patch):
-        now = model.parse_record(self.client.read_patch())
+    def _become(self, patch, now=None):
+        """`now`: what the pedal has, if it was read a moment ago."""
+        now = copy(now) if now else model.parse_record(self.client.read_patch())          # a copy: its ids are changed below
         left, same = list(now.blocks), {}                    # position in `patch` -> the block that is there already
         for alike in (lambda a, b: (a.id, a.algorithm_id) == (b.id, b.algorithm_id), lambda a, b: a.algorithm_id == b.algorithm_id):
             for i, want in enumerate(patch.blocks):
@@ -1145,6 +1205,7 @@ class EditorWorker(QObject):
         if any(want.effect is None for i, want in enumerate(patch.blocks) if i not in same):
             raise protocol.PedalError(8)                     # an effect this app does not know cannot be added again
         order = [b.id for b in now.blocks]
+        same_chain = len(same) == len(patch.blocks) and not left and [same[i].id for i in range(len(same))] == order
         for block in left:                                   # first: it makes room for what comes
             self.client.remove_block(order.index(block.id))
             order.remove(block.id)
@@ -1169,11 +1230,12 @@ class EditorWorker(QObject):
                 if have is None or p.slot in fresh or abs(have.value(p) - want.value(p)) > 0.004:
                     self.client.set_param(order[i], p.index, want.value(p))
                     fresh |= {q.slot for q in want.synced_by(p)}
-        self._become_switches(patch, order)
+        self._become_switches(patch, order, now if same_chain else None)
 
-    def _become_switches(self, patch, order):
-        """The expression pedal, the footswitches, on and off, name, volume and tempo. `order`: the ids the blocks of `patch` have now."""
-        now = model.parse_record(self.client.read_patch())
+    def _become_switches(self, patch, order, now=None):
+        """The expression pedal, the footswitches, on and off, name, volume and tempo. `order`: the ids the blocks of `patch` have now.
+        `now`: what was read before, if only knobs were turned since. They change nothing of all this; another chain does."""
+        now = now or model.parse_record(self.client.read_patch())
         ids = {b.id: new for b, new in zip(patch.blocks, order)}
         wanted = {(ids[x.block_id], x.parameter): (x.heel, x.toe) for x in patch.links if x.block_id in ids}
         wanted = dict(list(wanted.items())[:self.client.expression_links])
@@ -1256,6 +1318,10 @@ class EditorWorker(QObject):
     @Slot(int, bool)
     def set_volume_before(self, preset, on):
         self._edit(lambda: self.client.set_volume_before(on), preset)
+
+    @Slot(int, bool)
+    def set_pedal_on_knobs(self, preset, on):
+        self._edit(lambda: self.client.set_pedal_on_knobs(on), preset)
 
     @Slot(int, str, int, int)
     def set_fields(self, preset, name, level, tempo):

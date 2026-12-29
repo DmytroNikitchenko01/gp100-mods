@@ -1,6 +1,7 @@
 #include "uk50jp_amplifier.h"
 
 #include "audio/effects/taper_curves.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -101,6 +102,21 @@ static const gp100_clip_curve_t input_curve = GP100_CLIP_CURVE(.3f, 1.f, 0.f);
 static const gp100_clip_curve_t output_curve =
     GP100_CLIP_CURVE(25.f, 2.f, 0.f);
 
+/* A sample through the presence filter while the knob moves. Apart from the loop, where the compiler relies on numbers that
+ * stay. */
+static __attribute__((noinline)) float moving_presence(gp100_uk50jp_filter_t *state, float scale, float input)
+{
+    const float angle = 1.8521862f;
+    const float q = sinf(angle) / .652f;
+    const float output = ((q * scale + 1.f) * input - 2.f * cosf(angle) * (state->x[0] - state->y[0]) +
+                          (1.f - q * scale) * state->x[1] - (1.f - q / scale) * state->y[1]) / (q / scale + 1.f);
+    state->x[1] = state->x[0];
+    state->x[0] = input;
+    state->y[1] = state->y[0];
+    state->y[0] = output;
+    return output;
+}
+
 bool gp100_uk50jp_amplifier_reset(gp100_uk50jp_amplifier_t *amplifier,
                                        uint8_t volume_one, uint8_t presence,
                                        uint8_t output, uint8_t bass,
@@ -166,6 +182,7 @@ bool gp100_uk50jp_amplifier_process(
     amplifier->middle_target = (float)middle * .01f;
     amplifier->treble_target = (float)treble * .01f;
     /* PRESENCE is fixed for the block: its powf once per block instead of every sample (same value, same output). */
+    gp100_gain_ramp_t scale_ramp;
     {
         const float angle = 1.8521862f;
         const float scale = powf(10.f, amplifier->presence * 6.29f / 40.f);
@@ -174,7 +191,9 @@ bool gp100_uk50jp_amplifier_process(
             {q * scale + 1.f, -2.f * cosf(angle), 1.f - q * scale, 0.f},
             {q / scale + 1.f, -2.f * cosf(angle), 1.f - q / scale, 0.f},
             2});
+        scale_ramp = gp100_gain_ramp_to(&amplifier->presence_scale, scale, enabled, frame_count);
     }
+    const bool moving = scale_ramp.step != 0.f;
     for (i = 0; i < 2; ++i)
         voicing[i] = unit(channel_two_voicing[i]);
     for (frame = 0; frame < frame_count; ++frame)
@@ -231,7 +250,10 @@ bool gp100_uk50jp_amplifier_process(
         first = filter_unit(&amplifier->tone_filter, &tone_stack, first);
         /* The later, harder driven stage is the one that has to be fine. */
         first = gp100_fine_clip_stage_process(&amplifier->output_stage, &output_curve, first);
-        first = filter_unit(&amplifier->presence_filter, &presence_shelf, first);
+        if (moving)
+            first = moving_presence(&amplifier->presence_filter, gp100_gain_ramp_next(&scale_ramp), first);
+        else
+            first = filter_unit(&amplifier->presence_filter, &presence_shelf, first);
         first *= amplifier->output * .4608f;
         audio[frame * 2] = first;
         audio[frame * 2 + 1] = first;

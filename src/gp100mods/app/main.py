@@ -18,6 +18,7 @@ from gp100mods import __version__, pedal, update_check, update_file, valeton, we
 from gp100mods.bootanim.encode import IMAGE_EXT, VIDEO_EXT
 from gp100mods.bundle import load_manifest
 from gp100mods.i18n import language, tr
+from gp100mods.music import audio
 from gp100mods.music.exercises import BY_ID
 
 from . import menu_order, scale, tab_view, theme, tips
@@ -50,7 +51,7 @@ MOVABLE = MENU_CHOICES[:4]                  # pedal settings stays at the bottom
 FIRMWARE_PAGES = (0, STOCK_PAGE, UPDATE_PAGE)
 BUILD_PAGES = (0, STOCK_PAGE, KIT_PAGE)  # the pages that need Valeton's file, so the ones that show the banner about it
 START_SIZE, MIN_SIZE = QSize(1280, 820), QSize(1040, 600)
-SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 84
+SIDEBAR_WIDTH, SIDEBAR_NARROW = 196, 94
 WINDOW_FRAME = 40              # room for the title bar, which is not part of the window's own size
 
 
@@ -156,6 +157,8 @@ class MainWindow(QMainWindow):
         self.og.drum_kit.changed.connect(self.editor_page.beat.kit_changed)
         self.update_page.chosen_kit = self.og.drum_kit.kits.state
         self.last_minutes = LastMinutes(self.studio)
+        self.editor_page.presetPlays.connect(self.last_minutes.preset_plays)
+        self.editor_page.pedalState.connect(self.last_minutes.pedal_state)
         self.sound_bar = SoundBar(self.editor_page, self.studio, self.last_minutes)
         self.sound_bar.beat_panel.setParent(root)              # they lie over whichever page is shown
         self.sound_bar.volumes.setParent(root)
@@ -247,6 +250,7 @@ class MainWindow(QMainWindow):
         self.menu_order = menu_order.clean(self.settings.value(menu_order.ORDER, ""), MOVABLE)
         self._place_menu()
         for b in self.side_buttons:
+            b.beside = self.side_buttons                      # their names have one size
             b.setContextMenuPolicy(Qt.CustomContextMenu)
             b.customContextMenuRequested.connect(lambda at, b=b: self._menu_of(b, at))
         sv.addItem(QSpacerItem(0, 12, QSizePolicy.Minimum, QSizePolicy.Preferred))    # the version is no place to go to; gives way in a low window
@@ -762,12 +766,12 @@ def run(argv=None):
     if splash:
         splash.finish(w)
     if news:
-        QTimer.singleShot(500, w.show_whats_new)
+        QTimer.singleShot(500, w, w.show_whats_new)
     if selftest:                                       # used by the packaging CI: window builds, encoder imports, exit 0
         import imageio_ffmpeg
         imageio_ffmpeg.get_ffmpeg_exe()
         pedal.updater()                                # the USB updater (and its MIDI library) must be packaged
-        if sys.platform in ("win32", "darwin"):
+        if sys.platform == "darwin":
             import rtmidi                              # noqa: F401
         for fw in w.firmwares:                         # every bundled firmware must be present and match its checksum
             fw.load()
@@ -798,6 +802,7 @@ def run(argv=None):
     w.close_tabs()
     w.deleteLater()
     app.processEvents()
+    audio.settle()                                     # what played a moment ago fades out
     del w
     reporter.remove()
     pictures.cleanup()

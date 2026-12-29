@@ -2,6 +2,7 @@
 
 #include <math.h>
 
+#include "audio/dsp/knob_follow_internal.h"
 #include "audio/effects/extra/pitch_track.h"
 
 /* A guitar synthesizer for single notes, after the voices of the EHX Micro Synth: an oscillator (saw or square, with an octave
@@ -33,6 +34,7 @@ typedef struct mono_synth {
     float locked;                  /* 1: the oscillator, 0: the guitar */
     float amplitude, gain, feedback, saw, sub, dry, wet; /* on their way */
     float stage[4], stage_in[4], out;
+    float cutoff;              /* on its way to the knob */
 } mono_synth_t;
 
 typedef struct targets {
@@ -79,6 +81,7 @@ static void reset(void *state, const float *knobs)
     synth->without_pitch = PITCH_HOLD;
     synth->open = synth->opening = synth->locked = 0.0f;
     synth->amplitude = synth->gain = synth->out = 0.0f;
+    synth->cutoff = knobs[CUTOFF];
     synth->feedback = to.feedback;
     synth->saw = to.saw;
     synth->sub = to.sub;
@@ -142,7 +145,8 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
 
         /* The filter: its corner, then the gain of a stage for it. */
         const float octaves = 0.04f * knobs[SWEEP] * synth->opening;
-        float corner = knobs[CUTOFF] * exp2f(octaves) * (6.2831853f / 44100.0f);
+        synth->cutoff = gp100_knob_follow(synth->cutoff, knobs[CUTOFF]);
+        float corner = synth->cutoff * exp2f(octaves) * (6.2831853f / 44100.0f);
         corner = corner > 1.7f ? 1.7f : corner; /* 12 kHz */
         const float gain = corner * (0.9892f + corner * (-0.4342f + corner * (0.1381f - corner * 0.0202f)));
         const float gain_slope = (gain - synth->gain) * per_frame;

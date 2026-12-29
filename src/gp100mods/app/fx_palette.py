@@ -6,11 +6,12 @@ from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
-from gp100mods import fxbuilder as fx
+from gp100mods import finding, fxbuilder as fx
 from gp100mods.i18n import tr
 
 from . import fx_texts, theme
 from .fx_graph_view import BLOCK_MIME, CATEGORY, CONTROL, DRIVE, LEVEL, TIME, TITLE, TONE, title
+from .search_field import SearchField
 from .widgets import label
 
 C = theme.C
@@ -33,8 +34,7 @@ def title_of(name: str) -> str:
 
 
 def matches(name: str, text: str) -> bool:
-    text = text.strip().lower()
-    return not text or any(text in t.lower() for t in (title_of(name), title(name), TITLE.get(name, name), name))
+    return not text.strip() or finding.matches(text, title_of(name), title(name), TITLE.get(name, name), name)
 
 
 def found(names, text: str) -> list[str]:
@@ -87,11 +87,9 @@ class BlockPalette(QScrollArea):
         v = QVBoxLayout(box)
         v.setContentsMargins(0, 2, 4, 0)
         v.setSpacing(4)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Find a block…"))
-        self.search.setClearButtonEnabled(True)
+        self.search = SearchField(tr("Find a block…"))
         self.search.textChanged.connect(self._filter)
-        self.search.returnPressed.connect(self._enter)
+        self.search.entered.connect(self._enter)
         v.addWidget(self.search)
         self.buttons, self._groups = {}, []
         for group, family in GROUPS:

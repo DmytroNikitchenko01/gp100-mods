@@ -66,6 +66,7 @@ typedef struct gp100_rhythm_player {
     const uint8_t *meters;      /* per pattern: GP100_RHYTHM_METER(); NULL = 4 quarters for all */
     bool count_in_then_pattern; /* the pattern follows the count-in (else the player goes quiet) */
     bool count_in_done;         /* four clicks completed; reset on the next start */
+    bool loud_count_in;       /* set by the caller after init: the ride bell on every beat, with the kick on beat 1 */
     bool pattern_is_count_in;   /* pattern[] holds the count-in, not the selected pattern */
     uint8_t click_first;        /* count-in sounds, 1..13 (0 = as before: ride bell, closed hi-hat) */
     uint8_t click_other;

@@ -617,7 +617,7 @@ def test_block_panel_search_and_click(page):
     assert "delay" in pal.shown() and "lfo" not in pal.shown()
     assert page.add_buttons["delay"].isVisible() and not page.add_buttons["lfo"].isVisible()
     page.new()
-    pal.search.returnPressed.emit()                                   # Enter adds the first match
+    pal.search.entered.emit()                                         # Enter adds the first match
     assert [n["type"] for n in page.graph.nodes] == [pal.shown()[0]] or len(page.graph.nodes) == 1
     assert pal.search.text() == "" and page.add_buttons["lfo"].isVisible()
     page.add_buttons["lfo"].click()
@@ -818,6 +818,7 @@ def test_draw_a_curve_with_the_mouse(page, qapp):
     assert curve_node(page)["points"][0][0] == 0
     w.use_shape("Triangle")
     QTest.mouseDClick(c, Qt.LeftButton, Qt.NoModifier, at(0.5, 1.0))
+    QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, at(0.5, 1.0))                       # else the button stays down for the next test
     assert len(curve_node(page)["points"]) == 2
     page.graph.remove_node(node["id"])                                                      # the block goes: so does its window
     page.scene.rebuild()

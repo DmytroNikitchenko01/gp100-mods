@@ -237,7 +237,7 @@ class NodeItem(QGraphicsObject):
             box = self.curve_rect()
             if box is not None and box.contains(pos) and e.button() == Qt.LeftButton:
                 sc, nid = self.sc, self.nid
-                QTimer.singleShot(0, lambda: sc.draw_requested.emit(nid))
+                QTimer.singleShot(0, sc, lambda: sc.draw_requested.emit(nid))
                 e.accept()
                 return
             hit = self.row_at(pos)
@@ -246,7 +246,7 @@ class NodeItem(QGraphicsObject):
                 if e.button() == Qt.RightButton:
                     # later, not inside this event: the menu's choices can rebuild the scene (and delete this item)
                     sc, nid, pos = self.sc, self.nid, e.screenPos()
-                    QTimer.singleShot(0, lambda: sc.row_menu(nid, prm, pos))
+                    QTimer.singleShot(0, sc, lambda: sc.row_menu(nid, prm, pos))
                 elif e.button() == Qt.LeftButton:
                     self._rowdrag = (prm, part)
                     self.sc.press_row(self.nid, prm, part, e.screenPos())
@@ -254,7 +254,7 @@ class NodeItem(QGraphicsObject):
                 return
             if e.button() == Qt.RightButton:
                 sc, nid, pos = self.sc, self.nid, e.screenPos()
-                QTimer.singleShot(0, lambda: sc.node_menu(nid, pos))
+                QTimer.singleShot(0, sc, lambda: sc.node_menu(nid, pos))
                 e.accept()
                 return
         self._checkpointed = False

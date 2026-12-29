@@ -20,9 +20,11 @@ typedef struct treble_boost {
     float level, gain;
     gp100_circuit_filter_t input;
     struct {
-        float input[2], dc[2];
+        gp100_circuit_kept_t input;
+        float dc[2];
         gp100_circuit_over_t over;
     } side[2];
+    bool follows; /* gp100_circuit_sides */
 } treble_boost_t;
 
 static const gp100_circuit_filter_t dc_block = {0.9985f, -0.9985f, 0.0f, -0.997f, 0.0f};
@@ -54,20 +56,24 @@ static void reset(void *state, const float *knobs)
 static void process(void *state, const float *knobs, float *audio, size_t frame_count, bool on)
 {
     treble_boost_t *drive = state;
+    const size_t sides = gp100_circuit_sides(&drive->follows, &drive->side[0], &drive->side[1], sizeof(drive->side[0]), audio, frame_count);
 
     (void)on;
     for (size_t start = 0u; start < frame_count; start += GP100_CIRCUIT_RUN) {
         const size_t frames = frame_count - start < GP100_CIRCUIT_RUN ? frame_count - start : GP100_CIRCUIT_RUN;
         const float level = drive->level;
 
-        if (gp100_circuit_follow(drive->now, knobs, KNOBS)) {
+        const gp100_circuit_filter_t input = drive->input;
+        const bool moved = gp100_circuit_follow(drive->now, knobs, KNOBS);
+
+        if (moved) {
             set(drive);
         }
-        for (size_t side = 0u; side < 2u; ++side) {
+        for (size_t side = 0u; side < sides; ++side) {
             float *run = &audio[2u * start + side];
             float points[GP100_CIRCUIT_POINTS];
 
-            gp100_circuit_filter(&drive->input, drive->side[side].input, run, frames);
+            gp100_circuit_filter_kept(&drive->input, moved ? &input : NULL, &drive->side[side].input, run, frames);
             gp100_circuit_gain(drive->gain, 0.0f, run, frames);
             gp100_upsample_four_block(&drive->side[side].over.up, run, frames, points);
             gp100_circuit_curve(&transistor, points, 4u * frames);
@@ -76,6 +82,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
             gp100_circuit_gain(level, (drive->level - level) / (float)frames, run, frames);
         }
     }
+    gp100_circuit_copy_side(sides, audio, frame_count);
 }
 
 static const char *const ranges[] = {"Treb", "Mid", "Full"};

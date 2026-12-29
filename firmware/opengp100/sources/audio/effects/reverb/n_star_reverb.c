@@ -10,7 +10,8 @@ static const gp100_reverb_fdn_profile_t n_star_profile = {
     0.94f,
     0.05f, 1.0f,
     false, false, false, false, false, false, false,
-    {1277u, 1381u, 1511u, 1931u}, 12.0f, 0.7f, 0.0f
+    {1277u, 1381u, 1511u, 1931u}, 12.0f, 0.7f, 0.0f,
+    false
 };
 
 bool gp100_n_star_reverb_reset(gp100_n_star_reverb_t *reverb,

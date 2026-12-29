@@ -3,6 +3,7 @@
 #include <math.h>
 
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 /* One knob from dark to bright: the lows go down by as much as the highs go up, around a middle that stays where it is, so the
  * loudness hardly moves. The idea is that of the Tonelux Tilt (650 Hz, 6 dB each way); the filter, one pole and one zero, is ours.
@@ -40,12 +41,13 @@ static void reset(void *state, const float *knobs)
 static void process(void *state, const float *knobs, float *audio, size_t frame_count, bool on)
 {
     tilt_eq_t *eq = state;
-    const float level = powf(10.0f, knobs[LEVEL] * 0.05f);
+    const float level = gp100_gain_follow(eq->level, powf(10.0f, knobs[LEVEL] * 0.05f));
     const float level_step = (level - eq->level) / (float)frame_count;
     float gain = eq->level;
 
     (void)on;
     for (size_t start = 0u; start < frame_count;) {
+        const float direct_before = eq->direct, low_before = eq->low;
         size_t end;
 
         if (eq->now[TILT] != knobs[TILT] || eq->now[PIVOT] != knobs[PIVOT]) {
@@ -54,7 +56,12 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
             set_filter(eq);
         }
         end = gp100_knob_run_end(start, frame_count, eq->now[TILT] != knobs[TILT] || eq->now[PIVOT] != knobs[PIVOT]);
+        /* the gains go straight from one step of the knobs to the next */
+        gp100_gain_ramp_t direct_ramp = gp100_gain_ramp(direct_before, eq->direct, end - start);
+        gp100_gain_ramp_t low_ramp = gp100_gain_ramp(low_before, eq->low, end - start);
         for (size_t i = start; i < end; ++i) {
+            const float direct = gp100_gain_ramp_next(&direct_ramp), high_cut = gp100_gain_ramp_next(&low_ramp);
+
             gain += level_step;
             for (size_t side = 0u; side < 2u; ++side) {
                 const float in = audio[2u * i + side];
@@ -62,7 +69,7 @@ static void process(void *state, const float *knobs, float *audio, size_t frame_
                 const float low = eq->memory[side] + step;
 
                 eq->memory[side] = low + step;
-                audio[2u * i + side] = (eq->direct * in + eq->low * low) * gain;
+                audio[2u * i + side] = (direct * in + high_cut * low) * gain;
             }
         }
         start = end;

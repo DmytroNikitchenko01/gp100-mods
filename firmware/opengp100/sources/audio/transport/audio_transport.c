@@ -217,6 +217,25 @@ static void GP100_AudioPublishTxHalf(bool secondHalf)
     }
 }
 
+/* Around a flash write the input is cut off as the output is. Without this fade the delays, the reverbs and a loop that
+ * is being recorded get the jump, and play it when the output is back. */
+static void GP100_AudioFadeInput(void)
+{
+    const int32_t target = s_flashQuietRequested ? 0 : GP100_AUDIO_FLASH_GAIN_FULL;
+    int32_t gain = s_flashGain;
+
+    if (gain == target && gain == GP100_AUDIO_FLASH_GAIN_FULL)
+    {
+        return;
+    }
+    for (size_t sample = 0u; sample < GP100_AUDIO_BLOCK_SAMPLES; sample += 2u)
+    {
+        s_capturedSamples[sample] = s_capturedSamples[sample] * gain / GP100_AUDIO_FLASH_GAIN_FULL;
+        s_capturedSamples[sample + 1u] = s_capturedSamples[sample + 1u] * gain / GP100_AUDIO_FLASH_GAIN_FULL;
+        gain += gain < target ? 1 : gain > target ? -1 : 0;
+    }
+}
+
 static void GP100_AudioProcessTxHalf(uint32_t startedAt, uint32_t budget)
 {
     const bool secondHalf =
@@ -224,6 +243,7 @@ static void GP100_AudioProcessTxHalf(uint32_t startedAt, uint32_t budget)
     gp100_audio_block_callback_t callback = s_callback;
     uint32_t sequence = s_completedBlocks + 1u;
 
+    GP100_AudioFadeInput();
     if (callback != NULL)
     {
         callback(s_capturedSamples, s_outputSamples, sequence,

@@ -10,7 +10,8 @@ static const gp100_reverb_fdn_profile_t deep_sea_profile = {
     0.97f,
     0.1f, 1.0f,
     false, false, false, false, false, false, false,
-    {1277u, 1381u, 1511u, 1931u}, 24.0f, 1.0f, 0.0f
+    {1277u, 1381u, 1511u, 1931u}, 24.0f, 1.0f, 0.0f,
+    false
 };
 
 bool gp100_deep_sea_reverb_reset(gp100_deep_sea_reverb_t *reverb,

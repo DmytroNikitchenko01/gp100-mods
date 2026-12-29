@@ -187,6 +187,50 @@ def test_changes_made_on_the_pedal_show_up(page, qapp):                         
     assert page.preset_list.item(0).text().endswith("NEW") and "Unsaved" in page.state_label.text()
 
 
+def test_a_foot_on_the_pedal_shows_at_once(page, qapp):                                            # noqa: F811
+    tile, asked = page.chain.tiles[0], []
+    settle(qapp, 500)
+    for on in (False, True, False):
+        page.fake.record[model.BLOCK_START + model.BLOCK_SIZE * page.patch.blocks[0].id + 1] ^= 1
+        began = time.monotonic()
+        assert wait_for(lambda: tile.switch.isChecked() == on, qapp, 1500)
+        assert time.monotonic() - began < .6                                                      # it was up to a second
+    page.knobs[0]._user_set(40)                                                                   # an edit of our own: soon it listens again
+    assert wait_for(lambda: not page.sent and not page.pending, qapp)
+    page.fake.turn(0, 0, 33)
+    began = time.monotonic()
+    assert wait_for(lambda: page.knobs[0].value() == 33, qapp) and time.monotonic() - began < 1.2
+
+
+def test_a_slow_pedal_is_asked_less_often(page, qapp):                                             # noqa: F811
+    settle(qapp, 400)
+    page.poll_sent, page.poll_next = time.monotonic() - .2, 0.0                                   # this answer took 200 ms
+    page._on_state_poll(bytes(page.fake.record), {"position": page.position, "modified": page.modified, "blocks": 2, "output": None})
+    assert .5 < page.poll_next - time.monotonic() < .7
+
+
+def test_a_preset_change_between_two_pieces_is_read_again(page, qapp):                             # noqa: F811
+    from gp100mods.app.editor_worker import EditorWorker
+    from fake_og import FakeOg
+    from gp100mods.editor.protocol import Client
+    fake = FakeOg()
+    fake.stored[1] = bytearray(fake.stored[0]); fake.stored[1][2:14] = b"SECOND".ljust(12, b"\0")
+    worker, got, asked = EditorWorker(lambda: None), [], []
+    worker.client = Client(fake)
+    worker.stateLoaded.connect(lambda record, status: got.append((record, status)))
+    worker.poll_state()
+    plain = worker.client._call
+
+    def call(address, *rest):
+        asked.append(address)
+        if len(asked) == 5:
+            fake.position, fake.record = 1, bytearray(fake.stored[1])
+        return plain(address, *rest)
+    worker.client._call = call
+    worker.poll_state()
+    assert got[-1][1]["position"] == 1 and got[-1][0] == bytes(fake.stored[1])
+
+
 def test_changing_the_tempo_does_not_write_back_old_values(page, qapp):                             # noqa: F811
     page.fake.record[0x274], page.fake.record[2:6] = 80, b"NEW\0"
     quiet(page)

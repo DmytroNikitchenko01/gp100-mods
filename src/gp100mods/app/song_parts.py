@@ -175,7 +175,6 @@ class TrackPanel(QWidget):
     def __init__(self):
         super().__init__()
         self.rows, self.mix = [], {}
-        self.setFixedWidth(226)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(6)

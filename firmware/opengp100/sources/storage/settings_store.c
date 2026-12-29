@@ -8,6 +8,7 @@
 #define SETTINGS_WRITE_DELAY_TICKS 10u
 #define SETTINGS_WRITE_NOW_TICKS 1u
 #define SETTINGS_WRITE_REST_TICKS 500u
+#define SETTINGS_FORK_TUNER_BYTES (GP100_SETTINGS_OUTPUTS_RECORD_SIZE + GP100_SETTINGS_TUNER_BYTES)
 
 _Static_assert(GP100_SETTINGS_TUNER_RECORD_SIZE <= GP100_FLASH_PAGE_SIZE,
     "One page must fit the settings payload");
@@ -53,6 +54,10 @@ static size_t find_latest(const uint8_t *region, uint32_t *generation,
                                            settings_formats[SETTINGS_FORMAT_COUNT - 1u].tag, &sequence)) {
             /* An OGS8 without the tuner's part, as development builds after 0.6.0 wrote it: read, never written. */
             size = GP100_SETTINGS_CLICK_RECORD_SIZE;
+        } else if (gp100_flash_commit_read(candidate, SETTINGS_FORK_TUNER_BYTES,
+                                           settings_formats[SETTINGS_FORMAT_COUNT - 1u].tag, &sequence)) {
+            /* The OGS8 of the fork's 0.19.0 to 0.21.0: the tuner's part where the clicks are now. Read, never written. */
+            size = SETTINGS_FORK_TUNER_BYTES;
         } else {
             continue;
         }
@@ -80,8 +85,13 @@ bool gp100_settings_store_load(const uint8_t *region, const uint8_t *legacy,
     const size_t latest = find_latest(region, &generation, &record_size);
     if (latest != SETTINGS_STORE_SLOT_COUNT) {
         memset(record, 0, sizeof(*record));
-        memcpy(record->bytes, region + latest * GP100_SETTINGS_STORE_SLOT_BYTES,
-               record_size);
+        const uint8_t *stored = region + latest * GP100_SETTINGS_STORE_SLOT_BYTES;
+        if (record_size == SETTINGS_FORK_TUNER_BYTES) {
+            memcpy(record->bytes + GP100_SETTINGS_TUNER_OFFSET, stored + GP100_SETTINGS_OUTPUTS_RECORD_SIZE,
+                   GP100_SETTINGS_TUNER_BYTES);
+            record_size = GP100_SETTINGS_OUTPUTS_RECORD_SIZE;
+        }
+        memcpy(record->bytes, stored, record_size);
         return true;
     }
     /* First boot after stock firmware: a new install, so Global BPM starts on (as in the factory settings). */
@@ -171,6 +181,30 @@ size_t gp100_settings_store_prepare(const uint8_t *region, const gp100_flash_upd
         }
     }
     return erased;
+}
+
+static size_t next_sector_offset(const uint8_t *region)
+{
+    uint32_t generation;
+    const size_t latest = find_latest(region, &generation, NULL);
+
+    return latest == SETTINGS_STORE_SLOT_COUNT ? SIZE_MAX :
+        (latest / GP100_SETTINGS_STORE_SLOTS_PER_SECTOR + 1u) % GP100_SETTINGS_SECTOR_COUNT * GP100_FLASH_SECTOR_SIZE;
+}
+
+bool gp100_settings_store_next_sector_ready(const uint8_t *region)
+{
+    const size_t offset = region != NULL ? next_sector_offset(region) : SIZE_MAX;
+    return offset == SIZE_MAX || gp100_flash_bytes_are_erased(region + offset, GP100_FLASH_SECTOR_SIZE);
+}
+
+bool gp100_settings_store_erase_next_sector(const uint8_t *region, const gp100_flash_update_hooks_t *hooks)
+{
+    if (gp100_settings_store_next_sector_ready(region)) {
+        return true;
+    }
+    return hooks != NULL && hooks->erase_sector != NULL &&
+        hooks->erase_sector(hooks->context, GP100_SETTINGS_STORE_BASE + (uint32_t)next_sector_offset(region));
 }
 
 void gp100_settings_writer_mark_dirty(gp100_settings_writer_t *writer)

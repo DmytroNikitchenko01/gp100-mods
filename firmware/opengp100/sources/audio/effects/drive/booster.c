@@ -2,6 +2,7 @@
 
 #include "audio/dsp/decimation_internal.h"
 #include "audio/dsp/knob_follow_internal.h"
+#include "audio/dsp/knob_ramp_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -83,6 +84,20 @@ static void set_boost_drive(gp100_boost_t *booster, float drive)
         (float)(0x1.a897e7a769720p-13 - (double)drive);
 }
 
+/* The two positions, and the way from one to the other while the switch turns. */
+static void set_boost_bright(gp100_boost_t *booster, float share)
+{
+    const gp100_first_order_coefficients_t *off = &boost_bright_coefficients[0], *on = &boost_bright_coefficients[1];
+
+    booster->bright_share = share;
+    if (share <= 0.0f || share >= 1.0f) {
+        booster->bright_filter = share <= 0.0f ? *off : *on;
+        return;
+    }
+    booster->bright_filter = (gp100_first_order_coefficients_t){
+        off->b0 + share * (on->b0 - off->b0), off->b1 + share * (on->b1 - off->b1), off->a1 + share * (on->a1 - off->a1)};
+}
+
 static void configure_boost(gp100_boost_t *booster,
                             uint8_t gain,
                             bool bright)
@@ -90,8 +105,18 @@ static void configure_boost(gp100_boost_t *booster,
     booster->gain = gain;
     booster->bright = bright;
     booster->drive_target = boost_drive_curve[gain] * 0.885f + 0.115f;
-    booster->bright_filter = boost_bright_coefficients[bright ? 1u : 0u];
     booster->output_filter = boost_output_coefficients;
+}
+
+/* A sample's step of the knob and the switch. Gain moves every sample: up to 20 dB hang on it (gp100_knob_follow's speed, an
+ * eighth of its step). */
+static __attribute__((noinline)) void move_boost(gp100_boost_t *booster)
+{
+    set_boost_bright(booster, gp100_switch_follow(booster->bright_share, booster->bright));
+    if (booster->drive != booster->drive_target) {
+        const float next = gp100_knob_follow(booster->drive, booster->drive_target);
+        set_boost_drive(booster, next == booster->drive_target ? next : booster->drive + 0.125f * (next - booster->drive));
+    }
 }
 
 bool gp100_boost_reset(gp100_boost_t *booster,
@@ -104,6 +129,7 @@ bool gp100_boost_reset(gp100_boost_t *booster,
     memset(booster, 0, sizeof(*booster));
     configure_boost(booster, gain, bright);
     set_boost_drive(booster, booster->drive_target);
+    set_boost_bright(booster, bright ? 1.0f : 0.0f);
     booster->configured = true;
     return true;
 }
@@ -130,13 +156,14 @@ bool gp100_boost_process(gp100_boost_t *booster,
         if (booster->drive != booster->drive_target) {
             set_boost_drive(booster, booster->drive_target);
         }
+        set_boost_bright(booster, bright ? 1.0f : 0.0f);
         return true;
     }
 
+    const bool moving = booster->bright_share != (bright ? 1.0f : 0.0f) || booster->drive != booster->drive_target;
     for (frame = 0u; frame < frame_count; ++frame) {
-        if (frame % GP100_KNOB_STRIDE == 0u &&
-            booster->drive != booster->drive_target) {
-            set_boost_drive(booster, gp100_knob_follow(booster->drive, booster->drive_target));
+        if (moving) {
+            move_boost(booster);
         }
         float filtered = interleaved_stereo[frame * 2u] *
                          booster->input_numerator /

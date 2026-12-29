@@ -23,8 +23,8 @@ int main(void)
     if (gp100_knob_follow(0.5f, 0.5f) != 0.5f) return 1;
     for (i = 0u; i < count; ++i) {
         for (j = 0u; j < count; ++j) {
-            /* 200 sub-blocks (25 blocks): 177.4 to 0 takes 142. */
-            if (!lands(values[i], values[j], 200u) || !lands(-values[i], values[j], 200u)) {
+            /* 1300 sub-blocks (0.24 s): 177.4 to 0 takes about 1215. */
+            if (!lands(values[i], values[j], 1300u) || !lands(-values[i], values[j], 1300u)) {
                 fprintf(stderr, "knob follow stuck: %g -> %g\n", values[i], values[j]);
                 return 2;
             }
