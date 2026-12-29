@@ -1,7 +1,7 @@
 [
  {
-  "version": "0.21.1",
-  "date": "",
+  "version": "0.21.0.1",
+  "date": "2026-12-29",
   "app": [
    {
     "en": "Choosing an effect is new: a list with the sound of every effect and what it costs. The genre is one button, × takes it off. What does not fit stands at the end instead of vanishing, and your choice comes back after a search",
