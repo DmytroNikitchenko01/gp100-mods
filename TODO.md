@@ -16,16 +16,11 @@ there.
 
 * **T3** 🎧 Playing through an amp program (AmpliTube), with Global > USB Audio on **Dry** for both sides. The short way is off until then.
 * **T5** 🎧 The app with a pedal on macOS.
-* **T56** ❓ 🎧 Pre Delay of Room, Hall, Church, Mod Verb and Shimmer moves the whole reverb now (`process_chunk()` in `reverb/room_reverb.c`). Presets with one of them change:
-  at 50, the default, the reverb comes 50 ms later. Does it sound right, and does it stay?
-* **T20** 🎧 ❓ The tuner for all strings on a real guitar: EDIT in the tuner, View, All strings, or the tuner window of the app. Strums mixed by the computer give the pedal the same answer
-  as the computer. Weak: a string more than 60 cents off, and a guitar that is off all over: with six strings up to 15 cents off no ringing string
-  was wrong in 240 made-up strums, with 30 cents one or more were in 12 of 120 (2026-12-28).
+* **T20** The tuner for all strings: the owner tried it on a real guitar on 2026-12-29, it is right. Kept here for its limits: a string more than 60 cents off, and a guitar that is off all over: with six strings up to
+  15 cents off no ringing string was wrong in 240 made-up strums, with 30 cents one or more were in 12 of 120 (2026-12-28).
   **Patents** (looked up 2026-12-28, no lawyer asked): the PolyTune family (Empower Tribe, Behringer's parent), in force until 2030 or 2031 by Google Patents. EP 2,462,584 and US 8,350,141, 9,070,350, 9,076,416 want something
   that tells one string from several and chooses the display by it. Ours does not do that, on purpose: the view is the player's choice and always has a mark per string. **Do not add a switch to the needle for one string.**
   What is left is US 8,338,683 (the player chooses between two views): a US court found it not patentable in July 2026 (their suit against Roland; Google lists an appeal, 26-2147, not confirmed).
-* **T48** 🎧 A MIDI file exported by Guitar Pro on the Tabs page: are the notes and the places on the neck sensible? Tried with files the tests make and with the three of Windows.
-* **T50** 🎧 *Play over chords*: do the strums sound nice, are they as loud as the guitar?
 * **T58, T59** 🎧 Effects of the builder: turning a time knob without clicks, and distortion with fewer false tones. Effects with a Shaper block that somebody stored sound a little cleaner.
 * **T60** 🎧 The fast way on Windows (`docs/usb-audio.md`, *Fast*) with a guitar and Discord: is it free of clicks for an hour, does Discord follow when the default
   output changes, is the loudness right with the volume keys, and does a call go on when the guitar is recorded there. Also a voice message in Telegram while playing (*Other programs may record the pedal*).
@@ -33,7 +28,7 @@ there.
 
 ### T74 The branch `strum-tuner-predelay` on Linux: what needs ears and hands 🎧 S
 * **Done** on 2026-12-28 on Linux: both test suites, the new windows, the strums on the pedal (13 of 13), the firmware without the Looper and the drums.
-* **Left:** the chords of *Play over chords* through PipeWire by ear; choosing several files at once in the desktop's own file window; the button *Shorten…* (*Sound on this computer*) on a
+* **Left:** choosing several files at once in the desktop's own file window; the button *Shorten…* (*Sound on this computer*) on a
   computer with PipeWire's usual buffers, while a player runs: 19.9 -> 8.6 ms was measured by hand on 2026-12-23, the rule the app writes gave 32 frames instead of 512 in a sound system of its own.
 
 ### T75 The pedal starts without sound, once in a while: what is left S
