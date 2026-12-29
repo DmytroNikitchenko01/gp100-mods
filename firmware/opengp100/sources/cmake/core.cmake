@@ -254,6 +254,7 @@ add_library(gp100_core STATIC
     audio/effects/extra/gate_verb.c
     audio/effects/extra/grain_delay.c
     audio/effects/extra/harmonic_trem.c
+    audio/effects/extra/input_level.c
     audio/effects/extra/key_harmony.c
     audio/effects/extra/lofi.c
     audio/effects/extra/lofi_delay.c

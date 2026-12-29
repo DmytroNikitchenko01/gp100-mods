@@ -17,7 +17,7 @@ your presets live and helps you practise.
 
 * **A free signal chain:** any effect in any position, as many as the pedal's power allows. 198 presets.
 * **Effects named after real gear**, or the classic names if you prefer.
-* **Forty new effects:** [what each one does](docs/new-effects.md).
+* **Forty-one new effects:** [what each one does](docs/new-effects.md).
 * **Two cabinets in one block**, with mic position, distance and room.
 * **NAM amp captures:** load your own.
 * **Your own effects:** wire them from blocks in the app.
