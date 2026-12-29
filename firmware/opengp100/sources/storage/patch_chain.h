@@ -7,6 +7,9 @@
 /* GP100_PATCH_MAX_BLOCKS (preset_record.h): a chain of up to GP100_PATCH_V1_BLOCKS is stored with one fixed
  * 68-byte place per block (chain version 1), a longer one with packed blocks (version 2). Both in the same record. */
 #define GP100_PATCH_V1_BLOCKS 8u
+/* Where a record holds its chain (from, to); the expression links come behind it. */
+#define GP100_PATCH_CHAIN_BEGIN 0x00eu
+#define GP100_PATCH_CHAIN_END 0x240u
 #define GP100_PATCH_UNKNOWN_ALGORITHM UINT16_MAX
 /* The effect memory pool: nine delays with any other effects that fit the power limit. One plain number, also used by
  * linker/gp100_flexspi.ld and the sim. */

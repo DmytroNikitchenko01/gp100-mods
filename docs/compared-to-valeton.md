@@ -223,7 +223,7 @@ Linux, without the program's own buffer, which adds 5.8 ms at 128 x 2. Windows a
 | Several ready-made cabinets at once | Shift, Ctrl and Ctrl+A, as in any list of files | 0.21.0.1 |
 | A new effect where you are | the "+" puts it behind the effect chosen in the chain, and the window opens in the group you were in last time | 0.22.0 |
 | The app follows the pedal | a footswitch, a knob or an effect changed on the pedal shows in the Editor within about 0.2 s (simulated pedal), up to 1 s before, 1.5 s after an edit in the app | 0.22.0 |
-| Turned back is not changed | a knob, an effect or the level put back to where it was: the Editor says that all is saved and asks nothing | 0.22.0 |
+| Turned back is not changed | a knob, an effect or the level put back to where it was: the pedal and the Editor both know that nothing is left to save, and neither asks | 0.22.0 |
 | Your playing divided into takes | the window that cuts the last minutes shows a box for what was played between two pauses of 2 s or more; a click chooses it | 0.22.0 |
 | Tuner window | big note, needle, strings of the tuning, and which way to turn the peg | 0.10.0 |
 | Your presets come along | converts Valeton's `.prst` files; one bad preset no longer rejects the whole file | 0.3, 0.8.0 |

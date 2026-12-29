@@ -8,7 +8,7 @@
 #include <string.h>
 
 enum {
-    CHAIN_HEADER = 0x00e,
+    CHAIN_HEADER = GP100_PATCH_CHAIN_BEGIN,
     CHAIN_VERSION = 1,
     CHAIN_VERSION_PACKED = 2,
     CHAIN_COUNT = CHAIN_HEADER + 1,
@@ -46,6 +46,8 @@ enum {
     NO_BLOCK = 0xff,
     CPU_NEVER_FITS = 255,              /* charge of a block that must never fit (a second NAM, an unknown effect) */
 };
+
+_Static_assert(CHAIN_END == GP100_PATCH_CHAIN_END, "patch_chain.h tells others where the chain ends");
 
 _Static_assert(CHAIN_ORDER + GP100_PATCH_V1_BLOCKS <= BLOCK_START,
                "Block order must fit in the chain header");

@@ -1,4 +1,5 @@
 #include "firmware_runtime.h"
+#include "storage/patch_chain.h"
 
 #include <string.h>
 
@@ -616,6 +617,63 @@ void gp100_firmware_runtime_mark_preset_saved(
             }
         }
     }
+}
+
+/* The same effects with the same knobs, whatever is left over in the record's unused places. A knob that counts in tenths comes
+ * back as 0.6000001: that is the same. */
+static bool same_chain(const gp100_preset_record_t *a, const gp100_preset_record_t *b)
+{
+    const size_t count = gp100_patch_count(a);
+
+    if (count != gp100_patch_count(b)) {
+        return false;
+    }
+    for (size_t i = 0u; i < count; ++i) {
+        gp100_patch_block_t x, y;
+        if (!gp100_patch_block_at(a, i, &x) || !gp100_patch_block_at(b, i, &y) || x.id != y.id ||
+            x.family != y.family || x.algorithm != y.algorithm || x.enabled != y.enabled ||
+            x.footswitches != y.footswitches) {
+            return false;
+        }
+        for (size_t k = 0u; k < GP100_PARAMETERS_PER_FAMILY; ++k) {
+            const float difference = x.parameters[k] - y.parameters[k];
+            if (!(difference > -0.001f && difference < 0.001f)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool same_bytes(const gp100_preset_record_t *a, const gp100_preset_record_t *b, size_t from, size_t to)
+{
+    return memcmp(&a->bytes[from], &b->bytes[from], to - from) == 0;
+}
+
+bool gp100_firmware_runtime_settle(gp100_firmware_runtime_t *runtime, gp100_clean_preset_t *clean)
+{
+    if (runtime == NULL || clean == NULL) {
+        return false;
+    }
+    const gp100_preset_record_t *now = &runtime->preset;
+    const uint16_t tempo = runtime->tempo_overlay ? runtime->patch_tempo : gp100_preset_tempo_bpm(now);
+    if (!runtime->preset_modified) {
+        clean->record = *now;
+        clean->logical_preset = runtime->ui.logical_preset;
+        clean->tempo = tempo;
+        clean->known = true;
+        return false;
+    }
+    if (!clean->known || clean->logical_preset != runtime->ui.logical_preset || clean->tempo != tempo ||
+        !gp100_patch_is_native(now) || !gp100_patch_is_native(&clean->record) ||
+        !same_bytes(now, &clean->record, 0u, GP100_PATCH_CHAIN_BEGIN) ||
+        !same_bytes(now, &clean->record, GP100_PATCH_CHAIN_END, GP100_PRESET_TEMPO_OFFSET) ||
+        !same_bytes(now, &clean->record, GP100_PRESET_TEMPO_OFFSET + 2u, GP100_PRESET_CRC_OFFSET) ||
+        !same_chain(now, &clean->record)) {
+        return false;
+    }
+    runtime->preset_modified = false;
+    return true;
 }
 
 void gp100_firmware_runtime_mark_settings_saved(

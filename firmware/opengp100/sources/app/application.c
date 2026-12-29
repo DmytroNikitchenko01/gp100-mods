@@ -85,6 +85,7 @@ GP100_SDRAM_NOINIT_SECTION_ALIGN(
 GP100_SDRAM_NOINIT_SECTION_ALIGN(static uint32_t s_looperUndo[GP100_LOOPER_UNDO_WORDS], 32);
 
 static gp100_firmware_runtime_t s_runtime;
+static gp100_clean_preset_t s_cleanPreset;    /* here and not in the SDRAM: it is touched with every message */
 static gp100_preset_order_t s_presetOrder;
 static gp100_application_status_t s_status;
 static gp100_display_framebuffer_t s_framebuffer;
@@ -2186,6 +2187,7 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
     /* The audio ISR advances the same Looper object. Keep its control-state
      * transitions atomic with respect to one 64-frame processing block. */
     s_runtime.clock_ms = g_gp100_board_state.milliseconds;
+    (void)gp100_firmware_runtime_settle(&s_runtime, &s_cleanPreset);
     /* Which preset a press goes to is known only when it is handled. The first try is refused there and changes nothing but
      * the screen's state, which is put back; then the preset is read, and the press is handled again with it at hand. */
     static gp100_ui_runtime_t before;
@@ -2275,6 +2277,10 @@ static bool GP100_ApplicationHandleEvent(const gp100_event_t *event)
             GP100_ApplicationSaveCalibration(&values)
                 ? GP100_EXPRESSION_CALIBRATE_COMPLETE
                 : GP100_EXPRESSION_CALIBRATE_SAVE_FAILED;
+    }
+    if (gp100_firmware_runtime_settle(&s_runtime, &s_cleanPreset))
+    {
+        result.live.ui_updates |= GP100_UI_UPDATE_REDRAW;
     }
     if ((result.live.ui_updates & GP100_UI_UPDATE_REDRAW) != 0u &&
         s_status.display_initialized)
@@ -2378,6 +2384,10 @@ static void GP100_ApplicationApplyMidiResult(
     {
         ++s_status.audio_sync_errors;
     }
+    if (gp100_firmware_runtime_settle(&s_runtime, &s_cleanPreset))
+    {
+        updates |= GP100_UI_UPDATE_REDRAW;
+    }
     if ((updates & GP100_UI_UPDATE_REDRAW) != 0u &&
         s_status.display_initialized)
     {
@@ -2448,6 +2458,7 @@ static bool GP100_ApplicationServiceMidi(void)
                 GP100_ApplicationStoreWaitingSettings();
             }
             GP100_ApplicationReadAhead(s_midiMessage, messageLength);
+            (void)gp100_firmware_runtime_settle(&s_runtime, &s_cleanPreset);
             if (gp100_sysex_parse(s_midiMessage, messageLength, &request) && GP100_OG_EDIT_IS_KNOB(request.address))
             {
                 /* Changes only what the main loop owns; the audio takes it in GP100_AudioBindingSync. */

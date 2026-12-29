@@ -722,6 +722,95 @@ static void test_performance_is_not_unsaved(void)
     assert(runtime->ui.unsaved_warning && runtime->ui.logical_preset == 0u);
 }
 
+/* A knob, an effect or the tempo put back to where it was is no unsaved edit; anything else stays one. */
+static void test_turned_back_is_not_unsaved(void)
+{
+    static int32_t looper_storage[128];
+    patch_fixture_t fixture = {0};
+    gp100_settings_record_t settings;
+    gp100_clean_preset_t clean = {0};
+    gp100_patch_block_t block;
+    empty_patch(&fixture.slots[0]);
+    for (size_t i = 0u; i < 10u; ++i) {                        /* packed, like every chain of more than 8 */
+        assert(gp100_patch_insert(&fixture.slots[0], i, i % 2u == 0u ? GP100_EFFECT_PRE_FX : GP100_EFFECT_EQUALIZER, 0u) == GP100_PATCH_OK);
+    }
+    empty_patch(&fixture.slots[1]);
+    assert(gp100_patch_insert(&fixture.slots[1], 0u, GP100_EFFECT_PRE_FX, 0u) == GP100_PATCH_OK);
+    assert(gp100_make_development_settings(&settings));
+    for (uint16_t slot = 0u; slot < 2u; ++slot) {
+        assert(gp100_firmware_runtime_init(&fixture.runtime, slot, &fixture.slots[slot], &settings,
+                                           looper_storage, 128u, 0u, 239u));
+        gp100_firmware_runtime_t *runtime = &fixture.runtime;
+        memset(&clean, 0, sizeof(clean));
+        runtime->preset_modified = true;                       /* never seen clean: stays */
+        assert(!gp100_firmware_runtime_settle(runtime, &clean) && runtime->preset_modified);
+        runtime->preset_modified = false;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean) && clean.known);
+
+        button(&fixture, GP100_BUTTON_EDIT, GP100_BUTTON_RELEASE);
+        knob(&fixture, GP100_ENCODER_QUICK_2, false);
+        assert(runtime->preset_modified && !gp100_firmware_runtime_settle(runtime, &clean) && runtime->preset_modified);
+        knob(&fixture, GP100_ENCODER_QUICK_2, true);
+        assert(gp100_firmware_runtime_settle(runtime, &clean) && !runtime->preset_modified);
+
+        /* a tenth there and back is not the same float */
+        assert(gp100_patch_block_at(&runtime->preset, 0u, &block));
+        const float was = block.parameters[0];
+        block.parameters[0] = was + 0.00001f;
+        assert(gp100_patch_update(&runtime->preset, &block));
+        runtime->preset_modified = true;
+        assert(gp100_firmware_runtime_settle(runtime, &clean));
+        block.parameters[0] = was - 0.1f;
+        assert(gp100_patch_update(&runtime->preset, &block));
+        runtime->preset_modified = true;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        block.parameters[0] = was;
+        block.enabled = !block.enabled;
+        assert(gp100_patch_update(&runtime->preset, &block));
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        block.enabled = !block.enabled;
+        assert(gp100_patch_update(&runtime->preset, &block));
+        assert(gp100_firmware_runtime_settle(runtime, &clean));
+
+        /* name, level and an expression link are looked at too */
+        gp100_preset_record_t before = runtime->preset;
+        runtime->preset_modified = true;
+        assert(gp100_preset_set_name(&runtime->preset, "Other") && !gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->preset = before;
+        runtime->preset.bytes[0x274] ^= 1u;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->preset = before;
+        assert(gp100_patch_expression_set(&runtime->preset, &(gp100_patch_expression_t){
+            .block_id = block.id, .parameter = 0u, .heel = 0.0f, .toe = 50.0f}));
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->preset = before;
+
+        /* the tempo: the patch's own counts, the global one does not */
+        const uint16_t bpm = gp100_preset_tempo_bpm(&before);
+        assert(gp100_preset_set_tempo_bpm(&runtime->preset, (uint16_t)(bpm + 1u)));
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->tempo_overlay = true;
+        runtime->patch_tempo = bpm;
+        assert(gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->patch_tempo = (uint16_t)(bpm + 1u);
+        runtime->preset_modified = true;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->tempo_overlay = false;
+        runtime->preset = before;
+
+        /* what a foot switched while nothing was unsaved belongs to it; another preset's memory is not used */
+        block.enabled = !block.enabled;
+        assert(gp100_patch_update(&runtime->preset, &block));
+        runtime->preset_modified = false;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->preset_modified = true;
+        assert(gp100_firmware_runtime_settle(runtime, &clean));
+        runtime->preset_modified = true;
+        ++runtime->ui.logical_preset;
+        assert(!gp100_firmware_runtime_settle(runtime, &clean) && runtime->preset_modified);
+    }
+}
+
 static bool load_any(void *context, uint16_t index, gp100_preset_record_t *preset)
 {
     const patch_fixture_t *fixture = context;
@@ -2510,6 +2599,7 @@ int main(void)
     test_knob_lock();
     test_unsaved_warning();
     test_performance_is_not_unsaved();
+    test_turned_back_is_not_unsaved();
     test_live_preview();
     test_picker_navigation();
     test_hold_edit_menu_and_undo();

@@ -78,6 +78,10 @@
     "ru": "Отсчёт: другие звуки и своя громкость. У эффектов из конструктора могут быть переключатели"
    },
    {
+    "en": "A knob or an effect put back to where it was: the pedal, too, no longer calls the preset changed",
+    "ru": "Вернули ручку или эффект как было: и сам процессор больше не считает пресет изменённым"
+   },
+   {
     "en": "All other effects and your presets sound exactly as in 0.21.0 (live-edit protocol 22)",
     "ru": "Остальные эффекты и ваши пресеты звучат точно как в 0.21.0 (протокол редактирования 22)"
    }
