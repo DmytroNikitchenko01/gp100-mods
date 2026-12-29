@@ -270,7 +270,7 @@ static int test_factory_normalization(void)
         return 1;
     }
     write_test_i16(&record, GP100_SETTINGS_CURRENT_PRESET, 198);
-    write_test_i16(&record, GP100_SETTINGS_FOOTSWITCH_MODE, 2);
+    write_test_i16(&record, GP100_SETTINGS_FOOTSWITCH_MODE, 3);
     write_test_i16(&record, GP100_SETTINGS_DRUM_GENRE, 8);
     write_test_i16(&record, GP100_SETTINGS_DRUM_STYLE, 101);
     write_test_i16(&record, GP100_SETTINGS_DRUM_STYLE_IN_GENRE, 11);

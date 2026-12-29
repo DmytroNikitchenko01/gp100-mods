@@ -21,12 +21,13 @@
 extern "C" {
 #endif
 
+/* 16: the footswitch mode 2, momentary (SET_SETTING) */
 /* 15: SET_INPUT, SET_PEDAL_VOLUME, settings for the drums and looper (SET_SETTING), READ_EFFECTS, more knobs for cabinets
  * (cab/cabinet_shape.h), SET_EXPRESSION for three links, CABINET_DELETE, HELLO ends with the firmware's version, the tuner's capo,
  * view and own tunings, READ_PEDAL, SET_CALIBRATION, READ_LOOPER, LOOPER_BUTTON, MOVE_PRESET */
 /* 14: 198 presets (READ_NAMES, RECALL, SAVE_AS); 99 before */
 /* 13: READ_SETTINGS and SET_SETTING: the Global menu from the computer */
-#define GP100_OG_EDIT_PROTOCOL_VERSION 15u
+#define GP100_OG_EDIT_PROTOCOL_VERSION 16u
 #define GP100_OG_EDIT_BASE UINT32_C(0x4f470000)
 #define GP100_OG_EDIT_HELLO UINT32_C(0x4f470000)        /* read */
 /* read: [OK, preset u16 le, modified, blocks or 0xff, output set that plays (protocol 11: 0 jacks, 1 phones)] */
@@ -175,7 +176,7 @@ typedef enum gp100_og_edit_setting {
     GP100_OG_EDIT_SETTING_USB_RECORD_LEVEL,     /* dB */
     GP100_OG_EDIT_SETTING_USB_MONITOR_LEVEL,    /* dB: the computer's sound in the pedal's outputs */
     GP100_OG_EDIT_SETTING_INPUT_LEVEL,          /* dB */
-    GP100_OG_EDIT_SETTING_FOOTSWITCH_MODE,      /* 0 patch, 1 stomp */
+    GP100_OG_EDIT_SETTING_FOOTSWITCH_MODE,      /* 0 patch, 1 stomp, 2 momentary (protocol 16) */
     GP100_OG_EDIT_SETTING_TAP_PRE,
     GP100_OG_EDIT_SETTING_TAP_MODULATION,
     GP100_OG_EDIT_SETTING_TAP_DELAY,

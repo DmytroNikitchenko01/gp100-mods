@@ -50,17 +50,18 @@ TUNER_PROTOCOL = 12                        # the first protocol that opens and r
 SETTINGS_PROTOCOL = 13                     # the first protocol that changes the settings of the Global menu
 MORE_PRESETS_PROTOCOL = 14                 # the first protocol with 198 presets instead of 99
 V15_PROTOCOL = model.V15_PROTOCOL          # everything new after 0.6.0
+V16_PROTOCOL = 16                          # everything new after 0.6.1
 INPUT_S = 10                               # after so many seconds the guitar is back, unless it is asked for again
 READ, WRITE = 0x11, 0x12
 CABINET_DELETE = BASE + 0x75
 READ_PEDAL, SET_CALIBRATION, READ_LOOPER, LOOPER_BUTTON, MOVE_PRESET = (BASE + n for n in (0x5B, 0x5C, 0x5D, 0x5E, 0x63))
-PROTOCOL_VERSION = 15         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
+PROTOCOL_VERSION = 16         # the newest this app speaks; the pedal may answer 1 (knobs only), 2 (+ chain, expression),
                               # 3 (+ name, level, tempo), 4 (+ footswitches) 5 (+ save as) 6 (+ NAM captures), 7 (+ USB sound card switch), 8 (+ DSP limits),
                               # 9 (+ saved DSP limits), 10 (+ user effect slots, up to 32 effects), 11 (+ output settings), 12 (+ tuner),
-                              # 13 (+ the settings of the Global menu), 14 (198 presets) or 15 (+ the computer as input, the volume pedal,
+                              # 13 (+ the settings of the Global menu), 14 (198 presets), 15 (+ the computer as input, the volume pedal,
                               # which effects the firmware has, the cabinets' new knobs, three expression links, emptying a cab slot,
                               # the firmware's version, the tuner's capo, strobe and own tunings, calibrating the expression pedal,
-                              # the Looper and its settings, moving a preset)
+                              # the Looper and its settings, moving a preset) or 16 (+ momentary footswitches)
 NAME_BYTES, NAMES_MAX = 12, 8
 SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
@@ -79,7 +80,7 @@ TUNER_NEAREST = 0xFF                       # TUNER_STRING: no string chosen, the
 # The settings of the Global menu, in the order of the firmware's gp100_og_edit_setting_t: name -> (lowest, highest value, where
 # Valeton's settings snapshot has it: older firmware can at least be read)
 SETTINGS = {"usb_left": (0, 1, 0x24), "usb_right": (0, 1, 0x26), "usb_record_db": (-20, 20, 0x2A), "usb_monitor_db": (-20, 6, 0x22),
-            "input_db": (-20, 20, 0x20), "stomp": (0, 1, 0x02), "tap_pre": (0, 1, 0x2E), "tap_mod": (0, 1, 0x3A),
+            "input_db": (-20, 20, 0x20), "stomp": (0, 2, 0x02), "tap_pre": (0, 1, 0x2E), "tap_mod": (0, 1, 0x3A),
             "tap_delay": (0, 1, 0x3C), "global_tempo": (0, 1, None), "global_bpm": (40, 250, None), "limiter": (0, 1, None),
             "limiter_threshold": (-60, 12, None), "limiter_ceiling": (-60, 0, None), "limiter_release": (1, 120, None),
             "quick_remove": (0, 1, 0x16), "no_unsaved_warning": (0, 1, 0x18),

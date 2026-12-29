@@ -193,7 +193,8 @@ static bool render_edit(
                &runtime->settings,
                GP100_SETTINGS_FOOTSWITCH_MODE, &mode) &&
            (mode == GP100_FOOTSWITCH_MODE_PATCH ||
-            mode == GP100_FOOTSWITCH_MODE_STOMP) &&
+            mode == GP100_FOOTSWITCH_MODE_STOMP ||
+            mode == GP100_FOOTSWITCH_MODE_MOMENTARY) &&
            gp100_edit_screen_snapshot_from_preset(
                &snapshot, runtime->ui.logical_preset,
                &runtime->preset, (gp100_footswitch_mode_t)mode,

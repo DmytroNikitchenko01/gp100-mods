@@ -596,7 +596,7 @@ uint32_t gp100_settings_normalize(
         repairs |= GP100_SETTINGS_REPAIR_CURRENT_PRESET;
     }
     if (repair_i16_above(record->bytes, GP100_SETTINGS_FOOTSWITCH_MODE,
-                         1, 0)) {
+                         2, 0)) {
         repairs |= GP100_SETTINGS_REPAIR_FOOTSWITCH;
     }
     changed = repair_i16_above(

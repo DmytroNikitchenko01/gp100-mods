@@ -426,8 +426,8 @@ bool gp100_global_adjust_panel_setting(
         if (page_index != 0u || control != 1u) {
             return false;
         }
-        adjusted = set_boolean_setting(
-            settings, GP100_SETTINGS_FOOTSWITCH_MODE, increase);
+        adjusted = adjust_integer_setting(
+            settings, GP100_SETTINGS_FOOTSWITCH_MODE, GP100_FOOTSWITCH_MODE_PATCH, GP100_FOOTSWITCH_MODE_MOMENTARY, increase);
         break;
     case GP100_GLOBAL_EDITING:
         if (page_index != 0u || control != 1u) {
@@ -1293,9 +1293,10 @@ bool gp100_global_screen_snapshot_from_settings(
         if (!read_setting(settings, GP100_SETTINGS_FOOTSWITCH_MODE,
                           &value) ||
             !set_control(&next.controls[1], "Mode",
+                         value == GP100_FOOTSWITCH_MODE_MOMENTARY ? "MOMENTARY" :
                          value == GP100_FOOTSWITCH_MODE_STOMP
                              ? "STOMP" : "PATCH",
-                         (float)value, 0.0f, 1.0f)) return false;
+                         (float)value, 0.0f, 2.0f)) return false;
         break;
     case GP100_GLOBAL_EQ:
         if (!fill_global_eq(&next, settings)) return false;
@@ -1462,6 +1463,10 @@ bool gp100_global_screen_render(
         return false;
     }
     /* Knob columns: left = Quick 1, middle = Quick 2, right = Quick 3. */
+    unsigned columns = 0u;
+    for (row = 0u; row < GP100_GLOBAL_CONTROL_SLOTS; ++row) {
+        columns |= snapshot->controls[row].present ? 1u << row : 0u;
+    }
     for (row = 0u; row < GP100_GLOBAL_CONTROL_SLOTS; ++row) {
         const gp100_global_control_t *control = &snapshot->controls[row];
         const gp100_knob_style_t style = {
@@ -1471,7 +1476,7 @@ bool gp100_global_screen_render(
         if (!control->present) {
             continue;
         }
-        if (!gp100_knob_box_draw(canvas, &style, row, control->label, control->value, -1.0f)) {
+        if (!gp100_knob_box_draw(canvas, &style, row, columns, control->label, control->value, -1.0f)) {
             return false;
         }
     }

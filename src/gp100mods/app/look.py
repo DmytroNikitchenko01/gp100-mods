@@ -53,13 +53,19 @@ class _HelpTipFilter(QObject):
         return False
 
 
+def hover_hint(b: QPushButton, text: str):
+    """A longer hint when the mouse is over the button, kept inside the window."""
+    b.setToolTip(f"<div style='width:300px'>{text}</div>")
+    if not hasattr(b, "_tip_filter"):
+        b._tip_filter = _HelpTipFilter(b)
+        b.installEventFilter(b._tip_filter)
+
+
 def help_button(text: str) -> QPushButton:
     b = QPushButton("?")
     b.setProperty("help", True)
     b.setCursor(Qt.PointingHandCursor)
-    b.setToolTip(f"<div style='width:300px'>{text}</div>")
-    b._tip_filter = _HelpTipFilter(b)
-    b.installEventFilter(b._tip_filter)
+    hover_hint(b, text)
     b.clicked.connect(lambda: show_help_tip(b))
     return b
 

@@ -35,9 +35,10 @@ int32_t gp100_knob_box_center(size_t column);
 bool gp100_knob_glyph_draw(gp100_display_canvas_t *canvas, int32_t center_x, int32_t y,
                            size_t column, uint16_t lit, uint16_t unlit);
 
-/* One knob column: box, glyph, label, optional bar (bar_ratio < 0 = none) and value. */
+/* One knob column: box, glyph, label, optional bar (bar_ratio < 0 = none) and value. The box grows for a long text, but only over
+ * columns without a box: bit n of `columns` = column n has one. Text that still does not fit is cut. */
 bool gp100_knob_box_draw(gp100_display_canvas_t *canvas, const gp100_knob_style_t *style,
-                         size_t column, const char *label, const char *value, float bar_ratio);
+                         size_t column, unsigned columns, const char *label, const char *value, float bar_ratio);
 
 /*
  * Button hints. "[PARA] keep  [EXIT] cancel": words in square brackets are drawn as button chips,

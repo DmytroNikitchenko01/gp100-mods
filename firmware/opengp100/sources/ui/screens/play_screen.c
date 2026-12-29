@@ -52,7 +52,8 @@ static bool snapshot_is_valid(
         snapshot->logical_preset >= GP100_TOTAL_LOGICAL_PRESETS ||
         !name_is_terminated(snapshot->preset_name) ||
         (snapshot->footswitch_mode != GP100_FOOTSWITCH_MODE_PATCH &&
-         snapshot->footswitch_mode != GP100_FOOTSWITCH_MODE_STOMP) ||
+         snapshot->footswitch_mode != GP100_FOOTSWITCH_MODE_STOMP &&
+         snapshot->footswitch_mode != GP100_FOOTSWITCH_MODE_MOMENTARY) ||
         (snapshot->expression_active &&
          (unsigned)snapshot->expression_pedal.family >= GP100_EFFECT_FAMILY_COUNT &&
          snapshot->expression_pedal.algorithm != GP100_PATCH_UNKNOWN_ALGORITHM) ||
@@ -119,7 +120,8 @@ bool gp100_play_screen_snapshot_from_records(
     if (!gp100_settings_get_i16(
             settings, GP100_SETTINGS_FOOTSWITCH_MODE, &setting) ||
         (setting != GP100_FOOTSWITCH_MODE_PATCH &&
-         setting != GP100_FOOTSWITCH_MODE_STOMP)) {
+         setting != GP100_FOOTSWITCH_MODE_STOMP &&
+         setting != GP100_FOOTSWITCH_MODE_MOMENTARY)) {
         return false;
     }
     next.footswitch_mode = (gp100_footswitch_mode_t)setting;
@@ -323,7 +325,7 @@ gp100_play_action_result_t gp100_play_footswitch(
             *logical_preset, footswitch != 0u);
         return GP100_PLAY_ACTION_SELECT_PRESET;
     }
-    if (mode != GP100_FOOTSWITCH_MODE_STOMP) {
+    if (mode != GP100_FOOTSWITCH_MODE_STOMP && mode != GP100_FOOTSWITCH_MODE_MOMENTARY) {
         return GP100_PLAY_ACTION_INVALID;
     }
     if (gp100_patch_is_native(preset)) {
@@ -398,7 +400,8 @@ gp100_play_action_result_t gp100_play_footswitch_hold(
     if (!gp100_settings_get_i16(
             settings, GP100_SETTINGS_FOOTSWITCH_MODE, &mode) ||
         (mode != GP100_FOOTSWITCH_MODE_PATCH &&
-         mode != GP100_FOOTSWITCH_MODE_STOMP) ||
+         mode != GP100_FOOTSWITCH_MODE_STOMP &&
+         mode != GP100_FOOTSWITCH_MODE_MOMENTARY) ||
         !gp100_settings_set_i16(
             settings, GP100_SETTINGS_FOOTSWITCH_MODE,
             mode == GP100_FOOTSWITCH_MODE_PATCH

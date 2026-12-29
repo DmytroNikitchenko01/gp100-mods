@@ -44,6 +44,8 @@ typedef struct gp100_ui_runtime {
     bool tap_tempo_enabled;
     bool tap_flash;                /* beat flash phase of the BPM block while tap tempo is on */
     bool play_footswitch_release_pending;
+    uint8_t momentary_state[2];    /* Momentary mode, per footswitch: 0 up, 1 pressed, 2 held long enough to switch back on release */
+    uint16_t momentary_preset;     /* the preset the pressed footswitch switched */
     bool usb_notice;               /* Play: "USB AUDIO, N effects switched off" is on screen for a moment */
     uint32_t usb_notice_ms;        /* clock_ms when it appeared */
     uint8_t usb_shed;              /* blocks switched off while USB audio streams (the preset is over that limit) */

@@ -5,12 +5,12 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QRadioButton, QVBoxLayout, QWidget
 
-from gp100mods.editor.protocol import DRY, EFFECT, SETTINGS, SETTINGS_PROTOCOL, USB_AUDIO_PROTOCOL, V15_PROTOCOL
+from gp100mods.editor.protocol import DRY, EFFECT, SETTINGS, SETTINGS_PROTOCOL, USB_AUDIO_PROTOCOL, V15_PROTOCOL, V16_PROTOCOL
 from gp100mods.i18n import tr
 
 from .editor_page import PEDAL_SETTINGS
 from .learn_widgets import Segments, button, heading, scrolled
-from .look import Dot, ToggleRow
+from .look import Dot, ToggleRow, hover_hint
 from .memory_page import MemoryPage
 from .pedal_rows import SliderRow
 from .settings_dialog import UsbAudioCard
@@ -90,7 +90,13 @@ class PedalPage(QWidget):
 
         card = Card(tr("Playing"))
         self._slider(card, "input_db", tr("Input level"), tr("dB"), tr("For the loudness of your pickups"))
-        self._choice(card, "stomp", tr("Footswitches"), ((0, tr("Change presets")), (1, tr("Switch effects"))))
+        self._choice(card, "stomp", tr("Footswitches"), ((0, tr("Change presets")), (1, tr("Switch effects")), (2, tr("Momentary"))))
+        modes = self.rows["stomp"].choice.buttons
+        self.momentary = modes[2]
+        self.momentary_hint = tr("Like Switch effects, but you can also hold: the effects switch while your foot is down and switch back "
+                                 "when you let go. A short tap leaves them switched. The pedal calls this MOMENTARY.")
+        hover_hint(modes[0], tr("− and + go to the previous and next preset. The pedal calls this PATCH."))
+        hover_hint(modes[1], tr("− and + switch the effects you gave them on and off: tap for on, tap again for off. The pedal calls this STOMP."))
         self.foot = QWidget()
         row = QHBoxLayout(self.foot)
         row.setContentsMargins(0, 2, 0, 2)
@@ -254,6 +260,10 @@ class PedalPage(QWidget):
             part.setEnabled(free and bool(self.values) and self.editor.protocol >= SETTINGS_PROTOCOL)
         self.drums.setEnabled(free and bool(self.values) and self.editor.protocol >= V15_PROTOCOL)
         self.foot.setVisible(self.editor.protocol >= V15_PROTOCOL)
+        has_momentary = self.editor.protocol >= V16_PROTOCOL
+        self.momentary.setEnabled(has_momentary)
+        hover_hint(self.momentary, self.momentary_hint if has_momentary else self.momentary_hint + "<br><br>" +
+                   tr("This pedal's firmware does not have this yet. Update it on Firmware → Update pedal."))
         self.reset_part.setEnabled(free)
         for w in (self.usb.picker, self.usb.advanced):
             w.setEnabled(free and self.editor.protocol >= USB_AUDIO_PROTOCOL)
