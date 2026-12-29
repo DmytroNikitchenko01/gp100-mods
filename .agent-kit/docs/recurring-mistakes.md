@@ -406,6 +406,9 @@ pedal's MIDI port.
 or `hwtest.py` do this). The repository leaves Valeton's samples and IRs out, and the build fills them with silence.
 
 **Evidence:** `firmware/opengp100/UPSTREAM.md` ("silent placeholders"); `tools/hwbench/hwtest.py` `build()`.
+Again on 2026-12-29: `opengp100-build --out` is such a file too, whatever its name. It was flashed three times, `edit diag` was clean, and every preset with a built-in cabinet
+gave exact digital zero (rms -240 dB) for hours. After an install record the pedal's USB output while somebody plays, not only `edit diag`. To find a silent block: switch the
+blocks off one by one from the end and record each time.
 
 ### 3.7 `pedal.install` with a string path
 

@@ -1,4 +1,5 @@
 #include "application.h"
+#include "audio_retry.h"
 #include "user_data_transfer.h"
 #include "protocol/midi/sysex/change_notice.h"
 
@@ -101,6 +102,16 @@ static uint32_t s_renderDeferredAtMs;
 static bool s_renderHeld;            /* a redraw waits until the queued events are handled or the last picture is out */
 static bool s_displayRetried;        /* a picture that failed is sent once more, not for ever */
 static bool s_inService;             /* the main loop runs GP100_ApplicationService, so it sends pictures in strips */
+typedef enum
+{
+    kGP100_AudioStepNone,
+    kGP100_AudioStepPreset,       /* the effects of the preset */
+    kGP100_AudioStepClock,        /* the sound's clock did not lock */
+    kGP100_AudioStepConverter,    /* the converter did not take its registers */
+    kGP100_AudioStepEngine
+} gp100_audio_step_t;
+static gp100_audio_step_t s_audioFailedStep;
+static gp100_audio_retry_t s_audioRetry;
 static uint32_t s_longestPass;       /* of the main loop, in cycles; DIAGNOSTICS restarts it with the peaks */
 static uint32_t s_renderHeldAtMs;
 static gp100_analog_control_t s_analogControl;
@@ -1295,13 +1306,15 @@ static void GP100_ApplicationSetUsbAudioAllowed(bool allowed)
  * 75 bit mask of the block ids 0..7 switched off in what runs (bit n = block id n); all 32 at 78 (u32)
  * 76 DSP limit standalone   77 DSP limit while USB audio streams (charge units; the app can change them)
  * 78 bit mask like 75 for all block ids (u32; a chain can hold more than 8 blocks)
- * 82 longest pass of the main loop (cycles): how long a press can wait. Restarts with the peaks */
+ * 82 longest pass of the main loop (cycles): how long a press can wait. Restarts with the peaks
+ * 86 the step at which the last failed start of the sound stopped (gp100_audio_step_t; 0 = it never failed)   87 tries after it
+ * 88 the converter: address   89 registers written   90 its two lines (codec_startup.h) */
 static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bool resetPeaks)
 {
     gp100_audio_load_t load;
     gp100_audio_binding_status_t audio;
 
-    if (capacity < 86u)
+    if (capacity < 91u)
     {
         return 0u;
     }
@@ -1365,7 +1378,13 @@ static size_t GP100_ApplicationReadDiagnostics(uint8_t *out, size_t capacity, bo
     {
         s_longestPass = 0u;
     }
-    return 86u;
+    const gp100_codec_report_t codec = GP100_CodecReport();
+    out[86] = (uint8_t)s_audioFailedStep;
+    out[87] = (uint8_t)(s_audioRetry.tries > 255u ? 255u : s_audioRetry.tries);
+    out[88] = codec.address;
+    out[89] = codec.written;
+    out[90] = codec.lines;
+    return 91u;
 }
 
 bool GP100_ApplicationRender(void)
@@ -1868,32 +1887,57 @@ static void GP100_ApplicationFollowPedalVolume(bool changed)
     wasFixed = fixed;
 }
 
-bool GP100_ApplicationStartAudio(void)
+static gp100_audio_step_t GP100_ApplicationTryAudio(void)
 {
-    if (!s_status.initialized ||
-        (!s_status.audio_running && !GP100_ApplicationApplyCurrentExpression()) ||
-        !GP100_AudioBindingSync(&s_runtime))
+    if (!s_status.initialized)
     {
-        return false;
+        return kGP100_AudioStepPreset;
+    }
+    if (!s_status.audio_running)
+    {
+        /* A pedal position that cannot be applied leaves the volume as it is: no reason for silence. */
+        (void)GP100_ApplicationApplyCurrentExpression();
+    }
+    if (!GP100_AudioBindingSync(&s_runtime))
+    {
+        return kGP100_AudioStepPreset;
     }
 #if defined(GP100_AUTOSTART_AUDIO)
-    if (!s_status.audio_running &&
-        (((g_gp100_board_state.peripheral_errors & kGP100_ErrorAudioClock) != 0u) ||
-         !GP100_CodecStartup()))
+    if (!s_status.audio_running)
     {
-        return false;
+        if ((g_gp100_board_state.peripheral_errors & kGP100_ErrorAudioClock) != 0u)
+        {
+            return kGP100_AudioStepClock;
+        }
+        if (!GP100_CodecStartup())
+        {
+            return kGP100_AudioStepConverter;
+        }
     }
 #endif
-    if (!GP100_AudioBindingStart())
+    return GP100_AudioBindingStart() ? kGP100_AudioStepNone : kGP100_AudioStepEngine;
+}
+
+bool GP100_ApplicationStartAudio(void)
+{
+    const gp100_audio_step_t failed = GP100_ApplicationTryAudio();
+
+    if (failed != kGP100_AudioStepNone)
     {
+        s_audioFailedStep = failed;
+        g_gp100_board_state.peripheral_errors |= kGP100_ErrorAudioStart;
+        gp100_audio_retry_failed(&s_audioRetry, g_gp100_board_state.milliseconds);
         return false;
     }
+    s_audioRetry.wanted = false;
+    g_gp100_board_state.peripheral_errors &= ~(uint32_t)kGP100_ErrorAudioStart;
     s_status.audio_running = true;
     return true;
 }
 
 void GP100_ApplicationStopAudio(void)
 {
+    s_audioRetry.wanted = false;
     GP100_AudioBindingStop();
     s_status.audio_running = false;
 }
@@ -3047,6 +3091,12 @@ bool GP100_ApplicationService(void)
     const uint32_t startedAt = DWT->CYCCNT;
     bool serviced;
 
+    if (gp100_audio_retry_due(&s_audioRetry, g_gp100_board_state.milliseconds))
+    {
+        /* Once in a while the converter does not answer after a restart that kept its power. Without this the pedal was silent
+         * until it was switched off. */
+        (void)GP100_ApplicationStartAudio();
+    }
     s_inService = true;
     serviced = GP100_ApplicationServicePass();
     s_inService = false;

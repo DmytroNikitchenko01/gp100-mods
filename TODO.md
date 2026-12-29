@@ -36,12 +36,12 @@ there.
 * **Left:** the chords of *Play over chords* through PipeWire by ear; choosing several files at once in the desktop's own file window; the button *Shorten…* (*Sound on this computer*) on a
   computer with PipeWire's usual buffers, while a player runs: 19.9 -> 8.6 ms was measured by hand on 2026-12-23, the rule the app writes gave 32 frames instead of 512 in a sound system of its own.
 
-### T75 The pedal starts without sound, once in a while M
-* **Why:** 2026-12-28, after an install: screen and USB fine, no sound until the next start. The same file started well the second time.
-* **What is known:** `edit diag` said `peripheral_errors` 0x10000 (`kGP100_ErrorAudioStart`), `app_audio_running` False, `audio_blocks` 0. So `GP100_ApplicationStartAudio()` (`sources/app/application.c`) said no; nothing tries again.
-  Likely `GP100_CodecStartup()` (`sources/audio/`, its three attempts take about 40 ms) after a restart without a power cut, not proven.
-* **How:** first find out: a bench build that keeps which of the steps failed, the codec's address and the registers written, then many restarts. Then try again from the main loop, a few times a second, until it runs.
-* **Proof:** the fault as a rate before and after (what-works §2.8), on the pedal.
+### T75 The pedal starts without sound, once in a while: what is left S
+* **Why:** twice (2026-12-28 and 2026-12-29), both right after an install: screen and USB fine, no sound until it was started again. `edit diag`: `peripheral_errors` 0x10000.
+* **Done:** the main loop tries again (`sources/app/audio_retry.h`), and `edit diag` says `audio_failed_at`, `audio_retries`, `converter`. With three transfers broken off on purpose the
+  fourth start worked on the pedal. 40 restarts by the firmware itself had no failure, so the cause sits in the restart after Valeton's bootloader.
+* **Left:** the real failure has not been caught with the new firmware. When `audio_retries` is not 0 after an install, note all three values here. If `registers` stays 0 for every try, a retry does
+  not help and the converter needs its power cut.
 
 ### T76 The echo of the old preset rings on over a preset change ❓ 🎧 M
 * **Why:** the hole itself is gone (0.21.0: 4 ms). What is still cut is the tail: a long echo or reverb stops at the change. Expensive pedals call this spillover.

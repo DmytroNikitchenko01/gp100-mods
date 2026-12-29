@@ -1,5 +1,20 @@
 [
  {
+  "version": "0.22.1",
+  "date": "2026-12-29",
+  "app": [],
+  "firmware": [
+   {
+    "en": "Once in a while the pedal started without any sound after an update, until it was switched off and on. Now it tries again by itself",
+    "ru": "Изредка после обновления процессор запускался совсем без звука, и помогало только выключить его и включить. Теперь он сам пробует снова"
+   },
+   {
+    "en": "All effects and your presets sound exactly as in 0.22.0",
+    "ru": "Все эффекты и ваши пресеты звучат точно как в 0.22.0"
+   }
+  ]
+ },
+ {
   "version": "0.22.0",
   "date": "2026-12-29",
   "app": [
