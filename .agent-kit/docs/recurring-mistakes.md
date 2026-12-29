@@ -956,6 +956,18 @@ files, so his deletion wins wherever we did not touch the file since; a plain `g
 
 **Evidence:** `ca92299`, `4cebb81` in his `dev` (2026-12-24): 52 of our files deleted, our `main` was their ancestor.
 
+### 5.9 After a merge with the author every pedal setting is shifted by a few places, or the settings are gone after the update
+
+**Symptom.** All tests of the merged tree pass; with a pedal of an earlier release the app shows the count-in in the row of another setting, or
+the new firmware starts with default settings.
+
+**Cause.** Both sides put new settings into the same places: `SETTING_*` of the live edit and the stored record of `settings_store.c` (his of 247
+bytes and ours of 247 bytes hold different things). The protocol number was the same too (15 to 20).
+
+**Rule.** After a merge compare both enums and every record length with the *released* firmware of both sides (`git show v0.21.0:...`), not only with
+each other. The new firmware gets a number neither side has used; the app keeps one order for each (`editor/model.py`, `_settings_order()`), the
+firmware reads each old record (`SETTINGS_FORK_TUNER_BYTES`). Evidence: merge 77a28647; `test_firmware_that_counts_the_settings_in_another_order`.
+
 ## How to add an entry
 
 Add an entry, in the same session as the change, when you made a mistake whose symptom pointed somewhere other than its
