@@ -614,8 +614,10 @@ static gp100_global_event_result_t handle_calibration_event(
     const gp100_expression_calibration_step_t step =
         controller->expression_calibration.step;
     if (step == GP100_EXPRESSION_CALIBRATE_COMPLETE) {
-        return navigation_event_result(
-            gp100_global_controller_exit(controller), next_mode);
+        /* "Take a test drive?": PARA is yes, EXIT (above) is no. */
+        controller->view = GP100_GLOBAL_VIEW_TEST_DRIVE;
+        gp100_test_drive_open();
+        return GP100_GLOBAL_EVENT_NAVIGATED;
     }
     observation = step == GP100_EXPRESSION_CALIBRATE_SWITCH
         ? controller->calibration_peak
