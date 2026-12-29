@@ -958,11 +958,11 @@ files, so his deletion wins wherever we did not touch the file since; a plain `g
 
 ### 5.9 After a merge with the author every pedal setting is shifted by a few places, or the settings are gone after the update
 
-**Symptom.** All tests of the merged tree pass; with a pedal of an earlier release the app shows the count-in in the row of another setting, or
+**Looks like:** All tests of the merged tree pass; with a pedal of an earlier release the app shows the count-in in the row of another setting, or
 the new firmware starts with default settings.
 
-**Cause.** Both sides put new settings into the same places: `SETTING_*` of the live edit and the stored record of `settings_store.c` (his of 247
-bytes and ours of 247 bytes hold different things). The protocol number was the same too (15 to 20).
+**Cause.** Both sides put new settings into the same places: `SETTING_*` of the live edit and the stored record of `settings_store.c` (his code
+ignored our record of 247 bytes, 0.19.0 to 0.21.0). The protocol number was the same too (15 to 20).
 
 **Rule.** After a merge compare both enums and every record length with the *released* firmware of both sides (`git show v0.21.0:...`), not only with
 each other. The new firmware gets a number neither side has used; the app keeps one order for each (`editor/model.py`, `_settings_order()`), the
