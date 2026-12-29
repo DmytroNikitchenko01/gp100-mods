@@ -235,6 +235,38 @@ static int test_wobbling_press_toggles_once(void)
     return 0;
 }
 
+/* Press, let go without moving the pedal off the toe, press again: each press toggles. */
+static int test_a_second_press_needs_no_way_back(void)
+{
+    static const struct { uint16_t toe, threshold, rest; } pedals[] = {{180u, 215u, 182u}, {180u, 215u, 207u}, {79u, 85u, 81u}, {95u, 96u, 95u}};
+
+    for (size_t i = 0u; i < sizeof(pedals) / sizeof(pedals[0]); ++i) {
+        gp100_event_router_t router = {
+            .expression_toe = pedals[i].toe,
+            .expression_activation_threshold = pedals[i].threshold,
+            .previous_expression_value = pedals[i].rest
+        };
+        gp100_event_t event;
+        uint32_t now = 5000u;
+
+        for (unsigned press = 1u; press <= 4u; ++press) {
+            for (uint32_t end = now + 200u; now < end; ++now) {
+                (void)gp100_event_router_sample_expression(&router, 250u, now, &event);
+            }
+            if (router.expression_activation_event_count != press) {
+                return (int)(10u * i + press);
+            }
+            for (uint32_t end = now + 200u; now < end; ++now) {
+                (void)gp100_event_router_sample_expression(&router, pedals[i].rest, now, &event);
+            }
+            if (router.expression_activation_event_count != press || router.expression_activation_latched) {
+                return (int)(10u * i + 4u + press);
+            }
+        }
+    }
+    return 0;
+}
+
 static int test_mode_tick_gate(void)
 {
     gp100_event_router_t router = {
@@ -372,6 +404,11 @@ int main(void)
     if (result != 0) {
         fprintf(stderr, "wobbling press test failed: %d\n", result);
         return 60 + result;
+    }
+    result = test_a_second_press_needs_no_way_back();
+    if (result != 0) {
+        fprintf(stderr, "second press test failed: %d\n", result);
+        return 160 + result;
     }
     return 0;
 }

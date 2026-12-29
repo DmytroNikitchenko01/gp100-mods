@@ -13,11 +13,13 @@ extern "C" {
 #define GP100_EXPRESSION_POSITION_EVENT_PREFIX UINT32_C(0x11000000)
 #define GP100_EXPRESSION_ACTIVATE_EVENT_PREFIX UINT32_C(0x61000000)
 #define GP100_EXPRESSION_ACTIVATION_HOLD_MS 50u
-/* The toe switch re-arms only once the pedal rocks back this far below the
- * calibrated toe (0-255 scale) and this long after the last toggle: a hard
- * press wobbles down to the toe and must not toggle again. */
+/* The toe switch re-arms once the pedal rocks back this far below the calibrated
+ * toe (0-255 scale), or once the press was let go for RELEASE_MS, and this long
+ * after the last toggle: a hard press wobbles down to the toe for less than that
+ * and must not toggle again. */
 #define GP100_EXPRESSION_REARM_MARGIN 6u
 #define GP100_EXPRESSION_REARM_MIN_MS 300u
+#define GP100_EXPRESSION_RELEASE_MS 150u
 
 /* Low word first, matching the little-endian stack object passed by V2.1.0. */
 typedef struct gp100_event {
@@ -47,8 +49,10 @@ typedef struct gp100_event_router {
     uint16_t previous_expression_value;
     bool expression_activation_pending;
     bool expression_activation_latched;
+    bool expression_released;                /* clearly below the threshold since expression_released_ms */
     uint32_t expression_activation_started_ms;
     uint32_t expression_activation_fired_ms;
+    uint32_t expression_released_ms;
     uint32_t last_dispatched_tick;
     uint32_t expression_position_event_count;
     uint32_t expression_activation_event_count;
@@ -65,7 +69,7 @@ bool gp100_event_hooks_are_valid(const gp100_event_hooks_t *hooks);
 
 /*
  * Report raw positions during travel and toe-switch debounce. A sustained
- * press toggles the target once, until the pedal returns to the calibrated toe.
+ * press toggles the target once, until it is let go.
  */
 gp100_expression_route_result_t
 gp100_event_router_sample_expression(

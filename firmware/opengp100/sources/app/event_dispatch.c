@@ -41,9 +41,19 @@ gp100_event_router_sample_expression(
     const uint16_t rearm = router->expression_toe > GP100_EXPRESSION_REARM_MARGIN
         ? (uint16_t)(router->expression_toe - GP100_EXPRESSION_REARM_MARGIN)
         : 0u;
+    /* Let go is a quarter of the way from the threshold to the toe: a pedal that rests there does not flicker over the threshold. */
+    const uint16_t press = (uint16_t)(router->expression_activation_threshold - router->expression_toe);
+    const uint16_t release = (uint16_t)(router->expression_activation_threshold - (press / 4u > 2u ? press / 4u : press > 2u ? 2u : press));
+    if (expression_value > release) {
+        router->expression_released = false;
+    } else if (!router->expression_released) {
+        router->expression_released = true;
+        router->expression_released_ms = now_ms;
+    }
     if (expression_value < router->expression_activation_threshold) {
         router->expression_activation_pending = false;
-        if (expression_value <= rearm) {
+        if (expression_value <= rearm ||
+            (router->expression_released && now_ms - router->expression_released_ms >= GP100_EXPRESSION_RELEASE_MS)) {
             router->expression_activation_latched = false;
         }
     } else if (!router->expression_activation_latched &&
