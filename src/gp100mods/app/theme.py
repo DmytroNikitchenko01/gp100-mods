@@ -139,6 +139,8 @@ QFrame#card[choice="true"]:hover, QFrame#card[choice="true"]:focus {{ background
 QFrame#card[choice="main"] {{ background: {C['soft']}; border-color: {C['accent']}; }}
 QFrame#card[warn="true"] {{ border-color: {C['warn_edge']}; background: {C['warn_soft']}; }}
 QLabel#cardTitle {{ font-size: 11px; font-weight: 700; color: {C['muted']}; letter-spacing: 1px; }}
+QFrame#card[danger="true"] {{ border-color: {C['danger']}; }}
+QFrame#card[danger="true"] QPushButton[fold="true"] {{ color: {C['danger']}; }}
 QFrame#expBox {{ background: {C['input']}; border: 1px solid {C['border']}; border-radius: 10px; }}
 QFrame#divider {{ background: {C['border']}; border: none; max-height: 1px; min-height: 1px; }}
 
@@ -148,6 +150,9 @@ QPushButton:disabled {{ color: {C['disabled']}; background: {C['disabled_bg']}; 
 QPushButton[primary="true"] {{ background: {C['accent']}; border-color: {C['accent']}; color: {C['on_accent']}; font-weight: 700; padding: 8px 18px; }}
 QPushButton[primary="true"]:hover {{ background: {C['accent_hover']}; }}
 QPushButton[primary="true"]:disabled {{ background: {C['primary_off']}; border-color: {C['primary_off']}; color: {C['primary_off_text']}; }}
+QPushButton[danger="true"] {{ color: {C['danger']}; border-color: {C['danger']}; font-weight: 600; }}
+QPushButton[danger="true"]:hover {{ background: {C['danger']}; color: {C['card']}; }}
+QPushButton[danger="true"]:disabled {{ color: {C['disabled']}; background: {C['disabled_bg']}; border-color: {C['border']}; }}
 QPushButton:focus {{ border: 2px solid {C['accent']}; padding: 7px 13px; }}
 QPushButton[primary="true"]:focus {{ border: 2px solid {C['text']}; padding: 7px 17px; }}
 QPushButton[segment="true"] {{ background: {C['card']}; border-color: {C['border']}; color: {C['muted']}; font-weight: 600; padding: 9px 14px; }}
@@ -176,6 +181,9 @@ QPushButton#updateLink:hover {{ background: {C['button_hover']}; }}
 QPushButton[link="true"]:hover {{ color: {C['accent_hover']}; }}
 QPushButton[link="true"]:focus {{ border: none; padding: 2px 0; text-decoration: underline; }}
 QPushButton[fold="true"] {{ background: transparent; border: none; padding: 0; text-align: left; font-weight: 600; }}
+QPushButton[fold="true"][card="true"] {{ font-size: 11px; font-weight: 700; color: {C['muted']}; letter-spacing: 1px; }}
+QPushButton[fold="true"][card="true"]:hover {{ color: {C['text']}; }}
+QPushButton[fold="true"][card="true"]:focus {{ color: {C['accent']}; }}
 QPushButton[fold="true"]:focus {{ border: none; padding: 0; color: {C['accent']}; }}
 QPushButton[help="true"] {{ background: transparent; border: 1px solid {C['border']}; border-radius: 10px; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; padding: 0; color: {C['muted']}; font-size: 11px; font-weight: 700; }}
 QPushButton[help="true"]:hover {{ color: {C['text']}; border-color: {C['muted']}; }}
