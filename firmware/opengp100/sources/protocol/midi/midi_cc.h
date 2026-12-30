@@ -29,7 +29,8 @@ typedef enum gp100_midi_cc_target {
     GP100_MIDI_CC_TEMPO_BPM,
     GP100_MIDI_CC_INPUT_LEVEL,
     GP100_MIDI_CC_RHYTHM_TEMPO_BPM,
-    GP100_MIDI_CC_VOLUME_PEDAL_POSITION
+    GP100_MIDI_CC_VOLUME_PEDAL_POSITION,
+    GP100_MIDI_CC_PATCH_SWITCH      /* index = the MIDI switch, 1 to GP100_PATCH_MIDI_SWITCHES */
 } gp100_midi_cc_target_t;
 
 /* Compatibility spelling used before setter 0x1cef8 was correlated with the

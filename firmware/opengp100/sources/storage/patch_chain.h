@@ -27,6 +27,9 @@ typedef struct gp100_patch_block {
     float parameters[GP100_PARAMETERS_PER_FAMILY];
 } gp100_patch_block_t;
 
+/* MIDI switches (issue #58): an effect can be on one of them, 0 = none. CC GP100_PATCH_MIDI_SWITCH_CC is switch 1. */
+#define GP100_PATCH_MIDI_SWITCHES 15u
+#define GP100_PATCH_MIDI_SWITCH_CC 102u
 #define GP100_PATCH_EXPRESSION_LINKS 3u     /* knobs that the expression pedal can move at once */
 #define GP100_PATCH_ANY_KNOB 0xffu
 
@@ -134,6 +137,12 @@ bool gp100_patch_move(gp100_preset_record_t *preset, size_t from, size_t to);
 gp100_patch_result_t gp100_patch_turn(gp100_preset_record_t *preset, const gp100_patch_block_t *block);
 bool gp100_patch_update(gp100_preset_record_t *preset,
                         const gp100_patch_block_t *block);
+/* The MIDI switch (1 to GP100_PATCH_MIDI_SWITCHES) that switches this effect, 0 = none. */
+unsigned gp100_patch_midi_switch(const gp100_preset_record_t *preset, uint8_t block_id);
+/* False = no such effect or switch: unchanged. */
+bool gp100_patch_set_midi_switch(gp100_preset_record_t *preset, uint8_t block_id, unsigned midi_switch);
+/* Every effect on this MIDI switch on or off. True = something changed. */
+bool gp100_patch_apply_midi_switch(gp100_preset_record_t *preset, unsigned midi_switch, bool enabled);
 bool gp100_patch_toggle_footswitch(gp100_preset_record_t *preset,
                                    size_t footswitch);
 

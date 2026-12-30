@@ -948,6 +948,16 @@ gp100_og_edit_result_t gp100_og_edit_handle(
         effect->preset_changed = status == GP100_OG_EDIT_OK;
         return done(address, status, response, capacity, length);
     }
+    if (address == GP100_OG_EDIT_SET_MIDI_SWITCH) {
+        gp100_patch_block_t block;
+        gp100_og_edit_status_t status = GP100_OG_EDIT_BAD_REQUEST;
+        if (raw_length == 2u && raw[1] <= GP100_PATCH_MIDI_SWITCHES) {
+            status = !find_block(preset, raw[0], &block) ? GP100_OG_EDIT_BAD_BLOCK
+                : gp100_patch_set_midi_switch(preset, raw[0], raw[1]) ? GP100_OG_EDIT_OK : GP100_OG_EDIT_REJECTED;
+        }
+        effect->preset_changed = status == GP100_OG_EDIT_OK;
+        return done(address, status, response, capacity, length);
+    }
     if (address == GP100_OG_EDIT_REPLACE_BLOCK) {
         gp100_og_edit_status_t status = GP100_OG_EDIT_BAD_REQUEST;
         if (raw_length == 4u && raw[1] < GP100_EFFECT_FAMILY_COUNT) {

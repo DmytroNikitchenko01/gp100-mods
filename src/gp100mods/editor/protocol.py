@@ -24,7 +24,7 @@ DIAGNOSTICS = BASE + 0x02
 READ_EFFECTS = BASE + 0x03
 WATCH, CHANGED = BASE + 0x04, BASE + 0x05    # NOTICE_PROTOCOL: CHANGED comes by itself for 5 s after each WATCH
 SET_PARAM, SET_ENABLED, REPLACE_BLOCK = BASE + 0x20, BASE + 0x21, BASE + 0x30
-SET_FOOTSWITCH = BASE + 0x22
+SET_FOOTSWITCH, SET_MIDI_SWITCH = BASE + 0x22, BASE + 0x23
 INSERT_BLOCK, REMOVE_BLOCK, MOVE_BLOCK, NEW_PATCH = BASE + 0x31, BASE + 0x32, BASE + 0x33, BASE + 0x34
 SET_EXPRESSION, SET_FIELDS, SET_PEDAL_VOLUME = BASE + 0x40, BASE + 0x41, BASE + 0x42
 SET_USB_AUDIO, SET_DSP_LIMIT = BASE + 0x50, BASE + 0x51
@@ -65,6 +65,7 @@ V16_PROTOCOL = 16                          # everything new after 0.6.1 ...
 TUNER_STRUM_PROTOCOL = V16_PROTOCOL        # ... hears every string of a strum at once, and undoes in the Looper
 NOTICE_PROTOCOL = V16_PROTOCOL             # ... says by itself that something was changed on it
 MOMENTARY_PROTOCOL = V16_PROTOCOL          # ... has momentary footswitches
+MIDI_SWITCH_PROTOCOL = V16_PROTOCOL        # ... switches effects by the preset's MIDI switches
 INPUT_S = 10                               # after so many seconds the guitar is back, unless it is asked for again
 READ, WRITE = 0x11, 0x12
 CABINET_DELETE = BASE + 0x75
@@ -76,7 +77,7 @@ PROTOCOL_VERSION = 16         # the newest this app speaks; the pedal may answer
                               # which effects the firmware has, the cabinets' new knobs, three expression links, emptying a cab slot,
                               # the firmware's version, the tuner's capo, strobe and own tunings, calibrating the expression pedal,
                               # the Looper and its settings, moving a preset) or 16 (+ momentary footswitches, notices, every string
-                              # of a strum in the tuner, undo in the Looper)
+                              # of a strum in the tuner, undo in the Looper, MIDI switches)
 NAME_BYTES, NAMES_MAX = 12, 8
 SWITCHED, NOT_STORED, SLOT_CHANGED = 100, 101, 102      # this app's own reasons for a PedalError; the pedal's are below 100
 # The two sets of output settings, and the numbers of the values in a set (settings_record.h: gp100_settings_get_output_values)
@@ -526,6 +527,14 @@ class Client:
     def set_footswitch(self, block_id: int, value: int):
         """model.FS_*: none, -, +, both, or the toe switch (only for the block the expression pedal is linked to)."""
         self._call(SET_FOOTSWITCH, WRITE, [block_id, value])
+
+    @property
+    def midi_switches(self) -> bool:
+        return self.hello(cached=True)["protocol"] >= MIDI_SWITCH_PROTOCOL
+
+    def set_midi_switch(self, block_id: int, value: int):
+        """1 to model.MIDI_SWITCHES, 0 = none."""
+        self._call(SET_MIDI_SWITCH, WRITE, [block_id, value])
 
     def replace_block(self, position: int, family: int, algorithm: int):
         self._call(REPLACE_BLOCK, WRITE, bytes([position, family]) + struct.pack("<H", algorithm))

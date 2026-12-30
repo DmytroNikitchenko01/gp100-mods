@@ -1,6 +1,7 @@
 #include "midi_cc.h"
 
 #include "midi_message.h"
+#include "storage/patch_chain.h"
 #include "storage/preset_record.h"
 #include "rhythm/rhythm_engine.h"
 #include "ui/ui_model.h"
@@ -47,6 +48,15 @@ bool gp100_midi_cc_decode(
             GP100_MIDI_CC_EFFECT_ENABLE,
             binary_low_is_on(midi_value) ? 1 : 0,
             (uint8_t)(controller - 48u));
+    }
+
+    if (controller >= GP100_PATCH_MIDI_SWITCH_CC &&
+        controller < GP100_PATCH_MIDI_SWITCH_CC + GP100_PATCH_MIDI_SWITCHES) {
+        return set_action(
+            action,
+            GP100_MIDI_CC_PATCH_SWITCH,
+            binary_low_is_on(midi_value) ? 1 : 0,
+            (uint8_t)(controller - GP100_PATCH_MIDI_SWITCH_CC + 1u));
     }
 
     switch (controller) {

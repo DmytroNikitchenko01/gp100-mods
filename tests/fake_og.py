@@ -499,7 +499,7 @@ class FakeOg:
             blocks[position].values = self._defaults(effect)
             return self._store(blocks)
         if address == P.NEW_PATCH:
-            self.record[14:0x240] = bytes(0x240 - 14)
+            self.record[14:0x272] = bytes(0x272 - 14)
             self.record[14] = 1
             self.record[0x308:0x30A] = b"OG"
             self.modified = True
@@ -521,6 +521,15 @@ class FakeOg:
             block.footswitch = raw[1] & 3
             if linked:
                 self.record[e + model.EXP_TOE_SWITCH] = number * (raw[1] == model.FS_TOE)
+            return self._store(blocks)
+        if address == P.SET_MIDI_SWITCH:
+            if self.protocol < P.MIDI_SWITCH_PROTOCOL or len(raw) != 2 or raw[1] > model.MIDI_SWITCHES:
+                return bytes([1])
+            blocks = self._chain()
+            block = next((b for b in blocks if b.id == raw[0]), None)
+            if block is None:
+                return bytes([3])
+            block.midi_switch = raw[1]
             return self._store(blocks)
         if address == P.INSERT_BLOCK:
             position, family, algorithm = raw[0], raw[1], struct.unpack("<H", raw[2:])[0]

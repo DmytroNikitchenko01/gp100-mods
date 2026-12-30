@@ -34,6 +34,10 @@ KNOB_FLOAT = 0xE000                 # packed knob: the exact float follows
 
 # what switches a block on and off: bits for the two footswitches, or (only for the expression pedal's block) its toe switch
 FS_NONE, FS_MINUS, FS_PLUS, FS_BOTH, FS_TOE = 0, 1, 2, 3, 4
+# The MIDI switches: an effect can be on one of them, 0 = none. Stored as 4 bits by block id, the even ids in the lower half.
+MIDI_SWITCHES, MIDI_SWITCH_CC = 15, 102          # switch 1 is CC 102
+FAMILY_CC = 48                                   # CC 48 to 56 switch all effects of one family (midi_cc.c)
+MIDI_SWITCH_AT, MIDI_SWITCH_BYTES = 0x260, MAX_BLOCKS // 2
 
 
 def moved_position(position: int, source: int, target: int) -> int:
@@ -426,6 +430,7 @@ class Block:
     values: list                       # 15 floats, by storage slot
     effect: Effect | None = None       # None = an effect this app does not know
     footswitch: int = FS_NONE
+    midi_switch: int = 0               # 1 to MIDI_SWITCHES, 0 = none
 
     def value(self, param: Param) -> float:
         return self.values[param.slot]
@@ -496,6 +501,7 @@ def read_chain(record) -> list:
     """The effects of a record in signal order, as Blocks without their Effect. ValueError = not a chain."""
     blocks = _stored_chain(record)
     for block in blocks:
+        block.midi_switch = record[MIDI_SWITCH_AT + block.id // 2] >> block.id % 2 * 4 & 15
         if block.family == CABINET_FAMILY:
             drop_cabinet_leftovers(block.values)
     return blocks
@@ -578,6 +584,9 @@ def write_chain(record: bytearray, blocks) -> dict:
         area[:len(data)] = data
     record[CHAIN_AT:CHAIN_AT + 2] = bytes([CHAIN_PACKED if packed else CHAIN_FIXED, len(blocks)])
     record[PACKED_START:CHAIN_END] = area
+    record[MIDI_SWITCH_AT:MIDI_SWITCH_AT + MIDI_SWITCH_BYTES] = bytes(MIDI_SWITCH_BYTES)
+    for b in blocks:
+        record[MIDI_SWITCH_AT + ids[b.id] // 2] |= b.midi_switch << ids[b.id] % 2 * 4
     return ids
 
 

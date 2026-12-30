@@ -48,7 +48,7 @@ def dump(patch: model.Patch, captures=None, cabs=None) -> str:
              "settings": [{"slot": p.slot, "name": p.name, "value": round(b.value(p), 4)} for p in b.effect.params]}
         own = own_sound(b, captures, cabs)
         second = own_second(b, cabs)
-        effects.append({**e, **({"uses": own} if own else {}), **({"uses_second": second} if second else {})})
+        effects.append({**e, **({"midi_switch": b.midi_switch} if b.midi_switch else {}), **({"uses": own} if own else {}), **({"uses_second": second} if second else {})})
     out = {"format": FORMAT, "version": VERSION, "name": patch.name, "volume": patch.level, "tempo": patch.tempo, "effects": effects}
     at = {b.id: i for i, b in enumerate(patch.blocks)}
     links = [{"effect": at[x.block_id], "parameter": x.parameter, "heel": round(x.heel, 4), "toe": round(x.toe, 4)}
@@ -92,7 +92,8 @@ def load(text: str, cat: model.Catalog | None = None) -> tuple:
             values = [0.0] * 15
             for p in effect.params:
                 values[p.slot] = float(given.get(p.slot, p.default))
-            block = model.Block(i, effect.family, effect.id, bool(e["on"]), values, effect, int(_number(e["footswitch"], 0, model.FS_TOE)))
+            block = model.Block(i, effect.family, effect.id, bool(e["on"]), values, effect, int(_number(e["footswitch"], 0, model.FS_TOE)),
+                                int(_number(e.get("midi_switch", 0), 0, model.MIDI_SWITCHES)))
             for p in effect.params:
                 view = block.view(p)
                 values[p.slot] = max(float(view.min), min(float(view.max), values[p.slot]))

@@ -183,6 +183,14 @@ static bool apply_action_to_staged_state(
                               GP100_UI_UPDATE_REDRAW;
         return true;
     }
+    case GP100_MIDI_CC_PATCH_SWITCH:
+        if (gp100_patch_apply_midi_switch(preset, action->index, action->value != 0)) {
+            if (!gp100_effect_runtime_sync_preset(effects, preset, result->effect_actions)) {
+                return false;
+            }
+            result->ui_updates |= GP100_UI_UPDATE_PRESET | GP100_UI_UPDATE_REDRAW;
+        }
+        return true;
     case GP100_MIDI_CC_UI_MODE:
         if (!gp100_ui_runtime_set_mode(
                 ui, (gp100_ui_mode_t)action->value,
@@ -364,6 +372,7 @@ bool gp100_midi_cc_apply_action(
     }
     /* A MIDI foot controller doing what the footswitches and toe switch do. */
     next_result.performance = action->target == GP100_MIDI_CC_EFFECT_ENABLE ||
+                              action->target == GP100_MIDI_CC_PATCH_SWITCH ||
                               action->target == GP100_MIDI_CC_EXPRESSION_TARGET ||
                               action->target == GP100_MIDI_CC_TEMPO_BPM;
     *runtime->ui = ui;

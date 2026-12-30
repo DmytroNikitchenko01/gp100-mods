@@ -58,6 +58,8 @@ extern "C" {
 /* write, raw [block id, switches]: 0 none, bit 0 footswitch -, bit 1 footswitch +, or GP100_PATCH_FOOTSWITCH_EXP (4)
  * for the expression pedal's toe switch, allowed only for the block the expression pedal is linked to */
 #define GP100_OG_EDIT_SET_FOOTSWITCH UINT32_C(0x4f470022)
+/* write, raw [block id, MIDI switch] (protocol 16): 0 none, 1 to 15 = CC 102 to 116 switches this effect on (0) and off (127) */
+#define GP100_OG_EDIT_SET_MIDI_SWITCH UINT32_C(0x4f470023)
 #define GP100_OG_EDIT_REPLACE_BLOCK UINT32_C(0x4f470030) /* write, raw [position, family, algorithm u16 le] */
 #define GP100_OG_EDIT_INSERT_BLOCK UINT32_C(0x4f470031) /* write, raw [position, family, algorithm u16 le] */
 #define GP100_OG_EDIT_REMOVE_BLOCK UINT32_C(0x4f470032) /* write, raw [position] */

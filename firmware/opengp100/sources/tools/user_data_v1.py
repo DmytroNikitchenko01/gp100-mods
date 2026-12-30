@@ -246,6 +246,7 @@ def unpack_fork_blocks(record):
 
 
 EXPRESSION_MORE = (0x24c, 0x256)
+MIDI_SWITCHES = 0x260                                       # 4 bits for each block id: which MIDI switch it is on, 0 = none
 
 
 def decode_preset(record, slot):
@@ -272,10 +273,12 @@ def decode_preset(record, slot):
         order = [block[0] for block in blocks]
         require(len(set(order)) == len(order), "Invalid preset chain order")
     chain = []
-    for _block_id, family, flags, effect_id, knobs in blocks:
+    for block_id, family, flags, effect_id, knobs in blocks:
+        midi_switch = record[MIDI_SWITCHES + block_id // 2] >> block_id % 2 * 4 & 15
         chain.append({
             "family_id": family, "effect_id": effect_id,
             "enabled": bool(flags & 1), "footswitch_mask": flags >> 1,
+            **({"midi_switch": midi_switch} if midi_switch else {}),
             # Each model's parameter IDs are its version 1 slots.
             "parameters": {str(i): float_value(struct.pack("<I", bits), 0) for i, bits in enumerate(knobs)},
         })
@@ -326,6 +329,9 @@ def encode_preset(preset):
         family = effect["family_id"]
         require(0 <= family < (255 if short else 9) and type(enabled) is bool and 0 <= footswitch <= 3,
                 "Invalid portable effect")
+        midi_switch = effect.get("midi_switch", 0)
+        require(type(midi_switch) is int and 0 <= midi_switch <= 15, "Invalid portable effect")
+        record[MIDI_SWITCHES + index // 2] |= midi_switch << index % 2 * 4
         parameters = effect["parameters"]
         require(set(parameters) == {str(i) for i in range(15)}, "Unsupported effect parameter IDs")
         knobs = [float_word(parameters[str(i)]) for i in range(15)]

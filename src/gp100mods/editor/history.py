@@ -26,7 +26,7 @@ def key(patch) -> tuple:
     for i, b in enumerate(patch.blocks):
         values = ([(p.slot, _number(b.value(p))) for p in b.effect.params if (i, p.index) not in links] if b.effect
                   else [_number(v) for v in b.values])
-        blocks.append((b.family, b.algorithm_id, b.enabled, b.footswitch, tuple(values)))
+        blocks.append((b.family, b.algorithm_id, b.enabled, b.footswitch, b.midi_switch, tuple(values)))
     return patch.name, patch.level, patch.tempo, tuple(patch.pedal_volume), patch.volume_before, tuple(blocks), tuple(sorted(links.items()))
 
 

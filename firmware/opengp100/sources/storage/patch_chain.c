@@ -37,6 +37,9 @@ enum {
     EXP_MORE_START = EXP_START + EXP_BYTES,
     EXP_MORE_BYTES = 10,
     EXP_MORE_LINKED = 0x80,
+    /* The MIDI switch of every effect: 4 bits by block id, the even ids in the lower half. Valeton's presets have their on/off flags
+     * here; in ours it was zero (= none) before 0.6.2. */
+    MIDI_SWITCH_START = 0x260,
     COMMON_FIELDS_START = 0x272,
     CHAIN_MAGIC = 0x308,
     /* Limits in the same units as the charges, measured with full chains, drums on and knobs moving on a real
@@ -51,8 +54,10 @@ _Static_assert(CHAIN_END == GP100_PATCH_CHAIN_END, "patch_chain.h tells others w
 
 _Static_assert(CHAIN_ORDER + GP100_PATCH_V1_BLOCKS <= BLOCK_START,
                "Block order must fit in the chain header");
-_Static_assert(EXP_MORE_START + (GP100_PATCH_EXPRESSION_LINKS - 1u) * EXP_MORE_BYTES <= 0x260,
+_Static_assert(EXP_MORE_START + (GP100_PATCH_EXPRESSION_LINKS - 1u) * EXP_MORE_BYTES <= MIDI_SWITCH_START,
                "Chain and expression assignment must fit before common preset fields");
+_Static_assert(MIDI_SWITCH_START + GP100_PATCH_MAX_BLOCKS / 2u <= COMMON_FIELDS_START && GP100_PATCH_MIDI_SWITCHES <= 15u,
+               "MIDI switches must fit before common preset fields");
 _Static_assert(sizeof(float) == 4u, "Patch parameters use IEEE binary32");
 
 static uint32_t read_word(const uint8_t *source)
@@ -218,6 +223,18 @@ static bool packed_splice(gp100_preset_record_t *preset, size_t offset, size_t o
         memset(&preset->bytes[used - (old_length - length)], 0, old_length - length);
     }
     return true;
+}
+
+static unsigned read_midi_switch(const gp100_preset_record_t *preset, unsigned id)
+{
+    return preset->bytes[MIDI_SWITCH_START + id / 2u] >> (id % 2u * 4u) & 15u;
+}
+
+static void write_midi_switch(gp100_preset_record_t *preset, unsigned id, unsigned midi_switch)
+{
+    uint8_t *byte = &preset->bytes[MIDI_SWITCH_START + id / 2u];
+    const unsigned shift = id % 2u * 4u;
+    *byte = (uint8_t)((*byte & ~(15u << shift)) | midi_switch << shift);
 }
 
 /* The byte with the enabled and footswitch bits (in both layouts bits 0-2), NULL if there is no such block. */
@@ -744,11 +761,11 @@ static bool unpack_chain(gp100_preset_record_t *preset)
     const gp100_preset_record_t source = *preset;
     const size_t count = gp100_patch_count(&source);
     size_t offset = PACKED_START;
-    bool relinked = false;
     if (count > GP100_PATCH_V1_BLOCKS) {
         return false;
     }
     memset(&preset->bytes[PACKED_START], 0, PACKED_BYTES);
+    memset(&preset->bytes[MIDI_SWITCH_START], 0, GP100_PATCH_MAX_BLOCKS / 2u);
     preset->bytes[CHAIN_HEADER] = CHAIN_VERSION;
     for (size_t i = 0; i < count; ++i) {
         const size_t length = packed_length(&source, offset);
@@ -760,6 +777,7 @@ static bool unpack_chain(gp100_preset_record_t *preset)
         preset->bytes[CHAIN_ORDER + i] = (uint8_t)i;
         record[0] = data[0] & 15u;
         record[1] = data[1] & 7u;
+        write_midi_switch(preset, (unsigned)i, read_midi_switch(&source, data[1] >> 3));
         memcpy(record + BLOCK_ALGORITHM, data + 2, 4u);
         const uint8_t *at = data + PACKED_HEADER;
         for (size_t k = 0; k < (size_t)(data[0] >> 4); ++k) {
@@ -775,10 +793,16 @@ static bool unpack_chain(gp100_preset_record_t *preset)
                 at += 2;
             }
         }
-        if (!relinked && source.bytes[EXP_START] == EXP_TAG &&
-            source.bytes[EXP_START + EXP_BLOCK_ID] == data[1] >> 3) {
-            preset->bytes[EXP_START + EXP_BLOCK_ID] = (uint8_t)i;
-            relinked = true;
+        /* Every link of the expression pedal follows its effect to the new id. */
+        for (size_t k = 0u; k < GP100_PATCH_EXPRESSION_LINKS; ++k) {
+            gp100_patch_expression_t link;
+            if (read_link(&source, k, &link) && link.block_id == data[1] >> 3) {
+                if (k == 0u) {
+                    preset->bytes[EXP_START + EXP_BLOCK_ID] = (uint8_t)i;
+                } else {
+                    preset->bytes[EXP_MORE_START + (k - 1u) * EXP_MORE_BYTES] = (uint8_t)(i | EXP_MORE_LINKED);
+                }
+            }
         }
         offset += length;
     }
@@ -1371,6 +1395,7 @@ bool gp100_patch_remove(gp100_preset_record_t *preset, size_t position)
         preset->bytes[CHAIN_ORDER + gp100_patch_count(preset)] = 0u;
         (void)gp100_patch_expression_clear_block(preset, block.id);
         memset(&preset->bytes[block_offset(block.id)], 0, BLOCK_SIZE);
+        write_midi_switch(preset, block.id, 0u);
         gp100_preset_update_crc(preset);
         return true;
     }
@@ -1382,6 +1407,7 @@ bool gp100_patch_remove(gp100_preset_record_t *preset, size_t position)
         return false;
     }
     --candidate.bytes[CHAIN_COUNT];
+    write_midi_switch(&candidate, block.id, 0u);
     if (gp100_patch_count(&candidate) <= GP100_PATCH_V1_BLOCKS && !unpack_chain(&candidate)) {
         return false;
     }
@@ -1502,6 +1528,46 @@ bool gp100_patch_toggle_footswitch(gp100_preset_record_t *preset, size_t footswi
         gp100_patch_block_t block;
         if (gp100_patch_block_at(preset, i, &block) &&
             (block.footswitches & (1u << footswitch)) != 0u) {
+            uint8_t *flags = flags_byte(preset, block.id);
+            if (flags != NULL) {
+                *flags ^= 1u;
+                changed = true;
+            }
+        }
+    }
+    if (changed) {
+        gp100_preset_update_crc(preset);
+    }
+    return changed;
+}
+
+unsigned gp100_patch_midi_switch(const gp100_preset_record_t *preset, uint8_t block_id)
+{
+    return gp100_patch_is_native(preset) && block_id < GP100_PATCH_MAX_BLOCKS ? read_midi_switch(preset, block_id) : 0u;
+}
+
+bool gp100_patch_set_midi_switch(gp100_preset_record_t *preset, uint8_t block_id, unsigned midi_switch)
+{
+    gp100_patch_block_t block;
+    if (!gp100_patch_is_native(preset) || block_id >= GP100_PATCH_MAX_BLOCKS || midi_switch > GP100_PATCH_MIDI_SWITCHES ||
+        !read_block(preset, block_id, &block)) {
+        return false;
+    }
+    write_midi_switch(preset, block_id, midi_switch);
+    gp100_preset_update_crc(preset);
+    return true;
+}
+
+bool gp100_patch_apply_midi_switch(gp100_preset_record_t *preset, unsigned midi_switch, bool enabled)
+{
+    bool changed = false;
+    if (!gp100_patch_is_native(preset) || midi_switch == 0u || midi_switch > GP100_PATCH_MIDI_SWITCHES) {
+        return false;
+    }
+    for (size_t i = 0; i < gp100_patch_count(preset); ++i) {
+        gp100_patch_block_t block;
+        if (gp100_patch_block_at(preset, i, &block) && block.enabled != enabled &&
+            read_midi_switch(preset, block.id) == midi_switch) {
             uint8_t *flags = flags_byte(preset, block.id);
             if (flags != NULL) {
                 *flags ^= 1u;

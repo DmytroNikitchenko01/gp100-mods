@@ -77,7 +77,7 @@ class Knobs:
             if block.enabled and "knob" in e and block.effect:
                 p = next(p for p in block.effect.params if p.index == e["knob"])
                 if patch.link_number(block.id, p.index) is None:      # else the foot decides
-                    (self.knobs if block.footswitch == model.FS_NONE else switched).append(Knob(block, p, tuple(e["gain"])))
+                    (self.knobs if block.footswitch == model.FS_NONE and not block.midi_switch else switched).append(Knob(block, p, tuple(e["gain"])))
             if not e["linear"]:                                    # also one that is off: a footswitch may bring it back
                 break
         self.knobs += switched                                     # one that a footswitch turns off takes the volume with it: only if need be
@@ -109,7 +109,7 @@ def candidates(patch) -> list:
     sure = {(k.block.id, k.param.index) for k in Knobs(patch).knobs}
     out = []
     for block in reversed(patch.blocks):
-        if not block.enabled or not block.effect or block.footswitch != model.FS_NONE:
+        if not block.enabled or not block.effect or block.footswitch != model.FS_NONE or block.midi_switch:
             continue
         e = _entry(block)
         wanted = {e.get("knob"), *e["try"]} if "try" in e else {p.index for p in block.effect.params if p.name in NAMES}

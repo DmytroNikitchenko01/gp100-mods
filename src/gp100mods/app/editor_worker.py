@@ -366,6 +366,10 @@ class EditorWorker(QObject):
     def set_footswitch(self, preset, block, value):
         self._edit(lambda: self.client.set_footswitch(block, value), preset)
 
+    @Slot(int, int, int)
+    def set_midi_switch(self, preset, block, value):
+        self._edit(lambda: self.client.set_midi_switch(block, value), preset)
+
     @Slot(int, int, int, int)
     def replace_block(self, preset, block, family, algorithm):
         self._edit(lambda: self.client.replace_block(self._position_of(block), family, algorithm), preset)
@@ -1120,6 +1124,8 @@ class EditorWorker(QObject):
                 self.client.set_expression(new, link.parameter, link.heel, link.toe, self.client.expression_links - 1)     # a free one
             if block.footswitch and (block.footswitch != model.FS_TOE or links):       # the toe switch needs the link
                 self.client.set_footswitch(new, block.footswitch)
+            if block.midi_switch and self.client.midi_switches:
+                self.client.set_midi_switch(new, block.midi_switch)
             if not block.enabled:
                 self.client.set_enabled(new, False)
         except protocol.PedalError:
@@ -1257,6 +1263,8 @@ class EditorWorker(QObject):
         for want, block in zip(patch.blocks, now.blocks):
             if want.footswitch != block.footswitch:
                 self.client.set_footswitch(block.id, want.footswitch)
+            if want.midi_switch != block.midi_switch and self.client.midi_switches:
+                self.client.set_midi_switch(block.id, want.midi_switch)
             if want.enabled != block.enabled:
                 self.client.set_enabled(block.id, want.enabled)
         if patch.pedal_volume != now.pedal_volume:

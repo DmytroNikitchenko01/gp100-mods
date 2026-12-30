@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication,
 from gp100mods import finding
 from gp100mods.editor import model, preset_file
 from gp100mods.editor.history import History, copy, key
-from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, MOMENTARY_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, REMOTE_PROTOCOL, SAVED_LIMITS_PROTOCOL, SETTINGS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
+from gp100mods.editor.protocol import CAPTURE_PROTOCOL, EXPRESSION_PROTOCOL, FX_SLOT_PROTOCOL, INPUT_PROTOCOL, LIMITS_PROTOCOL, OUT_VOLUME, OUTPUTS_PROTOCOL, MIDI_SWITCH_PROTOCOL, MOMENTARY_PROTOCOL, PEDAL_VOLUME_PROTOCOL, PHONES, REMOTE_PROTOCOL, SAVED_LIMITS_PROTOCOL, SETTINGS_PROTOCOL, TUNER_PROTOCOL, USB_AUDIO_PROTOCOL
 from gp100mods.i18n import tr, trn
 
 from . import effect_icons
@@ -101,6 +101,7 @@ class EditorPage(QWidget):
     _setExpression = Signal(int, object, bool)
     _setFields = Signal(int, str, int, int)
     _setFootswitch = Signal(int, int, int)
+    _setMidiSwitch = Signal(int, int, int)
     _loadCaptures = Signal()
     _loadDiagnostics = Signal()
     _setLimits = Signal(object)
@@ -220,7 +221,7 @@ class EditorPage(QWidget):
                           (self._movePresets, self.worker.move_presets), (self._factoryReset, self.worker.factory_reset),
                           (self._move, self.worker.move_block), (self._newPatch, self.worker.new_patch),
                           (self._setExpression, self.worker.set_expression), (self._setFields, self.worker.set_fields),
-                          (self._setFootswitch, self.worker.set_footswitch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state), (self._pollPedal, self.worker.poll_pedal), (self._setPedalOnKnobs, self.worker.set_pedal_on_knobs),
+                          (self._setFootswitch, self.worker.set_footswitch), (self._setMidiSwitch, self.worker.set_midi_switch), (self._loadCaptures, self.worker.load_captures), (self._loadDiagnostics, self.worker.load_diagnostics), (self._setLimits, self.worker.set_dsp_limits), (self._pollState, self.worker.poll_state), (self._pollPedal, self.worker.poll_pedal), (self._setPedalOnKnobs, self.worker.set_pedal_on_knobs),
                           (self._addCapture, self.worker.add_capture), (self._deleteCapture, self.worker.delete_capture),
                           (self._loadFx, self.worker.load_fx), (self._writeFx, self.worker.write_fx), (self._deleteFx, self.worker.delete_fx),
                           (self._usageFx, self.worker.usage_fx), (self._dumpMemory, self.worker.dump_memory),
@@ -606,6 +607,9 @@ class EditorPage(QWidget):
         self.fs_btn.setToolTip(tr("Choose which footswitch switches this effect on and off (in the pedal's STOMP mode)"))
         self.fs_btn.clicked.connect(self._footswitch_button)
         top.addWidget(self.fs_btn, 0, Qt.AlignBottom)
+        self.midi_btn = QPushButton(tr("MIDI ▾"))
+        self.midi_btn.clicked.connect(self._midi_button)
+        top.addWidget(self.midi_btn, 0, Qt.AlignBottom)
         self.exp_btn = QPushButton(tr("Expression pedal ▾"))
         self.exp_btn.setToolTip(tr("Let the expression pedal move one of this effect's knobs, or leave the volume alone"))
         self.exp_btn.clicked.connect(self._exp_menu)
@@ -1321,7 +1325,7 @@ class EditorPage(QWidget):
             return [(x.block_id, x.parameter) for x in patch.links]
 
         def layout(patch):
-            return [(b.id, b.family, b.algorithm_id, b.footswitch) for b in patch.blocks]
+            return [(b.id, b.family, b.algorithm_id, b.footswitch, b.midi_switch) for b in patch.blocks]
         return self.patch is not None and layout(now) == layout(self.patch) and links(now) == links(self.patch)
 
     def _take_over(self, now):
@@ -1804,6 +1808,8 @@ class EditorPage(QWidget):
             tile = Tile(family, self.cat.label(b.effect) if b.effect else tr("Unknown"), b.enabled, i == self.selected, pic, i,
                         exp=bool(self.patch.links_of(b.id)), color=family_color(b.family), footswitch=b.footswitch)
             about = self.NOT_ON_PEDAL if self.cat.missing(b.effect) else self.cat.about(b.effect) if b.effect else ""
+            if b.midi_switch:
+                tile.setToolTip(tile.toolTip().replace("\n", "\n" + self._midi_name(b.midi_switch) + "\n", 1))
             if about:
                 first, _, rest = tile.toolTip().partition("\n")
                 tile.setToolTip(f"{first}\n{about}\n{rest}")
@@ -1937,6 +1943,11 @@ class EditorPage(QWidget):
         known = block is not None and block.footswitch < len(FOOTSWITCH_NAMES)
         self.fs_btn.setText(tr("Footswitch: {name} ▾", name=FOOTSWITCH_NAMES[block.footswitch]) if known else tr("Footswitch ▾"))
         self.fs_btn.setEnabled(known and self.protocol >= self.FOOTSWITCH_PROTOCOL)
+        self.midi_btn.setText(tr("MIDI: {n} ▾", n=block.midi_switch) if block and block.midi_switch else tr("MIDI ▾"))
+        has_midi = self.protocol >= MIDI_SWITCH_PROTOCOL
+        self.midi_btn.setEnabled(block is not None and has_midi)
+        self.midi_btn.setToolTip(tr("Choose the button of a MIDI foot controller that switches this effect on and off") if has_midi
+                                 else tr("Needs newer pedal firmware (Firmware → Update pedal)"))
         self.effect_combo.blockSignals(True)
         self.effect_combo.clear()
         if block is None:
@@ -2476,6 +2487,9 @@ class EditorPage(QWidget):
         switches = menu.addMenu(tr("Footswitch"))
         self._fill_footswitch_menu(switches, self.patch.blocks[i])
         switches.setEnabled(self.protocol >= self.FOOTSWITCH_PROTOCOL)
+        midi = menu.addMenu(tr("MIDI switch"))
+        self._fill_midi_menu(midi, self.patch.blocks[i])
+        midi.setEnabled(self.protocol >= MIDI_SWITCH_PROTOCOL)
         menu.addSeparator()
         for text, keys, action, possible in ((tr("Copy"), QKeySequence.Copy, lambda: self._copy(i), True),
                                              (tr("Cut"), QKeySequence.Cut, lambda: self._cut(i), True),
@@ -2900,6 +2914,37 @@ class EditorPage(QWidget):
         if value != block.footswitch:
             self._finish_edits()
             self._setFootswitch.emit(self.position, block.id, value)
+
+    @staticmethod
+    def _midi_name(number) -> str:
+        return tr("MIDI switch {n} (CC {cc})", n=number, cc=model.MIDI_SWITCH_CC + number - 1)
+
+    def _fill_midi_menu(self, menu, block):
+        if block.family < len(self.cat.families):           # Valeton's own: one CC for each family, in every preset
+            menu.addAction(tr("Always: CC {cc} (every effect of the type {family})", cc=model.FAMILY_CC + block.family,
+                              family=self.cat.families[block.family])).setEnabled(False)
+            menu.addSeparator()
+        for number in range(model.MIDI_SWITCHES + 1):
+            on_it = [self.cat.label(b.effect) if b.effect else tr("Unknown") for b in self.patch.blocks if number and b.midi_switch == number]
+            text = self._midi_name(number) if number else tr("No switch of its own")
+            act = menu.addAction(f"{text}:  {', '.join(on_it)}".replace("&", "&&") if on_it else text)
+            act.setCheckable(True)
+            act.setChecked(block.midi_switch == number)
+            act.triggered.connect(lambda _checked=False, b=block, n=number: self._set_midi_switch(b, n))
+        menu.addSeparator()
+        menu.addAction(tr("The controller sends 0 for on and 127 for off")).setEnabled(False)
+
+    def _midi_button(self):
+        if not self.patch or not self.patch.blocks:
+            return
+        menu = QMenu(self)
+        self._fill_midi_menu(menu, self.patch.blocks[self.selected])
+        menu.exec(self.midi_btn.mapToGlobal(self.midi_btn.rect().bottomLeft()))
+
+    def _set_midi_switch(self, block, number):
+        if number != block.midi_switch:
+            self._finish_edits()
+            self._setMidiSwitch.emit(self.position, block.id, number)
 
     def _on_menu(self, settings):
         if not self.foot_sent:                               # else it may have been read before the change
