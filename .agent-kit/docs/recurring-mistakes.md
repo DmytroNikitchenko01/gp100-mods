@@ -903,6 +903,15 @@ dialog `closeEvent` ends with `e.accept()`, without `super()`. A test waits for 
 
 **Evidence:** 2026-12-29, `clip_dialog.py`: the window of 0.21.0.1 could not be closed at all, with 18 green tests.
 
+### 4.32 The packaged app dies on some players' PCs only, in a native library
+
+**Looks like:** `OSError: [WinError -1073741795] Windows Error 0xc000001d` (illegal instruction) in a report; our tests and the self-test on GitHub pass.
+
+**Rule:** Give `zig cc` a processor: `-mcpu=baseline`. Without it (and without `-target`) it builds for the one it runs on, and GitHub's has AVX-512. The
+self-test runs on that same machine and cannot see it: look for `%zmm`, `%k1` in the disassembly of the DLL from the release.
+
+**Evidence:** issue #18, `gp100fxb.dll` of 0.22.1: 459 lines with mask registers, none with `baseline`; `fxbuilder/audition.py build()`.
+
 ## 5. Git, PRs and the fork
 
 ### 5.1 A commit with the machine's global identity
