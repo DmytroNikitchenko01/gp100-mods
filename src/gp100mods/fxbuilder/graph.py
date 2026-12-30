@@ -360,6 +360,18 @@ class Graph:
             if m["control"] > index:
                 m["control"] -= 1
 
+    def move_control(self, index, to):
+        """Puts knob `index` at place `to`: the order the pedal shows them in. Its links go with it."""
+        if index == to or not (0 <= index < len(self.controls) and 0 <= to < len(self.controls)):
+            return
+        self.checkpoint()
+        order = list(range(len(self.controls)))
+        order.insert(to, order.pop(index))                 # order[new place] = old place
+        self.controls = [self.controls[i] for i in order]
+        for m in self.maps:
+            if 0 <= m["control"] < len(order):
+                m["control"] = order.index(m["control"])
+
     def set_map(self, control, nid, param, curve="linear", lo=0.0, hi=1.0, values=None):
         """Knob `control` drives parameter `param` of node `nid`. One knob can drive several parameters; a parameter has one knob.
         On a switch the link has one value per option instead (`values`, else what the parameter has now); curve, lo and hi are not used."""

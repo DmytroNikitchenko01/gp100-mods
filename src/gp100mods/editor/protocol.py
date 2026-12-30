@@ -9,6 +9,7 @@ Only talk to a pedal whose USB product string is OpenGP100 (see gp100mods.pedal.
 from __future__ import annotations
 
 import struct
+from dataclasses import replace
 from types import SimpleNamespace
 import time
 import zlib
@@ -711,6 +712,77 @@ class Client:
             if info["state"] != 0 and info["length"] == len(blob) and self.fx_slot_blob(slot) == blob:
                 return
         raise PedalError(9)
+
+    def fx_slot_replace(self, slot: int, blob: bytes, progress=None):
+        """fx_slot_write(), and the presets that use the slot follow knobs that moved. A preset stores knob values and expression
+        links by position, so each of them is loaded, changed and saved; then the current one is loaded again.
+        ValueError = the current preset has unsaved changes, which that would throw away: nothing was written."""
+        came_from = self._knobs_came_from(slot, blob)
+        usage = self.fx_slot_usage(slot) if came_from else []
+        if not usage:
+            self.fx_slot_write(slot, blob, progress)
+            return
+        status = self.status()
+        if status["modified"]:
+            raise ValueError(tr("The knobs moved, so the presets that use this effect are changed too. Save or discard the changes "
+                                "to the current preset first."))
+        back, before = status["position"], {}
+        try:
+            for position in usage:                       # all read before the new effect is there: it could change what they load as
+                self.recall(position)
+                record = self.read_patch()
+                blocks = [b for b in model.read_chain(record) if (b.family, b.algorithm_id) == (model.MODULATION_FAMILY, FXSLOT_BASE_ID + slot)]
+                before[position] = (blocks, model.read_links(record), struct.unpack_from("<H", record, model.PEDAL_MOVES_AT)[0] == 1,
+                                    record[model.EXP_START + model.EXP_TOE_SWITCH])
+            self.fx_slot_write(slot, blob, progress)
+            for position, (blocks, links, on_knobs, toe) in before.items():
+                self.recall(position)
+                self._move_knobs(came_from, blocks, links, on_knobs, toe)
+                if self.status()["position"] != position:         # a footswitch: do not save into another preset
+                    raise PedalError(SWITCHED)
+                self.save()
+                if not self.wait_saved():
+                    raise PedalError(NOT_STORED)
+        finally:
+            self.recall(back)
+
+    def _knobs_came_from(self, slot: int, blob: bytes) -> list | None:
+        """For each knob of the new effect: (its place in the one the slot holds now, or None for a new knob; its default).
+        None = nothing to move: an empty slot, another effect, or every knob where it was."""
+        from ..fxbuilder import blob_to_recipe
+        try:
+            old, new = blob_to_recipe(self.fx_slot_blob(slot)), blob_to_recipe(blob)
+        except Exception:                                        # noqa: BLE001  (empty or unreadable slot)
+            return None
+        names, knobs = [c["name"] for c in old["controls"]], new["controls"]
+        same_names = sorted(names) == sorted(c["name"] for c in knobs)
+        if not same_names and old["name"] != new["name"]:
+            return None
+        found = [names.index(c["name"]) if c["name"] in names else None for c in knobs]
+        if len(names) == len(knobs):                             # a renamed knob stayed where it was
+            found = [i if i is not None or i_new in found else i_new for i_new, i in enumerate(found)]
+        if found == list(range(len(names))):
+            return None
+        return [(i, c["default"]) for i, c in zip(found, knobs)]
+
+    def _move_knobs(self, came_from, blocks, links, on_knobs, toe):
+        """In the loaded preset: what `blocks` and `links` (read before) held goes to the knobs' new places."""
+        for b in blocks:
+            for new, (old, default) in enumerate(came_from):
+                self.set_param(b.id, new, default if old is None else b.values[old])
+        ids = {b.id for b in blocks}
+        places = {old: new for new, (old, _) in enumerate(came_from) if old is not None}
+        moved = [replace(x, parameter=places.get(x.parameter)) if x.block_id in ids else x for x in links]
+        if moved == links:
+            return
+        self.clear_expression()                                  # one by one they would push each other out
+        kept = [x for x in moved if x.parameter is not None]
+        for number, x in enumerate(kept):
+            self.set_expression(x.block_id, x.parameter, x.heel, x.toe, number)
+        if 0 < toe <= len(links) and any(x.block_id == links[toe - 1].block_id for x in kept):
+            self.set_footswitch(links[toe - 1].block_id, model.FS_TOE)
+        if on_knobs and kept:
+            self.set_pedal_on_knobs(True)
 
     def fx_recipes(self) -> dict:
         """All user effect slots as recipes: {slot: recipe dict (gp100mods.fxbuilder.blob_to_recipe), {"name"} if the pedal refuses

@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QEvent, QObject, QPointF, QTimer, Qt, Signal
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QEvent, QObject, QPoint, QPointF, QPropertyAnimation, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QStackedWidget, QVBoxLayout,
@@ -177,7 +177,7 @@ class SendDialog(QDialog):
         used = self.usage.get(s)
         text = tr("Slot {slot} holds “{name}”. Replacing it changes every preset that uses it.", slot=s + 1, name=rec.get("name", "?"))
         if used:
-            text += "  " + tr("Used by presets {list}", list=", ".join(str(p + 1) for p in used)) + "."
+            text += "  " + tr("Used by presets {list}", list=", ".join(str(p + 1) for p in used)) + ". " + tr("Their values follow knobs you moved.")
         elif used == []:
             text += "  " + tr("No preset uses it.")
         self.warn.setText(text)
@@ -263,7 +263,114 @@ def _wide(widget):
     return widget
 
 
-class SwitchRow(QFrame):
+class _ControlRow(QFrame):
+    """A knob or switch in the panel. Dragging its box (not a slider or button) up or down changes the order: the box follows the
+    mouse, and the others slide out of its way."""
+    dropped = Signal(int, int)              # from, to
+
+    column = None                           # the layout the rows stand in, set by the page
+    _press = None                           # where in the box it was taken (global y of the press)
+    _gap = None                             # holds the dragged box's place in the column
+    _settling = False                       # let go, on its way into the gap
+
+    def _draggable(self, *keep_arrow):
+        self.setCursor(Qt.OpenHandCursor)
+        for w in keep_arrow:                # they inherit the hand otherwise
+            w.setCursor(Qt.ArrowCursor)
+
+    def _slide(self, widget, to, done=None):
+        anim = getattr(widget, "_anim", None)
+        if anim is None:
+            anim = widget._anim = QPropertyAnimation(widget, b"pos", widget)
+            anim.setDuration(140)
+            anim.setEasingCurve(QEasingCurve.OutCubic)
+        anim.stop()
+        anim.setStartValue(widget.pos())
+        anim.setEndValue(to)
+        if done is not None:
+            anim.finished.connect(done)
+        anim.start()
+
+    def _others(self) -> list:
+        items = [self.column.itemAt(i).widget() for i in range(self.column.count())]
+        return [w for w in items if isinstance(w, _ControlRow)]
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and not self._settling:
+            self._press = e.globalPosition().y()
+        e.accept()
+
+    def mouseMoveEvent(self, e):
+        if self._press is None or self.column is None:
+            return
+        y = e.globalPosition().y()
+        box = self.parentWidget()
+        if self._gap is None:
+            if abs(y - self._press) < QApplication.startDragDistance():
+                return
+            self._grab = self.mapFromGlobal(QPoint(0, int(self._press))).y()
+            self._home = self.y()
+            at = self.column.indexOf(self)
+            self._gap = QWidget(box)
+            self._gap.setFixedHeight(self.height())
+            self.column.removeWidget(self)
+            self.column.insertWidget(at, self._gap)
+            self._gap.show()
+            self.column.activate()
+            self.raise_()
+            self.setCursor(Qt.ClosedHandCursor)
+        others = self._others()
+        top = self.column.geometry().top()
+        bottom = self.column.geometry().bottom() - self.height()
+        here = box.mapFromGlobal(e.globalPosition().toPoint()).y() - self._grab
+        self.move(self.x(), min(max(here, top), max(bottom, top)))
+        ends = {w: (w._anim.endValue() if getattr(w, "_anim", None) is not None and w._anim.state() == QAbstractAnimation.Running
+                    else w.pos()) for w in others}
+        at = self.column.indexOf(self._gap)
+        to = at                                         # an edge past a neighbour's middle changes places with it
+        while to < len(others) and self.geometry().bottom() > ends[others[to]].y() + others[to].height() / 2:
+            to += 1
+        while to == at and to > 0 and self.y() < ends[others[to - 1]].y() + others[to - 1].height() / 2:
+            to, at = to - 1, at - 1
+        if to != self.column.indexOf(self._gap):
+            before = {w: w.pos() for w in others}
+            self.column.removeWidget(self._gap)
+            self.column.insertWidget(to, self._gap)
+            self.column.invalidate()
+            self.column.activate()
+            for w in others:
+                new = w.pos()
+                w.move(before[w])
+                self._slide(w, new)
+        area = box
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area is not None:
+            p = area.widget().mapFromGlobal(e.globalPosition().toPoint())
+            area.ensureVisible(0, p.y(), 0, 30)
+
+    def mouseReleaseEvent(self, e):
+        self._press = None
+        if self._gap is None or self._settling:
+            return
+        self._settling = True
+        self.setCursor(Qt.OpenHandCursor)
+        self._slide(self, self._gap.pos(), self._landed)
+
+    def _landed(self):
+        to = self.column.indexOf(self._gap)
+        if to < 0:                                      # the list was built anew meanwhile
+            return
+        self.column.removeWidget(self._gap)
+        self._gap.hide()
+        self._gap.deleteLater()
+        self._gap, self._settling = None, False
+        self.column.insertWidget(to, self)
+        if to != self.index:
+            self.dropped.emit(self.index, to)
+
+
+class SwitchRow(_ControlRow):
     """One switch of the effect: its options as buttons (which one plays with the riff); "..." opens its settings. `links`:
     [(block id, parameter, what it is called, what the picked option sets)]."""
     edited = Signal(int, str, object)       # index, what, value
@@ -377,9 +484,10 @@ class SwitchRow(QFrame):
         self.more.setChecked(open_)
         self.details.setVisible(open_)
         self.more.toggled.connect(self.details.setVisible)
+        self._draggable(self.more, self.details, *self.option_buttons)
 
 
-class KnobRow(QFrame):
+class KnobRow(_ControlRow):
     """One knob of the effect: its name and a slider to try it while the riff plays; name, unit and range open with "..."."""
     edited = Signal(int, str, object)       # index, field, value
     moved = Signal(int, float)
@@ -465,6 +573,7 @@ class KnobRow(QFrame):
         self.more.setChecked(open_)
         self.details.setVisible(open_)
         self.more.toggled.connect(self.details.setVisible)
+        self._draggable(self.slider, self.more, self.details)
 
     def _pos(self, v):
         return int(round(1000 * (v - self.lo) / (self.hi - self.lo))) if self.hi > self.lo else 0
@@ -1307,8 +1416,23 @@ class FxPage(QWidget):
                 self._clear(item.layout())
 
     def _rebuild_knobs(self):
+        panel = self.right.widget()
+        panel.setUpdatesEnabled(False)                  # one repaint with the new rows in place: no flash
+        try:
+            self._build_knobs()
+            self.knobs.activate()
+        finally:
+            panel.setUpdatesEnabled(True)
+
+    def _build_knobs(self):
         opened = {r.index for r in getattr(self, "knob_rows", []) if r.more.isChecked()}
+        for r in getattr(self, "knob_rows", []):       # also one that is being dragged, which is not in the layout
+            r.hide()
         self._clear(self.knobs)
+        for r in getattr(self, "knob_rows", []):
+            if r.parent() is not None:
+                r.setParent(None)
+                r.deleteLater()
         self.knob_rows = []
         for i, c in enumerate(self.graph.controls):
             val = self.knob_values.get(c["name"])
@@ -1328,7 +1452,10 @@ class FxPage(QWidget):
             row.edited.connect(self._knob_edited)
             row.moved.connect(self._knob_moved)
             row.removed.connect(self._knob_removed)
+            row.dropped.connect(self._knob_dropped)
+            row.column = self.knobs
             self.knobs.addWidget(row)
+            row.show()                                  # now, not on the next turn of the event loop
             self.knob_rows.append(row)
         if not self.graph.controls:
             self.knobs.addWidget(label(tr("No knobs yet: the effect has nothing to turn on the pedal."), role="small"))
@@ -1423,6 +1550,17 @@ class FxPage(QWidget):
             for it in self.scene.nodes.values():
                 it.update()
             QTimer.singleShot(0, self, self._rebuild_knobs)
+
+    def _knob_dropped(self, index, to):
+        opened = [r.more.isChecked() for r in self.knob_rows]
+        opened.insert(to, opened.pop(index))
+        self.graph.move_control(index, to)
+        panel = self.right.widget()
+        panel.setUpdatesEnabled(False)
+        for row, on in zip(self.knob_rows, opened):               # what is open goes with its knob
+            row.more.setChecked(on)
+        self._rebuild_knobs()                                     # at once: this comes from the slide's end, not a mouse event
+        self._changed(rebuild=False)
 
     def _knob_removed(self, index):
         self.graph.remove_control(index)

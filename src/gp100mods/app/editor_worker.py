@@ -710,10 +710,15 @@ class EditorWorker(QObject):
     def write_fx(self, slot, blob):
         def go():
             self.fxStage.emit(tr("Sending to the pedal..."), 0, len(blob))
-            self.client.fx_slot_write(slot, blob, lambda sent, total: self.fxStage.emit(tr("Sending to the pedal..."), sent, total))
+            try:
+                self.client.fx_slot_replace(slot, blob, lambda sent, total: self.fxStage.emit(tr("Sending to the pedal..."), sent, total))
+            except ValueError as e:
+                self.failed.emit(str(e))
+                return
             self.fxLoaded.emit(self.client.fx_recipes())
             self.fxWritten.emit(slot)
         self._run(go)
+        self._send_patch()                  # its knobs may have moved
 
     @Slot(int)
     def delete_fx(self, slot):
