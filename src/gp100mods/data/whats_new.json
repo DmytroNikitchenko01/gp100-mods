@@ -1,11 +1,15 @@
 [
  {
-  "version": "0.22.2",
-  "date": "",
+  "version": "0.22.1.1",
+  "date": "2026-12-30",
   "app": [
    {
     "en": "Input Level now says what it does and how to use it, in the window for adding an effect",
     "ru": "У Input Level теперь есть описание: что он делает и как им пользоваться, в окне добавления эффекта"
+   },
+   {
+    "en": "Windows: the Effect builder plays its riff on every computer. On many it stopped with \"Windows Error 0xc000001d\"",
+    "ru": "Windows: конструктор эффектов играет рифф на любом компьютере. На многих он останавливался с ошибкой «Windows Error 0xc000001d»"
    }
   ],
   "firmware": []
