@@ -278,3 +278,11 @@ def test_a_distortion_block_keeps_its_false_tones_down(curve, limit):
     bins = np.arange(len(power))                                         # one bin is 1 Hz
     false = (bins > 60) & (bins < 12000) & (np.abs((bins + hz / 2) % hz - hz / 2) > 6)
     assert 10 * np.log10(power[false].sum() / power[hz - 6:hz + 7].sum()) < limit
+
+
+def test_a_library_built_with_zig_runs_on_every_processor(monkeypatch, tmp_path):
+    """Without a processor zig takes the one it runs on: GitHub's AVX-512 code died with 0xc000001d on the players' PCs."""
+    ran = []
+    monkeypatch.setattr(A.subprocess, "run", lambda cmd, **_: ran.append(cmd))
+    A.build(tmp_path / "x.dll", target="zig")
+    assert "-mcpu=baseline" in ran[0]
