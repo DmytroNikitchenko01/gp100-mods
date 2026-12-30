@@ -52,7 +52,8 @@ def build(out: Path | None = None, target: str | None = None) -> Path:
     if windows:
         cc = [sys.executable, "-m", "ziglang", "cc", "-target", "x86_64-windows-gnu"]
     elif target == "zig":                                 # zig as the compiler for this machine (a Windows PC without gcc)
-        cc = [sys.executable, "-m", "ziglang", "cc"]
+        # baseline: zig alone builds for the processor of this very machine, and GitHub's has AVX-512, most players' PCs do not
+        cc = [sys.executable, "-m", "ziglang", "cc", "-mcpu=baseline"]
     else:
         cc = [shutil.which("cc") or shutil.which("gcc") or "cc"]
     shared = [] if windows or (target == "zig" and sys.platform == "win32") else ["-fPIC"]
